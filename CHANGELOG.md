@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.96.4
 
 - Contributor docs: GitHub issues of `Loulen/prompt-driven-orchestrator` are reserved for reports
   from outside people, filed through the "Report a bug" window (destination GitHub). Internal specs

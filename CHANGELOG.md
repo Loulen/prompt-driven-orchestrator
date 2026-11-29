@@ -14,6 +14,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.96.4
+
+- Contributor docs: GitHub issues of `Loulen/prompt-driven-orchestrator` are reserved for reports
+  from outside people, filed through the "Report a bug" window (destination GitHub). Internal specs
+  and tickets live in the `pm` Backlog `CORE`, whose board has no `To do` status: new items enter
+  `Needs triage`, and `ready-for-agent` means `type=tech` in `Full auto`.
+
 ## 2.96.3
 
 - Run view: a Start or End marker that carries an extension decoration (`marker/item`) keeps the

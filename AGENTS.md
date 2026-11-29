@@ -51,13 +51,13 @@ skill** (no `develop`, `integration/*` → `main`, ticket gate = `make gate`; `m
 ## Agent skills
 
 ### Business backlog
-PDO's Project extension (`pm`, `pdo ext pm`, the `pm` skill): Tâches `type=metier` of the Backlog `CORE`; a batch of items becomes one story; the maintainer names it in the prompt. See `docs/agents/business-backlog.md`.
+PDO's Project extension (`pm`, `pdo ext pm`, the `pm` skill): Tâches `type=metier` of the Backlog `CORE`; raw items enter `Needs triage`; a batch of items becomes one story, the maintainer names it in the prompt. See `docs/agents/business-backlog.md`.
 
 ### Technical backlog (issue tracker)
-Same Backlog `CORE`, Tâches `type=tech`; the spec is a sub-page of the story; extension-only work goes to the `PM` / `IAM` Backlogs (`Loulen/pdo-extensions`). No `gh issue` for new work. See `docs/agents/issue-tracker.md`.
+Same Backlog `CORE`, Tâches `type=tech`; the spec is a sub-page of the story; extension-only work goes to the `PM` / `IAM` Backlogs (`Loulen/pdo-extensions`). GitHub issues are for outside reports only (entry: the « Report a bug » window); never `gh issue create`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
-No labels: the Property `type` (`metier` / `tech`); `ready-for-agent` = `type=tech` in `To do`. See `docs/agents/triage-labels.md`.
+Internal: the CORE board (entry `Needs triage`; `ready-for-agent` = `type=tech` in `Full auto`) and the Property `type` (`metier` / `tech`). GitHub labels only on external issues. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 Single-context: `CONTEXT.md` + `docs/adr/`. See `docs/agents/domain.md`; where a new file goes: `docs/agents/module-layout.md`.

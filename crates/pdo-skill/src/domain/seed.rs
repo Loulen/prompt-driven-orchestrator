@@ -22,6 +22,10 @@ pub const SEEDED_SKILL_MD: &str = include_str!("seed/pdo-orchestrate.md");
 /// The seeded `pdo-interactive` `SKILL.md` (#588 / ADR-0069): how a node whose
 /// `interactive` toggle is on conducts itself — declare the wait, never block
 /// the conversation, the release / exit-3 flow.
+///
+/// v4 (CORE-349): declare the wait, then ask through the harness's native
+/// question tool if it has one, otherwise in text; with the dialog, only the
+/// context goes in text.
 pub const INTERACTIVE_SKILL_MD: &str = include_str!("seed/pdo-interactive.md");
 
 /// One skill PDO seeds at startup: its bank id (also its name) and the built-in
@@ -90,9 +94,22 @@ mod tests {
         assert!(!INTERACTIVE_SKILL_MD.contains("Mark ready for completion"));
         // v2: the banner is a notification; the full question or result is
         // written in the conversation before the call.
-        assert!(INTERACTIVE_SKILL_MD.contains("skill_version: 3"));
         assert!(INTERACTIVE_SKILL_MD.contains("The banner is a notification, not the message"));
         assert!(INTERACTIVE_SKILL_MD.contains("Never refer the user to « my previous message »"));
+        // v4 (CORE-349): declare, then the harness's native question tool if it
+        // has one, otherwise text; with the dialog, only the context in text.
+        assert!(INTERACTIVE_SKILL_MD.contains("skill_version: 4"));
+        assert!(INTERACTIVE_SKILL_MD.contains("Declare your wait, then ask"));
+        assert!(INTERACTIVE_SKILL_MD.contains("native question tool"));
+        assert!(INTERACTIVE_SKILL_MD.contains("otherwise in text"));
+        assert!(INTERACTIVE_SKILL_MD.contains("do not also write the question in text"));
+        assert!(INTERACTIVE_SKILL_MD.contains("does not fit the dialog"));
+        assert!(!INTERACTIVE_SKILL_MD.contains("--lift"));
+        assert!(!INTERACTIVE_SKILL_MD.contains("--hook"));
+        assert!(
+            !INTERACTIVE_SKILL_MD.contains("AskUserQuestion"),
+            "generic over harnesses"
+        );
         // The orchestrate skill's v4 guidance is the blocking pull with no
         // timeout, in the background when the harness offers it: no polling
         // loop, no `sleep`, and the run's state read in one line.

@@ -228,9 +228,16 @@ pub(super) fn push_completion(preamble: &mut String) {
          ```\n\
          pdo wait-user --message \"<your question, under 100 characters>\"\n\
          ```\n\
+         Then ask through your harness's native question tool if it has one (a \
+         dialog the user answers by picking an option), otherwise in text. With \
+         the dialog, do not also write the question in text: write only the \
+         context the user needs to choose. A question that does not fit the \
+         dialog (open, or with long options) is asked in text. Never refer the \
+         user to « my previous message »: they may not have it on screen.\n\
          The run turns awaiting-user with your question on its banner; the wait \
-         lifts by itself when the user answers in the PDO terminal. The command \
-         returns at once — never block or poll for the answer.\n\n",
+         lifts by itself when the user answers, in the dialog or in the PDO \
+         terminal. The command returns at once — never block or poll for the \
+         answer.\n\n",
     );
 }
 

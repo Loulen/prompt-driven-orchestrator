@@ -17,9 +17,9 @@ use pdo_platform::adapters::cli::{
 };
 use pdo_review::adapters::cli::run_review;
 use pdo_run::adapters::cli::{
-    refused_in_hosted_session, run_complete, run_fail, run_node, run_reap, run_run_create,
-    run_run_gesture, run_run_list, run_run_read, run_run_status, run_run_wait, run_skip,
-    run_wait_user, RunAction,
+    hook_banner_from_stdin, refused_in_hosted_session, run_complete, run_fail, run_node, run_reap,
+    run_run_create, run_run_gesture, run_run_list, run_run_read, run_run_status, run_run_wait,
+    run_skip, run_wait_user, run_wait_user_lift, RunAction,
 };
 
 use pdo_session::adapters::cli::run_session;
@@ -142,7 +142,10 @@ where
         // avoid doubling a failure the daemon already recorded.
         Commands::Complete { auto } => run_complete(auto),
         // `wait-user` shares the `3` of that contract.
-        Commands::WaitUser { message } => run_wait_user(message),
+        // CORE-349: the harness's hooks around its native question tool.
+        Commands::WaitUser { lift: true, .. } => run_wait_user_lift(),
+        Commands::WaitUser { hook: true, .. } => run_wait_user(hook_banner_from_stdin()),
+        Commands::WaitUser { message, .. } => run_wait_user(message),
         // A Session hébergée is never completed, failed nor skipped
         // (ADR-0092): refused with the `3` of that contract.
         Commands::Fail { reason } => {

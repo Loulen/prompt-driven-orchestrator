@@ -64,6 +64,7 @@ mod claude;
 mod copilot;
 mod injection;
 mod pi;
+mod question;
 mod sources;
 mod staging;
 
@@ -75,8 +76,13 @@ pub use capabilities::{
     can_cost, can_measure_context, capabilities, observed_identity_source, Capabilities,
 };
 pub use injection::{
-    settings_hole_takes_claude_file, staging_set_absence_note, turn_end_absence_note,
-    turn_end_injection, TurnEndInjection, STOP_HOOK_SETTINGS_JSON,
+    session_settings, settings_hole_takes_claude_file, staging_set_absence_note,
+    turn_end_absence_note, turn_end_injection, SessionSettings, TurnEndInjection,
+    STOP_HOOK_SETTINGS_JSON,
+};
+pub use question::{
+    question_settings_json, question_tool, QuestionTool, CLAUDE_QUESTION_TOOL,
+    QUESTION_DECLARE_COMMAND, QUESTION_LIFT_COMMAND,
 };
 pub use sources::{
     ContextUsageSource, CostSource, ObservedIdentity, ObservedIdentitySource, SteeringSource,
@@ -136,6 +142,11 @@ pub trait HarnessProbes: Sync {
     /// The steering-message source, or `None` (Performance shows « — » with a
     /// reason for this harness's Steering, never `0`). #792.
     fn steering_source(&self) -> Option<SteeringSource> {
+        None
+    }
+    /// The native question tool and the hooks that frame it, or `None` (no hook
+    /// armed: the agent asks in text, the keystroke lifts the wait). CORE-349.
+    fn question_tool(&self) -> Option<QuestionTool> {
         None
     }
 
@@ -388,6 +399,7 @@ mod tests {
         assert!(bare.staging_set().is_none());
         assert!(bare.context_peak("anything").is_none());
         assert!(bare.subagent_layout().is_none());
+        assert!(bare.question_tool().is_none());
     }
 
     #[test]

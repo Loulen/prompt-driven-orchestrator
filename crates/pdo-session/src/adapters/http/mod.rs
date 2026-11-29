@@ -45,6 +45,11 @@ pub fn router(session: Arc<Session>) -> Router {
             "/runs/{run_id}/nodes/{node_id}/wait-user",
             post(wait::declare),
         )
+        // CORE-349: the hook after the native question tool lifts the wait.
+        .route(
+            "/runs/{run_id}/nodes/{node_id}/wait-user/lift",
+            post(wait::lift),
+        )
         .route(
             "/runs/{run_id}/nodes/{node_id}/terminal-text",
             post(terminal_text::send),

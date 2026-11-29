@@ -818,6 +818,27 @@ mod tests {
     }
 
     #[test]
+    fn the_preamble_says_declare_then_the_native_question_tool_or_text() {
+        // CORE-349: generic over harnesses — declare the wait, then the native
+        // question tool if the harness has one, otherwise text; the hook's
+        // `--lift` / `--hook` are never an agent's command.
+        let pipeline = sample_pipeline();
+        let vars = HashMap::new();
+        let preamble = build_preamble(&sample_ctx(&pipeline, &pipeline.nodes[0], &vars));
+        assert!(preamble.contains("native question tool if it has one"));
+        assert!(preamble.contains("otherwise in text"));
+        assert!(preamble.contains("do not also write the question in text"));
+        assert!(preamble.contains("does not fit the dialog"));
+        assert!(preamble.contains("« my previous message »"));
+        assert!(
+            !preamble.contains("AskUserQuestion"),
+            "generic over harnesses"
+        );
+        assert!(!preamble.contains("--lift"));
+        assert!(!preamble.contains("--hook"));
+    }
+
+    #[test]
     fn iter_value_injection() {
         let pipeline = sample_pipeline();
         let node = &pipeline.nodes[0];

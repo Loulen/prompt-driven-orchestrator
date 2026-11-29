@@ -57,3 +57,8 @@ l'arrêt et attend une saisie, que la frappe humaine lève comme avant.
   natif, observée par le harnais.
 - Brancher un autre harnais revient à déclarer son outil et ses hooks dans le catalogue, puis à
   tester son dialogue.
+- Limites assumées : une réponse « Type something » tapée puis validée sur la 1re question d'un
+  dialogue qui en compte plusieurs lève l'attente par la frappe (ADR-0069) alors que le dialogue
+  reste ouvert sur les suivantes ; un outil qui échoue, ou qu'un autre hook bloque, n'émet pas
+  `PostToolUse` et laisse l'attente déclarée jusqu'à la prochaine frappe. Le manager d'un Run, qui
+  n'est pas un nœud, reçoit les mêmes hooks : sa déclaration est refusée et le `; exit 0` la tait.

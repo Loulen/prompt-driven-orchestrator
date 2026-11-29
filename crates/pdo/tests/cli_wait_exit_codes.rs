@@ -5,10 +5,11 @@
 //! `3` — `wait-user` refused, still your turn · `2` — `run wait` timed out, not
 //! a failure (nothing on stdout).
 
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 use crate::common::TestDaemon;
-use crate::declared_wait::{create_run, seed, wait_node_status, CHILD, PARENT};
+use crate::declared_wait::{create_run, get_json, seed, wait_node_status, CHILD, PARENT};
 
 /// Run the real binary as the agent of `run_id`/`node_id`, on a blocking task
 /// so the host runtime keeps serving the daemon the binary is waiting on.
@@ -96,4 +97,117 @@ async fn pdo_run_wait_exits_2_on_a_timeout() {
         stdout.trim().is_empty(),
         "a timeout prints nothing: {stdout}"
     );
+}
+
+/// The real binary as the harness's hook of `run_id`/`node_id` runs it, with
+/// `stdin` as the hook's JSON input (CORE-349).
+async fn pdo_as_hook(
+    daemon: &TestDaemon,
+    run_id: &str,
+    args: &[&str],
+    stdin: &str,
+) -> (Option<i32>, String) {
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let (url, run_id, stdin) = (daemon.url(), run_id.to_string(), stdin.to_string());
+    let output = tokio::task::spawn_blocking(move || {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_pdo"))
+            .args(&args)
+            .env("PDO_RUN_ID", &run_id)
+            .env("PDO_NODE_ID", "worker")
+            .env("PDO_NODE_ITER", "1")
+            .env("PDO_DAEMON_URL", &url)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("failed to spawn pdo");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    })
+    .await
+    .expect("blocking task panicked");
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!stderr.contains("panicked"), "pdo panicked: {stderr}");
+    assert!(
+        output.stdout.is_empty(),
+        "a hook prints nothing on stdout, which the harness would parse"
+    );
+    (output.status.code(), stderr)
+}
+
+/// CORE-349: the hook before the native question tool declares the wait, the
+/// banner read off its JSON input; the hook after it lifts the wait.
+#[tokio::test]
+async fn the_hooks_of_the_native_question_tool_declare_then_lift_the_wait() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(&daemon, PARENT, None).await;
+    wait_node_status(&daemon, &run_id, "worker", "running").await;
+
+    let input = serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "AskUserQuestion",
+        "tool_input": { "questions": [
+            { "question": "Strip or card?" },
+            { "question": "Dark theme?" },
+            { "question": "Which font?" }
+        ] }
+    })
+    .to_string();
+    let (code, stderr) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--hook"], &input).await;
+    assert_eq!(code, Some(0), "stderr=\n{stderr}");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"]["worker"]["status"], "awaiting_user");
+    assert_eq!(run["awaiting_reason"], "Strip or card? (+2)");
+
+    let (code, stderr) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--lift"], "{}").await;
+    assert_eq!(code, Some(0), "stderr=\n{stderr}");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"]["worker"]["status"], "running");
+    let events = get_json(&daemon, &format!("/runs/{run_id}/events")).await;
+    let resumed = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|e| e["kind"] == "node_resumed")
+        .expect("node_resumed");
+    assert_eq!(resumed["payload"]["source"], "harness_answer");
+
+    // Nothing left to lift: exit 0, nothing written.
+    let n = events.as_array().unwrap().len();
+    let (code, _) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--lift"], "{}").await;
+    assert_eq!(code, Some(0));
+    let events = get_json(&daemon, &format!("/runs/{run_id}/events")).await;
+    assert_eq!(events.as_array().unwrap().len(), n);
+}
+
+/// An unreadable hook input still declares the wait, without a message.
+#[tokio::test]
+async fn an_unreadable_hook_input_declares_the_wait_without_a_message() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(&daemon, PARENT, None).await;
+    wait_node_status(&daemon, &run_id, "worker", "running").await;
+
+    let (code, stderr) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--hook"], "not json").await;
+    assert_eq!(code, Some(0), "stderr=\n{stderr}");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"]["worker"]["status"], "awaiting_user");
+    assert!(run["awaiting_reason"].is_null(), "{run}");
+}
+
+/// The hook modes stay out of the help: they are not an agent's commands.
+#[test]
+fn the_hook_modes_are_out_of_the_help() {
+    let output = Command::new(env!("CARGO_BIN_EXE_pdo"))
+        .args(["wait-user", "--help"])
+        .output()
+        .unwrap();
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(help.contains("--message"), "{help}");
+    assert!(!help.contains("--lift"), "{help}");
+    assert!(!help.contains("--hook"), "{help}");
 }

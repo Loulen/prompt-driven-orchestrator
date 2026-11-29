@@ -205,9 +205,11 @@ Two flags of a node, apart from its type (`agent`, `script`): **Interactive** (a
 Turn **Interactive** on and a human talks to the node. When its agent needs you (a question, a
 choice, a review), it declares the wait with `pdo wait-user --message "<question>"`: the node and its
 run turn **awaiting you**, with the question on the banner. You reply in the node's terminal, and
-your Enter lifts the wait. PDO never infers a wait from a silence. The node's completion is guarded
-until you release it (« Auto-approve when ready », in the menu of **Approve ▾**) or approve it
-(**Approve**, greyed while a declared output is missing).
+your Enter lifts the wait. PDO never infers a wait from a silence. Under a harness with a native
+question tool (Claude Code's pick-list dialog), the dialog itself declares the wait, its first
+question on the banner, and your choice with the arrows and Enter lifts it; Esc keeps the wait.
+The node's completion is guarded until you release it (« Auto-approve when ready », in the menu of
+**Approve ▾**) or approve it (**Approve**, greyed while a declared output is missing).
 
 Any node can launch runs itself: `pdo run create` starts a child pipeline (the same one, or
 another), so pipelines run pipelines, and `pdo run wait` blocks until a child is done. The daemon
@@ -221,7 +223,8 @@ start.
 
 Decisions: [ADR-0064](adr/0064-la-provenance-parent-enfant-est-mecanique-et-la-liaison-orchestrateur-est-forte.md),
 [ADR-0068](adr/0068-la-liberation-de-la-completion-est-une-garde-du-daemon-pas-un-message-dans-le-pane.md),
-[ADR-0069](adr/0069-l-attente-utilisateur-est-declaree-par-l-agent-et-le-suivi-des-enfants-est-un-pull-bloquant.md).
+[ADR-0069](adr/0069-l-attente-utilisateur-est-declaree-par-l-agent-et-le-suivi-des-enfants-est-un-pull-bloquant.md),
+[the native question tool](adr/draft-l-outil-de-question-natif-declare-et-leve-l-attente-par-les-hooks-du-harnais.md).
 Commands: [`pdo wait-user`, `pdo run create`, `pdo run wait`](reference/cli.md#cli-commands).
 
 ## Agent profiles

@@ -779,6 +779,113 @@ mod tests {
         );
     }
 
+    /// The hook after the native question tool, through the session context's
+    /// use case — what `POST …/wait-user/lift` runs (CORE-349).
+    async fn lift_on_answer(t: &TestContexts, run_id: &str) -> bool {
+        t.contexts
+            .session
+            .lift_on_answer()
+            .execute(&pdo_kernel::Actor::LocalOperator, run_id, "griller", 1)
+            .await
+            .expect("an answer is never refused by state")
+    }
+
+    #[tokio::test]
+    async fn the_answer_to_a_native_question_lifts_a_declared_wait() {
+        let t = with_alive_sessions().await;
+        let run_id = "20261129-100000-a5c0001";
+        seed_started_node(&t, run_id, false).await;
+        let _ = post_wait_user(
+            &t,
+            run_id,
+            "griller",
+            serde_json::json!({ "iter": 1, "message": "Strip or card? (+1)" }),
+        )
+        .await;
+        assert_eq!(
+            projected(&t, run_id).await.awaiting_reason.as_deref(),
+            Some("Strip or card? (+1)")
+        );
+
+        assert!(lift_on_answer(&t, run_id).await);
+        let lifted = projected(&t, run_id).await;
+        assert_eq!(lifted.status, event_log::RunStatus::Running);
+        assert_eq!(
+            lifted.nodes["griller"].status,
+            event_log::NodeStatus::Running
+        );
+        let resumed = t
+            .events(run_id)
+            .await
+            .into_iter()
+            .rfind(|e| e.kind == event_log::EventKind::NodeResumed)
+            .expect("NodeResumed");
+        assert_eq!(resumed.payload.unwrap()["source"], "harness_answer");
+
+        // A second answer finds nothing to lift and writes nothing.
+        let n = t.events(run_id).await.len();
+        assert!(!lift_on_answer(&t, run_id).await);
+        assert_eq!(t.events(run_id).await.len(), n);
+    }
+
+    #[tokio::test]
+    async fn the_answer_to_a_native_question_never_releases_a_completion() {
+        let t = with_alive_sessions().await;
+        let run_id = "20261129-100000-a5c0002";
+        seed_started_node(&t, run_id, true).await;
+        complete_node_iteration(
+            &t.contexts.run,
+            run_id.into(),
+            "griller".into(),
+            1,
+            CompletionSource::Explicit,
+        )
+        .await;
+        let n = t.events(run_id).await.len();
+        assert!(!lift_on_answer(&t, run_id).await);
+        assert_eq!(t.events(run_id).await.len(), n, "nothing written");
+        assert_eq!(
+            projected(&t, run_id).await.nodes["griller"]
+                .awaiting
+                .as_ref()
+                .unwrap()
+                .cause,
+            event_log::AWAITING_CAUSE_COMPLETION_NOT_RELEASED
+        );
+    }
+
+    #[tokio::test]
+    async fn the_answer_to_a_native_question_never_lifts_children_pending() {
+        let t = with_alive_sessions().await;
+        let run_id = "20261129-100000-a5c0003";
+        seed_started_node(&t, run_id, false).await;
+        t.append(&event_log::Event {
+            id: None,
+            run_id: run_id.into(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind: event_log::EventKind::NodeAwaitingUser,
+            node_id: Some("griller".into()),
+            iter: Some(1),
+            payload: Some(serde_json::json!({
+                "reason": run_advance::BINDING_MARKER_REASON, "active": 1, "failed": 0
+            })),
+        })
+        .await;
+        let n = t.events(run_id).await.len();
+        assert!(!lift_on_answer(&t, run_id).await);
+        assert_eq!(t.events(run_id).await.len(), n);
+    }
+
+    #[tokio::test]
+    async fn the_answer_to_a_native_question_on_a_running_node_writes_nothing() {
+        let t = with_alive_sessions().await;
+        let run_id = "20261129-100000-a5c0004";
+        seed_started_node(&t, run_id, true).await;
+        let n = t.events(run_id).await.len();
+        assert!(!lift_on_answer(&t, run_id).await);
+        assert_eq!(t.events(run_id).await.len(), n);
+    }
+
     #[tokio::test]
     async fn a_declared_wait_is_not_an_incident_for_the_reopen_embedding() {
         let t = with_alive_sessions().await;

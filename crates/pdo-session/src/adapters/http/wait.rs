@@ -1,7 +1,9 @@
 //! `POST /runs/{run_id}/nodes/{node_id}/wait-user` — the declared wait (#588 /
 //! ADR-0069): the agent says it is waiting on its user; and
 //! `POST /sessions/{session_id}/wait-user`, the same from the agent of a
-//! Session hébergée (ADR-0092).
+//! Session hébergée (ADR-0092); and
+//! `POST /runs/{run_id}/nodes/{node_id}/wait-user/lift`, the harness's hook once
+//! the user answered its native question tool (CORE-349).
 
 use std::sync::Arc;
 
@@ -50,6 +52,39 @@ pub(super) async fn declare(
                 "noop": outcome == DeclareOutcome::Noop,
                 "refreshed": outcome == DeclareOutcome::Refreshed,
             })),
+        )
+            .into_response(),
+        Err(DeclareWaitError::Refused(denied)) => denied.into_response(),
+        Err(DeclareWaitError::Wait(refusal)) => wait_refused(&refusal, &run_id, &node_id, iter),
+    }
+}
+
+/// The body of `wait-user/lift`.
+#[derive(Deserialize, Default)]
+pub(super) struct LiftRequest {
+    #[serde(default)]
+    iter: Option<i64>,
+}
+
+/// `POST /runs/{run_id}/nodes/{node_id}/wait-user/lift` — the harness's hook
+/// after its native question tool (CORE-349): lifts a `declared` wait only;
+/// `lifted: false` for anything else, never a refusal by state.
+pub(super) async fn lift(
+    State(session): State<Arc<Session>>,
+    Extension(actor): Extension<Actor>,
+    AxumPath((run_id, node_id)): AxumPath<(String, String)>,
+    body: Option<Json<LiftRequest>>,
+) -> Response {
+    let Json(body) = body.unwrap_or_default();
+    let iter = body.iter.unwrap_or(1);
+    match session
+        .lift_on_answer()
+        .execute(&actor, &run_id, &node_id, iter)
+        .await
+    {
+        Ok(lifted) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "ok": true, "lifted": lifted })),
         )
             .into_response(),
         Err(DeclareWaitError::Refused(denied)) => denied.into_response(),

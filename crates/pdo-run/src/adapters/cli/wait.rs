@@ -1,4 +1,5 @@
-//! `pdo wait-user` and `pdo run wait`: declaring a wait on the user, and
+//! `pdo wait-user` and `pdo run wait`: declaring a wait on the user (by the
+//! agent, or by the harness's hooks around its native question tool), and
 //! waiting on the node's child runs.
 
 use pdo_kernel::actor::{SESSION_NODE_HEADER, SESSION_RUN_HEADER};
@@ -57,6 +58,65 @@ pub fn run_wait_user(message: Option<String>) -> std::process::ExitCode {
         "The wait lifts when the user answers in the PDO terminal (Enter) or releases completion.",
         message.as_deref(),
     )
+}
+
+/// The banner of the wait the harness's hook declares before its native
+/// question tool (CORE-349), read off the hook's JSON input on stdin. `None`
+/// when stdin is a terminal or its input cannot be read: the wait is then
+/// declared without a message, never refused.
+pub fn hook_banner_from_stdin() -> Option<String> {
+    use std::io::{IsTerminal, Read};
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return None;
+    }
+    let mut input = String::new();
+    stdin.lock().take(1 << 20).read_to_string(&mut input).ok()?;
+    pdo_session::domain::declared_wait::banner_from_hook_input(&input)
+}
+
+/// `pdo wait-user --lift` — the harness's hook once the user answered its
+/// native question tool (CORE-349): lifts the node's `declared` wait and nothing
+/// else. Exit `0` whether it lifted or found nothing to lift (a hosted session,
+/// a refused completion, a node that does not wait) · `1` daemon unreachable or
+/// not in a node session. Out of the help: never an agent's command.
+pub fn run_wait_user_lift() -> std::process::ExitCode {
+    if hosted_session_claim().is_some() {
+        return std::process::ExitCode::SUCCESS;
+    }
+    let Some((rid, nid)) = session_env_claim() else {
+        eprintln!("pdo wait-user --lift FAILED — not in a PDO node session");
+        return std::process::ExitCode::FAILURE;
+    };
+    let resp = reqwest::blocking::Client::builder()
+        .default_headers(pdo_kernel::env::cli_headers())
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .unwrap_or_default()
+        .post(format!(
+            "{}/runs/{rid}/nodes/{nid}/wait-user/lift",
+            cli_daemon_url()
+        ))
+        .header(SESSION_RUN_HEADER, &rid)
+        .header(SESSION_NODE_HEADER, &nid)
+        .json(&serde_json::json!({ "iter": cli_node_iter() }))
+        .send();
+    match resp {
+        Ok(r) if r.status().is_success() => std::process::ExitCode::SUCCESS,
+        Ok(r) => {
+            // A refusal by the extensions or a run that went away: nothing to
+            // lift from here, and the hook must never fail the tool.
+            eprintln!(
+                "pdo wait-user --lift: nothing lifted — daemon returned {}",
+                r.status()
+            );
+            std::process::ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("pdo wait-user --lift FAILED to reach the daemon — {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
 /// Send the declaration `request` of `who`'s wait and say its verdict, with

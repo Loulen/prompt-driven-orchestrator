@@ -19,10 +19,10 @@ tells them apart (`metier` vs `tech`, see `docs/agents/triage-labels.md`).
   `pdo` (`$(brew --prefix pdo-dist)/bin/pdo`). The `pdo` v1 has no `ext` subcommand: if
   `pdo ext pm help` answers `unrecognized subcommand 'ext'`, call the Distribution's binary by
   its full path.
-- **Backlog**: **`CORE`** (name `core`), for this repo `Loulen/PDO-v2`. The extensions' Backlogs
+- **Backlog**: **`CORE`** (name `core`), for this repo `Loulen/prompt-driven-orchestrator`. The extensions' Backlogs
   (`PM`, `IAM`) belong to `Loulen/pdo-extensions` (see its own `docs/agents/`).
-- **GitHub Issues**: the core's issues still open on GitHub stay there until they are closed; no
-  new item goes to GitHub.
+- **GitHub Issues**: reserved for reports from people outside Ippon (see
+  `docs/agents/issue-tracker.md` › External reports). No internal item goes there.
 
 ## Agent queue (story selection)
 
@@ -31,7 +31,8 @@ never picks one on its own.
 
 ## Taking a batch: one story per batch
 
-The maintainer drops raw items into the Backlog (`type=metier`, `To do`) and later takes a
+The maintainer drops raw items into the Backlog (`type=metier`, `Needs triage`, the board entry
+where « Auto Triage » sorts them into `Auto candidate` or `To grill`) and later takes a
 **batch** of them. Grilling a batch:
 
 1. creates **one** story (`type=metier`) that consolidates the batch, in the layout of
@@ -48,7 +49,8 @@ A deleted Tâche loses its ID (unlike a moved one): the « ex CORE-n » mention 
 ## Commands / gestures
 
 ```bash
-pdo ext pm tache list --backlog CORE --status "To do"              # LIST the items
+pdo ext pm tache list --backlog CORE --status "Needs triage"       # LIST the raw items
+pdo ext pm tache list --backlog CORE --status "To grill"           # LIST the items to grill
 pdo ext pm tache show CORE-8 ; pdo ext pm commentaire list CORE-8  # READ a story and its thread
 pdo ext pm tache create "<titre>" --backlog CORE --set "type=metier" --status "In progress" \
   --body-file us.md                                                # CREATE the batch story
@@ -67,5 +69,5 @@ references on the story. The **spec** is a **sub-page of the story** (`page crea
     story (type=metier, In progress)
       ├─ /grill-with-docs → CONTEXT.md + ADRs   (on integration/<story-ID>-<slug>)
       ├─ /to-spec         → the spec, a sub-page of the story
-      └─ /to-tickets      → technical Tâches (type=tech), in the story's Relation `tasks`
+      └─ /to-tickets      → technical Tâches (type=tech, Full auto), in the story's Relation `tasks`
           └─ implementation (see git-flow); the story is Done when integration → main is merged

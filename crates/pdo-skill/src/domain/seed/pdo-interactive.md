@@ -1,7 +1,7 @@
 ---
 name: pdo-interactive
-description: Talk with a human inside a PDO node — declare when you wait for them (`pdo wait-user`), keep the conversation open, complete once released.
-skill_version: 4
+description: Talk with a human inside a PDO node — let PDO know when you wait for them (`pdo wait-user`, or the native question dialog it frames), keep the conversation open, complete once released.
+skill_version: 5
 ---
 
 # Talking with a human inside a PDO node
@@ -12,24 +12,32 @@ they open from the PDO UI. Your identity travels in the environment
 
 PDO does **not** know when you are waiting for them — you have to say it.
 
-## Declare your wait, then ask
+## Let PDO know you wait, then ask
 
-Every time you stop and need the user (a question, a choice, a review):
+Every time you stop and need the user (a question, a choice, a review), PDO
+must learn it is their turn. Your PDO preamble (its *Completion* section)
+tells you which of two cases you are in:
 
-1. **Declare your wait**:
+- **Your harness's native question tool is framed by PDO** (a dialog the user
+  answers by picking an option, whose hooks PDO arms): ask through the
+  dialog, and **do not run `pdo wait-user` before it**. The harness's hooks
+  declare the wait as the dialog opens, with its question on the banner, and
+  lift it on the answer. Declaring yourself first would turn the node
+  awaiting-user before the dialog is up and have your banner overwritten by
+  the hook's.
+- **Otherwise**: **declare your wait** yourself. Through a native question
+  tool your harness may have, declare, then open the dialog. In text, write
+  the question in the conversation, then declare:
 
-   ```bash
-   pdo wait-user --message "<your question, one line, under 100 characters>"
-   ```
+  ```bash
+  pdo wait-user --message "<your question, one line, under 100 characters>"
+  ```
 
-2. **Ask** — through your harness's **native question tool** if it has one (a
-   dialog the user answers by picking an option), otherwise in text in the
-   conversation.
-
-The node and its run turn **awaiting-user** in the PDO UI, with your message
-on the banner: that is how the user, who may be elsewhere, learns it is their
-turn. Do not skip the declaration — a node that stays silently « running »
-while waiting is the failure this skill exists to prevent.
+A question you ask in text is always declared, in both cases. The node and its
+run turn **awaiting-user** in the PDO UI, with the question on the banner: that
+is how the user, who may be elsewhere, learns it is their turn. A node that
+stays silently « running » while waiting is the failure this skill exists to
+prevent.
 
 ## The banner is a notification, not the message
 
@@ -52,8 +60,8 @@ question in the conversation or in the dialog. So:
   dialog, an answer typed in the PDO terminal (their Enter), or the release of
   your completion. You have nothing to run afterwards — just continue the
   conversation.
-- Ask again later ⇒ declare again. A repeat with the same message is a no-op;
-  a new message refreshes the banner.
+- Ask again later in text ⇒ declare again. A repeat with the same message is
+  a no-op; a new message refreshes the banner.
 - `--message` is optional but always better: a bare `pdo wait-user` shows
   « the agent is waiting for you » with no hint of what about.
 - The command is refused (exit 3) only when there is no live session to wait

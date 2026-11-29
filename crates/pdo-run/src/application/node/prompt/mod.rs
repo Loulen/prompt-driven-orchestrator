@@ -160,6 +160,19 @@ pub struct AugmentContext<'a> {
     /// the machine's address by default); `None` only for a context built
     /// without a launch, and the preamble then says nothing of it.
     pub public_url: Option<&'a str>,
+    /// The node's harness declares a native question tool PDO frames with its
+    /// hooks (CORE-349 / CORE-350): they declare the wait as the dialog opens,
+    /// so the preamble tells the agent not to declare it itself before the
+    /// dialog. Precomputed off the harness catalogue at spawn, like the other
+    /// fields; `false` for a script node or a context built without a launch.
+    pub question_tool_framed: bool,
+}
+
+/// Whether `harness` declares a native question tool PDO frames with its hooks
+/// ([`AugmentContext::question_tool_framed`]): read off the catalogue
+/// (ADR-0051), never off the name. `None` (a script node) frames nothing.
+pub fn question_tool_framed(harness: Option<&str>) -> bool {
+    harness.is_some_and(|h| pdo_harness::probes::question_tool(h).is_some())
 }
 
 pub fn build_full_prompt(ctx: &AugmentContext<'_>, role_prompt: &str) -> String {
@@ -281,6 +294,7 @@ mod tests {
             partial_outputs: &[],
             extension_preamble: None,
             public_url: None,
+            question_tool_framed: false,
         }
     }
 
@@ -817,16 +831,10 @@ mod tests {
         assert!(!preamble.contains("pdo page mount"));
     }
 
-    #[test]
-    fn the_preamble_says_declare_then_the_native_question_tool_or_text() {
-        // CORE-349: generic over harnesses — declare the wait, then the native
-        // question tool if the harness has one, otherwise text; the hook's
-        // `--lift` / `--hook` are never an agent's command.
-        let pipeline = sample_pipeline();
-        let vars = HashMap::new();
-        let preamble = build_preamble(&sample_ctx(&pipeline, &pipeline.nodes[0], &vars));
-        assert!(preamble.contains("native question tool if it has one"));
-        assert!(preamble.contains("otherwise in text"));
+    /// The question block of the preamble, generic over harnesses whichever
+    /// branch it takes: no tool name, never the hooks' `--lift` / `--hook`.
+    fn assert_generic_question_block(preamble: &str) {
+        assert!(preamble.contains("pdo wait-user --message"));
         assert!(preamble.contains("do not also write the question in text"));
         assert!(preamble.contains("does not fit the dialog"));
         assert!(preamble.contains("« my previous message »"));
@@ -836,6 +844,40 @@ mod tests {
         );
         assert!(!preamble.contains("--lift"));
         assert!(!preamble.contains("--hook"));
+    }
+
+    #[test]
+    fn without_a_framed_question_tool_the_preamble_says_declare_then_ask() {
+        // CORE-349: a harness PDO does not frame — declare the wait, then the
+        // native question tool if the harness has one, otherwise text.
+        let pipeline = sample_pipeline();
+        let vars = HashMap::new();
+        let preamble = build_preamble(&sample_ctx(&pipeline, &pipeline.nodes[0], &vars));
+        assert!(preamble.contains("declare it instead of waiting silently"));
+        assert!(preamble.contains("native question tool if it has one"));
+        assert!(preamble.contains("declare, then open the dialog"));
+        assert!(preamble.contains("write it in text, then declare it"));
+        assert!(!preamble.contains("do not run `pdo wait-user` before the dialog"));
+        assert_generic_question_block(&preamble);
+    }
+
+    #[test]
+    fn with_a_framed_question_tool_the_preamble_says_no_wait_user_before_the_dialog() {
+        // CORE-350: the harness's hooks declare the wait as the dialog opens —
+        // no `pdo wait-user` of the agent's own before it; a question asked in
+        // text is still declared.
+        let pipeline = sample_pipeline();
+        let vars = HashMap::new();
+        let ctx = AugmentContext {
+            question_tool_framed: true,
+            ..sample_ctx(&pipeline, &pipeline.nodes[0], &vars)
+        };
+        let preamble = build_preamble(&ctx);
+        assert!(preamble.contains("do not run `pdo wait-user` before the dialog"));
+        assert!(preamble.contains("hooks declare the wait as it opens"));
+        assert!(preamble.contains("asked in text, then declared instead of waiting silently"));
+        assert!(!preamble.contains("if it has one"));
+        assert_generic_question_block(&preamble);
     }
 
     #[test]

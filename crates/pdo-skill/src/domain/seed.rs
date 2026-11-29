@@ -26,6 +26,10 @@ pub const SEEDED_SKILL_MD: &str = include_str!("seed/pdo-orchestrate.md");
 /// v4 (CORE-349): declare the wait, then ask through the harness's native
 /// question tool if it has one, otherwise in text; with the dialog, only the
 /// context goes in text.
+///
+/// v5 (CORE-350): with the native question tool PDO frames, no `pdo wait-user`
+/// before the dialog — the harness's hooks declare it; a question asked in text
+/// is still declared.
 pub const INTERACTIVE_SKILL_MD: &str = include_str!("seed/pdo-interactive.md");
 
 /// One skill PDO seeds at startup: its bank id (also its name) and the built-in
@@ -96,12 +100,9 @@ mod tests {
         // written in the conversation before the call.
         assert!(INTERACTIVE_SKILL_MD.contains("The banner is a notification, not the message"));
         assert!(INTERACTIVE_SKILL_MD.contains("Never refer the user to « my previous message »"));
-        // v4 (CORE-349): declare, then the harness's native question tool if it
-        // has one, otherwise text; with the dialog, only the context in text.
-        assert!(INTERACTIVE_SKILL_MD.contains("skill_version: 4"));
-        assert!(INTERACTIVE_SKILL_MD.contains("Declare your wait, then ask"));
+        // v4 (CORE-349): the harness's native question tool; with the dialog,
+        // only the context in text.
         assert!(INTERACTIVE_SKILL_MD.contains("native question tool"));
-        assert!(INTERACTIVE_SKILL_MD.contains("otherwise in text"));
         assert!(INTERACTIVE_SKILL_MD.contains("do not also write the question in text"));
         assert!(INTERACTIVE_SKILL_MD.contains("does not fit the dialog"));
         assert!(!INTERACTIVE_SKILL_MD.contains("--lift"));
@@ -110,6 +111,17 @@ mod tests {
             !INTERACTIVE_SKILL_MD.contains("AskUserQuestion"),
             "generic over harnesses"
         );
+        // v5 (CORE-350): with the native question tool PDO frames, the
+        // harness's hooks declare the wait — no `pdo wait-user` before the
+        // dialog; otherwise declare, then ask; a question in text is declared.
+        assert!(INTERACTIVE_SKILL_MD.contains("skill_version: 5"));
+        assert!(INTERACTIVE_SKILL_MD.contains("## Let PDO know you wait, then ask"));
+        assert!(!INTERACTIVE_SKILL_MD.contains("## Declare your wait, then ask"));
+        assert!(INTERACTIVE_SKILL_MD.contains("native question tool is framed by PDO"));
+        assert!(INTERACTIVE_SKILL_MD.contains("do not run `pdo wait-user` before it"));
+        assert!(INTERACTIVE_SKILL_MD.contains("declare the wait as the dialog opens"));
+        assert!(INTERACTIVE_SKILL_MD.contains("declare, then open the dialog"));
+        assert!(INTERACTIVE_SKILL_MD.contains("A question you ask in text is always declared"));
         // The orchestrate skill's v4 guidance is the blocking pull with no
         // timeout, in the background when the harness offers it: no polling
         // loop, no `sleep`, and the run's state read in one line.

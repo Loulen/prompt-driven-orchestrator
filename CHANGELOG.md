@@ -31,9 +31,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `--lift` lifts the node's wait when its cause is `declared`, never a refused completion nor a
   `children_pending` marker. New route `POST /runs/{run_id}/nodes/{node_id}/wait-user/lift`. The
   event log gains a `NodeResumed` source, `harness_answer`.
-- Agent instructions: the seeded skill `pdo-interactive` (`skill_version` 4) and the common preamble
-  say, for every harness: declare the wait, then ask through the harness's native question tool if
-  it has one, otherwise in text; with the dialog, only the context goes in text.
+- Agent instructions: the seeded skill `pdo-interactive` (`skill_version` 5) and the common preamble
+  stay generic over harnesses. On a node whose harness declares a native question tool PDO frames,
+  the preamble tells the agent to ask through the dialog without running `pdo wait-user` before it:
+  the harness's hooks declare the wait, so the node no longer turns "Awaiting you" seconds before
+  the dialog, nor does the hook's banner overwrite the agent's. Elsewhere the agent declares the
+  wait, then asks through the harness's native question tool if it has one, otherwise in text. A
+  question asked in text is always declared; with the dialog, only the context goes in text.
 - Contributor skills: the `grilling` copy follows its upstream and routes a round through the
   harness's native question tool.
 

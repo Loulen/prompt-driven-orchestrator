@@ -32,11 +32,16 @@ Les hooks sont armés indépendamment de l'auto-complétion de fin de tour (ADR-
 documentée aux agents. Elle ne lève que l'attente `declared` du nœud de son jeton ; une attente
 `completion_not_released` ou `children_pending` ne bouge pas.
 
-**3. Un seul geste pour l'agent, sous tout harnais.** L'agent déclare toujours son attente
-(`pdo wait-user`) avant de poser sa question, par l'outil natif de son harnais s'il en a un,
-sinon en texte. Sous un harnais branché, la déclaration du hook en est le filet ; sous un harnais
-qui aurait un outil natif sans hooks branchés, le nœud passe bien en attente, et la levée attend
-la prochaine frappe humaine.
+**3. Avec l'outil natif branché, l'agent ne déclare pas lui-même.** Sous un harnais dont PDO
+encadre l'outil natif, l'agent ouvre le dialogue sans lancer `pdo wait-user` avant : le hook
+déclare l'attente à l'ouverture. Une déclaration de l'agent en plus ferait passer le nœud
+« Awaiting you » quelques secondes avant le dialogue, et le message du hook écraserait le sien
+(retour du FP de CORE-349, CORE-350). Le préambule ne donne cette consigne qu'au nœud dont le
+harnais déclare la capacité au catalogue, lue au lancement ; ailleurs, l'agent déclare son
+attente, puis pose sa question par l'outil natif de son harnais s'il en a un (le nœud passe en
+attente, la levée attend la prochaine frappe humaine), sinon en texte. Une question posée en
+texte se déclare toujours. Le skill `pdo-interactive`, statique, décrit les deux cas et renvoie
+au préambule. Les énoncés restent génériques sur les harnais.
 
 **4. Échap garde l'attente.** Un dialogue annulé laisse le nœud `awaiting_user` : l'agent est à
 l'arrêt et attend une saisie, que la frappe humaine lève comme avant.

@@ -186,7 +186,7 @@ pub(super) fn push_public_url(preamble: &mut String, ctx: &AugmentContext<'_>) {
 }
 
 /// How the node completes, fails, skips or waits on its user.
-pub(super) fn push_completion(preamble: &mut String) {
+pub(super) fn push_completion(preamble: &mut String, question_tool_framed: bool) {
     // #588 / ADR-0069 §2: ONE Completion block for every agentic node. The
     // preamble says nothing about interactivity or orchestration — those
     // conducts arrive through the toggle skills (`/pdo-interactive`,
@@ -222,20 +222,36 @@ pub(super) fn push_completion(preamble: &mut String) {
          the run as `skipped` (not `failed`) and short-circuits downstream:\n\
          ```\n\
          pdo skip --reason \"<why there is nothing to do>\"\n\
-         ```\n\n\
-         If you are blocked on a question only your user can answer, declare it \
-         instead of waiting silently:\n\
-         ```\n\
+         ```\n\n",
+    );
+    preamble.push_str(if question_tool_framed {
+        // CORE-350: the harness's hooks declare the wait as the dialog opens; a
+        // declaration of the agent's own would turn the node awaiting-user
+        // before the dialog is up and have its banner overwritten by the hook.
+        "If you are blocked on a question only your user can answer, ask it \
+         through your harness's native question tool (a dialog the user answers \
+         by picking an option), and do not run `pdo wait-user` before the dialog: \
+         your harness's hooks declare the wait as it opens, with its question on \
+         the banner, and lift it on the answer. With the dialog, do not also write \
+         the question in text: write only the context the user needs to choose. \
+         A question that does not fit the dialog (open, or with long options) is \
+         asked in text, then declared instead of waiting silently:\n"
+    } else {
+        "If you are blocked on a question only your user can answer, declare it \
+         instead of waiting silently, and ask it through your harness's native \
+         question tool if it has one (a dialog the user answers by picking an \
+         option): declare, then open the dialog. With the dialog, do not also \
+         write the question in text: write only the context the user needs to \
+         choose. Otherwise, or for a question that does not fit the dialog \
+         (open, or with long options), write it in text, then declare it with:\n"
+    });
+    preamble.push_str(
+        "```\n\
          pdo wait-user --message \"<your question, under 100 characters>\"\n\
          ```\n\
-         Then ask through your harness's native question tool if it has one (a \
-         dialog the user answers by picking an option), otherwise in text. With \
-         the dialog, do not also write the question in text: write only the \
-         context the user needs to choose. A question that does not fit the \
-         dialog (open, or with long options) is asked in text. Never refer the \
-         user to « my previous message »: they may not have it on screen.\n\
-         The run turns awaiting-user with your question on its banner; the wait \
-         lifts by itself when the user answers, in the dialog or in the PDO \
+         Never refer the user to « my previous message »: they may not have it on \
+         screen. The run turns awaiting-user with your question on its banner; the \
+         wait lifts by itself when the user answers, in the dialog or in the PDO \
          terminal. The command returns at once — never block or poll for the \
          answer.\n\n",
     );

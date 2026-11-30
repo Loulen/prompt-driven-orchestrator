@@ -4,10 +4,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use pdo_session::application::ports::Tmux;
-use pdo_session::domain::launch::SessionTail;
+use pdo_runner::application::{LaunchError, Runner};
+use pdo_runner::domain::contract::{NodeCommand, Sequenced};
 
-use crate::application::sandbox::SandboxExec;
 use crate::domain::state::NodeStatus;
 use crate::domain::{blackboard, event, state};
 use pdo_harness::registry;
@@ -28,10 +27,12 @@ pub struct StartNodeParams<'a> {
     pub pipeline_path: &'a Path,
     pub resolved_vars: &'a HashMap<String, serde_yaml::Value>,
     pub daemon_port: u16,
-    /// `None` → real claude.
-    pub tmux_cmd_override: Option<&'a str>,
-    /// `None` → real `docker`. Used only when `run_state.sandbox != off`.
-    pub docker_cmd_override: Option<&'a str>,
+    /// The Runner that prepares the NodeRun's workspace and launches its
+    /// session (CORE-387).
+    pub runner: &'a dyn Runner,
+    /// The Tentative this start opens: one past the attempts the log holds for
+    /// the iteration (`crate::domain::attempt::next_attempt`).
+    pub attempt: u32,
     /// Instance-wide default model, pre-resolved by the caller: `start_node` is
     /// sync and DB-less, so it cannot read it itself. The node's own `model:`
     /// still wins over it.
@@ -55,11 +56,6 @@ pub struct StartNodeParams<'a> {
     /// honours the **disk tier**, so a force-spawn reaches a user-declared harness
     /// exactly like the scheduler does; `None` is the embedded floor only.
     pub harness_registry: Option<&'a registry::HarnessRegistry>,
-    /// Host `$HOME` for a sandboxed Run (#708): the root under which the resolved
-    /// harness's staging set is filled at this spawn, mirroring `spawn_node`. `None`
-    /// on the host path and when the daemon cannot resolve `$HOME` — the set is then
-    /// not filled here (a scheduler spawn or the manager already did, idempotently).
-    pub sandbox_home_root: Option<&'a Path>,
     /// What the extensions add to this launch (API 0.8), pre-resolved by the
     /// caller like [`Self::default_model`]: `start_node` is sync.
     pub extension: pdo_kernel::extension_host::NodeContribution,
@@ -73,43 +69,10 @@ pub struct StartNodeParams<'a> {
 /// spawn an *intention* the caller executes only after the append puts that order
 /// in the type, so the wrong order is not expressible. Don't collapse it back
 /// into a direct spawn.
-///
-/// Owns its data because [`SessionTail`] and the sandbox wrap borrow; both are
-/// rebuilt in [`StartNodeSpawn::execute`].
 pub struct StartNodeSpawn {
     pub session_name: String,
-    pub(super) prompt: String,
-    pub(super) working_dir: PathBuf,
-    pub(super) run_id: String,
-    pub(super) node_id: String,
-    pub(super) iter: i64,
-    pub(super) daemon_port: u16,
-    pub(super) tmux_cmd_override: Option<String>,
-    pub(super) tail: StartNodeTail,
-    /// The `docker exec` into the Run's container, when sandboxed.
-    pub(super) sandbox: Option<SandboxExec>,
-    /// Arm the turn-end `Stop` hook (already ANDed with `!is_script`).
-    pub(super) inject_hook: bool,
-    /// The extensions' variables (API 0.8).
-    pub(super) extension_env: Vec<(String, String)>,
-}
-
-/// Owned mirror of [`SessionTail`] — the borrowing enum
-/// cannot be carried across the append.
-pub(super) enum StartNodeTail {
-    Agent {
-        /// The resolved harness descriptor. Boxed so the wide descriptor does not
-        /// bloat every `StartNodeTail` (`clippy::large_enum_variant`).
-        harness: Box<registry::HarnessDescriptor>,
-        model: Option<String>,
-        effort: Option<String>,
-        /// The pinned Claude Code session id. `None` for a script node.
-        session_id: Option<String>,
-    },
-    Script {
-        timeout_secs: u64,
-        env: Vec<(String, String)>,
-    },
+    /// The Commande de nœud the Runner launches (CORE-387).
+    pub(super) command: NodeCommand,
 }
 
 impl StartNodeSpawn {
@@ -119,39 +82,8 @@ impl StartNodeSpawn {
     /// The deliberate trade: if the append succeeds and this fails, the run has a
     /// `NodeStarted` with no session — a *visible* failure (ADR-0032 makes session
     /// death loud) rather than the silent orphan of the other order.
-    pub fn execute(&self, tmux: &dyn Tmux) -> anyhow::Result<()> {
-        let tail = match &self.tail {
-            StartNodeTail::Agent {
-                harness,
-                model,
-                effort,
-                session_id,
-            } => SessionTail::Agent {
-                harness: harness.as_ref(),
-                model: model.as_deref(),
-                effort: effort.as_deref(),
-                session_id: session_id.as_deref(),
-            },
-            StartNodeTail::Script { timeout_secs, env } => SessionTail::Script {
-                timeout_secs: *timeout_secs,
-                env,
-            },
-        };
-        pdo_session::application::launch::spawn(
-            tmux,
-            &self.session_name,
-            &self.prompt,
-            &self.working_dir,
-            &self.run_id,
-            &self.node_id,
-            self.iter,
-            self.daemon_port,
-            self.tmux_cmd_override.as_deref(),
-            tail,
-            self.sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
-            self.inject_hook,
-            &self.extension_env,
-        )
+    pub fn execute(&self, runner: &dyn Runner) -> Result<Sequenced, LaunchError> {
+        runner.launch_node(&self.command)
     }
 }
 

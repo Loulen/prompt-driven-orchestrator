@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use pdo_harness::adapters::transcript_reader::TranscriptReader;
 use pdo_harness::transcript::TranscriptPage;
-use pdo_sandbox::adapters::staging::stores::{transcripts_root, HarnessStores};
+use pdo_runner::application::sandboxes::TranscriptLocations;
 
 use crate::application::events::load_projected;
 use crate::application::node::launch::{
@@ -23,7 +23,6 @@ use crate::application::node::launch::{
     find_launch_session_id, find_node_type, node_run_isolation,
 };
 use crate::application::paths::effective_repo_root;
-use crate::application::sandbox::sandbox_home_roots;
 use crate::domain::{event, state};
 use crate::Runs;
 
@@ -42,12 +41,6 @@ pub enum TranscriptSource {
     File { harness: String, path: PathBuf },
 }
 
-/// The store roots of a Run, injected so the resolution stays path math.
-pub struct StoreRoots {
-    pub home_root: PathBuf,
-    pub sandbox_root: PathBuf,
-}
-
 /// Resolve the transcript of `(node_id, iter)` from the Run's events.
 pub fn locate(
     events: &[event::Event],
@@ -55,7 +48,7 @@ pub fn locate(
     repo_root: &Path,
     node_id: &str,
     iter: i64,
-    roots: &StoreRoots,
+    roots: &TranscriptLocations,
 ) -> TranscriptSource {
     if matches!(find_node_type(run_state, node_id), Some(kind) if kind != "agent") {
         return TranscriptSource::Unavailable { harness: None };
@@ -82,15 +75,13 @@ pub fn locate(
     }
     let run_id = run_state.run_id.as_str();
     let working_dir = if node_run_isolation(events, run_state, node_id, iter) {
-        pdo_workspace::adapters::git::worktrees::sub_worktree_path(repo_root, run_id, node_id, iter)
+        pdo_workspace::domain::worktree_layout::sub_worktree_path(repo_root, run_id, node_id, iter)
     } else {
-        pdo_workspace::adapters::git::worktrees::worktree_dir_for_run(repo_root, run_id)
+        pdo_workspace::domain::worktree_layout::worktree_dir_for_run(repo_root, run_id)
     };
-    let sandboxed = !run_state.sandbox.is_off();
-    let claude_root = find_launch_claude_root(events, node_id, iter).unwrap_or_else(|| {
-        transcripts_root(sandboxed, run_id, &roots.home_root, &roots.sandbox_root)
-    });
-    let stores = HarnessStores::for_run(sandboxed, run_id, &roots.home_root, &roots.sandbox_root);
+    let claude_root = find_launch_claude_root(events, node_id, iter)
+        .unwrap_or_else(|| roots.projects_root.clone());
+    let stores = &roots.stores;
     let session_id = find_launch_session_id(events, node_id, iter);
     match pdo_harness::adapters::transcripts::resolve_transcript(
         &harness,
@@ -196,20 +187,19 @@ pub struct RunTranscripts {
     pub events: Vec<event::Event>,
     pub run_state: state::RunState,
     repo_root: PathBuf,
-    roots: StoreRoots,
+    roots: TranscriptLocations,
 }
 
 impl RunTranscripts {
     /// Load the Run `run_id`; the error is the response to answer.
     pub async fn load(state: &Runs, run_id: &str) -> Result<Self, Box<Response>> {
         let (events, run_state) = load_projected(state, run_id).await?;
-        let roots = match sandbox_home_roots(state) {
-            Ok((home_root, sandbox_root)) => StoreRoots {
-                home_root,
-                sandbox_root,
-            },
-            Err(e) => return Err(Box::new(internal(format!("{e:#}")))),
-        };
+        if let Err(e) = state.runner().home_roots() {
+            return Err(Box::new(internal(format!("{e:#}"))));
+        }
+        let roots = state
+            .runner()
+            .transcript_locations(run_id, !run_state.sandbox.is_off());
         let repo_root = effective_repo_root(state, &run_state);
         Ok(RunTranscripts {
             events,

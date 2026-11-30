@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::test_support::{runner, FakeTmux, LossySink};
+use super::testing::{runner, FakeTmux, LossySink};
 use crate::application::{LaunchError, Runner, RunnerLink};
 use crate::domain::contract::{AttemptKey, Hello, NodeCommand, NodeTail, RunnerEvent, Sequenced};
 use crate::domain::guarantees::Admission;
@@ -77,7 +77,11 @@ fn a_reliable_event_lost_twice_is_sent_until_acknowledged_and_applied_once() {
     *sink.drop_first.lock().unwrap() = 2;
     let runner = runner(Arc::new(FakeTmux::default()), sink.clone());
     let link = RunnerLink::open(runner.clone()).unwrap();
-    runner.launch_node(&command(dir.path(), 1)).unwrap(); // lost (1)
+    // The reply to the launch never reached the decision side (it went down
+    // before acknowledging it): the Runner keeps it and sends it again.
+    let reply = runner.launch_node(&command(dir.path(), 1)).unwrap();
+    assert_eq!(runner.unacknowledged(), vec![reply]);
+    runner.resend_unacknowledged(); // lost (1)
     runner.resend_unacknowledged(); // lost (2)
     runner.resend_unacknowledged(); // arrives
     runner.resend_unacknowledged(); // arrives again
@@ -146,4 +150,57 @@ fn the_inventory_says_which_sessions_live() {
         live.iter().map(|l| l.session_alive).collect::<Vec<_>>(),
         vec![true, false]
     );
+}
+
+fn init_test_repo(dir: &std::path::Path) {
+    let run = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    };
+    run(&["init"]);
+    run(&["config", "user.email", "test@test.com"]);
+    run(&["config", "user.name", "Test"]);
+    std::fs::write(dir.join("README.md"), "# test\n").unwrap();
+    run(&["add", "README.md"]);
+    run(&["commit", "-m", "initial"]);
+}
+
+/// The real `git merge-base --is-ancestor` behind the boot recovery's
+/// merged-without-event probe.
+#[test]
+fn branch_is_merged_into_tracks_ancestry() {
+    use crate::application::reads::Reads;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    init_test_repo(root);
+    let runner = runner(
+        Arc::new(FakeTmux::default()),
+        Arc::new(LossySink::default()),
+    );
+    let (pipeline_branch, sub_branch) = ("pdo/run-r", "pdo/sub-r-impl-iter-1");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    git(&["branch", pipeline_branch]);
+    git(&["checkout", "-b", sub_branch]);
+    std::fs::write(root.join("work.txt"), "node work\n").unwrap();
+    git(&["add", "work.txt"]);
+    git(&["commit", "-m", "node work"]);
+    git(&["checkout", pipeline_branch]);
+    git(&["merge", "--no-ff", "--no-edit", sub_branch]);
+    assert!(runner.branch_is_merged_into(root, sub_branch, pipeline_branch));
+
+    git(&["checkout", sub_branch]);
+    std::fs::write(root.join("more.txt"), "extra\n").unwrap();
+    git(&["add", "more.txt"]);
+    git(&["commit", "-m", "extra unmerged work"]);
+    assert!(!runner.branch_is_merged_into(root, sub_branch, pipeline_branch));
+    assert!(!runner.branch_is_merged_into(root, "pdo/sub-does-not-exist", pipeline_branch));
 }

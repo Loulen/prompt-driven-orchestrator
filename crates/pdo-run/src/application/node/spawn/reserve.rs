@@ -9,12 +9,10 @@ use tracing::warn;
 
 use super::interrupts::*;
 use super::*;
-use crate::application::events::append_event_with;
-use crate::application::events::reload_run_state_with;
+use crate::application::events::{append_event_with, reload_run_state_with};
 use crate::application::node::prompt as prompt_augmenter;
 use crate::application::supervision::panic_payload_message;
-use crate::domain::event;
-use crate::domain::input_resolution;
+use crate::domain::{event, input_resolution};
 use pdo_pipeline::domain::pipeline;
 
 use super::Plan;
@@ -42,6 +40,7 @@ pub(super) async fn reserve(
         resolved_effort,
         session_id,
         extension,
+        attempt,
     } = plan;
     let run_sandboxed = *run_sandboxed;
     let has_sub_worktree = wt.has_sub_worktree;
@@ -176,6 +175,7 @@ pub(super) async fn reserve(
         // fresh agent as input to build on. Empty on a first spawn — and (#796) a
         // file older than the run itself is not this run's attempt.
         let partial_outputs = prompt_augmenter::surviving_partial_outputs(
+            deps.runner,
             node,
             spawn_ctx.artifacts_dir,
             iter,
@@ -305,8 +305,9 @@ pub(super) async fn reserve(
                 "base_sha": spawn_base_sha,
                 // CORE-231: a non-isolated node's delivery `before`; `null` if isolated.
                 "run_head_sha": (!has_sub_worktree)
-                    .then(|| pdo_workspace::adapters::git::revisions::rev_parse(working_dir, "HEAD"))
+                    .then(|| deps.runner.rev_parse(working_dir, "HEAD"))
                     .flatten(),
+                "attempt": attempt, // CORE-387: the Tentative this launch opens.
             })),
         };
         freeze_extension_env(&mut node_started, extension);
@@ -337,26 +338,16 @@ pub(super) async fn reserve(
 
     let (full_prompt, script_env) = match span_outcome {
         Ok(Ok(pair)) => pair,
-        Ok(Err(e)) => {
-            let reason = format!("spawn of node {} aborted before start: {e}", node.id);
-            interrupt_spawn_before_start(
-                deps,
-                spawn_ctx.repo_root,
-                run_id,
-                &node.id,
-                iter,
-                orphan_to_reap.as_ref(),
-                &reason,
-            )
-            .await;
-            return Err(SpawnOutcome::Failed { reason });
-        }
-        Err(panic) => {
-            let reason = format!(
-                "spawn of node {} panicked before start: {}",
-                node.id,
-                panic_payload_message(panic.as_ref())
-            );
+        failed => {
+            let reason = match failed {
+                Ok(Err(e)) => format!("spawn of node {} aborted before start: {e}", node.id),
+                Err(panic) => format!(
+                    "spawn of node {} panicked before start: {}",
+                    node.id,
+                    panic_payload_message(panic.as_ref())
+                ),
+                Ok(Ok(_)) => unreachable!("matched above"),
+            };
             interrupt_spawn_before_start(
                 deps,
                 spawn_ctx.repo_root,

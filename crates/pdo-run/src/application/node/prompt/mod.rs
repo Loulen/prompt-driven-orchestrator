@@ -78,7 +78,7 @@ pub fn secondary_repo_contexts(
     pins.iter()
         .map(|pin| SecondaryRepoContext {
             alias: pin.alias.clone(),
-            abs_path: pdo_workspace::adapters::git::worktrees::secondary_snapshot_path(
+            abs_path: pdo_workspace::domain::worktree_layout::secondary_snapshot_path(
                 repo_root, run_id, &pin.alias,
             )
             .to_string_lossy()
@@ -210,6 +210,17 @@ pub fn toggle_invocations(interactive: bool, orchestrator: bool) -> Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The partial outputs over an embedded Runner's real git reads.
+    fn surviving_partial_outputs(
+        node: &NodeDef,
+        artifacts_dir: &std::path::Path,
+        iter: i64,
+        run_started_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Vec<std::path::PathBuf> {
+        let reads = pdo_runner::adapters::embedded::testing::reads();
+        super::surviving_partial_outputs(reads.as_ref(), node, artifacts_dir, iter, run_started_at)
+    }
     use crate::domain::input_resolution::Absence;
     use pdo_pipeline::domain::pipeline::{
         EdgeDef, EdgeEndpoint, EdgeSource, NodeType, Port, PortType,

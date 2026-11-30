@@ -11,7 +11,7 @@ use tracing::warn;
 
 use super::EmbeddedRunner;
 use crate::application::sandboxes::{
-    HarnessStores, SandboxRequest, Sandboxes, TranscriptLocations,
+    HarnessStores, SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
 };
 use crate::application::BoxFuture;
 
@@ -41,25 +41,12 @@ impl Sandboxes for EmbeddedRunner {
         &self,
         request: SandboxRequest,
         for_nodes: bool,
-    ) -> BoxFuture<'_, anyhow::Result<()>> {
+    ) -> BoxFuture<'_, Result<(), SandboxPrepError>> {
         Box::pin(async move {
-            let (home_root, sandbox_root) = self.home_roots()?;
-            let run = RunSandbox {
-                mode: request.mode,
-                frozen: request.frozen,
-                repo_root: request.repo_root,
-                run_worktree: request.run_worktree,
-                daemon_port: self.options.daemon_port,
-                home_root,
-                sandbox_root,
-                uid: host_uid(),
-                gid: host_gid(),
-                pdo_bin: pdo_bin_path()?,
-                writable_secondary_gitdirs: request.writable_secondary_gitdirs,
-                env_image_source: sandbox_env::env_image_source(),
-                env_dockerfile: sandbox_env::env_dockerfile_path(),
-            };
-            let ctx = assemble_context(self.profiles.as_ref(), run).await?;
+            let ctx = self
+                .sandbox_context(request)
+                .await
+                .map_err(SandboxPrepError::Unresolvable)?;
             let runtime = local_runtime(self.options.docker_cmd_override.as_deref());
             // `ensure_ready` may `docker build`: off the async threads.
             tokio::task::spawn_blocking(move || {
@@ -71,9 +58,9 @@ impl Sandboxes for EmbeddedRunner {
             })
             .await
             .unwrap_or_else(|je| Err(anyhow::anyhow!("sandbox ensure_ready panicked: {je}")))
+            .map_err(SandboxPrepError::NotReady)
         })
     }
-
     fn stage_harness_set(
         &self,
         run_id: &str,
@@ -169,5 +156,31 @@ impl Sandboxes for EmbeddedRunner {
             ),
             stores: HarnessStores::for_run(sandboxed, run_id, &home_root, &sandbox_root),
         }
+    }
+}
+
+impl EmbeddedRunner {
+    /// The container's context: the Run's frozen choice and the host facts.
+    async fn sandbox_context(
+        &self,
+        request: SandboxRequest,
+    ) -> anyhow::Result<pdo_sandbox::application::context::SandboxContext> {
+        let (home_root, sandbox_root) = self.home_roots()?;
+        let run = RunSandbox {
+            mode: request.mode,
+            frozen: request.frozen,
+            repo_root: request.repo_root,
+            run_worktree: request.run_worktree,
+            daemon_port: self.options.daemon_port,
+            home_root,
+            sandbox_root,
+            uid: host_uid(),
+            gid: host_gid(),
+            pdo_bin: pdo_bin_path()?,
+            writable_secondary_gitdirs: request.writable_secondary_gitdirs,
+            env_image_source: sandbox_env::env_image_source(),
+            env_dockerfile: sandbox_env::env_dockerfile_path(),
+        };
+        assemble_context(self.profiles.as_ref(), run).await
     }
 }

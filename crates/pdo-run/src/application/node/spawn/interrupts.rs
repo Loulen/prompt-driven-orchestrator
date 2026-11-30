@@ -8,7 +8,6 @@ use tracing::error;
 use super::*;
 use crate::application::events::append_event_with;
 use crate::domain::event;
-use pdo_workspace::adapters::git::worktrees::reap_orphan_sub_worktree;
 
 /// Interrupt a run when a node spawn aborts *before* `NodeStarted` is appended
 /// (#279 / #498, ADR-0050 §1). Reaps any orphaned sub-worktree + branch the
@@ -62,7 +61,8 @@ pub(super) async fn interrupt_spawn_before_start_with_code(
 ) {
     error!("Run {run_id}: node {node_id} spawn aborted before NodeStarted — {code}: {reason}");
     if let Some((sub_worktree_dir, sub_branch)) = orphan {
-        reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);
+        deps.runner
+            .reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);
     }
     let interrupted = event::Event {
         id: None,
@@ -129,6 +129,7 @@ pub(super) async fn interrupt_spawn_after_start(
     // Reap ONLY what this spawn created (gated; ADR-0037 §6 — a reuse loses
     // nothing).
     if let Some((sub_worktree_dir, sub_branch)) = orphan {
-        reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);
+        deps.runner
+            .reap_orphan_sub_worktree(repo_root, sub_worktree_dir, sub_branch);
     }
 }

@@ -94,8 +94,8 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
     // 409 would deadlock: a shell only dies on archive, itself reachable only
     // from a terminal state.
     state
-        .tmux()
-        .kill(&pdo_session::domain::names::shell_session_name(&run_id));
+        .runner()
+        .kill_session(&pdo_session::domain::names::shell_session_name(&run_id));
 
     // Re-arm a sandboxed Run's container before the scheduler `docker exec`s
     // into it. Containers are created without `--restart` and `boot_recovery`
@@ -104,12 +104,7 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
     // `spawn_blocking`, `ensure_ready` may `docker build`) or fail
     // EXPLICITLY — never a silent host fallback.
     if !run_state.sandbox.is_off() {
-        let prep = match run_sandbox::context_from_state(&state, &run_state).await {
-            Ok(ctx) => tokio::task::spawn_blocking(move || ctx.ensure_ready_for_nodes())
-                .await
-                .unwrap_or_else(|je| Err(anyhow::anyhow!("sandbox ensure_ready panicked: {je}"))),
-            Err(e) => Err(e),
-        };
+        let prep = run_sandbox::prepare(&state, &run_state, true).await;
         if let Err(e) = prep {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -204,18 +199,13 @@ pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
 
     // Kill any open shell before the re-drive re-arms the merge.
     state
-        .tmux()
-        .kill(&pdo_session::domain::names::shell_session_name(&run_id));
+        .runner()
+        .kill_session(&pdo_session::domain::names::shell_session_name(&run_id));
 
     // Re-arm a sandboxed Run's container before the scheduler `docker exec`s
     // into it (same guard as `resume_run`).
     if !run_state.sandbox.is_off() {
-        let prep = match run_sandbox::context_from_state(&state, &run_state).await {
-            Ok(ctx) => tokio::task::spawn_blocking(move || ctx.ensure_ready_for_nodes())
-                .await
-                .unwrap_or_else(|je| Err(anyhow::anyhow!("sandbox ensure_ready panicked: {je}"))),
-            Err(e) => Err(e),
-        };
+        let prep = run_sandbox::prepare(&state, &run_state, true).await;
         if let Err(e) = prep {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,

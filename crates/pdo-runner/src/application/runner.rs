@@ -45,9 +45,10 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
     /// inventory the decision side reconciles at boot.
     fn inventory(&self, candidates: &[(AttemptKey, String)]) -> Vec<LiveAttempt>;
 
-    /// Launch one Tentative. A second launch of the same [`AttemptKey`] is
-    /// [`LaunchError::AlreadyLaunched`] and launches nothing.
-    fn launch_node(&self, command: &NodeCommand) -> Result<(), LaunchError>;
+    /// Launch one Tentative and answer with its `NodeLaunched` (reliable: the
+    /// decision side acknowledges it). A second launch of the same
+    /// [`AttemptKey`] is [`LaunchError::AlreadyLaunched`] and launches nothing.
+    fn launch_node(&self, command: &NodeCommand) -> Result<Sequenced, LaunchError>;
 
     /// Launch a Run's infra session (its Pipeline Manager): no Tentative, so
     /// no launch guard beyond the session's own name.
@@ -56,6 +57,13 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
     /// Re-enter a Tentative's session on its pinned conversation. Keeps the
     /// attempt.
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()>;
+
+    /// Whether a harness's binary is on the host's interactive `PATH` (always
+    /// `true` under the per-daemon test seam that replaces the harness tail).
+    fn harness_binary_available(&self, binary: &str) -> bool;
+
+    /// The `PATH` the harness binary probe reads, for a message.
+    fn harness_probe_path(&self) -> String;
 
     /// Release a Tentative the decision side settled: a later launch of the
     /// same key is a new launch (a retry of a launch that failed).

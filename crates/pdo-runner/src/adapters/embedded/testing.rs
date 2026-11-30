@@ -1,4 +1,5 @@
-//! In-memory doubles of the mechanics the embedded Runner drives.
+//! In-memory doubles of the mechanics the embedded Runner drives: tmux, the
+//! profile store, a lossy transport.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -125,5 +126,28 @@ pub fn runner(tmux: Arc<FakeTmux>, sink: Arc<dyn EventSink>) -> Arc<EmbeddedRunn
             docker_cmd_override: None,
             sandbox_home_override: Some(home),
         },
+    )
+}
+
+/// An open link with an embedded Runner over `tmux`, no profile, and a
+/// transport nobody reads: what a test of the run context plugs in.
+pub fn link_over(
+    tmux: Arc<dyn Tmux>,
+    options: EmbeddedOptions,
+) -> Arc<crate::application::RunnerLink> {
+    let runner = EmbeddedRunner::new(
+        tmux,
+        Arc::new(NoProfiles),
+        Arc::new(crate::application::transport::Discard),
+        options,
+    );
+    Arc::new(crate::application::RunnerLink::open(runner).expect("the embedded Runner speaks"))
+}
+
+/// The read-only probes of an embedded Runner nobody launches through.
+pub fn reads() -> Arc<EmbeddedRunner> {
+    runner(
+        Arc::new(FakeTmux::default()),
+        Arc::new(crate::application::transport::Discard),
     )
 }

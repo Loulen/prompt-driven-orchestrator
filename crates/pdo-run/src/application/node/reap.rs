@@ -2,9 +2,6 @@
 
 use std::sync::Arc;
 
-use tracing::info;
-
-use crate::application::sandbox as run_sandbox;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::supervision::detach_terminal_tail;
 use crate::Runs;
@@ -20,7 +17,7 @@ pub fn freeze_node_pane(
     node_id: &str,
     iter: i64,
 ) {
-    pdo_session::application::reap::snapshot_pane(state.tmux(), repo_root, run_id, node_id, iter);
+    state.runner().freeze_pane(repo_root, run_id, node_id, iter);
 }
 
 /// Reap a NodeRun's tmux session on its terminal transition: the session
@@ -33,23 +30,11 @@ pub fn reap_node_session(
     iter: i64,
     sandboxed: bool,
 ) {
-    let session = pdo_session::application::reap::snapshot_and_kill(
-        state.tmux(),
-        repo_root,
-        run_id,
-        node_id,
-        iter,
-    );
-    // Killing the tmux-side `docker exec` client leaves the container process
-    // (reparented onto PID 1) alive, so double it with a targeted in-container kill
-    // that scans `/proc` for this session's marker. No-op for `off`.
-    run_sandbox::kill_session_best_effort(
-        state.docker_cmd_override.as_deref().unwrap_or("docker"),
-        sandboxed,
-        run_id,
-        &session,
-    );
-    info!("Reaped tmux session {session} on terminal transition");
+    // The Runner freezes the pane, kills the session, and its process in the
+    // Run's container when sandboxed (a bare tmux kill leaves it alive there).
+    state
+        .runner()
+        .reap_node_session(repo_root, run_id, node_id, iter, sandboxed);
 }
 
 /// A commit SHA cut to git's own abbreviation length, for a human-facing reason

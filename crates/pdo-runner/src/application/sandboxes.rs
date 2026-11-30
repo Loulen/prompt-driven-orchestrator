@@ -33,6 +33,31 @@ pub struct TranscriptLocations {
     pub stores: HarnessStores,
 }
 
+/// Why a Run's container is not up, in two categories the decision side
+/// treats apart (ADR-0031 §7).
+#[derive(Debug)]
+pub enum SandboxPrepError {
+    /// The Run's frozen choice cannot be resolved (no home, no binary, an
+    /// unresolvable staging selection): it never touches Docker, so it fails
+    /// identically on every try.
+    Unresolvable(anyhow::Error),
+    /// Docker could not bring the container up (or it cannot reach the
+    /// daemon): it may be transient.
+    NotReady(anyhow::Error),
+}
+
+impl std::fmt::Display for SandboxPrepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SandboxPrepError::Unresolvable(e) | SandboxPrepError::NotReady(e) => {
+                write!(f, "{e:#}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SandboxPrepError {}
+
 /// What the decision side asks of a Runner's sandboxes.
 pub trait Sandboxes: Send + Sync {
     /// `(home_root, sandbox_root)` of the Runner's host.
@@ -48,7 +73,7 @@ pub trait Sandboxes: Send + Sync {
         &self,
         request: SandboxRequest,
         for_nodes: bool,
-    ) -> BoxFuture<'_, anyhow::Result<()>>;
+    ) -> BoxFuture<'_, Result<(), SandboxPrepError>>;
 
     /// Fill a harness's staging set into the Run's staged home, once per Run,
     /// and answer the env a session's exec carries.

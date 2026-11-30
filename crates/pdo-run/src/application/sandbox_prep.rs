@@ -55,20 +55,7 @@ pub async fn abandon_prep_if_run_is_terminal(state: &Runs, run_id: &str) -> bool
 
 /// `docker rm -f pdo-sbx-<run_id>` on a blocking thread, best-effort.
 pub fn remove_sandbox_container_best_effort(state: &Runs, run_id: &str) {
-    let docker_bin = state
-        .docker_cmd_override
-        .clone()
-        .unwrap_or_else(|| "docker".to_string());
-    let rid = run_id.to_string();
-    tokio::task::spawn_blocking(move || {
-        if let Err(e) =
-            pdo_sandbox::adapters::local_runtime(Some(&docker_bin)).remove_container(&rid)
-        {
-            warn!(
-                "Run {rid}: failed to remove the abandoned sandbox container (best-effort): {e:#}"
-            );
-        }
-    });
+    state.runner().remove_container(run_id);
 }
 
 /// Fail a sandboxed Run *loud* when its eager prep can't complete. A Run whose

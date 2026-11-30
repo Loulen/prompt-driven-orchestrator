@@ -9,11 +9,11 @@ use pdo_session::domain::launch::ContainerExec;
 use pdo_session::domain::pane::{PaneTarget, ReattachOutcome};
 
 use pdo_run::application::paths::effective_repo_root;
-use pdo_run::application::sandbox::SandboxExec;
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::live_session::wait_facts;
 use pdo_run::domain::projection::project;
 use pdo_run::domain::state::{NodeStatus, RunStatus};
+use pdo_runner::adapters::embedded::SandboxExec;
 use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
 
 use super::RunSide;
@@ -173,16 +173,9 @@ impl RunShells for RunSide {
         Box::pin(async move {
             let (runs, _, run_state) =
                 self.projected(run_id).await.map_err(|e| format!("{e:?}"))?;
-            let prep =
-                match pdo_run::application::sandbox::context_from_state(&runs, &run_state).await {
-                    Ok(prep) => tokio::task::spawn_blocking(move || prep.ensure_ready())
-                        .await
-                        .unwrap_or_else(|je| {
-                            Err(anyhow::anyhow!("sandbox ensure_ready panicked: {je}"))
-                        }),
-                    Err(e) => Err(e),
-                };
-            prep.map_err(|e| format!("{e:#}"))
+            pdo_run::application::sandbox::prepare(&runs, &run_state, false)
+                .await
+                .map_err(|e| format!("{e:#}"))
         })
     }
 }

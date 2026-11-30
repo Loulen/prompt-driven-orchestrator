@@ -54,17 +54,10 @@ pub struct SpawnDeps<'a> {
     pub admission_lock: &'a tokio::sync::Mutex<()>,
     pub panic_on_spawn: &'a std::sync::atomic::AtomicBool,
     pub port: u16,
-    pub tmux: &'a dyn pdo_session::application::ports::Tmux,
-    pub tmux_cmd_override: Option<&'a str>,
-    /// Per-daemon `docker` binary override for the sandbox wiring (#407), `Copy`
-    /// like the rest of the bundle. `None` in production (real `docker`).
-    pub docker_cmd_override: Option<&'a str>,
-    /// The host home root override (#407 seam), borrowed so the bundle stays
-    /// `Copy`. `None` in production ⇒ the real `$HOME`. #553 uses it as the root
-    /// under which the **disk descriptor tier** (`~/.pdo/harnesses/`) is read, so a
-    /// user-declared harness resolves at spawn — and so a layer-3 test that sets
-    /// the override reads descriptors from its own tempdir, never the real home.
-    pub home_override: Option<&'a std::path::Path>,
+    /// The Runner that prepares the NodeRun's workspace, its sandbox staging, and
+    /// launches its session (CORE-387). Its host home is the root the **disk
+    /// descriptor tier** (`~/.pdo/harnesses/`) is read under (#553).
+    pub runner: &'a dyn pdo_runner::Runner,
     /// #672: the skill context — the Banque de skills and the delivery of a
     /// node's skills into the tree it works in.
     pub skills: &'a dyn crate::application::ports::NodeSkills,
@@ -83,10 +76,7 @@ impl<'a> SpawnDeps<'a> {
             admission_lock: &state.admission_lock,
             panic_on_spawn: &state.panic_on_spawn,
             port: state.port,
-            tmux: state.tmux(),
-            tmux_cmd_override: state.tmux_cmd_override.as_deref(),
-            docker_cmd_override: state.docker_cmd_override.as_deref(),
-            home_override: state.sandbox_home_override.as_deref(),
+            runner: state.runner(),
             skills: state.skills.as_ref(),
             replaces_live_iteration: false,
         }
@@ -164,6 +154,8 @@ struct Plan {
     session_id: Option<String>,
     /// What the extensions add to this launch (API 0.8): variables, preamble.
     extension: pdo_kernel::extension_host::NodeContribution,
+    /// The Tentative this launch opens (CORE-387).
+    attempt: u32,
 }
 
 /// Spawn one NodeRun (ADR-0009, layer 2): the guards before any side effect,
@@ -289,6 +281,9 @@ pub async fn spawn_node(
         resolved_model,
         resolved_effort,
         session_id,
+        attempt: loaded.as_ref().map_or(1, |(events, _)| {
+            crate::domain::attempt::next_attempt(events, &node.id, iter)
+        }),
     };
     let (full_prompt, script_env) =
         match reserve::reserve(deps, spawn_ctx, node, iter, &plan, admission_guard).await {

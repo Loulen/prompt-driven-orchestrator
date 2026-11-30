@@ -27,6 +27,11 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
+[features]
+# The in-memory doubles of the mechanics (`adapters::embedded::testing`), for the
+# tests of the crates built on the runner contract.
+testing = []
+
 [dev-dependencies]
 pretty_assertions.workspace = true
 tempfile.workspace = true

@@ -135,7 +135,7 @@ pub async fn check_output_validation_with_retry(
                 let msg = outputs_validator::corrective_message(&violations);
                 let session_name =
                     pdo_session::domain::names::node_session_name(run_id, node_id, iter);
-                pdo_session::application::messages::send_message(state.tmux(), &session_name, &msg);
+                state.runner().send_message(&session_name, &msg);
 
                 let retry_event = event::Event {
                     id: None,

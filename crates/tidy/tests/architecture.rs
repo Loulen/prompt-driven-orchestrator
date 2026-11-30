@@ -159,13 +159,15 @@ fn context_crates() -> Vec<PathBuf> {
     crates
 }
 
-/// The thirteen bounded contexts of the context map (ADR-0079).
-const CONTEXTS: [&str; 13] = [
+/// The fourteen bounded contexts of the context map (ADR-0079; `pdo-runner`,
+/// the runner contract, since CORE-387).
+const CONTEXTS: [&str; 14] = [
     "pdo-harness",
     "pdo-pipeline",
     "pdo-platform",
     "pdo-review",
     "pdo-run",
+    "pdo-runner",
     "pdo-sandbox",
     "pdo-session",
     "pdo-settings",
@@ -177,7 +179,7 @@ const CONTEXTS: [&str; 13] = [
 ];
 
 #[test]
-fn the_architecture_test_covers_the_thirteen_context_crates() {
+fn the_architecture_test_covers_the_fourteen_context_crates() {
     let covered: Vec<String> = context_crates()
         .iter()
         .map(|c| c.file_name().unwrap().to_string_lossy().into_owned())

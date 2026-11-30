@@ -41,10 +41,10 @@ impl DeliveryLedger {
         *slot = (*slot).max(key.attempt);
     }
 
-    /// Rule on one reliable event of kind `kind` about `key`.
-    /// `already_applied` answers from the durable log for a Tentative the
-    /// ledger has not seen.
-    pub fn accept(
+    /// Rule on one reliable event without recording it: the caller records it
+    /// with [`Self::record`] once its effect is durable (the decision side's
+    /// completion records a Fin de nœud only once the node is settled).
+    pub fn rule(
         &mut self,
         kind: &'static str,
         key: &AttemptKey,
@@ -58,17 +58,32 @@ impl DeliveryLedger {
                 return Admission::Stale;
             }
         }
-        let entry = (kind, key.clone());
-        if self.applied.contains(&entry) {
+        if self.applied.contains(&(kind, key.clone())) || already_applied() {
             return Admission::Duplicate;
         }
-        if already_applied() {
-            self.applied.insert(entry);
-            return Admission::Duplicate;
-        }
-        self.applied.insert(entry);
-        self.launched(key);
         Admission::Fresh
+    }
+
+    /// Record that the event of kind `kind` about `key` is applied.
+    pub fn record(&mut self, kind: &'static str, key: &AttemptKey) {
+        self.applied.insert((kind, key.clone()));
+        self.launched(key);
+    }
+
+    /// Rule on one reliable event of kind `kind` about `key`.
+    /// `already_applied` answers from the durable log for a Tentative the
+    /// ledger has not seen.
+    pub fn accept(
+        &mut self,
+        kind: &'static str,
+        key: &AttemptKey,
+        already_applied: impl FnOnce() -> bool,
+    ) -> Admission {
+        let admission = self.rule(kind, key, already_applied);
+        if admission != Admission::Stale {
+            self.record(kind, key);
+        }
+        admission
     }
 
     /// Forget a Run (archived, forgotten): its Tentatives never come back.
@@ -137,6 +152,25 @@ mod tests {
         assert_eq!(
             ledger.accept("node_ended", &key(1), || false),
             Admission::Fresh
+        );
+    }
+
+    #[test]
+    fn an_end_ruled_but_not_recorded_stays_fresh_until_recorded() {
+        let mut ledger = DeliveryLedger::default();
+        assert_eq!(
+            ledger.rule("node_ended", &key(1), || false),
+            Admission::Fresh
+        );
+        // The completion was refused after the delivery: nothing recorded.
+        assert_eq!(
+            ledger.rule("node_ended", &key(1), || false),
+            Admission::Fresh
+        );
+        ledger.record("node_ended", &key(1));
+        assert_eq!(
+            ledger.rule("node_ended", &key(1), || false),
+            Admission::Duplicate
         );
     }
 

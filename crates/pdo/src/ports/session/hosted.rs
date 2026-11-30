@@ -46,7 +46,9 @@ impl HostedHarness for HostedSide {
             let Ok(runs) = self.runs.get() else {
                 return name.is_none().then(pdo_harness::registry::claude);
             };
-            let home_root = pdo_run::application::sandbox::sandbox_home_roots(&runs)
+            let home_root = runs
+                .runner()
+                .home_roots()
                 .map(|(home, _)| home)
                 .unwrap_or_default();
             let registry = pdo_harness::adapters::descriptor_file::load(&home_root);
@@ -116,9 +118,7 @@ impl HostedSide {
     /// The home the harnesses keep their conversations under.
     fn harness_home(&self) -> Option<PathBuf> {
         let runs = self.runs.get().ok()?;
-        pdo_run::application::sandbox::sandbox_home_roots(&runs)
-            .ok()
-            .map(|(home, _)| home)
+        runs.runner().home_roots().ok().map(|(home, _)| home)
     }
 }
 

@@ -132,7 +132,9 @@ impl AssistantHarness for RunSide {
                 pdo_run::application::settings::stored_default_harness(&runs).await;
             let harness_name =
                 pdo_harness::resolver::resolve_infra_harness(None, default_harness.as_deref());
-            let home_root = pdo_run::application::sandbox::sandbox_home_roots(&runs)
+            let home_root = runs
+                .runner()
+                .home_roots()
                 .map(|(home, _)| home)
                 .unwrap_or_default();
             pdo_harness::adapters::descriptor_file::load(&home_root)

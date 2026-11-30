@@ -20,7 +20,7 @@ use crate::domain::scheduler::dispatcher as scheduler_dispatcher;
 use crate::domain::{event, state};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 pub async fn handle_node_completion(
     state: &Runs,

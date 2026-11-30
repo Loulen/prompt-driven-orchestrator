@@ -77,7 +77,7 @@ use executions::{
     claude_roots, collect_executions, collect_jsonl_file, collect_jsonl_paths, Execution,
 };
 use pdo_harness::claude_transcript::cc_project_dirname;
-use pdo_sandbox::adapters::staging::stores::HarnessStores;
+use pdo_runner::application::sandboxes::HarnessStores;
 use reported::reported_execution;
 use slices::{execution_model_slices, leftover_model_slices, DerivedFold};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

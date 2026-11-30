@@ -256,6 +256,7 @@ fn run_detail_projects_the_same_cost_onto_its_parent_node() {
     let mut run_state = event_log::project(&events).unwrap();
 
     augment_run_state_from_disk(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
         &mut run_state,
         &events,
         &projects,
@@ -342,7 +343,13 @@ fn compute_run_loc_three_dot_excludes_pdo_and_drops_when_branch_gone() {
 
     // Tier-3 legacy path: no fork_sha/source_branch recorded, so the base is "HEAD".
     // This test never parks HEAD off the fork line, so the behaviour is unchanged.
-    let loc = compute_run_loc(repo, run_id, "HEAD").expect("branch present -> Some");
+    let loc = compute_run_loc(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        repo,
+        run_id,
+        "HEAD",
+    )
+    .expect("branch present -> Some");
     assert_eq!(
         loc,
         event_log::LocStat {
@@ -358,7 +365,13 @@ fn compute_run_loc_three_dot_excludes_pdo_and_drops_when_branch_gone() {
     std::fs::write(repo.join("other.txt"), "x\ny\n").unwrap();
     git(&["add", "other.txt"]);
     git(&["commit", "-m", "advance main"]);
-    let loc_after = compute_run_loc(repo, run_id, "HEAD").expect("still Some");
+    let loc_after = compute_run_loc(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        repo,
+        run_id,
+        "HEAD",
+    )
+    .expect("still Some");
     assert_eq!(
         loc_after, loc,
         "three-dot base stays at the fork point as HEAD advances"
@@ -367,7 +380,13 @@ fn compute_run_loc_three_dot_excludes_pdo_and_drops_when_branch_gone() {
     // Branch gone (cleanup) -> None -> UI renders "—" (not "0").
     git(&["branch", "-D", &branch]);
     assert!(
-        compute_run_loc(repo, run_id, "HEAD").is_none(),
+        compute_run_loc(
+            pdo_runner::adapters::embedded::testing::reads().as_ref(),
+            repo,
+            run_id,
+            "HEAD"
+        )
+        .is_none(),
         "missing run branch -> None"
     );
 }
@@ -387,7 +406,13 @@ fn compute_run_loc_clean_diff_is_some_zero_not_none() {
         .unwrap();
     assert!(out.status.success());
     assert_eq!(
-        compute_run_loc(repo, run_id, "HEAD").expect("branch present -> Some"),
+        compute_run_loc(
+            pdo_runner::adapters::embedded::testing::reads().as_ref(),
+            repo,
+            run_id,
+            "HEAD"
+        )
+        .expect("branch present -> Some"),
         event_log::LocStat {
             insertions: 0,
             deletions: 0,
@@ -457,7 +482,13 @@ fn compute_run_loc_ignores_parked_checkout_and_uses_run_source_branch() {
     // Based on the run's fork point, ONLY run_only.txt counts — never file_a/file_b.
     // Under the pre-fix `HEAD...` the parked checkout would inflate this to {6,0,3}.
     assert_eq!(
-        compute_run_loc(repo, run_id, &default_branch).expect("branch present -> Some"),
+        compute_run_loc(
+            pdo_runner::adapters::embedded::testing::reads().as_ref(),
+            repo,
+            run_id,
+            &default_branch
+        )
+        .expect("branch present -> Some"),
         event_log::LocStat {
             insertions: 1,
             deletions: 0,
@@ -472,7 +503,13 @@ fn compute_run_loc_ignores_parked_checkout_and_uses_run_source_branch() {
     let doc_run = "loc-parked-non-isolated";
     git(&["branch", &format!("pdo/run-{doc_run}"), &default_branch]);
     assert_eq!(
-        compute_run_loc(repo, doc_run, &default_branch).expect("branch present -> Some"),
+        compute_run_loc(
+            pdo_runner::adapters::embedded::testing::reads().as_ref(),
+            repo,
+            doc_run,
+            &default_branch
+        )
+        .expect("branch present -> Some"),
         event_log::LocStat {
             insertions: 0,
             deletions: 0,
@@ -830,7 +867,12 @@ fn source_drift_counts_both_sides_since_the_fork() {
     commit_n(origin.path(), 3, "origin-side");
     run_git(work.path(), &["fetch", "--quiet", "origin"]);
 
-    let drift = source_drift(work.path(), run_id, &run_state);
+    let drift = source_drift(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        work.path(),
+        run_id,
+        &run_state,
+    );
 
     match drift {
         SourceDrift::Available {
@@ -863,7 +905,12 @@ fn source_drift_is_zero_for_a_run_that_just_started() {
     let run_id = "fresh01";
     let (_origin, work, run_state) = repo_with_run(run_id, "main");
 
-    match source_drift(work.path(), run_id, &run_state) {
+    match source_drift(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        work.path(),
+        run_id,
+        &run_state,
+    ) {
         SourceDrift::Available { ahead, behind, .. } => {
             assert_eq!((ahead, behind), (0, 0));
         }
@@ -880,7 +927,12 @@ fn source_drift_is_unavailable_once_the_run_branch_is_gone() {
         &["branch", "-D", &run_refs::tip_branch(run_id)],
     );
 
-    match source_drift(work.path(), run_id, &run_state) {
+    match source_drift(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        work.path(),
+        run_id,
+        &run_state,
+    ) {
         // An archived Run is the expected end of a Run's life: named, not an
         // error, and never a fabricated zero.
         SourceDrift::Unavailable { reason } => {
@@ -898,7 +950,12 @@ fn source_drift_of_a_remote_source_has_no_local_side() {
     // commit past it (the clone's fixture), so the source side counts 1.
     run_state.fork_sha = Some(head_sha(work.path()));
 
-    match source_drift(work.path(), run_id, &run_state) {
+    match source_drift(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        work.path(),
+        run_id,
+        &run_state,
+    ) {
         SourceDrift::Available {
             behind,
             local_behind,

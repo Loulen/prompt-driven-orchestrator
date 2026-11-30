@@ -103,7 +103,7 @@ pub(super) async fn mark_node_done(
     // the terminal append and therefore before the downstream spawn — and
     // after the output validation, so a mark-done refused on its outputs
     // leaves no commit and no `NodeDelivered` behind.
-    if let Some(refusal) = crate::application::complete_node::deliver_node_run(
+    let ended = match crate::application::complete_node::deliver_node_run(
         &state,
         &events,
         rs_ref,
@@ -115,8 +115,9 @@ pub(super) async fn mark_node_done(
     )
     .await
     {
-        return crate::adapters::http::verdicts::refusal_response(&refusal);
-    }
+        Ok(ended) => ended,
+        Err(refusal) => return crate::adapters::http::verdicts::refusal_response(&refusal),
+    };
 
     let event = event::Event {
         id: None,
@@ -129,12 +130,14 @@ pub(super) async fn mark_node_done(
     };
 
     if let Err(e) = append_event(&state, &event).await {
+        crate::application::complete_node::release_delivery(&state, ended.as_ref());
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("error: {e}") })),
         )
             .into_response();
     }
+    crate::application::complete_node::settle_delivery(&state, ended.as_ref());
 
     let cmd_event = event::Event {
         id: None,

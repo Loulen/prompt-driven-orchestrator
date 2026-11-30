@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use pdo_session::application::ports::Tmux;
+use pdo_runner::application::sessions::Sessions;
 
 use crate::domain::blackboard;
 use crate::domain::event::EventKind;
@@ -32,7 +32,7 @@ pub struct StopNodeParams<'a> {
     pub run_id: &'a str,
     pub node_id: &'a str,
     pub iter: i64,
-    pub tmux: &'a dyn Tmux,
+    pub sessions: &'a dyn Sessions,
 }
 
 #[allow(dead_code)]
@@ -45,7 +45,7 @@ pub fn stop_node(params: &StopNodeParams<'_>) -> StopNodeResult {
     let session_name =
         pdo_session::domain::names::node_session_name(params.run_id, params.node_id, params.iter);
 
-    params.tmux.kill(&session_name);
+    params.sessions.kill_session(&session_name);
 
     let stopped_event = event::Event {
         id: None,
@@ -234,6 +234,15 @@ pub fn write_skip_outputs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An embedded Runner over in-memory tmux, launching `exec true`, for the
+    /// life of the test binary.
+    fn test_runner() -> &'static pdo_runner::adapters::embedded::EmbeddedRunner {
+        use std::sync::OnceLock;
+        static RUNNER: OnceLock<std::sync::Arc<pdo_runner::adapters::embedded::EmbeddedRunner>> =
+            OnceLock::new();
+        RUNNER.get_or_init(pdo_runner::adapters::embedded::testing::reads)
+    }
     use crate::domain::state::IterationInfo;
     use crate::domain::state::NodeState;
     use crate::domain::state::NodeStatus;
@@ -482,15 +491,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 
@@ -530,15 +538,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 
@@ -578,21 +585,20 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: true,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
         let result = start_node(&params);
         assert_eq!(result.outcome, PrimitiveOutcome::Executed);
         assert!(
-            result.spawn.unwrap().inject_hook,
+            result.spawn.unwrap().command.turn_end_hook,
             "an agent node must arm the Stop hook when the setting is on"
         );
     }
@@ -637,15 +643,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: true,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
         let result = start_node(&params);
@@ -703,21 +708,20 @@ mod tests {
             pipeline_path: &pipeline_path,
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: true,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
         let result = start_node(&params);
         assert_eq!(result.outcome, PrimitiveOutcome::Executed);
         assert!(
-            !result.spawn.unwrap().inject_hook,
+            !result.spawn.unwrap().command.turn_end_hook,
             "a script node must never arm the Stop hook"
         );
     }
@@ -758,20 +762,19 @@ mod tests {
             pipeline_path: &pipeline_path,
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
         let result = start_node(&params);
         assert_eq!(result.outcome, PrimitiveOutcome::Executed);
-        let prompt = result.spawn.unwrap().prompt;
+        let prompt = result.spawn.unwrap().command.prompt;
         assert!(
             prompt.contains("do not run `pdo wait-user` before the dialog"),
             "{prompt}"
@@ -826,15 +829,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 
@@ -893,15 +895,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 
@@ -957,15 +958,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
         let input_paths = resolve_inputs(&params, node);
@@ -1106,15 +1106,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 
@@ -1183,15 +1182,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 
@@ -1296,15 +1294,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 
@@ -1368,15 +1365,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 
@@ -1440,15 +1436,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 
@@ -1470,7 +1465,7 @@ mod tests {
             run_id: "run-1",
             node_id: "worker",
             iter: 1,
-            tmux: &pdo_session::adapters::tmux::TmuxCli::on_socket("pdo-test"),
+            sessions: test_runner(),
         };
 
         let result = stop_node(&params);
@@ -1492,7 +1487,7 @@ mod tests {
             run_id: "run-1",
             node_id: "worker",
             iter: 1,
-            tmux: &pdo_session::adapters::tmux::TmuxCli::on_socket("pdo-test"),
+            sessions: test_runner(),
         };
 
         let result = stop_node(&params);
@@ -1693,15 +1688,14 @@ mod tests {
             pipeline_path: &tmp.path().join("pipeline.yaml"),
             resolved_vars: &HashMap::new(),
             daemon_port: 5172,
-            tmux_cmd_override: Some("exec true"),
-            docker_cmd_override: None,
+            runner: test_runner(),
+            attempt: 1,
             default_model: None,
             default_harness: None,
             default_harness_models: Default::default(),
             project_harness: None,
             inject_hook: false,
             harness_registry: None,
-            sandbox_home_root: None,
             extension: Default::default(),
         };
 

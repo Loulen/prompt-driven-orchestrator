@@ -1358,7 +1358,12 @@ fn reap_orphan_run_worktree_removes_empty_run_directory() {
     init_test_repo(repo);
 
     let worktree = worktree_dir_for_run(repo, "failed-run");
-    reap_orphan_run_worktree(repo, &worktree, "pdo/run-failed-run");
+    reap_orphan_run_worktree(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        repo,
+        &worktree,
+        "pdo/run-failed-run",
+    );
 
     assert!(
         !worktree.parent().unwrap().exists(),

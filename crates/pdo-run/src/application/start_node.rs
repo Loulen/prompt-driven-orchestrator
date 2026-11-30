@@ -19,7 +19,6 @@ use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_pipeline_path;
 use crate::application::paths::run_scoped_pipeline_path;
 use crate::application::reopen::embed_reopen_for_targeted_command;
-use crate::application::sandbox as run_sandbox;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::settings::stored_autocomplete_turn_end;
 use crate::application::settings::stored_default_harness;
@@ -31,7 +30,7 @@ use crate::domain::{event, projection, state};
 use crate::Runs;
 use pdo_kernel::Actor;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// `StartNode`: the operator force-spawns a node out of dependency order (the
 /// canvas's Start button).
@@ -249,9 +248,7 @@ pub async fn force_spawn_node(
     // Resolve against the DISK TIER, so a manual Start reaches a user-declared
     // harness exactly like the scheduler's `spawn_node` does. Bound before `params`
     // so the borrow outlives `start_node`. Absent HOME degrades to the embedded floor.
-    let harness_home_root = run_sandbox::sandbox_home_roots(state)
-        .map(|(home, _)| home)
-        .unwrap_or_default();
+    let harness_home_root = state.runner().host_home();
     let harness_registry = pdo_harness::adapters::descriptor_file::load(&harness_home_root);
 
     use crate::application::node::extension_launch as ext;
@@ -275,8 +272,8 @@ pub async fn force_spawn_node(
         pipeline_path: &pipeline_path,
         resolved_vars: &resolved_vars,
         daemon_port: state.port,
-        tmux_cmd_override: state.tmux_cmd_override.as_deref(),
-        docker_cmd_override: state.docker_cmd_override.as_deref(),
+        runner: state.runner(),
+        attempt: crate::domain::attempt::next_attempt(&events, node_id, iter),
         // Resolve fresh so a force-spawn honours the instance default too: wiring
         // only the scheduler seam leaves this path at the account default, a silent
         // bug visible only on a manual force-spawn.
@@ -296,10 +293,6 @@ pub async fn force_spawn_node(
         // silently misses the `Stop` hook on this seam alone.
         inject_hook: stored_autocomplete_turn_end(state).await,
         harness_registry: Some(&harness_registry),
-        // #708: a sandboxed force-spawn fills the resolved harness's staging set at
-        // this spawn, exactly like the scheduler. `harness_home_root` is already the
-        // host `$HOME` (or the embedded-floor fallback); pass it only when sandboxed.
-        sandbox_home_root: (!run_state.sandbox.is_off()).then_some(harness_home_root.as_path()),
         extension: extension_contribution,
     };
 
@@ -334,11 +327,15 @@ pub async fn force_spawn_node(
     // first also means a rejected append leaves no orphan session; the residual risk
     // (append landed, spawn failed) is what `spawn_node` has always carried.
     if let Some(spawn) = &result.spawn {
-        match spawn.execute(state.tmux()) {
-            // CORE-61: the session is up, started by the Run's creator.
-            Ok(()) => state
-                .sessions()
-                .started_named(&spawn.session_name, run_state.created_by.clone()),
+        match spawn.execute(state.runner()) {
+            // CORE-61: the session is up, started by the Run's creator. The
+            // `NodeLaunched` reply is applied as it arrives: acknowledged.
+            Ok(launched) => {
+                state.runner_link().settled(&launched);
+                state
+                    .sessions()
+                    .started_named(&spawn.session_name, run_state.created_by.clone());
+            }
             Err(e) => error!("failed to spawn tmux session: {e}"),
         }
     }

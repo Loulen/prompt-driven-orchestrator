@@ -10,6 +10,8 @@ mod sandbox;
 mod sessions;
 mod workspaces;
 
+pub use launch::SandboxExec;
+
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -89,8 +91,9 @@ impl EmbeddedRunner {
         self.launches.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Number `event`, keep it when reliable, and send it.
-    fn emit(&self, event: RunnerEvent) -> Sequenced {
+    /// Number `event`, keep it when reliable, and send it: an event no command
+    /// answers with (the heartbeat).
+    pub fn emit(&self, event: RunnerEvent) -> Sequenced {
         let sequenced = self.outbox().push(event);
         self.sink.send(sequenced.clone());
         sequenced
@@ -136,7 +139,7 @@ impl Runner for EmbeddedRunner {
     fn launch_node(
         &self,
         command: &crate::domain::contract::NodeCommand,
-    ) -> Result<(), crate::application::LaunchError> {
+    ) -> Result<Sequenced, crate::application::LaunchError> {
         launch::launch_node(self, command)
     }
 
@@ -149,6 +152,15 @@ impl Runner for EmbeddedRunner {
 
     fn resume_node(&self, command: &crate::domain::contract::ResumeCommand) -> anyhow::Result<()> {
         launch::resume_node(self, command)
+    }
+
+    fn harness_binary_available(&self, binary: &str) -> bool {
+        self.options.tmux_cmd_override.is_some()
+            || pdo_harness::adapters::binary_path::binary_available(binary)
+    }
+
+    fn harness_probe_path(&self) -> String {
+        pdo_harness::adapters::binary_path::harness_probe_path()
     }
 
     fn release(&self, key: &AttemptKey) {
@@ -164,8 +176,10 @@ impl Runner for EmbeddedRunner {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod test_support;
+/// In-memory doubles of the mechanics, for the tests of this crate and of
+/// the run context (feature `testing`).
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 #[cfg(test)]
 mod tests;

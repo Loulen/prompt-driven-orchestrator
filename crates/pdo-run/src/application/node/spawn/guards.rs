@@ -75,7 +75,7 @@ pub(super) async fn guard(
     if let Some(state) = projected {
         if transition_guard::live_iteration(state, &node.id) == Some(iter) {
             let session_name = node_session_name(run_id, &node.id, iter);
-            if deps.tmux.session_exists(&session_name) {
+            if deps.runner.session_alive(&session_name) {
                 let reason = format!(
                     "node {} iter {iter} already has a live session {session_name}: \
                      duplicate spawn is a benign no-op (ADR-0050 §2)",

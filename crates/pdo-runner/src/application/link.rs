@@ -97,6 +97,26 @@ impl RunnerLink {
         }
     }
 
+    /// Rule on a reliable reply without recording it (the Fin de nœud a
+    /// delivery answers with): [`Self::settled`] records it once its effect is
+    /// durable, so a copy arriving before that is applied again.
+    pub fn rule(&self, event: &Sequenced, already_applied: impl FnOnce() -> bool) -> Admission {
+        match event.event.key() {
+            Some(key) if event.event.class() == DeliveryClass::Reliable => {
+                self.ledger().rule(event.event.kind(), key, already_applied)
+            }
+            _ => Admission::Fresh,
+        }
+    }
+
+    /// `event`'s effect is durable: record it, then acknowledge it.
+    pub fn settled(&self, event: &Sequenced) {
+        if let Some(key) = event.event.key() {
+            self.ledger().record(event.event.kind(), key);
+        }
+        self.ack(event);
+    }
+
     /// Forget a Run on both sides.
     pub fn forget_run(&self, run_id: &str) {
         self.ledger().forget_run(run_id);

@@ -130,11 +130,9 @@ pub async fn release_node_completion(
     }
     if agent_refused_before {
         let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
-        pdo_session::application::messages::send_message(
-            state.tmux(),
-            &session,
-            COMPLETION_RELEASED_MESSAGE,
-        );
+        state
+            .runner()
+            .send_message(&session, COMPLETION_RELEASED_MESSAGE);
     }
 
     (

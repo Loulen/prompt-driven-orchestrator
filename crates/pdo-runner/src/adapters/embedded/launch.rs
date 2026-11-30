@@ -9,7 +9,7 @@ use tracing::warn;
 
 use super::EmbeddedRunner;
 use crate::application::LaunchError;
-use crate::domain::contract::{NodeCommand, NodeTail, ResumeCommand, RunnerEvent};
+use crate::domain::contract::{NodeCommand, NodeTail, ResumeCommand, RunnerEvent, Sequenced};
 use crate::domain::guarantees::Claim;
 
 /// Launch one Tentative: claimed in the launch registry first, so a second
@@ -17,7 +17,7 @@ use crate::domain::guarantees::Claim;
 pub(super) fn launch_node(
     runner: &EmbeddedRunner,
     command: &NodeCommand,
-) -> Result<(), LaunchError> {
+) -> Result<Sequenced, LaunchError> {
     if runner.launches().claim(&command.key) == Claim::AlreadyLaunched {
         return Err(LaunchError::AlreadyLaunched {
             reason: format!(
@@ -27,13 +27,10 @@ pub(super) fn launch_node(
         });
     }
     match spawn_session(runner, command) {
-        Ok(()) => {
-            runner.emit(RunnerEvent::NodeLaunched {
-                key: command.key.clone(),
-                base_sha: None,
-            });
-            Ok(())
-        }
+        Ok(()) => Ok(runner.record(RunnerEvent::NodeLaunched {
+            key: command.key.clone(),
+            base_sha: None,
+        })),
         Err(e) => {
             // `duplicate session` while the session of this very Tentative is
             // alive means a WINNER already runs it (ADR-0050 §2): this launch
@@ -48,11 +45,8 @@ pub(super) fn launch_node(
                     ),
                 });
             }
+            // The failure is the reply itself: nothing to send again.
             runner.launches().release(&command.key);
-            runner.emit(RunnerEvent::LaunchFailed {
-                key: command.key.clone(),
-                reason: msg,
-            });
             Err(LaunchError::Failed(e))
         }
     }
@@ -137,8 +131,9 @@ pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> a
     result
 }
 
-/// One session's way into its Run's container.
-pub(super) struct SandboxExec {
+/// One session's way into its Run's container: the embedded Runner's
+/// `docker exec`, which a Run's ad-hoc shell takes too.
+pub struct SandboxExec {
     /// The `docker` binary to invoke (per-daemon override → `"docker"`).
     docker_bin: String,
     run_id: String,
@@ -153,7 +148,7 @@ pub(super) struct SandboxExec {
 }
 
 impl SandboxExec {
-    pub(super) fn new(
+    pub fn new(
         docker_override: Option<&str>,
         run_id: &str,
         marker: &str,

@@ -10,16 +10,12 @@ use tracing::warn;
 use super::*;
 use crate::application::node::prompt as prompt_augmenter;
 
-/// The host home root the disk descriptor tier (#553) is read under: the per-daemon
-/// override when set (the layer-3 seam), else the real `$HOME`. Mirrors
-/// `run_sandbox::sandbox_home_roots` exactly, but reachable from the narrow
-/// [`SpawnDeps`] bundle (which carries no `Runs`). An unresolved `$HOME`
-/// degrades to an empty root, i.e. the embedded floor — never a spawn failure.
+/// The host home root the disk descriptor tier (#553) is read under: the
+/// Runner's (its per-daemon override when set, the layer-3 seam, else the real
+/// `$HOME`). An unresolved `$HOME` degrades to an empty root, i.e. the embedded
+/// floor — never a spawn failure.
 pub(super) fn spawn_home_root(deps: &SpawnDeps<'_>) -> PathBuf {
-    deps.home_override
-        .map(PathBuf::from)
-        .or_else(|| pdo_sandbox::adapters::host::default_roots_from_env().map(|(home, _)| home))
-        .unwrap_or_default()
+    deps.runner.host_home()
 }
 
 /// #553 / ADR-0063: say ONCE per `(run, harness)` that a sandboxed Run's node runs

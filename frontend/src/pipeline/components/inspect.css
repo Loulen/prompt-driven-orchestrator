@@ -1739,17 +1739,19 @@
   }
 
   /* ---------------------------------------------------------------- Config › Environment (CORE-382) */
+  /* one grid for every row (subgrid): a row's Layer width must not shift the At spawn column */
   .ei-env {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max-content;
+    column-gap: var(--g-3);
     min-width: 0;
   }
   .ei-env__row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, auto);
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
-    column-gap: var(--g-3);
-    min-height: 22px;
+    min-height: 30px;
     font-size: var(--fs-sm);
   }
   .ei-env__row--head {

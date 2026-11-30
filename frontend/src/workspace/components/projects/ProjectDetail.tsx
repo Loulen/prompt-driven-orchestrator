@@ -202,6 +202,7 @@ export default function ProjectDetail({
             <span className="set-rrow__role">Role</span>
             <span className="set-rrow__remote">Remote</span>
             <span className="set-rrow__also" />
+            <span className="set-rrow__act" />
           </div>
         )}
         {project.members.map((path) => (

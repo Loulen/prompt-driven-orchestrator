@@ -286,6 +286,22 @@ describe("New Run opened prefilled by an extension (API 0.22)", () => {
     expect(promptField()).not.toHaveAttribute("data-prefilled");
   });
 
+  it.each([
+    ["without a prefill", { kind: "run" } as OpenIntent],
+    ["prefilled", { kind: "run", prefill: { project: "p-alpha", name: "Before" } } as OpenIntent],
+  ])("focuses the Pipeline on a prefilled open after New Run was opened %s", async (_, before) => {
+    const props = { onClose: () => {}, onCreated: () => {} };
+    const view = render(<NewRunModal open={true} {...props} openIntent={before} />);
+    // The Pipelines are in: the next open finds its trigger enabled from its first render.
+    await waitFor(() => expect(screen.getByTestId("pipeline-select")).toBeEnabled());
+    view.rerender(<NewRunModal open={false} {...props} openIntent={before} />);
+    view.rerender(
+      <NewRunModal open={true} {...props} openIntent={{ kind: "run", prefill: { project: "p-beta", name: "Fix the login" } }} />,
+    );
+    await waitFor(() => expect(screen.getByTestId("pipeline-select")).toHaveFocus());
+    expect(screen.getByTestId("pipeline-select")).toHaveAttribute("data-awaiting");
+  });
+
   it("marks the prefilled primary repository, and checks no default of the Projet beside it", async () => {
     useRunCreationRightsStore.setState({ rights: UNKNOWN_RIGHTS, projects: [ALPHA, BETA_WITH_DEFAULTS] });
     vi.mocked(fetchProjects).mockResolvedValue([ALPHA, BETA_WITH_DEFAULTS]);

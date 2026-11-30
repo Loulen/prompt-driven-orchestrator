@@ -913,6 +913,12 @@
     justify-content: flex-end;
     width: 28px;
   }
+  .set-rrow__act {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    width: var(--h-control-sm);
+  }
   /* Too narrow for both: the remote goes to the row's tooltip. */
   @container set-repos (max-width: 560px) {
     .set-rrow__remote {

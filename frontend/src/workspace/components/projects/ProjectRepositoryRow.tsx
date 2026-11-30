@@ -81,16 +81,19 @@ export default function ProjectRepositoryRow({
           </span>
         )}
       </span>
-      <IconButton
-        icon={X}
-        label={`Remove ${path} from the project`}
-        description="The folder stays on disk"
-        disabledReason={editRefused}
-        size="sm"
-        className="set-hover"
-        onClick={onRemove}
-        data-testid="project-repo-remove"
-      />
+      {/* The action's place is held while it hides: showing it on hover never moves the columns. */}
+      <span className="set-rrow__act">
+        <IconButton
+          icon={X}
+          label={`Remove ${path} from the project`}
+          description="The folder stays on disk"
+          disabledReason={editRefused}
+          size="sm"
+          className="set-hover"
+          onClick={onRemove}
+          data-testid="project-repo-remove"
+        />
+      </span>
     </div>
   );
 }

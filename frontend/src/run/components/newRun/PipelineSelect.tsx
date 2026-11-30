@@ -243,6 +243,10 @@ export default function PipelineSelect({
         // pipeline is free to change.
         data-pipeline-id={value || undefined}
         data-awaiting={awaiting || undefined}
+        // The dialog gives its opening focus after this field's own effect ran:
+        // reopened with the Pipelines already in, the trigger is enabled from the
+        // first render, and the dialog would hand that focus to the Name.
+        data-autofocus={takeFocus ? "" : undefined}
         onBlur={() => setAwaiting(false)}
         disabled={disabled}
         title={selected ? `${selected.name} · ${selected.path}` : placeholder}

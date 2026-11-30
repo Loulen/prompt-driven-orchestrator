@@ -14,6 +14,19 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Extensions: the `Host` reads the history of the Runs, derived at each read from the
+  event log and the transcripts. `Host::runs(actor, RunPeriod)` lists the Runs started in a period
+  that the Actor may read, each under its Pipeline after absorption, with the key it was launched
+  with, its Pipeline version, its state before any archive, its parent Run and its Projet
+  (`HistoricRun`). `Host::run_events(actor, run_id)` answers a Run's events in the frozen shape of
+  `/ws` (`RunEvent`, the Actor of a gesture in `payload.actor`). `Host::run_steering(actor,
+  run_id)` answers the steering messages of each agent attempt (`NodeSteering`), read as Stats ›
+  Performance reads them, "unreadable" with its reason rather than `0` for a harness without a
+  steering source. A Run unknown or unreadable by the Actor is `404`; the `NeutralHost` answers
+  `503`.
+
 ## 2.97.0
 
 - Native questions: under a harness that declares a native question tool (today Claude Code,

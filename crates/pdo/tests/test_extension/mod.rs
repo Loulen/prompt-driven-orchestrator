@@ -61,7 +61,9 @@
 //!   status bar) and a list filter (`StartedByFilter`) wherever the catalogue accepts
 //!   one.
 //! - **`cli`** / **`run_cli`**: `pdo ext test echo|cat|exit|panic` (see
-//!   [`TestExtension::run_cli`]); each call is recorded ([`Control::cli_calls`]).
+//!   [`TestExtension::run_cli`]), and `pdo ext test history …`, the history
+//!   of the Runs read through the Host (`history.rs`, MT-3); each call is
+//!   recorded ([`Control::cli_calls`]).
 //! - `topbar/account` (0.8): `AccountMenu`, an avatar opening a menu that
 //!   names the signed-in Actor through `useCurrentActor` of `@pdo/extension-ui`.
 //! - `stats/tab` (0.9): `StatsTab`, which shows the period and the Refresh
@@ -171,6 +173,7 @@ pub mod banner;
 pub mod bug_reports;
 pub mod creation;
 pub mod gate;
+pub mod history;
 pub mod hosted;
 pub mod interop;
 pub mod launch;
@@ -1097,7 +1100,8 @@ impl Extension for TestExtension {
 
     /// `echo <words…>` writes the words; `cat` its standard input; `exit
     /// <code>` exits with it; each writes the Actor on stderr. `panic`
-    /// panics; anything else exits `2`.
+    /// panics; `history …` reads the history of the Runs through the Host
+    /// (`history.rs`); anything else exits `2`.
     fn run_cli(&self, invocation: &CliInvocation) -> CliOutput {
         self.control
             .cli_calls
@@ -1116,6 +1120,13 @@ impl Extension for TestExtension {
                 Err(_) => CliOutput::failure(2, format!("`{code}` is not an exit code\n")),
             },
             ["panic"] => panic!("the test extension panics in run_cli"),
+            ["history", read @ ..] => match history::Read::parse(read) {
+                Some(read) => read.cli(&self.control.creation, &invocation.actor),
+                None => CliOutput::failure(
+                    2,
+                    "history runs <from> <to> | events <run> | steering <run>\n",
+                ),
+            },
             _ => CliOutput::failure(2, "unknown command\n"),
         }
     }

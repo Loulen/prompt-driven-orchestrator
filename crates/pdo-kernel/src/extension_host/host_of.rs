@@ -9,7 +9,8 @@ use pdo_extension_api::{
     ActorDisplay, Attributes, Authorization, EntityRef, ExtensionData, ExtensionEvent, Host,
     HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
     NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied, Presence, Resource,
-    RunCostRead, RunCreation, RunNames, RunNotCreated,
+    RunCostRead, RunCreation, RunEventsRead, RunNames, RunNotCreated, RunPeriod, RunSteeringRead,
+    RunsRead,
 };
 
 use super::{ExtensionHost, Extensions, HostedSessions, Registry};
@@ -33,6 +34,12 @@ impl ExtensionHostOf {
             .map(|registry| Extensions { registry })
     }
 
+    fn history(&self) -> Option<Arc<dyn super::RunHistory>> {
+        self.registry
+            .upgrade()
+            .and_then(|registry| registry.run_history.get().cloned())
+    }
+
     fn hosted(&self) -> Option<Arc<dyn HostedSessions>> {
         self.registry
             .upgrade()
@@ -46,6 +53,15 @@ fn not_hosted() -> HostedGesture {
     Box::pin(std::future::ready(Err(HostedRefusal::unavailable(
         NOT_HOSTED,
     ))))
+}
+
+/// The answer of a read of the history before the daemon plugged what reads
+/// it.
+fn no_history<T: Send + 'static>() -> pdo_extension_api::HistoryRead<T> {
+    pdo_extension_api::HistoryUnread::unavailable(
+        "the daemon reads no history yet (starting or stopping)",
+    )
+    .into_read()
 }
 
 const NOT_HOSTED: &str = "the daemon holds no hosted session yet (starting or stopping)";
@@ -145,6 +161,27 @@ impl Host for ExtensionHostOf {
             .upgrade()
             .and_then(|registry| registry.run_views.get().cloned())
             .and_then(|views| views.run_project(run_id))
+    }
+
+    fn runs(&self, actor: &Actor, period: RunPeriod) -> RunsRead {
+        match self.history() {
+            Some(history) => history.runs(actor, period),
+            None => no_history(),
+        }
+    }
+
+    fn run_events(&self, actor: &Actor, run_id: &str) -> RunEventsRead {
+        match self.history() {
+            Some(history) => history.run_events(actor, run_id),
+            None => no_history(),
+        }
+    }
+
+    fn run_steering(&self, actor: &Actor, run_id: &str) -> RunSteeringRead {
+        match self.history() {
+            Some(history) => history.run_steering(actor, run_id),
+            None => no_history(),
+        }
     }
 
     fn create_run(&self, actor: &Actor, run: NewRun) -> RunCreation {

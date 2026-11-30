@@ -148,6 +148,15 @@ pub struct AwaitingInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub child_run_id: Option<String>,
+    /// The answers the agent proposes with a `declared` wait (`pdo wait-user
+    /// --option`, CORE-367): chips above the Réponse box. Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub options: Vec<String>,
+    /// The user may pick several [`Self::options`], sent together (`--multi`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub multi: bool,
 }
 
 /// Cause slugs of [`AwaitingInfo`].

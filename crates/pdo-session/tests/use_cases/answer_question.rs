@@ -35,6 +35,7 @@ fn facts(iter: i64, cause: Option<&str>) -> WaitFacts {
             marker: cause.map(|cause| AwaitingMarker {
                 cause: cause.into(),
                 message: Some("Which layout?".into()),
+                proposed: Default::default(),
             }),
             iterations: (1..=iter)
                 .map(|i| IterationFacts {

@@ -1,7 +1,7 @@
 ---
 name: pdo-interactive
 description: Talk with a human inside a PDO node — let PDO know when you wait for them (`pdo wait-user`, or the native question dialog it frames), keep the conversation open, complete once released.
-skill_version: 5
+skill_version: 6
 ---
 
 # Talking with a human inside a PDO node
@@ -39,6 +39,28 @@ is how the user, who may be elsewhere, learns it is their turn. A node that
 stays silently « running » while waiting is the failure this skill exists to
 prevent.
 
+## Propose the answers, when there are a few
+
+When your question in text has a few short possible answers, propose them with
+the declaration — on any harness, it is the way to offer choices without a
+native question dialog:
+
+```bash
+pdo wait-user --message "Is the design OK to validate?" \
+  --option "Validate" --option "Iterate" --option "Discuss first"
+pdo wait-user --message "Which tickets should get the images?" --multi \
+  --option "CORE-363" --option "CORE-365" --option "CORE-366"
+```
+
+The node's panel shows each `--option` as a button above its reply box: one
+click sends that label to you as the user's message. With `--multi`, the user
+checks several, then sends them together: you receive the labels joined by
+« , » (`CORE-363, CORE-366`). The user may still type any other answer instead —
+read what you receive, never assume it is one of your options. Keep each option
+a short label (at most 8 options, 80 characters each); explain them in the
+conversation, not in the label. `--multi` without an `--option` is refused
+(exit 3, still your turn).
+
 ## The banner is a notification, not the message
 
 The banner only tells the user it is their turn; they read your actual
@@ -57,8 +79,9 @@ question in the conversation or in the dialog. So:
   write it again in full.
 
 - The wait **lifts by itself** when the user answers: a choice in the native
-  dialog, an answer typed in the PDO terminal (their Enter), or the release of
-  your completion. You have nothing to run afterwards — just continue the
+  dialog, a proposed answer they click, a reply sent from the node's panel, an
+  answer typed in the PDO terminal (their Enter), or the release of your
+  completion. You have nothing to run afterwards — just continue the
   conversation.
 - Ask again later in text ⇒ declare again. A repeat with the same message is
   a no-op; a new message refreshes the banner.

@@ -89,6 +89,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   info, with no separator of their own, right before Review.
 ## Unreleased
 
+- Node panel, Conversation: the answers an agent proposes with `pdo wait-user --option "<choice>"`
+  (repeatable) show as buttons above the reply box. One click sends the choice to the agent as your
+  reply and lifts the wait; with `--multi`, check several, then "Send N selected" sends them
+  together, joined by a comma. The reply box stays free for any other answer.
+- `pdo wait-user --option <choice>` (repeatable, at most 8, 80 characters each) and `--multi`; the
+  route `POST /runs/{run_id}/nodes/{node_id}/wait-user` takes `options` and `multi`, refused
+  `400 multi_without_options` for `multi` with no option. The node's `awaiting` carries `options`
+  and `multi` while the wait lasts. The `pdo-interactive` skill (version 6) teaches them.
 - Node panel, Conversation: a native question of the agent (Claude Code's `AskUserQuestion`) shows
   as a card, "Your input needed": each question with its options as chips (one, or several for a
   multiple choice) and "Other, or add a note…" for your own answer, then one "Submit answers",

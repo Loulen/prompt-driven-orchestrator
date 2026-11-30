@@ -205,7 +205,9 @@ Two flags of a node, apart from its type (`agent`, `script`): **Interactive** (a
 Turn **Interactive** on and a human talks to the node. When its agent needs you (a question, a
 choice, a review), it declares the wait with `pdo wait-user --message "<question>"`: the node and its
 run turn **awaiting you**, with the question on the banner. You reply in the node's terminal, and
-your Enter lifts the wait. PDO never infers a wait from a silence. Under a harness with a native
+your Enter lifts the wait. With `--option "<choice>"` (repeatable, `--multi` for several), the agent
+proposes its answers: they show as buttons above the node panel's reply box, and a click sends the
+choice as your reply. PDO never infers a wait from a silence. Under a harness with a native
 question tool (Claude Code's pick-list dialog), the dialog itself declares the wait, its first
 question on the banner, and your choice with the arrows and Enter lifts it; Esc keeps the wait.
 Under a harness that signals its turn end (Claude Code), an agent that ends its turn hands the node

@@ -182,6 +182,8 @@ impl AwaitingTree for RunState {
                 .clone()
                 .unwrap_or_else(pdo_kernel::clock::now_iso),
             child_run_id: Some(child.child_id.clone()),
+            options: Vec::new(),
+            multi: false,
         });
     }
 }

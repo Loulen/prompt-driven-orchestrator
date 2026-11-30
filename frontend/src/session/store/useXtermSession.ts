@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
-import { copyToClipboard } from "../../shared/lib/clipboard";
+import { useCopySelection } from "./useCopySelection";
 import { resizeAvoidingAltBufferCorruption } from "../model/altBufferResize";
 import {
   isTakenOver,
@@ -111,19 +111,7 @@ export function useXtermSession(
   const [takenOver, setTakenOver] = useState(false);
   const takenOverTimer = useRef<number | null>(null);
   const [hasSelection, setHasSelection] = useState(false);
-  const [copyFeedback, setCopyFeedback] = useState<"copied" | "failed" | null>(null);
-
-  // #772: an explicit Copy button for the keyboard-less case (touch, remote
-  // desktop) and as the visible hint that selection is browser-side. Uses the
-  // execCommand fallback, so it works on a plain-http remote origin too.
-  const copySelection = useCallback(async () => {
-    const term = terminalRef.current;
-    if (!term || !term.hasSelection()) return;
-    const ok = await copyToClipboard(term.getSelection());
-    setCopyFeedback(ok ? "copied" : "failed");
-    if (ok) term.clearSelection();
-    window.setTimeout(() => setCopyFeedback(null), 1500);
-  }, []);
+  const { copyFeedback, copySelection } = useCopySelection(terminalRef);
 
   // #870: a spectator takes control, with no confirmation nor optimistic change (the daemon's
   // new role flips the toolbar). A read-only connection never asks: it would not get the hand.

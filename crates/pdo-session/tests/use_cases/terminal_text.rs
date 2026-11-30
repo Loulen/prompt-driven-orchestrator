@@ -31,6 +31,7 @@ fn facts(run_live: bool, is_script: bool, iter: i64, awaiting: bool) -> WaitFact
             marker: awaiting.then(|| AwaitingMarker {
                 cause: "declared".into(),
                 message: Some("Which contract?".into()),
+                proposed: Default::default(),
             }),
             iterations: (1..=iter)
                 .map(|i| IterationFacts {

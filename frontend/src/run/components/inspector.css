@@ -794,6 +794,8 @@ button.ri-port__name:hover { text-decoration: underline; }
   border-top-color: color-mix(in oklab, var(--color-st-await) 45%, var(--line));
   background: color-mix(in oklab, var(--color-st-await) 8%, var(--surface-1));
 }
+/* The answers the wait proposes (CORE-367): chips above the box. */
+.ri-reply__options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--g-2); padding-bottom: var(--g-2); }
 .ri-reply__row { display: flex; align-items: flex-end; gap: var(--g-3); min-width: 0; }
 .ri-reply__input { flex: 1; min-width: 0; }
 .ri-reply[data-awaiting] .ri-reply__input { border-color: color-mix(in oklab, var(--color-st-await) 45%, var(--line)); }

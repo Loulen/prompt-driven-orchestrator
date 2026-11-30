@@ -51,3 +51,40 @@ export function replyAwaited(node: Pick<NodeState, "status" | "awaiting">): bool
   const cause = node.awaiting?.cause;
   return node.status === "awaiting_user" && (cause === "declared" || cause === "turn_ended");
 }
+
+/** The answers the agent proposes with its wait (`pdo wait-user --option … [--multi]`, CORE-367). */
+export interface ProposedAnswers {
+  options: string[];
+  /** The user may pick several, sent together. */
+  multi: boolean;
+  /** When the wait was declared: a new wait starts with nothing checked. */
+  since: string;
+}
+
+/**
+ * The answers the panel offers above the Réponse box: those of the wait the
+ * node shows, while it awaits on its agent's declaration — `null` otherwise
+ * (no option, another cause, a wait lifted).
+ */
+export function proposedAnswers(node: Pick<NodeState, "status" | "awaiting">): ProposedAnswers | null {
+  const awaiting = node.awaiting;
+  if (node.status !== "awaiting_user" || awaiting?.cause !== "declared") return null;
+  const options = awaiting.options ?? [];
+  return options.length > 0 ? { options, multi: awaiting.multi === true, since: awaiting.since } : null;
+}
+
+/**
+ * The Réponse that carries the picked options: in the order the agent proposed
+ * them, joined by « , » (what `pdo wait-user --multi`'s help tells the agent).
+ */
+export function pickedReply(options: string[], picked: ReadonlySet<string>): string {
+  return options.filter((option) => picked.has(option)).join(", ");
+}
+
+/** The label of the button that sends the checked options. */
+export function sendPickedLabel(count: number): string {
+  return count === 0 ? "Send selection" : `Send ${count} selected`;
+}
+
+/** Why « Send selection » is greyed while nothing is checked (ADR-0099). */
+export const PICK_EMPTY_REASON = "Check at least one answer first";

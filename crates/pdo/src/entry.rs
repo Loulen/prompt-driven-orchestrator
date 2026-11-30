@@ -148,8 +148,15 @@ where
         Commands::WaitUser {
             turn_ended: true, ..
         } => run_wait_user_turn_ended(),
-        Commands::WaitUser { hook: true, .. } => run_wait_user(hook_banner_from_stdin()),
-        Commands::WaitUser { message, .. } => run_wait_user(message),
+        Commands::WaitUser { hook: true, .. } => {
+            run_wait_user(hook_banner_from_stdin(), Vec::new(), false)
+        }
+        Commands::WaitUser {
+            message,
+            option,
+            multi,
+            ..
+        } => run_wait_user(message, option, multi),
         // A Session hébergée is never completed, failed nor skipped
         // (ADR-0092): refused with the `3` of that contract.
         Commands::Fail { reason } => {

@@ -121,6 +121,8 @@ async fn opening_a_run_shell_and_declaring_a_wait_are_in_the_runs_projets() {
         node_id: "worker".into(),
         iter: 1,
         message: None,
+        options: Vec::new(),
+        multi: false,
     };
     assert!(declare
         .execute(&Actor::LocalOperator, command)

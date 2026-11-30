@@ -1,6 +1,6 @@
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { SourceDrift } from "../../shared/generated/SourceDrift";
-import { shortAge } from "../../workspace/model/branchSelect";
+import { relativeLong } from "../../shared/ui/kit/relativeDateFormat";
 
 /**
  * How the **dérive de la source** reads on a Run (#803, ADR-0070 §4; CONTEXT.md
@@ -85,10 +85,10 @@ export function driftTooltip(
     lines.push(`${drift.behind}↓ arrived on the source: ${sideDetail(drift)}`);
   }
 
-  const fetched = shortAge(drift.last_fetch_at, now);
+  const fetched = relativeLong(drift.last_fetch_at, now);
   lines.push(
     `Fork ${drift.fork} · local refs, remote as of ${
-      fetched ? `fetch ${fetched} ago` : "no fetch on record"
+      fetched ? `fetch ${fetched}` : "no fetch on record"
     }`,
   );
   if (!fetchError && drift.behind > 0) {

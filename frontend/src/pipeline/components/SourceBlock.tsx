@@ -8,7 +8,7 @@ import { SourceDriftChip } from "./InspectorPrimitives";
 import type { useSourceDrift } from "../../run/store/useSourceDrift";
 import type { RunState } from "../../shared/generated/RunState";
 import type { ElementMarks } from "../../hooks/useElementMarks";
-import { shortAge } from "../../workspace/model/branchSelect";
+import { relativeLong } from "../../shared/ui/kit/relativeDateFormat";
 
 /** The refresh icon, turning while the fetch runs. */
 function Fetching(props: { size?: number | string; strokeWidth?: number | string }) {
@@ -32,7 +32,7 @@ export function SourceBlock({
   if (!drift) return null;
   const available = drift.state === "available";
   const branch = available ? drift.source_branch : (run.source_branch ?? "—");
-  const age = available ? shortAge(drift.last_fetch_at) : null;
+  const age = available ? relativeLong(drift.last_fetch_at) : null;
 
   return (
     <div data-testid="run-source-block" {...marks}>
@@ -54,7 +54,7 @@ export function SourceBlock({
             v: available ? (
               <>
                 <span className="d-mono ei-trunc">{drift.fork}</span>
-                <span className="ei-meta">{age ? `fetched ${age} ago` : "never fetched"}</span>
+                <span className="ei-meta">{age ? `fetched ${age}` : "never fetched"}</span>
                 {run.target_repo && (
                   // Icon only: there is no decision to take here, only a refresh.
                   <IconButton

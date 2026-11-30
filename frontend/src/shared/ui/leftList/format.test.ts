@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtAge, fmtCost, fmtEdited, fmtSpan, fmtUntil, spanOf } from "./format";
+import { fmtCost, fmtEdited, fmtSpan, fmtUntil, spanOf } from "./format";
 
 const NOW = Date.parse("2026-10-28T12:00:00Z");
 
@@ -30,10 +30,9 @@ describe("the figures of a row", () => {
     expect(fmtEdited(null)).toBe("");
   });
 
-  it("count the time to a fire and since one", () => {
+  it("count the time to a fire", () => {
     expect(fmtUntil("2026-10-28T12:05:00Z", NOW)).toBe("5m");
     expect(fmtUntil("2026-10-29T04:00:00Z", NOW)).toBe("16h");
     expect(fmtUntil("2026-10-28T11:00:00Z", NOW)).toBe("now");
-    expect(fmtAge("2026-10-25T12:00:00Z", NOW)).toBe("3d");
   });
 });

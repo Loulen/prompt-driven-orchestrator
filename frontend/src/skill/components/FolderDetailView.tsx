@@ -2,11 +2,11 @@ import { useMemo, useState } from "react";
 import { Download, Folder, FolderInput, FolderPlus, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import type { Skill } from "../../shared/generated/Skill";
 import type { SkillFolder } from "../../shared/generated/SkillFolder";
-import { timeAgo } from "../model/skillMd";
 import { shortCommit } from "../model/skillSource";
 import { descendantFolderIds, folderPathLabel } from "../model/skillTree";
 import { tildify } from "../../lib/homePath";
 import { ActionButton, FolderPicker, GREYED, RefusalTip } from "./BankControls";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 
 /** Why the caller may not make each gesture (CORE-205); absent = allowed. */
 export interface FolderRefusals {
@@ -146,7 +146,7 @@ export default function FolderDetailView({
                   <span className="font-mono text-text">{source.commit ? shortCommit(source.commit) : "—"}</span>
                   {source.imported_at && (
                     <span className="ml-2 font-mono text-text-3 text-xs">
-                      · imported {timeAgo(source.imported_at)}
+                      · imported <RelativeDate at={source.imported_at} form="long" fallback={source.imported_at} />
                     </span>
                   )}
                 </ProvenanceRow>

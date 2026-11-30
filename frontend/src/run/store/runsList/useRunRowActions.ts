@@ -2,10 +2,11 @@ import { useRef, useState } from "react";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import type { RunStatus } from "../../../shared/generated/RunStatus";
 import { forgetRun } from "../../api/runs";
-import { cleanupRun, pauseRun, renameRun, resumeRun, retryAll } from "../../api/commands";
+import { pauseRun, renameRun, resumeRun, retryAll } from "../../api/commands";
 import { useRunShell } from "../../../session/store/useRunShell";
 import { toastRefusal } from "../../../shared/authorization/refusal";
 import { announceArchivedRunsChanged } from "./useArchivedRuns";
+import { archiveRun } from "./archivingRuns";
 
 /**
  * The per-row actions of the Runs list: the confirm-gated cleanup / forget /
@@ -25,13 +26,15 @@ export function useRunRowActions(onSelectRun: (runId: string) => void) {
   const [renameValue, setRenameValue] = useState("");
   const renameInputRef = useRef<HTMLInputElement>(null);
 
-  // The archive and the forget run under their confirmation, which waits for
-  // them: it closes on success (the daemon's events re-drive the list) and
-  // keeps a failure on screen, the daemon's message in its banner.
+  // CORE-378: the archive does not block. Its confirmation closes as it is
+  // sent; the row waits until the daemon's events move it to Archived, the
+  // status bar counts it, and a failure is toasted, the row given back.
   function handleCleanup(runId: string): Promise<void> {
-    return cleanupRun(runId);
+    return archiveRun(runId);
   }
 
+  // The forget runs under its confirmation, which waits for it: it closes on
+  // success and keeps a failure on screen, the daemon's message in its banner.
   // A forgotten Run is an archived one: the section Archived, which the
   // daemon pages apart (CORE-377), reads its pages again.
   async function handleForget(runId: string): Promise<void> {

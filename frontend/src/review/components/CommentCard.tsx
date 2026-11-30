@@ -1,11 +1,11 @@
 import { Pencil, Send, Trash2 } from "lucide-react";
 import type { ReviewEntry } from "../model/entries";
-import { relativeTime } from "../model/commentStatus";
 import { anchorLabel } from "../model/drafts";
 import { Badge, Refusable, Spinner } from "./commentBits";
 import ReviewMarkdown from "./ReviewMarkdown";
 import SentCard from "./SentCard";
 import type { SentDelivery } from "../model/commentsApi";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 
 /**
  * One review comment rendered under its diff line (#750): a **draft** card
@@ -166,7 +166,7 @@ export default function CommentCard({
         <span className="rv-ct__fit font-mono text-text-3 text-2xs" title={label}>
           {label}
         </span>
-        <span className="text-text-3">· {relativeTime(d.updated_at)}</span>
+        <span className="text-text-3">· <RelativeDate at={d.updated_at} form="long" /></span>
         <span className="ml-auto inline-flex gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
           <button
             type="button"

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, CornerDownRight, History, Lock, MessageSquare, Undo2 } from "lucide-react";
 import { useActorDisplay } from "../../shared/actors/store";
 import type { CommentState } from "../model/commentStatus";
-import { authorKind, authorLabel, commentState, firstWords, footerStatus, plural, relativeTime } from "../model/commentStatus";
+import { authorKind, authorLabel, commentState, firstWords, footerStatus, plural } from "../model/commentStatus";
 import { parseExcerpt } from "../model/entries";
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
 import { AuthorGlyph, AuthorIcon, StateIcon } from "./commentBits";
@@ -10,6 +10,7 @@ import { DecisionButton, FooterStatusView } from "./commentFooter";
 import DeliveryNotice from "./DeliveryNotice";
 import type { SentDelivery } from "../model/commentsApi";
 import ReplyRow from "./ReplyRow";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 
 /**
  * A **sent** review comment (#750, #751, #752): its thread, its state, its
@@ -182,7 +183,7 @@ export default function SentCard({
             {movedFrom}
           </span>
         )}
-        <span className="text-text-3">· {relativeTime(c.sent_at)}</span>
+        <span className="text-text-3">· <RelativeDate at={c.sent_at} form="long" /></span>
         {collapsed && (
           <span className="rv-ct__peek flex min-w-0 items-center gap-1.5" data-testid="review-comment-summary">
             <span className="truncate">“{firstWords(c.text)}”</span>

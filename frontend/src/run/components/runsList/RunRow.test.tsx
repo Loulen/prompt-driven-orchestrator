@@ -1,9 +1,9 @@
 /**
  * A Run's row, on two lines: status, name, Trigger, child counts
- * and node progress; then pipeline, the extensions' marks, duration and cost.
+ * and node progress; then pipeline, the extensions' marks, last activity and cost.
  * One hover action for its status, then the « ⋯ » menu.
  */
-import { render, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import ExtensionContextProvider from "../../../shared/extensions/ExtensionContextProvider";
@@ -16,6 +16,10 @@ import { resetRunCosts } from "../../store/runCosts";
 import RunTreeList from "./RunTreeList";
 import { resetAppearance } from "../../../hooks/useAppearance";
 import { ELEMENTS_STORAGE_KEY } from "../../../lib/appearance";
+import { exactDate } from "../../../shared/ui/kit/relativeDateFormat";
+import { archiveRun, resetArchiving } from "../../store/runsList/archivingRuns";
+import { resetOperations } from "../../../shared/http/operations";
+import { resetToasts, useToasts } from "../../../shared/ui/toast";
 
 const NOW = Date.now();
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -65,6 +69,9 @@ beforeEach(() => {
   resetAppearance();
   resetExtensions();
   resetRunCosts();
+  resetArchiving();
+  resetOperations();
+  resetToasts();
   useGestureRightsStore.setState({ rights: NOTHING_REFUSED, viewed: null, listed: new Set() });
   useSelectionStore.getState().clear("runs");
   vi.stubGlobal(
@@ -88,17 +95,31 @@ beforeEach(() => {
 });
 
 describe("a Run's row", () => {
-  it("ends its meta line with its duration and its cost", async () => {
-    mount([entry({})]);
-    expect(within(row("r1")).getByTestId("run-duration")).toHaveTextContent("14m");
+  it("ends its meta line with its last activity and its cost", async () => {
+    mount([entry({ last_activity_at: ago(12) })]);
+    expect(within(row("r1")).getByTestId("run-last-activity")).toHaveTextContent("12m");
     expect(await within(row("r1")).findByTestId("run-cost")).toHaveTextContent("$0.41");
     const meta = within(row("r1")).getByTestId("run-pipeline-name").parentElement!;
     expect(meta).toContainElement(within(row("r1")).getByTestId("run-cost"));
   });
 
-  it("counts a live Run's duration to now, and shows no cost the daemon does not tell", async () => {
+  it("dates a Run without a known activity by its end, else its start; its tooltip names all three", async () => {
+    mount([entry({})]);
+    const date = within(row("r1")).getByTestId("run-last-activity");
+    expect(date).toHaveTextContent("16m");
+    fireEvent.pointerEnter(date);
+    fireEvent.pointerMove(date);
+    const tip = await screen.findByTestId("relative-date-tip");
+    expect(tip).toHaveTextContent("Last activity");
+    expect(tip).toHaveTextContent("Started");
+    expect(tip).toHaveTextContent("Ended");
+    expect(tip).toHaveTextContent(exactDate(ago(30))!);
+    expect(tip).toHaveTextContent(exactDate(ago(16))!);
+  });
+
+  it("dates a live Run by its start until it has an activity, and shows no cost the daemon does not tell", async () => {
     mount([entry({ run_id: "r2", status: "running", completed_at: undefined, started_at: ago(75) })]);
-    expect(within(row("r2")).getByTestId("run-duration")).toHaveTextContent("1h15");
+    expect(within(row("r2")).getByTestId("run-last-activity")).toHaveTextContent("1h");
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(within(row("r2")).queryByTestId("run-cost")).toBeNull();
   });
@@ -143,5 +164,53 @@ describe("a Run's row", () => {
       expect(within(bar(id)).getAllByRole("button")).toHaveLength(2);
       expect(within(bar(id)).getByTestId("run-row-menu")).toBeInTheDocument();
     }
+  });
+});
+
+describe("a Run's row while it is archived (CORE-378)", () => {
+  function holdArchive(): { answer: (r: Response) => void } {
+    let answer!: (r: Response) => void;
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(((url: string, init?: RequestInit) =>
+      String(url).includes("/commands") && init?.method === "POST"
+        ? new Promise<Response>((res) => (answer = res))
+        : base(url, init)) as typeof fetch);
+    return { answer: (r) => answer(r) };
+  }
+
+  it("waits, dimmed, a spinner for its status and « archiving » for its date", async () => {
+    holdArchive();
+    mount([entry({})]);
+    act(() => void archiveRun("r1").catch(() => {}));
+    const r = row("r1");
+    expect(r).toHaveAttribute("data-archiving");
+    expect(within(r).getByTestId("run-archiving-spinner")).toBeInTheDocument();
+    expect(within(r).queryByTestId("run-status-dot")).toBeNull();
+    expect(within(r).getByTestId("run-archiving")).toHaveTextContent("archiving");
+    expect(within(r).queryByTestId("run-last-activity")).toBeNull();
+  });
+
+  it("comes back on a refusal, the daemon's message in a toast", async () => {
+    const held = holdArchive();
+    mount([entry({})]);
+    let failed: Promise<void>;
+    act(() => {
+      failed = archiveRun("r1").catch(() => {});
+    });
+    await waitFor(() => expect(row("r1")).toHaveAttribute("data-archiving"));
+    await act(async () => {
+      held.answer(
+        new Response(JSON.stringify({ error: "worktree is locked by another git process" }), {
+          status: 409,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      await failed!;
+    });
+    expect(row("r1")).not.toHaveAttribute("data-archiving");
+    expect(within(row("r1")).getByTestId("run-status-dot")).toBeInTheDocument();
+    expect(useToasts.getState().toasts).toEqual([
+      expect.objectContaining({ kind: "error", message: expect.stringContaining("worktree is locked by another git process") }),
+    ]);
   });
 });

@@ -1,9 +1,10 @@
 import { Hourglass } from "lucide-react";
 import { useActorDisplay } from "../../shared/actors/store";
 import type { ReviewReply } from "../../shared/generated/ReviewReply";
-import { authorKind, authorLabel, relativeTime } from "../model/commentStatus";
+import { authorKind, authorLabel } from "../model/commentStatus";
 import { AuthorGlyph } from "./commentBits";
 import ReviewMarkdown from "./ReviewMarkdown";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 
 /**
  * One reply of a sent comment's thread (#751): the author's icon (and its id
@@ -37,7 +38,7 @@ export default function ReplyRow({ reply: r, first, unread }: { reply: ReviewRep
               {r.author}
             </span>
           )}
-          <span className="text-text-3">{relativeTime(r.at)}</span>
+          <span className="text-text-3"><RelativeDate at={r.at} form="long" /></span>
           {r.proposes_resolution && (
             <span className="inline-flex items-center text-st-await" title="Proposes to resolve" data-testid="review-reply-proposes">
               <Hourglass size={10} />

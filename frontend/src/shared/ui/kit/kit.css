@@ -320,6 +320,32 @@
     color: var(--text-2);
   }
 
+  /* ---------------------------------------------------------- relative date */
+  .d-reldate {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+  }
+  .d-reldate:focus-visible {
+    outline: 1px solid var(--focus-ring);
+    outline-offset: 1px;
+    border-radius: 2px;
+  }
+  .d-reldate__tip {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 12px;
+    row-gap: 1px;
+    white-space: nowrap;
+  }
+  .d-reldate__k {
+    color: var(--text-2);
+  }
+  .d-reldate__v {
+    font-family: var(--font-code);
+    font-variant-numeric: tabular-nums;
+  }
+
   /* ---------------------------------------------------------------- inputs */
   .d-input {
     width: 100%;

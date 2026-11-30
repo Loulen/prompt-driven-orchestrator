@@ -198,3 +198,105 @@ describe("ConfirmDialog over a mutation of the daemon", () => {
   });
 });
 
+
+describe("ConfirmDialog that closes on confirm (closeOnConfirm)", () => {
+  function renderClosing(onConfirm: () => void | Promise<unknown>, onClose = vi.fn()) {
+    render(
+      <ConfirmDialog
+        title="Archive this run?"
+        target="20261120-111128-abc1234"
+        actionLabel="Archive"
+        pendingLabel="Archiving…"
+        failedTitle="Archiving failed"
+        danger
+        closeOnConfirm
+        onConfirm={onConfirm}
+        onClose={onClose}
+      />,
+    );
+    return { onClose, confirm: () => screen.getByRole("button", { name: "Archive" }) };
+  }
+
+  it("closes at once, while the action still runs", () => {
+    const work = deferred();
+    const onConfirm = vi.fn(() => work.promise);
+    const ui = renderClosing(onConfirm);
+    fireEvent.click(ui.confirm());
+    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(ui.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("confirms once, a second click before it unmounts doing nothing", () => {
+    const onConfirm = vi.fn(() => deferred().promise);
+    const ui = renderClosing(onConfirm);
+    fireEvent.click(ui.confirm());
+    fireEvent.click(ui.confirm());
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  it("its mutation stays an Opération en cours, and its refusal is toasted once with the daemon's message", async () => {
+    let answer!: (r: unknown) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise((res) => (answer = res))),
+    );
+    const ui = renderClosing(() =>
+      request("POST", "/runs/r1/commands", { label: "Archiving run", responseMode: "void", body: {} }),
+    );
+    fireEvent.click(ui.confirm());
+    expect(ui.onClose).toHaveBeenCalledOnce();
+    expect(useOperationsStore.getState().operations.map((o) => o.label)).toEqual(["Archiving run"]);
+    await act(async () =>
+      answer({ ok: false, status: 409, json: async () => ({ error: "2 child runs are still live" }) }),
+    );
+    expect(useOperationsStore.getState().operations).toHaveLength(0);
+    const toasts = useToasts.getState().toasts;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ kind: "error" });
+    expect(toasts[0].message).toContain("2 child runs are still live");
+  });
+
+  it("toasts the failure of an action no operation follows", async () => {
+    const work = deferred();
+    const ui = renderClosing(() => work.promise);
+    fireEvent.click(ui.confirm());
+    await act(async () => work.reject(new Error("worktree is locked")));
+    const toasts = useToasts.getState().toasts;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ kind: "error", title: "Archiving failed", message: "worktree is locked" });
+  });
+
+  it("says nothing of a success", async () => {
+    const work = deferred();
+    const ui = renderClosing(() => work.promise);
+    fireEvent.click(ui.confirm());
+    await act(async () => work.resolve());
+    expect(useToasts.getState().toasts).toHaveLength(0);
+  });
+});
+
+describe("ConfirmDialog closeOnConfirm, an onConfirm that throws", () => {
+  it("still closes", () => {
+    const onClose = vi.fn();
+    render(
+      <ConfirmDialog
+        title="Archive?"
+        actionLabel="Archive"
+        closeOnConfirm
+        onConfirm={() => {
+          throw new Error("boom");
+        }}
+        onClose={onClose}
+      />,
+    );
+    // React reports a handler's error to the window: keep it from failing the run.
+    const swallow = (e: ErrorEvent) => e.preventDefault();
+    window.addEventListener("error", swallow);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    } finally {
+      window.removeEventListener("error", swallow);
+    }
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});

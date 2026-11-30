@@ -6,6 +6,7 @@ import type { BranchRef } from "../../shared/generated/BranchRef";
 import type { FastForwardOutcome } from "../model/branches";
 import type { FastForwardRefusal } from "../../shared/generated/FastForwardRefusal";
 import type { FastForwardResult } from "../../shared/generated/FastForwardResult";
+import { relativeShort } from "../../shared/ui/kit/relativeDateFormat";
 
 /**
  * #802/ADR-0070. What a person sees and does with the source-branch control:
@@ -91,7 +92,7 @@ describe("the field itself", () => {
     setup();
     const trigger = screen.getByTestId("branch-trigger");
     expect(trigger).toHaveTextContent("main");
-    expect(trigger).toHaveTextContent("3 d");
+    expect(trigger).toHaveTextContent(relativeShort(ago(3 * DAY))!);
   });
 
   /**
@@ -148,7 +149,7 @@ describe("the quick pick", () => {
     openPicker();
     const row = screen.getAllByTestId("branch-option")[0];
     expect(row).toHaveTextContent("chore(release): 1.86.2");
-    expect(row).toHaveTextContent("3 d");
+    expect(row).toHaveTextContent(relativeShort(ago(3 * DAY))!);
   });
 
   it("chips the écart of tracking locals, and nothing else", () => {
@@ -169,7 +170,7 @@ describe("the quick pick", () => {
     setup();
     openPicker();
     expect(screen.getByTestId("branch-footer")).toHaveTextContent(
-      "3 local · 1 remote · fetched 12 s ago",
+      "3 local · 1 remote · fetched just now",
     );
   });
 
@@ -325,7 +326,7 @@ describe("the sync popover", () => {
     openSync();
     const popover = screen.getByTestId("branch-sync-popover");
     expect(popover).toHaveTextContent("main is 3 commits behind origin/main");
-    expect(popover).toHaveTextContent("Fetched 12 s ago.");
+    expect(popover).toHaveTextContent("Fetched just now.");
     expect(popover).toHaveTextContent("Never pulled into your checkout");
   });
 

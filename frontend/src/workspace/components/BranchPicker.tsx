@@ -6,7 +6,9 @@
 import { Cloud, GitBranch, Laptop, Search } from "lucide-react";
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { BranchRef } from "../../shared/generated/BranchRef";
-import { branchGap, highlightSegments, shortAge } from "../model/branchSelect";
+import { branchGap, highlightSegments } from "../model/branchSelect";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
+import { relativeLong } from "../../shared/ui/kit/relativeDateFormat";
 import { GapChip } from "./SyncButton";
 
 interface BranchPickerProps {
@@ -125,7 +127,7 @@ export function KindIcon({ kind, size = 12 }: { kind?: "local" | "remote"; size?
   return <GitBranch size={size} strokeWidth={1.5} className={className} aria-hidden />;
 }
 
-/** "fetched 12 s ago" · "fetched — failed" · "never fetched". */
+/** "fetched 3 min ago" · "fetched — failed" · "never fetched". */
 function fetchedLabel(
   lastFetchAt: string | null,
   fetchError: BranchFetchError | null,
@@ -133,8 +135,8 @@ function fetchedLabel(
 ): string {
   if (fetching) return "fetching…";
   if (fetchError) return "fetched — failed";
-  const age = shortAge(lastFetchAt);
-  return age ? `fetched ${age} ago` : "never fetched";
+  const age = relativeLong(lastFetchAt);
+  return age ? `fetched ${age}` : "never fetched";
 }
 
 function BranchGroup({
@@ -211,11 +213,11 @@ function BranchGroup({
               )}
             </span>
             <GapChip gap={branchGap(branch)} />
-            {shortAge(branch.last_commit_at) && (
-              <span className="shrink-0 text-text-3 text-2xs">
-                {shortAge(branch.last_commit_at)}
-              </span>
-            )}
+            <RelativeDate
+              at={branch.last_commit_at}
+              dates={[{ label: "Last commit", at: branch.last_commit_at }]}
+              className="shrink-0 text-text-3 text-2xs"
+            />
           </button>
         );
       })}

@@ -972,7 +972,7 @@ describe("UnifiedLeftPanel archived section (#136, CORE-377)", () => {
     fireEvent.click(await screen.findByTestId("run-archived-chevron"));
     expect(await screen.findByText("Archived One")).toBeInTheDocument();
     // The right date is the archival's.
-    expect(screen.getByTestId("run-archived-at")).toHaveAttribute("title", expect.stringMatching(/^Archived /));
+    expect(screen.getByTestId("run-archived-at")).toHaveAttribute("datetime", "2026-11-29T10:00:00Z");
     fireEvent.click(screen.getByTestId("run-archived-chevron"));
     expect(screen.queryByText("Archived One")).not.toBeInTheDocument();
   });

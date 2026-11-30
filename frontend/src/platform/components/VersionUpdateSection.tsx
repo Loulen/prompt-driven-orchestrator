@@ -5,7 +5,6 @@ import { useUpdateStatus } from "../store/useUpdateStatus";
 import {
   INSTALL_METHOD_LABEL,
   SUPERVISION_LABEL,
-  absoluteTime,
   announceUpdateStatus,
   attemptChipLabel,
   canOfferUpdate,
@@ -13,13 +12,13 @@ import {
   coreLabel,
   installedProductLabel,
   newerAvailable,
-  relativeTime,
   shortAttemptReason,
   updateNotOfferedReason,
   upToDate,
 } from "../model/updateStatus";
 import { KeyValueRow } from "../../shared/ui/key-value-row";
 import { Button, Chip, EmptyState, IconButton } from "../../shared/ui/kit";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 import { copyToClipboard } from "../../shared/lib/clipboard";
 import type { SettingsSection } from "../../settings/model/settingsCategories";
 import { SwitchRow } from "../../settings/components/settingsSurface/fields";
@@ -280,8 +279,8 @@ export default function VersionUpdateSection({
         </KeyValueRow>
         <KeyValueRow label="Checked" testId="setting-version-checked-at">
           {status.checked_at ? (
-            <span className="set-ellipsis" title={absoluteTime(status.checked_at)}>
-              {relativeTime(status.checked_at)}
+            <span className="set-ellipsis">
+              <RelativeDate at={status.checked_at} form="long" />
               {status.source && (
                 <span className="set-faint" title={status.source_page_url ?? status.source_url ?? undefined}>
                   {" "}
@@ -356,9 +355,9 @@ export default function VersionUpdateSection({
               </Chip>
               <span
                 className="set-ellipsis"
-                title={status.last_attempt.reason ?? absoluteTime(status.last_attempt.started_at)}
+                title={status.last_attempt.reason ?? undefined}
               >
-                {relativeTime(status.last_attempt.started_at)}
+                <RelativeDate at={status.last_attempt.started_at} form="long" />
                 <span className="set-faint" data-testid="setting-version-last-attempt-detail">
                   {" "}
                   ·{" "}

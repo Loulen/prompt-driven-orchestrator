@@ -8,13 +8,13 @@ import {
   fastForwardTouchesCheckout,
   filterBranches,
   groupBranches,
-  shortAge,
   syncState,
   upstreamSwitchTarget,
 } from "../model/branchSelect";
 import { useFastForwardCard } from "../store/useFastForwardCard";
 import { BranchPicker, KindIcon } from "./BranchPicker";
 import { SyncButton } from "./SyncButton";
+import { relativeShort } from "../../shared/ui/kit/relativeDateFormat";
 
 /**
  * The source-branch control of the launch form (#802, ADR-0070) — a searchable
@@ -229,7 +229,7 @@ export default function SourceBranchField({
     // input. One handler, one behaviour — abandon, and put focus back.
   };
 
-  const selectedAge = shortAge(selected?.last_commit_at);
+  const selectedAge = relativeShort(selected?.last_commit_at);
   const triggerDisabled = loading && branches.length === 0;
 
   return (

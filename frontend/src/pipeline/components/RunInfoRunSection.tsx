@@ -1,6 +1,6 @@
 /**
  * The Run section of a Run's Info tab: its fields (status, External source,
- * harness, repo, sandbox, Runner, start, Trigger), then its source.
+ * harness, repo, sandbox, Runner, start, last activity, end, Trigger), then its source.
  */
 
 import { ExternalLink } from "lucide-react";
@@ -12,17 +12,12 @@ import { useSourceDrift } from "../../run/store/useSourceDrift";
 import { followDeepLink, isDeepLink, isRunLink } from "../../shared/extensions/deepLink";
 import { useTriggerName } from "../../trigger/store/useTriggerName";
 import { RUN_INFO } from "../model/runInfoElements";
-import { shortSavedAgo } from "../model/versions";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
+import { runLastActivity } from "../../run/model/runLastActivity";
 import { SourceBlock } from "./SourceBlock";
 
 /** How an element renders: its marks, `null` when the Apparence hides it. */
 export type Marks = (id: string) => ElementMarks | null;
-
-/** `4m ago`, `3h ago`, `2d ago`: when the Run started. */
-function startedAgo(iso: string): string {
-  const ago = shortSavedAgo(iso);
-  return ago === "now" || ago === "" ? ago || "—" : `${ago} ago`;
-}
 
 /** Whether the interface follows `link` (`#/ext/…`, `#/runs/…`): only then is it a link. */
 const followable = (link: string) => isDeepLink(link) || isRunLink(link);
@@ -41,6 +36,7 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
   const source = sample ? { ...read, drift: SAMPLE_DRIFT } : read;
   // The Trigger as the user named it; its id while unread or gone (CORE-232).
   const triggerName = useTriggerName(sample ? null : run.triggered_by);
+  const lastActivity = runLastActivity(run);
   const row = (id: string, show: unknown, value: () => KeyValueRow): KeyValueRow[] => {
     const attrs = show ? marks(id) : null;
     return attrs ? [{ ...value(), attrs }] : [];
@@ -105,10 +101,21 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
       mono: true,
       tip: [run.runner_name, run.runner, run.runner_workspace].filter(Boolean).join(" · "),
     })),
+    // CORE-378: Dates relatives, long, exact on hover.
     ...row(RUN_INFO.started, run.started_at, () => ({
       k: "Started",
-      v: <span data-testid="run-started">{startedAgo(run.started_at!)}</span>,
-      tip: Number.isNaN(Date.parse(run.started_at!)) ? run.started_at! : new Date(run.started_at!).toLocaleString(),
+      v: <RelativeDate at={run.started_at} form="long" focusable fallback={run.started_at} data-testid="run-started" />,
+      tip: "",
+    })),
+    ...row(RUN_INFO.lastActivity, lastActivity, () => ({
+      k: "Last activity",
+      v: <RelativeDate at={lastActivity} form="long" focusable data-testid="run-last-activity" />,
+      tip: "",
+    })),
+    ...row(RUN_INFO.ended, run.completed_at, () => ({
+      k: "Ended",
+      v: <RelativeDate at={run.completed_at} form="long" focusable fallback={run.completed_at} data-testid="run-ended" />,
+      tip: "",
     })),
     ...row(RUN_INFO.trigger, run.triggered_by, () => ({
       k: "Trigger",

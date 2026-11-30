@@ -82,3 +82,50 @@ describe("DetailsPane tabs", () => {
     expect(screen.getByTestId("transcript-live")).toBeTruthy();
   });
 });
+
+describe("DetailsPane properties (CORE-378)", () => {
+  function Props({ n, selectedIter }: { n: NodeState; selectedIter: number }) {
+    return (
+      <DetailsPane
+        node={n}
+        runId="r1"
+        showOrchestration={false}
+        detailTab="io"
+        onSelectTab={() => {}}
+        childCounts={{ total: 0, running: 0, awaiting: 0, failed: 0, done: 0 } as never}
+        nodeChildren={[]}
+        inputs={[]}
+        outputs={[]}
+        promptText={null}
+        onOpenFile={() => {}}
+        selectedIter={selectedIter}
+        onSelectIter={() => {}}
+        iterLive={false}
+      />
+    );
+  }
+
+  const done = {
+    ...node,
+    status: "completed",
+    iter: 2,
+    started_at: "2026-01-01T02:00:00Z",
+    completed_at: "2026-01-01T02:30:00Z",
+    iterations: [
+      { iter: 1, status: "completed", started_at: "2026-01-01T01:00:00Z", completed_at: "2026-01-01T01:20:00Z" },
+      { iter: 2, status: "completed", started_at: "2026-01-01T02:00:00Z", completed_at: "2026-01-01T02:30:00Z" },
+    ],
+  } as unknown as NodeState;
+
+  it("dates the start and the end of the iteration on show, in Dates relatives", () => {
+    render(<Props n={done} selectedIter={1} />);
+    expect(screen.getByTestId("node-started")).toHaveAttribute("datetime", "2026-01-01T01:00:00Z");
+    expect(screen.getByTestId("node-ended")).toHaveAttribute("datetime", "2026-01-01T01:20:00Z");
+  });
+
+  it("has no end for an iteration still at work", () => {
+    render(<Props n={node} selectedIter={2} />);
+    expect(screen.getByTestId("node-started")).toHaveAttribute("datetime", "2026-01-01T00:00:00Z");
+    expect(screen.queryByTestId("node-ended")).toBeNull();
+  });
+});

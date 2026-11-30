@@ -119,6 +119,21 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   iteration's, even when the panel was opened by a link or showed an older iteration.
 ## Unreleased
 
+- Dates: one Date relative across the interface, the exact instant on hover. A Run's row ends on
+  its last activity instead of its duration (`now`, `12m`, `3h`, `yesterday`, `Mon`, `28 Nov`), its
+  tooltip giving the last activity, the start and the end; the Appearance switch "Duration" of the
+  Runs list is now "Last activity". The Run's Info tab says Started, Last activity and Ended
+  (`41 min ago`), each a switch of the Appearance; a node's properties say Started and Ended for the
+  iteration on show. The other dates said "since" (versions, triggers, reviews, skills, live
+  artifacts, branches, update checks, telemetry) read the same way: minutes, hours and days give
+  way to the date after 30 days, and a date under a minute old reads "just now".
+- Archiving a Run no longer blocks: its confirmation closes as the archive is sent, the row waits
+  (dimmed, a spinner for its status, "archiving"), the status bar counts the operation, and the Run
+  moves to Archived. A refusal gives the row back and says the daemon's message in a toast. The
+  other confirmations still wait for their action, locked.
+- New seam (UI API of the extensions, a minor): `ConfirmDialog` of `@pdo/extension-ui` takes
+  `closeOnConfirm`: the dialog closes as the confirmation is given, never busy nor locked; the work
+  goes on in the status bar (`trackOperation`) and its failure is said once, in an error toast.
 - Navigation: one row is highlighted at a time, across the Runs, Triggers and Pipelines lists:
   the one of the active tab of the canvas (the Selection). Opening a Pipeline after a Run moves
   the highlight to the Pipeline, and your Presence leaves the Run; a Pipeline opened by a Trigger
@@ -223,7 +238,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   empty points at the terminal too, where a first-launch dialog may hold the agent.
 - Stats › Performance: the notice Claude Code writes into a session when a background task ends no
   longer counts as a steering message.
-
 ## 2.101.0
 
 - Disk health: when the filesystem that holds the Runs is 90 % full or more, a banner "Disk almost
@@ -297,6 +311,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   forgotten Run, `None`.
 - Run toolbar: the extensions' `run/toolbar` actions now open the group of Review and Pipeline
   info, with no separator of their own, right before Review.
+
 ## 2.97.0
 
 - Native questions: under a harness that declares a native question tool (today Claude Code,

@@ -167,27 +167,6 @@ export function gapLabel(gap: BranchGap | null): string {
 }
 
 /**
- * A short age, English units with a space (`12 s`, `41 min`, `5 h`, `3 d`).
- *
- * One formatter for the rows, the trigger and the popover sentences, so
- * "fetched 12 s ago" in the footer and `12 s` on a row can never disagree about
- * what "just now" means. Returns `null` for an absent or unparsable date — the
- * caller renders nothing rather than a placeholder that looks like data.
- */
-export function shortAge(iso: string | null | undefined, now: number = Date.now()): string | null {
-  if (!iso) return null;
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return null;
-  const seconds = Math.max(0, Math.round((now - at) / 1000));
-  if (seconds < 60) return `${seconds} s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h`;
-  return `${Math.floor(hours / 24)} d`;
-}
-
-/**
  * Everything the sync button and its popover show for the CURRENT selection
  * (#802). The one place the écart of the chosen branch is stated — the field
  * itself never repeats it (design decision, #800 grilling).

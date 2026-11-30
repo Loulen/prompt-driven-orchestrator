@@ -168,7 +168,7 @@ describe("the Runs list block", () => {
     mount();
     await within(previewRow("recent")).findByTestId("badge");
     expect(previewRow("recent")).toHaveAttribute("data-lines", "2");
-    for (const name of ["Pipeline", "Duration", "Test · Badge", "Test · People"]) {
+    for (const name of ["Pipeline", "Last activity", "Test · Badge", "Test · People"]) {
       // The pointer and the focus stay on the switch just turned off, as a hand leaves them.
       const control = screen.getByRole("switch", { name });
       fireEvent.pointerEnter(control.closest(".set-ablock__point")!);
@@ -206,7 +206,7 @@ describe("the Runs list block", () => {
   it("brings a hidden second line back as a ghost while one of its elements is pointed", async () => {
     mount();
     await within(previewRow("recent")).findByTestId("badge");
-    for (const name of ["Pipeline", "Duration", "Test · Badge", "Test · People"]) {
+    for (const name of ["Pipeline", "Last activity", "Test · Badge", "Test · People"]) {
       fireEvent.click(screen.getByRole("switch", { name }));
     }
     expect(previewRow("recent").querySelector(".lp-l2")).toBeNull();
@@ -218,7 +218,7 @@ describe("the Runs list block", () => {
     expect(previewRow("recent")).toHaveAttribute("data-lines", "1");
     expect(await within(previewRow("recent")).findByTestId("run-cost")).toHaveAttribute("data-ghost");
     expect(within(previewRow("recent")).queryByTestId("run-pipeline-name")).toBeNull();
-    expect(within(previewRow("recent")).queryByTestId("run-duration")).toBeNull();
+    expect(within(previewRow("recent")).queryByTestId("run-last-activity")).toBeNull();
 
     fireEvent.pointerLeave(rowOf("runs.list.cost").parentElement!);
     expect(previewRow("recent").querySelector(".lp-l2")).toBeNull();
@@ -240,7 +240,7 @@ describe("the Runs list block", () => {
     ];
     mount(runs);
     await within(previewRow("recent")).findByTestId("badge");
-    for (const name of ["Pipeline", "Duration", "Test · Badge", "Test · People"]) {
+    for (const name of ["Pipeline", "Last activity", "Test · Badge", "Test · People"]) {
       fireEvent.click(screen.getByRole("switch", { name }));
     }
     fireEvent.pointerEnter(rowOf("runs.list.parent").parentElement!);
@@ -261,9 +261,9 @@ describe("the Runs list block", () => {
   it("points by the keyboard focus too", () => {
     mount();
     fireEvent.focus(switchOf("runs.list.duration"));
-    expect(within(previewRow("recent")).getByTestId("run-duration")).toHaveAttribute("data-pointed");
+    expect(within(previewRow("recent")).getByTestId("run-last-activity")).toHaveAttribute("data-pointed");
     fireEvent.blur(switchOf("runs.list.duration"));
-    expect(within(previewRow("recent")).getByTestId("run-duration")).not.toHaveAttribute("data-pointed");
+    expect(within(previewRow("recent")).getByTestId("run-last-activity")).not.toHaveAttribute("data-pointed");
   });
 
   it("shows a parent with its child, so the child pills and the parent link appear once", async () => {
@@ -299,7 +299,7 @@ describe("the Runs list block", () => {
     expect(within(preview()).getByTestId("run-cost")).toHaveTextContent("$0.42");
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/runs/costs"))).toBe(false);
     // On one line, an extension's contribution pointed brings no empty ghost line to the sample.
-    for (const name of ["Cost", "Pipeline", "Duration", "Test · Badge", "Test · People"]) {
+    for (const name of ["Cost", "Pipeline", "Last activity", "Test · Badge", "Test · People"]) {
       fireEvent.click(screen.getByRole("switch", { name }));
     }
     fireEvent.pointerEnter(screen.getByRole("switch", { name: "Test · Badge" }).closest(".set-ablock__point")!);

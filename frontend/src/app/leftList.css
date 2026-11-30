@@ -241,6 +241,13 @@
   .lp-row[data-archived] {
     opacity: 0.75;
   }
+  /* CORE-378: its archive is under way, its confirmation already closed. */
+  .lp-row[data-archiving] {
+    opacity: 0.5;
+  }
+  .lp-row[data-archiving] .lp-name {
+    color: var(--text-3);
+  }
   /* A very light hairline under every row, drawn inside it (no height change);
      none under the last row of a group. */
   .lp-row::after {

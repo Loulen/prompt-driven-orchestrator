@@ -5,6 +5,7 @@ import { durationSince, isLive, kindLabel, stateLabel, stateSince, stateTone } f
 import { useHostedSession } from "../../store/useHostedSession";
 import { useInstanceAgent } from "../../store/useInstanceAgent";
 import "./hostedSession.css";
+import { relativeLong } from "../../../shared/ui/kit/relativeDateFormat";
 
 /** How often the duration on show moves. */
 const TICK_MS = 30_000;
@@ -53,7 +54,7 @@ export default function SessionHeader({
   const Icon = session.kind === "agent" ? Bot : SquareTerminal;
   const label = stateLabel(session);
   const at = stateSince(session, events);
-  const since = isLive(session) ? durationSince(at, now) : `${label.toLowerCase()} ${durationSince(at, now)} ago`;
+  const since = isLive(session) ? durationSince(at, now) : `${label.toLowerCase()} ${relativeLong(at, now) ?? ""}`;
   return (
     <header className="hs-head" data-testid="hosted-session-header" data-state={session.state}>
       <div className="hs-head__line">

@@ -1,7 +1,8 @@
 import { CheckCircle2, CircleAlert, Hourglass, PauseCircle, Undo2 } from "lucide-react";
 import { useActorDisplay } from "../../shared/actors/store";
-import { authorKind, authorLabel, footerStatus, relativeTime } from "../model/commentStatus";
+import { authorKind, authorLabel, footerStatus } from "../model/commentStatus";
 import { AuthorGlyph, Refusable, Spinner } from "./commentBits";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 
 // The footer of a sent comment: what happened last, and the human's decision.
 
@@ -32,35 +33,35 @@ export function FooterStatusView({ status }: { status: ReturnType<typeof footerS
     case "replied":
       return (
         <span className="inline-flex items-center gap-1" title={`Replied by ${authorLabel(status.author, name)}`}>
-          <AuthorGlyph kind={authorKind(status.author)} size={10} /> {relativeTime(status.at)}
+          <AuthorGlyph kind={authorKind(status.author)} size={10} /> <RelativeDate at={status.at} form="long" />
         </span>
       );
     case "proposed":
       return (
         <span className="inline-flex items-center gap-1 text-st-await" title={`Resolution proposed by ${authorLabel(status.author, name)}`}>
           <Hourglass size={10} />
-          <AuthorGlyph kind={authorKind(status.author)} size={10} /> <span className="text-text-3">{relativeTime(status.at)}</span>
+          <AuthorGlyph kind={authorKind(status.author)} size={10} /> <span className="text-text-3"><RelativeDate at={status.at} form="long" /></span>
         </span>
       );
     case "resolved":
       return (
         <span className="inline-flex items-center gap-1 text-st-done" title={`Resolved by ${authorLabel(status.by, name)}`}>
           <CheckCircle2 size={10} />
-          <AuthorGlyph kind={authorKind(status.by)} size={10} /> <span className="text-text-3">{relativeTime(status.at)}</span>
+          <AuthorGlyph kind={authorKind(status.by)} size={10} /> <span className="text-text-3"><RelativeDate at={status.at} form="long" /></span>
         </span>
       );
     case "reopened":
       return (
         <span className="inline-flex items-center gap-1" title={`Reopened by ${authorLabel(status.by, name)}`}>
           <Undo2 size={10} />
-          <AuthorGlyph kind={authorKind(status.by)} size={10} /> {relativeTime(status.at)}
+          <AuthorGlyph kind={authorKind(status.by)} size={10} /> <RelativeDate at={status.at} form="long" />
         </span>
       );
     case "declined":
       return (
         <span className="inline-flex items-center gap-1" title={`Proposal declined by ${authorLabel(status.by, name)} — open for the agent`}>
           <Undo2 size={10} />
-          <AuthorGlyph kind={authorKind(status.by)} size={10} /> {relativeTime(status.at)}
+          <AuthorGlyph kind={authorKind(status.by)} size={10} /> <RelativeDate at={status.at} form="long" />
         </span>
       );
   }

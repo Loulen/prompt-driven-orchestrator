@@ -500,6 +500,14 @@ export interface ConfirmDialogProps {
   onConfirm: () => void | Promise<unknown>;
   /** Cancel, and the close of a confirmation that succeeded. */
   onClose: () => void;
+  /**
+   * Closes as the confirmation is given, without waiting: `onConfirm`, then
+   * `onClose` at once; never busy nor locked. The work goes on in the status
+   * bar (an operation, `trackOperation`) and its failure is said once, in an
+   * error toast with the error's `message`. For an action the user need not
+   * watch. Default `false`: the dialog waits.
+   */
+  closeOnConfirm?: boolean;
   /** The button's text while the promise runs: « Archiving… ». Default « <actionLabel>… ». */
   pendingLabel?: string;
   /** The failure banner's title: « Archiving failed ». Default: after `pendingLabel`. */
@@ -517,7 +525,8 @@ export interface ConfirmDialogProps {
 /**
  * A confirmation: Enter or Ctrl+Enter confirms, Escape cancels. An
  * `onConfirm` that hands back a promise is waited for, locked, and its
- * failure kept on screen.
+ * failure kept on screen; with `closeOnConfirm` it closes at once instead,
+ * its failure toasted.
  */
 export function ConfirmDialog(props: ConfirmDialogProps): ReactNode;
 

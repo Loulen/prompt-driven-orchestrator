@@ -29,6 +29,7 @@ import {
   TextInput,
   toast,
   Tooltip,
+  trackOperation,
 } from "@pdo/extension-ui";
 
 const h = React.createElement;
@@ -262,11 +263,21 @@ export function KitPage() {
     setEnvs((list) => list.map((e) => (e.id === env.id ? { ...e, tone: "running", status: "Deploying", age: "now", reason: undefined } : e)));
     toast(`Deploying ${env.name} ${version}`, "info", { actionLabel: "View", onAction: () => setTab("history") });
   };
-  const remove = () => {
-    setModal(null);
-    setEnvs((list) => list.filter((e) => e.id !== env.id));
-    setSelected(envs.find((e) => e.id !== env.id)?.id ?? "");
-    toast(`Deleted ${env.name}`, "success");
+  // The delete waits in its confirmation, locked, until it is done; the
+  // archive closes its confirmation as it is given (`closeOnConfirm`) and goes
+  // on in the status bar.
+  const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const remove = () =>
+    trackOperation("Deleting environment", later(1500)).then(() => {
+      setEnvs((list) => list.filter((e) => e.id !== env.id));
+      setSelected(envs.find((e) => e.id !== env.id)?.id ?? "");
+      toast(`Deleted ${env.name}`, "success");
+    });
+  const archive = () => {
+    const target = env;
+    return trackOperation("Archiving environment", later(1500)).then(() => {
+      setEnvs((list) => list.map((e) => (e.id === target.id ? { ...e, tone: "skipped", status: "Archived" } : e)));
+    });
   };
   const menu = env
     ? [
@@ -275,6 +286,7 @@ export function KitPage() {
         { kind: "separator" },
         { label: "Auto-deploy", checked: env.auto, onSelect: () => setEnvs((list) => list.map((e) => (e.id === env.id ? { ...e, auto: !e.auto } : e))) },
         { kind: "separator" },
+        { label: "Archive", icon: Trash, onSelect: () => setModal("archive") },
         { label: "Delete", icon: Trash, danger: true, onSelect: () => setModal("delete") },
       ]
     : [];
@@ -419,8 +431,22 @@ export function KitPage() {
         target: env.name,
         actionLabel: "Delete",
         danger: true,
+        pendingLabel: "Deleting…",
         onClose: () => setModal(null),
         onConfirm: remove,
+        "data-testid": "kit-delete-confirm",
+      }),
+    modal === "archive" &&
+      env &&
+      h(ConfirmDialog, {
+        title: `Archive environment ${env.name}?`,
+        consequence: "Stops its deploys",
+        target: env.name,
+        actionLabel: "Archive",
+        closeOnConfirm: true,
+        onClose: () => setModal(null),
+        onConfirm: archive,
+        "data-testid": "kit-archive-confirm",
       }),
   );
 }

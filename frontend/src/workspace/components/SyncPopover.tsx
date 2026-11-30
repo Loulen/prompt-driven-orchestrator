@@ -1,11 +1,12 @@
 /** The sync popover: the selected branch's freshness, and what can be done about it (#802, #803). */
 
 import { Check, ChevronsRight, GitBranch, Cloud, CloudOff, Laptop, RefreshCw, TriangleAlert } from "lucide-react";
-import { fastForwardLabel, shortAge, type FastForwardState, type SyncState } from "../model/branchSelect";
+import { fastForwardLabel, type FastForwardState, type SyncState } from "../model/branchSelect";
 import { Body, GapSentence, Title } from "./SyncCopy";
 import { fetchedSentence } from "../model/syncSentences";
 import { FastForwardCard } from "./FastForwardCard";
 import { Tooltip } from "../../shared/ui/kit";
+import { relativeLong } from "../../shared/ui/kit/relativeDateFormat";
 
 export function SyncPopover({
   state,
@@ -195,7 +196,7 @@ export function SyncPopover({
           </Title>
           <Body>
             {state.lastFetchAt
-              ? `Last successful fetch ${shortAge(state.lastFetchAt)} ago.`
+              ? `Last successful fetch ${relativeLong(state.lastFetchAt)}.`
               : "No successful fetch on record."}{" "}
             Launching is still possible: the run will cut from{" "}
             <span className="font-mono text-text-2">{branchName}</span> as it is on disk.

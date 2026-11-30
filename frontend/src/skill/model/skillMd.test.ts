@@ -5,7 +5,6 @@ import {
   parseSimpleYaml,
   parseSkillMd,
   splitFrontmatter,
-  timeAgo,
   validateSkillMd,
 } from "./skillMd";
 
@@ -141,12 +140,4 @@ describe("skillMd — display helpers", () => {
     expect(formatSize(3 * 1024 * 1024)).toBe("3.0 MB");
   });
 
-  it("formats relative times", () => {
-    const now = Date.parse("2026-09-03T12:00:00Z");
-    expect(timeAgo("2026-09-03T11:59:50Z", now)).toBe("just now");
-    expect(timeAgo("2026-09-03T11:58:00Z", now)).toBe("2 min ago");
-    expect(timeAgo("2026-09-03T09:00:00Z", now)).toBe("3 h ago");
-    expect(timeAgo("2026-08-31T12:00:00Z", now)).toBe("3 days ago");
-    expect(timeAgo("not a date", now)).toBe("not a date");
-  });
 });

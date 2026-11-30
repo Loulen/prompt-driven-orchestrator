@@ -47,7 +47,7 @@ describe("HarnessDescriptorRows — refresh models", () => {
     expect(claude).toHaveTextContent("4 models");
     expect(screen.getByTestId("setting-harness-probed-claude")).toHaveTextContent("probed just now");
     expect(screen.getByTestId("setting-harness-probed-claude")).toHaveClass("set-ok");
-    expect(screen.getByTestId("setting-harness-probed-opencode")).toHaveTextContent("probed 3 days ago");
+    expect(screen.getByTestId("setting-harness-probed-opencode")).toHaveTextContent("probed 3 d ago");
     expect(screen.getByTestId("setting-harness-failed-copilot")).toHaveClass("set-bad");
     expect(screen.getByTestId("setting-harness-row-pi")).toHaveTextContent("not installed");
     expect(screen.getByTestId("setting-harness-refresh-pi")).toBeDisabled();

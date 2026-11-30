@@ -14,7 +14,6 @@ import {
   isRetryableRefusal,
   pickDefaultBranch,
   refusalHeadline,
-  shortAge,
   showsRefusalMessage,
   syncState,
   upstreamSwitchTarget,
@@ -203,29 +202,6 @@ describe("branchGap (#802)", () => {
     expect(gapLabel(branchGap(tracking("main", 2, 0)))).toBe("2↑");
     expect(gapLabel(branchGap(tracking("main", 0, 0)))).toBe("");
     expect(gapLabel(null)).toBe("");
-  });
-});
-
-describe("shortAge (#802)", () => {
-  const now = Date.parse("2026-09-18T12:00:00Z");
-  const ago = (ms: number) => new Date(now - ms).toISOString();
-
-  it("uses one scale of English short units", () => {
-    expect(shortAge(ago(12_000), now)).toBe("12 s");
-    expect(shortAge(ago(41 * 60_000), now)).toBe("41 min");
-    expect(shortAge(ago(5 * 3_600_000), now)).toBe("5 h");
-    expect(shortAge(ago(3 * 86_400_000), now)).toBe("3 d");
-  });
-
-  /** A clock skew must not print a negative age. */
-  it("clamps a date in the future to zero", () => {
-    expect(shortAge(new Date(now + 60_000).toISOString(), now)).toBe("0 s");
-  });
-
-  it("renders nothing rather than a placeholder that looks like data", () => {
-    expect(shortAge(null)).toBeNull();
-    expect(shortAge(undefined)).toBeNull();
-    expect(shortAge("not a date")).toBeNull();
   });
 });
 

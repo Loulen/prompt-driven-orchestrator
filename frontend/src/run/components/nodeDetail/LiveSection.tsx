@@ -7,9 +7,10 @@ import type { FileInfo } from "../../api/nodes";
 import { artifactDownloadUrl, artifactUrl, portZipUrl } from "../../api/artifacts";
 import ImageLightbox from "../../../shared/ui/ImageLightbox";
 import { formatSize, isImageFile } from "../../model/nodeDetailFormat";
-import { liveDisplayPath, liveUpdatedAgo, newestUpdate } from "../../model/liveArtifacts";
+import { liveDisplayPath, newestUpdate } from "../../model/liveArtifacts";
 import FrontmatterView from "../artifacts/FrontmatterView";
 import { openFromAnywhere } from "./openFromAnywhere";
+import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 
 /**
  * ADR-0089: the live artifacts of the iteration on screen, polled with the I/O
@@ -39,8 +40,8 @@ export default function LiveSection({
         flush
         aside={
           newest && (
-            <span className="font-mono text-2xs text-text-3" title={newest} data-testid="live-updated">
-              updated {liveUpdatedAgo(newest)}
+            <span className="font-mono text-2xs text-text-3" data-testid="live-updated">
+              updated <RelativeDate at={newest} form="long" fallback={newest} />
             </span>
           )
         }

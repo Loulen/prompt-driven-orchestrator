@@ -1,7 +1,6 @@
 import { useMemo, type CSSProperties } from "react";
 import { ChevronDown, ChevronRight, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
 import { waitingForStartedNodesLabel } from "../../model/nodePlay";
-import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import type { TriggerListEntry } from "../../../shared/generated/TriggerListEntry";
 import type { RunTreeNode } from "../../model/runTree";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
@@ -18,18 +17,8 @@ import type { RunGesture } from "../../model/runGestures";
 import { hasSecondLine, isSecondLineElement, RUN_ROW, RUN_ROW_LOCATIONS } from "../../model/runRowElements";
 import { useAppearancePreview, useElementMarks, useElementShown } from "../../../hooks/useElementMarks";
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
-
-const RUN_STATUS_WORD: Record<RunListEntry["status"] | "stalled", string> = {
-  running: "Running",
-  awaiting_user: "Awaiting you",
-  completed: "Completed",
-  failed: "Failed",
-  skipped: "Skipped",
-  halted: "Halted",
-  paused: "Paused",
-  archived: "Archived",
-  stalled: "Stalled",
-};
+import { useRowArchiving } from "../../store/runsList/archivingRuns";
+import { RUN_STATUS_WORD } from "../../model/runStatusWord";
 
 /** What a row reads of the Runs tab's state. */
 export type RunRowPane = Pick<
@@ -75,7 +64,9 @@ interface Props {
  * One Run of the Runs list, on two lines (#258, #783): its status
  * (the select control too), its name, its Trigger, its child counts and its
  * nodes' progress; then its pipeline, the extensions' marks and people, its
- * duration and its cost. Indented 12 px per level of the tree, which
+ * last activity (a Date relative) and its cost. While its archive is under
+ * way it waits: dimmed, a spinner for its status, « archiving » for its date.
+ * Indented 12 px per level of the tree, which
  * `model/runTree.ts` computes; this only renders. The hover bar holds the one
  * action its status calls for and the « ⋯ » menu.
  *
@@ -146,6 +137,7 @@ export default function RunRow({
   const isOpen = run.run_id === selectedRunId;
   const rowSelected = runSel.has(run.run_id);
   const isArchived = run.status === "archived";
+  const archiving = useRowArchiving(run.run_id, isArchived); // CORE-378
   // CORE-42: each gesture also needs the caller's right to make it;
   // CORE-205: a refused one stays, greyed, with the refusal's sentence.
   const whyNot = (gesture: RunGesture) => whyNotOnRow(run.run_id, gesture);
@@ -201,6 +193,8 @@ export default function RunRow({
       data-open={isOpen || undefined}
       data-checked={rowSelected || undefined}
       data-archived={isArchived || undefined}
+      data-archiving={archiving || undefined}
+      aria-busy={archiving || undefined}
       // Its name and its status: the rest of the row has its own names.
       aria-label={`${label}, ${RUN_STATUS_WORD[shownStatus]}`}
       aria-current={isOpen || undefined}
@@ -263,6 +257,7 @@ export default function RunRow({
           name={label}
           selected={rowSelected}
           selecting={runSel.size > 0}
+          archiving={archiving}
           onSelect={(e) => {
             if (e.shiftKey) selectRange("runs", run.run_id, visibleRunIds);
             else toggleSel("runs", run.run_id);
@@ -338,6 +333,7 @@ export default function RunRow({
               duration={marksOf(RUN_ROW.duration)}
               cost={marksOf(RUN_ROW.cost)}
               sampleCost={sampleCost}
+              archiving={archiving}
             />
           </span>
         </span>

@@ -73,7 +73,7 @@ describe("LiveSection (ADR-0089)", () => {
     render(<LiveSection live={[progress, screens, notes, risks]} runId="run-1" onOpen={vi.fn()} />);
     expect(screen.getByText("Live artifacts")).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
-    expect(screen.getByTestId("live-updated")).toHaveTextContent("updated 20 s ago");
+    expect(screen.getByTestId("live-updated")).toHaveTextContent("updated just now");
     expect(within(row("progress")).getByText("live/progress.md")).toBeInTheDocument();
     expect(within(row("draft-screens")).getByText("live/draft-screens/ · 2 images")).toBeInTheDocument();
     expect(within(row("draft-screens")).getByTestId("live-thumbnails").children).toHaveLength(2);

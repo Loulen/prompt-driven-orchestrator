@@ -1,9 +1,9 @@
 import { Folder } from "lucide-react";
-import { timeAgo } from "../model/skillMd";
 import { displaySourceUrl } from "../model/skillSource";
 import { recentToText } from "../model/importRows";
 import type { ImportSkillsState } from "../store/useImportSkills";
 import { tildify } from "../../lib/homePath";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 
 /** The left column between the field and the results: the scan in progress, the recent sources, an empty scan. */
 export default function ImportScanStates({ imp, home }: { imp: ImportSkillsState; home: string | null }) {
@@ -73,7 +73,7 @@ export default function ImportScanStates({ imp, home }: { imp: ImportSkillsState
                     {item.path ? `/${item.path}` : ""}
                   </span>
                   <span className="text-text-3">
-                    {item.ref ? `· ${item.ref} ` : ""}· {timeAgo(item.last_used_at)}
+                    {item.ref ? `· ${item.ref} ` : ""}· <RelativeDate at={item.last_used_at} form="long" fallback={item.last_used_at} />
                   </span>
                   <span className="flex-1" />
                   {item.folder_name && (

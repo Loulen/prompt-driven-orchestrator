@@ -134,6 +134,29 @@ describe("a Run's Info tab, with an Apparence", () => {
     await waitFor(() => expect(screen.getByTestId("run-trigger")).toHaveTextContent("Nightly audit"));
   });
 
+  it("dates the Run in Dates relatives: Started, Last activity, Ended, exact in the tooltip (CORE-378)", async () => {
+    appearance({});
+    const node = { started_at: "2026-01-01T10:01:00.000Z", completed_at: "2026-01-01T10:12:30.000Z" };
+    draw({ ...RUN, nodes: { build: node } } as unknown as RunState);
+    await screen.findByTestId("run-source-block");
+    expect(rowKeys()).toEqual(expect.arrayContaining(["Started", "Last activity", "Ended"]));
+    expect(screen.getByTestId("run-started").tagName).toBe("TIME");
+    expect(screen.getByTestId("run-started")).toHaveAttribute("datetime", RUN.started_at);
+    // The latest instant of the Run and its nodes: its end, here.
+    expect(screen.getByTestId("run-last-activity")).toHaveAttribute("datetime", RUN.completed_at);
+    expect(screen.getByTestId("run-ended")).toHaveAttribute("datetime", RUN.completed_at);
+    // Long form, a date this old reads as its day.
+    expect(screen.getByTestId("run-started")).toHaveTextContent("1 Jan");
+  });
+
+  it("has no Ended row for a Run still running", async () => {
+    appearance({});
+    draw({ ...RUN, status: "running", completed_at: null } as unknown as RunState);
+    await screen.findByTestId("run-source-block");
+    expect(rowKeys()).not.toContain("Ended");
+    expect(screen.queryByTestId("run-ended")).toBeNull();
+  });
+
   it("shows the External source of a Run an extension created: its label links, then the extension's id", async () => {
     appearance({});
     const provenance = { label: "Demo", link: "#/ext/test/topbar/end/demo", extension: "test" };
@@ -208,6 +231,8 @@ describe("a Run's Info tab, with an Apparence", () => {
       "run.info.repo": false,
       "run.info.sandbox": false,
       "run.info.started": false,
+      "run.info.last-activity": false,
+      "run.info.ended": false,
       "run.info.trigger": false,
       "run.info.source": false,
     });
@@ -223,7 +248,7 @@ describe("a Run's Info tab, with an Apparence", () => {
   it("removes the Run section when Source is its only element shown and the Run has no drift to read", async () => {
     const { fetchSourceDrift } = await import("../../run/api/runs");
     vi.mocked(fetchSourceDrift).mockRejectedValueOnce(new Error("no drift"));
-    appearance(Object.fromEntries(["harness", "repo", "sandbox", "started", "trigger"].map((k) => [`run.info.${k}`, false])));
+    appearance(Object.fromEntries(["harness", "repo", "sandbox", "started", "last-activity", "ended", "trigger"].map((k) => [`run.info.${k}`, false])));
     draw();
     await waitFor(() => expect(fetchSourceDrift).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));

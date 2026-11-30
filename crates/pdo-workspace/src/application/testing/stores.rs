@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crate::application::ports::*;
+use crate::domain::launch_defaults::IncludedRepo;
 use crate::domain::project::{DeletedProject, Project, StoredSetting};
 use crate::domain::provisioning::{ProvisioningRules, ProvisioningScope};
 
@@ -103,12 +104,32 @@ impl ProjectRepository for InMemoryProjects {
         self.with(id, |p| p.primary_repo = repo.map(str::to_string));
         ready(Ok(()))
     }
+    fn set_inclusion<'a>(
+        &'a self,
+        id: &'a str,
+        path: &'a str,
+        read_only: Option<bool>,
+    ) -> BoxFuture<'a, StoreResult<()>> {
+        self.with(id, |p| {
+            p.included.retain(|repo| repo.path != path);
+            if let Some(read_only) = read_only {
+                p.included.push(IncludedRepo {
+                    path: path.to_string(),
+                    read_only,
+                });
+            }
+        });
+        ready(Ok(()))
+    }
     fn add_member<'a>(&'a self, id: &'a str, path: &'a str) -> BoxFuture<'a, StoreResult<()>> {
         self.with(id, |p| p.members.push(path.to_string()));
         ready(Ok(()))
     }
     fn remove_member<'a>(&'a self, id: &'a str, path: &'a str) -> BoxFuture<'a, StoreResult<()>> {
-        self.with(id, |p| p.members.retain(|m| m != path));
+        self.with(id, |p| {
+            p.members.retain(|m| m != path);
+            p.included.retain(|repo| repo.path != path);
+        });
         ready(Ok(()))
     }
     fn delete<'a>(&'a self, id: &'a str) -> BoxFuture<'a, StoreResult<bool>> {

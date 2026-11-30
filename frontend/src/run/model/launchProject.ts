@@ -52,6 +52,18 @@ export function projectSecondaries(project: Project | null, primary: string): st
   return project.members.filter((repo) => repo !== chosen);
 }
 
+/**
+ * The repositories `project` includes by default (CONTEXT.md § *Rôle de
+ * dépôt*), each with its mode: New Run checks them as secondaries when it
+ * takes the Projet's default primary, the same ones a launch naming the
+ * Projet without a repository receives.
+ */
+export function projectDefaultSecondaries(project: Project | null): { path: string; readOnly: boolean }[] {
+  if (!project) return [];
+  // The daemon resolves them (the primary aside, members only): read as given.
+  return (project.included ?? []).map((repo) => ({ path: repo.path, readOnly: repo.read_only }));
+}
+
 /** Whether `repo` is a member of `project` (verbatim, ADR-0033, or without its trailing `/` or `/.`). */
 function holds(project: Project, repo: string): boolean {
   const path = repo.trim().replace(/\/+$/, "").replace(/\/\.$/, "");

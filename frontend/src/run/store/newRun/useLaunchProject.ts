@@ -6,6 +6,7 @@ import {
   launchesInProject,
   offeredProjects,
   offersNoProject,
+  projectDefaultSecondaries,
   projectsHolding,
   projectSecondaries,
   readLastProject,
@@ -21,7 +22,10 @@ import type { NewRunState } from "./useNewRunState";
  * the form opens on (the one an extension opened it with, if offered; else the
  * last one chosen in this browser, else the first one offered), and what
  * choosing one does — its default primary repository is
- * preselected, and the secondaries of the Projet left are dropped.
+ * preselected with the repositories it includes by default checked, in their
+ * mode (CONTEXT.md § *Rôle de dépôt*), and the secondaries of the Projet left
+ * are dropped. A repository given by the caller (a prefill) keeps the lead:
+ * then no default is checked.
  *
  * Search-only (the caller may not read the disk), the Projet follows the
  * repository: the form opens on the Projet last chosen, else on none; a
@@ -49,17 +53,33 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
     [offered, projectId],
   );
 
-  // Switch to `next`: its default primary repository, and none of the
-  // secondaries the Projet left offered.
+  // The secondaries of `prev` the Projet left did not check, then — on its
+  // default primary — the repositories `next` includes by default.
+  const withDefaults = useCallback(
+    (next: string | null, onDefaultPrimary: boolean) => {
+      const defaults = onDefaultPrimary ? projectDefaultSecondaries(offered.find((p) => p.id === next) ?? null) : [];
+      setSecondaryRepos((prev) => {
+        const kept = prev.filter((r) => !r.fromProject);
+        const added = defaults
+          .filter((repo) => !kept.some((r) => r.path.trim() === repo.path))
+          .map((repo) => ({ path: repo.path, baseBranch: "", valid: null, readOnly: repo.readOnly, fromProject: true }));
+        return added.length === 0 && kept.length === prev.length ? prev : [...kept, ...added];
+      });
+    },
+    [offered, setSecondaryRepos],
+  );
+
+  // Switch to `next`: its default primary repository with the repositories it
+  // includes by default, and none of the secondaries the Projet left offered.
   const apply = useCallback(
     (next: string | null, keepPrimary = false) => {
       setProjectId(next);
       setSetFromRepo(null);
-      setSecondaryRepos((prev) => prev.filter((r) => !r.fromProject));
       const primary = next ? offered.find((p) => p.id === next)?.primary_repo : undefined;
+      withDefaults(next, Boolean(primary) && !keepPrimary);
       if (primary && !keepPrimary) handleRepoChange(primary);
     },
-    [offered, setProjectId, setSetFromRepo, setSecondaryRepos, handleRepoChange],
+    [offered, setProjectId, setSetFromRepo, withDefaults, handleRepoChange],
   );
 
   const chooseProject = useCallback(
@@ -88,9 +108,12 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
         apply(next, true);
         setSetFromRepo(next);
       }
+      // Search-only, the Projet's primary picked brings its defaults along.
+      const holder = next ?? projectId;
+      if (holder && offered.find((p) => p.id === holder)?.primary_repo === path) withDefaults(holder, true);
       handleRepoChange(path);
     },
-    [apply, projectId, setProjectChosen, setSetFromRepo, handleRepoChange],
+    [apply, withDefaults, offered, projectId, setProjectChosen, setSetFromRepo, handleRepoChange],
   );
 
   // The Projet the form opens on, once the Projets are known. A fresh open
@@ -122,9 +145,12 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
     else if (initial) {
       // Reopened on the same Projet: its default primary still leads.
       const primary = offered.find((p) => p.id === initial)?.primary_repo;
-      if (primary && !keepPrimary && !targetRepo.trim()) handleRepoChange(primary);
+      if (primary && !keepPrimary && !targetRepo.trim()) {
+        withDefaults(initial, true);
+        handleRepoChange(primary);
+      }
     }
-  }, [open, openIntent, projects, offered, rights, allowNone, searchOnly, projectId, projectChosen, apply, targetRepo, handleRepoChange]);
+  }, [open, openIntent, projects, offered, rights, allowNone, searchOnly, projectId, projectChosen, apply, withDefaults, targetRepo, handleRepoChange]);
 
   // Search-only, the Projet follows a repository the form put in the field
   // (its prefill): the one offered Projet holding it, unless the form's

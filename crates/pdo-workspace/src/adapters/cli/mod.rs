@@ -4,6 +4,7 @@
 //! default primary) stays behind the route.
 
 mod body;
+mod member;
 mod render;
 
 use anyhow::Result;
@@ -14,7 +15,9 @@ use pdo_platform::adapters::cli::daemon::{
 use serde_json::{json, Map, Value};
 
 use body::{selected, selection_of, update_body, with_skill, without_skill, UpdateFlags};
-use render::{done, list_lines, members_line, show, skill_lines};
+use member::member;
+pub use member::{MemberAction, RoleArg};
+use render::{done, list_lines, show, skill_lines};
 
 #[derive(Subcommand, Debug)]
 pub enum ProjectAction {
@@ -84,7 +87,7 @@ pub enum ProjectAction {
         #[arg(long)]
         json: bool,
     },
-    /// Add or remove a member repository.
+    /// Add or remove a member repository, or set its role.
     Member {
         #[command(subcommand)]
         action: MemberAction,
@@ -107,24 +110,6 @@ pub enum ProjectAction {
     /// Delete a Project. Its Runs keep it, under its last name.
     Delete {
         id: String,
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-#[derive(Subcommand, Debug)]
-pub enum MemberAction {
-    /// Attach a repository to the Project (a no-op when it already is one).
-    Add {
-        id: String,
-        path: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Detach a repository from the Project.
-    Remove {
-        id: String,
-        path: String,
         #[arg(long)]
         json: bool,
     },
@@ -246,34 +231,7 @@ pub fn run_project(action: ProjectAction) -> Result<()> {
             let project = patch(&daemon, &id, &body)?;
             done(&project, json, "updated");
         }
-        ProjectAction::Member { action } => {
-            let (id, body, json, verb) = match action {
-                MemberAction::Add { id, path, json } => {
-                    (id, json!({ "path": member_path(&path)? }), json, "added")
-                }
-                MemberAction::Remove { id, path, json } => {
-                    (id, json!({ "path": member_path(&path)? }), json, "removed")
-                }
-            };
-            let answer = if verb == "added" {
-                daemon.post(&format!("/projects/{}/members", segment(&id)), Some(&body))?
-            } else {
-                daemon.delete(&format!("/projects/{}/members", segment(&id)), Some(&body))?
-            };
-            let project = answer.ok()?.json()?;
-            if json {
-                print_json(&project);
-            } else if project.is_null() {
-                // The member was a path no Projet kept: nothing left to show.
-                println!("{} {verb}", body["path"].as_str().unwrap_or_default());
-            } else {
-                println!(
-                    "{} {verb}: {}",
-                    body["path"].as_str().unwrap_or_default(),
-                    members_line(&project)
-                );
-            }
-        }
+        ProjectAction::Member { action } => member(&daemon, action)?,
         ProjectAction::Skill { action } => skill(&daemon, action)?,
         ProjectAction::Provisioning { id, file, json } => {
             let id = segment(&id);

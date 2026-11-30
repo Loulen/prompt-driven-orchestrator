@@ -6,6 +6,20 @@
 
 import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { Project as ProjectOf } from "../../shared/generated/Project";
+import type { RepoRole } from "../../shared/generated/RepoRole";
 import type { SkillRef } from "../../shared/generated/SkillRef";
 
 export type Project = ProjectOf<AgentChoice, SkillRef>;
+export type { RepoRole };
+
+/**
+ * The Rôle de dépôt of `path` in `project` (CONTEXT.md), read from its launch
+ * defaults (`primary_repo`, `included`); `null` when it is not a member.
+ */
+export function repoRoleOf(project: Pick<Project, "members" | "primary_repo" | "included">, path: string): RepoRole | null {
+  if (!project.members.includes(path)) return null;
+  if (project.primary_repo === path) return "primary";
+  const included = (project.included ?? []).find((repo) => repo.path === path);
+  if (!included) return "not_included";
+  return included.read_only ? "included_read_only" : "included_read_write";
+}

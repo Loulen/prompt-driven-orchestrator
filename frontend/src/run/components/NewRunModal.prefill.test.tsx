@@ -3,7 +3,10 @@
  * Projet, the repositories, the name and the prompt show in the form and stay
  * editable; a Projet the form does not offer is ignored; only the calling
  * extension's `run/new` sections receive its data, and provide it to the Run
- * as usual. Without a prefill, the form opens as the core's button opens it.
+ * as usual. Each field given wears a mark until its first modification, the
+ * focus goes to the Pipeline (never prefilled, left empty), and the prefill's
+ * origin shows beside the Projet, never sent with the Run. Without a prefill,
+ * the form opens as the core's button opens it.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
@@ -87,6 +90,7 @@ function project(id: string, name: string, members: string[], primary: string): 
 }
 const ALPHA = project("p-alpha", "Alpha", ["/home/bob/code/alpha"], "/home/bob/code/alpha");
 const BETA = project("p-beta", "Beta", ["/home/bob/code/beta", "/home/bob/code/beta-docs"], "/home/bob/code/beta");
+const BETA_WITH_DEFAULTS = { ...BETA, included: [{ path: "/home/bob/code/beta-docs", read_only: false }] } as Project;
 
 const pipeline: PipelineListEntry = {
   id: "pipe",
@@ -224,6 +228,12 @@ describe("New Run opened prefilled by an extension (API 0.22)", () => {
     open(FULL);
     await screen.findByTestId("test-section");
     await waitFor(() => expect(projectShown()).toContain("Beta"));
+    // The Pipeline stays the operator's choice: Run waits for it.
+    await waitFor(() => expect(screen.getByTestId("pipeline-select")).toBeEnabled());
+    expect(screen.getByTestId("pipeline-select")).toHaveTextContent("Choose a pipeline");
+    expect(screen.getByTestId("launch-button")).toBeDisabled();
+    await userEvent.click(screen.getByTestId("pipeline-select"));
+    await userEvent.click(await screen.findByTestId("pipeline-select-option-pipe"));
     await waitFor(() => expect(screen.getByRole("button", { name: /^run/i })).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: /^run/i }));
     await waitFor(() => expect(createRun).toHaveBeenCalled());
@@ -236,6 +246,53 @@ describe("New Run opened prefilled by an extension (API 0.22)", () => {
       extensions: { test: { cle: "T-1,T-2" } },
     });
     expect(sent.target_repos?.map((r) => r.repo)).toEqual(["/home/bob/code/beta-docs", "/home/bob/code/elsewhere"]);
+    // The origin is shown only: no Provenance rides with the Run.
+    expect(JSON.stringify(sent)).not.toContain("From the test extension");
+  });
+
+  it("marks each field given until its first modification, focuses the Pipeline and shows the origin", async () => {
+    open({
+      kind: "run",
+      prefill: {
+        project: "p-beta",
+        name: "Fix the login",
+        input: "Fix the login page",
+        origin: "From the test extension · T-1 Fix the login page of the shop",
+      },
+    });
+    await waitFor(() => expect(nameField()).toHaveAttribute("data-prefilled"));
+    await waitFor(() => expect(screen.getByTestId("project-combobox")).toHaveAttribute("data-prefilled"));
+    expect(promptField()).toHaveAttribute("data-prefilled");
+    // The repository came from the Projet, not from the prefill: no mark.
+    expect(repoField().closest("[data-prefilled]")).toBeNull();
+    const origin = screen.getByTestId("prefill-origin");
+    expect(origin).toHaveTextContent("From the test extension · T-1");
+    expect(origin.getAttribute("title")).toContain("not recorded on the Run");
+    // The first required field left empty takes the focus.
+    await waitFor(() => expect(screen.getByTestId("pipeline-select")).toHaveFocus());
+    expect(screen.getByTestId("pipeline-select")).toHaveTextContent("Choose a pipeline");
+
+    fireEvent.change(nameField(), { target: { value: "Fix the login form" } });
+    expect(nameField()).not.toHaveAttribute("data-prefilled");
+    // Gone for good: the value given back does not bring the mark back.
+    fireEvent.change(nameField(), { target: { value: "Fix the login" } });
+    expect(nameField()).not.toHaveAttribute("data-prefilled");
+    expect(promptField()).toHaveAttribute("data-prefilled");
+    fireEvent.change(promptField(), { target: { value: "Fix it" } });
+    expect(promptField()).not.toHaveAttribute("data-prefilled");
+  });
+
+  it("marks the prefilled primary repository, and checks no default of the Projet beside it", async () => {
+    useRunCreationRightsStore.setState({ rights: UNKNOWN_RIGHTS, projects: [ALPHA, BETA_WITH_DEFAULTS] });
+    vi.mocked(fetchProjects).mockResolvedValue([ALPHA, BETA_WITH_DEFAULTS]);
+    open({ kind: "run", prefill: { project: "p-beta", repositories: ["/home/bob/code/beta"] } });
+    await waitFor(() => expect(repoField().closest("[data-prefilled]")).not.toBeNull());
+    await waitFor(() => expect(screen.getByTestId("project-repos")).toBeInTheDocument());
+    // An explicit repository wins: the Projet's included one stays unchecked.
+    expect(screen.getAllByTestId("project-repo-unchecked").map((r) => r.getAttribute("data-path"))).toEqual([
+      "/home/bob/code/beta-docs",
+    ]);
+    expect(screen.queryByTestId("project-defaults-note")).not.toBeInTheDocument();
   });
 
   it("takes the Projet holding the prefilled primary repository when none is named", async () => {
@@ -258,6 +315,13 @@ describe("New Run opened prefilled by an extension (API 0.22)", () => {
   it("opens as the core's button does without a prefill", async () => {
     open({ kind: "run" });
     await waitFor(() => expect(projectShown()).toContain("Alpha"));
+    // No mark, no origin, and the Pipeline does not take the focus.
+    expect(document.querySelector("[data-prefilled]")).toBeNull();
+    expect(screen.queryByTestId("prefill-origin")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("pipeline-select")).toBeEnabled());
+    expect(screen.getByTestId("pipeline-select")).not.toHaveFocus();
+    // The core's default Pipeline is picked, as before.
+    await waitFor(() => expect(screen.getByTestId("pipeline-select")).toHaveTextContent("Pipe"));
     expect(await screen.findByTestId("test-section")).toHaveTextContent("nothing prefilled");
     expect(seen.test).not.toHaveProperty("prefill");
     expect(nameField().value).toBe("");

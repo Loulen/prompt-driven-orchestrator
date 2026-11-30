@@ -109,6 +109,20 @@ impl Workspace {
                 .map_err(failed("set auto_fail on"))?;
         }
         if let Some(repo) = primary_repo {
+            // The Rôle de dépôt rules: a new primary is no longer included,
+            // and the former one is included, read-write.
+            if let Some(next) = repo {
+                if let Some(former) = current.default_primary().filter(|p| *p != next) {
+                    self.projects
+                        .set_inclusion(id, former, Some(false))
+                        .await
+                        .map_err(failed("include the former primary of"))?;
+                }
+                self.projects
+                    .set_inclusion(id, next, None)
+                    .await
+                    .map_err(failed("set primary_repo on"))?;
+            }
             self.projects
                 .set_primary_repo(id, repo)
                 .await
@@ -248,6 +262,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(project.primary_repo.as_deref(), Some("/repos/api"));
+        // As the Role menu does: the former primary is included, read-write.
+        assert_eq!(
+            project.role_of("/repos/web"),
+            Some(crate::domain::launch_defaults::RepoRole::Included { read_only: false })
+        );
         let err = f
             .workspace
             .update_project(&actor, "p1", set("/repos/other"))

@@ -18,6 +18,7 @@ mod queries;
 pub mod read_access;
 mod remove_project_member;
 mod save_provisioning_rules;
+mod set_member_role;
 pub mod target_repo;
 mod update_project;
 mod workspace;

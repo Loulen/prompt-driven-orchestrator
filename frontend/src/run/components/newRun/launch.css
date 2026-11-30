@@ -492,6 +492,38 @@
   .ln-access {
     flex: none;
   }
+  /* A field an extension prefilled (API 0.22), until its first modification:
+     the ruby edge on its left. */
+  .ln-prefilled,
+  .ln-prefilled-field .ln-field {
+    box-shadow: inset 2px 0 0 var(--primary);
+  }
+  /* Where the prefill comes from, beside the Projet: shown only. */
+  .ln-origin {
+    display: inline-flex;
+    flex: 0 1 220px;
+    align-items: center;
+    gap: var(--g-1);
+    min-width: 0;
+    max-width: 220px;
+  }
+
+  /* The access of a Projet's repository in this Run: a small menu. */
+  .ln-secrow__mode {
+    flex: none;
+    width: 118px;
+  }
+  .ln-secrow__mode .d-sel {
+    width: 100%;
+  }
+  /* Where the checked repositories come from: the Projet's defaults. */
+  .ln-defaults {
+    display: flex;
+    align-items: center;
+    gap: var(--g-1);
+    min-height: var(--h-control);
+    font-size: var(--fs-xs);
+  }
   .ln-also {
     flex: none;
     font-size: var(--fs-xs);

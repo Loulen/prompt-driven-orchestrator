@@ -642,7 +642,7 @@ describe("NewRunModal — the Projet a Run is launched in (ADR-0087)", () => {
     await settleRepo("/code/shop-web");
     expect(screen.getByTestId("project-combobox")).toHaveTextContent("Checkout");
     expect(screen.getByTestId("project-combobox")).toHaveTextContent("3 repos");
-    expect(screen.getByTestId("project-default-badge")).toHaveTextContent("default");
+    expect(screen.getByTestId("project-default-badge")).toHaveTextContent("primary");
 
     fireEvent.click(screen.getByTestId("project-combobox"));
     const options = screen.getAllByTestId("project-option");
@@ -662,7 +662,10 @@ describe("NewRunModal — the Projet a Run is launched in (ADR-0087)", () => {
 
     fireEvent.click(within(screen.getAllByTestId("project-repo-unchecked")[0]).getByRole("checkbox"));
     await settleRepo("/code/shop-api");
-    expect(screen.getByTestId("project-repo-readonly-0")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("project-repo-mode-0")).toHaveAttribute("data-read-only", "true");
+    expect(screen.getByTestId("project-repo-mode-0")).toHaveTextContent("Read-only");
+    // No default included: nothing says it came from the Projet's defaults.
+    expect(screen.queryByTestId("project-defaults-note")).not.toBeInTheDocument();
 
     vi.useRealTimers();
     await waitFor(() => expect(screen.getByTestId("launch-button")).toBeEnabled());
@@ -680,6 +683,51 @@ describe("NewRunModal — the Projet a Run is launched in (ADR-0087)", () => {
       ),
     );
     expect(window.localStorage.getItem("pdo.newRun.lastProject")).toBeNull();
+  });
+
+  it("prechecks the repositories the Projet includes by default, in their mode, and launches with them", async () => {
+    vi.mocked(fetchProjects).mockResolvedValue([
+      {
+        ...checkout,
+        included: [
+          { path: "/code/shop-api", read_only: false },
+          { path: "/code/design-system", read_only: true },
+        ],
+      },
+      mobile,
+    ]);
+    renderModal();
+    await settleRepo("/code/shop-web");
+    await settleRepo("/code/shop-api");
+    await settleRepo("/code/design-system");
+    expect(screen.queryAllByTestId("project-repo-unchecked")).toHaveLength(0);
+    expect(screen.getByTestId("project-repo-mode-0")).toHaveTextContent("Read-write");
+    expect(screen.getByTestId("project-repo-mode-1")).toHaveTextContent("Read-only");
+    expect(screen.getByTestId("project-defaults-note")).toHaveTextContent(
+      "Checked from Checkout's defaults (Settings › Projects).",
+    );
+    expect(screen.getByTestId("new-run-summary")).toHaveTextContent("shop-web@main +2 repos");
+
+    // The mode is this Run's own: changed here, it leaves the Projet alone.
+    fireEvent.click(within(screen.getByTestId("project-repo-mode-0")).getByRole("button"));
+    fireEvent.click(screen.getByRole("option", { name: "Read-only" }));
+    expect(screen.getByTestId("project-repo-mode-0")).toHaveAttribute("data-read-only", "true");
+
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getByTestId("launch-button")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("launch-button"));
+    await waitFor(() =>
+      expect(createRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          project_id: "prj-checkout",
+          target_repos: [
+            { repo: "/code/shop-web", base_branch: "main" },
+            { repo: "/code/shop-api", base_branch: "main", read_only: true },
+            { repo: "/code/design-system", base_branch: "main", read_only: true },
+          ],
+        }),
+      ),
+    );
   });
 
   it("switches to another Projet's default primary and remembers the choice", async () => {

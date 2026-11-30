@@ -10,6 +10,7 @@ import { useNewRunSubmit } from "./useNewRunSubmit";
 import { usePipelineOffer } from "./usePipelineOffer";
 import { useLaunchProject } from "./useLaunchProject";
 import { useRepoClone } from "./useRepoClone";
+import { usePrefillMarks } from "./usePrefillMarks";
 import type { SectionFormHost } from "../../../shared/extensions/sectionForm";
 
 interface NewRunFormArgs {
@@ -37,11 +38,22 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     setVarsOpen,
   } = state;
 
-  // The Pipeline menu's sections, and the selection held to them.
+  // API 0.22: the fields an extension prefilled, each marked until its first
+  // modification, and where the prefill comes from.
+  const prefill = usePrefillMarks(open, openIntent, {
+    name: state.autoName ? null : state.runName,
+    project: state.projectId,
+    repo: state.targetRepo,
+    input: state.input,
+  });
+
+  // The Pipeline menu's sections, and the selection held to them. Opened
+  // prefilled, the Pipeline stays the operator's choice: no default.
   const { repoProject, sections: pipelineSections } = usePipelineOffer(
     open,
     state,
     launch.launchProject,
+    prefill.prefilled,
   );
 
   const variableEntries = useMemo(() => {
@@ -126,6 +138,9 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     ...clone,
     repoProject,
     pipelineSections,
+    prefillMarked: prefill.marked,
+    prefillOrigin: prefill.origin,
+    prefilledOpen: prefill.prefilled,
     variableEntries,
     overrideCount,
     handlePipelineChange,

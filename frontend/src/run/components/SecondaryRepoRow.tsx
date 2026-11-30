@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GitBranch, Trash2 } from "lucide-react";
-import { IconButton } from "../../shared/ui/kit";
+import { IconButton, Select, type SelectOption } from "../../shared/ui/kit";
 import MidPath from "../../shared/ui/MidPath";
 import { tildify } from "../../lib/homePath";
 import { validateRepo } from "../../workspace/api/repos";
@@ -22,6 +22,12 @@ export interface SecondaryRepo {
   /** Checked in « Other repositories of <Projet> » (ADR-0087): dropped when the Projet changes. */
   fromProject?: boolean;
 }
+
+/** The access of a Projet's repository in this Run (ADR-0047). */
+const MODES: SelectOption<"rw" | "ro">[] = [
+  { value: "rw", label: "Read-write" },
+  { value: "ro", label: "Read-only" },
+];
 
 interface Props {
   index: number;
@@ -154,7 +160,15 @@ export default function SecondaryRepoRow({
           <MidPath path={tildify(path, home)} className="ln-secrow__path" />
           {also}
           <span className="ln-grow" />
-          <AccessSeg index={index} readOnly={repo.readOnly} onChange={(readOnly) => onChange(index, { readOnly })} prefix="project-repo" />
+          <span className="ln-secrow__mode" data-testid={`project-repo-mode-${index}`} data-read-only={repo.readOnly}>
+            <Select<"rw" | "ro">
+              size="sm"
+              value={repo.readOnly ? "ro" : "rw"}
+              options={MODES}
+              label={`Access of ${path} in this Run`}
+              onChange={(mode) => onChange(index, { readOnly: mode === "ro" })}
+            />
+          </span>
           <button
             type="button"
             onClick={() => setBranchOpen((o) => !o)}
@@ -250,7 +264,7 @@ function AccessSeg({
   index: number;
   readOnly: boolean;
   onChange: (readOnly: boolean) => void;
-  prefix: "secondary" | "project-repo";
+  prefix: "secondary";
 }) {
   return (
     <div className="d-seg d-seg--sm ln-access" role="radiogroup" aria-label="Access">

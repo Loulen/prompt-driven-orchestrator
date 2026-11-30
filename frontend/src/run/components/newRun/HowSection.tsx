@@ -13,7 +13,7 @@ export default function HowSection({ form, onManageStagingProfiles }: { form: Ne
     pipelines, selectedPipelineId, repoValid, mode, harness, setHarness,
     agentChoice, setAgentChoice, skills, setSkills, agentProfiles, skillBank,
     inheritedSkillTiers, handlePipelineChange, harnessCatalog, instanceDefaultHarness,
-    pipelineSections, repoProject, promptAddedSkills, remoteUrl, settings,
+    pipelineSections, repoProject, promptAddedSkills, remoteUrl, settings, prefilledOpen,
   } = form;
   return (
     <>
@@ -28,6 +28,8 @@ export default function HowSection({ form, onManageStagingProfiles }: { form: Ne
           value={selectedPipelineId}
           onChange={handlePipelineChange}
           disabled={!repoValid || pipelines.length === 0}
+          // Opened prefilled: the first required field left empty takes the focus.
+          takeFocus={prefilledOpen && !selectedPipelineId}
           placeholder={
             remoteUrl
               ? "After the clone"

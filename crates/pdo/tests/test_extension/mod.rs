@@ -52,8 +52,9 @@
 //!   page's own confirmation, « Close the test page without saving? ». At
 //!   the path `new-run` (0.22), it opens the core's New Run through `openNewRun`
 //!   of `@pdo/extension-ui`, prefilled with its fields (Projet, repositories,
-//!   name, prompt, and `cle`, the data of its `run/new` section, which starts
-//!   its draft from it), or without a prefill. Every Action location (#30) through
+//!   name, prompt, `cle`, the data of its `run/new` section, which starts
+//!   its draft from it, and the origin shown beside the Projet), or without a
+//!   prefill. Every Action location (#30) through
 //!   one action each ([`ACTION_LOCATIONS`]), titled `Test <location>`, calling
 //!   the same function; the one of `run/item/menu` only while the row's Run is
 //!   not archived, and that menu also offers [`FAIL`], a command that throws.

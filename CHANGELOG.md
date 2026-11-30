@@ -14,6 +14,33 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Settings › Projects: each repository of a Project has a Role, chosen in a menu on its row in
+  place of the "default" chip and "Make default": Primary (the target New Run preselects, one
+  per Project; the former one becomes Included · read-write), Included · read-write, Included ·
+  read-only, or Not included. The repository list gains its column heads (Repository, Role,
+  Remote). An existing Project includes nothing and launches as before.
+- New Run: the primary repository's chip says `primary`; the repositories the Project includes by
+  default are checked under "Also", each with a Read-write / Read-only menu that changes this Run
+  only, with a note "Checked from <Project>'s defaults (Settings › Projects)". The footer counts
+  the extra repositories (`shop-web@main +2 repos`).
+- `POST /runs` and `pdo run create --project <id>` without a repository launch on the Project's
+  launch defaults, exactly what New Run prechecks: its primary, then its included repositories in
+  their mode. A repository given wins. A Project without a repository is refused with a 400 that
+  names it.
+- New seams: `PATCH /projects/{id}/members` (`{ path, role }`, role `primary`,
+  `included_read_write`, `included_read_only` or `not_included`; the primary cannot be demoted)
+  and `pdo project member role <id> <path> <role>`; the Project's wire form gains `included`
+  (`[{ path, read_only }]`, absent when none), which `pdo project show` prints.
+- New Run opened prefilled by an extension (`openNewRun`): each field given wears a ruby edge until
+  its first modification, the focus goes to the Pipeline, which stays empty (no default Pipeline,
+  Run waits for it), and a repository given replaces the Project's defaults. Without a prefill,
+  nothing changes.
+- Extension UI API (a minor): `NewRunPrefill.origin`, a short text shown in a chip beside the
+  Project (cut, whole in its tooltip), never recorded on the Run. The test extension's `new-run`
+  page sets it.
+
 ## 2.104.0
 
 - Dates: one Date relative across the interface, the exact instant on hover. A Run's row ends on

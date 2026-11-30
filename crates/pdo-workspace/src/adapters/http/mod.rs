@@ -126,7 +126,9 @@ pub fn router<S: ProjectSettings>(workspace: Arc<Workspace>) -> Router {
         )
         .route(
             "/projects/{project_id}/members",
-            post(projects::add_member::<S>).delete(projects::remove_member::<S>),
+            post(projects::add_member::<S>)
+                .patch(projects::set_member_role::<S>)
+                .delete(projects::remove_member::<S>),
         )
         .route(
             "/projects/{project_id}/provisioning",

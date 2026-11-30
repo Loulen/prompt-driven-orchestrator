@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useRefusal } from "../../../shared/authorization/useRefusals";
-import { Briefcase, FolderPlus, Globe, Plus } from "lucide-react";
+import { Briefcase, FolderPlus, Globe, Info, Link2, Plus } from "lucide-react";
 import RepoCombobox from "../../../workspace/components/RepoCombobox";
 import SecondaryRepoRow from "../SecondaryRepoRow";
 import SourceBranchField from "../../../workspace/components/SourceBranchField";
@@ -10,7 +10,7 @@ import type { NewRunForm } from "../../store/newRun/useNewRunForm";
 import type { Project } from "../../../workspace/model/project";
 import { useRunCreationRightsStore } from "../../store/runCreationRightsStore";
 import { hiddenProjectsNote, isRestricted, repoGroups } from "../../model/runCreationRights";
-import { projectRepoGroups } from "../../model/launchProject";
+import { projectDefaultSecondaries, projectRepoGroups } from "../../model/launchProject";
 import { isRemoteUrl } from "../../../workspace/model/clone";
 import { Button } from "../../../shared/ui/kit";
 import FormRow from "../../../shared/ui/FormRow";
@@ -19,11 +19,11 @@ import { tildify } from "../../../lib/homePath";
 import ProjectCombobox from "./ProjectCombobox";
 import RemoteRepoHint from "./RemoteRepoHint";
 
-/** The « default » pill beside the Projet's default repository: never over the path. */
+/** The « primary » pill beside the Projet's primary repository: never over the path. */
 function DefaultPill({ of, testId }: { of: string; testId?: string }) {
   return (
-    <span className="d-chip ln-pill" title={`Default repository of ${of}`} data-testid={testId}>
-      default
+    <span className="d-chip ln-pill" title={`Primary repository of ${of} (Settings › Projects)`} data-testid={testId}>
+      primary
     </span>
   );
 }
@@ -32,8 +32,9 @@ function DefaultPill({ of, testId }: { of: string; testId?: string }) {
  * ── WHERE ── the Projet the Run is launched in (ADR-0087), its target
  * repository (the Projet's default primary, preselected; or a URL, cloned
  * first, CORE-97), the source branch, then the Projet's other repositories as
- * checkable secondaries, read-only by default, and the secondaries outside
- * the Projet (#465). With no Projet yet, one can be created from here.
+ * checkable secondaries — those it includes by default checked, in their mode
+ * (CONTEXT.md § *Rôle de dépôt*), the others read-only once checked — and the
+ * secondaries outside the Projet (#465). With no Projet yet, one can be created from here.
  */
 export default function WhereSection({ form, repoExplorerStartPath }: { form: NewRunForm; repoExplorerStartPath?: string }) {
   const {
@@ -43,7 +44,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
     recentRepos, updateSecondary, removeSecondary, addSecondary, settings,
     offeredProjects, allowNoProject, launchProject, projectNote, chooseProject, projectRepos,
     toggleProjectSecondary, outsideProjectReason, projectId, remoteUrl, projects, loadPipelines,
-    searchOnly, pickRepo, projectFromRepo, ambiguousReason,
+    searchOnly, pickRepo, projectFromRepo, ambiguousReason, prefillMarked, prefillOrigin,
   } = form;
   // CORE-5: where the caller may create a Run. Restricted, the field offers the
   // repositories of the allowed Projets only, and the loupe is greyed, with
@@ -76,6 +77,10 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
     .map((repo, index) => ({ repo, index }))
     .filter(({ repo }) => !projectPaths.has(repo.path.trim()));
   const showProject = offeredProjects.length > 0 || projectId !== null;
+  // Repositories checked from the Projet's defaults: the form says where from.
+  const hasDefaults = projectDefaultSecondaries(launchProject).some((repo) =>
+    secondaryRepos.some((r) => r.fromProject && r.path.trim() === repo.path),
+  );
   // No Projet at all yet: one may be created here, over the form.
   const noProjectYet = !showProject && projects !== null && projects.length === 0;
   const projectRightsAnswer = useProjectRights(projects ?? [], noProjectYet);
@@ -119,7 +124,19 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
             allowNone={allowNoProject}
             note={projectNote}
             fromRepo={projectFromRepo}
+            prefilled={prefillMarked("project")}
           />
+          {prefillOrigin && (
+            // Shown only: the Run does not keep it (no Provenance).
+            <span
+              className="d-chip ln-origin"
+              title={`${prefillOrigin}\nShown only; not recorded on the Run`}
+              data-testid="prefill-origin"
+            >
+              <Link2 size={11} strokeWidth={1.5} aria-hidden />
+              <span className="ln-ellipsis">{prefillOrigin}</span>
+            </span>
+          )}
         </FormRow>
       ) : (
         noProjectYet && (
@@ -143,7 +160,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
 
       {/* Target repository (primary — target_repos[0], #465) */}
       <FormRow label="Repo" htmlFor="target-repo" title="Target repository">
-        <div className="ln-grow">
+        <div className={prefillMarked("repo") ? "ln-grow ln-prefilled-field" : "ln-grow"} data-prefilled={prefillMarked("repo") || undefined}>
           <RepoCombobox
             ariaLabel="Target repository"
             value={targetRepo}
@@ -250,6 +267,12 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
                 </label>
               );
             })}
+            {hasDefaults && (
+              <span className="ln-faint ln-defaults" data-testid="project-defaults-note">
+                <Info size={12} strokeWidth={1.5} aria-hidden />
+                Checked from {launchProject.name}&apos;s defaults (Settings › Projects).
+              </span>
+            )}
           </div>
         </FormRow>
       )}

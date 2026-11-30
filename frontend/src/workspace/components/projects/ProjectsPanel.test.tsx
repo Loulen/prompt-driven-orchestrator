@@ -8,6 +8,7 @@ import type { CloneJob } from "../../../shared/generated/CloneJob";
 const api = vi.hoisted(() => ({
   createProject: vi.fn(),
   updateProject: vi.fn(),
+  setProjectMemberRole: vi.fn(),
   addProjectMember: vi.fn(),
   removeProjectMember: vi.fn(),
   deleteProject: vi.fn(),
@@ -25,6 +26,7 @@ const api = vi.hoisted(() => ({
 vi.mock("../../api/projects", () => ({
   createProject: api.createProject,
   updateProject: api.updateProject,
+  setProjectMemberRole: api.setProjectMemberRole,
   addProjectMember: api.addProjectMember,
   removeProjectMember: api.removeProjectMember,
   deleteProject: api.deleteProject,
@@ -105,6 +107,7 @@ beforeEach(() => {
   api.askAuthorization.mockImplementation(async (questions: unknown[]) => questions.map(() => allow));
   api.createProject.mockImplementation(async (name: string, members: string[]) => ({ id: "p9", name, members }));
   api.updateProject.mockResolvedValue({});
+  api.setProjectMemberRole.mockResolvedValue({});
   api.addProjectMember.mockResolvedValue({});
   api.removeProjectMember.mockResolvedValue({});
   api.deleteProject.mockResolvedValue(undefined);
@@ -148,7 +151,7 @@ describe("ProjectsPanel", () => {
     // Cut in its middle: the repository's name (the last segment) stays whole.
     expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-path")).toHaveTextContent("~/code/shop-web");
     expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-path-tail")).toHaveTextContent(/^\/shop-web$/);
-    expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-primary")).toBeInTheDocument();
+    expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-role")).toHaveAttribute("data-role", "primary");
     await waitFor(() =>
       expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-remote")).toHaveTextContent(
         "git@github.com:acme/shop-web.git",
@@ -360,11 +363,23 @@ describe("ProjectsPanel", () => {
     expect(api.addProjectMember).not.toHaveBeenCalled();
   });
 
-  it("makes a repository the default primary, and removes one", async () => {
+  it("sets the role of each repository, and removes one", async () => {
     renderPanel({ entry: { projectId: "p1" } });
-    fireEvent.click(within(row("/home/me/code/shop-api")).getByTestId("project-repo-make-primary"));
+    const role = (path: string) => within(row(path)).getByTestId("project-repo-role");
+    expect(screen.getByTestId("project-repo-head")).toHaveTextContent(/Repository\s*Role\s*Remote/);
+    expect(role("/home/me/code/shop-web")).toHaveTextContent("Primary");
+    expect(role("/home/me/code/shop-api")).toHaveTextContent("Not included");
+
+    fireEvent.click(within(role("/home/me/code/shop-api")).getByRole("button", { name: "Role of /home/me/code/shop-api" }));
+    expect(screen.getByRole("option", { name: /Primary/ })).toHaveTextContent("target of New Run");
+    fireEvent.click(screen.getByRole("option", { name: /Included · read-write/ }));
     await waitFor(() =>
-      expect(api.updateProject).toHaveBeenCalledWith("p1", { primary_repo: "/home/me/code/shop-api" }),
+      expect(api.setProjectMemberRole).toHaveBeenCalledWith("p1", "/home/me/code/shop-api", "included_read_write"),
+    );
+    fireEvent.click(within(role("/home/me/code/shop-api")).getByRole("button"));
+    fireEvent.click(screen.getByRole("option", { name: /Primary/ }));
+    await waitFor(() =>
+      expect(api.setProjectMemberRole).toHaveBeenCalledWith("p1", "/home/me/code/shop-api", "primary"),
     );
 
     fireEvent.click(within(row("/home/me/code/shop-api")).getByTestId("project-repo-remove"));
@@ -404,7 +419,9 @@ describe("ProjectsPanel", () => {
     expect(greyed("project-more-settings")).toBe(true);
     expect(greyed("project-add-repo")).toBe(true);
     expect(greyed("project-repo-remove")).toBe(true);
-    expect(greyed("project-repo-make-primary")).toBe(true);
+    expect(
+      screen.getAllByTestId("project-repo-role").every((el) => within(el).getByRole("button").hasAttribute("disabled")),
+    ).toBe(true);
     expect(greyed("projects-new")).toBe(true);
     // Greyed, inert: no rename field opens.
     fireEvent.click(screen.getByTestId("project-rename"));

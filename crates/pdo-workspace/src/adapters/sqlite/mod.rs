@@ -101,6 +101,21 @@ async fn init_projects(db: &SqlitePool) -> Result<(), sqlx::Error> {
     .await?;
     migrate_members_to_many_projects(db).await?;
 
+    // The Rôle de dépôt of a member (CONTEXT.md): `NULL` is not included,
+    // `rw` / `ro` included by default, writable or read-only. Guarded
+    // `ADD COLUMN`, NULLABLE: an existing Projet includes nothing, and
+    // launches as it did.
+    let has_included =
+        sqlx::query("SELECT 1 FROM pragma_table_info('project_members') WHERE name = 'included'")
+            .fetch_optional(db)
+            .await?
+            .is_some();
+    if !has_included {
+        sqlx::query("ALTER TABLE project_members ADD COLUMN included TEXT")
+            .execute(db)
+            .await?;
+    }
+
     sqlx::query(
         "CREATE INDEX IF NOT EXISTS idx_project_members_project ON project_members(project_id)",
     )

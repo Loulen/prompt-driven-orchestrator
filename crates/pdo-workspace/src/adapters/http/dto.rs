@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::application::ProjectUpdate;
+use crate::domain::launch_defaults::{IncludedRepo, RepoRole};
 use crate::domain::project::{Project, StoredSetting};
 
 use super::{deserialize_double_option, ProjectSettings};
@@ -49,11 +50,36 @@ pub struct ProjectDto<A, S> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub primary_repo: Option<String>,
+    /// The members **included by default** in its Runs, with their mode, in
+    /// member order, `primary_repo` aside (CONTEXT.md § *Rôle de dépôt*).
+    /// With `primary_repo`, the launch defaults: New Run prechecks them, and
+    /// a creation naming the Projet without a repository receives them.
+    /// Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub included: Vec<IncludedRepoDto>,
     /// The entity attributes the extensions stamped on it (CONTEXT.md §
     /// *Extensions*); absent when none.
     #[serde(default, skip_serializing_if = "Attributes::is_empty")]
     #[ts(as = "Option<Attributes>", optional)]
     pub attributes: Attributes,
+}
+
+/// A member repository included by default in the Runs of its Projet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, rename = "IncludedRepo")]
+pub struct IncludedRepoDto {
+    pub path: String,
+    /// Mounted read-only in the Run, else writable.
+    pub read_only: bool,
+}
+
+impl From<IncludedRepo> for IncludedRepoDto {
+    fn from(repo: IncludedRepo) -> Self {
+        Self {
+            path: repo.path,
+            read_only: repo.read_only,
+        }
+    }
 }
 
 impl<A, S> ProjectDto<A, S> {
@@ -64,6 +90,11 @@ impl<A, S> ProjectDto<A, S> {
         P: ProjectSettings<AgentChoice = A, Skill = S>,
     {
         let primary_repo = project.default_primary().map(str::to_string);
+        let included = project
+            .default_included()
+            .into_iter()
+            .map(IncludedRepoDto::from)
+            .collect();
         Self {
             agent_choice: project
                 .agent_choice
@@ -75,6 +106,7 @@ impl<A, S> ProjectDto<A, S> {
             harness: project.harness,
             auto_fail: project.auto_fail,
             primary_repo,
+            included,
             members: project.members,
             attributes: project.attributes,
         }
@@ -147,6 +179,40 @@ impl<A, S> PatchProjectRequest<A, S> {
 #[derive(Deserialize)]
 pub(crate) struct ProjectMemberRequest {
     pub path: String,
+}
+
+/// The **Rôle de dépôt** of a member repository on the wire (CONTEXT.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "RepoRole")]
+pub enum RepoRoleDto {
+    /// The default primary repository: one per Projet, the former one is
+    /// then included, writable.
+    Primary,
+    /// Included by default, writable.
+    IncludedReadWrite,
+    /// Included by default, read-only.
+    IncludedReadOnly,
+    /// Offered at launch, unchecked.
+    NotIncluded,
+}
+
+impl From<RepoRoleDto> for RepoRole {
+    fn from(role: RepoRoleDto) -> Self {
+        match role {
+            RepoRoleDto::Primary => RepoRole::Primary,
+            RepoRoleDto::IncludedReadWrite => RepoRole::Included { read_only: false },
+            RepoRoleDto::IncludedReadOnly => RepoRole::Included { read_only: true },
+            RepoRoleDto::NotIncluded => RepoRole::NotIncluded,
+        }
+    }
+}
+
+/// Body of `PATCH /projects/{id}/members`: the role of one member.
+#[derive(Deserialize)]
+pub(crate) struct ProjectMemberRoleRequest {
+    pub path: String,
+    pub role: RepoRoleDto,
 }
 
 /// The remote of a repository (`GET /repos/remote`), its credentials dropped;

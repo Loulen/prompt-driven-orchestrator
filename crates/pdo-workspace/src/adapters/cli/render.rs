@@ -32,6 +32,10 @@ pub(super) fn show_text(project: &Value) -> String {
     if let Some(primary) = project["primary_repo"].as_str() {
         out.push_str(&format!("primary repository: {primary}\n"));
     }
+    let included = included_line(project);
+    if !included.is_empty() {
+        out.push_str(&format!("included: {included}\n"));
+    }
     out.push_str(&format!("agent: {}\n", agent_line(project)));
     let auto_fail = match project["auto_fail"].as_bool() {
         Some(true) => "on",
@@ -87,6 +91,42 @@ pub(super) fn members_line(project: &Value) -> String {
     }
 }
 
+/// The repositories included by default, each with its mode:
+/// `/srv/api (read-write), /srv/docs (read-only)`; empty when none.
+pub(super) fn included_line(project: &Value) -> String {
+    project["included"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|repo| {
+            let mode = if repo["read_only"].as_bool() == Some(true) {
+                "read-only"
+            } else {
+                "read-write"
+            };
+            format!("{} ({mode})", repo["path"].as_str().unwrap_or(""))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The role of `path` in `project`, as Settings › Projects says it.
+pub(super) fn role_line(project: &Value, path: &str) -> String {
+    if project["primary_repo"].as_str() == Some(path) {
+        return "primary".to_string();
+    }
+    let included = project["included"]
+        .as_array()
+        .and_then(|repos| repos.iter().find(|repo| repo["path"] == path));
+    match included {
+        Some(repo) if repo["read_only"].as_bool() == Some(true) => "included, read-only",
+        Some(_) => "included, read-write",
+        None => "not included",
+    }
+    .to_string()
+}
+
 /// One tab-separated line per Projet: `id  name  members  primary`; a deleted
 /// one is `id  name`.
 pub(super) fn list_lines(projects: &Value, deleted: bool) -> String {
@@ -131,6 +171,7 @@ mod tests {
         let project = json!({
             "id": "prj-1", "name": "Web", "members": ["/srv/web", "/srv/api"],
             "primary_repo": "/srv/web",
+            "included": [{ "path": "/srv/api", "read_only": true }],
             "agent_choice": { "mode": "custom", "harness": "claude", "effort": "high" },
             "auto_fail": false,
             "skills": [{ "id": "tdd", "name": "TDD" }]
@@ -138,8 +179,11 @@ mod tests {
         assert_eq!(
             show_text(&project),
             "prj-1  Web\nmembers: /srv/web, /srv/api\nprimary repository: /srv/web\n\
-             agent: harness claude, effort high\nauto-fail: off\nskills: tdd\n"
+             included: /srv/api (read-only)\nagent: harness claude, effort high\nauto-fail: off\nskills: tdd\n"
         );
+        assert_eq!(role_line(&project, "/srv/api"), "included, read-only");
+        assert_eq!(role_line(&project, "/srv/web"), "primary");
+        assert_eq!(role_line(&project, "/srv/else"), "not included");
         assert_eq!(
             list_lines(&json!([project]), false),
             "prj-1\tWeb\t2\t/srv/web\n"

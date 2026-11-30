@@ -80,6 +80,13 @@ impl Runs {
         if let Err(denied) = self.authorize(actor, &operation).await {
             return denied.into_response();
         }
+        // A Projet named without a repository: its launch defaults.
+        if let Err((status, body)) = self
+            .apply_launch_defaults(&mut req, session.is_some())
+            .await
+        {
+            return (status, Json(body)).into_response();
+        }
         // Its repositories are its Projet's; outside it, they are read from
         // the disk.
         let reads_disk = match self

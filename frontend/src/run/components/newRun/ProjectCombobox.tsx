@@ -16,6 +16,8 @@ interface Props {
   note?: string | null;
   /** The Projet was set by the repository picked (« set from the repo »). */
   fromRepo?: boolean;
+  /** Prefilled by an extension, not modified since: the field wears the mark. */
+  prefilled?: boolean;
 }
 
 /**
@@ -25,7 +27,7 @@ interface Props {
  * Droits allow it. Without « No project », none chosen yet reads « Pick a
  * project… ».
  */
-export default function ProjectCombobox({ value, onChange, projects, allowNone, note, fromRepo = false }: Props) {
+export default function ProjectCombobox({ value, onChange, projects, allowNone, note, fromRepo = false, prefilled = false }: Props) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const btn = useRef<HTMLButtonElement>(null);
@@ -49,7 +51,8 @@ export default function ProjectCombobox({ value, onChange, projects, allowNone, 
         ref={btn}
         type="button"
         id="launch-project"
-        className="d-sel ln-grow"
+        className={prefilled ? "d-sel ln-grow ln-prefilled" : "d-sel ln-grow"}
+        data-prefilled={prefilled || undefined}
         title={selected ? `${selected.name} · ${memberNames(selected)}` : allowNone ? "No project" : "Pick a project…"}
         aria-haspopup="listbox"
         aria-expanded={open}

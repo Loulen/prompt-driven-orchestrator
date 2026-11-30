@@ -5,15 +5,22 @@ import { baseName } from "../../../lib/homePath";
 import type { NewRunForm } from "../../store/newRun/useNewRunForm";
 import { CRON_TIME_ZONE, cronDependsOnZone } from "../../../trigger/model/cronPresets";
 
+/** « +2 repos », the secondaries the Run receives besides its primary; empty without one. */
+function moreRepos(secondaries: { path: string }[]): string {
+  const n = secondaries.filter((repo) => repo.path.trim() !== "").length;
+  return n === 0 ? "" : ` +${n} repo${n === 1 ? "" : "s"}`;
+}
+
 /**
  * Left of the footer: the close warning when attachments would be lost, else
- * what launches, in mono (`4 nodes · claude · shop-api@main`, or the cron and
+ * what launches, in mono (`4 nodes · claude · shop-api@main +2 repos`, or the cron and
  * the pipeline of a Trigger).
  */
 export function NewRunFooterNote({ form }: { form: NewRunForm }) {
   const {
     mode, attachments, closeWarning, attachmentsOverLimit, selectedPipeline, harness,
     instanceDefaultHarness, targetRepo, sourceBranch, resolvedCron, remoteUrl, cloneReused,
+    secondaryRepos,
   } = form;
   if (closeWarning && attachments.length > 0) {
     return (
@@ -48,7 +55,7 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
       ? [
           selectedPipeline ? `${selectedPipeline.node_count} node${selectedPipeline.node_count === 1 ? "" : "s"}` : null,
           harness || instanceDefaultHarness || "claude",
-          targetRepo.trim() ? `${baseName(targetRepo.trim())}@${sourceBranch || "HEAD"}` : null,
+          targetRepo.trim() ? `${baseName(targetRepo.trim())}@${sourceBranch || "HEAD"}${moreRepos(secondaryRepos)}` : null,
         ]
           .filter(Boolean)
           .join(" · ")

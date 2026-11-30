@@ -7,7 +7,7 @@ import { request } from "../../shared/http/client";
 import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { DeletedProject } from "../../shared/generated/DeletedProject";
 import type { SkillRef } from "../../shared/generated/SkillRef";
-import type { Project } from "../model/project";
+import type { Project, RepoRole } from "../model/project";
 
 export function fetchProjects(): Promise<Project[]> {
   return request<Project[]>("GET", "/projects");
@@ -64,6 +64,19 @@ export function addProjectMember(projectId: string, path: string): Promise<Proje
     "POST",
     `/projects/${encodeURIComponent(projectId)}/members`,
     { body: { path }, label: "Adding project member" },
+  );
+}
+
+/**
+ * Set the Rôle de dépôt of a member (`PATCH /projects/{id}/members`): a new
+ * primary leaves the former one included, read-write; the primary itself
+ * cannot be demoted.
+ */
+export function setProjectMemberRole(projectId: string, path: string, role: RepoRole): Promise<Project> {
+  return request<Project>(
+    "PATCH",
+    `/projects/${encodeURIComponent(projectId)}/members`,
+    { body: { path, role }, label: "Setting the role of a repository" },
   );
 }
 

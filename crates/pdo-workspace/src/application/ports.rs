@@ -69,6 +69,14 @@ pub trait ProjectRepository: Send + Sync {
         id: &'a str,
         repo: Option<&'a str>,
     ) -> BoxFuture<'a, StoreResult<()>>;
+    /// Mark the member `path` included by default, read-only or writable
+    /// (`Some(read_only)`), or not included (`None`).
+    fn set_inclusion<'a>(
+        &'a self,
+        id: &'a str,
+        path: &'a str,
+        read_only: Option<bool>,
+    ) -> BoxFuture<'a, StoreResult<()>>;
     /// Attach a path that is not yet a member of this Projet.
     fn add_member<'a>(&'a self, id: &'a str, path: &'a str) -> BoxFuture<'a, StoreResult<()>>;
     /// Detach `path` from the Projet `id`, and from no other.

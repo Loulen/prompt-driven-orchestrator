@@ -96,6 +96,10 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     };
 
     const applyPrefill = (prefill: NewRunPrefill) => {
+      // The Pipeline stays the operator's choice: the form opens without one.
+      setSelectedPipelineId("");
+      setPipelineChosen(false);
+      setOverrides({});
       const [primary, ...secondaries] = prefill.repositories ?? [];
       if (primary !== undefined) {
         resetRepo(primary);

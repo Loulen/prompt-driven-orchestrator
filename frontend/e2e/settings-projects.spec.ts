@@ -94,7 +94,7 @@ test("create a Projet, add a local and a new empty repository, choose the defaul
     "https://example.com/acme/local-repo.git",
   );
   // The first repository is the default primary until another is chosen.
-  await expect(repoRow(page, LOCAL).getByTestId("project-repo-primary")).toBeVisible();
+  await expect(repoRow(page, LOCAL).getByTestId("project-repo-role")).toHaveAttribute("data-role", "primary");
 
   // A local folder that is not a repository is refused in the folder's words. The
   // explorer now opens beside the Projet's first repository.
@@ -121,15 +121,15 @@ test("create a Projet, add a local and a new empty repository, choose the defaul
   expect(git(FRESH, ["branch", "--show-current"])).toBe("main");
   await expect(repoRow(page, FRESH).getByTestId("project-repo-remote")).toHaveText("no remote");
 
-  // The default primary: the new repository.
-  await repoRow(page, FRESH).hover();
-  await repoRow(page, FRESH).getByTestId("project-repo-make-primary").click();
-  await expect(repoRow(page, FRESH).getByTestId("project-repo-primary")).toBeVisible();
-  await expect(repoRow(page, LOCAL).getByTestId("project-repo-primary")).toHaveCount(0);
+  // The primary: the new repository; the former one becomes included, read-write.
+  await repoRow(page, FRESH).getByTestId("project-repo-role").getByRole("button").click();
+  await page.getByRole("option", { name: /^Primary/ }).click();
+  await expect(repoRow(page, FRESH).getByTestId("project-repo-role")).toHaveAttribute("data-role", "primary");
+  await expect(repoRow(page, LOCAL).getByTestId("project-repo-role")).toHaveAttribute("data-role", "included_read_write");
 
   // Live in the other browser.
   await other.getByTestId("projects-list-item").filter({ hasText: PROJECT_NAME }).click();
-  await expect(other.locator(`[data-testid="project-repo-row"][data-path="${FRESH}"]`).getByTestId("project-repo-primary")).toBeVisible();
+  await expect(other.locator(`[data-testid="project-repo-row"][data-path="${FRESH}"]`).getByTestId("project-repo-role")).toHaveAttribute("data-role", "primary");
   await other.close();
 
   // New Run in this Projet preselects its default primary.

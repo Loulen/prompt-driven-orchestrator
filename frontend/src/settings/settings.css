@@ -869,6 +869,29 @@
   .set-rrow__path {
     flex: 1 1 auto;
   }
+  /* The Rôle de dépôt: a small menu at a fixed width, so the column lines up. */
+  .set-rrow__role {
+    flex: none;
+    width: 168px;
+  }
+  .set-rrow__role .d-sel {
+    width: 100%;
+  }
+  /* The column heads above the repositories. */
+  .set-rrow--head {
+    height: auto;
+    padding-block: var(--g-1);
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .set-rrow--head:hover {
+    background: none;
+  }
+  .set-rrow--head .set-rrow__path {
+    padding-left: calc(13px + var(--g-3));
+  }
   /* The remote gives way first, down to a few characters: the repository's
      name stays whole. */
   .set-rrow__remote {

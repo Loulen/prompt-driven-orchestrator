@@ -3,6 +3,7 @@
 
 use pdo_workspace::adapters::sqlite::{containing, first_project_containing, init, SqliteProjects};
 use pdo_workspace::application::ports::ProjectRepository;
+use pdo_workspace::domain::launch_defaults::IncludedRepo;
 use pdo_workspace::domain::project::StoredSetting;
 use sqlx::SqlitePool;
 
@@ -164,6 +165,10 @@ async fn init_migrates_one_projet_per_path_to_several() {
         vec!["/repos/web".to_string(), "/repos/api".to_string()],
         "the rows and their order survive"
     );
+    assert!(
+        store.get("p1").await.unwrap().unwrap().included.is_empty(),
+        "a migrated Projet includes nothing: it launches as before"
+    );
     store.add_member("p2", "/repos/web").await.unwrap();
     assert_eq!(containing(&db, "/repos/web").await.unwrap().len(), 2);
 }
@@ -291,4 +296,41 @@ async fn remove_member_frees_the_path() {
     store.remove_member(&a.id, "/repos/front").await.unwrap();
     assert!(containing(&db, "/repos/front").await.unwrap().is_empty());
     store.remove_member(&a.id, "/repos/front").await.unwrap();
+}
+
+#[tokio::test]
+async fn the_inclusion_of_a_member_is_stored_with_its_mode_and_goes_with_it() {
+    let db = mem_db().await;
+    let store = SqliteProjects::new(db.clone());
+    let a = store.create("Alpha").await.unwrap();
+    for path in ["/repos/web", "/repos/api", "/repos/docs"] {
+        store.add_member(&a.id, path).await.unwrap();
+    }
+    store
+        .set_inclusion(&a.id, "/repos/docs", Some(true))
+        .await
+        .unwrap();
+    store
+        .set_inclusion(&a.id, "/repos/api", Some(false))
+        .await
+        .unwrap();
+    let included = |read_only: bool, path: &str| IncludedRepo {
+        path: path.into(),
+        read_only,
+    };
+    assert_eq!(
+        store.get(&a.id).await.unwrap().unwrap().included,
+        vec![included(false, "/repos/api"), included(true, "/repos/docs")],
+        "in member order, each with its mode"
+    );
+    store
+        .set_inclusion(&a.id, "/repos/api", None)
+        .await
+        .unwrap();
+    store.remove_member(&a.id, "/repos/docs").await.unwrap();
+    store.add_member(&a.id, "/repos/docs").await.unwrap();
+    assert!(
+        store.get(&a.id).await.unwrap().unwrap().included.is_empty(),
+        "cleared, and a member detached then attached again comes back not included"
+    );
 }

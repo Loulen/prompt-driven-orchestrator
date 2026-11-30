@@ -246,6 +246,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             Some(json!({ "path": fixtures.scratch })),
         ),
         call(
+            "PATCH",
+            "/projects/{project_id}/members",
+            format!("/projects/{project}/members"),
+            Some(json!({ "path": repo, "role": "primary" })),
+        ),
+        call(
             "DELETE",
             "/projects/{project_id}/members",
             format!("/projects/{project}/members"),

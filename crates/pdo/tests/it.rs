@@ -38,6 +38,8 @@ mod cli_operator;
 #[path = "cli_run_create.rs"]
 mod cli_run_create;
 
+#[path = "project_launch_defaults.rs"]
+mod project_launch_defaults;
 #[path = "run_project_of_repository.rs"]
 mod run_project_of_repository;
 

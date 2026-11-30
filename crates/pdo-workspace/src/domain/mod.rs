@@ -5,6 +5,7 @@ pub mod browse;
 pub mod clone;
 pub mod commit_identity;
 pub mod fast_forward;
+pub mod launch_defaults;
 pub mod project;
 pub mod provisioning;
 pub mod remote;

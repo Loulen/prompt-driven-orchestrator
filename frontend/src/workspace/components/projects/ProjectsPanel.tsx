@@ -5,6 +5,7 @@ import {
   createProject,
   deleteProject,
   removeProjectMember,
+  setProjectMemberRole,
   updateProject,
 } from "../../api/projects";
 import { createRepo, startClone, validateRepo } from "../../api/repos";
@@ -103,7 +104,7 @@ export default function ProjectsPanel({
       startClone({ url, project_id: selected.id, ...(path ? { path } : {}) }),
     refresh: onChanged,
     removeRepository: (path) => changed(removeProjectMember(selected.id, path)),
-    makePrimary: (path) => changed(updateProject(selected.id, { primary_repo: path })),
+    setRole: (path, role) => changed(setProjectMemberRole(selected.id, path, role)),
     askDelete: () => setConfirmDelete(selected),
     openSettings: () => setEditing(selected),
   };

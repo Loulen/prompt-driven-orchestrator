@@ -15,6 +15,7 @@ use crate::domain::project::Project;
 
 use super::dto::{
     CreateProjectRequest, DeletedProjectDto, PatchProjectRequest, ProjectDto, ProjectMemberRequest,
+    ProjectMemberRoleRequest,
 };
 use super::{error as error_body, Http, ProjectSettings};
 
@@ -189,6 +190,23 @@ pub(super) async fn remove_member<S: ProjectSettings>(
             project_json::<S>(&http, project).await
         }
         Ok(MemberRemoved::Detached(None)) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => failure(e),
+    }
+}
+
+/// `PATCH /projects/{id}/members`: the Rôle de dépôt of one member.
+pub(super) async fn set_member_role<S: ProjectSettings>(
+    State(http): State<Http<S>>,
+    Extension(actor): Extension<Actor>,
+    AxumPath(project_id): AxumPath<String>,
+    Json(req): Json<ProjectMemberRoleRequest>,
+) -> Response {
+    match http
+        .workspace
+        .set_project_member_role(&actor, &project_id, &req.path, req.role.into())
+        .await
+    {
+        Ok(project) => project_json::<S>(&http, project).await,
         Err(e) => failure(e),
     }
 }

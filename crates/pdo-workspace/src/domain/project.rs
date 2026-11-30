@@ -7,12 +7,15 @@
 //! comparison: a repo path is never canonicalised (ADR-0033), so two spellings
 //! of the same path are two paths and nothing reconciles them silently. A path
 //! may belong to **several** Projets (ADR-0087), and each Projet names its
-//! **default primary** repository, the one New Run preselects.
+//! **default primary** repository, the one New Run preselects, and the
+//! members it **includes by default** ([`super::launch_defaults`]).
 //!
 //! The Projet of a Run is **chosen at launch and recorded on the Run**
 //! (ADR-0087): changing the members of a Projet never moves a Run.
 
 use pdo_kernel::attributes::Attributes;
+
+use super::launch_defaults::IncludedRepo;
 
 /// The stored JSON text of a setting a Projet carries **for another context**
 /// (the agentic profile of `harness`, the skills selection of `skill`).
@@ -60,6 +63,10 @@ pub struct Project {
     /// The member a launch in this Projet preselects as its primary
     /// repository, when one was chosen ([`Project::default_primary`]).
     pub primary_repo: Option<String>,
+    /// The members marked **included by default**, with their mode, in
+    /// member order (CONTEXT.md § *Rôle de dépôt*). Read through
+    /// [`Project::launch_defaults`], which sets the primary aside.
+    pub included: Vec<IncludedRepo>,
     /// The entity attributes the extensions stamped on it (CONTEXT.md §
     /// *Extensions*), when the read asked for them.
     pub attributes: Attributes,
@@ -77,6 +84,7 @@ impl Project {
             skills: None,
             members: Vec::new(),
             primary_repo: None,
+            included: Vec::new(),
             attributes: Attributes::new(),
         }
     }

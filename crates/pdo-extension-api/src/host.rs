@@ -1,15 +1,10 @@
-use serde::Serialize;
-
 use crate::{
-    Actor, ActorDisplay, Attributes, Authorization, EntityRef, HostedConfig, HostedGesture,
-    HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting,
-    OpenSession, OperationApplied, Presence, Resource, RunCostRead, RunCreation, RunNames,
-    RunNotCreated,
+    Actor, ActorDisplay, Attributes, Authorization, EntityRef, ExtensionEvent, HistoryUnread,
+    HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
+    NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied, Presence, Resource,
+    RunCostRead, RunCreation, RunEventsRead, RunNames, RunNotCreated, RunPeriod, RunSteeringRead,
+    RunsRead,
 };
-
-/// The `type` of an event an extension publishes, on `/ws` and in the other
-/// extensions' `on_event`.
-pub const EXTENSION_EVENT: &str = "extension_event";
 
 /// What the core offers an extension for its **own** mutations (ADR-0081,
 /// amendment #34), so that two extensions installed together interoperate
@@ -156,6 +151,42 @@ pub trait Host: Send + Sync {
     /// it (`run` × `read`) is the caller's job.
     fn run_names(&self, _run_id: &str) -> Option<RunNames> {
         None
+    }
+
+    /// The Runs started in `period` that `actor` may read (`run` × `read`, in
+    /// the Projet recorded at their launch), oldest first (MT-3): each with
+    /// its Pipeline **absorptions applied** (ADR-0077 of the core), the
+    /// version of the Pipeline it launched, its state and its parent Run.
+    /// Child Runs are listed, each for its own Pipeline; archived Runs too,
+    /// with the state they ended in. Derived at each read from the event log,
+    /// never stored: the whole history, from before the extension was
+    /// installed. Await it from a route or a task. By default (and with the
+    /// [`NeutralHost`]), `503`.
+    fn runs(&self, _actor: &Actor, _period: RunPeriod) -> RunsRead {
+        no_history()
+    }
+
+    /// Every event of the Run `run_id`, in append order (MT-3), in the frozen
+    /// shape `/ws` carries ([`RunEvent`](crate::RunEvent)): its `kind` is the
+    /// wire name, and the Actor of a gesture is in its `payload.actor`
+    /// ([`RunEvent::actor`](crate::RunEvent::actor)). `404` for a Run the core
+    /// does not know and for one `actor` may not read. By default, `503`.
+    fn run_events(&self, _actor: &Actor, _run_id: &str) -> RunEventsRead {
+        no_history()
+    }
+
+    /// The Messages de pilotage of each attempt of an agent Node of the Run
+    /// `run_id` (MT-3), one [`NodeSteering`](crate::NodeSteering) per
+    /// `NodeStarted`, in start order (a script Node has none, a re-attach
+    /// that resumes the same session is one): read from the
+    /// harness's transcript as Stats › Performance reads them. An attempt
+    /// whose harness has no steering source, or whose transcript cannot be
+    /// read, says so (`messages: None` and the reason), never `0`. `404` for
+    /// a Run the core does not know and for one `actor` may not read. Reads
+    /// the transcripts on disk: await it from a route or a task. By default,
+    /// `503`.
+    fn run_steering(&self, _actor: &Actor, _run_id: &str) -> RunSteeringRead {
+        no_history()
     }
 
     /// Have the core open the Session hébergée `open` on behalf of `actor`
@@ -314,6 +345,11 @@ pub trait Host: Send + Sync {
 
 const NO_HOSTED_SESSION: &str = "this host holds no hosted session";
 
+/// The answer of a read of the history of a host that keeps none.
+fn no_history<T: Send + 'static>() -> crate::HistoryRead<T> {
+    HistoryUnread::unavailable("this host keeps no history of the runs").into_read()
+}
+
 /// The answer of a gesture on a Session hébergée of a host that holds none.
 fn no_hosted_session() -> HostedGesture {
     Box::pin(std::future::ready(Err(HostedRefusal::unavailable(
@@ -341,96 +377,10 @@ impl Host for NeutralHost {
     }
 }
 
-/// An event an extension publishes about its own entities: a name it
-/// chooses (`note_changed`) and a payload it owns, optionally guarded by the
-/// read that protects it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[non_exhaustive]
-pub struct ExtensionEvent {
-    pub name: String,
-    pub payload: serde_json::Value,
-    /// The read (an [`Operation`](crate::Operation) with the verb `read`:
-    /// Ressource, target, Projets) a `/ws` connection's Actor must be allowed
-    /// to run to receive the event (API 0.11). `None` (the default): every
-    /// connection receives it. Never part of the envelope.
-    #[serde(skip)]
-    pub guard: Option<crate::Operation>,
-}
-
-impl ExtensionEvent {
-    pub fn new(name: impl Into<String>, payload: serde_json::Value) -> Self {
-        Self {
-            name: name.into(),
-            payload,
-            guard: None,
-        }
-    }
-
-    /// The event, guarded by `read` (API 0.11): the core asks each `/ws`
-    /// connection's Actor for that read before sending it (the decision kept
-    /// a few seconds), and sends it without the guard. The read of the entity
-    /// the event is about: `Operation::new(kind, Verb::Read).on(id)
-    /// .in_projects(projects)`. A guard that is no read refuses every
-    /// connection. Without an extension that restricts the reads, every
-    /// connection receives it. The other extensions' `on_event` receive it
-    /// as before, whatever the guard.
-    pub fn guarded_by(mut self, read: crate::Operation) -> Self {
-        self.guard = Some(read);
-        self
-    }
-
-    /// The event as `/ws` and `on_event` carry it, published by the extension
-    /// `extension`: `{"type": "extension_event", "extension": <id>, "name":
-    /// <name>, "payload": <payload>}`. The envelope is the core's, frozen like
-    /// the rest of `/ws`; the payload is the extension's.
-    pub fn to_event(&self, extension: &str) -> serde_json::Value {
-        serde_json::json!({
-            "type": EXTENSION_EVENT,
-            "extension": extension,
-            "name": self.name,
-            "payload": self.payload,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Operation, ResourceKind, Verb};
-
-    #[test]
-    fn an_event_is_wrapped_in_the_envelope_of_ws() {
-        let event = ExtensionEvent::new("note_changed", serde_json::json!({ "id": "note-12" }));
-        assert_eq!(
-            event.to_event("test"),
-            serde_json::json!({
-                "type": "extension_event",
-                "extension": "test",
-                "name": "note_changed",
-                "payload": { "id": "note-12" },
-            })
-        );
-    }
-
-    #[test]
-    fn a_guard_never_enters_the_envelope() {
-        let read = Operation::new(ResourceKind::extension("test", "note"), Verb::Read)
-            .on("note-12")
-            .in_projects(["p2"]);
-        let event = ExtensionEvent::new("note_changed", serde_json::json!({ "id": "note-12" }))
-            .guarded_by(read.clone());
-        assert_eq!(event.guard, Some(read));
-        assert_eq!(
-            event.to_event("test"),
-            ExtensionEvent::new("note_changed", serde_json::json!({ "id": "note-12" }))
-                .to_event("test")
-        );
-        assert_eq!(
-            ExtensionEvent::new("x", serde_json::Value::Null).guard,
-            None,
-            "unguarded by default"
-        );
-    }
 
     #[test]
     fn the_neutral_host_allows_everything_and_stamps_nothing() {
@@ -521,6 +471,32 @@ mod tests {
         );
         assert_eq!(
             NeutralHost.live_artifact("s", "a.md").unwrap_err().status,
+            503
+        );
+    }
+
+    #[tokio::test]
+    async fn the_neutral_host_keeps_no_history() {
+        let actor = Actor::LocalOperator;
+        let period = RunPeriod::new("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z");
+        assert_eq!(
+            NeutralHost.runs(&actor, period).await.unwrap_err().status,
+            503
+        );
+        assert_eq!(
+            NeutralHost
+                .run_events(&actor, "r1")
+                .await
+                .unwrap_err()
+                .status,
+            503
+        );
+        assert_eq!(
+            NeutralHost
+                .run_steering(&actor, "r1")
+                .await
+                .unwrap_err()
+                .status,
             503
         );
     }

@@ -1,4 +1,4 @@
-import { Moon, Plus, Sun } from "lucide-react";
+import { House, Moon, Plus, Sun } from "lucide-react";
 import type { DecorationContext } from "../shared/extensions/contract";
 import ExtensionAppBanner from "../shared/extensions/ExtensionAppBanner";
 import ExtensionBanner from "../shared/extensions/ExtensionBanner";
@@ -8,7 +8,7 @@ import ExtensionPageHost from "../shared/extensions/ExtensionPageHost";
 import ExtensionTopbarEnd from "../shared/extensions/ExtensionTopbarEnd";
 import { BrandMark } from "../shared/ui/brand/BrandMark";
 import { SettingsIcon, StatsIcon } from "../shared/ui/brand/AccentIcons";
-import { IconButton } from "../shared/ui/kit";
+import { IconButton, Tooltip } from "../shared/ui/kit";
 import { useTheme } from "../hooks/useTheme";
 import { whyNoRunAnywhere } from "../run/model/runCreationRights";
 import { useRunCreationRightsStore } from "../run/store/runCreationRightsStore";
@@ -23,10 +23,9 @@ import SupportAgent from "../session/components/support/SupportAgent";
 const ACCOUNT_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = { entity: null };
 
 /**
- * The app's top bar, 36 px: the mark of the Marque (decorative: no click, no
- * tab stop), the extensions' `topbar/start`
- * entries, the command field in the middle, then the right-hand group: the
- * extensions' `topbar/end` icons, New run, Stats, Settings, the Dark mode, and the
+ * The app's top bar, 36 px: the mark of the Marque, the extensions' `topbar/start`
+ * entries, the command field in the middle, then the right-hand group: Home and
+ * the extensions' `topbar/end` icons, New run, Stats, Settings, the Dark mode, and the
  * extensions' `topbar/account` components (an avatar menu, say). Under it, the
  * disk banner at `critical` (CORE-396) then the extensions' application
  * banners (`app/banner`, full width, on every screen),
@@ -36,7 +35,9 @@ const ACCOUNT_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = { 
  * the Bug report window it opens.
  *
  * The entry of the surface open under the bar is selected (`aria-pressed`): a
- * second click on it closes the surface, another entry replaces it.
+ * second click on it closes the surface, another entry replaces it. The mark
+ * and Home lead to the home (CONTEXT.md « Sélection »): whatever is open under
+ * the bar closes, and nothing stays selected.
  */
 export default function TopBar({
   onOpenSettings,
@@ -44,6 +45,7 @@ export default function TopBar({
   settingsOpen = false,
   statsOpen = false,
   onNewRun,
+  onHome,
 }: {
   /** Settings' icon: opens Settings, or closes it when it is open. */
   onOpenSettings: () => void;
@@ -53,14 +55,30 @@ export default function TopBar({
   statsOpen?: boolean;
   /** Absent: no New run in the bar. */
   onNewRun?: () => void;
+  /** The mark and Home: back to the home. Absent: a decorative mark, no Home. */
+  onHome?: () => void;
 }) {
   const diskBanner = diskHealthAppBanner(useDiskHealth());
   return (
     <>
       <header className="sh-tb" data-testid="topbar">
-        <span className="sh-tb__mark">
-          <BrandMark size={16} />
-        </span>
+        {onHome ? (
+          <Tooltip label="Home">
+            <button
+              type="button"
+              className="sh-tb__mark sh-tb__mark--home"
+              aria-label="Home"
+              onClick={onHome}
+              data-testid="topbar-mark-home"
+            >
+              <BrandMark size={16} decorative />
+            </button>
+          </Tooltip>
+        ) : (
+          <span className="sh-tb__mark">
+            <BrandMark size={16} />
+          </span>
+        )}
 
         {/* ADR-0081: the extensions' `topbar/start` entries (none without extension). */}
         <ExtensionNavigation />
@@ -70,7 +88,8 @@ export default function TopBar({
         </div>
 
         <div className="sh-tb__end">
-          {/* The extensions' `topbar/end` icons (#29), before the core's. */}
+          {/* Home, at the head of the extensions' `topbar/end` icons (#29), before the core's. */}
+          {onHome && <IconButton icon={House} label="Home" onClick={onHome} data-testid="topbar-home" />}
           <ExtensionTopbarEnd />
           {onNewRun && <NewRunButton onNewRun={onNewRun} />}
           <IconButton

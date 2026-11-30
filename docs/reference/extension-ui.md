@@ -975,7 +975,9 @@ is never opened by a link) and hands `<path>` to it as `context.path`.
 
 `#/runs/<run_id>` is the core's own deep link toward a Run. Following it closes the open
 extension page (and any artifact viewer), selects the Run in the list and shows its detail, as a
-click on its row would; the link then leaves the address bar.
+click on its row would, on its landing node (the node waiting for someone, else a failed one,
+else a running one; else the Run's panel). The link then stays in the address bar, which follows
+the Selection: each opening is a history entry, and "Back" reopens the previous one.
 
 - It works however it is followed: `CommandHost.open("#/runs/<id>")`, a page setting
   `window.location.hash`, a markdown link whose target is `#/runs/<id>`, or the address bar on load.
@@ -989,6 +991,9 @@ click on its row would; the link then leaves the address bar.
   its iteration `n` (an iteration the Node never ran leaves its current one);
   `…/nodes/<node_id>/artifacts/<port>` lands on its I/O. A Node the Run does not hold opens the Run
   alone.
+- `#/pipelines/<scope>/<id>` is the core's deep link toward a Pipeline, followed the same ways: it
+  opens the Pipeline of that scope in its tab (the scope tells apart two Pipelines of the same id);
+  an unknown one opens the home with an error toast.
 - Since 0.23 `@pdo/extension-ui` writes these links: `runLink(runId)` and `nodeLink(runId, nodeId,
   iter?)`, each segment percent-encoded, as the daemon's `run_link` and `node_link` write them.
   Prefix one with `location.origin` to copy it (`copyToClipboard`).

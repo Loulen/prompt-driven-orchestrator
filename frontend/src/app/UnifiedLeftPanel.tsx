@@ -48,6 +48,8 @@ interface Props {
   deletedProjects?: DeletedProject[];
   /** CORE-96: a group header's pencil opens Settings › Projects there. */
   onOpenProjectSettings?: (entry?: ProjectsEntry) => void;
+  /** The Pipeline of the Sélection, whose row is highlighted; absent: the active tab's. */
+  selectedPipelineId?: string | null;
 }
 
 export default function UnifiedLeftPanel({
@@ -67,6 +69,7 @@ export default function UnifiedLeftPanel({
   projects = [],
   deletedProjects,
   onOpenProjectSettings,
+  selectedPipelineId,
 }: Props) {
   const [activeTab, setActiveTab] = useState<LeftTab>("runs");
 
@@ -139,7 +142,7 @@ export default function UnifiedLeftPanel({
       )}
 
       {/* Library pane */}
-      {activeTab === "library" && <PipelinesPane projects={projects} />}
+      {activeTab === "library" && <PipelinesPane projects={projects} selectedPipelineId={selectedPipelineId} />}
 
       </LeftTabsProvider>
       <RunsModals pane={runsPane} runs={runs} />

@@ -12,7 +12,7 @@ import { refusalSentence } from "../../shared/authorization/refusal";
 import type { EditState } from "./editState";
 import { hasUnsavedWork, versionTabId } from "./editState";
 import type { OpenPipeline, Selection } from "./editState";
-import { afterClose, droppedHistory, replaceWithTab, placeOpenedTab, switchedTab } from "./tabHistory";
+import { afterClose, droppedHistory, leftTabs, replaceWithTab, placeOpenedTab, switchedTab } from "./tabHistory";
 import { moveItem } from "../../lib/moveItem";
 
 type Set = StoreApi<EditState>["setState"];
@@ -231,6 +231,10 @@ export function tabsSlice(set: Set, get: Get): Partial<EditState> {
 
   setActiveTab: (id: string) => {
     set((s) => switchedTab(s, id));
+  },
+
+  leaveTabs: () => {
+    set((s) => leftTabs(s));
   },
 
   setSelection: (sel: Selection) => {

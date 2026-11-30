@@ -117,6 +117,23 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the ended ones.
 - An open node panel follows the iteration a Retry starts: its banner and its terminal are the new
   iteration's, even when the panel was opened by a link or showed an older iteration.
+## Unreleased
+
+- Navigation: one row is highlighted at a time, across the Runs, Triggers and Pipelines lists:
+  the one of the active tab of the canvas (the Selection). Opening a Pipeline after a Run moves
+  the highlight to the Pipeline, and your Presence leaves the Run; a Pipeline opened by a Trigger
+  highlights the Trigger.
+- The address follows the Selection: `#/runs/<id>` stays in the address while the Run is open, and
+  a Pipeline gets `#/pipelines/<scope>/<id>` (the scope tells apart two Pipelines of the same id).
+  Each opening is a browser history entry: "Back" reopens the previous Selection, the bare address
+  is the home, and a shared link opens the same thing. An unknown Pipeline link opens the home with
+  an error.
+- The mark of the brand and a new Home button (at the head of the extensions' icons, tooltip
+  "Home") lead back to the home from anywhere, a full-window extension page or Settings included:
+  the tabs stay open, none is active, nothing is selected.
+- Opening a Run opens its landing node: the node waiting for someone, else a failed one, else a
+  running one; else the Run's panel. Once per opening: a node you click is never replaced by a
+  live update.
 
 ## 2.102.0
 
@@ -258,7 +275,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   forgotten Run, `None`.
 - Run toolbar: the extensions' `run/toolbar` actions now open the group of Review and Pipeline
   info, with no separator of their own, right before Review.
-
 ## 2.97.0
 
 - Native questions: under a harness that declares a native question tool (today Claude Code,

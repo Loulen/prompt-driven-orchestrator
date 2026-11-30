@@ -7,6 +7,7 @@ import { dismissTransientOverlays } from "../lib/overlays";
 import { formatDeepLink, parseRunLink, parseRunTarget, usePages } from "../shared/extensions/deepLink";
 import { ApiError } from "../shared/http/client";
 import { toast } from "../shared/ui/toast";
+import { writeAddress } from "./useSelectionAddress";
 
 /**
  * Follow the deep links toward a Run (`#/runs/<run_id>`, CORE-1), whoever wrote
@@ -14,21 +15,26 @@ import { toast } from "../shared/ui/toast";
  * `CommandHost.open` or its page setting `location.hash`. A known Run closes the
  * open extension page, gives way to any transient overlay and is selected as a
  * click in the list would; an unknown one says so in an error toast and changes
- * nothing. Either way the link leaves the address bar: the app keeps no Run in
- * its URL, and a stale one would outlive the next selection. A link toward a
- * node (`#/runs/<id>/nodes/<node>[/iter/<n>]`) selects it, at that iteration,
- * once its Run is shown; a node the Run does not hold leaves the Run alone.
+ * nothing. A Run opened keeps its link in the address bar, which follows the
+ * Sélection (ADR « l'adresse suit la Sélection »); an unknown one gives the
+ * address back to what is on screen (`currentAddress`, or the extension page
+ * still open). A link toward a node (`#/runs/<id>/nodes/<node>[/iter/<n>]`)
+ * selects it, at that iteration, once its Run is shown, in place of its Nœud
+ * d'atterrissage; a node the Run does not hold leaves the Run alone.
  */
 export function useRunLink(
-  onSelectRun: (runId: string) => void | Promise<void>,
+  onSelectRun: (runId: string, options?: { land?: boolean }) => void | Promise<void>,
   onSelectNode?: (nodeId: string, iter: number | null, runId: string) => void,
+  currentAddress: () => string = () => "",
 ): void {
   const selectRef = useRef(onSelectRun);
   const nodeRef = useRef(onSelectNode);
+  const addressRef = useRef(currentAddress);
   useEffect(() => {
     selectRef.current = onSelectRun;
     nodeRef.current = onSelectNode;
-  }, [onSelectRun, onSelectNode]);
+    addressRef.current = currentAddress;
+  }, [onSelectRun, onSelectNode, currentAddress]);
 
   useEffect(() => {
     // Only the last link followed counts: a late answer for an earlier one is dropped.
@@ -49,20 +55,20 @@ export function useRunLink(
             : `Run “${runId}” can't be opened: ${cause instanceof Error ? cause.message : String(cause)}`;
       }
       if (attempt !== latest || parseRunLink(window.location.hash) !== runId) return;
-      const open = usePages.getState().open;
-      const { pathname, search } = window.location;
       if (failure === null) {
         usePages.setState({ open: null, requested: null });
         dismissTransientOverlays();
-        const selected = selectRef.current(runId);
-        if (nodeId && run && runHoldsNode(run, nodeId)) {
-          void Promise.resolve(selected).then(() => nodeRef.current?.(nodeId, iter, runId));
+        const linkedNode = nodeId && run && runHoldsNode(run, nodeId) ? nodeId : null;
+        const selected = selectRef.current(runId, { land: linkedNode == null });
+        if (linkedNode) {
+          void Promise.resolve(selected).then(() => nodeRef.current?.(linkedNode, iter, runId));
         }
-      } else {
-        toast(failure, "error");
+        return;
       }
-      const back = failure !== null && open ? formatDeepLink(open.extension, open.location, open.path) : `${pathname}${search}`;
-      window.history.replaceState(window.history.state, "", back);
+      toast(failure, "error");
+      const open = usePages.getState().open;
+      const back = open ? formatDeepLink(open.extension, open.location, open.path) : addressRef.current();
+      writeAddress(back, "replace");
     };
     void follow();
     window.addEventListener("hashchange", follow);
@@ -83,12 +89,12 @@ export function useRunLink(
  */
 export function useSelectLeavingSurfaces(
   closeSurfaces: (then?: () => void) => void,
-  select: (runId: string) => void | Promise<void>,
-): (runId: string) => Promise<void> {
+  select: (runId: string, options?: { land?: boolean }) => void | Promise<void>,
+): (runId: string, options?: { land?: boolean }) => Promise<void> {
   return useCallback(
-    (runId: string) =>
+    (runId: string, options?: { land?: boolean }) =>
       new Promise<void>((resolve) =>
-        closeSurfaces(() => void Promise.resolve(select(runId)).then(() => resolve())),
+        closeSurfaces(() => void Promise.resolve(select(runId, options)).then(() => resolve())),
       ),
     [closeSurfaces, select],
   );

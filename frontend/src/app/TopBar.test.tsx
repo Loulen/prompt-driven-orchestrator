@@ -156,7 +156,7 @@ describe("the mark of the Marque (CORE-225)", () => {
     delete document.documentElement.dataset.brand;
   });
 
-  it("is PDO's on the vanilla binary: an image, never a control, and a single gear in the bar", () => {
+  it("is PDO's on the vanilla binary: without a way home, an image, never a control, and a single gear in the bar", () => {
     renderBar();
     const mark = within(screen.getByTestId("topbar")).getByRole("img", { name: "PDO" });
     expect(mark.closest("button, a")).toBeNull();
@@ -260,5 +260,44 @@ describe("the entry of the surface open under the bar (CORE-183)", () => {
     // Escape again, outside the palette: the page closes.
     fireEvent.keyDown(window, { key: "Escape" });
     expect(usePages.getState().open).toBeNull();
+  });
+});
+
+describe("the way home (CORE-376)", () => {
+  function renderWithHome() {
+    const onHome = vi.fn();
+    render(<TopBar onOpenSettings={vi.fn()} onOpenStats={vi.fn()} onNewRun={vi.fn()} onHome={onHome} />);
+    return onHome;
+  }
+
+  it("is the mark of the Marque and Home, both under the tooltip « Home »", async () => {
+    const onHome = renderWithHome();
+    const mark = screen.getByTestId("topbar-mark-home");
+    const home = screen.getByTestId("topbar-home");
+    expect(mark).toHaveAccessibleName("Home");
+    expect(home).toHaveAccessibleName("Home");
+    expect(await tooltipOf(mark)).toBe("Home");
+    expect(await tooltipOf(home)).toBe("Home");
+    fireEvent.click(mark);
+    fireEvent.click(home);
+    expect(onHome).toHaveBeenCalledTimes(2);
+  });
+
+  it("puts Home at the head of the extensions' topbar/end icons", async () => {
+    serve([withPage("one", "Docs")]);
+    renderWithHome();
+    const group = await screen.findByRole("group", { name: "Extensions" });
+    expect(screen.getByTestId("topbar-home").compareDocumentPosition(group)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("closes an extension page open full-window through the shell, the cross still closing it", async () => {
+    serve([withPage("one", "Docs")]);
+    const onHome = vi.fn(() => usePages.setState({ open: null, requested: null }));
+    render(<TopBar onOpenSettings={vi.fn()} onOpenStats={vi.fn()} onHome={onHome} />);
+    fireEvent.click(await screen.findByTestId("extension-topbar-end-one:home"));
+    expect(await screen.findByTestId("extension-page")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("topbar-mark-home"));
+    await waitFor(() => expect(screen.queryByTestId("extension-page")).toBeNull());
+    expect(onHome).toHaveBeenCalledTimes(1);
   });
 });

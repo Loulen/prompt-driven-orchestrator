@@ -52,6 +52,20 @@
     height: 100%;
     color: var(--text);
   }
+  /* the mark as the way home: a bare button, its hover the icon buttons' */
+  .sh-tb__mark--home {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .sh-tb__mark--home:hover {
+    background: var(--hover);
+  }
+  .sh-tb__mark--home:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
   .sh-tb__nav {
     display: flex;
     /* the bar's full height: the stroke of a selected entry is not clipped */

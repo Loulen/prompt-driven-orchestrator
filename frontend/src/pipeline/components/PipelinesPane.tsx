@@ -37,7 +37,11 @@ import {
   type Attributes,
 } from "../../shared/extensions/attributes";
 
-export default function PipelinesPane({ projects = [] }: { projects?: Project[] } = {}) {
+/** `selectedPipelineId`: the Pipeline of the Sélection, its row highlighted; absent, the active tab's. */
+export default function PipelinesPane({
+  projects = [],
+  selectedPipelineId,
+}: { projects?: Project[]; selectedPipelineId?: string | null } = {}) {
   // #774 — inline rename of a Pipelines-tab row. Same pattern as the run rows
   // above: the pencil flips the row's name into an input; Enter/blur commits,
   // Escape cancels.
@@ -62,6 +66,7 @@ export default function PipelinesPane({ projects = [] }: { projects?: Project[] 
   const removePipeline = useEditStore((s) => s.removePipeline);
   const renamePipeline = useEditStore((s) => s.renamePipeline);
   const activeTabId = useEditStore((s) => s.activeTabId);
+  const highlighted = selectedPipelineId === undefined ? activeTabId : selectedPipelineId;
 
   const librarySelIds = useSelectionStore((s) => s.library);
   const toggleSel = useSelectionStore((s) => s.toggle);
@@ -275,7 +280,7 @@ export default function PipelinesPane({ projects = [] }: { projects?: Project[] 
                 if (e.shiftKey) selectRange("library", selId, libVisibleIds);
                 else toggleSel("library", selId);
               }}
-              selected={p.id === activeTabId}
+              selected={p.id === highlighted}
               // #273: scope:"library" rows now appear here in block 1 (the
               // /pipelines scope-merge from #216 means they no longer fall
               // through to the library-only block below). Surface the same Copy
@@ -295,7 +300,7 @@ export default function PipelinesPane({ projects = [] }: { projects?: Project[] 
                   testId={`validation-indicator-${p.id}`}
                 />
               }
-              onOpen={() => openPipeline(p.id)}
+              onOpen={() => openPipeline(p.id, p.scope)}
               onDuplicate={() => handleDuplicate(p.id)}
               onRenameStart={() => startPipelineRename(p)}
               renaming={renamingPipelineId === p.id}

@@ -979,3 +979,67 @@ describe("App — Assistant and Info toolbar buttons are exclusive (#938)", () =
     );
   }, 20_000);
 });
+
+// ---------------------------------------------------------------------------
+// CORE-376 — the way home: the mark of the Marque and Home close what is open
+// under the bar and leave no tab active, nothing selected, the bare address.
+// The tabs stay open. Through the real App: the rule crosses the top bar, the
+// surfaces, the editor's tabs and the address.
+// ---------------------------------------------------------------------------
+
+describe("App — the way home (CORE-376)", () => {
+  beforeEach(() => {
+    localStorage.setItem("pdo.tour.offered", "1");
+    window.history.replaceState(null, "", "/");
+    useEditStore.setState({
+      openTabs: [
+        {
+          id: "tpl",
+          scope: "repo",
+          pipeline: { name: "tpl", version: "1.0", variables: {}, nodes: [], edges: [] },
+          prompts: {},
+          diagnostics: [],
+          dirty: false,
+          externalDirty: false,
+        },
+      ],
+      activeTabId: "tpl",
+      selection: { kind: "none", id: null },
+    });
+  });
+
+  afterEach(() => {
+    useEditStore.setState({ openTabs: [], activeTabId: null });
+  });
+
+  it.each(["topbar-mark-home", "topbar-home"])("%s empties the Sélection, the tab staying open", async (testId) => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByTestId("toolbar-info");
+    await user.click(screen.getByTestId(testId));
+    await waitFor(() => expect(useEditStore.getState().activeTabId).toBeNull());
+    expect(useEditStore.getState().openTabs.map((t) => t.id)).toEqual(["tpl"]);
+    expect(screen.getByTestId("center-empty")).toBeInTheDocument();
+    expect(screen.getByTestId("tab-list")).toBeInTheDocument();
+    expect(window.location.hash).toBe("");
+  }, 20_000);
+
+  it("closes Settings on the way", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSettings(user);
+    await user.click(screen.getByTestId("topbar-home"));
+    await expectClosed();
+    await waitFor(() => expect(useEditStore.getState().activeTabId).toBeNull());
+  }, 20_000);
+
+  it("gives the Sélection its address once a tab is chosen again", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByTestId("toolbar-info");
+    await user.click(screen.getByTestId("topbar-home"));
+    await waitFor(() => expect(useEditStore.getState().activeTabId).toBeNull());
+    await user.click(screen.getByTestId("tab-title-tpl"));
+    await waitFor(() => expect(window.location.hash).toBe("#/pipelines/repo/tpl"));
+  }, 20_000);
+});

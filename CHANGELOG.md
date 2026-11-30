@@ -14,6 +14,16 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- The execution of Runs goes through a versioned runner contract (`crates/pdo-runner`): the node
+  command, the progress events, the node end, the heartbeat and an opening handshake with a
+  protocol version. A node end is sent again until acknowledged and applied once per attempt, and
+  an attempt is never launched twice. Today's execution (tmux, git worktrees and merges, Docker) is
+  its first implementation, the embedded Runner, inside the daemon. Nothing changes on screen.
+- `node_started` carries `attempt`: the launch of the iteration it opens, from 1 (a restart opens
+  the next one, a reattach keeps its own). A log written before reads attempt 1.
+
 ## 2.97.0
 
 - Native questions: under a harness that declares a native question tool (today Claude Code,

@@ -67,4 +67,6 @@ export interface NodeDetailPanelProps {
   isOnDemand?: boolean;
   /** The Run's Coût de l'arbre, at the foot of the Orchestration tab. */
   runTreeCost?: TreeCost | null;
+  /** A `script` node: no agent, so no Conversation (CORE-363). */
+  isScript?: boolean;
 }

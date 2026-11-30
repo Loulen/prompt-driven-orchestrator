@@ -5,6 +5,7 @@
  */
 import * as React from "react";
 import { CircleX, LoaderCircle } from "lucide-react";
+import { greyedFor } from "./greyed";
 import { Tooltip } from "./tip";
 import type { Icon } from "./tones";
 import { cx } from "./util";
@@ -31,29 +32,6 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
    * is not sent twice. It keeps its node, and the focus.
    */
   pending?: boolean | string;
-}
-
-/**
- * The props a control greyed for `reason` takes instead of its own:
- * `aria-disabled`, and a click or a key that does nothing.
- */
-function greyedFor<E extends HTMLElement>(
-  reason: string | undefined,
-  { onClick, onKeyDown }: Pick<React.HTMLAttributes<E>, "onClick" | "onKeyDown">,
-): Pick<React.HTMLAttributes<E>, "onClick" | "onKeyDown" | "aria-disabled"> {
-  if (!reason) return { onClick, onKeyDown };
-  return {
-    "aria-disabled": true,
-    onClick: (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-    },
-    onKeyDown: (e) => {
-      // Tab and the arrows still move; Enter and Space do nothing.
-      if (e.key === "Enter" || e.key === " ") e.preventDefault();
-      onKeyDown?.(e);
-    },
-  };
 }
 
 /** A text button: hairline, no fill. */

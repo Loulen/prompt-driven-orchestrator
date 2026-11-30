@@ -5,6 +5,7 @@
  */
 import * as React from "react";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
+import { greyedFor } from "./greyed";
 import { Tooltip } from "./tip";
 import { ToneIcon } from "./tone";
 import { toneColor, type Icon, type StatusTone, type Tone } from "./tones";
@@ -21,6 +22,12 @@ export interface TabItem<T extends string = string> {
   mark?: string;
   kbd?: string;
   disabled?: boolean;
+  /**
+   * The tab is refused, and this sentence says why (ADR-0099): greyed, out of
+   * the arrow keys, its tooltip the reason. It keeps its place.
+   */
+  disabledReason?: string;
+  testId?: string;
 }
 
 export interface TabsProps<T extends string = string> {
@@ -37,7 +44,7 @@ export interface TabsProps<T extends string = string> {
  */
 export function Tabs<T extends string>({ items, value, onChange, label }: TabsProps<T>) {
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const on = items.filter((t) => !t.disabled);
+    const on = items.filter((t) => !t.disabled && !t.disabledReason);
     const i = on.findIndex((t) => t.value === value);
     const next =
       e.key === "ArrowRight"
@@ -67,7 +74,8 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
             tabIndex={on ? 0 : -1}
             disabled={t.disabled}
             className="d-tab"
-            onClick={() => onChange(t.value)}
+            data-testid={t.testId}
+            {...greyedFor<HTMLButtonElement>(t.disabledReason, { onClick: () => onChange(t.value) })}
           >
             {t.icon && <t.icon size={13} strokeWidth={1.5} aria-hidden />}
             <span>{t.label}</span>
@@ -75,6 +83,13 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
             {t.mark && <span className="d-tab__n">{t.mark}</span>}
           </button>
         );
+        if (t.disabledReason) {
+          return (
+            <Tooltip key={t.value} label={t.disabledReason}>
+              {tab}
+            </Tooltip>
+          );
+        }
         return t.kbd ? (
           <Tooltip key={t.value} label={t.label} kbd={t.kbd}>
             {tab}

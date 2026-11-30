@@ -115,6 +115,7 @@ export async function openRunNodeDetails(
   if (await runTab.count()) {
     await runTab.click({ timeout: 5_000 });
   }
+  await showTerminalTab(page);
 
   // An active run opens with the terminal expanded to full height, which hides
   // the details pane (Inputs/Outputs + Approve) below it. Wait for the run
@@ -131,6 +132,18 @@ export async function openRunNodeDetails(
     }
   }
   await expect(runPane.getByTestId("details-pane")).toBeVisible({ timeout: 5_000 });
+}
+
+/**
+ * CORE-363: a node's panel opens on the Actor's mode — the Conversation by
+ * default. The specs drive the terminal: bring its tab forward when the panel
+ * shows the Conversation (the suite's storage already chose the Terminal; this
+ * holds even against an Apparence the daemon kept from an earlier run).
+ */
+export async function showTerminalTab(page: Page): Promise<void> {
+  const tab = page.getByTestId("session-tab-terminal").first();
+  await tab.waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
+  if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
 }
 
 /** baseURL of the e2e daemon, mirroring playwright.config's PDO_E2E_PORT. */

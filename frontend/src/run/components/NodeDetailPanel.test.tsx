@@ -1,5 +1,7 @@
 import { render, screen, fireEvent, act, within, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { pinTerminalPanel } from "../../test/appearance";
+import { resetAppearance } from "../../hooks/useAppearance";
 import { useEffect } from "react";
 import { useNodeLinkFocus } from "../store/nodeLinkFocus";
 
@@ -194,6 +196,13 @@ function makeNode(overrides?: Partial<NodeState>): NodeState {
       expect(screen.queryByTestId("node-frozen-harness")).toBeNull();
     });
   });
+
+// CORE-363: these tests are about the terminal: the panel opens on it.
+beforeEach(pinTerminalPanel);
+afterEach(() => {
+  localStorage.clear();
+  resetAppearance();
+});
 
 describe("NodeDetailPanel", () => {
   beforeEach(() => {

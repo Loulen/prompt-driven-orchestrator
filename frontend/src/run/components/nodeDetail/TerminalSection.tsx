@@ -48,6 +48,8 @@ export default function TerminalSection({
   terminalSpectating = false,
   detailsPane,
   completion,
+  sessionTabs,
+  conversation = null,
 }: {
   node: NodeState;
   nodeName?: string | null;
@@ -66,12 +68,18 @@ export default function TerminalSection({
   terminalSpectating?: boolean;
   detailsPane: ReactNode;
   completion: TerminalCompletion;
+  /** The `Conversation | Terminal` tabs at the head of the session zone (CORE-363). */
+  sessionTabs?: ReactNode;
+  /** The Mode Conversation's thread: shown in the terminal's place, which is
+   *  then not mounted. `null`: the terminal, laid out per `terminalView`. */
+  conversation?: ReactNode;
 }) {
   // #44: the « Terminal agrandi ». The terminal's own wrapper switches to
   // `position: fixed` (same element, same React parent, no portal), so the
   // xterm instance and its WebSocket survive the round trip; the existing
   // ResizeObserver resizes the grid both ways.
-  const expanded = terminalView === "expanded";
+  // The Conversation hides the terminal: nothing to enlarge.
+  const expanded = terminalView === "expanded" && !conversation;
   const collapse = useCallback(() => setTerminalView("split"), [setTerminalView]);
   // « Fichier importé en cours de Run »: the files dropped on the terminal (or
   // `[]` from its Import button) while the import modal is open.
@@ -206,12 +214,13 @@ export default function TerminalSection({
   // prompt); for a settled session the WS points at a dead session, so
   // NOT mounting it is harmless and avoids a pointless attach. Isolating
   // `minimized` leaves the live path (split / expanded) fully intact.
-  if (terminalView === "minimized") {
+  if (terminalView === "minimized" && !conversation) {
     return (
       <div
         className="flex min-h-0 flex-1 flex-col"
         data-testid="terminal-minimized"
       >
+        {sessionTabs}
         <button
           type="button"
           onClick={() => setTerminalView("split")}
@@ -248,7 +257,10 @@ export default function TerminalSection({
     >
       <ResizablePanel id="terminal" defaultSize={45} minSize="100px">
         {backdrop}
-        {terminalPane}
+        <div className="ri-session" data-testid="session-zone">
+          {sessionTabs}
+          <div className="ri-session__body">{conversation ?? terminalPane}</div>
+        </div>
       </ResizablePanel>
       <ResizableHandle />
       <ResizablePanel id="details" defaultSize={55} minSize="100px">

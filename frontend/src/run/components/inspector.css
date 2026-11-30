@@ -613,3 +613,120 @@ button.ri-port__name:hover { text-decoration: underline; }
 .ri-orch__treeline { min-width: 0; }
 .ri-orch__treetotal { flex: none; color: var(--text); font-weight: 600; }
 .ri-tree-tip { display: grid; gap: 1px; text-align: left; }
+
+/* ------------------------------------------------------------ Mode Conversation (CORE-363) */
+/* The `Conversation | Terminal` tabs at the head of the session zone. */
+.ri-session-tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: var(--h-bar);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.ri-session { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.ri-session__body { flex: 1; min-height: 0; overflow: hidden; }
+/* The thread: chronological, anchored at the bottom. */
+.ri-cv { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ri-cv__scroll { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; display: flex; flex-direction: column; }
+.ri-cv__list {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--g-3);
+  padding: var(--g-4) var(--pad-x);
+  min-width: 0;
+}
+.ri-cv__older {
+  align-self: center;
+  border: 0;
+  background: none;
+  font-family: var(--font-code);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  cursor: pointer;
+}
+.ri-cv__older:hover { color: var(--text); }
+.ri-cv__md { font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.ri-cv__md p, .ri-cv__md ul, .ri-cv__md ol { margin: 0 0 var(--g-2); }
+.ri-cv__md > :last-child { margin-bottom: 0; }
+.ri-cv__msg {
+  max-width: 92%;
+  min-width: 0;
+  padding: var(--g-3) var(--g-4);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+}
+.ri-cv__msg[data-from="agent"] { align-self: flex-start; }
+.ri-cv__msg[data-from="human"] {
+  align-self: flex-end;
+  border-color: color-mix(in oklab, var(--primary) 35%, var(--line));
+  background: color-mix(in oklab, var(--primary) 15%, transparent);
+}
+.ri-cv__brief { border: 1px dashed var(--line); border-radius: 8px; min-width: 0; }
+.ri-cv__briefline,
+.ri-cv__actline {
+  display: flex;
+  align-items: center;
+  gap: var(--g-3);
+  width: 100%;
+  min-width: 0;
+  padding: var(--g-2) var(--g-4);
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+.ri-cv__briefline:hover, .ri-cv__actline:hover { color: var(--text); }
+.ri-cv__briefline > svg, .ri-cv__actline > svg { flex: none; color: var(--text-3); }
+.ri-cv__briefbody {
+  max-height: 320px;
+  overflow: auto;
+  padding: 0 var(--g-4) var(--g-3);
+  border-top: 1px dashed var(--line);
+  padding-top: var(--g-3);
+}
+.ri-cv__act { border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.ri-cv__act[data-state="done"] .ri-cv__acticon { color: var(--color-st-done); }
+.ri-cv__act[data-state="running"] .ri-cv__acticon { color: var(--color-st-running); }
+.ri-cv__act[data-state="error"] .ri-cv__acticon { color: var(--color-st-failed); }
+.ri-cv__actname { flex: none; color: var(--text-2); }
+.ri-cv__actsum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ri-cv__actn { flex: none; margin-left: auto; font-family: var(--font-code); font-size: var(--fs-xs); color: var(--text-3); }
+.ri-cv__actlist { border-top: 1px solid var(--line); padding: 2px 0; }
+.ri-cv__pdo {
+  align-self: center;
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.ri-cv__pdo[data-kind="notice"] { font-style: italic; }
+.ri-cv__hint { margin: var(--g-1) 0 0; font-size: var(--fs-xs); color: var(--text-3); }
+.ri-cv__hintlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary-hi);
+  font: inherit;
+  cursor: pointer;
+}
+.ri-cv__hintlink:hover { text-decoration: underline; }
+.ri-cv__hintlink:focus-visible { outline: 2px solid var(--primary-hi); outline-offset: 2px; border-radius: 2px; }
+.ri-cv__card {
+  display: grid;
+  justify-items: start;
+  gap: var(--g-2);
+  padding: var(--g-3) var(--g-4);
+  border: 1px solid color-mix(in oklab, var(--color-st-await) 45%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--color-st-await) 8%, transparent);
+}
+.ri-cv__cardlabel { color: var(--color-st-await); }
+.ri-cv__cardtext { margin: 0; font-size: var(--fs-sm); color: var(--text); }

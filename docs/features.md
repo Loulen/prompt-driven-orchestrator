@@ -281,8 +281,13 @@ one line each (« ✓ Bash · cat out.md +3 »), PDO's own lines centred. The **
 it, brings the terminal back; the tab you pick is remembered for your account, on every browser
 (Settings › Appearance › Node panel). A script node, or a harness whose transcript PDO does not
 read, shows its terminal, the Conversation tab greyed with why. When the agent waits on a dialog
-only its terminal shows, the thread offers « Open the terminal ». The Transcript tab below keeps
-its own order and the detail of every call.
+only its terminal shows, the thread offers « Open the terminal ». A **native question** of the
+agent (Claude Code's `AskUserQuestion` dialog) shows as a card: each question with its options as
+chips (one, or several for a multiple choice) and « Other, or add a note… » for your own answer;
+« Submit answers » has PDO pick them in the dialog with the keys you would press, and the hook after
+the tool lifts the wait. Answered here or at the terminal, the card then reads the answers; a
+question no wait of PDO holds sends you to the terminal. The Transcript tab below keeps its own
+order and the detail of every call.
 A shell can be opened in any run's worktree. Drop a file on a running node's terminal to import it into the Run. Copy and paste, import: [terminal.md](reference/terminal.md).
 
 Decisions: [ADR-0005](adr/0005-inline-xterm-over-os-spawn.md),

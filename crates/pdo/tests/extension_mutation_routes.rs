@@ -429,6 +429,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
         ),
         call(
             "POST",
+            "/runs/{run_id}/nodes/{node_id}/native-question/answer",
+            format!("/runs/{RUN}/nodes/worker/native-question/answer"),
+            Some(json!({ "answers": [{ "choices": [0] }] })),
+        ),
+        call(
+            "POST",
             "/runs/{run_id}/nodes/{node_id}/wait-user/turn-ended",
             format!("/runs/{RUN}/nodes/worker/wait-user/turn-ended"),
             Some(json!({ "iter": 1 })),

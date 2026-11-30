@@ -588,3 +588,44 @@ async fn the_turn_end_declares_the_wait_of_an_interactive_node_over_http_never_o
     assert_eq!(run["nodes"]["worker"]["awaiting"]["cause"], "declared");
     assert_eq!(run["awaiting_reason"], "Strip or card?");
 }
+
+/// `POST …/native-question/answer`, what a card of the Mode Conversation
+/// reaches (CORE-366).
+async fn answer_question(
+    daemon: &TestDaemon,
+    run_id: &str,
+    node_id: &str,
+    body: serde_json::Value,
+) -> (u16, serde_json::Value) {
+    let resp = reqwest::Client::new()
+        .post(format!(
+            "{}/runs/{run_id}/nodes/{node_id}/native-question/answer",
+            daemon.url()
+        ))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    (status, resp.json().await.unwrap())
+}
+
+/// CORE-366: with no native question waiting in the node's transcript, the
+/// answer is refused by name and nothing is typed; an unknown node is a 404.
+/// (The keys a question takes are covered by the use case, the session simulated.)
+#[tokio::test]
+async fn an_answer_to_no_native_question_is_refused_over_http() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(&daemon, PARENT, None).await;
+    wait_node_status(&daemon, &run_id, "worker", "running").await;
+
+    let body = serde_json::json!({ "answers": [{ "choices": [0] }] });
+    let (status, answer) = answer_question(&daemon, &run_id, "worker", body.clone()).await;
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(answer["error"], "no_pending_question");
+    assert_eq!(answer["recoverable"], true);
+
+    let (status, answer) = answer_question(&daemon, &run_id, "ghost", body).await;
+    assert_eq!(status, 404, "{answer}");
+    assert_eq!(answer["error"], "node_not_found");
+}

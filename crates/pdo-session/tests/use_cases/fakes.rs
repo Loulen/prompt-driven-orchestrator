@@ -113,6 +113,10 @@ pub struct FakeTmux {
     pub entered: Mutex<Vec<String>>,
     /// `press_enter` is refused.
     pub refuse_enter: Mutex<bool>,
+    /// `send_keystroke` is refused.
+    pub refuse_keys: Mutex<bool>,
+    /// The keystrokes `send_keystroke` typed, per session, in order.
+    pub keystrokes: Mutex<Vec<(String, pdo_harness::probes::Keystroke)>>,
     /// The next `new_session` fails with this message.
     pub fail_next_spawn: Mutex<Option<String>>,
     /// `kill` leaves the session alive.
@@ -245,6 +249,17 @@ impl Tmux for FakeTmux {
             return false;
         }
         self.entered.lock().unwrap().push(name.into());
+        true
+    }
+
+    fn send_keystroke(&self, name: &str, key: &pdo_harness::probes::Keystroke) -> bool {
+        if *self.refuse_keys.lock().unwrap() {
+            return false;
+        }
+        self.keystrokes
+            .lock()
+            .unwrap()
+            .push((name.into(), key.clone()));
         true
     }
 

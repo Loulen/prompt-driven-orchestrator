@@ -65,6 +65,7 @@ mod copilot;
 mod injection;
 mod pi;
 mod question;
+mod question_keys;
 mod sources;
 mod staging;
 
@@ -85,6 +86,7 @@ pub use question::{
     QUESTION_DECLARE_COMMAND, QUESTION_LIFT_COMMAND, TURN_END_COMPLETE_THEN_WAIT_COMMAND,
     TURN_END_WAIT_COMMAND,
 };
+pub use question_keys::{Keystroke, QuestionAnswer, QuestionDialog, OTHER_MAX_CHARS};
 pub use sources::{
     ContextUsageSource, CostSource, ObservedIdentity, ObservedIdentitySource, SteeringSource,
     SubagentLayout, TranscriptReading, TranscriptResolution, TurnEndSubstrate, UsageLimitAnchor,

@@ -407,6 +407,10 @@ mod tests {
         fn press_enter(&self, _name: &str) -> bool {
             false
         }
+
+        fn send_keystroke(&self, _name: &str, _key: &pdo_harness::probes::Keystroke) -> bool {
+            true
+        }
         fn attach_argv(&self, _name: &str, _ignore_size: bool) -> Vec<String> {
             Vec::new()
         }

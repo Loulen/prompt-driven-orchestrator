@@ -730,3 +730,50 @@ button.ri-port__name:hover { text-decoration: underline; }
 }
 .ri-cv__cardlabel { color: var(--color-st-await); }
 .ri-cv__cardtext { margin: 0; font-size: var(--fs-sm); color: var(--text); }
+
+/* ------------------------------------------------------------ Native questions (CORE-366) */
+/* An option of a question (and of a proposed answer): label, then its line. */
+.ri-chip {
+  display: inline-grid;
+  gap: 1px;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--g-2) var(--g-4);
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 6px;
+  background: var(--surface-1);
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.ri-chip:hover { background: var(--hover); }
+.ri-chip:focus-visible { outline: 2px solid var(--primary-hi); outline-offset: 1px; }
+.ri-chip[aria-checked="true"] {
+  border-color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 18%, transparent);
+}
+.ri-chip:disabled { cursor: default; opacity: 0.6; }
+.ri-chip__label { overflow-wrap: anywhere; }
+.ri-chip__desc { font-size: var(--fs-xs); color: var(--text-3); overflow-wrap: anywhere; }
+.ri-qc { justify-items: stretch; gap: var(--g-3); padding: var(--g-4); }
+.ri-qc:not([data-state="open"]) { border-color: var(--line); background: none; }
+.ri-qc__label {
+  justify-self: start;
+  padding: 1px var(--g-2);
+  border: 1px solid color-mix(in oklab, var(--color-st-await) 60%, transparent);
+  border-radius: 4px;
+}
+.ri-qc__q { display: grid; gap: var(--g-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.ri-qc__legend { padding: 0; margin-bottom: var(--g-2); }
+.ri-qc__line { font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; }
+.ri-qc__header { margin-right: var(--g-2); color: var(--text-3); }
+.ri-qc__chips { display: flex; flex-wrap: wrap; gap: var(--g-2); }
+.ri-qc__other { width: 100%; }
+.ri-qc__options { font-size: var(--fs-sm); color: var(--text-2); }
+.ri-qc__answer { display: flex; align-items: center; gap: var(--g-2); font-size: var(--fs-sm); color: var(--text); }
+.ri-qc__answer > svg { flex: none; color: var(--color-st-done); }
+.ri-qc__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--g-3); }
+.ri-qc__hint { font-size: var(--fs-xs); color: var(--text-3); }
+.ri-qc__error { font-size: var(--fs-xs); color: var(--color-st-failed); }

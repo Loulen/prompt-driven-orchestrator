@@ -89,6 +89,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   info, with no separator of their own, right before Review.
 ## Unreleased
 
+- Node panel, Conversation: a native question of the agent (Claude Code's `AskUserQuestion`) shows
+  as a card, "Your input needed": each question with its options as chips (one, or several for a
+  multiple choice) and "Other, or add a note…" for your own answer, then one "Submit answers",
+  greyed until each question has an answer. PDO picks the answers in the agent's dialog with the
+  keys a person would press; the dialog stays usable in the terminal. Answered here or at the
+  terminal, the card reads "✓" and the answers; a question no wait of PDO holds says "answer it
+  there" with "Open the terminal". A spectator answers without taking control.
+- New route `POST /runs/{run_id}/nodes/{node_id}/native-question/answer` and command
+  `pdo node answer <run> <node> --pick Q=OPTION --other Q=TEXT`, authorized as `node` ×
+  `send_text`; refusals `no_pending_question`, `already_answered`, `not_held`,
+  `no_native_question`, `invalid_answer`. The transcript page's tool entry carries `question` (the
+  questions, and the answers once given).
 - Turn end of an interactive node: under a harness that signals its turn end (today Claude Code,
   through its `Stop` hook), an interactive node whose agent ends its turn turns "Awaiting you", and
   its Run with it, even when the agent asked its question in prose without `pdo wait-user`. The

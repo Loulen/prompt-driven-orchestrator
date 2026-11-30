@@ -23,8 +23,8 @@ use pdo_run::domain::projection::project;
 use pdo_run::domain::state::RunState;
 use pdo_run::Runs;
 use pdo_session::application::ports::{
-    AssistantHarness, DaemonGauges, NodePanes, NodeWaits, RunLookup, RunProjects, RunShells,
-    SessionOwners, Templates,
+    AssistantHarness, DaemonGauges, NodePanes, NodeQuestions, NodeWaits, RunLookup, RunProjects,
+    RunShells, SessionOwners, Templates,
 };
 
 use super::Late;
@@ -49,6 +49,7 @@ pub(crate) struct RunSide {
 pub struct SessionRunPorts {
     pub waits: Arc<dyn NodeWaits>,
     pub panes: Arc<dyn NodePanes>,
+    pub questions: Arc<dyn NodeQuestions>,
     pub shells: Arc<dyn RunShells>,
     pub owners: Arc<dyn SessionOwners>,
     pub gauges: Arc<dyn DaemonGauges>,
@@ -63,6 +64,7 @@ impl SessionRunPorts {
         Self {
             waits: ports.clone(),
             panes: ports.clone(),
+            questions: ports.clone(),
             shells: ports.clone(),
             owners: ports.clone(),
             gauges: ports.clone(),
@@ -206,6 +208,10 @@ mod tests {
         }
         fn press_enter(&self, _name: &str) -> bool {
             false
+        }
+
+        fn send_keystroke(&self, _name: &str, _key: &pdo_harness::probes::Keystroke) -> bool {
+            true
         }
         fn attach_argv(&self, _name: &str, _ignore_size: bool) -> Vec<String> {
             Vec::new()

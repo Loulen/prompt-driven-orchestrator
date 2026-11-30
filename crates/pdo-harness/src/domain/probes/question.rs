@@ -19,6 +19,8 @@ pub struct QuestionTool {
     /// The hook event that runs once the user answered (`PostToolUse`). A
     /// cancelled dialog emits none, so the wait stays.
     pub after_hook: &'static str,
+    /// How its dialog is answered from the keyboard (CORE-366).
+    pub dialog: QuestionDialog,
 }
 
 /// `claude`'s native question tool (measured on Claude Code 2.1.330):
@@ -28,6 +30,7 @@ pub const CLAUDE_QUESTION_TOOL: QuestionTool = QuestionTool {
     tool_name: "AskUserQuestion",
     before_hook: "PreToolUse",
     after_hook: "PostToolUse",
+    dialog: QuestionDialog::ClaudeTabs,
 };
 
 /// The command the hook before the tool runs: declare the wait, the banner read

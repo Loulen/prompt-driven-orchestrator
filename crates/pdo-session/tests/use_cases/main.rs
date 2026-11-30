@@ -1,5 +1,6 @@
 //! Stage 2 (ADR-0080): the session use cases against in-memory adapters.
 
+mod answer_question;
 mod assistant;
 mod attach;
 mod declared_wait;

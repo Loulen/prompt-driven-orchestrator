@@ -281,4 +281,39 @@ describe("the Mode Conversation of a node's panel (CORE-363)", () => {
     expect(await screen.findByTestId("conversation-message-agent")).toHaveTextContent("I read the panel.");
     expect(screen.queryByTestId("terminal-minimized")).toBeNull();
   });
+
+  it("shows a native question as its card, answerable, in place of « Open the terminal » (CORE-366)", async () => {
+    serve([
+      ...THREAD.slice(0, 4),
+      {
+        kind: "tool",
+        index: 4,
+        name: "AskUserQuestion",
+        summary: "",
+        status: "pending",
+        question: {
+          questions: [
+            {
+              header: "Layout",
+              question: "Should the reply box stay under the Terminal too?",
+              multi_select: false,
+              options: [
+                { label: "Yes, both views", description: "One way to reply, whatever the view" },
+                { label: "Conversation only", description: "The terminal has its own input" },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+    const asked = node({
+      status: "awaiting_user",
+      awaiting: { cause: "declared", message: "Should the reply box stay under the Terminal too?", since: "2026-01-01T00:00:00Z" },
+    });
+    render(<NodeDetailPanel node={asked} runId="r1" />);
+    expect(await screen.findByTestId("question-card")).toHaveTextContent("Your input needed");
+    expect(screen.getByTestId("question-chip-0-1")).toHaveTextContent("Conversation only");
+    expect(screen.getByTestId("question-submit")).toBeInTheDocument();
+    expect(screen.queryByTestId("conversation-open-terminal")).toBeNull();
+  });
 });

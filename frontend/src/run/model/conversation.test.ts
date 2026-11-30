@@ -88,6 +88,24 @@ describe("the panel's mode", () => {
   });
 });
 
+describe("a native question in the thread (CORE-366)", () => {
+  const question = (index: number, status: ToolEntry["status"]): ToolEntry => ({
+    ...tool(index, status, "AskUserQuestion"),
+    question: { questions: [{ header: "", question: "Which?", multi_select: false, options: [{ label: "A", description: "" }] }] },
+  });
+
+  it("stands alone as its card, between the activities it splits", () => {
+    const items = threadItems([tool(1), question(2, "ok"), tool(3)], false);
+    expect(items.map((i) => i.kind)).toEqual(["activity", "question", "activity"]);
+    expect(items[1]).toMatchObject({ kind: "question", key: "q2", index: 2 });
+  });
+
+  it("is its own answer, never « Open the terminal »", () => {
+    const awaiting = { status: "awaiting_user" as const, iter: 2, awaiting: { cause: "declared", since: "" } };
+    expect(needsTerminal(awaiting, 2, question(9, "pending"))).toBe(false);
+  });
+});
+
 describe("Open the terminal", () => {
   const awaiting = (awaitingInfo: { cause: string; message?: string }) => ({
     status: "awaiting_user" as const,

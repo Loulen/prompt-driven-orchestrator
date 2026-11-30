@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import type { NativeQuestionItem } from "../../shared/generated/NativeQuestionItem";
+import { clickOption, nativeAnswers, NO_PICK, questionCardState, typeOther } from "./nativeQuestion";
+
+const single: NativeQuestionItem = {
+  header: "Layout",
+  question: "Which layout?",
+  multi_select: false,
+  options: [
+    { label: "A", description: "a" },
+    { label: "B", description: "" },
+  ],
+};
+const multi: NativeQuestionItem = { ...single, question: "Which entries?", multi_select: true };
+
+describe("questionCardState (CORE-366)", () => {
+  const awaiting = { status: "awaiting_user" as const, iter: 2, awaiting: { cause: "declared", since: "" } };
+  const pending = { status: "pending" as const, answered: false };
+
+  it("answers in the card only while PDO's hook holds the wait on the live iteration", () => {
+    expect(questionCardState(pending, awaiting, 2, true)).toBe("open");
+    expect(questionCardState(pending, { ...awaiting, awaiting: undefined }, 2, true)).toBe("open");
+    expect(questionCardState(pending, { status: "running", iter: 2 }, 2, true)).toBe("terminal");
+    expect(questionCardState(pending, { ...awaiting, awaiting: { cause: "turn_ended", since: "" } }, 2, true)).toBe(
+      "terminal",
+    );
+  });
+
+  it("reads the answers, given here or at the terminal, and a dialog closed without one", () => {
+    expect(questionCardState({ status: "ok", answered: true }, awaiting, 2, true)).toBe("answered");
+    expect(questionCardState({ status: "error", answered: false }, awaiting, 2, true)).toBe("closed");
+    expect(questionCardState(pending, awaiting, 1, false)).toBe("closed");
+    expect(questionCardState(pending, awaiting, 1, true)).toBe("closed");
+    expect(questionCardState(pending, undefined, 2, true)).toBe("closed");
+  });
+});
+
+describe("a person's picks", () => {
+  it("takes one option on a single choice, toggles them on a multiple one", () => {
+    expect(clickOption(single, { choices: [0], other: "mine" }, 1)).toEqual({ choices: [1], other: "" });
+    const one = clickOption(multi, NO_PICK, 1);
+    expect(clickOption(multi, one, 0)).toEqual({ choices: [0, 1], other: "" });
+    expect(clickOption(multi, { choices: [0, 1], other: "x" }, 0)).toEqual({ choices: [1], other: "x" });
+  });
+
+  it("lets « Other » replace the option of a single choice, add to a multiple one", () => {
+    expect(typeOther(single, { choices: [0], other: "" }, "mine")).toEqual({ choices: [], other: "mine" });
+    expect(typeOther(multi, { choices: [0], other: "" }, "and this")).toEqual({ choices: [0], other: "and this" });
+  });
+
+  it("sends one answer per question once each has one", () => {
+    expect(nativeAnswers([single, multi], [{ choices: [1], other: "" }, NO_PICK])).toBeNull();
+    expect(nativeAnswers([single, multi], [{ choices: [1], other: "  " }, { choices: [], other: " note " }])).toEqual([
+      { choices: [1] },
+      { choices: [], other: "note" },
+    ]);
+  });
+});

@@ -47,6 +47,26 @@ pub(super) fn press_enter(socket: &str, session_name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// One keystroke into a session: a key by its tmux name, or a text typed
+/// literally (`-l`: no word of it read as a key name). `false` when tmux
+/// refused it (the session is gone).
+pub(super) fn send_keystroke(
+    socket: &str,
+    session_name: &str,
+    key: &pdo_harness::probes::Keystroke,
+) -> bool {
+    use pdo_harness::probes::Keystroke;
+    let mut command = tmux(socket);
+    match key {
+        Keystroke::Key(name) => command.args(["send-keys", "-t", session_name, name]),
+        Keystroke::Text(text) => command.args(["send-keys", "-t", session_name, "-l", "--", text]),
+    };
+    command
+        .output()
+        .map(|out| out.status.success())
+        .unwrap_or(false)
+}
+
 /// Paste `text` verbatim into a session's input as one bracketed paste and
 /// **never** press Enter: the text waits in the agent's input for the user to
 /// complete and submit it (« Copy & send to terminal »). `false` when tmux

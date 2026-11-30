@@ -7,6 +7,7 @@
 
 import type { NodePanelMode } from "../../lib/appearance";
 import { brandName } from "../../shared/ui/brand/brand";
+import type { NativeQuestion } from "../../shared/generated/NativeQuestion";
 import type { NodeState } from "../../shared/generated/NodeState";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 
@@ -15,6 +16,8 @@ export const RUNTIME_PREFIX = "[pdo-runtime]";
 
 type MessageEntry = Extract<TranscriptEntry, { kind: "message" }>;
 export type ToolEntry = Extract<TranscriptEntry, { kind: "tool" }>;
+/** A tool call that is a native question: it carries its questions. */
+export type QuestionEntry = ToolEntry & { question: NativeQuestion };
 
 /** One row of the thread. `key` is stable while the transcript only grows. */
 export type ThreadItem =
@@ -27,19 +30,26 @@ export type ThreadItem =
   /** A turn the harness wrote on nobody's behalf (a background task finished, an interruption): a centred line. */
   | { kind: "notice"; key: string; index: number; text: string }
   /** Consecutive tool calls, folded on one line. */
-  | { kind: "activity"; key: string; index: number; tools: ToolEntry[] };
+  | { kind: "activity"; key: string; index: number; tools: ToolEntry[] }
+  /** A native question (CORE-366): a card of its own, never folded. */
+  | { kind: "question"; key: string; index: number; tool: QuestionEntry };
 
 /**
  * The Transcript's entries (in transcript order) as the thread's rows. The
  * first message, when it is the prompt and the transcript's start is loaded
  * (`fromStart`), is the brief; a prompt message prefixed by the runtime is
  * PDO's line; a turn the harness wrote itself is a notice, never a person's;
- * consecutive tool calls fold into one activity.
+ * consecutive tool calls fold into one activity, a native question stands
+ * alone as its card.
  */
 export function threadItems(entries: readonly TranscriptEntry[], fromStart: boolean): ThreadItem[] {
   const items: ThreadItem[] = [];
   let sawMessage = false;
   for (const entry of entries) {
+    if (entry.kind === "tool" && entry.question) {
+      items.push({ kind: "question", key: `q${entry.index}`, index: entry.index, tool: entry as QuestionEntry });
+      continue;
+    }
     if (entry.kind === "tool") {
       const last = items[items.length - 1];
       if (last?.kind === "activity") last.tools.push(entry);
@@ -142,8 +152,9 @@ export function needsTerminal(
 ): boolean {
   if (selectedIter !== node.iter || node.status !== "awaiting_user") return false;
   if ((node.awaiting?.cause ?? "declared") !== "declared") return false;
-  // Blocked inside a call: the TUI holds a dialog the thread cannot show.
-  if (last?.kind === "tool" && last.status === "pending") return true;
+  // Blocked inside a call: the TUI holds a dialog the thread cannot show —
+  // unless it is a native question, which its card shows (CORE-366).
+  if (last?.kind === "tool" && last.status === "pending") return !last.question;
   if (node.awaiting?.message) return false;
   return !(last?.kind === "message" && last.speaker === "agent");
 }

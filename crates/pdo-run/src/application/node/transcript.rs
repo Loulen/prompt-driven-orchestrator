@@ -14,7 +14,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use pdo_harness::adapters::transcript_reader::TranscriptReader;
-use pdo_harness::transcript::TranscriptPage;
+use pdo_harness::transcript::{LastQuestion, TranscriptPage};
 use pdo_sandbox::adapters::staging::stores::{transcripts_root, HarnessStores};
 
 use crate::application::events::load_projected;
@@ -172,6 +172,41 @@ pub async fn tool_detail(
         }
         Ok(Err(e)) => internal(format!("cannot read the transcript: {e}")),
         Err(e) => internal(format!("transcript read panicked: {e}")),
+    }
+}
+
+/// The latest native question of `(node_id, iter)`'s transcript, with the
+/// harness that wrote it (CORE-366): `None` when PDO reads no transcript for
+/// it; `(harness, None)` when no question was asked (or nothing is written
+/// yet).
+pub async fn last_question(
+    state: &Runs,
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+) -> Result<Option<(String, Option<LastQuestion>)>, String> {
+    let run = RunTranscripts::load(state, run_id)
+        .await
+        .map_err(|_| format!("run {run_id} could not be read"))?;
+    let (harness, path) = match run.locate(node_id, iter) {
+        TranscriptSource::Unavailable { .. } => return Ok(None),
+        TranscriptSource::NotWritten { harness } => {
+            return Ok(harness.map(|harness| (harness, None)))
+        }
+        TranscriptSource::File { harness, path } => (harness, path),
+    };
+    let named = harness.clone();
+    let read = tokio::task::spawn_blocking(move || {
+        TranscriptReader::shared()
+            .with_index(&harness, &path, |index| index.last_question())
+            .map(|last| (harness, last))
+    })
+    .await
+    .map_err(|e| format!("transcript read panicked: {e}"))?;
+    match read {
+        Ok(found) => Ok(Some(found)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Some((named, None))),
+        Err(e) => Err(format!("cannot read the transcript: {e}")),
     }
 }
 

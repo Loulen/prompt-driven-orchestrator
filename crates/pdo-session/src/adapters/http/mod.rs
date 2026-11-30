@@ -7,6 +7,7 @@
 
 mod assistant;
 mod hosted;
+mod native_question;
 pub mod origin;
 mod pane;
 mod sessions;
@@ -28,6 +29,7 @@ use crate::application::ports::RunLookup;
 use crate::Session;
 
 pub use assistant::LibassistResponse;
+pub use native_question::{NativeAnswer, NativeAnswerRequest, NativeAnswerResponse};
 pub use pane::PaneResponse;
 pub use sessions::{AttachResponse, ShellResponse};
 pub use support::{
@@ -54,6 +56,11 @@ pub fn router(session: Arc<Session>) -> Router {
         .route(
             "/runs/{run_id}/nodes/{node_id}/wait-user/turn-ended",
             post(wait::turn_ended),
+        )
+        // CORE-366: a card of the Mode Conversation answers a native question.
+        .route(
+            "/runs/{run_id}/nodes/{node_id}/native-question/answer",
+            post(native_question::answer),
         )
         .route(
             "/runs/{run_id}/nodes/{node_id}/terminal-text",

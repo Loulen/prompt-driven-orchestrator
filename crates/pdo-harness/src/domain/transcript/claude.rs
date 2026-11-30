@@ -4,7 +4,9 @@
 
 use serde_json::Value;
 
+use super::question::{answers_of, questions_of};
 use super::{str_field, text_of, Speaker, TranscriptRecord};
+use crate::domain::probes::CLAUDE_QUESTION_TOOL;
 
 /// The records of one Claude Code transcript line.
 ///
@@ -54,22 +56,40 @@ pub fn records(line: &str) -> Vec<TranscriptRecord> {
                         let Some(call_id) = str_field(block, "id") else {
                             continue;
                         };
+                        let name = str_field(block, "name").unwrap_or_default();
+                        let input = block.get("input").cloned().unwrap_or(Value::Null);
+                        // CORE-366: the native question tool's questions.
+                        let questions = (name == CLAUDE_QUESTION_TOOL.tool_name)
+                            .then(|| questions_of(&input))
+                            .flatten();
                         out.push(TranscriptRecord::ToolCall {
-                            call_id,
-                            name: str_field(block, "name").unwrap_or_default(),
-                            input: block.get("input").cloned().unwrap_or(Value::Null),
+                            call_id: call_id.clone(),
+                            name,
+                            input,
                             at: at.clone(),
                         });
+                        if let Some(questions) = questions {
+                            out.push(TranscriptRecord::Question { call_id, questions });
+                        }
                     }
                     Some("tool_result") => {
                         let Some(call_id) = str_field(block, "tool_use_id") else {
                             continue;
                         };
                         out.push(TranscriptRecord::ToolResult {
-                            call_id,
+                            call_id: call_id.clone(),
                             output: block.get("content").map(text_of).unwrap_or_default(),
                             is_error: block.get("is_error").and_then(Value::as_bool) == Some(true),
                         });
+                        // The native question's answers ride on the line, keyed
+                        // by question text (`toolUseResult.answers`).
+                        if let Some(answers) = v
+                            .get("toolUseResult")
+                            .and_then(|r| r.get("answers"))
+                            .and_then(answers_of)
+                        {
+                            out.push(TranscriptRecord::QuestionAnswers { call_id, answers });
+                        }
                     }
                     // `thinking`, `redacted_thinking`, images: never shown.
                     _ => {}

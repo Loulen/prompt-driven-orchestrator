@@ -58,3 +58,24 @@ A node with a live session (running or waiting for you) can receive files from y
 The import is refused, and nothing is written, when the node has no live session (a `script` node, a finished node or Run, a Run without its worktree) or when the files exceed `max_attachments_mb` (Settings, 50 MB by default, counted per import, the same budget as the files attached to a new Run). Behind a reverse proxy, the proxy's own body limit (nginx `client_max_body_size`) must allow the same size (see [reverse-proxy.md](reverse-proxy.md)).
 
 API: `POST /runs/<run-id>/nodes/<node-id>/attachments[?iter=N]` (multipart, `files` parts; `201` with the iteration and each file's `name`, `path` and `size`) and `POST /runs/<run-id>/nodes/<node-id>/terminal-text` (`{"text": "…", "iter": N, "poste": "<id>"}`, 16 KB at most, pasted on one line without Enter: a line break becomes a space). With `poste`, the browser's poste, a send from a poste that watches the node's terminal while another pilots it is refused with `409 not_pilot` (« another poste has the terminal », with the pilot's Actor in `pilot`); a request without `poste` (the CLI, an extension) passes, as does a node whose terminal no browser shows. An extension of rights authorizes them as `node` × `import_files` and `node` × `send_text`.
+
+## Native questions in the Conversation
+
+A native question (Claude Code's `AskUserQuestion`) waiting in a node's session shows as a card in
+the node's Conversation; « Submit answers » types the keys that pick the options in the dialog,
+paced one by one, as a person at the terminal would. Both ways stay open: the dialog answers at the
+terminal as before. The key sequence is a detail of the harness (`crates/pdo-harness`, probes),
+measured on Claude Code 2.1.332: a digit picks a single-choice option and moves on, toggles a
+multiple-choice box; « Type something » takes the typed text; « Review your answers » submits with
+`1`. A release of the harness that redraws the dialog may need it measured again.
+
+API: `POST /runs/<run-id>/nodes/<node-id>/native-question/answer` with
+`{"answers": [{"choices": [0, 2], "other": "…"}], "index": N, "iter": N}`: one answer per question,
+options numbered from 0, `index` the transcript entry of the question the card shows (an older one
+is refused). `200 {ok, iter, index}` once typed; `409` with `no_pending_question`,
+`already_answered`, `not_held` (no wait of PDO's hook holds the question: answer it in the
+terminal), `no_native_question` or the session's refusal, `400 invalid_answer`, `502 keys_failed`;
+nothing is typed on a refusal. An extension of rights authorizes it as `node` × `send_text`: a
+spectator answers without taking control. The transcript page carries the questions and, once
+given, the answers on the tool entry (`question`).
+

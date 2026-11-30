@@ -11,6 +11,7 @@ import { olderRemaining } from "../../../model/transcript";
 import { useTranscript } from "../../../store/useTranscript";
 import ActivityRow from "./ActivityRow";
 import BriefRow from "./BriefRow";
+import QuestionCard from "./QuestionCard";
 
 /** How close to the top of the thread the older entries start loading, in px. */
 const LOAD_AHEAD = 160;
@@ -129,7 +130,16 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: Conve
             )
           )}
           {items.map((item) => (
-            <ThreadRow key={item.key} item={item} runId={runId} nodeId={nodeId} iter={iter} live={live} />
+            <ThreadRow
+              key={item.key}
+              item={item}
+              runId={runId}
+              nodeId={nodeId}
+              iter={iter}
+              live={live}
+              node={node}
+              onOpenTerminal={onOpenTerminal}
+            />
           ))}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
         </div>
@@ -144,14 +154,31 @@ export function ThreadRow({
   nodeId,
   iter,
   live,
+  node,
+  onOpenTerminal,
 }: {
   item: ThreadItem;
   runId: string;
   nodeId: string;
   iter: number;
   live: boolean;
+  /** The node, for a question card to tell whether it can answer (absent: a preview). */
+  node?: ConversationViewProps["node"];
+  onOpenTerminal?: () => void;
 }) {
   switch (item.kind) {
+    case "question":
+      return (
+        <QuestionCard
+          runId={runId}
+          nodeId={nodeId}
+          iter={iter}
+          live={live}
+          node={node}
+          tool={item.tool}
+          onOpenTerminal={onOpenTerminal}
+        />
+      );
     case "brief":
       return <BriefRow text={item.text} />;
     case "activity":

@@ -3,6 +3,7 @@
 //! d'opération; the internal transitions (the orphan sweep, the daemon's own
 //! declared wait on a refused completion) never do.
 
+pub mod answer_question;
 pub mod assistant;
 pub mod attach;
 pub mod declared_wait;

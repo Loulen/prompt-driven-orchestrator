@@ -14,6 +14,7 @@ use pdo_platform::adapters::cli::daemon::{print_json, segment, Daemon};
 use reqwest::blocking::multipart::{Form, Part};
 use serde_json::{json, Value};
 
+use super::node_answer::{run_node_answer, AnswerArgs};
 use super::node_read::{run_node_read, NodeRead};
 use super::run_gesture::{command, said, value};
 use super::run_render::retry_preview_line;
@@ -127,6 +128,9 @@ pub enum NodeAction {
         #[arg(long)]
         json: bool,
     },
+    /// Answer the native question waiting in a node's session, as a card of
+    /// the Conversation does.
+    Answer(AnswerArgs),
     /// What the node panel shows (prompt, inputs and outputs, diff,
     /// transcript).
     #[command(flatten)]
@@ -312,6 +316,7 @@ pub fn run_node(action: NodeAction) -> Result<()> {
                 &format!("{node_id} received {}", imported.join(", ")),
             );
         }
+        NodeAction::Answer(args) => run_node_answer(&daemon, args)?,
         NodeAction::Read(read) => run_node_read(&daemon, read)?,
     }
     Ok(())

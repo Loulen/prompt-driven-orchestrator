@@ -900,16 +900,19 @@
   .set-rrow--head .set-rrow__path {
     padding-left: calc(13px + var(--g-3));
   }
-  /* A Projet's repositories are a table: the path and the remote take widths
-     that depend on the row's width alone, never on what a row holds, so the
-     Role column lines up from one row to the next (and under its head). */
+  /* A Projet's repositories are a table: the path and the remote share what
+     the fixed columns leave, three parts to one, so their widths depend on the
+     row's width alone, never on what a row holds: the Role and Source branch
+     columns line up from one row to the next (and under their heads), and the
+     path keeps the room it is read by. */
   .set-pdet__repos .set-rrow__path {
-    flex: 1 1 0;
+    flex: 3 1 0;
     min-width: 0;
   }
   .set-rrow__remote {
-    flex: 0 0 clamp(14ch, 30%, 40ch);
+    flex: 1 1 0;
     min-width: 0;
+    max-width: 40ch;
     color: var(--text-3);
     font-size: var(--fs-xs);
     text-align: right;

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { IconButton } from "../../shared/ui/kit";
 import { ReviewIcon } from "../../shared/ui/brand/AccentIcons";
-import { isDefaultPair, reviewUrl } from "../../run/model/runRefs";
+import { isDefaultPair, refById, reviewUrl } from "../../run/model/runRefs";
 import { useMemo } from "react";
 import { ExtensionActionButtons } from "../../shared/extensions/ExtensionActions";
 import RefPicker from "./RefPicker";
@@ -103,7 +103,9 @@ export default function ReviewTopBar({
 }: Props) {
   const extensionExtra = useMemo(() => ({ review: { from: pair.from, to: pair.to } }), [pair.from, pair.to]);
   const pairIsDefault = isDefaultPair(pair, defaults);
-  const defaultLabel = `${defaults.from} → ${defaults.to}`;
+  // Named as the pickers name them (`origin/main → Working tree`), never by the refs' ids.
+  const labelOf = (id: string) => (refs ? refById(refs, id)?.label : undefined) ?? id;
+  const defaultLabel = `${labelOf(defaults.from)} → ${labelOf(defaults.to)}`;
   const comments = run?.review_comments ?? [];
   const openComments = pairStates.open + pairStates.proposed;
   return (

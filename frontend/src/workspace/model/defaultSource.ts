@@ -7,12 +7,13 @@
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { BranchRef } from "../../shared/generated/BranchRef";
 import type { DefaultSource } from "../../shared/generated/DefaultSource";
-import { shortAge } from "./branchSelect";
+import { relativeLong } from "../../shared/ui/kit/relativeDateFormat";
 
 /**
  * The row of the default branche source: the listed branch when the list
  * carries it, else a remote-tracking row (`origin/main` is dropped beside a
- * local `main`, #571). `null` for a detached HEAD, which names no branch.
+ * local `main`, #571) with the tip's age and subject the default carries.
+ * `null` for a detached HEAD, which names no branch.
  */
 export function defaultSourceRow(
   branches: BranchRef[],
@@ -27,8 +28,8 @@ export function defaultSourceRow(
     upstream: null,
     ahead: null,
     behind: null,
-    last_commit_at: null,
-    last_commit_subject: null,
+    last_commit_at: source.last_commit_at,
+    last_commit_subject: source.last_commit_subject,
     head: false,
   };
 }
@@ -62,8 +63,8 @@ export function defaultSourceTitle(
       : `${source.name} · default branch of the remote (origin/HEAD)`;
   if (freshness.fetching) return `${what}\nFetching…`;
   if (freshness.fetchError) return `${what}\nFetch failed: as of the last fetch`;
-  const age = shortAge(freshness.lastFetchAt, now);
-  const fetched = age == null ? "Never fetched" : age.endsWith(" s") ? "Fetched just now" : `Fetched ${age} ago`;
+  const age = relativeLong(freshness.lastFetchAt, now);
+  const fetched = age == null ? "Never fetched" : `Fetched ${age}`;
   const ahead = source.ahead_of_local;
   const gap =
     source.local && ahead != null

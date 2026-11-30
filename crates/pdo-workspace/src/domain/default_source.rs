@@ -21,7 +21,8 @@ pub enum DefaultSourceKind {
     Fixed,
     /// The default branch of the remote (`origin/HEAD`).
     Remote,
-    /// No remote to read a default from: the local HEAD.
+    /// No remote default to read (no remote, or one naming no default
+    /// branch): the local HEAD.
     LocalHead,
 }
 
@@ -40,6 +41,11 @@ pub struct DefaultSource {
     pub local: Option<String>,
     /// Commits `name` has that `local` does not, as of the last fetch.
     pub ahead_of_local: Option<u32>,
+    /// The committer date of `name`'s tip (ISO 8601), as the branch list
+    /// gives it: the quick pick's Default row shows its age like any row.
+    pub last_commit_at: Option<String>,
+    /// The subject of `name`'s tip.
+    pub last_commit_subject: Option<String>,
 }
 
 /// What the rule needs to know about the repository's refs.
@@ -81,6 +87,8 @@ pub fn default_source(facts: &dyn RefFacts, fixed: Option<&str>) -> DefaultSourc
                 name,
                 kind: DefaultSourceKind::Remote,
                 ahead_of_local: None,
+                last_commit_at: None,
+                last_commit_subject: None,
             };
         }
     }
@@ -89,6 +97,8 @@ pub fn default_source(facts: &dyn RefFacts, fixed: Option<&str>) -> DefaultSourc
         kind: DefaultSourceKind::LocalHead,
         local: None,
         ahead_of_local: None,
+        last_commit_at: None,
+        last_commit_subject: None,
     }
 }
 
@@ -100,6 +110,8 @@ fn fixed_source(facts: &dyn RefFacts, remote: Option<&str>, branch: &str) -> Def
         kind: DefaultSourceKind::Fixed,
         local,
         ahead_of_local: None,
+        last_commit_at: None,
+        last_commit_subject: None,
     };
     if facts.has_ref(&format!("refs/remotes/{branch}")) {
         return fixed(branch.to_string(), None);

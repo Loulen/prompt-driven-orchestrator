@@ -170,7 +170,7 @@ describe("useLaunchTargets — the branches", () => {
 
   it("seeds the default branche source the daemon names, read from the Projet's branch (CORE-380)", async () => {
     listBranchesReturns([local("main"), local("develop")], {
-      default_source: { name: "origin/develop", kind: "fixed", local: "develop", ahead_of_local: 2 },
+      default_source: { name: "origin/develop", kind: "fixed", local: "develop", ahead_of_local: 2, last_commit_at: null, last_commit_subject: null },
     });
     const { result } = renderHook(() =>
       useLaunchTargets(true, (repo) => (repo === "/home/user/project" ? "develop" : undefined)),
@@ -184,7 +184,7 @@ describe("useLaunchTargets — the branches", () => {
 
   it("replaces a seeded default by the new one when the Projet's branch changes (CORE-380)", async () => {
     listBranchesReturns([local("main")], {
-      default_source: { name: "origin/main", kind: "remote", local: "main", ahead_of_local: 0 },
+      default_source: { name: "origin/main", kind: "remote", local: "main", ahead_of_local: 0, last_commit_at: null, last_commit_subject: null },
     });
     const project: { fixed?: string } = {};
     const { result } = renderHook(() => useLaunchTargets(true, () => project.fixed));
@@ -192,7 +192,7 @@ describe("useLaunchTargets — the branches", () => {
     expect(result.current.sourceBranch).toBe("origin/main");
     project.fixed = "develop";
     listBranchesReturns([local("main"), local("develop")], {
-      default_source: { name: "origin/develop", kind: "fixed", local: "develop", ahead_of_local: 0 },
+      default_source: { name: "origin/develop", kind: "fixed", local: "develop", ahead_of_local: 0, last_commit_at: null, last_commit_subject: null },
     });
     await load(result, "/r");
     expect(result.current.sourceBranch).toBe("origin/develop");

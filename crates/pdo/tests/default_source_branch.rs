@@ -153,6 +153,15 @@ async fn a_launch_without_branch_starts_from_the_fetched_remote_default() {
     .await;
     assert_eq!(status, 200, "{fetched}");
     assert_eq!(fetched["default_source"]["ahead_of_local"], 2, "{fetched}");
+    // Its tip's date and subject, for the quick pick's Default row.
+    assert!(
+        fetched["default_source"]["last_commit_at"].is_string(),
+        "{fetched}"
+    );
+    assert!(
+        fetched["default_source"]["last_commit_subject"].is_string(),
+        "{fetched}"
+    );
 
     // Fetched again before the cut: a commit pushed since the form opened.
     let newest = commit(&repo.remote, "three.txt");
@@ -303,7 +312,8 @@ async fn without_a_remote_the_local_head_and_the_run_says_why() {
     assert_eq!(list["default_source"]["name"], "main");
 
     let run = create(&daemon, json!({ "target_repo": path })).await;
-    assert!(run.get("source_branch").is_none_or(Value::is_null), "{run}");
+    // The Run names the branch it started on, so its Info shows it.
+    assert_eq!(run["source_branch"], "main", "{run}");
     assert_eq!(run["fork_sha"], json!(head));
     assert_eq!(run["source_fetch_error"]["kind"], "no_remote", "{run}");
     let run_id = run["run_id"]

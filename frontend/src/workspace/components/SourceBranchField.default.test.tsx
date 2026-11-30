@@ -36,6 +36,8 @@ const REMOTE_DEFAULT: DefaultSource = {
   kind: "remote",
   local: "main",
   ahead_of_local: 3,
+  last_commit_at: null,
+  last_commit_subject: null,
 };
 
 function setup(over: Partial<React.ComponentProps<typeof SourceBranchField>> = {}) {
@@ -102,7 +104,7 @@ describe("the default branche source", () => {
   it("without a remote: the local HEAD, an amber `local`, the reason on hover, no help line", () => {
     setup({
       value: "main",
-      defaultSource: { name: "main", kind: "local_head", local: null, ahead_of_local: null },
+      defaultSource: { name: "main", kind: "local_head", local: null, ahead_of_local: null, last_commit_at: null, last_commit_subject: null },
     });
     const trigger = screen.getByTestId("branch-trigger");
     expect(screen.getByTestId("branch-local")).toHaveTextContent("local");
@@ -115,7 +117,7 @@ describe("the default branche source", () => {
   it("a branch fixed in the Project says so", () => {
     setup({
       value: "origin/develop",
-      defaultSource: { name: "origin/develop", kind: "fixed", local: "develop", ahead_of_local: 0 },
+      defaultSource: { name: "origin/develop", kind: "fixed", local: "develop", ahead_of_local: 0, last_commit_at: null, last_commit_subject: null },
     });
     expect(screen.getByTestId("branch-trigger").getAttribute("title")).toBe(
       "origin/develop · source branch fixed for this repository in the Project\nFetched just now · level with your local develop",

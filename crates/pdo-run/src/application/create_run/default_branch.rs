@@ -3,7 +3,7 @@
 //! gesture that names no branch for a repository is cut from the branch the
 //! repository fixes in the Projet of the Run (its tracking ref first), else
 //! from the default branch of its remote (`origin/HEAD`), **after a fetch**;
-//! without a remote, from the local HEAD, the Run carrying why.
+//! without a remote, from the local HEAD's branch, the Run carrying why.
 //!
 //! Applies to the primary and to each secondary of a gesture (`POST /runs`,
 //! `pdo run create`, New Run). A branch the request names is cut as it is,
@@ -43,6 +43,19 @@ fn names_primary_branch(req: &CreateRunRequest) -> bool {
         .is_some()
 }
 
+/// The branch a default is cut from, as the Run records it: the default's
+/// ref; without a remote (`error` is `no_remote`), the local HEAD's branch
+/// (`main`), so the Run still names where it started. A repository whose
+/// remote names no default branch, or a detached HEAD, names none: the cut
+/// reads HEAD, as before.
+fn cut_branch(source: DefaultSource, error: Option<&FetchError>) -> Option<String> {
+    if source.kind != DefaultSourceKind::LocalHead {
+        return Some(source.name);
+    }
+    let no_remote = error.is_some_and(|e| e.kind == FetchErrorKind::NoRemote);
+    (no_remote && source.name != "HEAD").then_some(source.name)
+}
+
 impl Runs {
     /// Write into `req` the default branche source of each of its
     /// repositories that names none, fetched first. The primary's fetch
@@ -71,9 +84,7 @@ impl Runs {
                 .default_after_fetch(actor, &primary, project.as_ref(), project_id.as_deref())
                 .await
             {
-                if source.kind != DefaultSourceKind::LocalHead {
-                    req.source_branch = Some(source.name);
-                }
+                req.source_branch = cut_branch(source, error.as_ref());
                 req.source_fetch_error = error;
             }
         }
@@ -89,14 +100,17 @@ impl Runs {
             else {
                 continue;
             };
-            if let Some(error) = error.filter(|e| e.kind != FetchErrorKind::NoRemote) {
+            if let Some(error) = error
+                .as_ref()
+                .filter(|e| e.kind != FetchErrorKind::NoRemote)
+            {
                 warn!(
                     "run create: pre-cut fetch of secondary repo {repo} failed: {}",
                     error.message
                 );
             }
-            if source.kind != DefaultSourceKind::LocalHead {
-                req.target_repos[index].base_branch = Some(source.name);
+            if let Some(branch) = cut_branch(source, error.as_ref()) {
+                req.target_repos[index].base_branch = Some(branch);
             }
         }
     }
@@ -122,5 +136,58 @@ impl Runs {
         .await;
         let fixed = project.and_then(|p| p.source_branch_of(path));
         Some((default_source(&repo, fixed), error))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(name: &str, kind: DefaultSourceKind) -> DefaultSource {
+        DefaultSource {
+            name: name.into(),
+            kind,
+            local: None,
+            ahead_of_local: None,
+            last_commit_at: None,
+            last_commit_subject: None,
+        }
+    }
+
+    fn error(kind: FetchErrorKind) -> FetchError {
+        FetchError {
+            kind,
+            message: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_remote_or_fixed_default_is_cut_by_its_ref() {
+        let fixed = source("origin/develop", DefaultSourceKind::Fixed);
+        assert_eq!(cut_branch(fixed, None).as_deref(), Some("origin/develop"));
+        // A failed fetch still cuts from the ref, as of the last fetch.
+        let remote = source("origin/main", DefaultSourceKind::Remote);
+        let failed = error(FetchErrorKind::Network);
+        assert_eq!(
+            cut_branch(remote, Some(&failed)).as_deref(),
+            Some("origin/main")
+        );
+    }
+
+    #[test]
+    fn without_a_remote_the_local_head_branch_is_named() {
+        let no_remote = error(FetchErrorKind::NoRemote);
+        let head = source("main", DefaultSourceKind::LocalHead);
+        assert_eq!(cut_branch(head, Some(&no_remote)).as_deref(), Some("main"));
+        let detached = source("HEAD", DefaultSourceKind::LocalHead);
+        assert_eq!(cut_branch(detached, Some(&no_remote)), None);
+    }
+
+    #[test]
+    fn a_remote_without_default_branch_cuts_head_naming_none() {
+        let head = source("feature/x", DefaultSourceKind::LocalHead);
+        assert_eq!(cut_branch(head.clone(), None), None);
+        let failed = error(FetchErrorKind::Network);
+        assert_eq!(cut_branch(head, Some(&failed)), None);
     }
 }

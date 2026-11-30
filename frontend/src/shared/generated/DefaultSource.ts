@@ -20,4 +20,13 @@ local: string | null,
 /**
  * Commits `name` has that `local` does not, as of the last fetch.
  */
-ahead_of_local: number | null, };
+ahead_of_local: number | null, 
+/**
+ * The committer date of `name`'s tip (ISO 8601), as the branch list
+ * gives it: the quick pick's Default row shows its age like any row.
+ */
+last_commit_at: string | null, 
+/**
+ * The subject of `name`'s tip.
+ */
+last_commit_subject: string | null, };

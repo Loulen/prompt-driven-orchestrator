@@ -107,6 +107,8 @@ impl Git for FakeGit {
             },
             local: Some("main".into()),
             ahead_of_local: Some(1),
+            last_commit_at: None,
+            last_commit_subject: None,
         }
     }
     fn fetch<'a>(

@@ -71,7 +71,16 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
   const q = query.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
 
-  const runRefs = useMemo(() => (refs ? refs.refs.filter((r) => RUN_KINDS.has(r.kind)) : []), [refs]);
+  // The remote branche source leads, whatever order the daemon lists the refs in.
+  const runRefs = useMemo(
+    () =>
+      refs
+        ? refs.refs
+            .filter((r) => RUN_KINDS.has(r.kind))
+            .sort((a, b) => Number(b.kind === "upstream") - Number(a.kind === "upstream"))
+        : [],
+    [refs],
+  );
   const upstream = runRefs.find((r) => r.kind === "upstream");
 
   const close = () => {
@@ -150,17 +159,9 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
             {runRefs
               .filter((r) => matches(`${r.label} ${r.sha ?? ""} ${r.git_ref}`))
               .map((r, i, shown) => {
-                // With a remote source: it leads, the rest under « Other ».
-                const header =
-                  r.kind === "upstream"
-                    ? null
-                    : i === 0
-                      ? upstream
-                        ? "Other"
-                        : "Run"
-                      : shown[i - 1].kind === "upstream"
-                        ? "Other"
-                        : null;
+                // With a remote source: it leads, the rest under one « Other ».
+                const opensGroup = r.kind !== "upstream" && (i === 0 || shown[i - 1].kind === "upstream");
+                const header = opensGroup ? (upstream ? "Other" : "Run") : null;
                 const dis = r.id === other;
                 const sel = r.id === value;
                 return (
@@ -187,7 +188,8 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
                       <span className="text-primary">{sel && <Check size={11} />}</span>
                       <span className="truncate">
                         <span className={r.kind === "upstream" ? "font-mono text-text" : "text-text"}>{r.label}</span>
-                        {r.kind !== "upstream" && r.kind !== "source" && (
+                        {/* The fork point's ref is its SHA, already shown on the right. */}
+                        {r.kind !== "upstream" && r.kind !== "source" && r.kind !== "fork" && (
                           <span className="text-text-3 text-2xs">
                             {" "}
                             · {r.git_ref}

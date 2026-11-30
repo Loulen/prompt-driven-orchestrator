@@ -284,10 +284,42 @@ describe("ReviewPage (#749)", () => {
     fireEvent.click(screen.getByTestId("review-ref-option-tip"));
     await waitFor(() => expect(mockedDiff).toHaveBeenCalledWith(RUN_ID, { from: "fork", to: "tip" }));
     expect(window.location.search).toBe("?from=fork&to=tip");
-    expect(screen.getByTestId("review-reset")).toHaveTextContent("fork → worktree");
+    expect(screen.getByTestId("review-reset")).toHaveTextContent("Fork point → Working tree");
     fireEvent.click(screen.getByTestId("review-reset"));
     await waitFor(() => expect(window.location.search).toBe(""));
     expect(screen.getByTestId("review-to")).toHaveTextContent("Working tree");
+  });
+
+  it("leads the picker with the remote source, the rest under one « Other » (CORE-380)", async () => {
+    const UP_REFS: RunRefs = {
+      ...REFS,
+      default_from: "upstream",
+      // The daemon lists the fork first: the picker still leads with the remote.
+      refs: [
+        REFS.refs[0],
+        { id: "upstream", kind: "upstream", label: "origin/main", git_ref: "origin/main", sha: "cccccccccccccccccccccccccccccccccccccccc" },
+        { id: "source", kind: "source", label: "main (local)", git_ref: "main", sha: "dddddddddddddddddddddddddddddddddddddddd" },
+        ...REFS.refs.slice(1),
+      ],
+    };
+    mockedRefs.mockResolvedValue(UP_REFS);
+    render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(screen.getByTestId("review-from")).toHaveTextContent("origin/main"));
+    fireEvent.click(screen.getByTestId("review-from"));
+    const pop = screen.getByTestId("review-ref-popover-from");
+    const options = within(pop)
+      .getAllByRole("option")
+      .map((o) => o.getAttribute("data-testid"))
+      .filter((id) => !id?.startsWith("review-ref-option-node:"));
+    expect(options).toEqual([
+      "review-ref-option-upstream",
+      "review-ref-option-fork",
+      "review-ref-option-source",
+      "review-ref-option-tip",
+    ]);
+    expect(within(pop).getAllByText("Other")).toHaveLength(1);
+    // The fork point is named alone: its SHA is on the right, short.
+    expect(screen.getByTestId("review-ref-option-fork")).not.toHaveTextContent("aaaaaaaaaaaaaaaaaaaa");
   });
 
   it("fetches the full content at both refs for context expansion, only for existing sides", async () => {

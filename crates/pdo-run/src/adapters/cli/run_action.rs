@@ -80,7 +80,10 @@ pub enum RunAction {
         /// the secondaries.
         #[arg(long)]
         target_repos: Option<String>,
-        /// Branch the primary repo starts from (default: its local HEAD).
+        /// Branch the primary repo starts from, cut as it is (default: its
+        /// default source branch, fetched first: the one it fixes in the
+        /// Project, else the remote's default branch `origin/HEAD`; without a
+        /// remote, the local HEAD).
         #[arg(long)]
         source_branch: Option<String>,
         /// Display name for the Run.

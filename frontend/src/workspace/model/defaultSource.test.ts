@@ -24,6 +24,8 @@ const source = (name: string, kind: DefaultSource["kind"] = "remote"): DefaultSo
   kind,
   local: null,
   ahead_of_local: null,
+  last_commit_at: null,
+  last_commit_subject: null,
 });
 
 describe("the seed of the branch field", () => {
@@ -46,6 +48,12 @@ describe("the default row of the quick pick", () => {
       name: "origin/main",
       kind: "remote",
     });
+    // Unlisted, it still shows its tip's age and subject, like any row.
+    const dated = { ...source("origin/main"), last_commit_at: "2026-11-30T10:00:00Z", last_commit_subject: "fix: x" };
+    expect(defaultSourceRow([ref("main")], dated)).toMatchObject({
+      last_commit_at: "2026-11-30T10:00:00Z",
+      last_commit_subject: "fix: x",
+    });
     expect(defaultSourceRow([], source("HEAD", "local_head"))).toBeNull();
     expect(isDefaultSource("origin/main", source("origin/main"))).toBe(true);
     expect(isDefaultSource("", source("origin/main"))).toBe(false);
@@ -64,6 +72,12 @@ describe("the source branch of a member in Settings › Projects", () => {
         ref("origin/HEAD", "remote"),
       ]),
     ).toEqual(["main", "feature", "develop"]);
+  });
+
+  it("leaves out the Runs' own branches", () => {
+    expect(
+      fixableBranches([ref("main"), ref("pdo/run-20261130-191325-63d1bf8"), ref("origin/pdo/run-x", "remote")]),
+    ).toEqual(["main"]);
   });
 
   it("reads the branch a member fixes, none for a stranger", () => {

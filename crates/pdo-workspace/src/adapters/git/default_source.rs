@@ -65,7 +65,7 @@ impl RefFacts for RepoFacts<'_> {
 
 /// The default branche source of `repo`, `fixed` being the branch it fixes in
 /// the Projet of the Run, with the count of commits it has over the local
-/// branch of the same name.
+/// branch of the same name, and its tip's date and subject.
 pub fn default_source(repo: &Path, fixed: Option<&str>) -> DefaultSource {
     let mut source = rule(&RepoFacts { repo }, fixed);
     if let Some(local) = source.local.as_deref() {
@@ -78,6 +78,14 @@ pub fn default_source(repo: &Path, fixed: Option<&str>) -> DefaultSource {
             ],
         )
         .and_then(|n| n.parse().ok());
+    }
+    if let Some(line) = git_line(
+        repo,
+        &["log", "-1", "--format=%cI%x09%s", &source.name, "--"],
+    ) {
+        let (at, subject) = line.split_once('\t').unwrap_or((line.as_str(), ""));
+        source.last_commit_at = Some(at.to_string());
+        source.last_commit_subject = (!subject.is_empty()).then(|| subject.to_string());
     }
     source
 }

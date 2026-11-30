@@ -4,6 +4,9 @@ import type { RunRefs } from "../../shared/generated/RunRefs";
 import { pairOfDelivery, refById, shortSha } from "../../run/model/runRefs";
 import type { RefPair } from "../../run/model/runRefs";
 
+/** The Run's own refs, offered above the deliveries. */
+const RUN_KINDS = new Set(["upstream", "fork", "source", "tip", "worktree"]);
+
 /**
  * One side of the Review page's `source → destination` pair (#749, design
  * option A): a button showing the chosen Run ref, opening a popover with the
@@ -14,6 +17,11 @@ import type { RefPair } from "../../run/model/runRefs";
  *
  * A ref already used on the other side is disabled: "same ref twice" is an
  * empty state, not a choice worth offering.
+ *
+ * When the Run has a remote branche source (`origin/main`, as it is at the
+ * moment of the Review — ADR draft-la-branche-source-par-defaut-est-distante),
+ * it leads the list and is the default source; the fork point and the local
+ * branch follow under **Other** (design CORE-380).
  */
 
 interface Props {
@@ -63,10 +71,8 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
   const q = query.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
 
-  const runRefs = useMemo(
-    () => (refs ? refs.refs.filter((r) => r.kind === "fork" || r.kind === "tip" || r.kind === "worktree") : []),
-    [refs],
-  );
+  const runRefs = useMemo(() => (refs ? refs.refs.filter((r) => RUN_KINDS.has(r.kind)) : []), [refs]);
+  const upstream = runRefs.find((r) => r.kind === "upstream");
 
   const close = () => {
     setOpen(false);
@@ -79,7 +85,7 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
     onPick(id);
   };
 
-  const isNode = current && current.kind !== "fork" && current.kind !== "tip" && current.kind !== "worktree";
+  const isNode = current && !RUN_KINDS.has(current.kind);
   const isLive = current?.kind === "live";
   const isWorktree = current?.kind === "worktree";
 
@@ -93,7 +99,13 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
         aria-expanded={open}
         data-testid={`review-${side}`}
         data-ref={value}
-        title={current ? `${current.label}${current.sha ? ` · ${current.sha}` : ""}` : value}
+        title={
+          current?.kind === "upstream"
+            ? `${current.label} at the time of the Review${refs?.default_from === current.id ? " · default reference" : ""}\nThe fork point stays in this list`
+            : current
+              ? `${current.label}${current.sha ? ` · ${current.sha}` : ""}`
+              : value
+        }
         className="rv-ref"
       >
         {isNode && (
@@ -135,42 +147,58 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
           </div>
 
           <div className="py-1">
-            <div
-              className="d-caps px-2.5 pb-0.5 pt-1"
-            >
-              Run
-            </div>
             {runRefs
               .filter((r) => matches(`${r.label} ${r.sha ?? ""} ${r.git_ref}`))
-              .map((r) => {
+              .map((r, i, shown) => {
+                // With a remote source: it leads, the rest under « Other ».
+                const header =
+                  r.kind === "upstream"
+                    ? null
+                    : i === 0
+                      ? upstream
+                        ? "Other"
+                        : "Run"
+                      : shown[i - 1].kind === "upstream"
+                        ? "Other"
+                        : null;
                 const dis = r.id === other;
                 const sel = r.id === value;
                 return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    role="option"
-                    aria-selected={sel}
-                    disabled={dis}
-                    onClick={() => pick(r.id)}
-                    data-testid={`review-ref-option-${r.id}`}
-                    title={dis ? "Already used on the other side" : r.git_ref}
-                    className={`text-xs grid w-full grid-cols-[14px_1fr_auto] items-center gap-2 px-2.5 py-1 text-left ${
-                      sel ? "bg-selected" : ""
-                    } ${dis ? "cursor-not-allowed opacity-45" : "cursor-pointer hover:bg-hover"}`}
-                  >
-                    <span className="text-primary">{sel && <Check size={11} />}</span>
-                    <span className="truncate">
-                      <span className="text-text">{r.label}</span>
-                      <span className="text-text-3 text-2xs">
-                        {" "}
-                        · {r.git_ref}
+                  <div key={r.id}>
+                    {header && <div className="d-caps px-2.5 pb-0.5 pt-1">{header}</div>}
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={sel}
+                      disabled={dis}
+                      onClick={() => pick(r.id)}
+                      data-testid={`review-ref-option-${r.id}`}
+                      title={
+                        dis
+                          ? "Already used on the other side"
+                          : r.kind === "upstream"
+                            ? `${r.label} at the time of the Review`
+                            : r.git_ref
+                      }
+                      className={`text-xs grid w-full grid-cols-[14px_1fr_auto] items-center gap-2 px-2.5 py-1 text-left ${
+                        sel ? "bg-selected" : ""
+                      } ${dis ? "cursor-not-allowed opacity-45" : "cursor-pointer hover:bg-hover"}`}
+                    >
+                      <span className="text-primary">{sel && <Check size={11} />}</span>
+                      <span className="truncate">
+                        <span className={r.kind === "upstream" ? "font-mono text-text" : "text-text"}>{r.label}</span>
+                        {r.kind !== "upstream" && r.kind !== "source" && (
+                          <span className="text-text-3 text-2xs">
+                            {" "}
+                            · {r.git_ref}
+                          </span>
+                        )}
                       </span>
-                    </span>
-                    <span className="font-mono text-text-3 text-2xs">
-                      {shortSha(r.sha)}
-                    </span>
-                  </button>
+                      <span className="font-mono text-text-3 text-2xs">
+                        {shortSha(r.sha)}
+                      </span>
+                    </button>
+                  </div>
                 );
               })}
           </div>

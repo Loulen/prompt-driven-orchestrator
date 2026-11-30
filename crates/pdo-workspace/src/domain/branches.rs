@@ -69,6 +69,12 @@ pub struct BranchList {
     /// beside it is still the truth on disk — a failed fetch degrades the écart to
     /// "unknown, as of `last_fetch_at`", it never empties the list (ADR-0070 §1).
     pub fetch_error: Option<FetchError>,
+    /// What a Run is cut from when nobody chooses a branch (ADR
+    /// draft-la-branche-source-par-defaut-est-distante): the default branch of
+    /// the remote, the branch the Projet fixes (`?fixed=`), or the local HEAD
+    /// without a remote. `None` only when it could not be read.
+    #[ts(optional = nullable)]
+    pub default_source: Option<super::default_source::DefaultSource>,
 }
 
 /// Why a fetch did not happen, named rather than raw (#802). The client picks its

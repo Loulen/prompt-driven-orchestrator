@@ -116,6 +116,20 @@ async fn init_projects(db: &SqlitePool) -> Result<(), sqlx::Error> {
             .await?;
     }
 
+    // The branche source a member fixes (ADR draft-la-branche-source-par-
+    // defaut-est-distante): `NULL` takes the default branch of its remote.
+    let has_source_branch = sqlx::query(
+        "SELECT 1 FROM pragma_table_info('project_members') WHERE name = 'source_branch'",
+    )
+    .fetch_optional(db)
+    .await?
+    .is_some();
+    if !has_source_branch {
+        sqlx::query("ALTER TABLE project_members ADD COLUMN source_branch TEXT")
+            .execute(db)
+            .await?;
+    }
+
     sqlx::query(
         "CREATE INDEX IF NOT EXISTS idx_project_members_project ON project_members(project_id)",
     )

@@ -36,6 +36,22 @@ pub(super) fn show_text(project: &Value) -> String {
     if !included.is_empty() {
         out.push_str(&format!("included: {included}\n"));
     }
+    let branches: Vec<String> = project["source_branches"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|f| {
+            format!(
+                "{} ({})",
+                f["path"].as_str().unwrap_or(""),
+                f["branch"].as_str().unwrap_or("")
+            )
+        })
+        .collect();
+    if !branches.is_empty() {
+        out.push_str(&format!("source branches: {}\n", branches.join(", ")));
+    }
     out.push_str(&format!("agent: {}\n", agent_line(project)));
     let auto_fail = match project["auto_fail"].as_bool() {
         Some(true) => "on",
@@ -127,6 +143,17 @@ pub(super) fn role_line(project: &Value, path: &str) -> String {
     .to_string()
 }
 
+/// The branche source `path` is cut from in `project`, as Settings ›
+/// Projects says it.
+pub(super) fn branch_line(project: &Value, path: &str) -> String {
+    project["source_branches"]
+        .as_array()
+        .and_then(|fixed| fixed.iter().find(|f| f["path"] == path))
+        .and_then(|f| f["branch"].as_str())
+        .map(|branch| format!("source branch {branch}"))
+        .unwrap_or_else(|| "source branch: remote default (origin/HEAD)".to_string())
+}
+
 /// One tab-separated line per Projet: `id  name  members  primary`; a deleted
 /// one is `id  name`.
 pub(super) fn list_lines(projects: &Value, deleted: bool) -> String {
@@ -172,6 +199,7 @@ mod tests {
             "id": "prj-1", "name": "Web", "members": ["/srv/web", "/srv/api"],
             "primary_repo": "/srv/web",
             "included": [{ "path": "/srv/api", "read_only": true }],
+            "source_branches": [{ "path": "/srv/api", "branch": "develop" }],
             "agent_choice": { "mode": "custom", "harness": "claude", "effort": "high" },
             "auto_fail": false,
             "skills": [{ "id": "tdd", "name": "TDD" }]
@@ -179,11 +207,16 @@ mod tests {
         assert_eq!(
             show_text(&project),
             "prj-1  Web\nmembers: /srv/web, /srv/api\nprimary repository: /srv/web\n\
-             included: /srv/api (read-only)\nagent: harness claude, effort high\nauto-fail: off\nskills: tdd\n"
+             included: /srv/api (read-only)\nsource branches: /srv/api (develop)\nagent: harness claude, effort high\nauto-fail: off\nskills: tdd\n"
         );
         assert_eq!(role_line(&project, "/srv/api"), "included, read-only");
         assert_eq!(role_line(&project, "/srv/web"), "primary");
         assert_eq!(role_line(&project, "/srv/else"), "not included");
+        assert_eq!(branch_line(&project, "/srv/api"), "source branch develop");
+        assert_eq!(
+            branch_line(&project, "/srv/web"),
+            "source branch: remote default (origin/HEAD)"
+        );
         assert_eq!(
             list_lines(&json!([project]), false),
             "prj-1\tWeb\t2\t/srv/web\n"

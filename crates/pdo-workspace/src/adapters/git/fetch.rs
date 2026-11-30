@@ -220,7 +220,10 @@ pub async fn run_git_fetch(repo: &Path, env: &BTreeMap<String, String>) -> Optio
     };
 
     match tokio::time::timeout(FETCH_TIMEOUT, spawned.wait_with_output()).await {
-        Ok(Ok(output)) if output.status.success() => None,
+        Ok(Ok(output)) if output.status.success() => {
+            learn_remote_heads(repo, env).await;
+            None
+        }
         Ok(Ok(output)) => {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
             let message = if stderr.is_empty() {
@@ -244,5 +247,27 @@ pub async fn run_git_fetch(repo: &Path, env: &BTreeMap<String, String>) -> Optio
                 FETCH_TIMEOUT.as_secs()
             ),
         }),
+    }
+}
+
+/// After a successful fetch, ask each remote whose `<remote>/HEAD` is unset
+/// which branch is its default (`git remote set-head --auto`): a remote added
+/// with `git remote add` never learns it, and the default branche source
+/// (ADR draft-la-branche-source-par-defaut-est-distante) reads it. Best
+/// effort, bounded by the fetch's own budget: a failure leaves the fallback on
+/// `main`/`master`.
+async fn learn_remote_heads(repo: &Path, env: &BTreeMap<String, String>) {
+    let Ok(remotes) = git_remote_names(repo) else {
+        return;
+    };
+    for remote in remotes {
+        if super::repository::ref_exists(repo, &format!("refs/remotes/{remote}/HEAD")) {
+            continue;
+        }
+        let mut cmd = super::clone::network_git(&["remote", "set-head", &remote, "--auto"], env);
+        cmd.current_dir(repo);
+        if let Ok(child) = cmd.spawn() {
+            let _ = tokio::time::timeout(FETCH_TIMEOUT, child.wait_with_output()).await;
+        }
     }
 }

@@ -2,16 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { BranchRef } from "../../shared/generated/BranchRef";
+import type { DefaultSource } from "../../shared/generated/DefaultSource";
 import type { FastForwardOutcome } from "../model/branches";
 import {
   canFastForward,
   fastForwardTouchesCheckout,
-  filterBranches,
-  groupBranches,
   syncState,
   upstreamSwitchTarget,
 } from "../model/branchSelect";
+import { defaultSourceTitle, isDefaultSource } from "../model/defaultSource";
+import { useBranchRows } from "../store/useBranchRows";
 import { useFastForwardCard } from "../store/useFastForwardCard";
+import { DefaultSourceChip, DefaultSourceIcon } from "./DefaultSourceMarks";
 import { BranchPicker, KindIcon } from "./BranchPicker";
 import { SyncButton } from "./SyncButton";
 import { relativeShort } from "../../shared/ui/kit/relativeDateFormat";
@@ -45,6 +47,12 @@ interface Props {
   value: string;
   onChange: (branch: string) => void;
   branches: BranchRef[];
+  /**
+   * The repository's default branche source, as the daemon reads it beside
+   * the list (ADR draft-la-branche-source-par-defaut-est-distante): offered
+   * first, and said `default` (or `local`, without a remote) in the field.
+   */
+  defaultSource?: DefaultSource | null;
   /** The list is still loading — the trigger says so and stays inert. */
   loading: boolean;
   /** A fetch is in flight for this repo (spinner, and every state deferred). */
@@ -94,6 +102,7 @@ export default function SourceBranchField({
   value,
   onChange,
   branches,
+  defaultSource = null,
   loading,
   fetching,
   lastFetchAt,
@@ -119,32 +128,9 @@ export default function SourceBranchField({
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  /**
-   * The held value as a branch. When the list does not carry it, that is normally
-   * the upstream the sync popover just switched to: #571 drops `origin/main` while
-   * a local `main` exists, so the commonest target of the shortcut is precisely the
-   * ref that is never listed. Its kind comes from EVIDENCE — some listed branch
-   * names it as its upstream — never from the shape of the name, because a *local*
-   * branch may legitimately be called `origin/x` (#571).
-   */
-  const selected = useMemo(() => {
-    const listed = branches.find((b) => b.name === value);
-    if (listed) return listed;
-    if (value && branches.some((b) => b.upstream === value)) {
-      return { name: value, kind: "remote" } as BranchRef;
-    }
-    return undefined;
-  }, [branches, value]);
-
-  const { locals, remotes } = useMemo(() => groupBranches(branches), [branches]);
-  const visibleLocals = useMemo(() => filterBranches(locals, query), [locals, query]);
-  const visibleRemotes = useMemo(() => filterBranches(remotes, query), [remotes, query]);
-  // One flat list behind the two rendered groups: ↑↓ walk the rows as they read,
-  // crossing the Local → Remote boundary without a special case.
-  const navigable = useMemo(
-    () => [...visibleLocals, ...visibleRemotes],
-    [visibleLocals, visibleRemotes],
-  );
+  const { selected, locals, remotes, visibleDefault, visibleLocals, visibleRemotes, navigable } =
+    useBranchRows(branches, value, defaultSource, query);
+  const isDefault = isDefaultSource(value, defaultSource);
 
   const sync = useMemo(
     () => syncState({ branch: selected, fetching, fetchError, lastFetchAt }),
@@ -253,14 +239,29 @@ export default function SourceBranchField({
               }
             }}
             className="d-sel d-sel--mono ln-branch__field"
-            title={value ? `${value}${selectedAge ? ` · ${selectedAge}` : ""}` : undefined}
+            title={
+              isDefault
+                ? defaultSourceTitle(defaultSource, { fetching, fetchError, lastFetchAt })
+                : value
+                  ? `${value}${selectedAge ? ` · ${selectedAge}` : ""}`
+                  : undefined
+            }
             data-testid={`${testIdPrefix}-trigger`}
+            data-default={isDefault ? defaultSource.kind : undefined}
           >
-            <KindIcon kind={selected?.kind} size={13} />
+            {isDefault ? (
+              <DefaultSourceIcon source={defaultSource} />
+            ) : (
+              <KindIcon kind={selected?.kind} size={13} />
+            )}
             <span className="d-sel__val">
               {value || (triggerDisabled ? "Loading branches…" : "Select a branch")}
             </span>
-            {selectedAge && <span className="ln-sel__count">{selectedAge}</span>}
+            {isDefault ? (
+              <DefaultSourceChip source={defaultSource} fetching={fetching} testIdPrefix={testIdPrefix} />
+            ) : (
+              selectedAge && <span className="ln-sel__count">{selectedAge}</span>
+            )}
             <ChevronDown className="d-sel__chev" size={12} strokeWidth={1.5} aria-hidden />
           </button>
 
@@ -272,6 +273,8 @@ export default function SourceBranchField({
                 setCursor(0);
               }}
               onSearchKeyDown={onSearchKeyDown}
+              visibleDefault={visibleDefault}
+              defaultSource={defaultSource}
               visibleLocals={visibleLocals}
               visibleRemotes={visibleRemotes}
               localCount={locals.length}

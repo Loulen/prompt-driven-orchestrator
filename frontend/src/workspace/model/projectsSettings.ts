@@ -4,6 +4,8 @@
  * and the folder a new empty repository is created in.
  */
 
+import type { BranchRef } from "../../shared/generated/BranchRef";
+import { groupBranches } from "./branchSelect";
 import type { Project } from "./project";
 
 /**
@@ -129,4 +131,19 @@ export function projectsEntryOf(group: {
 }): ProjectsEntry {
   if (group.kind === "project") return { projectId: group.key.slice("project:".length) };
   return { draft: { name: group.label, members: group.repoPath ? [group.repoPath] : [] } };
+}
+
+/**
+ * The branches a repository may fix as its branche source in a Projet:
+ * its local branches, then its remote ones by their bare name (`develop`
+ * for `origin/develop`, which the cut prefers anyway), each once, `main` and
+ * `master` first. `HEAD` is no branch.
+ */
+export function fixableBranches(branches: BranchRef[]): string[] {
+  const { locals, remotes } = groupBranches(branches);
+  const names = [
+    ...locals.map((b) => b.name),
+    ...remotes.map((b) => b.name.slice(b.name.indexOf("/") + 1)),
+  ].filter((name) => name !== "" && name !== "HEAD");
+  return [...new Set(names)];
 }

@@ -249,14 +249,20 @@ export function InfoTab({
           <Banner tone="awaiting" title="Reached End" text={waitingForStartedNodesLabel(waiting)} />
         </div>
       )}
-      {/* #804 / ADR-0070 §1: a Trigger fire that could not refresh the remotes
-          before cutting. Not a failure — the Run ran, from the last state known
-          locally. git's own words in full on hover. */}
+      {/* #804 / ADR-0070 §1: a Trigger fire — or a launch on the default
+          branche source — that could not refresh the remotes before cutting.
+          Not a failure — the Run ran, from the last state known locally.
+          Without a remote, it says so: the local HEAD was the default. git's
+          own words in full on hover. */}
       {run?.source_fetch_error && (
         <div data-testid="run-source-fetch-error">
           <Banner
             tone="skipped"
-            title="Started on local state · fetch failed"
+            title={
+              run.source_fetch_error.kind === "no_remote"
+                ? "Started on the local HEAD · no remote"
+                : "Started on local state · fetch failed"
+            }
             text={run.source_branch ?? "source ref"}
           />
           <div className="ei-idline" title={run.source_fetch_error.message} data-testid="run-source-fetch-stderr">

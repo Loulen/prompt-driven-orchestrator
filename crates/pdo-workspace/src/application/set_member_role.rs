@@ -1,10 +1,12 @@
 //! Set the **Rôle de dépôt** of a member repository (CONTEXT.md): the
-//! default primary, included by default with its mode, or not included.
+//! default primary, included by default with its mode, or not included; and
+//! the **branche source** it fixes for the Runs of its Projet (ADR
+//! draft-la-branche-source-par-defaut-est-distante).
 
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
 use crate::domain::launch_defaults::RepoRole;
-use crate::domain::project::Project;
+use crate::domain::project::{member_branch, Project};
 
 use super::error::{WorkspaceError, WorkspaceResult};
 use super::ports::StorageError;
@@ -76,6 +78,50 @@ impl Workspace {
                 .await
                 .map_err(failed("exclude a repository from"))?,
         }
+        match self.projects.get(id).await.map_err(failed("reload"))? {
+            Some(project) => {
+                self.events.project_changed(id).await;
+                Ok(project)
+            }
+            None => Err(WorkspaceError::NotFound),
+        }
+    }
+}
+
+impl Workspace {
+    /// Fix the branche source of `path`, a member of the Projet `id`
+    /// (`Some(branch)`), or leave it to the default branch of its remote
+    /// (`None`, or a blank). A Run launched in the Projet without a branch
+    /// is cut from it, its tracking ref first, after a fetch.
+    pub async fn set_project_member_branch(
+        &self,
+        actor: &Actor,
+        id: &str,
+        path: &str,
+        branch: Option<&str>,
+    ) -> WorkspaceResult<Project> {
+        let failed = |what: &'static str| {
+            move |e: StorageError| StorageError(format!("failed to {what} project {id}: {e}"))
+        };
+        let path = path.trim();
+        let branch = member_branch(branch).map_err(WorkspaceError::Invalid)?;
+        let Some(project) = self.projects.get(id).await.map_err(failed("load"))? else {
+            return Err(WorkspaceError::NotFound);
+        };
+        if !project.has_member(path) {
+            return Err(WorkspaceError::Invalid(format!(
+                "`{path}` is not a repository of project {}",
+                project.name
+            )));
+        }
+        self.authorize(
+            actor,
+            Operation::new(ResourceKind::Project, Verb::Update).on(id),
+        )?;
+        self.projects
+            .set_source_branch(id, path, branch)
+            .await
+            .map_err(failed("set a source branch in"))?;
         match self.projects.get(id).await.map_err(failed("reload"))? {
             Some(project) => {
                 self.events.project_changed(id).await;
@@ -184,5 +230,55 @@ mod tests {
         let asked = f.host.asked();
         assert_eq!(asked[0].target.as_deref(), Some("p1"));
         assert_eq!(asked[0].verb, Verb::Update);
+    }
+
+    #[tokio::test]
+    async fn a_member_fixes_its_branch_and_a_blank_gives_it_back_to_the_remote() {
+        let f = seeded();
+        let project = f
+            .workspace
+            .set_project_member_branch(&Actor::LocalOperator, "p1", " /r/api ", Some(" develop "))
+            .await
+            .unwrap();
+        assert_eq!(project.source_branch_of("/r/api"), Some("develop"));
+        assert_eq!(project.source_branch_of("/r/web"), None);
+        let project = f
+            .workspace
+            .set_project_member_branch(&Actor::LocalOperator, "p1", "/r/api", Some(" "))
+            .await
+            .unwrap();
+        assert_eq!(project.source_branch_of("/r/api"), None);
+        assert_eq!(f.events.changed().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_branch_is_refused_off_a_member_on_a_bad_name_or_without_the_right() {
+        let f = seeded();
+        let err = f
+            .workspace
+            .set_project_member_branch(&Actor::LocalOperator, "p1", "/r/else", Some("main"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, WorkspaceError::Invalid(_)), "{err:?}");
+        let err = f
+            .workspace
+            .set_project_member_branch(&Actor::LocalOperator, "p1", "/r/api", Some("a b"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, WorkspaceError::Invalid(m) if m.contains("branch")),
+            "{err:?}"
+        );
+        let f = denying("read only");
+        let mut front = Project::named("p1", "Front");
+        front.members = vec!["/r/web".into()];
+        f.projects.seed(front);
+        let err = f
+            .workspace
+            .set_project_member_branch(&Actor::LocalOperator, "p1", "/r/web", Some("develop"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, WorkspaceError::Denied(_)));
+        assert!(f.projects.all()[0].source_branches.is_empty());
     }
 }

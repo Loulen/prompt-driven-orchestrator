@@ -877,6 +877,14 @@
   .set-rrow__role .d-sel {
     width: 100%;
   }
+  /* The source branch (CORE-380): the remote's default unless one is fixed. */
+  .set-rrow__branch {
+    flex: none;
+    width: 150px;
+  }
+  .set-rrow__branch .d-sel {
+    width: 100%;
+  }
   /* The column heads above the repositories. */
   .set-rrow--head {
     height: auto;

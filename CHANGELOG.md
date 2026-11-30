@@ -40,6 +40,32 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Extension UI API (a minor): `NewRunPrefill.origin`, a short text shown in a chip beside the
   Project (cut, whole in its tooltip), never recorded on the Run. The test extension's `new-run`
   page sets it.
+- A Run whose launch names no branch starts from the remote: the branch its repository fixes in
+  the Project (cut from its tracking ref, `origin/develop`), else the default branch of the remote
+  (`origin/HEAD`, e.g. `origin/main`), fetched by the daemon just before the cut; without a remote,
+  the local HEAD, and the Run says so ("Started on the local HEAD · no remote"). It holds for New
+  Run, `POST /runs`, `pdo run create --project` and each secondary repository. A branch chosen by
+  hand is still cut as it is, without a fetch; a Trigger keeps its branch, and a Run created from a
+  node session its fetch-free cut.
+- New Run: the Branch field opens on the default (`origin/main`, a globe, `default`), with
+  "Fetching origin…" while the form fetches; how fresh it is and how many commits it has over your
+  local branch are on hover. The quick pick lists it first, under Default, then the local branches,
+  "cut as they are". Without a remote: a disk, the local branch and an amber `local` chip, the
+  reason on hover.
+- Settings › Projects: a Source branch column, "remote default" unless a branch is fixed for the
+  repository by exception (`develop`).
+- Review: the source side opens on `origin/<source branch>` as it is at the moment of the Review,
+  compared like a pull request (from the merge base); the fork point and the local branch stay in
+  the list, under Other. A Run without a tracking branch opens on its fork point as before.
+- New seams: `PATCH /projects/{id}/members` also takes `source_branch` (a branch, or `null` back to
+  the remote's default; `role` becomes optional, a body naming neither is a 400), and
+  `pdo project member branch <id> <path> [<branch>|--clear]`; the Project's wire form gains
+  `source_branches` (`[{ path, branch }]`, absent when none), which `pdo project show` prints.
+  `GET /repos/branches`, `POST /repos/fetch` and `POST /repos/fast-forward` answer
+  `default_source` (`{ name, kind: remote|fixed|local_head, local, ahead_of_local }`), read from
+  the branch given in `?fixed=`. `GET /runs/{id}/refs` lists `upstream` and `source` (the local
+  branch) and makes `upstream` the `default_from` when it resolves; a Run cut on the default
+  branch records it as its `source_branch` (`origin/main`).
 
 ## 2.104.0
 

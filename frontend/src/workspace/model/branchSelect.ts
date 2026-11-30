@@ -1,11 +1,15 @@
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { BranchRef } from "../../shared/generated/BranchRef";
+import type { DefaultSource } from "../../shared/generated/DefaultSource";
 import type { FastForwardReason } from "../../shared/generated/FastForwardReason";
 import type { FastForwardRefusal } from "../../shared/generated/FastForwardRefusal";
 import type { FastForwardResult } from "../../shared/generated/FastForwardResult";
 
 /**
  * The branch a fresh repo seeds its source/base select with (#454, #571).
+ *
+ * The daemon's default branche source (ADR draft-la-branche-source-par-
+ * defaut-est-distante) comes first; a detached HEAD falls to the rule below.
  *
  * Never a remote while any local exists: `main` local → `master` local → first
  * local → (no local at all) a remote ending in `/main` → `/master` → first
@@ -16,13 +20,12 @@ import type { FastForwardResult } from "../../shared/generated/FastForwardResult
  * Shared by the primary select (`useLaunchTargets`) and every secondary row
  * (`SecondaryRepoRow`) so the two can never drift — this duplication was the
  * documented trap of #571.
- *
- * #802 leaves this rule ALONE on purpose (ADR-0070 §3): the default stays a
- * local branch even when it is behind. The écart is now visible, which is what
- * makes "you decide" a real offer instead of a shrug — but seeing it must not
- * rewrite the choice.
  */
-export function pickDefaultBranch(list: BranchRef[]): string | undefined {
+export function pickDefaultBranch(
+  list: BranchRef[],
+  defaultSource?: DefaultSource | null,
+): string | undefined {
+  if (defaultSource && defaultSource.name !== "HEAD") return defaultSource.name;
   const locals = list.filter((b) => b.kind === "local");
   const local =
     locals.find((b) => b.name === "main") ??

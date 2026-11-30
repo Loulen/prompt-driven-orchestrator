@@ -1,5 +1,5 @@
-//! `pdo project member`: attach or detach a repository, or set its Rôle de
-//! dépôt (CONTEXT.md), over `/projects/{id}/members`.
+//! `pdo project member`: attach or detach a repository, set its Rôle de
+//! dépôt (CONTEXT.md) or its branche source, over `/projects/{id}/members`.
 
 use anyhow::Result;
 use clap::{Subcommand, ValueEnum};
@@ -8,7 +8,7 @@ use pdo_platform::adapters::cli::daemon::{
 };
 use serde_json::json;
 
-use super::render::{members_line, role_line};
+use super::render::{branch_line, members_line, role_line};
 
 #[derive(Subcommand, Debug)]
 pub enum MemberAction {
@@ -34,6 +34,20 @@ pub enum MemberAction {
         path: String,
         #[arg(value_enum)]
         role: RoleArg,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Fix the source branch a Run launched in the Project without a branch
+    /// is cut from (its tracking ref first, after a fetch). Without BRANCH,
+    /// or with --clear, back to the default branch of the remote
+    /// (origin/HEAD).
+    Branch {
+        id: String,
+        path: String,
+        branch: Option<String>,
+        /// Back to the default branch of the remote.
+        #[arg(long, conflicts_with = "branch")]
+        clear: bool,
         #[arg(long)]
         json: bool,
     },
@@ -87,6 +101,28 @@ pub(super) fn member(daemon: &Daemon, action: MemberAction) -> Result<()> {
                 print_json(&project);
             } else {
                 println!("{path}: {}", role_line(&project, &path));
+            }
+            return Ok(());
+        }
+        MemberAction::Branch {
+            id,
+            path,
+            branch,
+            clear: _,
+            json,
+        } => {
+            let path = member_path(&path)?;
+            let project = daemon
+                .patch(
+                    &format!("/projects/{}/members", segment(&id)),
+                    &json!({ "path": path, "source_branch": branch }),
+                )?
+                .ok()?
+                .json()?;
+            if json {
+                print_json(&project);
+            } else {
+                println!("{path}: {}", branch_line(&project, &path));
             }
             return Ok(());
         }

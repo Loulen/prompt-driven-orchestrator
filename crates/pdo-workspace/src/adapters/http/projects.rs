@@ -194,19 +194,49 @@ pub(super) async fn remove_member<S: ProjectSettings>(
     }
 }
 
-/// `PATCH /projects/{id}/members`: the Rôle de dépôt of one member.
+/// `PATCH /projects/{id}/members`: the Rôle de dépôt of one member, and the
+/// branche source it fixes. A body naming neither is a 400.
 pub(super) async fn set_member_role<S: ProjectSettings>(
     State(http): State<Http<S>>,
     Extension(actor): Extension<Actor>,
     AxumPath(project_id): AxumPath<String>,
     Json(req): Json<ProjectMemberRoleRequest>,
 ) -> Response {
-    match http
-        .workspace
-        .set_project_member_role(&actor, &project_id, &req.path, req.role.into())
-        .await
-    {
-        Ok(project) => project_json::<S>(&http, project).await,
-        Err(e) => failure(e),
+    if req.role.is_none() && req.source_branch.is_none() {
+        return error_body(
+            axum::http::StatusCode::BAD_REQUEST,
+            "name a `role` or a `source_branch` for the repository".to_string(),
+        );
+    }
+    // A bad branch name is refused before anything is written.
+    if let Some(branch) = &req.source_branch {
+        if let Err(message) = crate::domain::project::member_branch(branch.as_deref()) {
+            return error_body(axum::http::StatusCode::BAD_REQUEST, message);
+        }
+    }
+    let mut project = None;
+    if let Some(role) = req.role {
+        match http
+            .workspace
+            .set_project_member_role(&actor, &project_id, &req.path, role.into())
+            .await
+        {
+            Ok(updated) => project = Some(updated),
+            Err(e) => return failure(e),
+        }
+    }
+    if let Some(branch) = &req.source_branch {
+        match http
+            .workspace
+            .set_project_member_branch(&actor, &project_id, &req.path, branch.as_deref())
+            .await
+        {
+            Ok(updated) => project = Some(updated),
+            Err(e) => return failure(e),
+        }
+    }
+    match project {
+        Some(project) => project_json::<S>(&http, project).await,
+        None => failure(crate::application::WorkspaceError::NotFound),
     }
 }

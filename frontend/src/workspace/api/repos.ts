@@ -75,10 +75,19 @@ export function fetchRepoRemote(path: string): Promise<RepoRemote> {
   });
 }
 
-export function listBranches(repoPath: string): Promise<BranchList> {
+/**
+ * The query of the branch verbs: the repository, and the branch it fixes in
+ * the Projet of the launch, so the answer's `default_source` is read from it.
+ */
+function branchQuery(repoPath: string, fixed?: string): string {
+  const query = `path=${encodeURIComponent(repoPath)}`;
+  return fixed ? `${query}&fixed=${encodeURIComponent(fixed)}` : query;
+}
+
+export function listBranches(repoPath: string, fixed?: string): Promise<BranchList> {
   return request<BranchList>(
     "GET",
-    `/repos/branches?path=${encodeURIComponent(repoPath)}`,
+    `/repos/branches?${branchQuery(repoPath, fixed)}`,
     { label: "GET /repos/branches" },
   );
 }
@@ -95,10 +104,10 @@ export function listBranches(repoPath: string): Promise<BranchList> {
  * Only one fetch per repo runs at a time daemon-side: overlapping asks (form opened,
  * repo changed, sync clicked) join the one in flight.
  */
-export function fetchRemotes(repoPath: string): Promise<BranchList> {
+export function fetchRemotes(repoPath: string, fixed?: string): Promise<BranchList> {
   return request<BranchList>(
     "POST",
-    `/repos/fetch?path=${encodeURIComponent(repoPath)}`,
+    `/repos/fetch?${branchQuery(repoPath, fixed)}`,
     { label: "Fetching remotes", silent: true },
   );
 }
@@ -117,12 +126,13 @@ export function fetchRemotes(repoPath: string): Promise<BranchList> {
 export async function fastForwardBranch(
   repoPath: string,
   branch: string,
+  fixed?: string,
 ): Promise<FastForwardOutcome> {
   let resp: Response;
   try {
     resp = await request<Response>(
       "POST",
-      `/repos/fast-forward?path=${encodeURIComponent(repoPath)}`,
+      `/repos/fast-forward?${branchQuery(repoPath, fixed)}`,
       { body: { branch }, responseMode: "raw", label: "Fast-forwarding branch" },
     );
   } catch (e) {

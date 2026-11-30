@@ -117,6 +117,41 @@ pub fn collect(
         iter: None,
     });
 
+    // The remote branche source, as it is now, then its local namesake: the
+    // Review compares to what a pull request would (ADR draft-la-branche-
+    // source-par-defaut-est-distante). Listed only when git knows them.
+    let mut upstream_listed = false;
+    if let Some(upstream) = upstream_ref(run_state) {
+        if let Some(sha) = sha_of(&format!("refs/remotes/{upstream}")) {
+            upstream_listed = true;
+            refs.push(RunRef {
+                id: UPSTREAM_ID.to_string(),
+                kind: RefKind::Upstream,
+                label: upstream.clone(),
+                sha: Some(sha),
+                git_ref: upstream,
+                node_id: None,
+                node_name: None,
+                iter: None,
+            });
+        }
+    }
+    if let Some(local) = local_source_ref(run_state) {
+        if let Some(sha) = sha_of(&local) {
+            let bare = local.strip_prefix("refs/heads/").unwrap_or(&local);
+            refs.push(RunRef {
+                id: LOCAL_SOURCE_ID.to_string(),
+                kind: RefKind::Source,
+                label: format!("{bare} (local)"),
+                sha: Some(sha),
+                git_ref: local.clone(),
+                node_id: None,
+                node_name: None,
+                iter: None,
+            });
+        }
+    }
+
     for d in deliveries_in_log(events) {
         let name = node_name(run_state, &d.node_id);
         refs.push(RunRef {
@@ -210,7 +245,11 @@ pub fn collect(
     RunRefs {
         refs,
         deliveries,
-        default_from: FORK_ID,
+        default_from: if upstream_listed {
+            UPSTREAM_ID
+        } else {
+            FORK_ID
+        },
         default_to,
     }
 }
@@ -237,6 +276,18 @@ pub fn resolve_id(run_id: &str, run_state: &RunState, events: &[Event], id: &str
     }
     if id == TIP_ID {
         return Resolved::Git(tip_branch(run_id));
+    }
+    if id == UPSTREAM_ID {
+        return match upstream_ref(run_state) {
+            Some(upstream) => Resolved::Git(format!("refs/remotes/{upstream}")),
+            None => Resolved::Unknown,
+        };
+    }
+    if id == LOCAL_SOURCE_ID {
+        return match local_source_ref(run_state) {
+            Some(local) => Resolved::Git(local),
+            None => Resolved::Unknown,
+        };
     }
     if id == WORKTREE_ID {
         return Resolved::Worktree;
@@ -277,11 +328,16 @@ pub fn resolve_id(run_id: &str, run_state: &RunState, events: &[Event], id: &str
     Resolved::NotAnId
 }
 
-/// `true` when the pair is the fork → tip (or fork → worktree, #835) default,
-/// which is compared three-dot (merge-base) like the LOC stat. `None` = the
-/// side was not given.
+/// `true` when the pair compares the Run's work to its source: the fork
+/// point or a branche source (remote or local) → the tip or the working tree
+/// (#835). Compared three-dot (merge-base), like the LOC stat and a pull
+/// request: what the source gained since the fork is not the Run's work.
+/// `None` = the side was not given.
 pub fn is_default_pair(from: Option<&str>, to: Option<&str>) -> bool {
-    matches!(from, None | Some(FORK_ID)) && matches!(to, None | Some(TIP_ID) | Some(WORKTREE_ID))
+    matches!(
+        from,
+        None | Some(FORK_ID) | Some(UPSTREAM_ID) | Some(LOCAL_SOURCE_ID)
+    ) && matches!(to, None | Some(TIP_ID) | Some(WORKTREE_ID))
 }
 
 #[cfg(test)]
@@ -568,5 +624,57 @@ mod tests {
             Some("node:a:1:after")
         ));
         assert!(!is_default_pair(None, Some("abc123")));
+        assert!(is_default_pair(Some("upstream"), Some("worktree")));
+        assert!(is_default_pair(Some("source"), Some("tip")));
+    }
+
+    #[test]
+    fn the_remote_source_is_offered_and_becomes_the_default_source() {
+        let events = two_deliveries_and_a_live_node();
+        let state = project(&events).unwrap();
+        let sha_of = |r: &str| -> Option<String> {
+            match r {
+                "refs/remotes/origin/main" => Some("9c41d07".into()),
+                "refs/heads/main" => Some("3f3f3e5".into()),
+                _ => None,
+            }
+        };
+        let refs = collect(RUN, &state, &events, &sha_of, Some(Some("tree")));
+        assert_eq!(refs.refs[1].id, "upstream");
+        assert_eq!(refs.refs[1].label, "origin/main");
+        assert_eq!(refs.refs[1].sha.as_deref(), Some("9c41d07"));
+        assert_eq!(refs.refs[2].id, "source");
+        assert_eq!(refs.refs[2].label, "main (local)");
+        assert_eq!(refs.default_from, "upstream");
+        assert_eq!(refs.default_to, "worktree");
+        assert_eq!(
+            resolve_id(RUN, &state, &events, "upstream"),
+            Resolved::Git("refs/remotes/origin/main".into())
+        );
+        assert_eq!(
+            resolve_id(RUN, &state, &events, "source"),
+            Resolved::Git("refs/heads/main".into())
+        );
+    }
+
+    #[test]
+    fn a_tracking_source_is_its_own_remote_and_without_one_the_fork_stays_default() {
+        let events = two_deliveries_and_a_live_node();
+        let mut state = project(&events).unwrap();
+        state.source_branch = Some("origin/develop".into());
+        assert_eq!(upstream_ref(&state).as_deref(), Some("origin/develop"));
+        assert_eq!(
+            local_source_ref(&state).as_deref(),
+            Some("refs/heads/develop")
+        );
+        let refs = collect(RUN, &state, &events, &|_| None, None);
+        assert!(refs.refs.iter().all(|r| r.id != "upstream"));
+        assert_eq!(refs.default_from, "fork");
+        state.source_branch = None;
+        assert_eq!(upstream_ref(&state), None);
+        assert_eq!(
+            resolve_id(RUN, &state, &events, "upstream"),
+            Resolved::Unknown
+        );
     }
 }

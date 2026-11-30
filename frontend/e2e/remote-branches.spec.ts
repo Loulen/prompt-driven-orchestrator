@@ -6,9 +6,10 @@ import * as path from "node:path";
 import { cleanupRuns, pickPipeline } from "./helpers";
 
 // Layer 3b (real browser ↔ real daemon) for #571. The New Run source-branch
-// select must offer remote-tracking refs in a "Remote" group, default to a local
-// branch, and post the chosen remote ref VERBATIM (`origin/…`, no stripping) —
-// all resolved locally, no `git fetch`. This is the only level that proves the
+// select must offer remote-tracking refs in a "Remote" group, default to the
+// branch of the remote (`origin/HEAD`, CORE-380: the default branche source is
+// remote, in a "Default" group of its own), and post the chosen remote ref
+// VERBATIM (`origin/…`, no stripping). This is the only level that proves the
 // modal→daemon contract end to end without a mock.
 //
 // The pipeline is seeded into the DAEMON's workspace (fetchPipelines is
@@ -96,7 +97,7 @@ test.afterAll(async () => {
   fs.rmSync(PROMPTS_DIR, { recursive: true, force: true });
 });
 
-test("offers remote branches grouped, defaults local, launches one verbatim", async ({
+test("offers remote branches grouped, defaults to the remote's, launches one verbatim", async ({
   page,
   baseURL,
 }) => {
@@ -111,25 +112,28 @@ test("offers remote branches grouped, defaults local, launches one verbatim", as
   const branchField = page.getByTestId("source-branch-trigger");
   await expect(branchField).toBeVisible({ timeout: 10_000 });
 
-  // Default lands on the LOCAL main — never a remote while a local exists.
-  await expect(branchField).toContainText("main");
+  // CORE-380: the default is the default branch of the remote, `origin/main`.
+  await expect(branchField).toContainText("origin/main");
+  await expect(branchField).toHaveAttribute("data-default", "remote");
 
   await branchField.click();
   const picker = page.getByTestId("source-branch-popover");
   await expect(picker).toBeVisible();
 
-  // Two groups: Local (main, local-branch) and Remote (origin/feature-remote-only).
-  // Each group header reads its label and its count ("Local 2").
-  await expect(picker.getByText(/^Local\s*\d+$/)).toHaveCount(1);
-  await expect(picker.getByText(/^Remote\s*\d+$/)).toHaveCount(1);
+  // Three groups: Default (origin/main), Local (main, local-branch) and Remote
+  // (origin/feature-remote-only). Each group header reads its label and its
+  // count ("Local 2"), then its note.
+  await expect(picker.getByText(/^Default\s*1\b/)).toHaveCount(1);
+  await expect(picker.getByText(/^Local\s*2\b/)).toHaveCount(1);
+  await expect(picker.getByText(/^Remote\s*1\b/)).toHaveCount(1);
   const option = (name: string) =>
     picker.locator(`[data-testid="source-branch-option"][data-branch="${name}"]`);
   await expect(option("main")).toHaveCount(1);
   await expect(option("local-branch")).toHaveCount(1);
   await expect(option("origin/feature-remote-only")).toHaveCount(1);
 
-  // Deduped / filtered out: no origin/main twin, no symref.
-  await expect(option("origin/main")).toHaveCount(0);
+  // The default once, in its own group; no symref.
+  await expect(option("origin/main")).toHaveCount(1);
   await expect(option("origin/HEAD")).toHaveCount(0);
   await expect(option("origin")).toHaveCount(0);
 

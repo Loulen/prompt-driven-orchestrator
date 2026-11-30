@@ -33,6 +33,12 @@ pub const FORK_ID: &str = "fork";
 pub const TIP_ID: &str = "tip";
 /// The Run's shared working tree — commits plus uncommitted edits (#835).
 pub const WORKTREE_ID: &str = "worktree";
+/// The remote branche source, `origin/<branche source>` as it is at the
+/// moment of the Review: the default source of the Review page (ADR
+/// draft-la-branche-source-par-defaut-est-distante).
+pub const UPSTREAM_ID: &str = "upstream";
+/// The local branch of the same name as the branche source.
+pub const LOCAL_SOURCE_ID: &str = "source";
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[ts(export, rename = "RunRefKind")]
@@ -45,6 +51,10 @@ pub enum RefKind {
     Live,
     /// The Run's shared working tree, uncommitted edits included (#835).
     Worktree,
+    /// `origin/<branche source>`, as it is now.
+    Upstream,
+    /// The local branch of the branche source's name.
+    Source,
 }
 
 /// One Run ref, as the UI and the CLI see it.
@@ -137,6 +147,32 @@ pub fn fork_base(run_state: &RunState) -> &str {
         .as_deref()
         .or(run_state.source_branch.as_deref())
         .unwrap_or("HEAD")
+}
+
+/// The remote of the Run's branche source: the source itself when it is a
+/// tracking ref of `origin`, else `origin/<source>`. `None` without a
+/// branche source (a Run cut from the local HEAD). Pure: whether it exists
+/// is the caller's to ask git.
+pub fn upstream_ref(run_state: &RunState) -> Option<String> {
+    let source = run_state
+        .source_branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    Some(if source.starts_with("origin/") {
+        source.to_string()
+    } else {
+        format!("origin/{source}")
+    })
+}
+
+/// The local branch of the branche source's name (`main` for `origin/main`),
+/// as a full ref so a tag or a tracking ref of the same name never stands in
+/// for it.
+pub fn local_source_ref(run_state: &RunState) -> Option<String> {
+    let upstream = upstream_ref(run_state)?;
+    let bare = upstream.strip_prefix("origin/").unwrap_or(&upstream);
+    Some(format!("refs/heads/{bare}"))
 }
 
 pub fn before_id(node_id: &str, iter: i64) -> String {

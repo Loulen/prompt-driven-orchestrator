@@ -10,6 +10,7 @@ use pdo_kernel::extension_host::GitCredentials;
 use crate::domain::branches::{BranchList, FetchError};
 use crate::domain::browse::{BrowseEntry, BrowseRootError};
 use crate::domain::clone::CloneFailure;
+use crate::domain::default_source::DefaultSource;
 use crate::domain::fast_forward::{FastForwardDone, FastForwardRefused};
 use crate::domain::project::{DeletedProject, Project, StoredSetting};
 use crate::domain::provisioning::{
@@ -76,6 +77,14 @@ pub trait ProjectRepository: Send + Sync {
         id: &'a str,
         path: &'a str,
         read_only: Option<bool>,
+    ) -> BoxFuture<'a, StoreResult<()>>;
+    /// Fix the branche source of the member `path` (`Some(branch)`), or
+    /// leave it to the default branch of its remote (`None`).
+    fn set_source_branch<'a>(
+        &'a self,
+        id: &'a str,
+        path: &'a str,
+        branch: Option<&'a str>,
     ) -> BoxFuture<'a, StoreResult<()>>;
     /// Attach a path that is not yet a member of this Projet.
     fn add_member<'a>(&'a self, id: &'a str, path: &'a str) -> BoxFuture<'a, StoreResult<()>>;
@@ -176,6 +185,9 @@ pub trait Git: Send + Sync {
         repo: &'a Path,
         credentials: &'a GitCredentials,
     ) -> BoxFuture<'a, Option<FetchError>>;
+    /// The default branche source of `repo`, `fixed` being the branch it
+    /// fixes in a Projet, read from its local refs.
+    fn default_source(&self, repo: &Path, fixed: Option<&str>) -> DefaultSource;
     /// Whether `branch` is a local branch of `repo`.
     fn is_local_branch(&self, repo: &Path, branch: &str) -> bool;
     fn fast_forward(

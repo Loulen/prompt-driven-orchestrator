@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use crate::application::ports::*;
 use crate::domain::launch_defaults::IncludedRepo;
-use crate::domain::project::{DeletedProject, Project, StoredSetting};
+use crate::domain::project::{DeletedProject, MemberBranch, Project, StoredSetting};
 use crate::domain::provisioning::{ProvisioningRules, ProvisioningScope};
 
 use super::ready;
@@ -121,6 +121,23 @@ impl ProjectRepository for InMemoryProjects {
         });
         ready(Ok(()))
     }
+    fn set_source_branch<'a>(
+        &'a self,
+        id: &'a str,
+        path: &'a str,
+        branch: Option<&'a str>,
+    ) -> BoxFuture<'a, StoreResult<()>> {
+        self.with(id, |p| {
+            p.source_branches.retain(|fixed| fixed.path != path);
+            if let Some(branch) = branch {
+                p.source_branches.push(MemberBranch {
+                    path: path.to_string(),
+                    branch: branch.to_string(),
+                });
+            }
+        });
+        ready(Ok(()))
+    }
     fn add_member<'a>(&'a self, id: &'a str, path: &'a str) -> BoxFuture<'a, StoreResult<()>> {
         self.with(id, |p| p.members.push(path.to_string()));
         ready(Ok(()))
@@ -129,6 +146,7 @@ impl ProjectRepository for InMemoryProjects {
         self.with(id, |p| {
             p.members.retain(|m| m != path);
             p.included.retain(|repo| repo.path != path);
+            p.source_branches.retain(|fixed| fixed.path != path);
         });
         ready(Ok(()))
     }

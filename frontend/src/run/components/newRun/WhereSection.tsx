@@ -7,7 +7,7 @@ import SourceBranchField from "../../../workspace/components/SourceBranchField";
 import ProjectEditModal from "../../../workspace/components/ProjectEditModal";
 import { useProjectRights } from "../../../workspace/store/useProjectRights";
 import type { NewRunForm } from "../../store/newRun/useNewRunForm";
-import type { Project } from "../../../workspace/model/project";
+import { memberBranchOf, type Project } from "../../../workspace/model/project";
 import { useRunCreationRightsStore } from "../../store/runCreationRightsStore";
 import { hiddenProjectsNote, isRestricted, repoGroups } from "../../model/runCreationRights";
 import { projectDefaultSecondaries, projectRepoGroups } from "../../model/launchProject";
@@ -38,7 +38,7 @@ function DefaultPill({ of, testId }: { of: string; testId?: string }) {
  */
 export default function WhereSection({ form, repoExplorerStartPath }: { form: NewRunForm; repoExplorerStartPath?: string }) {
   const {
-    branches, branchesLoading, sourceBranch, setSourceBranch, lastFetchAt, branchFetchError,
+    branches, defaultSource, branchesLoading, sourceBranch, setSourceBranch, lastFetchAt, branchFetchError,
     branchesFetching, refetchRemotes, rereadBranches, fastForward, targetRepo, repoValid,
     repoError, repoValidating, handleRepoChange, mode, secondaryRepos,
     recentRepos, updateSecondary, removeSecondary, addSecondary, settings,
@@ -217,6 +217,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
               value={sourceBranch}
               onChange={setSourceBranch}
               branches={branches}
+              defaultSource={defaultSource}
               loading={branchesLoading}
               fetching={branchesFetching}
               lastFetchAt={lastFetchAt}
@@ -250,6 +251,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
                     onRemove={removeSecondary}
                     home={home}
                     also={also}
+                    fixedBranch={memberBranchOf(launchProject, path)}
                     inProject
                   />
                 );

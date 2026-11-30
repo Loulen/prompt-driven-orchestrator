@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   createProject: vi.fn(),
   updateProject: vi.fn(),
   setProjectMemberRole: vi.fn(),
+  setProjectMemberBranch: vi.fn(),
+  listBranches: vi.fn(),
   addProjectMember: vi.fn(),
   removeProjectMember: vi.fn(),
   deleteProject: vi.fn(),
@@ -27,12 +29,14 @@ vi.mock("../../api/projects", () => ({
   createProject: api.createProject,
   updateProject: api.updateProject,
   setProjectMemberRole: api.setProjectMemberRole,
+  setProjectMemberBranch: api.setProjectMemberBranch,
   addProjectMember: api.addProjectMember,
   removeProjectMember: api.removeProjectMember,
   deleteProject: api.deleteProject,
 }));
 vi.mock("../../api/repos", () => ({
   createRepo: api.createRepo,
+  listBranches: api.listBranches,
   validateRepo: api.validateRepo,
   fetchRepoRemote: api.fetchRepoRemote,
   fetchRecentRepos: api.fetchRecentRepos,
@@ -108,6 +112,15 @@ beforeEach(() => {
   api.createProject.mockImplementation(async (name: string, members: string[]) => ({ id: "p9", name, members }));
   api.updateProject.mockResolvedValue({});
   api.setProjectMemberRole.mockResolvedValue({});
+  api.setProjectMemberBranch.mockResolvedValue({});
+  api.listBranches.mockResolvedValue({
+    branches: [
+      { name: "main", kind: "local", upstream: "origin/main", ahead: 0, behind: 0, head: true, last_commit_at: null, last_commit_subject: null },
+      { name: "origin/develop", kind: "remote", upstream: null, ahead: null, behind: null, head: false, last_commit_at: null, last_commit_subject: null },
+    ],
+    last_fetch_at: null,
+    fetch_error: null,
+  });
   api.addProjectMember.mockResolvedValue({});
   api.removeProjectMember.mockResolvedValue({});
   api.deleteProject.mockResolvedValue(undefined);
@@ -366,7 +379,7 @@ describe("ProjectsPanel", () => {
   it("sets the role of each repository, and removes one", async () => {
     renderPanel({ entry: { projectId: "p1" } });
     const role = (path: string) => within(row(path)).getByTestId("project-repo-role");
-    expect(screen.getByTestId("project-repo-head")).toHaveTextContent(/Repository\s*Role\s*Remote/);
+    expect(screen.getByTestId("project-repo-head")).toHaveTextContent(/Repository\s*Role\s*Source branch\s*Remote/);
     expect(role("/home/me/code/shop-web")).toHaveTextContent("Primary");
     expect(role("/home/me/code/shop-api")).toHaveTextContent("Not included");
 
@@ -385,6 +398,21 @@ describe("ProjectsPanel", () => {
     fireEvent.click(within(row("/home/me/code/shop-api")).getByTestId("project-repo-remove"));
     await waitFor(() =>
       expect(api.removeProjectMember).toHaveBeenCalledWith("p1", "/home/me/code/shop-api"),
+    );
+  });
+
+  it("fixes the source branch of a repository by exception, the remote's default otherwise (CORE-380)", async () => {
+    renderPanel({ entry: { projectId: "p1" } });
+    const branch = (path: string) => within(row(path)).getByTestId("project-repo-branch");
+    expect(branch("/home/me/code/shop-api")).toHaveTextContent("remote default");
+    const trigger = within(branch("/home/me/code/shop-api")).getByRole("button", {
+      name: "Source branch of /home/me/code/shop-api",
+    });
+    fireEvent.click(trigger);
+    await waitFor(() => expect(screen.getByRole("option", { name: /develop/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("option", { name: /develop/ }));
+    await waitFor(() =>
+      expect(api.setProjectMemberBranch).toHaveBeenCalledWith("p1", "/home/me/code/shop-api", "develop"),
     );
   });
 

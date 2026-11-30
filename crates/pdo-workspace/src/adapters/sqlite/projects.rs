@@ -6,7 +6,7 @@ use sqlx::{Row, SqlitePool};
 
 use crate::application::ports::{BoxFuture, ProjectRepository, StorageError, StoreResult};
 use crate::domain::launch_defaults::IncludedRepo;
-use crate::domain::project::{project_id, DeletedProject, Project, StoredSetting};
+use crate::domain::project::{project_id, DeletedProject, MemberBranch, Project, StoredSetting};
 
 /// A new Projet id, stamped with the current UTC time.
 pub fn generate_project_id() -> String {
@@ -19,7 +19,11 @@ fn stored(text: Option<String>) -> Option<StoredSetting> {
 }
 
 fn row_to_project(row: &sqlx::sqlite::SqliteRow, members: Members) -> Project {
-    let Members { members, included } = members;
+    let Members {
+        members,
+        included,
+        source_branches,
+    } = members;
     Project {
         id: row.get("id"),
         name: row.get("name"),
@@ -35,6 +39,7 @@ fn row_to_project(row: &sqlx::sqlite::SqliteRow, members: Members) -> Project {
             .unwrap_or(None)
             .filter(|s| !s.is_empty()),
         included,
+        source_branches,
         attributes: Default::default(),
     }
 }
@@ -43,6 +48,7 @@ fn row_to_project(row: &sqlx::sqlite::SqliteRow, members: Members) -> Project {
 struct Members {
     members: Vec<String>,
     included: Vec<IncludedRepo>,
+    source_branches: Vec<MemberBranch>,
 }
 
 /// The stored form of an inclusion: `NULL` (not included), `rw`, `ro`.
@@ -52,7 +58,8 @@ fn inclusion_text(read_only: Option<bool>) -> Option<&'static str> {
 
 async fn members_of(db: &SqlitePool, project_id: &str) -> Result<Members, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT path, included FROM project_members WHERE project_id = ? ORDER BY rowid ASC",
+        "SELECT path, included, source_branch FROM project_members WHERE project_id = ? \
+         ORDER BY rowid ASC",
     )
     .bind(project_id)
     .fetch_all(db)
@@ -60,6 +67,7 @@ async fn members_of(db: &SqlitePool, project_id: &str) -> Result<Members, sqlx::
     let mut members = Members {
         members: Vec::with_capacity(rows.len()),
         included: Vec::new(),
+        source_branches: Vec::new(),
     };
     for row in &rows {
         let path: String = row.get("path");
@@ -70,9 +78,31 @@ async fn members_of(db: &SqlitePool, project_id: &str) -> Result<Members, sqlx::
                 read_only: mode == "ro",
             });
         }
+        let branch: Option<String> = row.get("source_branch");
+        if let Some(branch) = branch.filter(|b| !b.trim().is_empty()) {
+            members.source_branches.push(MemberBranch {
+                path: path.clone(),
+                branch,
+            });
+        }
         members.members.push(path);
     }
     Ok(members)
+}
+
+async fn set_source_branch(
+    db: &SqlitePool,
+    project_id: &str,
+    path: &str,
+    branch: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE project_members SET source_branch = ? WHERE project_id = ? AND path = ?")
+        .bind(branch)
+        .bind(project_id)
+        .bind(path)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 async fn set_inclusion(
@@ -311,6 +341,14 @@ impl ProjectRepository for SqliteProjects {
         read_only: Option<bool>,
     ) -> BoxFuture<'a, StoreResult<()>> {
         Box::pin(async move { store(set_inclusion(&self.db, id, path, read_only).await) })
+    }
+    fn set_source_branch<'a>(
+        &'a self,
+        id: &'a str,
+        path: &'a str,
+        branch: Option<&'a str>,
+    ) -> BoxFuture<'a, StoreResult<()>> {
+        Box::pin(async move { store(set_source_branch(&self.db, id, path, branch).await) })
     }
     fn add_member<'a>(&'a self, id: &'a str, path: &'a str) -> BoxFuture<'a, StoreResult<()>> {
         Box::pin(async move { store(add_member(&self.db, id, path).await) })

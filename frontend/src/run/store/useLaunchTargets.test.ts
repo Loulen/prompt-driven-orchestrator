@@ -168,6 +168,40 @@ describe("useLaunchTargets — the branches", () => {
     });
   }
 
+  it("seeds the default branche source the daemon names, read from the Projet's branch (CORE-380)", async () => {
+    listBranchesReturns([local("main"), local("develop")], {
+      default_source: { name: "origin/develop", kind: "fixed", local: "develop", ahead_of_local: 2 },
+    });
+    const { result } = renderHook(() =>
+      useLaunchTargets(true, (repo) => (repo === "/home/user/project" ? "develop" : undefined)),
+    );
+    await load(result, "/home/user/project");
+    expect(repos.listBranches).toHaveBeenCalledWith("/home/user/project", "develop");
+    expect(repos.fetchRemotes).toHaveBeenCalledWith("/home/user/project", "develop");
+    expect(result.current.sourceBranch).toBe("origin/develop");
+    expect(result.current.defaultSource?.kind).toBe("fixed");
+  });
+
+  it("replaces a seeded default by the new one when the Projet's branch changes (CORE-380)", async () => {
+    listBranchesReturns([local("main")], {
+      default_source: { name: "origin/main", kind: "remote", local: "main", ahead_of_local: 0 },
+    });
+    const project: { fixed?: string } = {};
+    const { result } = renderHook(() => useLaunchTargets(true, () => project.fixed));
+    await load(result, "/r");
+    expect(result.current.sourceBranch).toBe("origin/main");
+    project.fixed = "develop";
+    listBranchesReturns([local("main"), local("develop")], {
+      default_source: { name: "origin/develop", kind: "fixed", local: "develop", ahead_of_local: 0 },
+    });
+    await load(result, "/r");
+    expect(result.current.sourceBranch).toBe("origin/develop");
+    // A branch picked by hand stays.
+    act(() => result.current.setSourceBranch("main"));
+    await load(result, "/r");
+    expect(result.current.sourceBranch).toBe("main");
+  });
+
   it("lists the target repo's branches", async () => {
     const { result } = setup();
     await load(result, "/home/user/project");

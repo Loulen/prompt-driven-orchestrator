@@ -8,6 +8,7 @@
 
 pub mod branches;
 pub mod clone;
+pub mod default_source;
 pub mod fast_forward;
 pub mod fetch;
 pub mod manifest;
@@ -23,6 +24,7 @@ use pdo_kernel::extension_host::GitCredentials;
 use crate::application::ports::{BoxFuture, Git};
 use crate::domain::branches::{BranchList, FetchError};
 use crate::domain::clone::CloneFailure;
+use crate::domain::default_source::DefaultSource;
 use crate::domain::fast_forward::{FastForwardDone, FastForwardRefused};
 use crate::domain::scaffold::{ScaffoldFile, ScaffoldOutcome};
 
@@ -45,6 +47,10 @@ impl Git for GitCli {
         credentials: &'a GitCredentials,
     ) -> BoxFuture<'a, Option<FetchError>> {
         Box::pin(fetch::fetch_all_remotes(repo, &credentials.env))
+    }
+
+    fn default_source(&self, repo: &Path, fixed: Option<&str>) -> DefaultSource {
+        default_source::default_source(repo, fixed)
     }
 
     fn is_local_branch(&self, repo: &Path, branch: &str) -> bool {

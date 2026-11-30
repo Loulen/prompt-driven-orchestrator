@@ -15,6 +15,7 @@
 //! attributes, then its start ([`launch`]), or its failure when nothing would
 //! start it (CORE-241).
 
+mod default_branch;
 pub mod freeze;
 mod launch;
 mod materialize;
@@ -102,6 +103,9 @@ impl Runs {
                 return denied.into_response();
             }
         }
+        // A repository that names no branch: its default, fetched first.
+        self.apply_default_branches(actor, &mut req, session.is_some())
+            .await;
         // Then each extension checks its value, before any effect.
         if let Err(refusal) =
             self.extensions()

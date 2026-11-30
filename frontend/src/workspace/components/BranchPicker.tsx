@@ -1,11 +1,14 @@
 /**
- * The quick pick of the source-branch field (#571, #802): a filter, the local
- * and remote groups, and a footer saying how fresh the list is.
+ * The quick pick of the source-branch field (#571, #802): a filter, the
+ * default branche source (ADR draft-la-branche-source-par-defaut-est-
+ * distante), the local and remote groups, and a footer saying how fresh the
+ * list is.
  */
 
-import { Cloud, GitBranch, Laptop, Search } from "lucide-react";
+import { Cloud, GitBranch, Globe, HardDrive, Laptop, Search } from "lucide-react";
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { BranchRef } from "../../shared/generated/BranchRef";
+import type { DefaultSource } from "../../shared/generated/DefaultSource";
 import { branchGap, highlightSegments } from "../model/branchSelect";
 import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 import { relativeLong } from "../../shared/ui/kit/relativeDateFormat";
@@ -15,6 +18,9 @@ interface BranchPickerProps {
   query: string;
   onQueryChange: (query: string) => void;
   onSearchKeyDown: (e: React.KeyboardEvent) => void;
+  /** The default branche source, when it matches the filter (0 or 1 row). */
+  visibleDefault?: BranchRef[];
+  defaultSource?: DefaultSource | null;
   visibleLocals: BranchRef[];
   visibleRemotes: BranchRef[];
   localCount: number;
@@ -33,6 +39,8 @@ export function BranchPicker({
   query,
   onQueryChange,
   onSearchKeyDown,
+  visibleDefault = [],
+  defaultSource = null,
   visibleLocals,
   visibleRemotes,
   localCount,
@@ -46,7 +54,8 @@ export function BranchPicker({
   fetching,
   testIdPrefix,
 }: BranchPickerProps) {
-  const empty = visibleLocals.length + visibleRemotes.length === 0;
+  const empty = visibleDefault.length + visibleLocals.length + visibleRemotes.length === 0;
+  const defaultCount = visibleDefault.length;
   return (
     <div
       className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-md border border-line-strong bg-surface-2 shadow-xl"
@@ -79,10 +88,25 @@ export function BranchPicker({
           </div>
         )}
         <BranchGroup
+          label="Default"
+          kind={defaultSource?.kind === "local_head" ? "local" : "remote"}
+          icon={defaultSource?.kind === "local_head" ? "disk" : "globe"}
+          note={defaultNote(defaultSource)}
+          rows={visibleDefault}
+          offset={0}
+          cursor={cursor}
+          value={value}
+          query={query}
+          onPick={onPick}
+          onHover={onHover}
+          testIdPrefix={testIdPrefix}
+        />
+        <BranchGroup
           label="Local"
           kind="local"
+          note="cut as they are"
           rows={visibleLocals}
-          offset={0}
+          offset={defaultCount}
           cursor={cursor}
           value={value}
           query={query}
@@ -94,7 +118,7 @@ export function BranchPicker({
           label="Remote"
           kind="remote"
           rows={visibleRemotes}
-          offset={visibleLocals.length}
+          offset={defaultCount + visibleLocals.length}
           cursor={cursor}
           value={value}
           query={query}
@@ -127,6 +151,20 @@ export function KindIcon({ kind, size = 12 }: { kind?: "local" | "remote"; size?
   return <GitBranch size={size} strokeWidth={1.5} className={className} aria-hidden />;
 }
 
+/** What the Default group says of its one row. */
+function defaultNote(source: DefaultSource | null): string | undefined {
+  switch (source?.kind) {
+    case "remote":
+      return "remote default";
+    case "fixed":
+      return "fixed in the Project";
+    case "local_head":
+      return "no remote: local HEAD";
+    default:
+      return undefined;
+  }
+}
+
 /** "fetched 3 min ago" · "fetched — failed" · "never fetched". */
 function fetchedLabel(
   lastFetchAt: string | null,
@@ -142,6 +180,8 @@ function fetchedLabel(
 function BranchGroup({
   label,
   kind,
+  icon,
+  note,
   rows,
   offset,
   cursor,
@@ -153,6 +193,10 @@ function BranchGroup({
 }: {
   label: string;
   kind: "local" | "remote";
+  /** The group's glyph when it is not its kind's (the Default group). */
+  icon?: "globe" | "disk";
+  /** A word on the group, after its count. */
+  note?: string;
   rows: BranchRef[];
   /** Index of this group's first row in the flat navigable list. */
   offset: number;
@@ -169,9 +213,16 @@ function BranchGroup({
       <div
         className="flex items-center gap-1.5 px-2.5 pt-2 pb-1 uppercase tracking-wider text-text-3 text-2xs"
       >
-        <KindIcon kind={kind} size={10} />
+        {icon === "globe" ? (
+          <Globe size={10} strokeWidth={1.5} className="shrink-0 text-text-3" aria-hidden />
+        ) : icon === "disk" ? (
+          <HardDrive size={10} strokeWidth={1.5} className="shrink-0 text-text-3" aria-hidden />
+        ) : (
+          <KindIcon kind={kind} size={10} />
+        )}
         {label}
         <span className="text-text-3">{rows.length}</span>
+        {note && <span className="normal-case tracking-normal text-text-3">· {note}</span>}
       </div>
       {rows.map((branch, i) => {
         const index = offset + i;
@@ -179,7 +230,7 @@ function BranchGroup({
         const isCursor = index === cursor;
         return (
           <button
-            key={`${kind}-${branch.name}`}
+            key={`${label}-${branch.name}`}
             type="button"
             role="option"
             aria-selected={isSelected}

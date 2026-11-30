@@ -80,6 +80,22 @@ export function setProjectMemberRole(projectId: string, path: string, role: Repo
   );
 }
 
+/**
+ * Fix the branche source of a member (`PATCH /projects/{id}/members`), or
+ * give it back to the default branch of its remote (`null`).
+ */
+export function setProjectMemberBranch(
+  projectId: string,
+  path: string,
+  branch: string | null,
+): Promise<Project> {
+  return request<Project>(
+    "PATCH",
+    `/projects/${encodeURIComponent(projectId)}/members`,
+    { body: { path, source_branch: branch }, label: "Setting the source branch of a repository" },
+  );
+}
+
 export function removeProjectMember(projectId: string, path: string): Promise<Project> {
   return request<Project>(
     "DELETE",

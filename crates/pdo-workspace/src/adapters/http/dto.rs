@@ -57,6 +57,12 @@ pub struct ProjectDto<A, S> {
     /// Absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub included: Vec<IncludedRepoDto>,
+    /// The **branche source** each member fixes for the Runs of the Projet, in
+    /// member order (ADR draft-la-branche-source-par-defaut-est-distante). A
+    /// member absent here is cut from the default branch of its remote
+    /// (`origin/HEAD`). Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_branches: Vec<MemberBranchDto>,
     /// The entity attributes the extensions stamped on it (CONTEXT.md §
     /// *Extensions*); absent when none.
     #[serde(default, skip_serializing_if = "Attributes::is_empty")]
@@ -80,6 +86,16 @@ impl From<IncludedRepo> for IncludedRepoDto {
             read_only: repo.read_only,
         }
     }
+}
+
+/// The branche source a member repository fixes for the Runs of its Projet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, rename = "MemberBranch")]
+pub struct MemberBranchDto {
+    pub path: String,
+    /// A local branch (`develop`, cut from its tracking ref when it has one)
+    /// or a tracking ref (`origin/develop`).
+    pub branch: String,
 }
 
 impl<A, S> ProjectDto<A, S> {
@@ -107,6 +123,15 @@ impl<A, S> ProjectDto<A, S> {
             auto_fail: project.auto_fail,
             primary_repo,
             included,
+            source_branches: project
+                .source_branches
+                .into_iter()
+                .filter(|fixed| project.members.contains(&fixed.path))
+                .map(|fixed| MemberBranchDto {
+                    path: fixed.path,
+                    branch: fixed.branch,
+                })
+                .collect(),
             members: project.members,
             attributes: project.attributes,
         }
@@ -208,11 +233,16 @@ impl From<RepoRoleDto> for RepoRole {
     }
 }
 
-/// Body of `PATCH /projects/{id}/members`: the role of one member.
+/// Body of `PATCH /projects/{id}/members`: the role of one member, its
+/// branche source, or both. An absent field is left as it is; a `null` or
+/// blank `source_branch` gives the member back to its remote's default.
 #[derive(Deserialize)]
 pub(crate) struct ProjectMemberRoleRequest {
     pub path: String,
-    pub role: RepoRoleDto,
+    #[serde(default)]
+    pub role: Option<RepoRoleDto>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub source_branch: Option<Option<String>>,
 }
 
 /// The remote of a repository (`GET /repos/remote`), its credentials dropped;

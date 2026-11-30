@@ -1446,6 +1446,24 @@
   .ln-branch__field {
     width: 100%;
   }
+  /* CORE-380: no remote, the Run starts from the local HEAD — an amber chip,
+     its explanation on hover only (no help line). */
+  .ln-branch__local {
+    flex: none;
+    padding: 0 5px;
+    border: 1px solid color-mix(in srgb, var(--color-st-await) 45%, transparent);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--color-st-await) 14%, transparent);
+    color: var(--color-st-await);
+    font-family: var(--font-code);
+    font-size: var(--fs-2xs);
+    line-height: 14px;
+  }
+  .ln-branch__fetching {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
   .ln-sync {
     flex: none;
     gap: 3px;

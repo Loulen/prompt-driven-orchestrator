@@ -23,3 +23,15 @@ export function repoRoleOf(project: Pick<Project, "members" | "primary_repo" | "
   if (!included) return "not_included";
   return included.read_only ? "included_read_only" : "included_read_write";
 }
+
+/**
+ * The branche source `path` fixes in `project` (ADR draft-la-branche-source-
+ * par-defaut-est-distante); `undefined` takes the default branch of its remote.
+ */
+export function memberBranchOf(
+  project: Pick<Project, "members" | "source_branches"> | null | undefined,
+  path: string,
+): string | undefined {
+  if (!project || !project.members.includes(path)) return undefined;
+  return (project.source_branches ?? []).find((fixed) => fixed.path === path)?.branch;
+}

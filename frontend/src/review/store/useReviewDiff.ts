@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import type { RunState } from "../../shared/generated/RunState";
 import type { StructuredDiff } from "../../shared/generated/StructuredDiff";
-import { deliverySignature } from "../../run/model/runRefs";
+import { DEFAULT_FROM, deliverySignature } from "../../run/model/runRefs";
 import type { RefPair } from "../../run/model/runRefs";
 import { fetchReviewComments } from "../api/comments";
 import { fetchRunStructuredDiff } from "../api/diff";
@@ -55,7 +55,12 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
     if (isArchived || sameRef || !refsSettled) return;
     let stale = false;
     const key = `${pairFrom}|${pairTo}|${reloadTick}`;
-    const query = pairFrom === defaultFrom && pairTo === defaultTo ? undefined : { from: pairFrom, to: pairTo };
+    // The daemon's own default source is the fork point: the remote branche
+    // source (`upstream`), the page's default when the Run has one, is named.
+    const query =
+      pairFrom === defaultFrom && pairFrom === DEFAULT_FROM && pairTo === defaultTo
+        ? undefined
+        : { from: pairFrom, to: pairTo };
     fetchRunStructuredDiff(runId, query)
       .then((d) => {
         if (stale) return;

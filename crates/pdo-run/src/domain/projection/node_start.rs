@@ -20,6 +20,7 @@ pub(super) fn node_waiting(state: &mut RunState, event: &Event) {
                 skills: None,
                 missing_skills: Vec::new(),
                 skipped_skills: Vec::new(),
+                declared_env: Vec::new(),
                 cost: None,
                 node_id: node_id.clone(),
                 status: NodeStatus::Waiting,
@@ -75,6 +76,7 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
                 skills: None,
                 missing_skills: Vec::new(),
                 skipped_skills: Vec::new(),
+                declared_env: Vec::new(),
                 cost: None,
                 node_id: node_id.clone(),
                 status: NodeStatus::Running,
@@ -155,6 +157,13 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
             .payload
             .as_ref()
             .and_then(|p| p.get("skipped_skills"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+        // CORE-382: the declared variables of this session, as frozen (masked).
+        node.declared_env = event
+            .payload
+            .as_ref()
+            .and_then(|p| p.get("declared_env"))
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default();
         upsert_iteration(&mut node.iterations, iteration);

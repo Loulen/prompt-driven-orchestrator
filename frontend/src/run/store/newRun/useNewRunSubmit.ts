@@ -11,6 +11,7 @@ import type { EntityContext } from "../../../shared/extensions/contract";
 import { sectionSaveError } from "../../../shared/extensions/sectionForm";
 import { toast } from "../../../shared/ui/toast";
 import type { Project } from "../../../workspace/model/project";
+import type { DeclaredVar } from "../../../shared/generated/DeclaredVar";
 
 /** ADR-0088: what « Launch » does with a draft that differs from the last version. */
 export type DraftChoice = "save" | "last";
@@ -27,6 +28,8 @@ interface SubmitDeps {
    *  after the save (a renamed draft moves it), `null` when it failed. */
   saveDraftVersion: (tabId: string) => Promise<string | null>;
   attachmentsOverLimit: boolean;
+  /** CORE-382: the Run layer of the declared variables, and whether every name is declarable. */
+  runEnv: DeclaredVar[]; envValid: boolean;
   onCreated: (runId: string) => void;
   onClose: () => void;
   onTriggerSaved?: () => void;
@@ -71,7 +74,7 @@ export async function createdRun(runId: string, runName: string): Promise<Entity
  */
 export function useNewRunSubmit(
   s: NewRunState,
-  { primaryInProject, launchProject, ambiguousReason, draftLaunchOf, saveDraftVersion, attachmentsOverLimit, onCreated, onClose, onTriggerSaved, saveSections, provideSections }: SubmitDeps,
+  { primaryInProject, launchProject, ambiguousReason, draftLaunchOf, saveDraftVersion, attachmentsOverLimit, runEnv, envValid, onCreated, onClose, onTriggerSaved, saveSections, provideSections }: SubmitDeps,
 ) {
   // The Projet as chosen, even one the form does not list (an edited Trigger's
   // hidden one): sending none would take the Run or the Trigger out of it.
@@ -192,6 +195,7 @@ export function useNewRunSubmit(
         }),
         ...(agentChoice.mode === "inherit" ? {} : { agent_choice: agentChoice }),
         ...(hasProvisioningRules(provisioning) ? { provisioning } : {}),
+        ...(runEnv.length > 0 ? { env: runEnv } : {}),
         ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
       });
       onCreated(resp.run_id);
@@ -214,9 +218,9 @@ export function useNewRunSubmit(
     } finally {
       setSubmitting(false);
     }
-  }, [saveSections, provideSections, selectedPipeline, input, hasRequiredPrompt, overrides, onCreated, onClose, draftLaunchOf, saveDraftVersion, repoValid, targetRepo, projectId, sourceBranch, buildTargetRepos, autoName, runName, attachments, sandbox, harness, skills, agentChoice, settings, refreshRecentRepos, provisioning, setAttachmentError, setAttachmentHint, setAttachments, setAutoName, setError, setInput, setOverrides, setProvisioning, setRunName, setSkills, setSubmitting]);
+  }, [saveSections, provideSections, selectedPipeline, input, hasRequiredPrompt, overrides, onCreated, onClose, draftLaunchOf, saveDraftVersion, repoValid, targetRepo, projectId, sourceBranch, buildTargetRepos, autoName, runName, attachments, sandbox, harness, skills, runEnv, agentChoice, settings, refreshRecentRepos, provisioning, setAttachmentError, setAttachmentHint, setAttachments, setAutoName, setError, setInput, setOverrides, setProvisioning, setRunName, setSkills, setSubmitting]);
 
-  const canLaunch = provisioningValid && !attachmentsOverLimit && newRunForm.canLaunch({
+  const canLaunch = provisioningValid && envValid && !attachmentsOverLimit && newRunForm.canLaunch({
     repoValid,
     selectedPipeline,
     hasRequiredPrompt,
@@ -235,12 +239,8 @@ export function useNewRunSubmit(
   const repoReason = repoValid === false && repoError ? repoError : (outsideProjectReason ?? ambiguousReason);
   const launchBlockReason = repoReason ?? (provisioningValid ? undefined : provisioningBlockReason);
 
-  // The cron the Trigger will be created with: a compiled preset, or the raw escape hatch.
-  // Memoized (like `selectedPipeline`/`overrideCount` above) so the compiler can
-  // keep it as a stable dep of `handleCreateTrigger` — an object-literal call
-  // result is otherwise a fresh value each render, which trips
-  // `react-hooks/preserve-manual-memoization`. Value is byte-identical to the
-  // former inline expression.
+  // The cron the Trigger will be created with: a compiled preset, or the raw escape hatch. Memoized:
+  // a stable dep of `handleCreateTrigger` (`react-hooks/preserve-manual-memoization`).
   const resolvedCron = useMemo(
     () => newRunForm.resolvedCron({ cronPresetId, rawCron, dailyHour, dailyMinute }),
     [cronPresetId, rawCron, dailyHour, dailyMinute],

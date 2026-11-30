@@ -124,7 +124,7 @@ pub(super) fn build_resume_tail(
 /// tails (AC #4): those run bash, not an agent, so they carry no descriptor — but
 /// a hand-typed `claude` in a run shell still depends on it (CONTEXT.md §*Shell de
 /// run*). An **agent** tail gets this from its descriptor's `env` instead.
-pub(super) fn forced_ccr_env() -> Vec<(String, String)> {
+pub fn forced_ccr_env() -> Vec<(String, String)> {
     vec![(
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".to_string(),
         "1".to_string(),

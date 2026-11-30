@@ -1221,3 +1221,45 @@ describe("provisioning pattern emission", () => {
     expect(yaml).toContain('"folder/[x]"');
   });
 });
+
+describe("node env emission (CORE-382)", () => {
+  function pipelineWith(env: Record<string, string> | undefined): EditorPipelineDef {
+    return {
+      name: "env",
+      version: "1.0",
+      variables: {},
+      nodes: [{
+        id: "impl",
+        name: "implementer",
+        type: "agent",
+        inputs: [],
+        outputs: [],
+        interactive: false,
+        ...(env ? { env } : {}),
+      }],
+      edges: [],
+    };
+  }
+
+  it("keeps the node's env key, tokens verbatim", () => {
+    const obj = pipelineToYamlObject(pipelineWith({ CARGO_TARGET_DIR: "{run_dir}/target", GREETING: "hello" }));
+    const node = (obj.nodes as Record<string, unknown>[])[0];
+    expect(node.env).toEqual({ CARGO_TARGET_DIR: "{run_dir}/target", GREETING: "hello" });
+    expect(serializePipeline(pipelineWith({ GREETING: "hello" }))).toContain("env:");
+  });
+
+  it("emits no env key for a node without one, or an empty one", () => {
+    for (const env of [undefined, {}]) {
+      const node = (pipelineToYamlObject(pipelineWith(env)).nodes as Record<string, unknown>[])[0];
+      expect(node).not.toHaveProperty("env");
+    }
+  });
+
+  it("travels with an exported node", () => {
+    const node = pipelineWith({ GREETING: "hello from the node" }).nodes[0];
+    const yaml = exportNodeAsYaml(node, "Do it.");
+    expect(yaml).toContain("env:");
+    expect(yaml).toContain("GREETING: hello from the node");
+    expect(exportNodeAsYaml({ ...node, env: {} }, "Do it.")).not.toContain("env:");
+  });
+});

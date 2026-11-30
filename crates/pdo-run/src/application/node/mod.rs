@@ -2,6 +2,7 @@
 //! primitives, its prompt, its inputs and outputs, its transcript, its reap and
 //! reattach.
 
+pub mod declared_env;
 pub mod extension_launch;
 pub mod io;
 pub mod launch;

@@ -157,6 +157,9 @@ impl Runs {
             Some(claim) => Some(verify_session_claim(self, claim).await?),
             None => None,
         };
+        // CORE-382: a reserved name in the Run layer is refused before any effect.
+        let env = pdo_workspace::domain::declared_env::to_store(req.env.clone(), &[])
+            .map_err(target::bad_request)?;
         let target = target::resolve(self, &req, parent.as_ref())?;
         let version = target::version_of(self, &req).await;
         let launchable = target::Launchable {
@@ -249,6 +252,20 @@ impl Runs {
             self, &run_id, &assigned, None,
         ))
         .await;
+        // The Run layer is stored once the Run exists, before any of its
+        // sessions can launch: a refused creation leaves no secret behind.
+        if !env.is_empty() {
+            self.projects
+                .save_run_env(&run_id, env)
+                .await
+                .map_err(|e| {
+                    tracing::error!("failed to store the variables of run {run_id}: {e}");
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        serde_json::json!({ "error": "variables store unavailable" }),
+                    )
+                })?;
+        }
 
         // Manager on demand: the automatic spawn is GATED on the instance
         // setting (`stored → env PDO_MANAGER_ENABLED → false`), read FRESH at the

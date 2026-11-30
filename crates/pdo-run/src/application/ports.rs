@@ -11,6 +11,7 @@ use pdo_kernel::authorization::Denied;
 use pdo_kernel::Actor;
 use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::{ActiveSkill, SkillRef};
+use pdo_workspace::domain::declared_env::{DeclaredVar, EnvOwner};
 use pdo_workspace::domain::project::Project;
 use pdo_workspace::domain::provisioning::{ProvisioningRules, ScopedRules};
 
@@ -318,6 +319,23 @@ pub trait Projects: Send + Sync {
         project: Option<&'a str>,
         run: ProvisioningRules,
     ) -> BoxFuture<'a, Result<Vec<ScopedRules>, String>>;
+    /// The declared variables `owner` stores (the instance, a Projet, a Run),
+    /// the secrets' values included: read fresh at each session's launch
+    /// (CORE-382). None by default.
+    fn declared_env<'a>(
+        &'a self,
+        _owner: &'a EnvOwner,
+    ) -> BoxFuture<'a, Result<Vec<DeclaredVar>, String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Store the Run layer `vars` of the Run `run_id`, at its creation.
+    fn save_run_env<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _vars: Vec<DeclaredVar>,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// The declared wait of the session context, as a completion declares it for

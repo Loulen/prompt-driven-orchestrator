@@ -649,6 +649,7 @@ mod tests {
         let bare = NodeState {
             missing_skills: Vec::new(),
             skipped_skills: Vec::new(),
+            declared_env: Vec::new(),
             skills: None,
             harness: None,
             isolated_worktree: None,
@@ -3923,6 +3924,7 @@ mod tests {
         NodeState {
             missing_skills: Vec::new(),
             skipped_skills: Vec::new(),
+            declared_env: Vec::new(),
             skills: None,
             harness: None,
             isolated_worktree: None,

@@ -1,10 +1,12 @@
 //! The SQLite side of the workspace: the Projets, their members, the
-//! provisioning rules, and the recent repositories (read off the Runs' events).
+//! provisioning rules, the declared variables, and the recent repositories (read off the Runs' events).
 
+mod declared_env;
 mod projects;
 mod provisioning_rules;
 mod recent_repositories;
 
+pub use declared_env::*;
 pub use projects::*;
 pub use provisioning_rules::*;
 pub use recent_repositories::*;
@@ -14,6 +16,7 @@ use sqlx::SqlitePool;
 /// Create (or migrate) the workspace's tables. Idempotent.
 pub async fn init(db: &SqlitePool) -> Result<(), sqlx::Error> {
     init_projects(db).await?;
+    init_declared_env(db).await?;
     init_provisioning_rules(db).await
 }
 

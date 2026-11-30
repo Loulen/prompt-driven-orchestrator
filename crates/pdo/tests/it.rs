@@ -148,6 +148,11 @@ mod extension_trigger_fire;
 #[path = "extension_node_launch.rs"]
 mod extension_node_launch;
 
+// The declared variables (CORE-382): four layers over HTTP, merged by name in
+// a script node's session, tokens, reserved names, secrets.
+#[path = "declared_env.rs"]
+mod declared_env;
+
 // The environment of a network git operation of the daemon: what an extension
 // provides for its Actor, off every argv, and the refusal it names.
 #[path = "extension_git_env.rs"]

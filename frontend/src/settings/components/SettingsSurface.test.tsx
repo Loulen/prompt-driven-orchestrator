@@ -2589,11 +2589,13 @@ describe("SettingsSurface — full-window shell, categories, sections (#690)", (
       within(screen.getByTestId("settings-subcolumn"))
         .getAllByRole("button")
         .map((button) => button.textContent);
-    // #823 added Tutorials, #891 Stats absorptions; Interface moved to Appearance.
+    // #823 added Tutorials, #891 Stats absorptions, CORE-382 Environment variables;
+    // Interface moved to Appearance.
     expect(entries()).toEqual([
       "Public URL",
       "Runtime limits",
       "Runs",
+      "Environment variables",
       "Version & update",
       "Tutorials",
       "Stats absorptions",

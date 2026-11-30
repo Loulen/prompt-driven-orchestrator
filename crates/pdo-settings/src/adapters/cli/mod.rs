@@ -12,7 +12,7 @@ mod sandbox_profiles;
 use anyhow::Result;
 use clap::Subcommand;
 use pdo_platform::adapters::cli::daemon::{
-    absolute_path, assignment, print_json, read_json_file, rules_lines, segment, Daemon,
+    absolute_path, assignment, env_lines, print_json, read_json_file, rules_lines, segment, Daemon,
 };
 use serde_json::{json, Map, Value};
 
@@ -66,6 +66,18 @@ pub enum SettingsAction {
     Provisioning {
         #[command(subcommand)]
         action: ProvisioningAction,
+    },
+    /// The instance's declared variables: the lowest layer of the
+    /// environment of every Run's sessions. Shows them, a secret masked, or
+    /// replaces them with `--file`.
+    Env {
+        /// The new layer, as JSON (`-` for the standard input), shaped as
+        /// `--json` prints it: `[{"name", "value", "secret"}]`. A secret given
+        /// with a `null` value keeps the one stored.
+        #[arg(long, value_name = "FILE")]
+        file: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// Your Appearance: Theme, Dark mode, Colour-blind friendly status colours, Compact nodes,
     /// hidden elements.
@@ -198,6 +210,20 @@ pub fn run_settings(action: SettingsAction) -> Result<()> {
             sandbox_profiles::sandbox_profile(&daemon, action)?
         }
         SettingsAction::Provisioning { action } => provisioning(&daemon, action)?,
+        SettingsAction::Env { file, json } => {
+            let vars = match file {
+                Some(file) => daemon
+                    .put("/settings/env", &read_json_file(&file)?)?
+                    .ok()?
+                    .json()?,
+                None => daemon.get("/settings/env")?.ok()?.json()?,
+            };
+            if json {
+                print_json(&vars);
+            } else {
+                print!("{}", env_lines(&vars));
+            }
+        }
         SettingsAction::Appearance { file, json } => {
             let answer = match file {
                 Some(file) => daemon

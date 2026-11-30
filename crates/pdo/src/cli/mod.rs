@@ -741,6 +741,10 @@ mod tests {
             "true",
             "--provisioning",
             r#"{}"#,
+            "--env",
+            "GREETING=run",
+            "--env",
+            "CARGO_TARGET_DIR={run_dir}/target",
             "--ext",
             "test.cle=valeur",
             "--ext",
@@ -769,11 +773,17 @@ mod tests {
             auto_name,
             auto_fail,
             provisioning,
+            env,
             ext,
         } = *action
         else {
             panic!("expected `run create`");
         };
+        assert_eq!(
+            env,
+            vec!["GREETING=run", "CARGO_TARGET_DIR={run_dir}/target"],
+            "--env repeats"
+        );
         assert_eq!(ext, vec!["test.cle=valeur", "test2.x=y"], "--ext repeats");
         assert_eq!(pipeline, "my-pipeline");
         assert_eq!(input, "do the work");

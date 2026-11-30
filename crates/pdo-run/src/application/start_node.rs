@@ -259,6 +259,14 @@ pub async fn force_spawn_node(
         }
         None => ext::with_public_url(Default::default(), state).await,
     };
+    // CORE-382: the declared variables, read fresh for this launch.
+    let declared_layers = crate::application::node::declared_env::DeclaredLayers::read(
+        state,
+        &run_state,
+        node_id,
+        &pipeline_path,
+    )
+    .await;
     let params = node_primitives::StartNodeParams {
         run_id,
         node_id,
@@ -294,6 +302,7 @@ pub async fn force_spawn_node(
         inject_hook: stored_autocomplete_turn_end(state).await,
         harness_registry: Some(&harness_registry),
         extension: extension_contribution,
+        declared_layers,
     };
 
     // Hold the lock from the count until the reservation event is appended — exactly

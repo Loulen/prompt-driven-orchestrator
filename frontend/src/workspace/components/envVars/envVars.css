@@ -1,0 +1,112 @@
+/*
+ * The declared variables' editor (CORE-382): Settings › General, the Project
+ * modal, New Run. A grid Name / Value / secret / From / action, the inherited
+ * rows dashed and greyed, the token chips under it. Tokens only, like the kit.
+ */
+
+@layer components {
+  .env-ed {
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-1);
+    min-width: 0;
+  }
+  /* In a label-left form row: the editor takes the width, its messages under it. */
+  .env-ed__host {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  /* New Run's collapsed line: the chevron and the count, on the row's first line. */
+  .env-ed__toggle {
+    align-self: flex-start;
+    gap: 4px;
+    min-height: var(--h-control);
+  }
+  .env-ed__grid {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .env-ed__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 20px 64px 20px;
+    align-items: center;
+    column-gap: var(--g-2);
+    min-height: 22px;
+  }
+  .env-ed__row--head {
+    min-height: 16px;
+    color: var(--text-3);
+    font-size: var(--fs-2xs);
+    letter-spacing: var(--tracking-caps-ui);
+    text-transform: uppercase;
+  }
+  /* Inherited: read only, dashed and greyed; redefined in this layer, struck. */
+  .env-ed__row--inherited .d-input {
+    border-style: dashed;
+    background: transparent;
+    color: var(--text-3);
+    cursor: default;
+  }
+  .env-ed__row--inherited .d-input:focus {
+    outline: none;
+    border-color: var(--line);
+  }
+  .env-ed__row--inherited[data-overridden] .d-input {
+    text-decoration: line-through;
+  }
+  .env-ed__eye {
+    display: inline-grid;
+    place-items: center;
+    color: var(--text-3);
+  }
+  .env-ed__from {
+    overflow: hidden;
+    color: var(--text-3);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .env-ed__err {
+    padding: 1px 0 2px;
+  }
+  .env-ed__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--g-2);
+  }
+  .env-ed__tokens {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--fs-xs);
+  }
+  .env-ed__token {
+    border: 1px solid var(--line);
+    background: transparent;
+    cursor: pointer;
+  }
+  .env-ed__token:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .env-ed__token:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .env-ed__note {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--g-1);
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+  }
+}

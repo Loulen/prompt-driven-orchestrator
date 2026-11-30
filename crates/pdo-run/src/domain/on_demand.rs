@@ -104,6 +104,7 @@ mod tests {
         NodeState {
             missing_skills: Vec::new(),
             skipped_skills: Vec::new(),
+            declared_env: Vec::new(),
             skills: None,
             isolated_worktree: None,
             harness: None,

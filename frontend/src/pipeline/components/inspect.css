@@ -1737,4 +1737,31 @@
     padding: var(--g-3) var(--pad-x);
     border-top: 1px solid var(--line);
   }
+
+  /* ---------------------------------------------------------------- Config › Environment (CORE-382) */
+  .ei-env {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ei-env__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, auto);
+    align-items: center;
+    column-gap: var(--g-3);
+    min-height: 22px;
+    font-size: var(--fs-sm);
+  }
+  .ei-env__row--head {
+    color: var(--text-3);
+    font-size: var(--fs-2xs);
+    letter-spacing: var(--tracking-caps-ui);
+    text-transform: uppercase;
+  }
+  .ei-env__layer {
+    color: var(--text-3);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+  }
 }

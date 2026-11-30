@@ -40,6 +40,7 @@ pub(super) async fn parse_multipart_create_run(
     let mut auto_fail: Option<bool> = None;
     let mut provisioning = provisioning::ProvisioningRules::default();
     let mut extensions = pdo_kernel::attributes::ExtensionData::new();
+    let mut env = Vec::new();
     let mut attachments: Vec<InputFile> = Vec::new();
     let mut attachment_bytes: u64 = 0;
 
@@ -259,6 +260,16 @@ pub(super) async fn parse_multipart_create_run(
                 provisioning =
                     serde_json::from_str(&v).map_err(|e| format!("bad field provisioning: {e}"))?;
             }
+            "env" => {
+                // CORE-382: the Run layer, a JSON array like the JSON path's.
+                let v = field
+                    .text()
+                    .await
+                    .map_err(|e| multipart_field_error("env", None, received_bytes, &e))?;
+                if !v.trim().is_empty() {
+                    env = serde_json::from_str(&v).map_err(|e| format!("bad field env: {e}"))?;
+                }
+            }
             "extensions" => {
                 // API 0.9: a JSON object, extension id → its value, like the
                 // JSON path's `extensions`.
@@ -327,6 +338,7 @@ pub(super) async fn parse_multipart_create_run(
         auto_name,
         auto_fail,
         provisioning,
+        env,
         extensions,
         // A multipart `POST /runs` is a manual launch: the form already fetched
         // before it opened, so nothing is refreshed here (#804, ADR-0070 §3).

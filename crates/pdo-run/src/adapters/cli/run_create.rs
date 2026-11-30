@@ -62,6 +62,19 @@ pub(crate) fn parse_ext_args(raw: &[String]) -> Result<serde_json::Value> {
     Ok(serde_json::Value::Object(extensions))
 }
 
+/// `--env NAME=VALUE` (repeatable): the `env` array of `POST /runs`, each a
+/// plain variable. A reserved or malformed name fails here, before the daemon.
+pub(crate) fn parse_env_args(raw: &[String]) -> Result<serde_json::Value> {
+    let vars = raw
+        .iter()
+        .map(|arg| {
+            pdo_workspace::domain::declared_env::parse_assignment(arg)
+                .map_err(|e| anyhow::anyhow!("invalid --env {arg}: {e}"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(serde_json::json!(vars))
+}
+
 /// The flag a refusal naming the Projets of the repository asks for (its
 /// `projects`, a repository in several of them and none named): ` Pass
 /// --project <id>: <name> (<id>), …`. `None` for any other refusal.
@@ -107,6 +120,7 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         auto_name,
         auto_fail,
         provisioning,
+        env,
         ext,
     } = action
     else {
@@ -168,6 +182,9 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
     }
     if let Some(v) = provisioning {
         body.insert("provisioning".into(), parse_json_arg("provisioning", &v)?);
+    }
+    if !env.is_empty() {
+        body.insert("env".into(), parse_env_args(&env)?);
     }
     if !ext.is_empty() {
         body.insert("extensions".into(), parse_ext_args(&ext)?);
@@ -272,6 +289,21 @@ mod tests {
         let parsed = parse_skills_arg(r#"[{"id":"a","name":"A"}]"#).unwrap();
         assert_eq!(parsed, serde_json::json!([{ "id": "a", "name": "A" }]));
         assert!(parse_skills_arg("[broken").is_err());
+    }
+
+    #[test]
+    fn env_flags_fill_the_run_layer() {
+        let parsed = parse_env_args(&["GREETING=run".into(), "URL=a=b".into()]).unwrap();
+        assert_eq!(
+            parsed,
+            serde_json::json!([
+                {"name": "GREETING", "value": "run", "secret": false},
+                {"name": "URL", "value": "a=b", "secret": false},
+            ])
+        );
+        let err = parse_env_args(&["PDO_RUN_ID=x".into()]).unwrap_err();
+        assert!(err.to_string().contains("reserved"), "{err}");
+        assert!(parse_env_args(&["NOVALUE".into()]).is_err());
     }
 
     #[test]

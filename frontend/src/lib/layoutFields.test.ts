@@ -72,6 +72,8 @@ const NODE: Complete<EditorNodeDef> = {
   skills: [{ id: "11111111-1111-1111-1111-111111111111", name: "tdd" }],
   agent_choice: { mode: "profile", profile_id: "deep-work" },
   provisioning: { copy: [".env"], hardlink: [], symlink: [] },
+  // CORE-382: the node layer of the declared variables (semantic; emitted when non-empty).
+  env: { CARGO_TARGET_DIR: "{run_dir}/target" },
   // #653/ADR-0060: same caveat again — the emission proof is in
   // `serializePipeline.test.ts` ("an agent always writes its isolation line").
   isolated_worktree: false,

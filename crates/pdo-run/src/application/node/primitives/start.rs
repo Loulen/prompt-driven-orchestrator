@@ -59,6 +59,15 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
             Ok(prepared) => prepared,
             Err(reason) => return rejected(reason),
         };
+    // CORE-382: the declared variables of this session, over the extensions'.
+    let declared_env = params.declared_layers.resolve(
+        params.run_id,
+        params.node_id,
+        params.iter,
+        &working_dir,
+        params.repo_root,
+    );
+    let mut extension = params.extension.clone();
 
     let canonical_path = pipeline::canonical_prompt_path(params.pipeline_path, params.node_id);
     let role_prompt = std::fs::read_to_string(&canonical_path).unwrap_or_default();
@@ -144,7 +153,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         // This path only runs for a never-started iteration, so no partial output
         // can survive; restart-with-artifacts is `node_spawn`'s concern.
         partial_outputs: &[],
-        extension_preamble: params.extension.preamble.as_deref(),
+        extension_preamble: extension.preamble.as_deref(),
         public_url: params
             .extension
             .env
@@ -193,6 +202,15 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     // scheduler spawn or the manager fills it). A fill error degrades to no env
     // rather than failing this manual path — the scheduler spawn is the fail-fast.
     let sandbox_set_env = staging_set_env(params, sandboxed, harness_descriptor.as_ref());
+    let declared_env = {
+        use crate::application::node::declared_env::{apply, session_names};
+        let taken = session_names(
+            harness_descriptor.as_ref().map(|d| d.env.as_slice()),
+            is_script,
+            &sandbox_set_env,
+        );
+        apply(&mut extension, &declared_env, params.run_state, &taken)
+    };
 
     let resolved_model = resolved_harness.as_ref().and_then(|r| r.model.clone());
     let resolved_effort = resolved_harness.as_ref().and_then(|r| r.effort.clone());
@@ -269,7 +287,8 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         })),
     };
 
-    crate::application::node::spawn::freeze_extension_env(&mut node_started, &params.extension);
+    crate::application::node::extension_launch::freeze_extension_env(&mut node_started, &extension);
+    crate::application::node::declared_env::freeze(&mut node_started, &declared_env);
     let session_name =
         pdo_session::domain::names::node_session_name(params.run_id, params.node_id, params.iter);
     // **Do not add a spawn path that spawns before the caller appends
@@ -311,7 +330,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
             }),
             // Gated by `!is_script`: a script node runs bash, so it carries no hook.
             turn_end_hook: params.inject_hook && !is_script,
-            session_env: crate::application::node::extension_launch::env_pairs(&params.extension),
+            session_env: crate::application::node::extension_launch::env_pairs(&extension),
         },
     };
 

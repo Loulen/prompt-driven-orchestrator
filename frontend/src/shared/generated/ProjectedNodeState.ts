@@ -7,6 +7,7 @@ import type { MissingSkill } from "./MissingSkill";
 import type { NodeCost } from "./NodeCost";
 import type { NodeDelivery } from "./NodeDelivery";
 import type { NodeStatus } from "./NodeStatus";
+import type { ResolvedVar } from "./ResolvedVar";
 import type { SkippedSkill } from "./SkippedSkill";
 
 export type ProjectedNodeState = { node_id: string, 
@@ -44,7 +45,13 @@ missing_skills?: Array<MissingSkill>,
  * worktree (versioned homonym, occupied path, content gone) — the node ran
  * without them. Absent when empty.
  */
-skipped_skills?: Array<SkippedSkill>, cost?: NodeCost, status: NodeStatus, iter: number, started_at: string | null, completed_at: string | null, failure_reason: string | null, 
+skipped_skills?: Array<SkippedSkill>, 
+/**
+ * CORE-382: the declared variables this NodeRun received at spawn, merged
+ * over the four layers, tokens replaced, each secret without its value
+ * (read from the `NodeStarted` payload). Absent when none.
+ */
+declared_env?: Array<ResolvedVar>, cost?: NodeCost, status: NodeStatus, iter: number, started_at: string | null, completed_at: string | null, failure_reason: string | null, 
 /**
  * Why the node was **auto-skipped** as structurally unreachable (#620),
  * lifted from the skip event's `reason` payload so it reads at node level and

@@ -151,6 +151,14 @@ pub async fn retry_all_run(state: &Arc<Runs>, run_id: &str) -> Response {
         // Preserve the explicit Run tier. Instance and Project are resolved
         // afresh for this new Run, while its per-Run override remains stable.
         provisioning: run_tier(&run_state.provisioning_rules),
+        // CORE-382: the original's Run layer, secrets included, as stored.
+        env: state
+            .projects
+            .declared_env(&pdo_workspace::domain::declared_env::EnvOwner::Run(
+                run_id.clone(),
+            ))
+            .await
+            .unwrap_or_default(),
         extensions,
         // NOT carried over from the original (#804): the reason a fetch
         // failed minutes or days ago says nothing about this new cut, and

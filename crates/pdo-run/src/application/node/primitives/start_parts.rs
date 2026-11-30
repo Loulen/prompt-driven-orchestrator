@@ -59,6 +59,9 @@ pub struct StartNodeParams<'a> {
     /// What the extensions add to this launch (API 0.8), pre-resolved by the
     /// caller like [`Self::default_model`]: `start_node` is sync.
     pub extension: pdo_kernel::extension_host::NodeContribution,
+    /// CORE-382: the four layers of the declared variables, read by the caller
+    /// (async); their tokens are replaced here, once the working dir is known.
+    pub declared_layers: crate::application::node::declared_env::DeclaredLayers,
 }
 
 /// Everything needed to launch the node's tmux session, once its reservation has

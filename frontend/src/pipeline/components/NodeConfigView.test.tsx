@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import NodeConfigView from "./NodeConfigView";
 import { useEditStore } from "../store/editStore";
+import type { NodeState } from "../../shared/generated/NodeState";
+import { NODE_ENV_NOTE } from "./NodeEnvSection";
 
 vi.mock("../../skill/api/bank", () => ({
   fetchSkillBank: vi.fn().mockResolvedValue({ skills: [], folders: [], root_path: "" }),
@@ -92,5 +94,42 @@ describe("NodeConfigView — the read-only Config of a run followed in « pilota
     expect(screen.getByTestId("node-config-prompt")).toHaveTextContent("echo hi");
     expect(screen.getByTestId("node-config-view")).toHaveTextContent("Script (bash)");
     expect(screen.queryByTestId("node-config-skill-list")).toBeNull();
+  });
+});
+
+describe("NodeConfigView — Environment (CORE-382)", () => {
+  const runNode = (declared_env?: NodeState["declared_env"]) =>
+    ({ status: "running", iter: 0, started_at: null, completed_at: null, failure_reason: null, declared_env }) as unknown as NodeState;
+
+  it.each(["agent", "script"] as const)("lists what the %s node received at spawn, a secret masked, with its layer", (type) => {
+    seedRunWithSkilledReviewer(type);
+    render(
+      <NodeConfigView
+        runNode={runNode([
+          { name: "GREETING", value: "hello from the node", layer: "node", secret: false },
+          { name: "CARGO_TARGET_DIR", value: "/home/bob/runs/r1/target", layer: "project", secret: false },
+          { name: "GITHUB_TOKEN", value: null, layer: "project", secret: true },
+        ])}
+      />,
+    );
+    expect(screen.getByText("Environment")).toBeInTheDocument();
+    expect(screen.getByTestId("node-config-env-GREETING")).toHaveTextContent("GREETINGhello from the nodenode");
+    expect(screen.getByTestId("node-config-env-CARGO_TARGET_DIR")).toHaveTextContent("/home/bob/runs/r1/target");
+    const secret = screen.getByTestId("node-config-env-GITHUB_TOKEN");
+    expect(secret).toHaveTextContent("••••••••");
+    expect(secret).toHaveTextContent("project · secret");
+    expect(screen.getByTestId("node-config-env-note")).toHaveTextContent(NODE_ENV_NOTE);
+  });
+
+  it("says when the node received no declared variable", () => {
+    seedRunWithSkilledReviewer();
+    render(<NodeConfigView runNode={runNode(undefined)} />);
+    expect(screen.getByTestId("node-config-env-empty")).toHaveTextContent("No declared variable");
+  });
+
+  it("shows no Environment without a followed node", () => {
+    seedRunWithSkilledReviewer();
+    renderView();
+    expect(screen.queryByTestId("node-config-env-note")).toBeNull();
   });
 });

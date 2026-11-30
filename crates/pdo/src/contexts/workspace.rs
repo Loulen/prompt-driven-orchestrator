@@ -38,6 +38,7 @@ pub(super) fn workspace(
         WorkspacePorts {
             projects: projects.clone(),
             provisioning: Arc::new(sqlite::SqliteProvisioningRules::new(r.db.clone())),
+            declared_env: Arc::new(sqlite::SqliteDeclaredEnv::new(r.db.clone())),
             recent: Arc::new(sqlite::SqliteRecentRepositories::new(r.db.clone())),
             events: Arc::new(BusProjectEvents {
                 bus: r.bus_tx.clone(),

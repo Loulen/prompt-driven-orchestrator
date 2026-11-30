@@ -10,10 +10,14 @@ import type { ViewPosition } from "./ViewPosition";
 
 /**
  * The TypeScript shape of a pipeline node over HTTP: the parsed [`NodeDef`] plus
- * the node's `provisioning` rules, which the YAML carries and `GET
+ * the node's `provisioning` rules and `env`, which the YAML carries and `GET
  * /pipelines/{id}` copies into the JSON (`pipeline_json_with_node_provisioning`).
  */
-export type NodeDef = { provisioning?: ProvisioningRules, id: string, name: string, type: NodeType, inputs: Array<PortDef>, outputs: Array<PortDef>, interactive: boolean, view?: ViewPosition | null, max_iter?: number | string | null, over?: string | null, 
+export type NodeDef = { provisioning?: ProvisioningRules, 
+/**
+ * CORE-382: the Node layer of the declared variables, its `env` key.
+ */
+env?: { [key in string]: string }, id: string, name: string, type: NodeType, inputs: Array<PortDef>, outputs: Array<PortDef>, interactive: boolean, view?: ViewPosition | null, max_iter?: number | string | null, over?: string | null, 
 /**
  * The harness this node **requires** (ADR-0046). A pin both selects the
  * harness and shields it from every coarser tier (Run / Projet / instance);

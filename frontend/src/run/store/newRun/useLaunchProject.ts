@@ -188,6 +188,9 @@ export function useLaunchProject(open: boolean, openIntent: OpenIntent, s: NewRu
     offeredProjects: offered,
     allowNoProject: allowNone,
     launchProject: project,
+    // CORE-382: the Projet the daemon launches the Run in: the one named, else
+    // the one Projet holding the repository (ADR-0087), else none.
+    runProjectId: projectId ?? (holders.length === 1 ? holders[0].id : null),
     projectNote: hiddenProjectsNote(rights),
     chooseProject,
     projectRepos: otherRepos,

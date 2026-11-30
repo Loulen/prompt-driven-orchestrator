@@ -11,6 +11,7 @@ import { usePipelineOffer } from "./usePipelineOffer";
 import { useLaunchProject } from "./useLaunchProject";
 import { useRepoClone } from "./useRepoClone";
 import { usePrefillMarks } from "./usePrefillMarks";
+import { useRunEnv } from "./useRunEnv";
 import type { SectionFormHost } from "../../../shared/extensions/sectionForm";
 
 interface NewRunFormArgs {
@@ -104,6 +105,8 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     onClose();
   }, [sections, onClose]);
   const attachmentState = useAttachments(state, cancel);
+  // CORE-382: the Run layer of the declared variables (Run mode only).
+  const runEnv = useRunEnv(open, launch.runProjectId, state.mode);
   const submit = useNewRunSubmit(state, {
     primaryInProject: launch.primaryInProject,
     launchProject: launch.launchProject,
@@ -111,6 +114,8 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     draftLaunchOf,
     saveDraftVersion,
     attachmentsOverLimit: attachmentState.attachmentsOverLimit,
+    runEnv: state.mode === "run" ? runEnv.declared : [],
+    envValid: state.mode !== "run" || runEnv.valid,
     onCreated,
     onClose,
     onTriggerSaved,
@@ -145,6 +150,7 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     overrideCount,
     handlePipelineChange,
     handleOverrideChange,
+    runEnv,
     ...attachmentState,
     ...submit,
   };

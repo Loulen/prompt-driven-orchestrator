@@ -9,6 +9,7 @@ mod clone_repository;
 mod clone_run;
 mod create_project;
 mod create_repository;
+mod declared_env;
 mod delete_project;
 mod error;
 mod fast_forward_branch;

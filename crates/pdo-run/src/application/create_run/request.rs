@@ -88,6 +88,12 @@ pub struct CreateRunRequest {
     /// Run-level provisioning rules, composed and frozen with Instance + Project.
     #[serde(default)]
     pub provisioning: provisioning::ProvisioningRules,
+    /// The Run layer of the declared variables (CORE-382): above the
+    /// instance's and the Projet's, below a node's `env`. A reserved name
+    /// (`PATH`, `HOME`, `PDO_*`) is a `400` before any effect. Stored by the
+    /// workspace (secrets included), recorded masked in `RunStarted`.
+    #[serde(default)]
+    pub env: Vec<pdo_workspace::domain::declared_env::DeclaredVar>,
     /// The data the Run carries for the extensions (API 0.9): extension id →
     /// a JSON value the core never interprets. An id no installed extension
     /// has is a `400`, like an unknown field; the extension checks its value
@@ -154,6 +160,7 @@ pub const CREATE_RUN_FIELDS: &[&str] = &[
     "auto_name",
     "auto_fail",
     "provisioning",
+    "env",
     "extensions",
 ];
 

@@ -10,6 +10,8 @@ import { useInheritedFloor } from "../../settings/store/useInheritedFloor";
 import AgentControl from "../../settings/components/AgentControl";
 import HarnessSelect from "../../harness/components/HarnessSelect";
 import PersistedProvisioningEditor from "./PersistedProvisioningEditor";
+import ProjectEnvSection from "./envVars/ProjectEnvSection";
+import { useEnvLayer, useInheritedEnv } from "../store/useEnvLayer";
 import SkillSelector from "../../skill/components/SkillSelector";
 import { useSkillBank } from "../../skill/store/useSkillBank";
 import { announceSkillTiersChanged, useSkillTiers } from "../../skill/store/useSkillTiers";
@@ -75,6 +77,9 @@ export default function ProjectEditModal({
   const skillsChanged =
     skills.map((skill) => skill.id).join("\u0000") !==
     (editing?.skills ?? []).map((skill) => skill.id).join("\u0000");
+  // CORE-382: the Projet layer of the declared variables, over the instance's.
+  const env = useEnvLayer(initialProject ? { kind: "project", projectId: initialProject.id } : null);
+  const instanceEnv = useInheritedEnv(null, true);
   const { bank: skillBank } = useSkillBank();
   const { instance: instanceSkills } = useSkillTiers(null);
   const [checked, setChecked] = useState<Set<string>>(
@@ -136,7 +141,7 @@ export default function ProjectEditModal({
       : (candidates.find((path) => checked.has(path)) ?? null);
 
   const trimmedName = name.trim();
-  const canSave = trimmedName.length > 0 && !submitting;
+  const canSave = trimmedName.length > 0 && !submitting && env.valid;
 
   function toggle(path: string) {
     setChecked((prev) => {
@@ -201,6 +206,12 @@ export default function ProjectEditModal({
         await updateProject(projectId, { primary_repo: effectivePrimary });
       }
       if (skillsChanged) announceSkillTiersChanged();
+      // CORE-382: a refused layer (a 400 naming the variable) keeps the modal open.
+      if (env.dirty && !(await env.save({ kind: "project", projectId }))) {
+        onSaved(savedProject);
+        setSubmitting(false);
+        return;
+      }
       try {
         await sections.save({
           kind: "project",
@@ -249,9 +260,12 @@ export default function ProjectEditModal({
       onClose={cancel}
       onSubmit={() => void handleSave()}
       footerNote={
-        <span className="ln-mono" data-testid="project-edit-summary">
-          {memberCount} repo{memberCount === 1 ? "" : "s"}
-        </span>
+        <>
+          <span className="ln-mono" data-testid="project-edit-summary">
+            {memberCount} repo{memberCount === 1 ? "" : "s"}
+          </span>
+          {" · Applies to sessions launched after saving."}
+        </>
       }
       actions={
         <>
@@ -335,6 +349,8 @@ export default function ProjectEditModal({
             />
           )}
         </div>
+
+        <ProjectEnvSection rows={env.rows} onChange={env.edit} inherited={instanceEnv} error={env.error} disabled={!env.ready} />
 
         <FormSection label="Repositories">
           <ProjectMembersList

@@ -36,6 +36,7 @@ pub(super) fn apply_switch_event(state: &mut RunState, event: &Event) {
                     skills: None,
                     missing_skills: Vec::new(),
                     skipped_skills: Vec::new(),
+                    declared_env: Vec::new(),
                     cost: None,
                     node_id: node_id.to_string(),
                     status: NodeStatus::Completed,

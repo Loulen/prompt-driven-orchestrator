@@ -64,7 +64,21 @@ vi.mock("../api/provisioning", async (importOriginal) => ({
   previewProvisioning: vi.fn().mockResolvedValue({ entries: [], rules: [], conflicts: [] }),
 }));
 
+// CORE-382: the Projet layer of the declared variables, over the instance's.
+const fetchInstanceEnv = vi.fn();
+const fetchProjectEnv = vi.fn();
+const saveProjectEnv = vi.fn();
+vi.mock("../api/envVars", () => ({
+  fetchInstanceEnv: () => fetchInstanceEnv(),
+  fetchProjectEnv: (id: string) => fetchProjectEnv(id),
+  saveProjectEnv: (id: string, vars: unknown) => saveProjectEnv(id, vars),
+  saveInstanceEnv: vi.fn(),
+}));
+
 beforeEach(() => {
+  fetchInstanceEnv.mockReset().mockResolvedValue([]);
+  fetchProjectEnv.mockReset().mockResolvedValue([]);
+  saveProjectEnv.mockReset().mockImplementation((_id: string, vars: unknown) => Promise.resolve(vars));
   createProject.mockReset();
   updateProject.mockReset();
   addProjectMember.mockReset();
@@ -353,6 +367,103 @@ describe("ProjectEditModal", () => {
 
 // ADR-0081 (#31): the `project/edit` sections of the extensions take part in
 // the modal's Save and Cancel.
+describe("ProjectEditModal — Environment (CORE-382)", () => {
+  const project: Project = { id: "p1", name: "front", members: ["/repos/front"] };
+
+  beforeEach(() => {
+    fetchInstanceEnv.mockResolvedValue([
+      { name: "RUSTC_WRAPPER", value: "sccache", secret: false },
+      { name: "SCCACHE_DIR", value: "/mnt/cache/sccache", secret: false },
+    ]);
+    fetchProjectEnv.mockResolvedValue([
+      { name: "CARGO_TARGET_DIR", value: "{run_dir}/target", secret: false },
+      { name: "GITHUB_TOKEN", value: null, secret: true },
+    ]);
+    updateProject.mockResolvedValue(project);
+  });
+
+  it("shows the instance's variables inherited, the project's editable, and the footer note", async () => {
+    renderModal({ initialProject: project, initialMemberPaths: project.members });
+    const inherited = await screen.findByTestId("project-env-inherited-RUSTC_WRAPPER");
+    expect(within(inherited).getByText("instance")).toBeInTheDocument();
+    expect(within(inherited).getByTestId("project-env-override-RUSTC_WRAPPER")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("project-env-name-0")).toHaveValue("CARGO_TARGET_DIR"));
+    expect(screen.getByTestId("project-env-row-0")).toHaveTextContent("project");
+    expect(screen.getByTestId("project-env-value-1")).toHaveValue("");
+    expect(screen.getByTestId("project-edit-modal")).toHaveTextContent("Applies to sessions launched after saving.");
+  });
+
+  it("saves the project layer with the modal, the stored secret re-sent with a null value", async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderModal({ initialProject: project, initialMemberPaths: project.members });
+    await screen.findByTestId("project-env-override-SCCACHE_DIR");
+    await waitFor(() => expect(screen.getByTestId("project-env-name-0")).toHaveValue("CARGO_TARGET_DIR"));
+    await user.click(screen.getByTestId("project-env-override-SCCACHE_DIR"));
+    expect(screen.getByTestId("project-env-name-2")).toHaveValue("SCCACHE_DIR");
+    expect(screen.getByTestId("project-env-inherited-SCCACHE_DIR")).toHaveAttribute("data-overridden", "true");
+    await user.click(screen.getByTestId("project-edit-save"));
+    await waitFor(() =>
+      expect(saveProjectEnv).toHaveBeenCalledWith("p1", [
+        { name: "CARGO_TARGET_DIR", value: "{run_dir}/target", secret: false },
+        { name: "GITHUB_TOKEN", value: null, secret: true },
+        { name: "SCCACHE_DIR", value: "/mnt/cache/sccache", secret: false },
+      ]),
+    );
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("writes no layer when it did not change", async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderModal({ initialProject: project, initialMemberPaths: project.members });
+    await waitFor(() => expect(screen.getByTestId("project-env-name-0")).toHaveValue("CARGO_TARGET_DIR"));
+    await user.click(screen.getByTestId("project-edit-save"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saveProjectEnv).not.toHaveBeenCalled();
+  });
+
+  it("greys the layer until it loaded, and never writes it when it failed to load", async () => {
+    const user = userEvent.setup();
+    let fail: (error: Error) => void = () => {};
+    fetchProjectEnv.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    const { onClose } = renderModal({ initialProject: project, initialMemberPaths: project.members });
+    await screen.findByTestId("project-env-inherited-RUSTC_WRAPPER");
+    expect(screen.getByTestId("project-env-add")).toBeDisabled();
+    expect(screen.queryByTestId("project-env-override-RUSTC_WRAPPER")).toBeNull();
+    fail(new Error("project env unavailable"));
+    expect(await screen.findByTestId("project-env-error")).toHaveTextContent("project env unavailable");
+    expect(screen.getByTestId("project-env-add")).toBeDisabled();
+    await user.click(screen.getByTestId("project-edit-save"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saveProjectEnv).not.toHaveBeenCalled();
+  });
+
+  it("disables Save on an overridden secret left blank", async () => {
+    const user = userEvent.setup();
+    fetchInstanceEnv.mockResolvedValue([{ name: "NPM_TOKEN", value: null, secret: true }]);
+    renderModal({ initialProject: project, initialMemberPaths: project.members });
+    await waitFor(() => expect(screen.getByTestId("project-env-name-0")).toHaveValue("CARGO_TARGET_DIR"));
+    await user.click(screen.getByTestId("project-env-override-NPM_TOKEN"));
+    expect(screen.getByTestId("project-env-error-2")).toHaveTextContent("Type a value or remove the override");
+    expect(screen.getByTestId("project-edit-save")).toBeDisabled();
+  });
+
+  it("disables Save on a reserved name, and keeps the modal open on the daemon's refusal", async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderModal({ initialProject: project, initialMemberPaths: project.members });
+    await waitFor(() => expect(screen.getByTestId("project-env-name-0")).toHaveValue("CARGO_TARGET_DIR"));
+    await user.click(screen.getByTestId("project-env-add"));
+    fireEvent.change(screen.getByTestId("project-env-name-2"), { target: { value: "HOME" } });
+    expect(screen.getByTestId("project-env-error-2")).toHaveTextContent("`HOME` is reserved by PDO");
+    expect(screen.getByTestId("project-edit-save")).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId("project-env-name-2"), { target: { value: "OK_NAME" } });
+    saveProjectEnv.mockRejectedValue(new ApiError("`OK_NAME` refused", { status: 400 }));
+    await user.click(screen.getByTestId("project-edit-save"));
+    expect(await screen.findByTestId("project-env-error")).toHaveTextContent("`OK_NAME` refused");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe("ProjectEditModal — bounded to the window (#940)", () => {
   it("scrolls only its body: title and Save stay outside it, the member list nests in it", () => {
     renderModal();

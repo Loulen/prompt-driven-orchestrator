@@ -11,6 +11,7 @@ import SkillSelector from "../../skill/components/SkillSelector";
 import { useSkillBank } from "../../skill/store/useSkillBank";
 import { useSkillTiers } from "../../skill/store/useSkillTiers";
 import type { InheritedTier } from "../../skill/model/skillSelection";
+import NodeEnvSection from "./NodeEnvSection";
 
 /**
  * ADR-0085: the inspector's « Config » tab while a Run is followed
@@ -84,6 +85,9 @@ export default function NodeConfigView({
           On demand
         </div>
       )}
+
+      {/* CORE-382: what the session received at spawn, read from the followed Run. */}
+      {runNode && <NodeEnvSection vars={runNode.declared_env ?? []} />}
 
       {!isScript && (
         <Section title="Skills" count={ownSkills.length}>

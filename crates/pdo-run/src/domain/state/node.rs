@@ -54,6 +54,11 @@ pub struct NodeState {
     /// without them. Absent when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped_skills: Vec<pdo_skill::domain::delivery::SkippedSkill>,
+    /// CORE-382: the declared variables this NodeRun received at spawn, merged
+    /// over the four layers, tokens replaced, each secret without its value
+    /// (read from the `NodeStarted` payload). Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declared_env: Vec<pdo_workspace::domain::declared_env::ResolvedVar>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cost: Option<NodeCost>,

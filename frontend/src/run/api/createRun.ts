@@ -7,6 +7,7 @@ import type { RunState } from "../../shared/generated/RunState";
 import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { ProvisioningRules } from "../../shared/generated/ProvisioningRules";
 import type { SkillRef } from "../../shared/generated/SkillRef";
+import type { DeclaredVar } from "../../shared/generated/DeclaredVar";
 import { apiErrorMessage, request } from "../../shared/http/client";
 
 /** One repo line of a multi-repo create (#465, ADR-0042/0047): a path, an optional
@@ -51,6 +52,9 @@ export interface CreateRunRequest {
   /** #779: non-image attachments, sent as the multipart `files` field. */
   files?: File[];
   provisioning?: ProvisioningRules;
+  /** CORE-382: the Run layer of the declared variables (a secret carries its value
+   *  here). Omit for none. */
+  env?: DeclaredVar[];
   /** API 0.9: extension id → the value the Run carries for it (the `run/new`
    *  sections' `provide`). Each extension checks its own before the Run
    *  exists; an id no installed extension has is refused. Omit for none. */
@@ -86,6 +90,7 @@ export function createRun(req: CreateRunRequest): Promise<CreateRunResponse> {
     if (req.skills && req.skills.length > 0) form.append("skills", JSON.stringify(req.skills));
     if (req.auto_name !== undefined) form.append("auto_name", String(req.auto_name));
     if (req.provisioning) form.append("provisioning", JSON.stringify(req.provisioning));
+    if (req.env && req.env.length > 0) form.append("env", JSON.stringify(req.env));
     if (req.extensions && Object.keys(req.extensions).length > 0)
       form.append("extensions", JSON.stringify(req.extensions));
     for (const file of req.images ?? []) {

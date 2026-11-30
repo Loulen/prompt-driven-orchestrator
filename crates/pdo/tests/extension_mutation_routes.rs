@@ -222,6 +222,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             Some(json!({})),
         ),
         call(
+            "PUT",
+            "/settings/env",
+            "/settings/env".into(),
+            Some(json!([])),
+        ),
+        call(
             "POST",
             "/projects",
             "/projects".into(),
@@ -262,6 +268,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             "/projects/{project_id}/provisioning",
             format!("/projects/{project}/provisioning"),
             Some(json!({})),
+        ),
+        call(
+            "PUT",
+            "/projects/{project_id}/env",
+            format!("/projects/{project}/env"),
+            Some(json!([])),
         ),
         // The Run's surfaces (#925): each asks before it touches anything.
         call(

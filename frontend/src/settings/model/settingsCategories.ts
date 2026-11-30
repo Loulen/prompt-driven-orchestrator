@@ -23,6 +23,7 @@ export type SettingsSectionId =
   | "public-url"
   | "runtime-limits"
   | "runs"
+  | "environment-variables"
   | "version-update"
   | "tutorials"
   | "stats-absorptions"
@@ -94,6 +95,13 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
       {
         id: "runs",
         label: "Runs",
+      },
+      {
+        // CORE-382: the instance layer of the declared variables. Its own REST
+        // resource (`/settings/env`), written at once.
+        id: "environment-variables",
+        label: "Environment variables",
+        ownPersistence: true,
       },
       {
         id: "version-update",

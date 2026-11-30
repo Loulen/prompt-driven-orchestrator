@@ -10,6 +10,7 @@ mod edge;
 mod field_type;
 mod legacy_ports;
 mod node;
+mod node_env;
 mod normalize;
 mod parse;
 mod prompts;
@@ -29,6 +30,7 @@ pub use node::{
     is_image_file, FrontmatterFieldDecl, LiveArtifact, NodeDef, NodeType, Port, PortSide, PortType,
     ViewPosition, IMAGE_EXTENSIONS, LIVE_DIR,
 };
+pub use node_env::{node_env, node_env_in};
 pub use normalize::{
     fold_flat_model_effort_into_harnesses, migrate_intermediate_outputs, normalize_node_value,
     FREE_LIVE_ARTIFACTS_KEY, ISOLATED_WORKTREE_KEY, LIVE_ARTIFACTS_KEY, SKILLS_KEY,

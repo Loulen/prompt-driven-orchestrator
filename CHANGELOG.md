@@ -16,6 +16,23 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Declared environment variables: name = value pairs posed in the environment of a Run's
+  sessions, agents and scripts alike, on four layers merged by name at each session's launch:
+  the instance (Settings › General › Environment variables) < the Project (Edit project ›
+  Environment) < the Run (New Run › Env, `POST /runs` `env`, `pdo run create --env NAME=VALUE`) <
+  the node (its `env:` key in the pipeline YAML). A value may cite `{run_id}`, `{node_id}`,
+  `{iter}`, `{run_dir}`, `{worktree}` and `{repo}`, replaced for each session
+  (`CARGO_TARGET_DIR={run_dir}/target`). `PATH`, `HOME` and `PDO_*` are refused with a 400 naming
+  the variable, at every layer (a node's `env` that names one is a pipeline that does not parse).
+  A value marked secret (the eye) is stored and given to the sessions, never read back: the API,
+  the CLI and the UI mask it. Values reach the session by its launch file, never a command line.
+  A change only reaches the sessions launched after it; the inspector's Config tab
+  shows, under Environment, what a node received at spawn, with its layer.
+- New seams: `GET`/`PUT /settings/env` and `/projects/{id}/env` (`[{ name, value, secret }]`, the
+  whole layer replaced; a secret sent with a `null` value keeps the one stored), `pdo settings env`
+  and `pdo project env <id>` (`--file` replaces), `POST /runs`' `env`, the node's `env` key, and
+  the `NodeStarted` payload's `declared_env` (`NodeState.declared_env`). A declared variable wins
+  over an extension's `node_env` / `session_env` of the same name.
 - Settings › Projects: each repository of a Project has a Role, chosen in a menu on its row in
   place of the "default" chip and "Make default": Primary (the target New Run preselects, one
   per Project; the former one becomes Included · read-write), Included · read-write, Included ·

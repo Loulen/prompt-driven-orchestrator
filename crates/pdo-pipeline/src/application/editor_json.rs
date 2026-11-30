@@ -4,7 +4,7 @@
 use super::queries::PipelineDetail;
 
 /// The parsed pipeline as JSON, each node carrying the `provisioning` rules
-/// its YAML declares (the parsed `PipelineDef` does not keep them).
+/// and the `env` its YAML declares (the parsed `PipelineDef` does not keep them).
 pub fn editor_json(detail: &PipelineDetail) -> anyhow::Result<serde_json::Value> {
     let (pipeline, yaml) = (&detail.pipeline, detail.yaml.as_str());
     let mut json = serde_json::to_value(pipeline)?;
@@ -23,16 +23,21 @@ pub fn editor_json(detail: &PipelineDetail) -> anyhow::Result<serde_json::Value>
         let Some(node_id) = source_node.get("id").and_then(serde_yaml::Value::as_str) else {
             continue;
         };
-        let Some(raw_rules) = source_node.get("provisioning") else {
-            continue;
-        };
-        let rules: pdo_workspace::domain::provisioning::ProvisioningRules =
-            serde_yaml::from_value(raw_rules.clone())?;
-        if let Some(response_node) = response_nodes
+        let Some(response_node) = response_nodes
             .iter_mut()
             .find(|node| node.get("id").and_then(serde_json::Value::as_str) == Some(node_id))
-        {
+        else {
+            continue;
+        };
+        if let Some(raw_rules) = source_node.get("provisioning") {
+            let rules: pdo_workspace::domain::provisioning::ProvisioningRules =
+                serde_yaml::from_value(raw_rules.clone())?;
             response_node["provisioning"] = serde_json::to_value(rules)?;
+        }
+        // CORE-382: the Node layer of the declared variables.
+        let env = crate::domain::pipeline::node_env(source_node).map_err(anyhow::Error::msg)?;
+        if !env.is_empty() {
+            response_node["env"] = serde_json::to_value(env)?;
         }
     }
     Ok(json)

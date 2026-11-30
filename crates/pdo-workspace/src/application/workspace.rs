@@ -10,8 +10,9 @@ use pdo_kernel::{Actor, Operation, ResourceKind};
 
 use super::clone_jobs::CloneJobs;
 use super::ports::{
-    ClonesFolder, FileBrowser, Git, ProjectDeletions, ProjectEvents, ProjectRepository,
-    ProvisioningRulesRepository, RecentRepositories, SkillSelections, SourceTree, StoreResult,
+    ClonesFolder, DeclaredEnvRepository, FileBrowser, Git, ProjectDeletions, ProjectEvents,
+    ProjectRepository, ProvisioningRulesRepository, RecentRepositories, SkillSelections,
+    SourceTree, StoreResult,
 };
 use crate::domain::project::Project;
 
@@ -19,6 +20,8 @@ use crate::domain::project::Project;
 pub struct WorkspacePorts {
     pub projects: Arc<dyn ProjectRepository>,
     pub provisioning: Arc<dyn ProvisioningRulesRepository>,
+    /// The declared variables of the instance, the Projets and the Runs.
+    pub declared_env: Arc<dyn DeclaredEnvRepository>,
     pub recent: Arc<dyn RecentRepositories>,
     pub events: Arc<dyn ProjectEvents>,
     pub deletions: Arc<dyn ProjectDeletions>,
@@ -34,6 +37,7 @@ pub struct WorkspacePorts {
 pub struct Workspace {
     pub(crate) projects: Arc<dyn ProjectRepository>,
     pub(crate) provisioning: Arc<dyn ProvisioningRulesRepository>,
+    pub(crate) declared_env: Arc<dyn DeclaredEnvRepository>,
     pub(crate) recent: Arc<dyn RecentRepositories>,
     pub(crate) events: Arc<dyn ProjectEvents>,
     pub(crate) deletions: Arc<dyn ProjectDeletions>,
@@ -52,6 +56,7 @@ impl Workspace {
         Self {
             projects: ports.projects,
             provisioning: ports.provisioning,
+            declared_env: ports.declared_env,
             recent: ports.recent,
             events: ports.events,
             deletions: ports.deletions,

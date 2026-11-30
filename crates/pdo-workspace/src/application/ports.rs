@@ -10,6 +10,7 @@ use pdo_kernel::extension_host::GitCredentials;
 use crate::domain::branches::{BranchList, FetchError};
 use crate::domain::browse::{BrowseEntry, BrowseRootError};
 use crate::domain::clone::CloneFailure;
+use crate::domain::declared_env::{DeclaredVar, EnvOwner};
 use crate::domain::default_source::DefaultSource;
 use crate::domain::fast_forward::{FastForwardDone, FastForwardRefused};
 use crate::domain::project::{DeletedProject, Project, StoredSetting};
@@ -107,6 +108,18 @@ pub trait SkillSelections: Send + Sync {
         current: Option<&'a StoredSetting>,
         next: &'a StoredSetting,
     ) -> BoxFuture<'a, StoreResult<Option<String>>>;
+}
+
+/// Where the declared variables of the instance, of each Projet and of each
+/// Run live, values of the secrets included.
+pub trait DeclaredEnvRepository: Send + Sync {
+    /// The stored layer, empty when none is stored.
+    fn load<'a>(&'a self, owner: &'a EnvOwner) -> BoxFuture<'a, StoreResult<Vec<DeclaredVar>>>;
+    fn save<'a>(
+        &'a self,
+        owner: &'a EnvOwner,
+        vars: &'a [DeclaredVar],
+    ) -> BoxFuture<'a, StoreResult<()>>;
 }
 
 /// Where the provisioning rules of each scope live.

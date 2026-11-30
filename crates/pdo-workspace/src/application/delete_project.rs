@@ -21,6 +21,17 @@ impl Workspace {
         if !deleted {
             return Err(WorkspaceError::NotFound);
         }
+        // Its declared variables (secrets included) go with it.
+        if let Err(e) = self
+            .declared_env
+            .save(
+                &crate::domain::declared_env::EnvOwner::Project(id.into()),
+                &[],
+            )
+            .await
+        {
+            tracing::warn!("project {id}: its declared variables were not cleared: {e}");
+        }
         self.deletions.project_deleted(id).await;
         self.events.project_changed(id).await;
         Ok(())

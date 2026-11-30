@@ -99,6 +99,13 @@ pub enum RunAction {
         /// Run-level provisioning rules as JSON.
         #[arg(long)]
         provisioning: Option<String>,
+        /// A variable for this Run's sessions (repeatable): `--env NAME=VALUE`,
+        /// the Run layer of the declared variables, above the instance's and
+        /// the Project's, below a node's `env`. The value may cite the tokens
+        /// `{run_id}`, `{node_id}`, `{iter}`, `{run_dir}`, `{worktree}`,
+        /// `{repo}`. `PATH`, `HOME` and `PDO_*` are refused.
+        #[arg(long = "env", value_name = "NAME=VALUE")]
+        env: Vec<String>,
         /// Data for an extension (repeatable): `--ext <id>.<key>=<value>` sets
         /// `extensions.<id>.<key>` of `POST /runs` to the string `<value>`,
         /// which PDO never interprets. The extension `<id>` checks it before

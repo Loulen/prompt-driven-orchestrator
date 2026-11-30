@@ -75,9 +75,47 @@ pub fn rules_lines(rules: &Value) -> String {
         .collect()
 }
 
+/// One line per declared variable (CORE-382): `NAME=value`, a secret as
+/// `NAME=•••••••• (secret)` since its value is never read back; `none` when
+/// the layer declares none.
+pub fn env_lines(vars: &Value) -> String {
+    let lines: String = vars
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|var| {
+            let name = var["name"].as_str().unwrap_or_default();
+            if var["secret"].as_bool().unwrap_or(false) {
+                format!("{name}=•••••••• (secret)\n")
+            } else {
+                format!("{name}={}\n", var["value"].as_str().unwrap_or_default())
+            }
+        })
+        .collect();
+    if lines.is_empty() {
+        "none\n".to_string()
+    } else {
+        lines
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declared_variables_are_one_line_each_a_secret_masked() {
+        let vars = serde_json::json!([
+            { "name": "GREETING", "value": "projet-{run_id}", "secret": false },
+            { "name": "TOKEN", "value": null, "secret": true },
+        ]);
+        assert_eq!(
+            env_lines(&vars),
+            "GREETING=projet-{run_id}\nTOKEN=•••••••• (secret)\n"
+        );
+        assert_eq!(env_lines(&serde_json::json!([])), "none\n");
+    }
 
     #[test]
     fn provisioning_rules_show_one_line_per_kind() {

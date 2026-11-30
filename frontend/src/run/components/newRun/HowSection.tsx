@@ -5,15 +5,16 @@ import SkillSelector from "../../../skill/components/SkillSelector";
 import FormRow from "../../../shared/ui/FormRow";
 import PipelineSelect from "./PipelineSelect";
 import SandboxField from "./SandboxField";
+import EnvField from "./EnvField";
 import type { NewRunForm } from "../../store/newRun/useNewRunForm";
 
-/** ── HOW ── the pipeline, the sandbox, the agent and the skills. */
+/** ── HOW ── the pipeline, the sandbox, the agent, the skills and the Run's environment. */
 export default function HowSection({ form, onManageStagingProfiles }: { form: NewRunForm; onManageStagingProfiles?: () => void }) {
   const {
     pipelines, selectedPipelineId, repoValid, mode, harness, setHarness,
     agentChoice, setAgentChoice, skills, setSkills, agentProfiles, skillBank,
     inheritedSkillTiers, handlePipelineChange, harnessCatalog, instanceDefaultHarness,
-    pipelineSections, repoProject, promptAddedSkills, remoteUrl, settings, prefilledOpen,
+    pipelineSections, repoProject, promptAddedSkills, remoteUrl, settings, prefilledOpen, runEnv,
   } = form;
   return (
     <>
@@ -87,6 +88,9 @@ export default function HowSection({ form, onManageStagingProfiles }: { form: Ne
           added={promptAddedSkills}
         />
       </FormRow>
+
+      {/* CORE-382: the Run layer of the declared variables; a Trigger carries none. */}
+      {mode === "run" && <EnvField env={runEnv} />}
     </>
   );
 }

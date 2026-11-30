@@ -331,6 +331,11 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
     {
         run_payload["provisioning_rules"] = serde_json::json!(provisioning_rules);
     }
+    // CORE-382: the Run layer's names and plain values; never a secret's value.
+    if !req.env.is_empty() {
+        run_payload["env"] =
+            serde_json::json!(pdo_workspace::domain::declared_env::masked(&req.env));
+    }
 
     // `mut`: the skill delivery below (#672) appends `skipped_skills` once the
     // worktree exists, before the event is appended.

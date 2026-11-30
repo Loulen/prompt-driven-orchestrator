@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crate::application::ports::*;
+use crate::domain::declared_env::{DeclaredVar, EnvOwner};
 use crate::domain::launch_defaults::IncludedRepo;
 use crate::domain::project::{DeletedProject, MemberBranch, Project, StoredSetting};
 use crate::domain::provisioning::{ProvisioningRules, ProvisioningScope};
@@ -203,6 +204,29 @@ impl ProvisioningRulesRepository for InMemoryProvisioning {
         rules: &'a ProvisioningRules,
     ) -> BoxFuture<'a, StoreResult<()>> {
         self.put(scope, scope_id, rules.clone());
+        ready(Ok(()))
+    }
+}
+
+#[derive(Default)]
+pub struct InMemoryDeclaredEnv(Mutex<BTreeMap<EnvOwner, Vec<DeclaredVar>>>);
+
+impl DeclaredEnvRepository for InMemoryDeclaredEnv {
+    fn load<'a>(&'a self, owner: &'a EnvOwner) -> BoxFuture<'a, StoreResult<Vec<DeclaredVar>>> {
+        ready(Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .get(owner)
+            .cloned()
+            .unwrap_or_default()))
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a EnvOwner,
+        vars: &'a [DeclaredVar],
+    ) -> BoxFuture<'a, StoreResult<()>> {
+        self.0.lock().unwrap().insert(owner.clone(), vars.to_vec());
         ready(Ok(()))
     }
 }

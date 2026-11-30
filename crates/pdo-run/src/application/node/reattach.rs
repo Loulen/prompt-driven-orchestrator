@@ -135,7 +135,7 @@ pub async fn reattach_node_session(
             })
     };
     // API 0.8: the resumed agent re-carries what the extensions give its launch.
-    let extension = crate::application::node::extension_launch::contribution(
+    let mut extension = crate::application::node::extension_launch::contribution(
         state,
         run_state,
         node_id,
@@ -143,6 +143,18 @@ pub async fn reattach_node_session(
         pdo_extension_api::NodeKind::Agent,
     )
     .await;
+    // CORE-382: a resumed session is launched again, with the declared
+    // variables as they stand now.
+    {
+        use crate::application::node::declared_env::{
+            apply, pipeline_path_of, session_names, DeclaredLayers,
+        };
+        let pipeline_path = pipeline_path_of(repo_root, run_state);
+        let layers = DeclaredLayers::read(state, run_state, node_id, &pipeline_path).await;
+        let resolved = layers.resolve(run_id, node_id, iter, &working_dir, repo_root);
+        let taken = session_names(Some(&descriptor.env), false, &set_env);
+        apply(&mut extension, &resolved, run_state, &taken);
+    }
     // A reattach re-enters the same Tentative: it keeps its attempt (the
     // `NodeStarted` above re-carries the payload it resumes).
     let command = ResumeCommand {

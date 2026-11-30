@@ -11,6 +11,7 @@ use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::ActiveSkill;
 use pdo_skill::Skills;
 use pdo_workspace::application::Workspace;
+use pdo_workspace::domain::declared_env::{DeclaredVar, EnvOwner};
 use pdo_workspace::domain::project::Project;
 use pdo_workspace::domain::provisioning::{ProvisioningRules, ScopedRules};
 
@@ -62,6 +63,31 @@ impl Projects for WorkspaceProjects {
                 .scoped_provisioning_rules(project, run, ProvisioningRules::default())
                 .await
                 .map_err(|e| e.to_string())
+        })
+    }
+
+    fn declared_env<'a>(
+        &'a self,
+        owner: &'a EnvOwner,
+    ) -> BoxFuture<'a, Result<Vec<DeclaredVar>, String>> {
+        Box::pin(async move {
+            self.0
+                .declared_env(owner)
+                .await
+                .map_err(|e| format!("{e:?}"))
+        })
+    }
+
+    fn save_run_env<'a>(
+        &'a self,
+        run_id: &'a str,
+        vars: Vec<DeclaredVar>,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.0
+                .save_run_env(run_id, vars)
+                .await
+                .map_err(|e| format!("{e:?}"))
         })
     }
 }
@@ -142,6 +168,7 @@ mod tests {
             WorkspacePorts {
                 projects: store.clone(),
                 provisioning: Arc::new(sqlite::SqliteProvisioningRules::new(db.clone())),
+                declared_env: Arc::new(sqlite::SqliteDeclaredEnv::new(db.clone())),
                 recent: Arc::new(sqlite::SqliteRecentRepositories::new(db.clone())),
                 events: Arc::new(Silent),
                 deletions: Arc::new(Silent),

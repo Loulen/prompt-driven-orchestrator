@@ -62,7 +62,9 @@ export const SEMANTIC_FIELDS: Record<SerializerScope, readonly string[]> = {
   // launches the node at all.
   // ADR-0089: `live_artifacts` and `free_live_artifacts` are SEMANTIC — they
   // change what the node is told to publish.
-  node: ["id", "name", "type", "interactive", "agent_choice", "skills", "pin_harness", "harnesses", "provisioning", "max_iter", "isolated_worktree", "orchestrator", "on_demand", "free_live_artifacts", "live_artifacts", "auto_fail", "inputs", "outputs"] satisfies (keyof EditorNodeDef)[],
+  // CORE-382: `env` is SEMANTIC — the node layer of the declared variables
+  // changes what its sessions receive.
+  node: ["id", "name", "type", "interactive", "agent_choice", "skills", "pin_harness", "harnesses", "provisioning", "env", "max_iter", "isolated_worktree", "orchestrator", "on_demand", "free_live_artifacts", "live_artifacts", "auto_fail", "inputs", "outputs"] satisfies (keyof EditorNodeDef)[],
   // A port has no side (where a wire leaves and lands is the edge's layout:
   // `source_anchor`, `target_anchor`, `target_side`) nor accumulation flag
   // (`repeated` belongs to the edge).

@@ -127,6 +127,7 @@ fn request(fire: RunFromTrigger) -> CreateRunRequest {
         // preference, so `pdo fail` resolves through project/instance.
         auto_fail: None,
         provisioning: ProvisioningRules::default(),
+        env: Vec::new(),
         // A Trigger carries no extension data.
         extensions: Default::default(),
         source_fetch_error,

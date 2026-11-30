@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Extensions (API 0.40): `Host::public_url()` answers the instance's Public URL (an origin with its
+  scheme, without a trailing `/`), resolved as for the agents: the stored setting, else
+  `PDO_PUBLIC_URL`, else the machine's address. Read again at each call, so a changed setting is
+  answered without a restart. The `NeutralHost` answers `DEFAULT_PUBLIC_URL`
+  (`http://localhost:5272`). An extension writes absolute links into the app with it.
+
 ## 2.99.0
 
 - Extensions (API 0.39): a page may guard its close, `shell.setCloseGuard(guard | null)`, with

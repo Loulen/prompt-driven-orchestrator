@@ -65,6 +65,7 @@ mod launch;
 mod manifest;
 mod node_write;
 mod operation;
+mod public_url;
 mod run_creation;
 mod run_view;
 mod session;
@@ -102,6 +103,7 @@ pub use node_write::{
     NODE_WRITE_REFUSED, NODE_WRITE_UNAVAILABLE,
 };
 pub use operation::{Operation, ResourceKind, Verb};
+pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
 pub use run_view::{
     Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
@@ -155,5 +157,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `SessionLaunch::working_dir`; 0.35 only added
 /// `HostedRefusal::denied`; 0.36 only added
 /// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`;
-/// 0.38 only added `Host::run_worktree` and `RunWorktree`).
+/// 0.38 only added `Host::run_worktree` and `RunWorktree`; 0.40 only added
+/// `Host::public_url`, `PublicUrlRead` and `DEFAULT_PUBLIC_URL`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

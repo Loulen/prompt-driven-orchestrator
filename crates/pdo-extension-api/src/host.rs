@@ -1,8 +1,8 @@
 use crate::{
     Actor, ActorDisplay, Attributes, Authorization, EntityRef, ExtensionEvent, HostedConfig,
     HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite,
-    NodeWriting, OpenSession, OperationApplied, Presence, Resource, RunCostRead, RunCreation,
-    RunNames, RunNotCreated, RunWorktree,
+    NodeWriting, OpenSession, OperationApplied, Presence, PublicUrlRead, Resource, RunCostRead,
+    RunCreation, RunNames, RunNotCreated, RunWorktree, DEFAULT_PUBLIC_URL,
 };
 
 /// What the core offers an extension for its **own** mutations (ADR-0081,
@@ -165,6 +165,24 @@ pub trait Host: Send + Sync {
     /// (`run` × `read`) is the caller's job.
     fn run_worktree(&self, _run_id: &str) -> Option<RunWorktree> {
         None
+    }
+
+    /// The instance's Public URL (API 0.40): the address at which people
+    /// open this PDO, to write absolute links into the app
+    /// (`format!("{url}/{}", run_link(id))`, see [`run_link`](crate::run_link)).
+    /// An origin with its scheme,
+    /// `http(s)://host[:port]`, without a trailing `/`.
+    ///
+    /// The core resolves it as everywhere else: the stored setting, else the
+    /// environment variable `PDO_PUBLIC_URL`, else the address of the machine
+    /// where the daemon listens. Read again at each call: a setting changed
+    /// is answered at the next one, without a restart, so do not keep it.
+    /// Await it from a route or a task, not from a hook. While the daemon
+    /// starts (before it wired its contexts) or stops, the stored setting is
+    /// not read: `PDO_PUBLIC_URL`, else [`DEFAULT_PUBLIC_URL`]. By default
+    /// (and with the [`NeutralHost`]), [`DEFAULT_PUBLIC_URL`].
+    fn public_url(&self) -> PublicUrlRead {
+        Box::pin(std::future::ready(DEFAULT_PUBLIC_URL.to_string()))
     }
 
     /// Have the core open the Session hébergée `open` on behalf of `actor`
@@ -397,6 +415,25 @@ mod tests {
         assert!(Older.presences("r1").is_empty());
         assert_eq!(Older.run_project("r1"), None);
         assert_eq!(Older.run_worktree("r1"), None);
+    }
+
+    /// API 0.40 is additive: a host written before it answers the documented
+    /// default, as the [`NeutralHost`] does.
+    #[tokio::test]
+    async fn a_host_that_knows_no_public_url_answers_the_default() {
+        struct Older;
+        impl Host for Older {
+            fn authorize(&self, _actor: &Actor, _operation: &crate::Operation) -> Authorization {
+                Authorization::Allow
+            }
+            fn publish(&self, _event: ExtensionEvent) {}
+            fn applied(&self, _applied: OperationApplied) {}
+            fn on_create(&self, _actor: &Actor, _entity: &EntityRef) -> Attributes {
+                Attributes::new()
+            }
+        }
+        assert_eq!(Older.public_url().await, "http://localhost:5272");
+        assert_eq!(NeutralHost.public_url().await, DEFAULT_PUBLIC_URL);
     }
 
     #[tokio::test]

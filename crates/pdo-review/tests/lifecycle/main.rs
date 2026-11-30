@@ -7,3 +7,4 @@ mod comments;
 mod diff;
 mod harness;
 mod helpers;
+mod multi_repo;

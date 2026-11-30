@@ -360,6 +360,7 @@ async fn the_list_filters_by_state_and_maps_onto_a_pair() {
         .list_comments(
             "r1",
             ListComments {
+                repo: None,
                 state: None,
                 from: Some("fork"),
                 to: Some("tip"),
@@ -385,6 +386,7 @@ async fn the_list_filters_by_state_and_maps_onto_a_pair() {
         .list_comments(
             "r1",
             ListComments {
+                repo: None,
                 state: None,
                 from: None,
                 to: Some("tip"),
@@ -399,4 +401,79 @@ async fn the_list_filters_by_state_and_maps_onto_a_pair() {
         .lock()
         .unwrap()
         .contains(&"path a1a1a1a1a1 b2b2b2b2b2 src/a.rs".to_string()));
+}
+
+/// CORE-384: a draft anchored in a writable secondary is sent anchored there,
+/// against that repository's refs; the one message names each comment's
+/// repository. A draft in a repository the Run does not review is refused.
+#[tokio::test(start_paused = true)]
+async fn a_comment_sent_in_a_secondary_stays_anchored_there_and_the_message_names_it() {
+    use pdo_review::application::ports::SecondaryRepo;
+    use pdo_run::domain::state::RepoPin;
+    use std::path::PathBuf;
+
+    let w = World::new();
+    w.completed_run("r1").await;
+    w.runs.secondaries.lock().unwrap().push(SecondaryRepo {
+        pin: RepoPin {
+            repo: "/work/ext".into(),
+            alias: "ext".into(),
+            sha: "5ec0".into(),
+            base_branch: None,
+            read_only: false,
+        },
+        repo: PathBuf::from("/work/ext"),
+        snapshot: Some(PathBuf::from("/repo/.pdo/runs/r1/repos/ext")),
+    });
+    w.git.with_ref("5ec0", "5ec05ec0");
+    w.git.with_ref("snap", "snap");
+    let mut in_ext = draft(1, "and here?");
+    in_ext.repo = Some("ext".into());
+    let sent = w
+        .review
+        .send_comments(
+            &Actor::LocalOperator,
+            "r1",
+            vec![draft(2, "rename"), in_ext],
+        )
+        .await
+        .unwrap();
+    assert_eq!(sent["sent"][0].get("repo"), None);
+    assert_eq!(sent["sent"][1]["repo"], "ext");
+    // The secondary's default pair: its fork point → its snapshot's working tree.
+    assert_eq!(sent["sent"][1]["to_ref"], "worktree");
+    assert_eq!(sent["sent"][1]["from_sha"], "5ec05ec0");
+    assert_eq!(sent["sent"][1]["to_sha"], "snap");
+
+    let message = w.runs.launched_with.lock().unwrap()[0].clone();
+    assert!(message.contains("  - repo (primary): /repo\n"), "{message}");
+    assert!(
+        message.contains("  - ext (secondary): /repo/.pdo/runs/r1/repos/ext\n"),
+        "{message}"
+    );
+    assert!(message.contains("[rc-001] repo · src/a.rs:R2"), "{message}");
+    assert!(message.contains("[rc-002] ext · src/a.rs:R1"), "{message}");
+
+    let state = w
+        .review
+        .list_comments("r1", ListComments::default())
+        .await
+        .unwrap();
+    assert_eq!(state["comments"][1]["repo"], "ext");
+
+    let mut elsewhere = draft(1, "x");
+    elsewhere.repo = Some("infra".into());
+    match w
+        .review
+        .send_comments(&Actor::LocalOperator, "r1", vec![elsewhere])
+        .await
+    {
+        Err(Failure::Json(400, body)) => {
+            assert!(body["error"]
+                .as_str()
+                .unwrap()
+                .contains("unknown repository"))
+        }
+        other => panic!("{other:?}"),
+    }
 }

@@ -24,7 +24,7 @@ use crate::application::create_run::{
 use crate::application::list::costs::RunCostsQuery;
 use crate::application::list::reapable::ReapableQuery;
 use crate::application::list::AttributeFilters;
-use crate::application::refs::FileAtRefQuery;
+use crate::application::refs::{FileAtRefQuery, RepoQuery};
 use crate::application::run_pipeline::SaveRunPipelineRequest;
 use crate::application::session_claim::session_claim_from_headers;
 use crate::domain::run_list_query::RunListQuery;
@@ -169,8 +169,12 @@ pub(super) async fn file(
     runs.file_at_ref(&run_id, query).await
 }
 
-pub(super) async fn refs(State(runs): State<Arc<Runs>>, Path(run_id): Path<String>) -> Response {
-    runs.run_refs(&run_id).await
+pub(super) async fn refs(
+    State(runs): State<Arc<Runs>>,
+    Path(run_id): Path<String>,
+    Query(query): Query<RepoQuery>,
+) -> Response {
+    runs.run_refs(&run_id, query.repo.as_deref()).await
 }
 
 pub(super) async fn source_drift(

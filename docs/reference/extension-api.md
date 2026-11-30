@@ -1107,7 +1107,7 @@ Who opens and leaves a Run arrives as `presence_arrived` and `presence_left` (0.
 
 | `kind` | `payload` |
 | --- | --- |
-| `review_comment_sent` | the comment: `id`, `path`, `side`, `line`, `from_ref`, `to_ref`, `text`, `excerpt`, `author`, `actor`, `sent_at`, `batch_id` |
+| `review_comment_sent` | the comment: `id`, `repo`, `path`, `side`, `line`, `from_ref`, `to_ref`, `text`, `excerpt`, `author`, `actor`, `sent_at`, `batch_id` |
 | `review_comment_replied` | `id`, `author`, `actor`, `text`, `proposes_resolution` |
 | `review_comment_resolved`, `review_comment_reopened` | `id`, `by`, `actor` |
 | `review_comment_delivery` | `ids`, `state` (`awaiting`, `blocked`, `exited`), `reason`; `actor` on a « Send again » |
@@ -1118,6 +1118,15 @@ the Actor of the request: the person an extension identified, or the one an agen
 for; `{"kind": "local_operator"}` without such an extension. An event recorded before 0.14 has no
 `actor`. `GET /runs/<id>/review/comments` lists the comments with the same `actor`, plus
 `resolved_by_actor`, `reopened_by_actor` and each reply's `actor`.
+
+`repo` names the repository the comment is anchored in: the alias of a writable secondary of the
+Run, absent for the primary (every comment written before the Review covered several
+repositories). The Review's reads take the same `repo` query: `GET /runs/<id>/review/repos` lists
+the repositories it covers (the primary, then each writable secondary, with `files` and
+`comments`, and the read-only ones under `read_only`); `GET /runs/<id>/refs`,
+`/runs/<id>/diff/structured`, `/runs/<id>/file` and `/runs/<id>/review/comments` read the
+repository `?repo=<alias>` names (`404` for a read-only or unknown one); a comment sent with
+`repo` is anchored there.
 
 **Guard what a Reader may not read (0.11).** An event about an entity of a Projet goes, by
 default, to every `/ws` connection. Attach the read that protects it, and the core sends it only to

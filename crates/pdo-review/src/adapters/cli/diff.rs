@@ -7,14 +7,16 @@ use pdo_platform::adapters::cli::daemon::{segment, Daemon};
 use serde_json::Value;
 
 /// `GET /runs/<id>/diff/structured`, between `from` and `to` when given
-/// (fork → tip by default).
+/// (fork → tip by default), in the repository `repo` names (a writable
+/// secondary's alias; the primary by default — CORE-384).
 pub(super) fn structured_diff(
     daemon: &Daemon,
     run_id: &str,
+    repo: Option<String>,
     from: Option<String>,
     to: Option<String>,
 ) -> Result<Value> {
-    let query: Vec<String> = [("from", from), ("to", to)]
+    let query: Vec<String> = [("repo", repo), ("from", from), ("to", to)]
         .into_iter()
         .filter_map(|(key, value)| value.map(|value| format!("{key}={}", segment(&value))))
         .collect();
@@ -35,6 +37,7 @@ pub(super) fn structured_diff(
 pub(super) fn comments_line(
     daemon: &Daemon,
     run_id: &str,
+    repo: Option<&str>,
     diff: &Value,
     path: &str,
     side: &str,
@@ -46,10 +49,12 @@ pub(super) fn comments_line(
         Anchor::Expandable { path, git_ref } => {
             let content = daemon
                 .get(&format!(
-                    "/runs/{}/file?path={}&ref={}",
+                    "/runs/{}/file?path={}&ref={}{}",
                     segment(run_id),
                     segment(&path),
-                    segment(&git_ref)
+                    segment(&git_ref),
+                    repo.map(|r| format!("&repo={}", segment(r)))
+                        .unwrap_or_default()
                 ))?
                 .ok()?
                 .text();

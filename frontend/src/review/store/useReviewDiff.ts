@@ -27,6 +27,8 @@ interface Args {
   defaults: RefPair;
   reloadTick: number;
   refsSettled: boolean;
+  /** CORE-384: the repository on display — a writable secondary's alias, `null` for the primary. */
+  repo?: string | null;
 }
 
 /**
@@ -37,7 +39,7 @@ interface Args {
  * mapping: a key mismatch reads as "not mapped yet". After a re-map, a note
  * says `1 comment moved · 1 outdated` for a few seconds.
  */
-export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, reloadTick, refsSettled }: Args) {
+export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, reloadTick, refsSettled, repo = null }: Args) {
   const [load, setLoad] = useState<Load>({ kind: "none" });
   const [tipMoved, setTipMoved] = useState(false);
   const [mappings, setMappings] = useState<{ key: string; map: MappingMap } | null>(null);
@@ -49,19 +51,19 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
   const isArchived = run?.status === "archived";
   const sameRef = pair.from === pair.to;
   const { from: pairFrom, to: pairTo } = pair;
-  const loadKey = `${pairFrom}|${pairTo}|${reloadTick}`;
+  const loadKey = `${repo ?? ""}|${pairFrom}|${pairTo}|${reloadTick}`;
   const { from: defaultFrom, to: defaultTo } = defaults;
   useEffect(() => {
     if (isArchived || sameRef || !refsSettled) return;
     let stale = false;
-    const key = `${pairFrom}|${pairTo}|${reloadTick}`;
+    const key = `${repo ?? ""}|${pairFrom}|${pairTo}|${reloadTick}`;
     // The daemon's own default source is the fork point: the remote branche
     // source (`upstream`), the page's default when the Run has one, is named.
     const query =
       pairFrom === defaultFrom && pairFrom === DEFAULT_FROM && pairTo === defaultTo
         ? undefined
         : { from: pairFrom, to: pairTo };
-    fetchRunStructuredDiff(runId, query)
+    fetchRunStructuredDiff(runId, query, ...(repo ? [repo] : []))
       .then((d) => {
         if (stale) return;
         sigAtLoad.current = runRef.current ? deliverySignature(runRef.current.nodes) : null;
@@ -76,7 +78,7 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
     return () => {
       stale = true;
     };
-  }, [runId, pairFrom, pairTo, reloadTick, isArchived, sameRef, refsSettled, defaultFrom, defaultTo, runRef, sigAtLoad]);
+  }, [runId, repo, pairFrom, pairTo, reloadTick, isArchived, sameRef, refsSettled, defaultFrom, defaultTo, runRef, sigAtLoad]);
   /** What the current key has: the loaded diff, an error, or nothing yet. */
   const current = useMemo<Load>(
     () => (load.kind !== "none" && load.key === loadKey ? load : { kind: "none" }),
@@ -89,7 +91,7 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
   useEffect(() => {
     if (!diffReady || !commentIdsSig) return;
     let stale = false;
-    const pair = { from: pairFrom, to: pairTo };
+    const pair = { from: pairFrom, to: pairTo, ...(repo ? { repo } : {}) };
     fetchReviewComments(runId, pair)
       .then((res) => {
         if (stale) return;
@@ -109,7 +111,7 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
     return () => {
       stale = true;
     };
-  }, [runId, pairFrom, pairTo, diffReady, commentIdsSig, mappingKey]);
+  }, [runId, repo, pairFrom, pairTo, diffReady, commentIdsSig, mappingKey]);
   const activeMappings = mappings && mappings.key === mappingKey ? mappings.map : undefined;
   useEffect(() => () => window.clearTimeout(remapTimer.current), []);
 

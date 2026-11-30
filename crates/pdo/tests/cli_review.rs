@@ -177,3 +177,31 @@ async fn a_comment_is_written_sent_resolved_and_reopened_by_the_cli() {
     .await;
     assert_eq!(no_run.code, Some(4), "{}", no_run.stderr);
 }
+
+/// CORE-384: the repositories a Run's Review covers, over the route and
+/// through `pdo review repos` — a Run of one repository lists its primary
+/// alone (the Review shows no selector).
+#[tokio::test]
+async fn the_repositories_of_the_review_are_listed_by_the_route_and_the_cli() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(daemon.url(), daemon.target_repo())
+        .await
+        .expect("run created");
+    let repos = daemon
+        .get_json(&format!("/runs/{run_id}/review/repos"))
+        .await;
+    let list = repos["repos"].as_array().expect("repos");
+    assert_eq!(list.len(), 1, "{repos}");
+    assert_eq!(list[0]["role"], "primary");
+    assert!(list[0]["id"].is_null());
+    assert_eq!(repos["read_only"], serde_json::json!([]));
+
+    let out = pdo(&daemon, &["review", "repos", "--run", &run_id]).await;
+    assert!(
+        out.ok().starts_with("(primary)\tprimary\t"),
+        "{}",
+        out.stdout
+    );
+    let missing = pdo(&daemon, &["review", "repos", "--run", "no-such-run"]).await;
+    assert_eq!(missing.code, Some(4), "{}", missing.stderr);
+}

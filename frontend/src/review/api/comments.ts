@@ -15,9 +15,16 @@ import type {
  */
 export function fetchReviewComments(
   runId: string,
-  pair?: { from: string; to: string },
+  pair?: { from: string; to: string; repo?: string | null },
 ): Promise<ReviewCommentsListResponse> {
-  const qs = pair ? `?from=${encodeURIComponent(pair.from)}&to=${encodeURIComponent(pair.to)}` : "";
+  const params = new URLSearchParams();
+  if (pair) {
+    params.set("from", pair.from);
+    params.set("to", pair.to);
+    // CORE-384: the pair is in this repository; only its comments are re-mapped.
+    if (pair.repo) params.set("repo", pair.repo);
+  }
+  const qs = params.size > 0 ? `?${params.toString()}` : "";
   return request<ReviewCommentsListResponse>("GET", `/runs/${encodeURIComponent(runId)}/review/comments${qs}`);
 }
 

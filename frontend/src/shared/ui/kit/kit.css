@@ -640,9 +640,14 @@
     font-family: var(--font-code);
   }
   .d-sel__lead,
-  .d-sel__chev {
+  .d-sel__chev,
+  .d-sel__meta {
     flex: none;
     color: var(--text-3);
+  }
+  .d-sel__meta {
+    margin-left: var(--g-2);
+    font-family: var(--font-code);
   }
   .d-sel__chev {
     margin-left: auto;

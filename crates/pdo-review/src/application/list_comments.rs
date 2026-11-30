@@ -5,8 +5,8 @@ use pdo_workspace::adapters::git::revisions::{is_safe_path, is_safe_ref};
 use serde_json::{json, Value};
 
 use super::failure::{Failure, Outcome};
-use super::ports::ReviewedRun;
-use super::review::{default_to_id, resolve_ref, RefTarget, Review};
+use super::repo::{alias_of, ReviewedRepo};
+use super::review::{RefTarget, Review};
 use crate::domain::comments::anchor::map_comment;
 use crate::domain::comments::{ReviewComment, StateFilter};
 
@@ -21,6 +21,10 @@ pub struct ListComments<'a> {
     /// Absent both: no mapping, the comments come back as written.
     pub from: Option<&'a str>,
     pub to: Option<&'a str>,
+    /// CORE-384: the repository of the pair (a writable secondary's alias,
+    /// absent for the primary). Only its comments are re-mapped; the others
+    /// come back as written.
+    pub repo: Option<&'a str>,
 }
 
 impl Review {
@@ -53,12 +57,13 @@ impl Review {
                 "agent_can_resolve": can_resolve,
             }));
         }
-        let from = resolve_ref(run_id, &run, q.from, run_refs::FORK_ID)?;
-        let to = resolve_ref(run_id, &run, q.to, default_to_id(&run))?;
-        let from_sha = self.sha_of(&run, &from);
-        let to_sha = self.sha_of(&run, &to);
+        let repo = self.repo(&run, q.repo)?;
+        let from = repo.resolve_ref(run_id, &run, q.from, run_refs::FORK_ID)?;
+        let to = repo.resolve_ref(run_id, &run, q.to, repo.default_to_id())?;
+        let from_sha = self.sha_of(&repo, &from);
+        let to_sha = self.sha_of(&repo, &to);
         Ok(json!({
-            "comments": self.mapped(&run, &comments, from_sha.as_deref(), to_sha.as_deref()),
+            "comments": self.mapped(&repo, &comments, from_sha.as_deref(), to_sha.as_deref()),
             "agent_can_resolve": can_resolve,
             "from_sha": from_sha,
             "to_sha": to_sha,
@@ -68,12 +73,11 @@ impl Review {
     /// The object a side stands for. #835: the working tree's "SHA" is its
     /// snapshot tree id, a real object of the repository — the two-dot re-map
     /// diffs against it like any ref.
-    fn sha_of(&self, run: &ReviewedRun, target: &RefTarget) -> Option<String> {
+    fn sha_of(&self, repo: &ReviewedRepo<'_>, target: &RefTarget) -> Option<String> {
         match target {
-            RefTarget::Git(r) => self.git.rev_parse_object(&run.repo, r),
-            RefTarget::Worktree => run
+            RefTarget::Git(r) => self.git.rev_parse_object(repo.path, r),
+            RefTarget::Worktree => repo
                 .worktree
-                .as_ref()
                 .and_then(|dir| self.git.snapshot_worktree(dir).ok()),
         }
     }
@@ -81,10 +85,11 @@ impl Review {
     /// #752 (ADR-0067 §5): each anchor re-mapped onto the pair, on read. A
     /// comment whose anchored side is unchanged between the SHA it was written
     /// against and the displayed one is *reported* (`mapped_line`, possibly
-    /// shifted); otherwise it is `outdated`. Nothing is written back.
+    /// shifted); otherwise it is `outdated`. Nothing is written back. A
+    /// comment of another repository than `repo` is not mapped (CORE-384).
     fn mapped(
         &self,
-        run: &ReviewedRun,
+        repo: &ReviewedRepo<'_>,
         comments: &[&ReviewComment],
         from_sha: Option<&str>,
         to_sha: Option<&str>,
@@ -93,12 +98,15 @@ impl Review {
             if !is_safe_path(path) || !is_safe_ref(orig) || !is_safe_ref(target) {
                 return None;
             }
-            self.git.path_diff(&run.repo, orig, target, path).ok()
+            self.git.path_diff(repo.path, orig, target, path).ok()
         };
         comments
             .iter()
             .map(|c| {
                 let mut v = serde_json::to_value(c).expect("ReviewComment serializes");
+                if alias_of(c.repo.as_deref()) != repo.alias {
+                    return v;
+                }
                 if let Some(m) = map_comment(c, from_sha, to_sha, &diff_path) {
                     if let (Some(obj), Value::Object(extra)) = (
                         v.as_object_mut(),

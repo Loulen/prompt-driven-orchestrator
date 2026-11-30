@@ -10,8 +10,9 @@ export function viewedKey(runId: string): string {
 
 /** The marks are kept per pair: a file viewed between two refs says nothing of
  *  the same file between two others. */
-function pairKey(pair: RefPair): string {
-  return `${pair.from}..${pair.to}`;
+function pairKey(pair: RefPair & { repo?: string | null }): string {
+  // CORE-384: a secondary's pair is its own (the primary keeps the old key).
+  return `${pair.repo ? `${pair.repo}:` : ""}${pair.from}..${pair.to}`;
 }
 
 function readAll(runId: string, storage: Pick<Storage, "getItem">): Record<string, string[]> {
@@ -31,13 +32,13 @@ function readAll(runId: string, storage: Pick<Storage, "getItem">): Record<strin
 }
 
 /** The paths marked « Viewed » for this pair of this Run. */
-export function readViewed(runId: string, pair: RefPair, storage: Pick<Storage, "getItem"> = localStorage): Set<string> {
+export function readViewed(runId: string, pair: RefPair & { repo?: string | null }, storage: Pick<Storage, "getItem"> = localStorage): Set<string> {
   return new Set(readAll(runId, storage)[pairKey(pair)] ?? []);
 }
 
 export function writeViewed(
   runId: string,
-  pair: RefPair,
+  pair: RefPair & { repo?: string | null },
   viewed: Set<string>,
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> = localStorage,
 ): void {

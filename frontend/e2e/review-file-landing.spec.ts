@@ -100,6 +100,8 @@ test("a Review link lands on its file below the fold", async ({ page }) => {
         return route.fulfill({ body: lines(40, p).map((l) => l.content).join("\n") + "\n", contentType: "text/plain" });
       }
       if (rest.startsWith("/review/comments")) return route.fulfill({ json: { comments: [] } });
+      // CORE-384: the repositories the Review covers, a single one here.
+      if (rest === "/review/repos") return route.fulfill({ json: { repos: [], read_only: [] } });
       return route.fulfill({ json: [] });
     },
   );

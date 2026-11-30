@@ -17,6 +17,9 @@ import { isDefaultPair, refById, reviewUrl } from "../../run/model/runRefs";
 import { useMemo } from "react";
 import { ExtensionActionButtons } from "../../shared/extensions/ExtensionActions";
 import RefPicker from "./RefPicker";
+import RepoPicker from "./RepoPicker";
+import { repoOf } from "../model/drafts";
+import type { ReviewRepos } from "../../shared/generated/ReviewRepos";
 import ReviewCommentPills from "./ReviewCommentPills";
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
 import type { RunRefs } from "../../shared/generated/RunRefs";
@@ -59,6 +62,10 @@ interface Props {
   toggleList: () => void;
   /** Files marked « Viewed » for this pair. */
   viewedCount: number;
+  /** CORE-384: the repositories the Review covers, the one on display, and its choice. */
+  repos?: ReviewRepos | null;
+  repo?: string | null;
+  setRepo?: (repo: string | null) => void;
 }
 
 /**
@@ -69,6 +76,10 @@ interface Props {
  * (#752), the outdated toggle, the files viewed, split / unified, collapse
  * all, the extensions' actions and "open in a new tab". Neither row wraps:
  * the Run label and the re-map note truncate first.
+ *
+ * CORE-384: before the pair, the repository selector of a Run with several
+ * writable repositories; the comment count of the header is the displayed
+ * repository's.
  */
 export default function ReviewTopBar({
   runId,
@@ -100,13 +111,16 @@ export default function ReviewTopBar({
   listOpen,
   toggleList,
   viewedCount,
+  repos = null,
+  repo = null,
+  setRepo,
 }: Props) {
   const extensionExtra = useMemo(() => ({ review: { from: pair.from, to: pair.to } }), [pair.from, pair.to]);
   const pairIsDefault = isDefaultPair(pair, defaults);
   // Named as the pickers name them (`origin/main → Working tree`), never by the refs' ids.
   const labelOf = (id: string) => (refs ? refById(refs, id)?.label : undefined) ?? id;
   const defaultLabel = `${labelOf(defaults.from)} → ${labelOf(defaults.to)}`;
-  const comments = run?.review_comments ?? [];
+  const comments = (run?.review_comments ?? []).filter((c) => repoOf(c) === repo);
   const openComments = pairStates.open + pairStates.proposed;
   return (
     <>
@@ -178,6 +192,7 @@ export default function ReviewTopBar({
           onClick={toggleList}
           data-testid={listOpen ? "review-list-toggle" : "review-list-open"}
         />
+        {setRepo && <RepoPicker repos={repos} value={repo} onChange={setRepo} />}
         <div className="flex items-center gap-1" data-testid="review-refpair">
           <RefPicker
             side="from"
@@ -284,7 +299,7 @@ export default function ReviewTopBar({
           iconSize={14}
         />
         <a
-          href={reviewUrl(runId, pair, defaults)}
+          href={reviewUrl(runId, pair, defaults, repo)}
           target="_blank"
           rel="noreferrer"
           title="Open in a new tab — the URL carries the pair"

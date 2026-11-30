@@ -15,9 +15,11 @@ import type { DiffFile } from "../../shared/generated/DiffFile";
 
 vi.mock("../api/diff", () => ({
   fetchRunStructuredDiff: vi.fn(),
+  // CORE-384: one repository unless a test says otherwise — no selector.
+  fetchReviewRepos: vi.fn().mockResolvedValue({ repos: [{ id: null, name: "repo", role: "primary", path: "/repo", files: 1, comments: 0 }], read_only: [] }),
 }));
 
-import { fetchRunStructuredDiff } from "../api/diff";
+import { fetchReviewRepos, fetchRunStructuredDiff } from "../api/diff";
 
 const mockedFetch = vi.mocked(fetchRunStructuredDiff);
 
@@ -457,3 +459,36 @@ describe("DiffTab", () => {
     });
   });
 });
+
+describe("DiffTab — several repositories (CORE-384)", () => {
+  it("offers the Review's repository selector and loads the chosen repository's diff", async () => {
+    vi.mocked(fetchReviewRepos).mockResolvedValue({
+      repos: [
+        { id: null, name: "core", role: "primary", path: "/w/core", files: 1, comments: 0 },
+        { id: "ext", name: "ext", role: "secondary", path: "/w/ext", files: 1, comments: 0 },
+      ],
+      read_only: [],
+    });
+    mockedFetch.mockResolvedValue(diffOf([file({ path: "core.rs" })]));
+    render(<DiffTab run={makeRun()} collapsed={null} onCollapsedChange={() => {}} />);
+    const picker = await screen.findByTestId("review-repo");
+    mockedFetch.mockResolvedValue(diffOf([file({ path: "ext.rs" })]));
+    fireEvent.click(within(picker).getByRole("button", { name: "Repository" }));
+    fireEvent.click(screen.getAllByRole("option")[1]);
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledWith("test-run-1", undefined, "ext"));
+    await waitFor(() => expect(screen.getByTestId("diff-file")).toHaveAttribute("data-path", "ext.rs"));
+    expect(screen.getByTestId("diff-review-button").getAttribute("href")).toBe("/runs/test-run-1/review?repo=ext");
+  });
+
+  it("shows no selector for a Run of one repository", async () => {
+    vi.mocked(fetchReviewRepos).mockResolvedValue({
+      repos: [{ id: null, name: "core", role: "primary", path: "/w/core", files: 1, comments: 0 }],
+      read_only: [],
+    });
+    mockedFetch.mockResolvedValue(diffOf([file({ path: "core.rs" })]));
+    render(<DiffTab run={makeRun()} collapsed={null} onCollapsedChange={() => {}} />);
+    await screen.findByTestId("diff-tab");
+    expect(screen.queryByTestId("review-repo")).toBeNull();
+  });
+});
+

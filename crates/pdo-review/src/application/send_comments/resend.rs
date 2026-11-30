@@ -9,7 +9,7 @@ use pdo_run::domain::review_comment::ReviewDeliveryState;
 use serde_json::{json, Value};
 use tracing::info;
 
-use super::labels;
+use super::{labels, repo_mentions};
 use crate::application::delivery::{self, Handover};
 use crate::application::failure::{Failure, Outcome};
 use crate::application::operations;
@@ -63,12 +63,19 @@ impl Review {
             }
             comments.push(c.clone());
         }
-        let snapshot = run
-            .worktree
-            .as_ref()
+        let snapshot = self
+            .repo(&run, comments[0].repo.as_deref())
+            .ok()
+            .and_then(|repo| repo.worktree)
             .map(|dir| self.git.snapshot_worktree(dir).ok());
         let (from_label, to_label) = labels(self, run_id, &run, snapshot.as_ref(), &comments[0]);
-        let message = batch_message(run_id, &from_label, &to_label, &comments);
+        let message = batch_message(
+            run_id,
+            &from_label,
+            &to_label,
+            &comments,
+            &repo_mentions(&run),
+        );
         let created = self
             .runs
             .ensure_manager(run_id, &run.state, actor, &message)

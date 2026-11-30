@@ -5,7 +5,7 @@ import type { FileEntity, ReviewFileContext } from "../../shared/extensions/cont
 import { Check, ChevronDown, ChevronRight, Copy, History, SquareArrowOutUpRight } from "lucide-react";
 import type { DiffFile } from "../../shared/generated/DiffFile";
 import { baseName, filePath, statusLetter } from "../../run/model/runRefs";
-import type { RefPair } from "../../run/model/runRefs";
+import type { ReviewScope } from "../model/drafts";
 import { plural } from "../model/commentStatus";
 import type { StateCounts } from "../model/commentStatus";
 import { Badge, StateIcon } from "./commentBits";
@@ -21,7 +21,8 @@ const STATUS_WORD: Record<"A" | "M" | "D" | "R", string> = {
 interface Props {
   runId: string;
   file: DiffFile;
-  pair: RefPair;
+  /** The pair on display, in its repository (CORE-384). */
+  pair: ReviewScope;
   collapsed: boolean;
   onToggle: () => void;
   viewed?: boolean;
@@ -71,7 +72,7 @@ export default function ReviewFileHeader({
 
   const openHref =
     file.new_path && file.status !== "deleted"
-      ? `/runs/${encodeURIComponent(runId)}/file?path=${encodeURIComponent(file.new_path)}&ref=${encodeURIComponent(pair.to)}`
+      ? `/runs/${encodeURIComponent(runId)}/file?path=${encodeURIComponent(file.new_path)}&ref=${encodeURIComponent(pair.to)}${pair.repo ? `&repo=${encodeURIComponent(pair.repo)}` : ""}`
       : null;
 
   return (

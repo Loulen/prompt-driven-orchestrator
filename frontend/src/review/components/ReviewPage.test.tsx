@@ -34,6 +34,8 @@ vi.mock("../api/comments", () => ({
 }));
 vi.mock("../api/diff", () => ({
   fetchRunStructuredDiff: vi.fn(),
+  // CORE-384: one repository unless a test says otherwise — no selector.
+  fetchReviewRepos: vi.fn().mockResolvedValue({ repos: [{ id: null, name: "repo", role: "primary", path: "/repo", files: 1, comments: 0 }], read_only: [] }),
 }));
 
 // The socket mock hands the test the subscriber, so a `review_comment_replied`
@@ -111,7 +113,7 @@ import { askAuthorization, type OperationQuestion } from "../../shared/authoriza
 import { fetchRun } from "../../run/api/runs";
 import { fetchRunFileAtRef, fetchRunRefs } from "../../run/api/artifacts";
 import { fetchReviewComments, sendReviewComments, resendReviewComments, resolveReviewComment, reopenReviewComment } from "../api/comments";
-import { fetchRunStructuredDiff } from "../api/diff";
+import { fetchReviewRepos, fetchRunStructuredDiff } from "../api/diff";
 
 const mockedRun = vi.mocked(fetchRun);
 const mockedList = vi.mocked(fetchReviewComments);
@@ -1252,5 +1254,94 @@ describe("ReviewPage — gestures the caller may not make (CORE-205)", () => {
     fireEvent.click(resolve);
     expect(mockedResolve).not.toHaveBeenCalled();
     expect(within(card).getByTestId("review-comment-reopen")).not.toHaveAttribute("aria-disabled");
+  });
+});
+
+describe("ReviewPage — several repositories (CORE-384)", () => {
+  const REPOS = {
+    repos: [
+      { id: null, name: "core", role: "primary" as const, path: "/w/core", files: 2, comments: 1 },
+      { id: "ext", name: "ext", role: "secondary" as const, path: "/w/ext", files: 1, comments: 1 },
+    ],
+    read_only: ["infra"],
+  };
+  const mockedRepos = () => vi.mocked(fetchReviewRepos);
+  const ONE = { repos: [REPOS.repos[0]], read_only: [] };
+
+  it("shows no selector for a Run of one repository", async () => {
+    mockedRepos().mockResolvedValue(ONE);
+    render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    expect(screen.queryByTestId("review-repo")).toBeNull();
+  });
+
+  it("lists the writable repositories, and choosing one loads its refs and its diff", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    render(<ReviewPage runId={RUN_ID} />);
+    const picker = await screen.findByTestId("review-repo");
+    const trigger = within(picker).getByRole("button", { name: "Repository" });
+    expect(trigger).toHaveTextContent("core");
+    expect(trigger).toHaveTextContent("1/2");
+    expect(trigger.getAttribute("title")).toContain("2 writable in this Run");
+    expect(trigger.getAttribute("title")).toContain("Read-only ones (infra) are not reviewed");
+    fireEvent.click(trigger);
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringContaining("primary · 2 files · 1 comment"),
+      expect.stringContaining("secondary · rw · 1 file · 1 comment"),
+    ]);
+    mockedDiff.mockResolvedValue(diff([file({ path: "ext.rs" })]));
+    fireEvent.click(options[1]);
+    await waitFor(() => expect(mockedRefs).toHaveBeenCalledWith(RUN_ID, "ext"));
+    await waitFor(() => expect(mockedDiff).toHaveBeenCalledWith(RUN_ID, undefined, "ext"));
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(1));
+    expect(window.location.search).toBe("?repo=ext");
+    expect(screen.getByTestId("review-repo")).toHaveAttribute("data-repo", "ext");
+    // The context expansion reads the secondary's files.
+    await waitFor(() => expect(mockedFile).toHaveBeenCalledWith(RUN_ID, "ext.rs", "fork", "ext"));
+  });
+
+  it("names each comment's repository, greys the other one's, and counts the displayed one's", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    mockedRun.mockResolvedValue(
+      makeRun({
+        review_comments: [
+          sentComment({ id: "rc-001", line: 2, text: "here" }),
+          sentComment({ id: "rc-002", repo: "ext", path: "ext.rs", line: 1, text: "there" }),
+        ],
+      }),
+    );
+    render(<ReviewPage runId={RUN_ID} />);
+    await screen.findByTestId("review-repo");
+    await waitFor(() => expect(screen.getAllByTestId("review-comment-row-repo")).toHaveLength(2));
+    const lines = screen.getAllByTestId("review-comment-row-repo").map((l) => l.textContent);
+    expect(lines).toEqual(["core · main.tsx:R2", "ext · ext.rs:R1"]);
+    const rows = screen.getAllByTestId("review-comment-row");
+    expect(rows[0]).not.toHaveAttribute("data-other-repo");
+    expect(rows[1]).toHaveAttribute("data-other-repo", "true");
+    expect(rows[1]).toHaveAttribute("data-dim", "true");
+    // The header counts the comments of the repository on display.
+    expect(screen.getByTestId("review-comment-total")).toHaveTextContent("1/1");
+  });
+
+  it("an old comment, without repository, sits on the primary", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    mockedRun.mockResolvedValue(makeRun({ review_comments: [sentComment({ id: "rc-001", line: 2, text: "old" })] }));
+    render(<ReviewPage runId={RUN_ID} />);
+    await screen.findByTestId("review-repo");
+    await waitFor(() => expect(screen.getAllByTestId("review-comment-row")).toHaveLength(1));
+    expect(screen.getByTestId("review-comment-row")).not.toHaveAttribute("data-dim");
+  });
+
+  it("a draft written in a secondary is kept in that repository", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    goto("?repo=ext");
+    render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(mockedRefs).toHaveBeenCalledWith(RUN_ID, "ext"));
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openEditorAndSave("in the secondary");
+    const stored = JSON.parse(localStorage.getItem(`pdo.review.drafts.${RUN_ID}`) ?? "[]");
+    expect(stored).toHaveLength(1);
+    expect(stored[0].repo).toBe("ext");
   });
 });

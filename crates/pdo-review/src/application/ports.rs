@@ -8,7 +8,7 @@ use std::pin::Pin;
 
 use pdo_kernel::Actor;
 use pdo_run::domain::event::Event;
-use pdo_run::domain::state::RunState;
+use pdo_run::domain::state::{RepoPin, RunState};
 
 use crate::domain::diff::{FileDiff, StructuredDiff};
 
@@ -22,6 +22,20 @@ pub struct ReviewedRun {
     pub repo: PathBuf,
     /// The Run's shared worktree while it exists on disk (#835).
     pub worktree: Option<PathBuf>,
+    /// The Run's **writable** secondaries, in pin order (CORE-384): the other
+    /// repositories the Review covers. A read-only one is never here.
+    pub secondaries: Vec<SecondaryRepo>,
+}
+
+/// A writable secondary of a Run, as the review reads it (CORE-384).
+#[derive(Debug, Clone)]
+pub struct SecondaryRepo {
+    pub pin: RepoPin,
+    /// The secondary's repository on the host.
+    pub repo: PathBuf,
+    /// Its snapshot (`.pdo/runs/<id>/repos/<alias>/`) while it exists: the
+    /// working tree the agent writes in.
+    pub snapshot: Option<PathBuf>,
 }
 
 /// The run context, as the review reads and writes it.

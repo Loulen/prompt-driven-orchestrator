@@ -43,9 +43,12 @@ export function fetchRunFileAtRef(
   runId: string,
   path: string,
   ref?: string,
+  repo?: string | null,
 ): Promise<string> {
   const params = new URLSearchParams({ path });
   if (ref) params.set("ref", ref);
+  // CORE-384: a writable secondary's file, read in its own repository.
+  if (repo) params.set("repo", repo);
   return request<string>(
     "GET",
     `/runs/${encodeURIComponent(runId)}/file?${params.toString()}`,
@@ -58,8 +61,10 @@ export function fetchRunFileAtRef(
  * `before`/`after`, the live branch of a running isolated node — with the
  * ready-made delivery pairs. Ids are stable; SHAs are informative only.
  */
-export function fetchRunRefs(runId: string): Promise<RunRefs> {
-  return request<RunRefs>("GET", `/runs/${encodeURIComponent(runId)}/refs`, {
+export function fetchRunRefs(runId: string, repo?: string | null): Promise<RunRefs> {
+  // CORE-384: a writable secondary has its own refs.
+  const qs = repo ? `?repo=${encodeURIComponent(repo)}` : "";
+  return request<RunRefs>("GET", `/runs/${encodeURIComponent(runId)}/refs${qs}`, {
     label: `GET /runs/${runId}/refs`,
   });
 }

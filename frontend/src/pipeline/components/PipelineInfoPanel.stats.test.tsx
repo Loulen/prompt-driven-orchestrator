@@ -7,6 +7,7 @@ import type { RunState } from "../../shared/generated/RunState";
 // module anyway so the unit test never touches the network.
 vi.mock("../../review/api/diff", () => ({
   fetchRunStructuredDiff: vi.fn().mockResolvedValue({ files: [], additions: 0, deletions: 0, files_changed: 0 }),
+  fetchReviewRepos: vi.fn().mockResolvedValue({ repos: [], read_only: [] }),
 }));
 vi.mock("../../settings/api/settings", () => ({
   // #803: the Info tab reads the Run's drift on mount. Unreadable here, so the

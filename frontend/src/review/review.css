@@ -155,6 +155,12 @@ span.rv-pill {
 }
 
 /* A side of the pair: a select field, mono. */
+.rv-repo {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 260px;
+  flex: none;
+}
 .rv-ref {
   display: flex;
   align-items: center;
@@ -412,6 +418,27 @@ span.rv-pill {
 }
 .rv-crow[data-dim="true"] {
   opacity: 0.55;
+}
+.rv-crow--repo {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  row-gap: 1px;
+  height: auto;
+  padding-block: 3px;
+}
+.rv-crow__repo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-code);
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+.rv-crow__text {
+  grid-column: 2 / 4;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
 }
 .rv-crow__at {
   display: inline-flex;

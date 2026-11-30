@@ -22,6 +22,8 @@ pub struct Runs {
     pub logs: Mutex<HashMap<String, Vec<Event>>>,
     pub unreadable: Mutex<bool>,
     pub worktree: Mutex<Option<PathBuf>>,
+    /// The Run's writable secondaries (CORE-384).
+    pub secondaries: Mutex<Vec<SecondaryRepo>>,
     pub manager_running: Mutex<bool>,
     /// The Actor each start of the manager was asked for.
     pub manager_started_by: Mutex<Vec<Actor>>,
@@ -54,6 +56,7 @@ impl ReviewRuns for Runs {
                 state,
                 repo: PathBuf::from("/repo"),
                 worktree: self.worktree.lock().unwrap().clone(),
+                secondaries: self.secondaries.lock().unwrap().clone(),
             }))
         })
     }

@@ -3,15 +3,16 @@ import { filePath } from "../../run/model/runRefs";
 import ReviewFileCard from "./ReviewFileCard";
 import ReviewSendBar from "./ReviewSendBar";
 import type { DiffFile } from "../../shared/generated/DiffFile";
-import type { RefPair, ViewMode } from "../../run/model/runRefs";
+import type { ViewMode } from "../../run/model/runRefs";
 import type { ReviewCommentsApi } from "../model/commentsApi";
-import type { Anchor, ReviewDraft } from "../model/drafts";
+import type { Anchor, ReviewDraft, ReviewScope } from "../model/drafts";
 import type { ReviewEntry } from "../model/entries";
 import type { Load } from "../store/useReviewDiff";
 
 interface Props {
   runId: string;
-  pair: RefPair;
+  /** The pair on display, in its repository (CORE-384). */
+  pair: ReviewScope;
   isArchived: boolean;
   sameRef: boolean;
   current: Load;
@@ -113,7 +114,7 @@ export default function ReviewDiffBody({
             const p = filePath(f);
             return (
               <ReviewFileCard
-                key={`${pair.from}|${pair.to}|${p}`}
+                key={`${pair.repo ?? ""}|${pair.from}|${pair.to}|${p}`}
                 runId={runId}
                 file={f}
                 pair={pair}

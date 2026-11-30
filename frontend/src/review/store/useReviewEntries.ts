@@ -3,6 +3,8 @@ import type { ReviewComment } from "../../shared/generated/ReviewComment";
 import type { RunRefs } from "../../shared/generated/RunRefs";
 import type { RunState } from "../../shared/generated/RunState";
 import type { RefPair } from "../../run/model/runRefs";
+import { repoOf } from "../model/drafts";
+import type { ReviewScope } from "../model/drafts";
 import { stateCounts, stateCountsByPath } from "../model/commentStatus";
 import { draftsForPair } from "../model/drafts";
 import type { ReviewDraft } from "../model/drafts";
@@ -11,10 +13,21 @@ import type { MappingMap, ReviewEntry } from "../model/entries";
 import { unreadReplies } from "../model/seen";
 import type { SeenMap } from "../model/seen";
 
+/** A comment not at home on the displayed pair, listed greyed: where to find it. */
+export interface OtherEntry {
+  entry: ReviewEntry;
+  /** `Fork point → Run tip` — the pair it was written against, in the displayed repository; null in another one. */
+  pair: string | null;
+  refPair: RefPair;
+  /** CORE-384: its repository (`null` for the primary). */
+  repo: string | null;
+}
+
 interface Args {
   run: RunState | null;
   refs: RunRefs | null;
-  pair: RefPair;
+  /** The displayed pair, in its repository (CORE-384). */
+  pair: ReviewScope;
   drafts: ReviewDraft[];
   pathOrder: string[];
   mappings: MappingMap | undefined;
@@ -25,7 +38,8 @@ interface Args {
  * The comments of the displayed pair, merged and counted (#750, #751, #752):
  * drafts and sent comments in diff order, per file, per state; the unread ones
  * the bell jumps to; what `c` / `C` cycle through; the comments not at home on
- * this pair (written elsewhere, file absent here), listed greyed, never lost.
+ * this pair (written elsewhere, file absent here, in another repository —
+ * CORE-384), listed greyed, never lost.
  */
 export function useReviewEntries({ run, refs, pair, drafts, pathOrder, mappings, seen }: Args) {
   const entries = useMemo<ReviewEntry[]>(
@@ -64,21 +78,32 @@ export function useReviewEntries({ run, refs, pair, drafts, pathOrder, mappings,
   );
   const home = useMemo(() => homeIds(entries), [entries]);
   const otherEntries = useMemo(() => {
-    const label = (from: string, to: string) => {
+    const here = repoOf(pair);
+    // Another repository's refs are not loaded: its comments name their repository instead.
+    const label = (from: string, to: string, repo: string | null) => {
+      if (repo !== here) return null;
       const name = (id: string) => refs?.refs.find((r) => r.id === id)?.label ?? id;
       return `${name(from)} → ${name(to)}`;
     };
-    const out: { entry: ReviewEntry; pair: string; refPair: RefPair }[] = [];
+    const out: OtherEntry[] = [];
     for (const d of drafts) {
-      if (d.from === pair.from && d.to === pair.to) continue;
-      out.push({ entry: { kind: "draft", anchor: d, draft: d }, pair: label(d.from, d.to), refPair: { from: d.from, to: d.to } });
+      const repo = repoOf(d);
+      if (d.from === pair.from && d.to === pair.to && repo === here) continue;
+      out.push({
+        entry: { kind: "draft", anchor: d, draft: d },
+        pair: label(d.from, d.to, repo),
+        refPair: { from: d.from, to: d.to },
+        repo,
+      });
     }
     for (const c of run?.review_comments ?? []) {
       if (home.has(c.id)) continue;
+      const repo = repoOf(c);
       out.push({
         entry: { kind: "sent", anchor: { path: c.path, side: c.side, line: c.line }, comment: c },
-        pair: label(c.from_ref, c.to_ref),
+        pair: label(c.from_ref, c.to_ref, repo),
         refPair: { from: c.from_ref, to: c.to_ref },
+        repo,
       });
     }
     return out;

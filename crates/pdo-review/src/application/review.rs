@@ -7,8 +7,6 @@ use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation};
 use pdo_run::domain::review_comment::ReviewComment;
-use pdo_run::domain::run_refs::{self, Resolved};
-use pdo_workspace::adapters::git::revisions::is_safe_ref;
 
 use super::failure::{Failure, Outcome};
 use super::ports::{ReviewGit, ReviewRuns, ReviewSettings, ReviewedRun};
@@ -77,40 +75,6 @@ impl Review {
     /// The `review_agent_can_resolve` instance setting, read fresh.
     pub(crate) async fn agent_can_resolve(&self) -> bool {
         self.settings.agent_can_resolve().await
-    }
-}
-
-/// The id a destination defaults to: the working tree while it exists (#835),
-/// the tip otherwise.
-pub(crate) fn default_to_id(run: &ReviewedRun) -> &'static str {
-    if run.worktree.is_some() {
-        run_refs::WORKTREE_ID
-    } else {
-        run_refs::TIP_ID
-    }
-}
-
-/// Resolve one `from`/`to` value (#749): absent ⇒ `default_id`; a stable Run
-/// ref id ⇒ its git ref (`404` when the Run knows no such ref) or the working
-/// tree (#835); anything else ⇒ a raw git ref, kept for compatibility once it
-/// passes the injection guard (`400` otherwise).
-pub(crate) fn resolve_ref(
-    run_id: &str,
-    run: &ReviewedRun,
-    value: Option<&str>,
-    default_id: &str,
-) -> Outcome<RefTarget> {
-    let value = value.unwrap_or(default_id);
-    match run_refs::resolve_id(run_id, &run.state, &run.events, value) {
-        Resolved::Git(r) => Ok(RefTarget::Git(r)),
-        Resolved::Worktree => Ok(RefTarget::Worktree),
-        Resolved::Unknown => Err(Failure::error(404, format!("unknown run ref: {value}"))),
-        Resolved::NotAnId => {
-            if !is_safe_ref(value) {
-                return Err(Failure::Text(400, format!("invalid ref: {value:?}")));
-            }
-            Ok(RefTarget::Git(value.to_string()))
-        }
     }
 }
 

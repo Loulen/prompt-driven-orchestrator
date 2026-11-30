@@ -3,7 +3,7 @@
 use pdo_run::domain::run_refs;
 
 use super::failure::{Failure, Outcome};
-use super::review::{default_to_id, resolve_ref, RefTarget, Review};
+use super::review::{RefTarget, Review};
 use crate::domain::diff::StructuredDiff;
 
 impl Review {
@@ -14,17 +14,22 @@ impl Review {
     /// gone; either way the range is three-dot with `.pdo/` excluded — the
     /// bounds of the LOC stat, so "counted" and "shown" agree. An explicit pair
     /// is compared two-dot (two arbitrary Run refs: a node's `before`/`after`, …).
+    ///
+    /// CORE-384: `repo` names a writable secondary by its alias (absent: the
+    /// primary); its refs are its own (`run_refs::collect_secondary`).
     pub async fn structured_diff(
         &self,
         run_id: &str,
+        repo: Option<&str>,
         from: Option<&str>,
         to: Option<&str>,
     ) -> Outcome<StructuredDiff> {
         let run = self.run(run_id).await?;
+        let repo = self.repo(&run, repo)?;
         // #749: a side is a stable Run ref id (`fork`, `tip`, `worktree`,
         // `node:<id>:<iter>:before`, `live:<id>`) resolved against the log, or —
         // compatibility — a raw git ref.
-        let from_ref = match resolve_ref(run_id, &run, from, run_refs::FORK_ID)? {
+        let from_ref = match repo.resolve_ref(run_id, &run, from, run_refs::FORK_ID)? {
             RefTarget::Git(r) => r,
             RefTarget::Worktree => {
                 return Err(Failure::Text(
@@ -33,16 +38,16 @@ impl Review {
                 ));
             }
         };
-        let to_ref = resolve_ref(run_id, &run, to, default_to_id(&run))?;
+        let to_ref = repo.resolve_ref(run_id, &run, to, repo.default_to_id())?;
         // Three-dot only for the fork → tip/worktree default (the LOC bounds);
         // any other pair is two arbitrary Run refs compared two-dot.
         let three_dot = run_refs::is_default_pair(from, to);
         let result = match to_ref {
             RefTarget::Git(to_ref) => self
                 .git
-                .structured(&run.repo, &from_ref, &to_ref, three_dot),
+                .structured(repo.path, &from_ref, &to_ref, three_dot),
             RefTarget::Worktree => {
-                let Some(dir) = run.worktree.as_ref() else {
+                let Some(dir) = repo.worktree else {
                     return Err(Failure::Text(404, "run worktree not found".into()));
                 };
                 self.git
@@ -56,7 +61,7 @@ impl Review {
             .flatten()
             .filter(|value| {
                 matches!(
-                    run_refs::resolve_id(run_id, &run.state, &run.events, value),
+                    repo.resolve_id(run_id, &run, value),
                     run_refs::Resolved::NotAnId
                 )
             })

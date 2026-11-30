@@ -27,7 +27,9 @@ use crate::domain::event::{Event, EventKind};
 use crate::domain::state::{NodeStatus, RunState};
 
 mod collect;
+mod secondary;
 pub use collect::{collect, is_default_pair, resolve_id, Resolved};
+pub use secondary::{collect_secondary, resolve_secondary_id};
 
 pub const FORK_ID: &str = "fork";
 pub const TIP_ID: &str = "tip";
@@ -154,11 +156,16 @@ pub fn fork_base(run_state: &RunState) -> &str {
 /// branche source (a Run cut from the local HEAD). Pure: whether it exists
 /// is the caller's to ask git.
 pub fn upstream_ref(run_state: &RunState) -> Option<String> {
-    let source = run_state
-        .source_branch
-        .as_deref()
+    upstream_of(run_state.source_branch.as_deref())
+}
+
+/// The remote of a branche source (`origin/<source>`, or the source itself
+/// when it is a tracking ref of `origin`): the Run's, or the base branch a
+/// secondary was cut from (CORE-384). `None` without one, or for `HEAD`.
+pub fn upstream_of(source: Option<&str>) -> Option<String> {
+    let source = source
         .map(str::trim)
-        .filter(|s| !s.is_empty())?;
+        .filter(|s| !s.is_empty() && *s != "HEAD")?;
     Some(if source.starts_with("origin/") {
         source.to_string()
     } else {
@@ -170,7 +177,12 @@ pub fn upstream_ref(run_state: &RunState) -> Option<String> {
 /// as a full ref so a tag or a tracking ref of the same name never stands in
 /// for it.
 pub fn local_source_ref(run_state: &RunState) -> Option<String> {
-    let upstream = upstream_ref(run_state)?;
+    local_of(run_state.source_branch.as_deref())
+}
+
+/// [`local_source_ref`] of any branche source.
+pub fn local_of(source: Option<&str>) -> Option<String> {
+    let upstream = upstream_of(source)?;
     let bare = upstream.strip_prefix("origin/").unwrap_or(&upstream);
     Some(format!("refs/heads/{bare}"))
 }

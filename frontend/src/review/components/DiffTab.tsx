@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import type { ReactNode } from "react";
 import {
   Archive,
   Check,
@@ -13,7 +14,7 @@ import {
 } from "lucide-react";
 import { Button, Chip, EmptyState, IconButton } from "../../shared/ui/kit";
 import "../../pipeline/components/inspect.css";
-import { fetchRunStructuredDiff } from "../api/diff";
+import { fetchReviewRepos, fetchRunStructuredDiff } from "../api/diff";
 import { reviewUrl } from "../../run/model/runRefs";
 import { pendingCount } from "../model/commentStatus";
 import {
@@ -23,9 +24,12 @@ import {
   deliverySignature,
 } from "../model/diffTab";
 import type { CollapsedFiles } from "../model/diffTab";
+import type { ReviewRepos } from "../../shared/generated/ReviewRepos";
 import type { RunState } from "../../shared/generated/RunState";
 import type { StructuredDiff } from "../../shared/generated/StructuredDiff";
 import DiffFileBody from "./DiffFileBody";
+import RepoPicker from "./RepoPicker";
+import { isMultiRepo } from "../model/repos";
 import { Badge, Counts, FilePath, Skeleton, StatusIcon, StatusLetter } from "./diffTabParts";
 
 /**
@@ -43,6 +47,10 @@ import { Badge, Counts, FilePath, Skeleton, StatusIcon, StatusLetter } from "./d
  *
  * The expanded/collapsed state is keyed by file path and owned by the parent
  * (`PipelineInfoPanel`), so it survives `Info ↔ Diff` and a reload.
+ *
+ * CORE-384: a Run that writes in writable secondaries shows the Review's
+ * repository selector at the head of the tab; each repository has its own
+ * diff, and the Review link opens the one on display.
  */
 
 interface Props {
@@ -64,6 +72,8 @@ export default function DiffTab({ run, collapsed, onCollapsedChange }: Props) {
   const [reloading, setReloading] = useState(false);
   const [fullFiles, setFullFiles] = useState<Set<string>>(new Set());
   const [reloadTick, setReloadTick] = useState(0);
+  const [repo, setRepo] = useState<string | null>(null);
+  const [repos, setRepos] = useState<ReviewRepos | null>(null);
   const currentSig = deliverySignature(run);
   const changedSinceLoad = load.kind === "ready" && load.deliverySig !== currentSig;
 
@@ -73,7 +83,7 @@ export default function DiffTab({ run, collapsed, onCollapsedChange }: Props) {
     if (isArchived) return;
     let stale = false;
     const sigAtFetch = deliverySignature(run);
-    fetchRunStructuredDiff(run.run_id)
+    (repo ? fetchRunStructuredDiff(run.run_id, undefined, repo) : fetchRunStructuredDiff(run.run_id))
       .then((d) => {
         if (stale) return;
         setLoad({ kind: "ready", diff: d, deliverySig: sigAtFetch });
@@ -92,7 +102,29 @@ export default function DiffTab({ run, collapsed, onCollapsedChange }: Props) {
     // (and lose the reader's place) — the "Diff changed · Reload" affordance is
     // the explicit gesture. `reloadTick` is that gesture.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.run_id, isArchived, reloadTick, repo]);
+
+  // The repositories of the Run (CORE-384): a selector only when there are several.
+  useEffect(() => {
+    if (isArchived) return;
+    let stale = false;
+    fetchReviewRepos(run.run_id)
+      .then((r) => {
+        if (!stale) setRepos(r);
+      })
+      .catch(() => {
+        // No list, no selector: the tab shows the primary.
+      });
+    return () => {
+      stale = true;
+    };
   }, [run.run_id, isArchived, reloadTick]);
+  const chooseRepo = (next: string | null) => {
+    setLoad({ kind: "loading" });
+    setRepo(next);
+  };
+  const picker = <RepoPicker repos={repos} value={repo} onChange={chooseRepo} />;
+  const reviewHref = reviewUrl(run.run_id, undefined, undefined, repo);
 
   const files = useMemo(() => (load.kind === "ready" ? load.diff.files : []), [load]);
 
@@ -164,9 +196,19 @@ export default function DiffTab({ run, collapsed, onCollapsedChange }: Props) {
   if (load.kind === "loading") {
     return <Skeleton />;
   }
+  /** The selector above an empty state, so another repository stays one click away. */
+  const withPicker = (body: ReactNode) =>
+    isMultiRepo(repos) ? (
+      <div className="pi-diff">
+        <div className="pi-diffhead">{picker}</div>
+        {body}
+      </div>
+    ) : (
+      body
+    );
 
   if (load.kind === "error") {
-    return (
+    return withPicker(
       <div className="pi-center" data-testid="diff-error">
         <EmptyState
           icon={CircleAlert}
@@ -178,16 +220,16 @@ export default function DiffTab({ run, collapsed, onCollapsedChange }: Props) {
         >
           <span title={load.message}>Diff unavailable</span>
         </EmptyState>
-      </div>
+      </div>,
     );
   }
 
   const diff = load.diff;
   if (diff.files.length === 0) {
-    return (
+    return withPicker(
       <div className="pi-center" data-testid="diff-empty" title="Fork point and run tip are identical">
         <EmptyState icon={Check}>No changes</EmptyState>
-      </div>
+      </div>,
     );
   }
 
@@ -199,6 +241,7 @@ export default function DiffTab({ run, collapsed, onCollapsedChange }: Props) {
     <div ref={scrollRef} onScroll={onScroll} data-testid="diff-tab" className="pi-diff">
       {/* Sticky summary */}
       <div ref={summaryRef} className="pi-diffhead" data-testid="diff-summary">
+        {picker}
         <Counts additions={diff.additions} deletions={diff.deletions} />
         <Chip>
           {diff.files_changed} {diff.files_changed === 1 ? "file" : "files"}
@@ -247,7 +290,7 @@ export default function DiffTab({ run, collapsed, onCollapsedChange }: Props) {
           />
           {/* #749: the way to the Review page (the Run's default pair, same tab). */}
           <a
-            href={reviewUrl(run.run_id)}
+            href={reviewHref}
             title={pending > 0 ? `Review page · ${pending} comment(s) pending` : "Review page"}
             aria-label="Review page"
             className="d-icon"
@@ -323,7 +366,7 @@ export default function DiffTab({ run, collapsed, onCollapsedChange }: Props) {
             {!isCollapsed && !f.binary && (
               <DiffFileBody
                 file={f}
-                reviewHref={reviewUrl(run.run_id)}
+                reviewHref={reviewHref}
                 full={fullFiles.has(key)}
                 onShowAll={() => setFullFiles((prev) => new Set(prev).add(key))}
               />

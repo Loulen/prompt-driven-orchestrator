@@ -35,6 +35,10 @@ import { DirRow, FileRow } from "./ReviewTreeRows";
  * proposed → open → resolved, each row ending with two small icons (state,
  * last author), resolved rows dimmed; the section header carries the "needs
  * you" count as an hourglass.
+ *
+ * CORE-384: in a Review of several repositories, every comment carries a grey
+ * line `repository · file:line`; those of another repository stay listed,
+ * greyed, and a click switches to their repository first.
  */
 
 interface Props {
@@ -59,8 +63,13 @@ interface Props {
   viewed?: Set<string>;
   /** #752: per-path outdated count — a history glyph on the row when ≥ 1. */
   outdatedCounts?: Map<string, number>;
-  /** #750: the Comments section — current pair first, other pairs greyed. */
-  comments?: { current: ReviewEntry[]; other: { entry: ReviewEntry; pair: string }[] };
+  /** #750: the Comments section — current pair first, other pairs (and repositories) greyed. */
+  comments?: { current: ReviewEntry[]; other: { entry: ReviewEntry; pair: string | null; repo?: string | null }[] };
+  /**
+   * CORE-384: the repository on display and the name of each one, given when
+   * the Review covers several: each comment row names its repository.
+   */
+  repoLines?: { current: string | null; name: (repo: string | null) => string };
   onJumpEntry?: (entry: ReviewEntry) => void;
   onJumpOther?: (entry: ReviewEntry) => void;
 }
@@ -84,6 +93,7 @@ export default function ReviewFileList({
   comments,
   onJumpEntry,
   onJumpOther,
+  repoLines,
 }: Props) {
   const current = comments ? sortForSidebar(comments.current) : [];
   const needsYou = current.filter((e) => e.kind === "sent" && commentState(e.comment) === "proposed").length;
@@ -187,10 +197,22 @@ export default function ReviewFileList({
             ) : (
               <>
                 {current.map((e) => (
-                  <CommentRow key={entryKey(e)} entry={e} onClick={() => onJumpEntry?.(e)} />
+                  <CommentRow
+                    key={entryKey(e)}
+                    entry={e}
+                    repo={repoLines ? repoLines.name(repoLines.current) : undefined}
+                    onClick={() => onJumpEntry?.(e)}
+                  />
                 ))}
-                {comments.other.map(({ entry, pair }) => (
-                  <CommentRow key={entryKey(entry)} entry={entry} pair={pair} onClick={() => onJumpOther?.(entry)} />
+                {comments.other.map(({ entry, pair, repo }) => (
+                  <CommentRow
+                    key={entryKey(entry)}
+                    entry={entry}
+                    pair={pair ?? undefined}
+                    repo={repoLines ? repoLines.name(repo ?? null) : undefined}
+                    elsewhere={repoLines ? (repo ?? null) !== repoLines.current : false}
+                    onClick={() => onJumpOther?.(entry)}
+                  />
                 ))}
               </>
             )}
@@ -207,7 +229,21 @@ function entryKey(e: ReviewEntry): string {
 
 const DOT_CLASS = { open: "bg-st-running", proposed: "bg-st-await", resolved: "bg-st-done" } as const;
 
-function CommentRow({ entry, pair, onClick }: { entry: ReviewEntry; pair?: string; onClick: () => void }) {
+function CommentRow({
+  entry,
+  pair,
+  repo,
+  elsewhere = false,
+  onClick,
+}: {
+  entry: ReviewEntry;
+  pair?: string;
+  /** CORE-384: the comment's repository, named on a grey line when the Review covers several. */
+  repo?: string;
+  /** In another repository than the one on display: greyed. */
+  elsewhere?: boolean;
+  onClick: () => void;
+}) {
   const text = entry.kind === "draft" ? entry.draft.text : entry.comment.text;
   const first = text.split("\n")[0].slice(0, 28);
   const state = entry.kind === "sent" ? commentState(entry.comment) : null;
@@ -228,6 +264,42 @@ function CommentRow({ entry, pair, onClick }: { entry: ReviewEntry; pair?: strin
               : "awaiting reply";
   const at = anchorLabel(entry.anchor);
   const [atFile, atLine] = anchorParts(entry.anchor);
+  const mark = state ? (
+    <span className={`inline-block h-1.5 w-1.5 rounded-full ${DOT_CLASS[state]}`} aria-hidden />
+  ) : (
+    <Badge kind="draft">✎</Badge>
+  );
+  const stateIcons = state && (
+    <span className="inline-flex items-center gap-1" title={stateTitle}>
+      <StateIcon state={state} size={10} />
+      {lastActor && <AuthorGlyph kind={authorKind(lastActor)} size={10} />}
+    </span>
+  );
+  if (repo !== undefined) {
+    // CORE-384: `repository · file:line` on a grey line, the text under it.
+    const where = `${repo} · ${atFile}${atLine}`;
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        title={`${where}\n${text.slice(0, 120)}${pair ? `\n(at ${pair})` : state ? `\n${stateTitle}` : ""}`}
+        data-testid="review-comment-row"
+        data-kind={entry.kind}
+        data-review-state={state ?? undefined}
+        data-other-pair={pair ? "true" : undefined}
+        data-other-repo={elsewhere ? "true" : undefined}
+        data-dim={pair || elsewhere || state === "resolved" ? "true" : undefined}
+        className="rv-crow rv-crow--repo"
+      >
+        {mark}
+        <span className="rv-crow__repo" data-testid="review-comment-row-repo">
+          {where}
+        </span>
+        {stateIcons ?? <span />}
+        <span className="rv-crow__text">{pair ? `at ${pair}` : text.split("\n")[0]}</span>
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -240,23 +312,14 @@ function CommentRow({ entry, pair, onClick }: { entry: ReviewEntry; pair?: strin
       data-dim={pair || state === "resolved" ? "true" : undefined}
       className="rv-crow"
     >
-      {state ? (
-        <span className={`inline-block h-1.5 w-1.5 rounded-full ${DOT_CLASS[state]}`} aria-hidden />
-      ) : (
-        <Badge kind="draft">✎</Badge>
-      )}
+      {mark}
       {/* Same cut as a folded thread: the file name gives way, the line stays. */}
       <span className="rv-crow__at" title={at} data-testid="review-comment-row-anchor">
         <span className="rv-crow__at-file">{atFile}</span>
         <span className="shrink-0">{atLine}</span>
       </span>
       <span className="truncate">{pair ? `at ${pair}` : first}</span>
-      {state && (
-        <span className="inline-flex items-center gap-1" title={stateTitle}>
-          <StateIcon state={state} size={10} />
-          {lastActor && <AuthorGlyph kind={authorKind(lastActor)} size={10} />}
-        </span>
-      )}
+      {stateIcons}
     </button>
   );
 }

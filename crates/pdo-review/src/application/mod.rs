@@ -16,6 +16,8 @@ pub mod list_comments;
 pub mod operations;
 pub mod ports;
 pub mod reply;
+pub(crate) mod repo;
+pub mod repos;
 pub mod review;
 pub mod run_diff;
 pub mod send_comments;

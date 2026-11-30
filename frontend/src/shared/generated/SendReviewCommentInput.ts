@@ -4,4 +4,9 @@
  * One draft the browser hands over for sending (#750). `from`/`to` are stable
  * Run ref ids (default `fork` → `tip`), never SHAs.
  */
-export type SendReviewCommentInput = { path: string, side: string, line: number, from?: string | null, to?: string | null, text: string, };
+export type SendReviewCommentInput = { 
+/**
+ * CORE-384: the repository the comment is anchored in — a writable
+ * secondary's alias; absent, the primary.
+ */
+repo?: string | null, path: string, side: string, line: number, from?: string | null, to?: string | null, text: string, };

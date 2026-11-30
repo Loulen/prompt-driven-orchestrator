@@ -33,6 +33,22 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   and `pdo project env <id>` (`--file` replaces), `POST /runs`' `env`, the node's `env` key, and
   the `NodeStarted` payload's `declared_env` (`NodeState.declared_env`). A declared variable wins
   over an extension's `node_env` / `session_env` of the same name.
+- Review of several repositories: a Run that writes in writable secondary repositories is reviewed
+  one repository at a time. A selector before the refs (repository icon, name, `1/2`) lists the
+  primary and each writable secondary with its role, its changed files and its comments; a
+  read-only secondary is not reviewed (the tooltip names it). Changing repository changes the file
+  tree, the diff, the refs (`origin/<branch>` by default, the fork point, the snapshot's commits
+  as "Run tip", its working tree) and the comment count of the header; the URL carries
+  `?repo=<alias>`. A Run of one repository shows no selector. The Diff tab of the inspector has
+  the same selector.
+- Review comments are anchored in their repository: each row of COMMENTS carries a grey line
+  `repository · file:line`, those of another repository stay listed, greyed, and a click opens
+  their repository. Comments written before stay on the primary. The message sent to the manager
+  lists the repositories with their folder and names the repository of each comment.
+- New seams: `GET /runs/<id>/review/repos`; a `repo` query on `GET /runs/<id>/refs`,
+  `/runs/<id>/diff/structured`, `/runs/<id>/file` and `/runs/<id>/review/comments`; `repo` on a
+  sent comment (`review_comment_sent`) and on the send's input. Kit: `Select` gains `meta` (muted
+  text after the value in the trigger) and `title`.
 - Settings › Projects: each repository of a Project has a Role, chosen in a menu on its row in
   place of the "default" chip and "Make default": Primary (the target New Run preselects, one
   per Project; the former one becomes Included · read-write), Included · read-write, Included ·

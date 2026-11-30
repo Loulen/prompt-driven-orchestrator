@@ -664,6 +664,8 @@ button.ri-port__name:hover { text-decoration: underline; }
   border-color: color-mix(in oklab, var(--primary) 35%, var(--line));
   background: color-mix(in oklab, var(--primary) 15%, transparent);
 }
+/* A person's message keeps the lines they typed: a single newline is not a markdown soft break here. */
+.ri-cv__msg[data-from="human"] .ri-cv__md p { white-space: pre-wrap; }
 .ri-cv__brief { border: 1px dashed var(--line); border-radius: 8px; min-width: 0; }
 .ri-cv__briefline,
 .ri-cv__actline {

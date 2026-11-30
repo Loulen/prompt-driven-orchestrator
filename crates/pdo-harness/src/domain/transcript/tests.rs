@@ -127,6 +127,32 @@ fn claude_drops_sidechain_meta_and_replayed_lines() {
 }
 
 #[test]
+fn claude_reads_a_message_a_person_queued_during_a_turn() {
+    // Claude Code keeps a message typed while it works as a `queued_command`
+    // attachment, not a user turn (CORE-365): the Reply shows in the thread.
+    let queued = |extra: &str, origin: &str, mode: &str| {
+        format!(
+            r#"{{"type":"attachment","uuid":"q-{mode}-{origin}","timestamp":"2026-11-30T10:00:00Z"{extra},"attachment":{{"type":"queued_command","prompt":"Answer in English.\nPlease.","commandMode":"{mode}","origin":{{"kind":"{origin}"}}}}}}"#
+        )
+    };
+    let human = queued("", "human", "prompt");
+    let text = [
+        human.as_str(),
+        &queued("", "coordinator", "prompt"),
+        &queued("", "human", "task-notification"),
+        &queued(r#","isSidechain":true"#, "human", "prompt"),
+        &human,
+    ]
+    .join("\n");
+    let page = whole(CLAUDE, &text);
+    assert_eq!(shape(&page), vec!["P:Answer in English.\nPlease."]);
+    let TranscriptEntry::Message { at, .. } = &page.entries[0] else {
+        panic!("a message");
+    };
+    assert_eq!(at.as_deref(), Some("2026-11-30T10:00:00Z"));
+}
+
+#[test]
 fn a_harness_without_a_reader_reads_nothing() {
     assert!(probes::can_read_transcript(CLAUDE));
     assert!(probes::can_read_transcript(COPILOT));

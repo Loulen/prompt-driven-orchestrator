@@ -92,7 +92,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Reply from a node's panel: under the Conversation and Terminal tabs of an agent node, a reply
   box sends the agent a message (Ctrl/⌘+Enter, or Send), pasted and submitted into its session as
   your turn. While the agent waits for you it turns orange ("Answer the agent…") and the reply
-  lifts the wait; while it works the message is queued. A browser that only watches the terminal
+  lifts the wait; while it works the message is queued, and shows in the thread all the same (Claude
+  Code's queued message is read), its line breaks kept. A browser that only watches the terminal
   replies too, without taking control. The box shows on the node's current iteration while its
   session lives; a refusal reads under it. New route `POST /runs/{run_id}/nodes/{node_id}/reply`
   (`node` × `send_text`, `node_resumed` source `reply`) and command `pdo node reply`.

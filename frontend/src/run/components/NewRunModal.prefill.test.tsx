@@ -271,6 +271,10 @@ describe("New Run opened prefilled by an extension (API 0.22)", () => {
     // The first required field left empty takes the focus.
     await waitFor(() => expect(screen.getByTestId("pipeline-select")).toHaveFocus());
     expect(screen.getByTestId("pipeline-select")).toHaveTextContent("Choose a pipeline");
+    // Focused by no keyboard: the trigger is marked so its ring shows anyway, until it leaves.
+    expect(screen.getByTestId("pipeline-select")).toHaveAttribute("data-awaiting");
+    fireEvent.blur(screen.getByTestId("pipeline-select"));
+    expect(screen.getByTestId("pipeline-select")).not.toHaveAttribute("data-awaiting");
 
     fireEvent.change(nameField(), { target: { value: "Fix the login form" } });
     expect(nameField()).not.toHaveAttribute("data-prefilled");
@@ -320,6 +324,7 @@ describe("New Run opened prefilled by an extension (API 0.22)", () => {
     expect(screen.queryByTestId("prefill-origin")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("pipeline-select")).toBeEnabled());
     expect(screen.getByTestId("pipeline-select")).not.toHaveFocus();
+    expect(screen.getByTestId("pipeline-select")).not.toHaveAttribute("data-awaiting");
     // The core's default Pipeline is picked, as before.
     await waitFor(() => expect(screen.getByTestId("pipeline-select")).toHaveTextContent("Pipe"));
     expect(await screen.findByTestId("test-section")).toHaveTextContent("nothing prefilled");

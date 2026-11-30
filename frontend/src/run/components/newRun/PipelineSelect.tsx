@@ -75,6 +75,10 @@ export default function PipelineSelect({
   const filterRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const focused = useRef(false);
+  // The focus given on a prefilled open comes from no keyboard, so `:focus-visible`
+  // stays false: this marks the trigger until it loses it, so the field waiting for
+  // the operator shows its ring all the same.
+  const [awaiting, setAwaiting] = useState(false);
   const selected = pipelines.find((p) => p.id === value);
 
   useEffect(() => {
@@ -85,6 +89,7 @@ export default function PipelineSelect({
     if (focused.current || disabled || !triggerRef.current) return;
     focused.current = true;
     triggerRef.current.focus({ preventScroll: true });
+    setAwaiting(document.activeElement === triggerRef.current);
   }, [takeFocus, disabled]);
 
   // The sections, each narrowed by the fragment. The test section only counts once
@@ -237,6 +242,8 @@ export default function PipelineSelect({
         // observer that had to match on it would be matching on a string the
         // pipeline is free to change.
         data-pipeline-id={value || undefined}
+        data-awaiting={awaiting || undefined}
+        onBlur={() => setAwaiting(false)}
         disabled={disabled}
         title={selected ? `${selected.name} · ${selected.path}` : placeholder}
         className="d-sel ln-pp__field"

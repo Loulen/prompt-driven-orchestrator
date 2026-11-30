@@ -578,6 +578,12 @@
     flex: 1 1 auto;
     width: 100%;
   }
+  /* Focused for the operator on a prefilled open (no keyboard, so no
+     `:focus-visible`): the same ring, until it loses the focus. */
+  .ln-pp__field[data-awaiting]:focus {
+    outline: 1px solid var(--focus-ring);
+    outline-offset: -1px;
+  }
   .ln-pp__val {
     color: var(--text);
     font-size: var(--fs-md);

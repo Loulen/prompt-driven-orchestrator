@@ -73,11 +73,14 @@ export default function ProjectRepositoryRow({
       >
         {remote === undefined ? "…" : (remote ?? "no remote")}
       </span>
-      {alsoIn.length > 0 && (
-        <span className="d-chip" title={`Also in ${alsoIn.join(", ")}`} data-testid="project-repo-also-in">
-          +{alsoIn.length}
-        </span>
-      )}
+      {/* Held even when empty: every row keeps the same columns, so the Role lines up. */}
+      <span className="set-rrow__also">
+        {alsoIn.length > 0 && (
+          <span className="d-chip" title={`Also in ${alsoIn.join(", ")}`} data-testid="project-repo-also-in">
+            +{alsoIn.length}
+          </span>
+        )}
+      </span>
       <IconButton
         icon={X}
         label={`Remove ${path} from the project`}

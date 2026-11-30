@@ -619,6 +619,7 @@ async fn ext_lists_each_extension_and_its_ui_contributions() {
         triple("trigger/detail", "tab", "trigger-tab"),
         triple("skill/detail", "tab", "skill-tab"),
         triple("session/detail", "tab", "session-tab"),
+        triple("pipeline/detail", "tab", "pipeline-tab"),
         triple("project/edit", "section", "project-section"),
         triple("run/new", "section", "new-run-section"),
         triple("node/config", "section", "node-section"),

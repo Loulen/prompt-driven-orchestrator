@@ -121,9 +121,35 @@ export default function PipelineInfoPanel({
     () => (run ? { kind: "run", id: run.run_id, attributes: run.attributes ?? {} } : null),
     [run],
   );
-  const { tabs: extensionTabs, context: extensionTabContext } = useDetailTabs(runEntity);
+  const runTabs = useDetailTabs(runEntity);
+  // CORE-359: the tabs extensions add to Pipeline info of a template
+  // (`pipeline/detail`); never on a Run. A version read only is still its template.
+  const templateId = run ? null : (versionsId ?? assistantId ?? null);
+  const templateName = pipeline?.name ?? null;
+  const templateAttributes = useEditStore((s) =>
+    templateId ? s.pipelines?.find((p) => p.id === templateId)?.attributes : undefined,
+  );
+  const pipelineEntity = useMemo(
+    () =>
+      templateId && templateName != null
+        ? { kind: "pipeline", id: templateId, name: templateName, attributes: templateAttributes ?? {} }
+        : null,
+    [templateId, templateName, templateAttributes],
+  );
+  const pipelineTabs = useDetailTabs(pipelineEntity, "pipeline/detail");
+  const { tabs: extensionTabs, context: extensionTabContext } = run ? runTabs : pipelineTabs;
+  const extensionEntityId = run ? run.run_id : (pipelineEntity?.id ?? null);
+  // The open extension tab belongs to a Run or to a template: crossing from one
+  // to the other goes back to the core's tab.
+  const extensionScope = run ? "run" : "pipeline";
   const [extensionTab, setExtensionTab] = useState<string | null>(null);
-  const activeExtension = run ? (extensionTabs.find((t) => t.key === extensionTab) ?? null) : null;
+  const [seenScope, setSeenScope] = useState(extensionScope);
+  if (seenScope !== extensionScope) {
+    setSeenScope(extensionScope);
+    setExtensionTab(null);
+  }
+  const activeExtension =
+    seenScope === extensionScope ? (extensionTabs.find((t) => t.key === extensionTab) ?? null) : null;
   const shownTab = activeExtension ? null : resolvedTab;
   const selectTab = (id: TabId) => {
     if (id === "diff" || resolvedTab === "diff") setSeenDeliverySig(deliverySig);
@@ -174,12 +200,11 @@ export default function PipelineInfoPanel({
     { key: "assistant", label: "Assistant", icon: Sparkles, show: hasAssistant },
     { key: "yaml", label: "YAML", icon: FileCode, show: true },
   ];
-  // ADR-0081: the tabs extensions add to a Run's detail, after the core's.
+  // ADR-0081: the tabs extensions add to a Run's detail (`run/detail`) or to a
+  // template's (`pipeline/detail`), after the core's.
   const items: InfoTabItem[] = [
     ...core.filter((t) => t.show),
-    ...(run
-      ? extensionTabs.map((t) => ({ key: `ext-${t.key}`, label: t.contribution.label, icon: Puzzle }))
-      : []),
+    ...extensionTabs.map((t) => ({ key: `ext-${t.key}`, label: t.contribution.label, icon: Puzzle })),
   ];
   const activeKey = activeExtension ? `ext-${activeExtension.key}` : (shownTab ?? "info");
 
@@ -199,9 +224,9 @@ export default function PipelineInfoPanel({
         </span>
       </div>
 
-      {activeExtension && run && (
+      {activeExtension && extensionEntityId && (
         <ExtensionDetailTab
-          key={`${activeExtension.key}:${run.run_id}`}
+          key={`${activeExtension.key}:${extensionEntityId}`}
           tab={activeExtension}
           context={extensionTabContext}
         />

@@ -95,6 +95,13 @@ pub enum UiLocation {
     /// extension, its key, its kind, its state). Since 0.19.
     #[serde(rename = "session/detail")]
     SessionDetail,
+    /// A tab of Pipeline info on a template, after the core's (Info, Versions,
+    /// Assistant, YAML): a [`UiElement::Tab`] per contribution, titled with its
+    /// label. Hands over the pipeline as `entity` (`kind: "pipeline"`, its id,
+    /// its name, its attributes). Never shown on Pipeline info of a Run.
+    /// Since 0.38.
+    #[serde(rename = "pipeline/detail")]
+    PipelineDetail,
     /// A section of the Projet editor, under the core's fields, at creation as
     /// at edition: a [`UiElement::Section`] per contribution, taking part in the
     /// editor's Save and Cancel.
@@ -289,6 +296,7 @@ impl UiLocation {
         UiLocation::TriggerDetail,
         UiLocation::SkillDetail,
         UiLocation::SessionDetail,
+        UiLocation::PipelineDetail,
         UiLocation::ProjectEdit,
         UiLocation::RunNew,
         UiLocation::NodeConfig,
@@ -341,6 +349,7 @@ impl UiLocation {
             UiLocation::TriggerDetail => "trigger/detail",
             UiLocation::SkillDetail => "skill/detail",
             UiLocation::SessionDetail => "session/detail",
+            UiLocation::PipelineDetail => "pipeline/detail",
             UiLocation::ProjectEdit => "project/edit",
             UiLocation::RunNew => "run/new",
             UiLocation::NodeConfig => "node/config",
@@ -705,6 +714,33 @@ mod tests {
         assert!(!UiLocation::SessionDetail.accepts(&section));
         assert!(!UiLocation::SessionDetail.accepts(&action));
         assert!(!UiLocation::SessionDetail.is_action_location());
+    }
+
+    #[test]
+    fn pipeline_info_of_a_template_takes_tabs_only() {
+        assert_eq!(UiLocation::PipelineDetail.id(), "pipeline/detail");
+        assert!(UiLocation::ALL.contains(&UiLocation::PipelineDetail));
+        assert_eq!(
+            serde_json::to_value(UiLocation::PipelineDetail).unwrap(),
+            "pipeline/detail"
+        );
+        let tab = UiElement::Tab {
+            component: "T".into(),
+        };
+        let section = UiElement::Section {
+            component: "S".into(),
+        };
+        let action = UiElement::Action {
+            command: "c".into(),
+        };
+        let decoration = UiElement::Decoration {
+            component: "D".into(),
+        };
+        assert!(UiLocation::PipelineDetail.accepts(&tab));
+        assert!(!UiLocation::PipelineDetail.accepts(&section));
+        assert!(!UiLocation::PipelineDetail.accepts(&action));
+        assert!(!UiLocation::PipelineDetail.accepts(&decoration));
+        assert!(!UiLocation::PipelineDetail.is_action_location());
     }
 
     #[test]

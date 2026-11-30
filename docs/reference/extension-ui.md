@@ -284,6 +284,16 @@ view). The component receives `entity` and `context`: `TabContext` = `LocationCo
   state }`), `entity` = `{ kind: "session", id: <its id>, name: <its key>, attributes: {} }`.
   Since 0.19.
 
+### `pipeline/detail`
+
+- **Accepts**: tab.
+- **Renders**: a tab of Pipeline info (the toolbar's `i`) on a template, after the core's tabs
+  (Info, Versions, Assistant, YAML), with the `Puzzle` icon and the contribution's label; behind
+  the « More tabs » chevron when the bar runs out of room. Never on Pipeline info of a Run, which
+  shows the `run/detail` tabs instead. No tab without a contribution.
+- **Context**: `TabContext`, `entity` = `{ kind: "pipeline", id, name, attributes }`, the template
+  Pipeline info shows; the tab follows it when another template is opened. Since 0.38.
+
 ### Sections
 
 A section location renders one section per contribution, after the core's own content, headed

@@ -46,6 +46,7 @@ impl UiLocation {
             | UiLocation::TriggerDetail
             | UiLocation::SkillDetail
             | UiLocation::SessionDetail
+            | UiLocation::PipelineDetail
             | UiLocation::StatsTab => matches!(element, UiElement::Tab { .. }),
             UiLocation::RunItem
             | UiLocation::RunItemPeople

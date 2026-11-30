@@ -80,6 +80,16 @@
     font-family: var(--font-code);
     font-size: var(--fs-2xs);
   }
+  /* CORE-377 — the foot of the open section Archived: its loading, or « 50 of 287 · scroll for more ». */
+  .lp-more-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--g-2);
+    height: 28px;
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+  }
   @keyframes lp-pulse {
     50% {
       opacity: 0.35;

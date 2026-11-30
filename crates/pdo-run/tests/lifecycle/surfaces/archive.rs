@@ -835,9 +835,15 @@ async fn archived_run_still_appears_in_list() {
     assert_eq!(resp.status(), StatusCode::OK);
 
     // List runs — should still include the archived run
+    // CORE-377: the live list leaves it out; the section Archived lists it.
     let app = build_router(state.clone());
     let resp = app
-        .oneshot(Request::builder().uri("/runs").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/runs?archived=only")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -909,9 +915,15 @@ async fn archived_run_with_null_target_repo_stays_readable() {
     );
 
     // List: present, and grouped under the daemon root — no "Unassigned".
+    // CORE-377: the live list leaves it out; the section Archived lists it.
     let app = build_router(state.clone());
     let resp = app
-        .oneshot(Request::builder().uri("/runs").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/runs?archived=only")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     let runs: Vec<serde_json::Value> = serde_json::from_slice(

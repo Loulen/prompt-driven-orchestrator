@@ -19,8 +19,28 @@ export function fetchRunEvents(runId: string): Promise<DaemonEvent[]> {
   return request<DaemonEvent[]>("GET", `/runs/${encodeURIComponent(runId)}/events`);
 }
 
+/** The Runs of the list: every Run but the archived ones (CORE-377). */
 export function fetchRuns(): Promise<RunListEntry[]> {
   return request<RunListEntry[]>("GET", "/runs");
+}
+
+/** A page of archived Runs, and how many the query keeps in all. */
+export interface ArchivedPage {
+  runs: RunListEntry[];
+  total: number;
+}
+
+/**
+ * A page of the section Archived (`runListQuery.ts` writes `query`): the
+ * archived Runs the daemon filters, the most recently archived first, and
+ * their number (`X-Total-Count`).
+ */
+export async function fetchArchivedRuns(query: string, signal?: AbortSignal): Promise<ArchivedPage> {
+  const resp = await request<Response>("GET", `/runs?${query}`, { responseMode: "raw", signal });
+  if (!resp.ok) throw new Error(`Loading archived runs: ${resp.status}`);
+  const runs = (await resp.json()) as RunListEntry[];
+  const total = Number(resp.headers.get("x-total-count") ?? runs.length);
+  return { runs, total: Number.isFinite(total) ? total : runs.length };
 }
 
 export function forgetRun(runId: string): Promise<void> {

@@ -42,15 +42,20 @@ export const NOTHING_SELECTED: BaseContext = { run: null, project: null };
 /** Provided by `ExtensionContextProvider`. */
 export const BaseContextValue = createContext<BaseContext>(NOTHING_SELECTED);
 
-/** The Projet `runId` was launched in (its root's, as the Runs list groups it, ADR-0087); `null` without one. */
+/**
+ * The Projet `runId` was launched in (its root's, as the Runs list groups it,
+ * ADR-0087); `null` without one. A Run the list does not hold (an archived
+ * one, CORE-377) falls back on its own recorded Projet, `ownProjectId`.
+ */
 export function projectOfRun(
   runId: string,
   runs: RunListEntry[],
   projects: Project[],
+  ownProjectId?: string | null,
 ): ProjectContext | null {
   const root = rootOf(runs, runId) ?? runs.find((r) => r.run_id === runId);
-  if (!root) return null;
-  const project = root.project_id ? projects.find((p) => p.id === root.project_id) : undefined;
+  const projectId = root ? root.project_id : ownProjectId;
+  const project = projectId ? projects.find((p) => p.id === projectId) : undefined;
   return project
     ? { id: project.id, name: project.name, attributes: project.attributes ?? {} }
     : null;

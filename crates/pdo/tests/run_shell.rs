@@ -181,7 +181,8 @@ async fn wait_for_run_status(daemon: &TestDaemon, run_id: &str, expected: &str) 
 }
 
 async fn run_status(daemon: &TestDaemon, run_id: &str) -> Option<String> {
-    let runs: serde_json::Value = reqwest::get(format!("{}/runs", daemon.url()))
+    // Archived Runs included: the live list leaves them out (CORE-377).
+    let runs: serde_json::Value = reqwest::get(format!("{}/runs?archived=include", daemon.url()))
         .await
         .ok()?
         .json()

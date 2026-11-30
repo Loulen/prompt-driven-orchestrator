@@ -359,6 +359,7 @@ vi.mock("../run/api/runs", () => ({
   fetchRun: vi.fn().mockResolvedValue({}),
   fetchRunEvents: vi.fn().mockResolvedValue([]),
   fetchRuns: vi.fn().mockResolvedValue([]),
+  fetchArchivedRuns: vi.fn().mockResolvedValue({ runs: [], total: 0 }),
   forgetRun: vi.fn().mockResolvedValue(undefined),
   fetchSourceDrift: vi.fn().mockResolvedValue({ state: "unavailable", reason: "test" }),
 }));

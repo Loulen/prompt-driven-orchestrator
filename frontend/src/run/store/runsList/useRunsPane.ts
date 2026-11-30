@@ -27,6 +27,8 @@ export function useRunsPane({
   projects,
   deletedProjects,
   onOpenProjectSettings,
+  triggers = [],
+  selectedRunArchived = false,
 }: {
   runs: RunListEntry[];
   selectedRunId: string | null;
@@ -36,6 +38,10 @@ export function useRunsPane({
   deletedProjects?: DeletedProject[];
   /** CORE-96: the group-header pencil opens Settings › Projects there. */
   onOpenProjectSettings?: (entry?: ProjectsEntry) => void;
+  /** The Triggers, offered by the filter's « Launched by » axis. */
+  triggers?: { id: string; name: string }[];
+  /** The selected Run is archived: the section Archived opens on it. */
+  selectedRunArchived?: boolean;
 }) {
   const actions = useRunRowActions(onSelectRun);
 
@@ -51,12 +57,16 @@ export function useRunsPane({
   const runSel = useMemo(() => new Set(runSelIds), [runSelIds]);
   const [runBulkKind, setRunBulkKind] = useState<"cleanup" | "retry" | "pause" | null>(null);
 
-  const view = useRunTreeView(runs, selectedRunId, projects, deletedProjects);
+  const view = useRunTreeView(runs, selectedRunId, projects, deletedProjects, triggers, selectedRunArchived);
 
   // CORE-42: the gestures of each row the caller may make, asked once per
   // Run; CORE-205: a refused one stays on the row, its menu and the bulk bar,
   // greyed, with the refusal's sentence.
-  const runIds = useMemo(() => runs.map((r) => r.run_id), [runs]);
+  const archivedRuns = view.archived.runs;
+  const runIds = useMemo(
+    () => [...runs, ...archivedRuns].map((r) => r.run_id),
+    [runs, archivedRuns],
+  );
   useListedRunGestures(runIds);
   const gestureRights = useGestureRightsStore((s) => s.rights);
   const whyNotOnRow = useCallback(

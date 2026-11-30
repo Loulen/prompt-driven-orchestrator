@@ -464,6 +464,9 @@ mod run_shell;
 #[path = "runs_list_target_repo.rs"]
 mod runs_list_target_repo;
 
+#[path = "runs_list_archived.rs"]
+mod runs_list_archived;
+
 #[path = "run_provenance.rs"]
 mod run_provenance;
 

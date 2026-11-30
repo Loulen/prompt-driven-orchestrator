@@ -10,20 +10,21 @@ import {
 } from "../../store/runCreationRightsStore";
 import { whyNoRunAnywhere } from "../../model/runCreationRights";
 import RunFilterFunnel from "./RunFilterFunnel";
+import { RunSearchLoupe } from "./RunListSearch";
 
 const NO_EXTRA = {};
 
 interface Props {
   pane: RunsPaneState;
   runs: RunListEntry[];
-  triggers: { id: string; name: string }[];
   onNewRun: () => void;
 }
 
 /** The Runs tab's header: the extensions' `runs/header` actions (#30), the
- *  filters' funnel (CORE-110), expand / collapse all and New run. The Projets
+ *  search's loupe (CORE-377), the filters' funnel (CORE-110), expand /
+ *  collapse all and New run. The Projets
  *  are set up in Settings › Projects. */
-export default function RunsPaneHeader({ pane, runs, triggers, onNewRun }: Props) {
+export default function RunsPaneHeader({ pane, runs, onNewRun }: Props) {
   // CORE-5: greyed, with its reason, when no Projet allows creating a Run.
   const noRunReason = useRunCreationRightsStore((s) => whyNoRunAnywhere(s.rights));
   useRecheckRunCreationRights(noRunReason !== undefined);
@@ -37,7 +38,9 @@ export default function RunsPaneHeader({ pane, runs, triggers, onNewRun }: Props
         buttonClassName="d-icon"
         iconSize={14}
       />
-      {(runs.length > 0 || pane.filterActive) && <RunFilterFunnel pane={pane} runs={runs} triggers={triggers} />}
+      {/* CORE-377 — the Recherche de Runs, before the funnel. */}
+      <RunSearchLoupe pane={pane} />
+      {(runs.length > 0 || pane.filterActive || pane.archivedCount > 0) && <RunFilterFunnel pane={pane} />}
       {/* #783 — expand / collapse every child Run: not a filter. */}
       {pane.allParentIds.length > 0 && (
         <IconButton

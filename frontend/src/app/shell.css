@@ -419,6 +419,51 @@
     gap: var(--g-1);
   }
 
+  /* ---------------------------------------------------------------- Runs search: loupe and field (CORE-377) */
+  .sh-rs-loupe[data-on],
+  .sh-rs-loupe[data-on]:hover:not(:disabled) {
+    color: var(--primary);
+  }
+  .sh-rs {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--g-2);
+    height: 28px;
+    padding: 0 var(--g-2) 0 var(--g-4);
+    border-bottom: 1px solid var(--line-soft);
+    color: var(--text-3);
+  }
+  .sh-rs__ic {
+    flex: none;
+  }
+  .sh-rs__input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+  }
+  .sh-rs__input::placeholder {
+    color: var(--text-3);
+  }
+  .sh-rs__count {
+    flex: none;
+    white-space: nowrap;
+  }
+  /* The letters the search found, underlined in the ruby accent. */
+  .sh-rs-hit {
+    text-decoration: underline;
+    text-decoration-color: var(--primary);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 2px;
+  }
+
   /* ---------------------------------------------------------------- Runs filters: funnel and menu */
   .sh-rf-funnel[data-on],
   .sh-rf-funnel[data-on]:hover:not(:disabled) {

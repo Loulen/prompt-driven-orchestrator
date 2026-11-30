@@ -1,23 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import {
-  ancestorIds, buildRunTree, filterRunTree, flattenAll, isInArchivedSection, parentIds, rootOf,
+  ancestorIds, buildRunTree, filterRunTree, flattenAll, isInArchivedSection, parentIds,
 } from "../../model/runTree";
-import { EMPTY_RUN_FILTER, isFilterActive, runMatchesFilter } from "../../model/runFilter";
+import { runMatchesFilter } from "../../model/runFilter";
+import { runMatchesSearch } from "../../model/runListSearch";
+import { archivedParentsOf, useArchivedRuns } from "./useArchivedRuns";
+import { useRunListFilter } from "./useRunListFilter";
 import { loadChildRunsExpanded } from "../../../lib/uiPrefs";
-import {
-  isAttributeFilterActive,
-  matchesAttributes,
-  type Attributes,
-} from "../../../shared/extensions/attributes";
+import { isAttributeFilterActive, matchesAttributes } from "../../../shared/extensions/attributes";
 import type { Project } from "../../../workspace/model/project";
 import { recordedProject } from "../../../workspace/model/projectLookup";
 import type { DeletedProject } from "../../../shared/generated/DeletedProject";
 
 /**
- * The Runs list's tree view: the client-side filters, the run tree split into
- * its active / archived sections, the expand / collapse state and the reveal
- * of the selected run.
+ * The Runs list's tree view: the filter and the search, the run tree of the
+ * listed Runs, the section Archived the daemon pages, the expand / collapse
+ * state and the reveal of the selected run.
  */
 export function useRunTreeView(
   runs: RunListEntry[],
@@ -25,39 +24,34 @@ export function useRunTreeView(
   projects: Project[] = [],
   /** The deleted Projets the Runs still name (CORE-96). */
   deletedProjects: DeletedProject[] = [],
+  triggers: { id: string; name: string }[] = [],
+  /** The selected Run is archived: the section Archived opens on it. */
+  selectedRunArchived = false,
 ) {
-  // #336 — client-side run filters (project / pipeline / trigger / date), AND
-  // semantics, session-only state. #783: applied to the TREE (a non-matching
-  // parent is kept as a path to a matching descendant) and BEFORE the
-  // active/archived split, so grouping, the Archived section and its count all
-  // see the same filtered view.
-  const [runFilter, setRunFilter] = useState(EMPTY_RUN_FILTER);
-  // ADR-0081 — the attribute filter an extension's list filter sets: kept on
-  // the same tree, with the same AND semantics.
-  const [attributeFilter, setAttributeFilter] = useState<Attributes>({});
-  // ADR-0081 (#31) — the `projects/filter` of the list: it keeps the Runs whose
-  // root belongs to a Projet carrying every attribute asked for (the list
-  // groups by Projet on the root's repository, so does this).
-  const [projectFilter, setProjectFilter] = useState<Attributes>({});
-  const filterActive =
-    isFilterActive(runFilter) ||
-    isAttributeFilterActive(attributeFilter) ||
-    isAttributeFilterActive(projectFilter);
-  /** Every filter off: the axes, the date and the extensions' attributes. */
-  const clearFilters = useCallback(() => {
-    setRunFilter(EMPTY_RUN_FILTER);
-    setAttributeFilter({});
-    setProjectFilter({});
-  }, []);
+  // ADR-0087 — the Projet recorded on a Run: the list's groups and the
+  // filter's Project axis read it alike.
+  const projectOfRun = useMemo(
+    () => recordedProject(projects, deletedProjects),
+    [projects, deletedProjects],
+  );
+  // CORE-377 — the filter (kept by the browser) and the search. #783: applied
+  // to the TREE (a non-matching parent is kept as a path to a matching
+  // descendant). The archived Runs are not in `runs`: the daemon filters
+  // and pages them (`useArchivedRuns`).
+  const filters = useRunListFilter({ runs, triggers, projects, projectOfRun });
+  const { runFilter, attributeFilter, projectFilter, filterActive, search, searching } = filters;
+  // A filter or a search opens a kept parent on its matching children.
+  const narrowed = filterActive || searching;
 
-  // #783 — the run tree, built from ALL runs so a child follows its parent into
-  // whatever group the ROOT lands in, whatever the child's own repo. A subtree
-  // never spans two sections (`buildRunTree` makes a run whose parent sits in
-  // the other section a root, linked to that parent), so the split on the
-  // root's status leaves the Archived section with archived runs only, nested
-  // like the active ones.
-  const fullTree = useMemo(() => buildRunTree(runs), [runs]);
-  const runById = useMemo(() => new Map(runs.map((r) => [r.run_id, r])), [runs]);
+  // #783 — the run tree, built from ALL the listed runs so a child follows
+  // its parent into whatever group the ROOT lands in.
+  // CORE-377: an archived parent is not listed; its child's row still links to
+  // it, by the name the daemon gives (`parent_name`).
+  const archivedParents = useMemo(() => archivedParentsOf(runs), [runs]);
+  const fullTree = useMemo(
+    () => buildRunTree(runs.filter((r) => !isInArchivedSection(r)), new Set(archivedParents.map((p) => p.run_id))),
+    [runs, archivedParents],
+  );
   const tree = useMemo(() => {
     if (!isAttributeFilterActive(projectFilter)) return fullTree;
     const byId = new Map(projects.map((p) => [p.id, p]));
@@ -66,27 +60,54 @@ export function useRunTreeView(
       return project !== undefined && matchesAttributes(project.attributes, projectFilter);
     });
   }, [fullTree, projects, projectFilter]);
-  // ADR-0087 — the Projet recorded on a Run: the list's groups and the
-  // filter's Project axis read it alike.
-  const projectOfRun = useMemo(
-    () => recordedProject(projects, deletedProjects),
-    [projects, deletedProjects],
-  );
-  const { activeTree, archivedTree } = useMemo(() => {
+  const activeTree = useMemo(() => {
     // The Date axis places its presets from now: re-read at each change of
     // the Runs, which a live list sees often.
     const now = new Date();
     const match = (r: RunListEntry) =>
       runMatchesFilter(r, runFilter, projectOfRun, now) &&
-      matchesAttributes(r.attributes, attributeFilter);
-    return {
-      activeTree: filterRunTree(tree.filter((n) => !isInArchivedSection(n.run)), match),
-      archivedTree: filterRunTree(tree.filter((n) => isInArchivedSection(n.run)), match),
-    };
-  }, [tree, runFilter, attributeFilter, projectOfRun]);
+      matchesAttributes(r.attributes, attributeFilter) &&
+      runMatchesSearch(r, search);
+    return filterRunTree(tree, match);
+  }, [tree, runFilter, attributeFilter, projectOfRun, search]);
+
+  // #136 — the archived Runs, in their own collapsible section below the
+  // active list. Collapsed by default; open on mount when the selected Run is
+  // archived (so it is visible on first paint).
+  // An archived parent reached by its child's link is archived too.
+  const selectedArchivedId =
+    selectedRunId != null && (selectedRunArchived || archivedParents.some((p) => p.run_id === selectedRunId))
+      ? selectedRunId
+      : null;
+  const [archivedOpen, setArchivedOpen] = useState(() => selectedArchivedId !== null);
+  // Auto-expand when the selected-archived run *changes* (a live run archived
+  // mid-session while selected, or selecting a different archived run). React's
+  // reset-on-prop pattern fires the reveal once per transition, so a later
+  // chevron collapse sticks. Force-open only; never force-close.
+  const [prevSelectedArchivedId, setPrevSelectedArchivedId] = useState(selectedArchivedId);
+  if (prevSelectedArchivedId !== selectedArchivedId) {
+    setPrevSelectedArchivedId(selectedArchivedId);
+    if (selectedArchivedId !== null) setArchivedOpen(true);
+  }
+  const archived = useArchivedRuns(
+    { filter: runFilter, attributes: attributeFilter, projectAttributes: projectFilter, search },
+    archivedOpen,
+  );
+  // The daemon filtered them: the section renders them as a tree, in their order.
+  const archivedTree = useMemo(
+    () => buildRunTree(archived.runs, new Set(runs.map((r) => r.run_id))),
+    [archived.runs, runs],
+  );
+  // The rows a parent link may point at, in either section.
+  const runById = useMemo(
+    () => new Map([...archivedParents, ...archived.runs, ...runs].map((r) => [r.run_id, r])),
+    [archivedParents, archived.runs, runs],
+  );
+  // Its count: every archived Run the filter and the search keep, loaded or not.
+  const archivedCount = archived.total ?? 0;
   const filteredRuns = useMemo(
-    () => [...flattenAll(activeTree), ...flattenAll(archivedTree)],
-    [activeTree, archivedTree],
+    () => [...flattenAll(activeTree), ...archived.runs],
+    [activeTree, archived.runs],
   );
 
   // #783 — expand / collapse state. `sessionDefault` is seeded ONCE from the
@@ -99,10 +120,13 @@ export function useRunTreeView(
     () => new Map(),
   );
   const isExpanded = (runId: string): boolean =>
-    expandOverrides.get(runId) ?? (filterActive ? true : sessionDefault);
+    expandOverrides.get(runId) ?? (narrowed ? true : sessionDefault);
   const setExpanded = (runId: string, v: boolean) =>
     setExpandOverrides((m) => new Map(m).set(runId, v));
-  const allParentIds = useMemo(() => parentIds(fullTree), [fullTree]);
+  const allParentIds = useMemo(
+    () => [...parentIds(fullTree), ...parentIds(archivedTree)],
+    [fullTree, archivedTree],
+  );
 
   // #725/#783 — reveal the selected run: when the selection CHANGES to a run
   // whose ancestors are collapsed (Orchestration tab, URL, back navigation),
@@ -129,42 +153,16 @@ export function useRunTreeView(
       setScrollRequest(selectedRunId);
     }
   }
+  // An archived row exists once its page arrives: the scroll waits for it,
+  // and happens once, so loading the next pages never brings the reader back.
+  const scrolledTo = useRef<string | null>(null);
   useEffect(() => {
-    if (scrollRequest === null || selectedRunId !== scrollRequest) return;
-    runsScrollRef.current
-      ?.querySelector(`[data-run-row="${scrollRequest}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [scrollRequest, selectedRunId]);
-
-  // #136 — archived runs live in their own collapsible section below the
-  // active list; the active list keeps the #258 per-repo grouping. The section
-  // renders the tree like the active list; its count is every archived run it
-  // holds, nested or not.
-  const archivedCount = useMemo(() => flattenAll(archivedTree).length, [archivedTree]);
-
-  // Identity of the selected run *iff* its tree currently sits in the archived
-  // section (its root is archived — so is the run itself, a subtree never
-  // spanning two sections), else null — the signal that must reveal the section.
-  const selectedArchivedId =
-    selectedRunId != null && rootOf(runs, selectedRunId)?.status === "archived"
-      ? selectedRunId
-      : null;
-
-  // Collapsed by default; expanded on mount only if the selected run is already
-  // archived (so it's visible on first paint).
-  const [archivedOpen, setArchivedOpen] = useState(() => selectedArchivedId !== null);
-
-  // Auto-expand when the selected-archived run *changes* (a live run archived
-  // mid-session while selected, or selecting a different archived run). Adjusting
-  // state during render on a tracked-key change — React's reset-on-prop pattern,
-  // cf. App.tsx `lastCanvasFocus` and useDismissedNudges `prevTabId` — fires the
-  // reveal exactly once per transition, so a later chevron collapse sticks (no
-  // dead-lock). Force-open only; never force-close.
-  const [prevSelectedArchivedId, setPrevSelectedArchivedId] = useState(selectedArchivedId);
-  if (prevSelectedArchivedId !== selectedArchivedId) {
-    setPrevSelectedArchivedId(selectedArchivedId);
-    if (selectedArchivedId !== null) setArchivedOpen(true);
-  }
+    if (scrollRequest === null || selectedRunId !== scrollRequest || scrolledTo.current === scrollRequest) return;
+    const row = runsScrollRef.current?.querySelector(`[data-run-row="${scrollRequest}"]`);
+    if (!row) return;
+    row.scrollIntoView?.({ block: "nearest" });
+    scrolledTo.current = scrollRequest;
+  }, [scrollRequest, selectedRunId, archived.runs]);
 
   // #783 — the expand/collapse-all button's state, derived from the VISIBLE
   // parents (the archived ones only while the section is open). Neutral: this
@@ -180,20 +178,13 @@ export function useRunTreeView(
     // Under an active filter the default is "open", so collapsing must pin
     // every visible parent shut explicitly; expanding just drops the pins.
     setExpandOverrides(
-      !v && filterActive ? new Map(visibleParentIds.map((id) => [id, false])) : new Map(),
+      !v && narrowed ? new Map(visibleParentIds.map((id) => [id, false])) : new Map(),
     );
   };
 
   return {
+    ...filters,
     projectOfRun,
-    runFilter,
-    setRunFilter,
-    attributeFilter,
-    setAttributeFilter,
-    projectFilter,
-    setProjectFilter,
-    clearFilters,
-    filterActive,
     activeTree,
     archivedTree,
     filteredRuns,
@@ -205,6 +196,7 @@ export function useRunTreeView(
     archivedCount,
     archivedOpen,
     setArchivedOpen,
+    archived,
     allExpanded,
     setAllExpanded,
   };

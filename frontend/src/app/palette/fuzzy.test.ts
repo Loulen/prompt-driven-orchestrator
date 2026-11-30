@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fuzzy, isRelevant, substringRanges } from "./fuzzy";
 
 describe("fuzzy", () => {
@@ -29,5 +31,31 @@ describe("fuzzy", () => {
       [11, 17],
     ]);
     expect(substringRanges("abc", "  ")).toEqual([]);
+  });
+});
+
+/** The cases the daemon's copy of the algorithm plays too (`run_search.rs`). */
+interface SharedCase {
+  query: string;
+  text: string;
+  hits: number[] | null;
+  score: number | null;
+  relevant: boolean;
+}
+
+describe("fuzzy, the cases shared with the daemon", () => {
+  const cases = JSON.parse(
+    readFileSync(
+      join(import.meta.dirname, "..", "..", "..", "..", "crates", "pdo-run", "src", "domain", "run_search_cases.json"),
+      "utf8",
+    ),
+  ) as SharedCase[];
+
+  it.each(cases)("$query in $text", ({ query, text, hits, score, relevant }) => {
+    const match = fuzzy(query, text);
+    expect(match?.hits ?? null).toEqual(hits);
+    if (score === null) expect(match).toBeNull();
+    else expect(match!.score).toBeCloseTo(score, 6);
+    expect(isRelevant(match, query)).toBe(relevant);
   });
 });

@@ -793,6 +793,59 @@
     color: var(--text-3);
     font-size: var(--fs-xs);
   }
+  /* The several-values Select (CORE-377): a box per row, « Only » on its hover, a foot. */
+  .d-msel__box {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin: 0 0 0 2px;
+    accent-color: var(--primary);
+    pointer-events: none;
+  }
+  .d-msel__only {
+    flex: none;
+    margin-left: auto;
+    padding: 0 2px;
+    border: 0;
+    background: none;
+    color: var(--text-3);
+    font: inherit;
+    font-size: var(--fs-xs);
+    visibility: hidden;
+    cursor: pointer;
+  }
+  .d-msel__only:hover {
+    color: var(--text);
+  }
+  .d-msel__row:hover .d-msel__only,
+  .d-msel__row[data-hi] .d-msel__only {
+    visibility: visible;
+  }
+  .d-msel__foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    height: 24px;
+    margin-top: 2px;
+    padding: 0 var(--pad-x) 0 8px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .d-msel__all {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    cursor: pointer;
+  }
+  .d-msel__all:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .d-msel__all:disabled {
+    color: var(--text-3);
+    cursor: default;
+  }
 
   /* ---------------------------------------------------------------- tabs */
   .d-tabs {

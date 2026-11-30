@@ -10,11 +10,10 @@ mod multipart;
 
 use std::sync::Arc;
 
-use axum::extract::{FromRequest, Json, Multipart, Path, Query, RawQuery, Request, State};
+use axum::extract::{FromRequest, Json, Multipart, Path, Query, Request, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Extension;
-use pdo_kernel::attributes::AttributeFilter;
 use pdo_kernel::Actor;
 
 use crate::adapters::env::resolve_max_attachments_mb;
@@ -24,9 +23,11 @@ use crate::application::create_run::{
 };
 use crate::application::list::costs::RunCostsQuery;
 use crate::application::list::reapable::ReapableQuery;
+use crate::application::list::AttributeFilters;
 use crate::application::refs::FileAtRefQuery;
 use crate::application::run_pipeline::SaveRunPipelineRequest;
 use crate::application::session_claim::session_claim_from_headers;
+use crate::domain::run_list_query::RunListQuery;
 use crate::Runs;
 
 fn bad_request(message: String) -> Response {
@@ -110,13 +111,21 @@ pub(super) async fn create(
     runs.create_run(&actor, parsed, attachments, session).await
 }
 
-/// `GET /runs[?attr.<id>/<key>=<value>…]`: the Runs the caller may read.
+/// `GET /runs[?archived=only|include][&project=…][&pipeline=…][&launched_by=…]
+/// [&date_mode=…&date_from=…&date_to=…][&q=…][&offset=…][&limit=…]
+/// [&attr.<id>/<key>=<value>…][&project_attr.<id>/<key>=<value>…]`: the Runs
+/// the caller may read that the query asks for (`RunListQuery`), the archived
+/// ones apart unless asked; how many before the page in `X-Total-Count`.
 pub(super) async fn list(
     State(runs): State<Arc<Runs>>,
     Extension(actor): Extension<Actor>,
-    RawQuery(query): RawQuery,
+    Query(pairs): Query<Vec<(String, String)>>,
 ) -> Response {
-    runs.list_runs(&actor, AttributeFilter::from_query(query.as_deref()))
+    let asked = match RunListQuery::from_pairs(pairs.iter().map(|(k, v)| (k, v))) {
+        Ok(asked) => asked,
+        Err(why) => return bad_request(why),
+    };
+    runs.list_runs(&actor, &asked, AttributeFilters::from_pairs(&pairs))
         .await
 }
 

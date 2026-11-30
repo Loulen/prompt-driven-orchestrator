@@ -11,7 +11,8 @@ import HoverBar, { RowAction } from "../../../shared/ui/leftList/HoverBar";
 import RunRowMenu, { type RunRowMenuPane } from "./RunRowMenu";
 import RunParentLink, { type RunParentLinkPane } from "./RunParentLink";
 import RunRowPeople from "./RunRowPeople";
-import { ChildPills, ExternalSourceChip, NodePips, RunFigures, RunStatusMark, TriggerMark } from "./RunRowParts";
+import { ChildPills, ExternalSourceChip, Highlighted, NodePips, RunFigures, RunStatusMark, TriggerMark } from "./RunRowParts";
+import { searchRun } from "../../model/runListSearch";
 import { shownNodes } from "../../model/runRowNodes";
 import type { RunGesture } from "../../model/runGestures";
 import { hasSecondLine, isSecondLineElement, RUN_ROW, RUN_ROW_LOCATIONS } from "../../model/runRowElements";
@@ -53,7 +54,7 @@ export type RunRowPane = Pick<
   | "visibleRunIds"
   | "runById"
   | "whyNotOnRow"
-> &
+> & Partial<Pick<RunsPaneState, "search" | "searching">> &
   RunParentLinkPane &
   RunRowMenuPane;
 
@@ -160,6 +161,7 @@ export default function RunRow({
   const canForget = isArchived;
   const isRenaming = renamingRunId === run.run_id;
   const label = run.name || run.run_id.slice(0, 20);
+  const hits = pane.searching ? searchRun(run, pane.search ?? "") : null; // CORE-377
   // #110 — gate on EXPLICIT statuses, never isLiveRun/isTerminalRun: the former
   // includes `paused` (would wrongly show Pause on a paused run → 409); the
   // latter includes `archived` (would wrongly show Retry-all on archived → 409).
@@ -286,7 +288,7 @@ export default function RunRow({
           />
         ) : (
           <span className="lp-name" title={run.name || run.run_id} data-testid="run-display-label">
-            {label}
+            <Highlighted text={label} hits={hits?.name} />
           </span>
         )}
         {run.provenance && sourceMarks && <ExternalSourceChip source={run.provenance} marks={sourceMarks} />}
@@ -317,7 +319,7 @@ export default function RunRow({
         <span className="lp-l2">
           {pipelineMarks && (
             <span className="lp-pipe" title={run.pipeline_name} data-testid="run-pipeline-name" {...pipelineMarks}>
-              {run.pipeline_name}
+              <Highlighted text={run.pipeline_name} hits={hits?.pipeline} />
             </span>
           )}
           {linkedParent && parentMarks && (

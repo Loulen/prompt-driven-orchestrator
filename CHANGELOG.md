@@ -137,6 +137,25 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - The Run given to extensions follows the Selection: none while a Pipeline, a Trigger or the home
   is selected. Leaving a Run that waits for someone for another Run no longer leaves the right
   panel empty, and the home shows no Save button.
+- Runs list filters: Project, Pipeline and Launched by take several values (a Run passes on any
+  value of an axis, and on every axis), with a summary on the control ("2 pipelines"), "Only" on a
+  row's hover and "All" to clear. The filter is kept by the browser, the Date excepted: a reload
+  or a return from Settings finds it, a value that no longer exists (a deleted Project) is
+  ignored, and the funnel's badge counts the axes in force.
+- Run search: a magnifier in the Runs header (shortcut `/`) unfolds a field that finds a Run by a
+  few letters of its name, its Pipeline or its id, archived Runs included, and underlines the
+  letters found. It narrows the list with the filter; Escape empties it; it is never kept. The
+  command field's fuzzy match also finds the best alignment now (`loop` finds `implement-loop`).
+- Archived Runs load on demand: the list no longer loads them. The Archived section shows their
+  count, loads 50 at its opening, the most recently archived first, then 50 more when you reach
+  its bottom; its rows show when each Run was archived. The filter and the search apply to them.
+- **Breaking** (HTTP API): `GET /runs` leaves the archived Runs out. `archived=only` lists them
+  alone, the most recently archived first, and `archived=include` lists every Run (`pdo run list`
+  asks for it). The list also takes `project`, `pipeline` and `launched_by` (repeatable),
+  `date_mode` with `date_from` and `date_to`, `q` (the fuzzy search), `offset` and `limit`, and
+  `project_attr.<key>` beside `attr.<key>`; `X-Total-Count` gives how many Runs the query keeps,
+  every page together. A list entry carries `archived_at`, and `parent_name` and `parent_status` when
+  its parent is readable. Archiving records its date (the Run's end for a Run archived before).
 
 ## 2.102.0
 

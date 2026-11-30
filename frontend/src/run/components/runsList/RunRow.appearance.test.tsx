@@ -204,7 +204,8 @@ describe("a Run's row, with a given Apparence", () => {
   });
 
   it("leaves the parent link out once hidden", () => {
-    const runs = [entry({ run_id: "p", status: "archived" }), entry({ run_id: "c", parent_run_id: "p" })];
+    // CORE-377: the archived parent is not listed; the daemon names it on its child.
+    const runs = [entry({ run_id: "c", parent_run_id: "p", parent_name: "Parent", parent_status: "archived" })];
     appearance({ "runs.list.parent": true });
     const { unmount } = mount(runs);
     expect(within(row("c")).getByTestId("run-parent-link")).toBeInTheDocument();

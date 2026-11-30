@@ -21,6 +21,8 @@ type LeftTab = "runs" | "triggers" | "library";
 interface Props {
   runs: RunListEntry[];
   selectedRunId: string | null;
+  /** The selected Run is archived: the section Archived opens on it. */
+  selectedRunArchived?: boolean;
   onSelectRun: (runId: string) => void;
   onNewRun: () => void;
   /** @deprecated Instance pipelines no longer have a library scope. */
@@ -55,6 +57,7 @@ interface Props {
 export default function UnifiedLeftPanel({
   runs,
   selectedRunId,
+  selectedRunArchived = false,
   onSelectRun,
   onNewRun,
   triggers = [],
@@ -94,6 +97,8 @@ export default function UnifiedLeftPanel({
     projects,
     deletedProjects,
     onOpenProjectSettings,
+    triggers,
+    selectedRunArchived,
   });
 
   // #577 — per-tab selection counts, for the dot left on the tab you switch away

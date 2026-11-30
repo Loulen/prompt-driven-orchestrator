@@ -26,7 +26,7 @@ export default function ExtensionContextProvider({
     if (!selectedRun) return NOTHING_SELECTED;
     return {
       run: runContext(selectedRun),
-      project: projectOfRun(selectedRun.run_id, runs, projects),
+      project: projectOfRun(selectedRun.run_id, runs, projects, selectedRun.project_id),
     };
   }, [selectedRun, runs, projects]);
   return <BaseContextValue.Provider value={value}>{children}</BaseContextValue.Provider>;

@@ -51,7 +51,7 @@ import { useWaitingAlerts } from "../run/store/useWaitingAlerts";
 export default function App() {
   const { status, subscribe } = useDaemonSocket();
   const { entries: libraryEntries, refused: libraryRefused, refresh: refreshLibrary } = useLibrary();
-  const { runs, runsLoaded, refresh: refreshRuns } = useRuns();
+  const { runs, runsLoaded, anyRun, refresh: refreshRuns } = useRuns();
   const { sessions, refresh: refreshSessions } = useDaemonSessions();
   // #697: the daemon's cached version-check state, for the status-bar badge.
   const { status: updateStatus, refresh: refreshUpdateStatus } = useUpdateStatus();
@@ -85,6 +85,7 @@ export default function App() {
     runs,
     runsLoaded,
     selectedRun,
+    anyRun,
   );
   // #341: bumped on every `trigger_fired` WS message so an open TriggerDetail
   // panel refetches its fire history (it otherwise only fetches on trigger.id).
@@ -241,6 +242,7 @@ export default function App() {
             <UnifiedLeftPanel
               runs={runs}
               selectedRunId={selectedRunOf(selected)}
+              selectedRunArchived={isArchived && selectedRun?.run_id === selectedRunOf(selected)}
               onSelectRun={handleSelectRun}
               onNewRun={() => openNewRunModal({ kind: "run" })}
               triggers={triggers}

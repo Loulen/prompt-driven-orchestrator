@@ -5,6 +5,7 @@ import { forgetRun } from "../../api/runs";
 import { cleanupRun, pauseRun, renameRun, resumeRun, retryAll } from "../../api/commands";
 import { useRunShell } from "../../../session/store/useRunShell";
 import { toastRefusal } from "../../../shared/authorization/refusal";
+import { announceArchivedRunsChanged } from "./useArchivedRuns";
 
 /**
  * The per-row actions of the Runs list: the confirm-gated cleanup / forget /
@@ -31,8 +32,11 @@ export function useRunRowActions(onSelectRun: (runId: string) => void) {
     return cleanupRun(runId);
   }
 
-  function handleForget(runId: string): Promise<void> {
-    return forgetRun(runId);
+  // A forgotten Run is an archived one: the section Archived, which the
+  // daemon pages apart (CORE-377), reads its pages again.
+  async function handleForget(runId: string): Promise<void> {
+    await forgetRun(runId);
+    announceArchivedRunsChanged();
   }
 
   // #110 — Pause/Resume are cheap, reversible, fire-and-forget (a refusal is

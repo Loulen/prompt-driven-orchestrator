@@ -2,6 +2,7 @@ import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import type { TriggerListEntry } from "../../../shared/generated/TriggerListEntry";
 import RunsBulkActions from "./RunsBulkActions";
 import RunsPaneHeader from "./RunsPaneHeader";
+import { RunSearchField } from "./RunListSearch";
 import RunTreeList from "./RunTreeList";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 
@@ -31,7 +32,8 @@ export default function RunsPane({
 }: Props) {
   return (
     <div className="lp-pane" role="tabpanel">
-      <RunsPaneHeader pane={pane} runs={runs} triggers={triggers} onNewRun={onNewRun} />
+      <RunsPaneHeader pane={pane} runs={runs} onNewRun={onNewRun} />
+      {pane.searchOpen && <RunSearchField pane={pane} />}
       <RunTreeList
         pane={pane}
         runs={runs}

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::domain::child_awaiting::{child_awaiting_reason, AwaitingTree, ChildWait};
-use crate::domain::event::Event;
+use crate::domain::event::{Event, EventKind};
 use crate::domain::projection::{is_stalled, project};
 use crate::domain::provenance::RunProvenance;
 use crate::domain::run_activity::{activity_of, ActivitySpan};
@@ -26,7 +26,7 @@ use crate::domain::state::{NodeStatus, RunState, RunStatus};
 /// The shape of [`RunSummary`]: the Résumés written under another version
 /// are rebuilt from the event log at boot. Bump it with any change of the
 /// fields or of how they are derived.
-pub const SUMMARY_VERSION: i64 = 7;
+pub const SUMMARY_VERSION: i64 = 8;
 
 /// One Run, as the lists show it and the access checks read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,6 +40,10 @@ pub struct RunSummary {
     pub name: Option<String>,
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
+    /// When it was last archived: the instant of its last `RunArchived`
+    /// (CONTEXT.md « Archivés à la demande »); `None` for a Run not archived.
+    #[serde(default)]
+    pub archived_at: Option<String>,
     pub failure_reason: Option<String>,
     pub awaiting_reason: Option<String>,
     pub awaiting_reason_code: Option<String>,
@@ -134,6 +138,7 @@ impl RunSummary {
             name: run.name.clone(),
             started_at: run.started_at.clone(),
             completed_at: run.completed_at.clone(),
+            archived_at: archived_at(run, events),
             failure_reason: run.failure_reason.clone(),
             awaiting_reason: run.awaiting_reason.clone(),
             awaiting_reason_code: run.awaiting_reason_code.clone(),
@@ -153,6 +158,18 @@ impl RunSummary {
             node_names: node_names(run),
         }
     }
+}
+
+/// The instant `run` was archived: its last `RunArchived`, while archived.
+fn archived_at(run: &RunState, events: &[Event]) -> Option<String> {
+    if run.status != RunStatus::Archived {
+        return None;
+    }
+    events
+        .iter()
+        .rev()
+        .find(|e| e.kind == EventKind::RunArchived)
+        .map(|e| e.ts.clone())
 }
 
 /// The Résumé of the Run whose whole log is `events`; `None` for a log that

@@ -10,7 +10,9 @@
 //!   [`reap_policy`], [`auto_fail`], [`child_awaiting`].
 //! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
-//! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084), and
+//! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084),
+//!   [`run_list_query`] and [`run_search`]: what `GET /runs` is asked (the
+//!   section, the filter, the fuzzy search, the page), and
 //!   [`run_root`]: the Run at the top of a chain of parents.
 //! - [`harness_dialog`]: a node blocked on its harness's dialog (CORE-400).
 //! - [`live_session`]: a node's facts for the gestures that speak to its agent.
@@ -54,10 +56,12 @@ pub mod retry_verdict;
 pub mod review_comment;
 pub mod run_activity;
 pub mod run_cost;
+pub mod run_list_query;
 pub mod run_names;
 pub mod run_projects;
 pub mod run_refs;
 pub mod run_root;
+pub mod run_search;
 pub mod run_stall;
 pub mod run_summary;
 pub mod run_worktrees;

@@ -4,10 +4,11 @@
 
 use axum::body::to_bytes;
 use axum::response::Response;
-use pdo_kernel::attributes::AttributeFilter;
 use pdo_kernel::{Actor, ResourceKind, Verb};
 use pdo_run::application::list::reapable::ReapableQuery;
+use pdo_run::application::list::AttributeFilters;
 use pdo_run::domain::event::EventKind;
+use pdo_run::domain::run_list_query::RunListQuery;
 use pdo_workspace::domain::project::Project;
 
 use crate::fakes::*;
@@ -73,12 +74,30 @@ fn ids(list: &serde_json::Value) -> Vec<String> {
 async fn the_list_keeps_only_the_runs_the_actor_may_read() {
     let (w, _other, _outside) = two_projets().await;
     let actor = Actor::LocalOperator;
-    let all = json(w.runs.list_runs(&actor, AttributeFilter::default()).await).await;
+    let all = json(
+        w.runs
+            .list_runs(
+                &actor,
+                &RunListQuery::default(),
+                AttributeFilters::default(),
+            )
+            .await,
+    )
+    .await;
     assert_eq!(ids(&all), ["r1", "r2", "r3", "r4"]);
 
     *w.host.refuse_reads_in.lock().unwrap() = vec!["p2".into()];
     w.host.asked.lock().unwrap().clear();
-    let kept = json(w.runs.list_runs(&actor, AttributeFilter::default()).await).await;
+    let kept = json(
+        w.runs
+            .list_runs(
+                &actor,
+                &RunListQuery::default(),
+                AttributeFilters::default(),
+            )
+            .await,
+    )
+    .await;
     assert_eq!(ids(&kept), ["r1", "r4"], "the Runs of p2 are hidden");
 
     let asked = w.host.asked.lock().unwrap().clone();
@@ -155,7 +174,11 @@ async fn the_list_comes_newest_created_first_not_by_run_id() {
     }
     let list = json(
         w.runs
-            .list_runs(&Actor::LocalOperator, AttributeFilter::default())
+            .list_runs(
+                &Actor::LocalOperator,
+                &RunListQuery::default(),
+                AttributeFilters::default(),
+            )
             .await,
     )
     .await;

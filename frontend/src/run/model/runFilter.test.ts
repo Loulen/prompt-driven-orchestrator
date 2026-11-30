@@ -10,6 +10,7 @@ import {
   ANY_SOURCE,
   ANY_TRIGGER,
   MANUAL_TRIGGER,
+  knownFilter,
   type RunFilterValue,
 } from "./runFilter";
 import type { RunListEntry } from "../../shared/generated/RunListEntry";
@@ -42,12 +43,12 @@ describe("runFilter — three axes, filiation-blind (#783)", () => {
     const alpha = run({ run_id: "a", effective_repo: "/repos/alpha", pipeline_name: "impl" });
     const f: RunFilterValue = {
       ...EMPTY_RUN_FILTER,
-      repo: "/repos/alpha",
-      pipeline: "impl",
+      projects: ["/repos/alpha"],
+      pipelines: ["impl"],
     };
     expect(runMatchesFilter(alpha, f)).toBe(true);
-    expect(runMatchesFilter(alpha, { ...f, pipeline: "other" })).toBe(false);
-    expect(runMatchesFilter(alpha, { ...f, repo: "/repos/beta" })).toBe(false);
+    expect(runMatchesFilter(alpha, { ...f, pipelines: ["other"] })).toBe(false);
+    expect(runMatchesFilter(alpha, { ...f, projects: ["/repos/beta"] })).toBe(false);
   });
 
   it("composes the Date axis with the others", () => {
@@ -60,16 +61,16 @@ describe("runFilter — three axes, filiation-blind (#783)", () => {
     });
     const yesterday = { ...EMPTY_RUN_FILTER, date: { mode: "started" as const, range: { preset: "yesterday" as const } } };
     expect(runMatchesFilter(startedYesterday, yesterday, undefined, now)).toBe(true);
-    expect(runMatchesFilter(startedYesterday, { ...yesterday, pipeline: "other" }, undefined, now)).toBe(false);
+    expect(runMatchesFilter(startedYesterday, { ...yesterday, pipelines: ["other"] }, undefined, now)).toBe(false);
     const today = { ...yesterday, date: { mode: "started" as const, range: { preset: "today" as const } } };
     expect(runMatchesFilter(startedYesterday, today, undefined, now)).toBe(false);
   });
 
   it("isFilterActive reports exactly the four axes", () => {
     expect(isFilterActive(EMPTY_RUN_FILTER)).toBe(false);
-    expect(isFilterActive({ ...EMPTY_RUN_FILTER, repo: "/repos/x" })).toBe(true);
-    expect(isFilterActive({ ...EMPTY_RUN_FILTER, pipeline: "p" })).toBe(true);
-    expect(isFilterActive({ ...EMPTY_RUN_FILTER, trigger: "t" })).toBe(true);
+    expect(isFilterActive({ ...EMPTY_RUN_FILTER, projects: ["/repos/x"] })).toBe(true);
+    expect(isFilterActive({ ...EMPTY_RUN_FILTER, pipelines: ["p"] })).toBe(true);
+    expect(isFilterActive({ ...EMPTY_RUN_FILTER, launchers: ["t"] })).toBe(true);
     expect(isFilterActive({ ...EMPTY_RUN_FILTER, date: { mode: "started", range: null } })).toBe(false);
     expect(isFilterActive({ ...EMPTY_RUN_FILTER, date: { mode: "active", range: { preset: "today" } } })).toBe(true);
   });
@@ -93,11 +94,11 @@ describe("runFilter — the Project axis follows the recorded Projet (ADR-0087)"
   });
 
   it("never mixes the Projets of a repo shared between them", () => {
-    const f = { ...EMPTY_RUN_FILTER, repo: "project:p1" };
+    const f = { ...EMPTY_RUN_FILTER, projects: ["project:p1"] };
     expect(runMatchesFilter(inP1, f, projectOf)).toBe(true);
     expect(runMatchesFilter(inP2, f, projectOf)).toBe(false);
     expect(runMatchesFilter(inNone, f, projectOf)).toBe(false);
-    const byRepo = { ...EMPTY_RUN_FILTER, repo: "/code/shop-api" };
+    const byRepo = { ...EMPTY_RUN_FILTER, projects: ["/code/shop-api"] };
     expect(runMatchesFilter(inNone, byRepo, projectOf)).toBe(true);
     expect(runMatchesFilter(inP2, byRepo, projectOf)).toBe(false);
   });
@@ -136,8 +137,8 @@ describe("runFilter — the menu's options and its count (funnel)", () => {
     expect(activeFilterCount(EMPTY_RUN_FILTER)).toBe(0);
     const f: RunFilterValue = {
       ...EMPTY_RUN_FILTER,
-      repo: "project:p1",
-      pipeline: "audit",
+      projects: ["project:p1"],
+      pipelines: ["audit"],
       date: { mode: "started", range: { preset: "7d" } },
     };
     expect(activeFilterCount(f)).toBe(3);
@@ -156,7 +157,7 @@ describe("runFilter — « Launched by »: by hand, a trigger, an External sourc
   const sourced2 = run({ run_id: "s2", provenance: demo });
   const synced = run({ run_id: "y", provenance: sync });
   const all = [byHand, fired, sourced, sourced2, synced];
-  const kept = (trigger: string) => all.filter((r) => runMatchesFilter(r, { ...EMPTY_RUN_FILTER, trigger })).map((r) => r.run_id);
+  const kept = (trigger: string) => all.filter((r) => runMatchesFilter(r, { ...EMPTY_RUN_FILTER, launchers: [trigger] })).map((r) => r.run_id);
 
   it("offers each External source by its label, with its number of Runs, after the triggers", () => {
     const { trigger } = runFilterOptions(all, [{ id: "t1", name: "Nightly" }]);
@@ -180,5 +181,46 @@ describe("runFilter — « Launched by »: by hand, a trigger, an External sourc
 
   it("offers neither « A trigger » nor « An external source » when no Run has one", () => {
     expect(runFilterOptions([byHand], []).trigger).toEqual([{ value: MANUAL_TRIGGER, label: "By hand" }]);
+  });
+});
+
+describe("runFilter — several values on an axis (CORE-377)", () => {
+  const p1 = run({ run_id: "1", pipeline_name: "p1", project_id: "x" });
+  const p2 = run({ run_id: "2", pipeline_name: "p2", project_id: "x" });
+  const p2y = run({ run_id: "3", pipeline_name: "p2", project_id: "y" });
+  const p3 = run({ run_id: "4", pipeline_name: "p3", project_id: "x" });
+  const projects = new Map([
+    ["x", { id: "x", name: "X" }],
+    ["y", { id: "y", name: "Y" }],
+  ]);
+  const projectOf = (id: string | null | undefined) => (id ? projects.get(id) ?? null : null);
+
+  it("keeps a Run of any value of an axis, and of every axis", () => {
+    const f = { ...EMPTY_RUN_FILTER, pipelines: ["p1", "p2"], projects: ["project:x"] };
+    const kept = [p1, p2, p2y, p3].filter((r) => runMatchesFilter(r, f, projectOf)).map((r) => r.run_id);
+    expect(kept).toEqual(["1", "2"]);
+  });
+
+  it("counts the axes in force, not their values", () => {
+    expect(activeFilterCount({ ...EMPTY_RUN_FILTER, pipelines: ["p1", "p2"] })).toBe(1);
+    expect(activeFilterCount({ ...EMPTY_RUN_FILTER, pipelines: ["p1"], launchers: [MANUAL_TRIGGER] }, { k: "v" })).toBe(3);
+  });
+
+  it("ignores a value no option offers any more: a deleted Projet does not empty the list", () => {
+    const options = runFilterOptions([p1], [], projectOf);
+    const kept = { ...EMPTY_RUN_FILTER, projects: ["project:gone", "project:x"], pipelines: ["vanished"] };
+    expect(knownFilter(kept, options)).toEqual({ ...EMPTY_RUN_FILTER, projects: ["project:x"], pipelines: [] });
+    expect(knownFilter(EMPTY_RUN_FILTER, options)).toBe(EMPTY_RUN_FILTER);
+  });
+
+  it("offers what the instance knows beside the listed Runs", () => {
+    const options = runFilterOptions([], [{ id: "t1", name: "Nightly" }], projectOf, {
+      projects: [{ id: "y", name: "Y" }],
+      pipelines: ["archived-only"],
+      triggers: true,
+    });
+    expect(options.project.map((o) => o.value)).toEqual(["project:y"]);
+    expect(options.pipeline.map((o) => o.value)).toEqual(["archived-only"]);
+    expect(options.trigger.map((o) => o.label)).toEqual(["By hand", "A trigger", "Nightly"]);
   });
 });

@@ -93,8 +93,13 @@ pub(super) async fn launch(
             }
             None => format!("pdo/run-{run_id}"),
         }),
-        secondary_repos: Vec::new(),
-        profile: None,
+        secondary_repos: plan.secondary_repos.clone(),
+        profile: match &node.agent_choice {
+            Some(pdo_harness::agent_choice::AgentChoice::Profile { profile_id }) => {
+                Some(profile_id.clone())
+            }
+            _ => None,
+        },
         skills: plan
             .resolved_skills
             .as_ref()

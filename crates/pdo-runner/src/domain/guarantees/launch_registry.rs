@@ -35,6 +35,13 @@ impl LaunchRegistry {
         self.held.remove(key);
     }
 
+    /// Give back every attempt of one iteration: its session was reaped or
+    /// killed, nothing of it runs any more.
+    pub fn release_iteration(&mut self, run_id: &str, node_id: &str, iter: i64) {
+        self.held
+            .retain(|k| !(k.run_id == run_id && k.node_id == node_id && k.iter == iter));
+    }
+
     /// Forget every Tentative of a Run (archived, forgotten).
     pub fn forget_run(&mut self, run_id: &str) {
         self.held.retain(|k| k.run_id != run_id);
@@ -79,5 +86,16 @@ mod tests {
         assert_eq!(registry.claim(&key), Claim::Claimed);
         registry.forget_run("r");
         assert!(!registry.holds(&key));
+    }
+
+    #[test]
+    fn a_reaped_iteration_holds_no_claim() {
+        let mut registry = LaunchRegistry::default();
+        registry.claim(&AttemptKey::new("r", "n", 1, 1));
+        registry.claim(&AttemptKey::new("r", "n", 1, 2));
+        registry.claim(&AttemptKey::new("r", "n", 2, 1));
+        registry.release_iteration("r", "n", 1);
+        assert!(!registry.holds(&AttemptKey::new("r", "n", 1, 2)));
+        assert!(registry.holds(&AttemptKey::new("r", "n", 2, 1)));
     }
 }

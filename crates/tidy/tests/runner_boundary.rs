@@ -3,61 +3,63 @@
 //! runner contract (`pdo-runner`). The embedded Runner holds every mechanic.
 //!
 //! The test reads `crates/pdo-run/src`, test code aside (a `#[cfg(test)]`
-//! item, a `tests.rs`, a `tests/` directory), for the paths of the mechanics
-//! and for a raw `Command::new("git" | "tmux" | "docker")`. The fixtures under
+//! item, a `tests.rs`, a `tests/` directory). It refuses the modules of the
+//! mechanics as wholes (a grouped, multi-line or renamed `use` of them is
+//! caught on the line naming the parent), and any process started at all: the
+//! decision side starts none. The fixtures under
 //! `tests/fixtures/runner_boundary/` prove it catches a faulty file and lets a
 //! clean one through.
+//!
+//! What it cannot see: a git call another crate hides behind its own
+//! `application` layer. Such a call reaches `pdo-run` as a function of that
+//! crate; review keeps it out (the ADR draft « l'exécution passe par un
+//! contrat runner »).
 
 use std::path::{Path, PathBuf};
 
 /// A path the decision side must never name, and the Runner operation that
-/// replaces it.
+/// replaces it. A parent module is forbidden whole, its harmless children
+/// allowed one by one ([`ALLOWED`]).
 const FORBIDDEN_PATHS: &[(&str, &str)] = &[
     (
-        "pdo_session::application::launch",
-        "a session launch is the Runner's: `Runner::launch_node`",
-    ),
-    (
-        "pdo_session::application::reap",
-        "a session reap is the Runner's: `Sessions::reap_node_session`",
-    ),
-    (
-        "pdo_session::application::messages",
-        "a message to an agent is the Runner's: `Sessions::send_message`",
+        "pdo_session::application",
+        "a session launch, reap or message is the Runner's: the `Runner` and `Sessions` operations",
     ),
     (
         "Tmux",
         "tmux is the Runner's: the `Sessions` operations of the runner contract",
     ),
     (
-        "pdo_workspace::adapters::git",
-        "git is the Runner's: the `Workspaces` and `Reads` operations",
-    ),
-    (
-        "pdo_workspace::adapters::fs::provisioner",
-        "provisioning a worktree is the Runner's: `Workspaces::provision_*`",
+        "pdo_workspace::adapters",
+        "git and the provisioner are the Runner's: the `Workspaces` and `Reads` operations",
     ),
     (
         "pdo_sandbox::adapters",
         "Docker and the staged home are the Runner's: the `Sandboxes` operations",
     ),
+    (
+        "Command",
+        "the decision side starts no process: a mechanic is the Runner's",
+    ),
 ];
 
-/// The sandbox adapters that are no mechanic of a Run: the instance default
-/// read from the environment, the profile store, the profile routes.
-const ALLOWED_SANDBOX_ADAPTERS: &[&str] = &[
+/// The children of a forbidden module that are no mechanic of a Run: the
+/// session ledger the extensions are told through, the sandbox's instance
+/// default read from the environment, its profile store and routes.
+const ALLOWED: &[&str] = &[
+    "pdo_session::application::session_ledger",
     "pdo_sandbox::adapters::env",
     "pdo_sandbox::adapters::sqlite_profiles",
     "pdo_sandbox::adapters::instance_defaults",
     "pdo_sandbox::adapters::http",
 ];
 
-/// A process the decision side must never start itself.
-const FORBIDDEN_COMMANDS: &[&str] = &[
-    "Command::new(\"git\")",
-    "Command::new(\"tmux\")",
-    "Command::new(\"docker\")",
-];
+/// The crates of the mechanics: the decision side may neither rename them
+/// nor open them as a group at their root, which would hide a forbidden path.
+const MECHANIC_CRATES: &[&str] = &["pdo_session", "pdo_workspace", "pdo_sandbox"];
+
+/// The needle of a renamed or grouped mechanic crate.
+const HIDDEN_CRATE: &str = "a renamed or root-grouped mechanic crate";
 
 /// One mechanic named outside the Runner.
 #[derive(Debug, PartialEq, Eq)]
@@ -195,31 +197,53 @@ pub fn boundary_violations(src_dir: &Path) -> Vec<Violation> {
         let source = std::fs::read_to_string(&file).unwrap();
         for (index, line) in production_lines(&source) {
             let code = code_of(line);
+            let mut hit = |needle: &'static str| {
+                found.push(Violation {
+                    file: file.clone(),
+                    line: index + 1,
+                    needle,
+                })
+            };
             for (path, _) in FORBIDDEN_PATHS {
-                let allowed = *path == "pdo_sandbox::adapters"
-                    && ALLOWED_SANDBOX_ADAPTERS.iter().any(|ok| names(&code, ok));
-                if names(&code, path) && !allowed {
-                    found.push(Violation {
-                        file: file.clone(),
-                        line: index + 1,
-                        needle: path,
-                    });
+                if names_forbidden(&code, path) {
+                    hit(path);
                 }
             }
-            // `code_of` strips the string literals, so the raw line answers.
-            let raw = line.split("//").next().unwrap_or(line);
-            for command in FORBIDDEN_COMMANDS {
-                if raw.contains(command) {
-                    found.push(Violation {
-                        file: file.clone(),
-                        line: index + 1,
-                        needle: command,
-                    });
-                }
+            let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+            if MECHANIC_CRATES.iter().any(|krate| {
+                compact.contains(&format!("{krate}::{{"))
+                    || (names(&code, krate) && code.contains(" as "))
+            }) {
+                hit(HIDDEN_CRATE);
             }
         }
     }
     found
+}
+
+/// Whether `code` names `path` at a place no [`ALLOWED`] child covers.
+fn names_forbidden(code: &str, path: &str) -> bool {
+    let bytes = code.as_bytes();
+    let mut from = 0;
+    while let Some(i) = code[from..].find(path) {
+        let start = from + i;
+        let end = start + path.len();
+        let before_ok = start == 0 || !is_ident(bytes[start - 1]);
+        let after_ok = end == bytes.len() || !is_ident(bytes[end]);
+        let allowed = ALLOWED.iter().any(|ok| {
+            ok.starts_with(path)
+                && code[start..].starts_with(ok)
+                && code[start + ok.len()..]
+                    .bytes()
+                    .next()
+                    .is_none_or(|b| !is_ident(b))
+        });
+        if before_ok && after_ok && !allowed {
+            return true;
+        }
+        from = end;
+    }
+    false
 }
 
 fn why(needle: &str) -> &'static str {
@@ -227,7 +251,7 @@ fn why(needle: &str) -> &'static str {
         .iter()
         .find(|(p, _)| *p == needle)
         .map(|(_, why)| *why)
-        .unwrap_or("a process of the mechanics is the Runner's to start")
+        .unwrap_or("renaming a mechanic crate, or grouping at its root, hides a forbidden path")
 }
 
 #[test]
@@ -269,11 +293,17 @@ fn a_faulty_file_fails_the_runner_boundary_test() {
     assert_eq!(
         found,
         vec![
-            (3, "pdo_workspace::adapters::git"),
+            (3, "pdo_workspace::adapters"),
             (4, "Tmux"),
-            (7, "Command::new(\"git\")"),
-            (12, "pdo_session::application::launch"),
+            (7, "Command"),
+            (12, "pdo_session::application"),
             (15, "pdo_sandbox::adapters"),
+            (17, "pdo_workspace::adapters"),
+            (18, "pdo_session::application"),
+            (21, HIDDEN_CRATE),
+            (22, HIDDEN_CRATE),
+            (24, "Command"),
+            (26, "pdo_sandbox::adapters"),
         ]
     );
 }
@@ -292,8 +322,16 @@ fn only_whole_segments_count() {
     assert!(names("tmux: &dyn Tmux,", "Tmux"));
     assert!(!names("pub struct TmuxManagerSessions;", "Tmux"));
     assert!(!names("let tmux_cmd = 1;", "Tmux"));
-    assert!(names(
+    assert!(names_forbidden(
         "pdo_sandbox::adapters::host::host_uid()",
+        "pdo_sandbox::adapters"
+    ));
+    assert!(!names_forbidden(
+        "pdo_sandbox::adapters::env::default_sandbox_with(None)",
+        "pdo_sandbox::adapters"
+    ));
+    assert!(names_forbidden(
+        "pdo_sandbox::adapters::envoy::x()",
         "pdo_sandbox::adapters"
     ));
     assert!(!names(&code_of("let s = \"Tmux\";"), "Tmux"));

@@ -290,7 +290,12 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
                 .iter()
                 .map(|pin| std::path::PathBuf::from(&pin.repo))
                 .collect(),
-            profile: None,
+            profile: match &node.agent_choice {
+                Some(pdo_harness::agent_choice::AgentChoice::Profile { profile_id }) => {
+                    Some(profile_id.clone())
+                }
+                _ => None,
+            },
             skills: Vec::new(),
             prompt: spawn_prompt.to_string(),
             working_dir,

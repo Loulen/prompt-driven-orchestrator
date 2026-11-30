@@ -156,6 +156,8 @@ struct Plan {
     extension: pdo_kernel::extension_host::NodeContribution,
     /// The Tentative this launch opens (CORE-387).
     attempt: u32,
+    /// The Run's secondary repositories, for the Commande de nœud.
+    secondary_repos: Vec<std::path::PathBuf>,
 }
 
 /// Spawn one NodeRun (ADR-0009, layer 2): the guards before any side effect,
@@ -284,6 +286,15 @@ pub async fn spawn_node(
         attempt: loaded.as_ref().map_or(1, |(events, _)| {
             crate::domain::attempt::next_attempt(events, &node.id, iter)
         }),
+        secondary_repos: loaded
+            .as_ref()
+            .map(|(_, run)| {
+                run.target_repos
+                    .iter()
+                    .map(|pin| std::path::PathBuf::from(&pin.repo))
+                    .collect()
+            })
+            .unwrap_or_default(),
     };
     let (full_prompt, script_env) =
         match reserve::reserve(deps, spawn_ctx, node, iter, &plan, admission_guard).await {

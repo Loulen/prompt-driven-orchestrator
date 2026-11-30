@@ -23,3 +23,5 @@ mod tests {
 fn after_the_tests() {}
 
 fn default_mode() { pdo_sandbox::adapters::env::default_sandbox_with(None); }
+
+fn ledger() -> pdo_session::application::session_ledger::SessionLedger { todo!() }

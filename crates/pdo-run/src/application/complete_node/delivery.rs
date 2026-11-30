@@ -149,6 +149,11 @@ pub async fn deliver_node_run(
     // its delivery, as it signs the commits the node made itself.
     let identity = merge_action::frozen_git_identity(events, node_id, iter);
 
+    // A Tentative the log already settled is never delivered again: deduplicate
+    // before the merge, not after it (CORE-387).
+    if crate::domain::attempt::settled_in_log(events, node_id, iter) {
+        return Ok(None);
+    }
     // The Runner delivers under its merge lock (ADR-0060) and answers with the
     // Fin de nœud of this Tentative (CORE-387).
     let key = crate::domain::attempt::current_key(events, run_id, node_id, iter);
@@ -377,17 +382,15 @@ pub async fn deliver_node_run(
     }
 }
 
-/// The completion's terminal event is durable: the Fin de nœud its delivery
-/// answered with is applied for good (recorded, acknowledged). A completion
-/// refused after its delivery only acknowledges it ([`release_delivery`]).
+/// The completion's terminal event is durable: its Fin de nœud is applied for
+/// good (recorded, acknowledged); see [`release_delivery`] otherwise.
 pub fn settle_delivery(state: &Runs, ended: Option<&Sequenced>) {
     if let Some(ended) = ended {
         state.runner_link().settled(ended);
     }
 }
 
-/// The completion stopped after its delivery: acknowledge the Fin de nœud
-/// without recording it, so a later completion of the Tentative applies again.
+/// The completion stopped after its delivery: acknowledged, never recorded.
 pub fn release_delivery(state: &Runs, ended: Option<&Sequenced>) {
     if let Some(ended) = ended {
         state.runner_link().ack(ended);

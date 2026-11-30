@@ -13,3 +13,14 @@ fn launch() {
 }
 
 fn uid() -> u32 { pdo_sandbox::adapters::host::host_uid() }
+
+use pdo_workspace::adapters::{fs, git};
+use pdo_session::application::{
+    launch,
+};
+use pdo_workspace as w;
+use pdo_session::{application::reap};
+const GIT: &str = "git";
+fn hidden() { let _ = Cmd::new(GIT); let _: Command; }
+// An allowed and a forbidden adapter on one line: the forbidden one counts.
+fn both() { pdo_sandbox::adapters::env::x(); pdo_sandbox::adapters::staging::y(); }

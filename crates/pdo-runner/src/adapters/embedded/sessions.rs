@@ -72,6 +72,7 @@ impl Sessions for EmbeddedRunner {
             iter,
         );
         self.kill_in_container(run_id, &session, sandboxed);
+        self.launches().release_iteration(run_id, node_id, iter);
         info!("Reaped tmux session {session} on terminal transition");
         session
     }

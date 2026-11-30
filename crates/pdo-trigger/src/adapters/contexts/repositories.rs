@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use pdo_kernel::extension_host::{ExtensionHost, GitOperationKind};
 use pdo_kernel::Actor;
-use pdo_run::application::create_run::repos::required_target_repo;
 use pdo_workspace::application::fetch_for;
 use pdo_workspace::application::ports::Git;
+use pdo_workspace::application::target_repo::required_target_repo;
 use pdo_workspace::domain::branches::FetchError;
 use tracing::warn;
 

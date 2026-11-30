@@ -75,7 +75,12 @@ terminé » ne change pas.
 §2 et le numéro de tentative. Côté Runner, un registre des lancements par `AttemptKey` : un second
 `launch_node` de la même clé répond `AlreadyLaunched` sans rien lancer, comme le perdant d'un
 `duplicate session` sur une session vivante, et la décision le traite en doublon bénin
-(`SpawnOutcome::Refused`). Un lancement qui échoue rend sa clé.
+(`SpawnOutcome::Refused`). Un lancement qui échoue rend sa clé ; le reap d'une itération rend
+toutes les siennes, et l'archive ou l'oubli d'un Run vide les deux registres du lien. Le registre
+garde le rejeu d'une même commande. Deux dispatches concurrents d'une itération, eux, numérotent
+deux tentatives (le perdant relit le `NodeStarted` du gagnant) : c'est toujours le `duplicate
+session` de tmux sur la session vivante qui écarte le perdant, comme avant, et le journal garde
+les deux `NodeStarted`, comme avant.
 
 **8. La boot recovery lit l'inventaire du Runner.** À la reprise du daemon, la décision demande
 au Runner lesquelles de ses Tentatives vivantes tiennent encore une session ; une orpheline passe
@@ -83,10 +88,25 @@ au Runner lesquelles de ses Tentatives vivantes tiennent encore une session ; un
 n'émet pas de battement, sa vivacité est celle du daemon.
 
 **9. Une règle `tidy` tient la frontière.** `crates/tidy/tests/runner_boundary.rs` refuse, dans le
-code de production de `crates/pdo-run/src`, `Tmux`, les `launch`, `reap` et `messages` du contexte
-session, `pdo_workspace::adapters::git`, le provisionneur, les mécaniques de
-`pdo_sandbox::adapters` (sa lecture d'environnement, son store de profils et ses routes à part) et
-tout `Command::new("git" | "tmux" | "docker")` brut. Le code de test en est exempt.
+code de production de `crates/pdo-run/src`, les modules entiers `pdo_session::application` (le
+registre des sessions à part), `pdo_workspace::adapters` et `pdo_sandbox::adapters` (sa lecture
+d'environnement, son store de profils et ses routes à part), `Tmux`, tout `Command` (la décision
+ne lance aucun processus), et un crate des mécaniques renommé ou groupé à sa racine. Le code de
+test en est exempt. Elle ne voit pas un appel git qu'un autre crate cacherait derrière sa propre
+couche `application` : la revue l'écarte (la validation du dépôt cible d'un Run passe donc par
+`Reads::validate_target_repo`, et non par la règle du contexte workspace que les Triggers
+appellent).
+
+**10. Ce que la tranche 1 laisse en sondes.** Le Runner embarqué répond aux sondes de la décision
+(vivacité, captures, transcripts, refs) au lieu de pousser `TurnEnded`, `SessionEnded`,
+`SessionState`, `TerminalOutput` ou `TokenUsage` ; il n'envoie de lui-même que ses renvois. Le
+canal d'événements est câblé (`runner_events.rs` statue et acquitte) mais ne reçoit, en
+production, que ce qu'un acquittement manqué fait renvoyer. La complétion est un seul
+`deliver_node`, pas le couple « collecter les outputs, puis livrer » : la validation des outputs
+lit le disque partagé. La Fin de nœud ne porte encore ni ses outputs ni ses références de
+transcript (le coût et les transcripts se lisent sur le disque partagé, par le harnais) ; seule la
+complétion livre, d'où l'issue `completed`. Le relais du terminal reste le pont PTY du contexte
+session, hors contrat.
 
 ## Alternatives écartées
 

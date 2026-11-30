@@ -41,6 +41,7 @@ pub(super) async fn reserve(
         session_id,
         extension,
         attempt,
+        ..
     } = plan;
     let run_sandboxed = *run_sandboxed;
     let has_sub_worktree = wt.has_sub_worktree;

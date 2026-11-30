@@ -1157,7 +1157,11 @@ async fn file_at_ref_returns_content_defaults_to_tip_and_404s_missing() {
 
 #[test]
 fn required_target_repo_rejects_absent() {
-    let err = required_target_repo(None).unwrap_err();
+    let err = required_target_repo(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        None,
+    )
+    .unwrap_err();
     assert!(err.contains("target_repo"), "message was: {err}");
     // Actionable on purpose: the caller must learn what to pass.
     assert!(err.contains("absolute path"), "message was: {err}");
@@ -1165,13 +1169,21 @@ fn required_target_repo_rejects_absent() {
 
 #[test]
 fn required_target_repo_rejects_empty() {
-    let err = required_target_repo(Some("")).unwrap_err();
+    let err = required_target_repo(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        Some(""),
+    )
+    .unwrap_err();
     assert!(err.contains("target_repo"), "message was: {err}");
 }
 
 #[test]
 fn required_target_repo_rejects_whitespace() {
-    let err = required_target_repo(Some("   \t ")).unwrap_err();
+    let err = required_target_repo(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        Some("   \t "),
+    )
+    .unwrap_err();
     assert!(err.contains("target_repo"), "message was: {err}");
 }
 
@@ -1182,7 +1194,14 @@ fn required_target_repo_trims_and_accepts() {
     let padded = format!("  {}  ", tmp.path().to_str().unwrap());
     // The trimmed value is the canonical one: what we validate is what the
     // caller gets back, so nothing downstream can diverge from it.
-    assert_eq!(required_target_repo(Some(&padded)).unwrap(), tmp.path());
+    assert_eq!(
+        required_target_repo(
+            pdo_runner::adapters::embedded::testing::reads().as_ref(),
+            Some(&padded)
+        )
+        .unwrap(),
+        tmp.path()
+    );
 }
 
 // ── #802 / ADR-0070: écart amont, dates, and the fetch verb ──────────────

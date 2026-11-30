@@ -12,8 +12,21 @@ use super::request::TargetRepoInput;
 use crate::adapters::http::verdicts::repo_edit::RepoEditRefusal;
 use crate::domain::state::RepoPin;
 
-/// The required target repo of a write (ADR-0033): the workspace context's rule.
-pub use pdo_workspace::application::target_repo::{required_target_repo, TARGET_REPO_REQUIRED};
+/// The message every write boundary returns when no target repo was named.
+pub use pdo_workspace::application::target_repo::TARGET_REPO_REQUIRED;
+
+/// Resolve a **required** target repo at a write boundary (ADR-0033), the
+/// repository checked by the Runner (CORE-387).
+///
+/// Trims once and treats the trimmed value as canonical. The read side
+/// (`effective_repo_root`) deliberately does NOT use it and keeps its fallback for
+/// historical runs.
+pub fn required_target_repo(reads: &dyn Reads, field: Option<&str>) -> Result<PathBuf, String> {
+    match field.map(str::trim) {
+        Some(p) if !p.is_empty() => reads.validate_target_repo(p),
+        _ => Err(TARGET_REPO_REQUIRED.to_string()),
+    }
+}
 
 /// Validate and freeze the secondary repos of a multi-repo create (ADR-0042).
 ///

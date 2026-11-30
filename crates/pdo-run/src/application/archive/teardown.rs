@@ -43,6 +43,8 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
     }
     let mgr_session = pdo_session::domain::names::manager_session_name(run_id);
     runner.kill_session(&mgr_session);
+    // Its Tentatives never come back: both ends of the link forget them.
+    state.runner_link().forget_run(run_id);
     // Kill any ad-hoc run shell before the worktree is torn down.
     let shell_session = pdo_session::domain::names::shell_session_name(run_id);
     runner.kill_session(&shell_session);

@@ -2,7 +2,7 @@ import ExtensionBoundary from "./ExtensionBoundary";
 import type { ContributionElement } from "./catalogue";
 import type { TabContext, TabProps } from "./contract";
 
-/** The body of one extension tab of `run/detail`: its component, given the entity. */
+/** The body of one extension tab of a detail (`run/detail`, `pipeline/detail`…): its component, given the entity. */
 export default function ExtensionDetailTab({
   tab,
   context,

@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Extension API: a new UI location, `pipeline/detail` (accepts a tab). Pipeline info of a template
+  shows one tab per contribution after the core's tabs (Info, Versions, Assistant, YAML), with the
+  `Puzzle` icon and the contribution's label, handed the template as `entity` (`kind: "pipeline"`,
+  its id, name and attributes). Pipeline info of a Run never shows them. Without a contribution,
+  nothing changes.
+
 ## 2.97.0
 
 - Native questions: under a harness that declares a native question tool (today Claude Code,

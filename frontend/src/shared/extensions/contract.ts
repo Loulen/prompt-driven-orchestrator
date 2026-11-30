@@ -204,7 +204,12 @@ export interface EntityContext {
   name?: string | null;
 }
 
-/** A tab (`run/detail`, `node/detail`, `trigger/detail`, `skill/detail`, `session/detail`): the entity it details. */
+/**
+ * A tab (`run/detail`, `node/detail`, `trigger/detail`, `skill/detail`,
+ * `session/detail`, `pipeline/detail`): the entity it details. On
+ * `pipeline/detail`, the template Pipeline info shows (`kind: "pipeline"`, its
+ * id, its name, its attributes).
+ */
 export interface TabContext extends LocationContext {
   entity: EntityContext;
 }

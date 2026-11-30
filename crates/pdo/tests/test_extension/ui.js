@@ -604,8 +604,8 @@ function describeEntity(entity) {
   return `${entity.kind} ${entity.id ?? "(new)"}${entity.name ? ` · ${entity.name}` : ""}`;
 }
 
-// Tab of a detail (`node/detail`, `trigger/detail`, `skill/detail`): the entity
-// it details, and its attributes.
+// Tab of a detail (`node/detail`, `trigger/detail`, `skill/detail`,
+// `pipeline/detail`): the entity it details, and its attributes.
 export function EntityTab({ entity, context }) {
   const attributes = Object.entries(entity?.attributes ?? {});
   return h(

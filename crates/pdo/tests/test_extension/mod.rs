@@ -54,7 +54,8 @@
 //!   one action each ([`ACTION_LOCATIONS`]), titled `Test <location>`, calling
 //!   the same function; the one of `run/item/menu` only while the row's Run is
 //!   not archived, and that menu also offers [`FAIL`], a command that throws.
-//!   Since #31, one element at each other location: a tab (`EntityTab`), a
+//!   Since #31, one element at each other location: a tab (`EntityTab`, also
+//!   at `pipeline/detail` since 0.38), a
 //!   section (`EntitySection`, which records its host's Save in `/sections`), a
 //!   decoration (`EntityBadge`, in a button that counts its clicks on a
 //!   Trigger's row, `TriggerMark`; plus one that throws, `Exploding`, on the
@@ -864,6 +865,12 @@ impl Extension for TestExtension {
             .contribute(UiContribution::tab(
                 UiLocation::SessionDetail,
                 "session-tab",
+                "Test",
+                "EntityTab",
+            ))
+            .contribute(UiContribution::tab(
+                UiLocation::PipelineDetail,
+                "pipeline-tab",
                 "Test",
                 "EntityTab",
             ))

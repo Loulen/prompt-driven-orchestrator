@@ -72,6 +72,7 @@ pub mod run_id;
 pub mod run_pipeline;
 pub mod run_projects;
 pub mod run_summary;
+pub mod runner_events;
 pub mod runs;
 pub mod sandbox;
 pub mod sandbox_prep;

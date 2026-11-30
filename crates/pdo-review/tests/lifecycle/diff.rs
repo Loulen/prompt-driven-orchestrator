@@ -433,7 +433,13 @@ async fn structured_diff_lists_files_hunks_and_matches_loc_bounds() {
     // repo/bounds the endpoint must use.
     let events = load_events(&state.db, run_id).await.unwrap();
     let run_state = event_log::project(&events).unwrap();
-    let loc = compute_run_loc(target, run_id, run_diff_base(&run_state)).expect("loc");
+    let loc = compute_run_loc(
+        pdo_runner::adapters::embedded::testing::reads().as_ref(),
+        target,
+        run_id,
+        run_diff_base(&run_state),
+    )
+    .expect("loc");
 
     let app = build_router(state);
     let resp = app

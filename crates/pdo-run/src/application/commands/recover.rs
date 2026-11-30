@@ -108,15 +108,14 @@ fn conversation_on_disk(
     node_id: &str,
     iter: i64,
 ) -> crate::domain::recovery::Conversation {
-    use crate::application::node::transcript::{locate, StoreRoots, TranscriptSource};
+    use crate::application::node::transcript::{locate, TranscriptSource};
     use crate::domain::recovery::Conversation;
-    let Ok((home_root, sandbox_root)) = run_sandbox::sandbox_home_roots(state) else {
+    if state.runner().home_roots().is_err() {
         return Conversation::Unknown;
-    };
-    let roots = StoreRoots {
-        home_root,
-        sandbox_root,
-    };
+    }
+    let roots = state
+        .runner()
+        .transcript_locations(&run_state.run_id, !run_state.sandbox.is_off());
     let repo_root = effective_repo_root(state, run_state);
     match locate(events, run_state, &repo_root, node_id, iter, &roots) {
         TranscriptSource::File { path, .. } if path.is_file() => Conversation::OnDisk,
@@ -203,9 +202,7 @@ pub(super) async fn recover_node(
     // A name that WAS frozen but no longer resolves REFUSES — never a silent
     // `claude` relaunch in this node's worktree. A row with NO frozen harness
     // keeps the `claude` floor, which `can_resume`.
-    let harness_home_root = run_sandbox::sandbox_home_roots(&state)
-        .map(|(home, _)| home)
-        .unwrap_or_default();
+    let harness_home_root = state.runner().host_home();
     let descriptor =
         match crate::application::node::launch::find_launch_harness(&events, &node_id, iter)
             .as_deref()

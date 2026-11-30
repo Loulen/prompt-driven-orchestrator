@@ -106,7 +106,14 @@ pub(in crate::adapters::http) async fn node_io(
 
     // The resolver reads `repeated` pools through the projection, so a failed
     // iteration's artifact on disk is never surfaced as resolvable.
-    let io = node_io_resolver::resolve(&pipeline, &artifacts_dir, &node_id, iter, &run_state);
+    let io = node_io_resolver::resolve(
+        state.runner(),
+        &pipeline,
+        &artifacts_dir,
+        &node_id,
+        iter,
+        &run_state,
+    );
     Json(io).into_response()
 }
 

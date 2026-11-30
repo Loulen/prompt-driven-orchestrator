@@ -5,10 +5,7 @@ use std::path::Path;
 
 use axum::extract::Json;
 use axum::response::{IntoResponse, Response};
-use pdo_workspace::adapters::git::repository::{
-    count_commits, last_fetch_at, ref_exists, upstream_of,
-};
-use pdo_workspace::adapters::git::revisions;
+use pdo_runner::application::reads::Reads;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -66,40 +63,46 @@ pub enum SourceDrift {
     Unavailable { reason: String },
 }
 
-/// Compute a Run's drift from its source (#803). Pure over a repo on disk, so the
-/// tests drive it against real temporary repositories rather than a mocked git.
-pub fn source_drift(repo: &Path, run_id: &str, run_state: &RunState) -> SourceDrift {
+/// Compute a Run's drift from its source (#803), over the refs the Runner reads
+/// (CORE-387), so the tests drive it against real temporary repositories rather
+/// than a mocked git.
+pub fn source_drift(
+    reads: &dyn Reads,
+    repo: &Path,
+    run_id: &str,
+    run_state: &RunState,
+) -> SourceDrift {
     let unavailable = |reason: &str| SourceDrift::Unavailable {
         reason: reason.to_string(),
     };
 
     let tip = run_refs::tip_branch(run_id);
-    if revisions::rev_parse(repo, &tip).is_none() {
+    if reads.rev_parse(repo, &tip).is_none() {
         return unavailable("the Run's branch no longer exists");
     }
     let fork_ref = run_refs::fork_base(run_state);
-    let Some(fork_sha) = revisions::rev_parse(repo, fork_ref) else {
+    let Some(fork_sha) = reads.rev_parse(repo, fork_ref) else {
         return unavailable("the Run's fork point no longer resolves");
     };
     let Some(source) = run_state.source_branch.as_deref().filter(|s| !s.is_empty()) else {
         return unavailable("this Run recorded no source branch");
     };
-    if revisions::rev_parse(repo, source).is_none() {
+    if reads.rev_parse(repo, source).is_none() {
         return unavailable("the source branch no longer exists");
     }
 
-    let Some(ahead) = count_commits(repo, &fork_sha, &tip) else {
+    let Some(ahead) = reads.count_commits(repo, &fork_sha, &tip) else {
         return unavailable("the Run's branch could not be counted");
     };
 
     // The source may be a local branch or a tracking ref (both are legitimate Run
     // sources, #571). Only a LOCAL one has an upstream to count separately.
-    let is_local = ref_exists(repo, &format!("refs/heads/{source}"));
-    let local_behind = count_commits(repo, &fork_sha, source);
-    let upstream = is_local.then(|| upstream_of(repo, source)).flatten();
+    let is_local = reads.ref_exists(repo, &format!("refs/heads/{source}"));
+    let local_behind = reads.count_commits(repo, &fork_sha, source);
+    let upstream = is_local.then(|| reads.upstream_of(repo, source)).flatten();
     let upstream_behind = upstream
         .as_deref()
-        .and_then(|u| count_commits(repo, &fork_sha, &format!("refs/remotes/{u}")));
+        .and_then(|u| reads.count_commits(repo, &fork_sha, &format!("refs/remotes/{u}")));
 
     SourceDrift::Available {
         source_branch: source.to_string(),
@@ -109,7 +112,7 @@ pub fn source_drift(repo: &Path, run_id: &str, run_state: &RunState) -> SourceDr
         local_behind: is_local.then_some(local_behind).flatten(),
         upstream,
         upstream_behind,
-        last_fetch_at: last_fetch_at(repo),
+        last_fetch_at: reads.last_fetch_at(repo),
     }
 }
 
@@ -133,6 +136,6 @@ impl Runs {
             Err(resp) => return *resp,
         };
         let repo = effective_repo_root(state, &run_state);
-        Json(source_drift(&repo, run_id, &run_state)).into_response()
+        Json(source_drift(state.runner(), &repo, run_id, &run_state)).into_response()
     }
 }

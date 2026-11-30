@@ -48,7 +48,7 @@ pub(super) fn telemetry(
             runs: run.clone(),
             disk: Arc::new(DiskLiveFacts::new(
                 r.repo_root.clone(),
-                r.sandbox_home_override.clone(),
+                run.runner_link().runner().clone(),
             )),
         }),
     );

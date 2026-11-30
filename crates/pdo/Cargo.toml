@@ -49,6 +49,8 @@ pdo-platform.workspace = true
 pdo-session.workspace = true
 pdo-pipeline.workspace = true
 pdo-run.workspace = true
+# The runner contract and the embedded Runner the composition root wires (CORE-387).
+pdo-runner.workspace = true
 pdo-review.workspace = true
 pdo-settings.workspace = true
 pdo-telemetry.workspace = true

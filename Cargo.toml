@@ -12,6 +12,7 @@ members = [
   "crates/pdo-harness",
   "crates/pdo-sandbox",
   "crates/pdo-session",
+  "crates/pdo-runner",
   "crates/pdo-pipeline",
   "crates/pdo-run",
   "crates/pdo-trigger",
@@ -94,6 +95,7 @@ pdo-platform = { path = "crates/pdo-platform" }
 pdo-harness = { path = "crates/pdo-harness" }
 pdo-sandbox = { path = "crates/pdo-sandbox" }
 pdo-session = { path = "crates/pdo-session" }
+pdo-runner = { path = "crates/pdo-runner" }
 pdo-pipeline = { path = "crates/pdo-pipeline" }
 pdo-run = { path = "crates/pdo-run" }
 pdo-trigger = { path = "crates/pdo-trigger" }

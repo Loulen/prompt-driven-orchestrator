@@ -10,7 +10,7 @@ use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use pdo_kernel::Actor;
-use pdo_workspace::adapters::git::worktrees::{create_secondary_snapshot, secondary_snapshot_path};
+use pdo_workspace::domain::worktree_layout::secondary_snapshot_path;
 use tracing::error;
 
 use crate::adapters::http::verdicts::repo_edit::{repo_edit_refusal_response, RepoEditRefusal};
@@ -123,6 +123,7 @@ impl Runs {
         let mut new_pins: Vec<RepoPin> = Vec::new();
         for input in &req.add {
             match resolve_one_secondary_pin(
+                state.runner(),
                 input,
                 &primary_canon,
                 &mut seen_canon,
@@ -138,7 +139,11 @@ impl Runs {
         //     reaped by the disk-driven `cleanup_run` and invisible to the projection.
         for pin in &new_pins {
             let dest = secondary_snapshot_path(&repo_root, &run_id, &pin.alias);
-            if let Err(e) = create_secondary_snapshot(Path::new(&pin.repo), &dest, &pin.sha) {
+            if let Err(e) =
+                state
+                    .runner()
+                    .create_secondary_snapshot(Path::new(&pin.repo), &dest, &pin.sha)
+            {
                 error!("patch_run_repos: snapshot failed for {}: {e:#}", pin.repo);
                 return repo_edit_refusal_response(&RepoEditRefusal::SnapshotMaterializeFailed {
                     repo: pin.repo.clone(),

@@ -65,7 +65,7 @@ use crate::domain::scheduler;
 use crate::domain::transition_guard;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// `RunCommand`: the Pipeline Manager (or the operator through the UI) sends
 /// one command on a Run.

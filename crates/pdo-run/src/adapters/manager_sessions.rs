@@ -1,17 +1,17 @@
-//! The Pipeline Manager's sessions, observed through the session context's
-//! tmux: one `has-session` per read.
+//! The Pipeline Manager's sessions, observed through the Runner (CORE-387): one
+//! liveness probe per read.
 
 use std::sync::Arc;
 
-use pdo_session::application::ports::Tmux;
+use pdo_runner::Runner;
 use pdo_session::domain::names::manager_session_name;
 
 use crate::application::ports::ManagerSessions;
 
-pub struct TmuxManagerSessions(pub Arc<dyn Tmux>);
+pub struct RunnerManagerSessions(pub Arc<dyn Runner>);
 
-impl ManagerSessions for TmuxManagerSessions {
+impl ManagerSessions for RunnerManagerSessions {
     fn exists(&self, run_id: &str) -> bool {
-        self.0.session_exists(&manager_session_name(run_id))
+        self.0.session_alive(&manager_session_name(run_id))
     }
 }

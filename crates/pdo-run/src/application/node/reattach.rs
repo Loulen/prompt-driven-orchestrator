@@ -16,6 +16,7 @@ use crate::application::settings::stored_session_cap;
 use crate::domain::admission;
 use crate::domain::{event, state};
 use crate::Runs;
+use pdo_runner::domain::contract::{ResumeCommand, SandboxSpec};
 use pdo_session::domain::pane::ReattachOutcome;
 
 /// Re-attach a node's dead-but-non-terminal session in place (ADR-0049 §3(a)).
@@ -63,9 +64,7 @@ pub async fn reattach_node_session(
     // REFUSES — never a silent `claude` relaunch, which would run a different agent in
     // this node's worktree. A row with NO frozen harness keeps the `claude` floor.
     let launch_harness = find_launch_harness(events, node_id, iter);
-    let harness_home_root = run_sandbox::sandbox_home_roots(state)
-        .map(|(home, _)| home)
-        .unwrap_or_default();
+    let harness_home_root = state.runner().host_home();
     let descriptor = match launch_harness.as_deref() {
         Some(name) => {
             match pdo_harness::adapters::descriptor_file::load(&harness_home_root).resolve(name) {
@@ -135,17 +134,6 @@ pub async fn reattach_node_session(
                 Vec::new()
             })
     };
-    // A resumed sandboxed session re-enters its container.
-    let sandbox = (!run_state.sandbox.is_off()).then(|| {
-        crate::application::sandbox::SandboxExec::new(
-            state.docker_cmd_override.as_deref(),
-            run_id,
-            session_name,
-            &working_dir,
-            &set_env,
-        )
-    });
-
     // API 0.8: the resumed agent re-carries what the extensions give its launch.
     let extension = crate::application::node::extension_launch::contribution(
         state,
@@ -155,25 +143,21 @@ pub async fn reattach_node_session(
         pdo_extension_api::NodeKind::Agent,
     )
     .await;
-    if let Err(e) = pdo_session::application::launch::resume(
-        state.tmux(),
-        session_name,
-        &working_dir,
-        run_id,
-        node_id,
-        iter,
-        state.port,
-        &descriptor,
-        launch_effort.as_deref(),
-        launch_session_id.as_deref(),
-        state.tmux_cmd_override.as_deref(),
-        sandbox
-            .as_ref()
-            .map(crate::application::sandbox::SandboxExec::wrap)
-            .as_ref(),
-        inject_hook,
-        &crate::application::node::extension_launch::env_pairs(&extension),
-    ) {
+    // A reattach re-enters the same Tentative: it keeps its attempt (the
+    // `NodeStarted` above re-carries the payload it resumes).
+    let command = ResumeCommand {
+        key: crate::domain::attempt::current_key(events, run_id, node_id, iter),
+        session: session_name.to_string(),
+        working_dir: working_dir.clone(),
+        harness: Box::new(descriptor),
+        effort: launch_effort,
+        session_id: launch_session_id,
+        // A resumed sandboxed session re-enters its container.
+        sandbox: (!run_state.sandbox.is_off()).then_some(SandboxSpec { set_env }),
+        turn_end_hook: inject_hook,
+        session_env: crate::application::node::extension_launch::env_pairs(&extension),
+    };
+    if let Err(e) = state.runner().resume_node(&command) {
         return ReattachOutcome::ResumeFailed {
             error: e.to_string(),
         };

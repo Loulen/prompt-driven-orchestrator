@@ -7,9 +7,11 @@ use std::sync::Arc;
 
 use tracing::{error, info, warn};
 
-use pdo_workspace::adapters::git::worktrees;
-use pdo_workspace::adapters::git::worktrees::{
-    secondary_snapshot_path, sub_worktree_branch, sub_worktree_path, worktree_has_tracked_changes,
+use pdo_runner::application::workspaces::{DeliverRequest, ADOPTION_RULE};
+use pdo_runner::domain::contract::{Delivery, RunnerEvent, Sequenced};
+use pdo_runner::domain::guarantees::Admission;
+use pdo_workspace::domain::worktree_layout::{
+    secondary_snapshot_path, sub_worktree_branch, sub_worktree_path,
 };
 
 use super::*;
@@ -28,6 +30,7 @@ use crate::Runs;
 /// completion. Called at the completion edge, never from `transition_guard`, which is
 /// pure and IO-free.
 pub fn secondary_repos_dirtied_refusal(
+    reads: &dyn pdo_runner::application::reads::Reads,
     repo_root: &Path,
     run_id: &str,
     run_state: &state::RunState,
@@ -43,7 +46,7 @@ pub fn secondary_repos_dirtied_refusal(
         if !snapshot.exists() {
             continue;
         }
-        match worktree_has_tracked_changes(&snapshot) {
+        match reads.has_tracked_changes(&snapshot) {
             Ok(true) => {
                 return Some(
                     completion_refusal::CompletionRefusal::SecondaryRepoDirtied {
@@ -88,9 +91,11 @@ pub fn secondary_repos_dirtied_refusal(
 /// non-isolated one has already committed in place. Nothing left behind ⇒ no
 /// commit, no event, no empty commit.
 ///
-/// `None` ⇒ the completion may carry on. `Some(refusal)` ⇒ it must stop, and every
-/// refusal built here has already appended its own parking events — the caller
-/// only projects it.
+/// `Ok(_)` ⇒ the completion may carry on; it carries the Fin de nœud the Runner
+/// answered with (CORE-387), which the caller settles on its link
+/// ([`settle_delivery`]) once its terminal event is durable — `None` when nothing
+/// was delivered. `Err(refusal)` ⇒ it must stop, and every refusal built here has
+/// already appended its own parking events — the caller only projects it.
 #[allow(clippy::too_many_arguments)]
 pub async fn deliver_node_run(
     state: &Arc<Runs>,
@@ -101,7 +106,8 @@ pub async fn deliver_node_run(
     run_id: &str,
     node_id: &str,
     iter: i64,
-) -> Option<completion_refusal::CompletionRefusal> {
+) -> Result<Option<Sequenced>, completion_refusal::CompletionRefusal> {
+    let runner = state.runner();
     // #653/ADR-0060: where the NodeRun WORKED, read from its frozen isolation —
     // not from a type that no longer implies a working directory.
     let isolated = node_run_isolation(events, run_state, node_id, iter);
@@ -119,12 +125,12 @@ pub async fn deliver_node_run(
     // cleanliness probe did. An ISOLATED NodeRun deliberately does not take this
     // exit: its merge-back must still fail loudly if either worktree is missing,
     // because that is #489's silent-loss guard.
-    if !isolated && !worktrees::is_git_worktree(worktree_dir) {
+    if !isolated && !runner.is_git_worktree(worktree_dir) {
         warn!(
             "Run {run_id}: {} is not a git worktree — nothing to deliver for {node_id} iter-{iter}",
             worktree_dir.display()
         );
-        return None;
+        return Ok(None);
     }
 
     // #503 / ADR-0036: the commit an isolated sub-worktree was cut from, read off
@@ -143,25 +149,25 @@ pub async fn deliver_node_run(
     // its delivery, as it signs the commits the node made itself.
     let identity = merge_action::frozen_git_identity(events, node_id, iter);
 
-    // The lock guards the *git operation*, not the nodes' work: two non-isolated
-    // NodeRuns still run side by side in the shared worktree with no runtime
-    // serialisation (ADR-0060). It only stops two deliveries from racing on the
-    // same index — which git would refuse anyway — and it is what makes "the first
-    // one to complete commits everything then visible" a statement rather than a
-    // coin toss.
-    let delivery = {
-        let _lock = state.merge_lock.lock().await;
-        worktrees::deliver_node_work(
-            worktree_dir,
-            &node_worktree_dir,
+    // A Tentative the log already settled is never delivered again: deduplicate
+    // before the merge, not after it (CORE-387).
+    if crate::domain::attempt::settled_in_log(events, node_id, iter) {
+        return Ok(None);
+    }
+    // The Runner delivers under its merge lock (ADR-0060) and answers with the
+    // Fin de nœud of this Tentative (CORE-387).
+    let key = crate::domain::attempt::current_key(events, run_id, node_id, iter);
+    let delivery = runner
+        .deliver_node(DeliverRequest {
+            key,
+            run_worktree: worktree_dir.to_path_buf(),
+            node_worktree: node_worktree_dir.clone(),
             isolated,
-            &sub_branch,
-            node_id,
-            iter,
-            spawn_base.as_deref(),
-            &identity,
-        )
-    };
+            sub_branch: sub_branch.clone(),
+            spawn_base: spawn_base.clone(),
+            identity,
+        })
+        .await;
 
     let outcome = match delivery {
         Ok(o) => o,
@@ -194,20 +200,36 @@ pub async fn deliver_node_run(
                 iter,
                 !run_state.sandbox.is_off(),
             );
-            return Some(completion_refusal::CompletionRefusal::DeliveryFailed {
+            return Err(completion_refusal::CompletionRefusal::DeliveryFailed {
                 node_id: node_id.to_string(),
                 error: format!("{e:#}"),
             });
         }
     };
 
-    match outcome {
+    // The same Fin de nœud applied once (CORE-387): a copy for a Tentative the log
+    // already settled changes nothing.
+    let link = state.runner_link();
+    let settled = || crate::domain::attempt::settled_in_log(events, node_id, iter);
+    match link.rule(&outcome, settled) {
+        Admission::Fresh => {}
+        Admission::Duplicate | Admission::Stale => {
+            link.ack(&outcome);
+            return Ok(None);
+        }
+    }
+    let RunnerEvent::NodeEnded(ended) = &outcome.event else {
+        link.ack(&outcome);
+        return Ok(None);
+    };
+
+    match &ended.delivery {
         // The Run's branch carries the node's work — or the node left nothing and
         // the branch did not move. Either way the completion continues; only the
         // first case is worth an event, and that event is what makes the NodeRun's
         // diff answerable whatever its type or isolation.
-        worktrees::DeliveryOutcome::Delivered(delivered) => {
-            if delivered.changed() {
+        Delivery::Delivered { before, after } => {
+            if before != after {
                 let event = event::Event {
                     id: None,
                     run_id: run_id.to_string(),
@@ -216,8 +238,8 @@ pub async fn deliver_node_run(
                     node_id: Some(node_id.to_string()),
                     iter: Some(iter),
                     payload: Some(serde_json::json!({
-                        "before": delivered.before,
-                        "after": delivered.after,
+                        "before": before,
+                        "after": after,
                         "isolated": isolated,
                     })),
                 };
@@ -225,12 +247,17 @@ pub async fn deliver_node_run(
             } else {
                 info!("Node {node_id} iter-{iter} delivered nothing — no commit taken");
             }
-            None
+            Ok(Some(outcome))
         }
         // #503: not a failure — but PDO rewrote a branch, so it is logged with both
         // tips, the resolution commit and the blast radius. The completion
         // continues exactly as a clean merge would.
-        worktrees::DeliveryOutcome::ResolvedInNodeFavour(adoption) => {
+        Delivery::ResolvedInNodeFavour {
+            pipeline_tip,
+            node_tip,
+            merge_commit,
+            conflicting_files,
+        } => {
             let resolved = event::Event {
                 id: None,
                 run_id: run_id.to_string(),
@@ -242,21 +269,21 @@ pub async fn deliver_node_run(
                     "reason": format!(
                         "merge-back of {node_id} conflicted on {} file(s) and was resolved in \
                          the node's favour",
-                        adoption.conflicting_files.len(),
+                        conflicting_files.len(),
                     ),
-                    "rule": worktrees::ADOPTION_RULE,
-                    "pipeline_tip": adoption.pipeline_tip,
-                    "node_tip": adoption.node_tip,
-                    "merge_commit": adoption.merge_commit,
-                    "conflicting_files": adoption.conflicting_files,
+                    "rule": ADOPTION_RULE,
+                    "pipeline_tip": pipeline_tip,
+                    "node_tip": node_tip,
+                    "merge_commit": merge_commit,
+                    "conflicting_files": conflicting_files,
                 })),
             };
             let _ = append_event(state, &resolved).await;
             warn!(
                 "Run {run_id}: merge-back of {node_id} resolved in the node's favour \
                  ({} conflicting file(s)); pipeline branch now at {} (#503)",
-                adoption.conflicting_files.len(),
-                adoption.merge_commit,
+                conflicting_files.len(),
+                merge_commit,
             );
             // The adoption moved the Run's branch too, so it delivered — and the
             // node's diff must show what landed.
@@ -268,21 +295,26 @@ pub async fn deliver_node_run(
                 node_id: Some(node_id.to_string()),
                 iter: Some(iter),
                 payload: Some(serde_json::json!({
-                    "before": adoption.pipeline_tip,
-                    "after": adoption.merge_commit,
+                    "before": pipeline_tip,
+                    "after": merge_commit,
                     "isolated": isolated,
                 })),
             };
             let _ = append_event(state, &delivered).await;
-            None
+            Ok(Some(outcome))
         }
-        worktrees::DeliveryOutcome::Conflict(conflict) => {
+        Delivery::Conflict {
+            detail,
+            pipeline_tip,
+            node_tip,
+            conflicting_files,
+        } => {
             let reason = format!(
                 "merge conflict on {node_id}: {} conflicting file(s) merging {} into the \
                  pipeline branch at {}",
-                conflict.conflicting_files.len(),
-                short(&conflict.node_tip),
-                short(&conflict.pipeline_tip),
+                conflicting_files.len(),
+                short(node_tip),
+                short(pipeline_tip),
             );
             let conflict_event = event::Event {
                 id: None,
@@ -296,10 +328,10 @@ pub async fn deliver_node_run(
                     // #503 AC3/AC4: git's own report (stdout included — the half
                     // that pre-#503 was dropped, and the only half a conflict
                     // writes), the two tips, and the file list.
-                    "detail": conflict.detail,
-                    "pipeline_tip": conflict.pipeline_tip,
-                    "node_tip": conflict.node_tip,
-                    "conflicting_files": conflict.conflicting_files,
+                    "detail": detail,
+                    "pipeline_tip": pipeline_tip,
+                    "node_tip": node_tip,
+                    "conflicting_files": conflicting_files,
                 })),
             };
             let _ = append_event(state, &conflict_event).await;
@@ -336,10 +368,32 @@ pub async fn deliver_node_run(
                 iter,
                 !run_state.sandbox.is_off(),
             );
-            Some(completion_refusal::CompletionRefusal::MergeConflict {
+            // The node is not settled: acknowledged, never recorded, so the
+            // delivery of a later completion of this Tentative applies again.
+            link.ack(&outcome);
+            Err(completion_refusal::CompletionRefusal::MergeConflict {
                 node_id: node_id.to_string(),
             })
         }
+        Delivery::NotDelivered => {
+            link.ack(&outcome);
+            Ok(None)
+        }
+    }
+}
+
+/// The completion's terminal event is durable: its Fin de nœud is applied for
+/// good (recorded, acknowledged); see [`release_delivery`] otherwise.
+pub fn settle_delivery(state: &Runs, ended: Option<&Sequenced>) {
+    if let Some(ended) = ended {
+        state.runner_link().settled(ended);
+    }
+}
+
+/// The completion stopped after its delivery: acknowledged, never recorded.
+pub fn release_delivery(state: &Runs, ended: Option<&Sequenced>) {
+    if let Some(ended) = ended {
+        state.runner_link().ack(ended);
     }
 }
 
@@ -370,6 +424,7 @@ mod tests {
         use pdo_workspace::adapters::git::worktrees::{
             create_secondary_snapshot, secondary_snapshot_path,
         };
+        let reads = pdo_runner::adapters::embedded::testing::reads();
 
         fn git(dir: &std::path::Path, args: &[&str]) {
             let out = std::process::Command::new("git")
@@ -425,13 +480,13 @@ mod tests {
         // A writable secondary, dirtied, is tolerated → no refusal.
         state.target_repos = vec![pin(&rw, "rw", &rw_sha, false)];
         assert!(
-            secondary_repos_dirtied_refusal(&primary, run_id, &state).is_none(),
+            secondary_repos_dirtied_refusal(reads.as_ref(), &primary, run_id, &state).is_none(),
             "a writable secondary with a dirty tracked tree must NOT be refused"
         );
 
         // A read-only secondary, dirtied, still trips the guard.
         state.target_repos = vec![pin(&ro, "ro", &ro_sha, true)];
-        match secondary_repos_dirtied_refusal(&primary, run_id, &state) {
+        match secondary_repos_dirtied_refusal(reads.as_ref(), &primary, run_id, &state) {
             Some(completion_refusal::CompletionRefusal::SecondaryRepoDirtied { alias, .. }) => {
                 assert_eq!(alias, "ro");
             }
@@ -443,7 +498,7 @@ mod tests {
             pin(&rw, "rw", &rw_sha, false),
             pin(&ro, "ro", &ro_sha, true),
         ];
-        match secondary_repos_dirtied_refusal(&primary, run_id, &state) {
+        match secondary_repos_dirtied_refusal(reads.as_ref(), &primary, run_id, &state) {
             Some(completion_refusal::CompletionRefusal::SecondaryRepoDirtied { alias, .. }) => {
                 assert_eq!(
                     alias, "ro",

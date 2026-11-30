@@ -7,11 +7,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use axum::http::StatusCode;
-use pdo_workspace::adapters::git::worktrees::{
-    create_secondary_snapshot, create_worktree, remove_secondary_snapshot, secondary_snapshot_path,
-    worktree_dir_for_run,
-};
+use pdo_runner::application::workspaces::Workspaces;
 use pdo_workspace::domain::provisioning::ProvisioningPlan;
+use pdo_workspace::domain::worktree_layout::{secondary_snapshot_path, worktree_dir_for_run};
 use tracing::{error, warn};
 
 use super::payload::Started;
@@ -51,7 +49,8 @@ pub(super) async fn materialize(
     let worktree_dir = worktree_dir_for_run(run_repo_root, run_id);
     let branch_name = format!("pdo/run-{run_id}");
 
-    if let Err(e) = create_worktree(
+    let runner = state.runner();
+    if let Err(e) = runner.create_worktree(
         run_repo_root,
         &worktree_dir,
         &branch_name,
@@ -64,12 +63,8 @@ pub(super) async fn materialize(
         ));
     }
 
-    if let Err(e) = pdo_workspace::adapters::fs::provisioner::provision_missing(
-        run_repo_root,
-        &worktree_dir,
-        provisioning_plan,
-    ) {
-        reap_orphan_run_worktree(run_repo_root, &worktree_dir, &branch_name);
+    if let Err(e) = runner.provision_missing(run_repo_root, &worktree_dir, provisioning_plan) {
+        reap_orphan_run_worktree(runner, run_repo_root, &worktree_dir, &branch_name);
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({
@@ -107,7 +102,7 @@ pub(super) async fn materialize(
         }
         Err(e) => {
             let _ = state.skills.withdraw(run_repo_root, run_id);
-            reap_orphan_run_worktree(run_repo_root, &worktree_dir, &branch_name);
+            reap_orphan_run_worktree(runner, run_repo_root, &worktree_dir, &branch_name);
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 serde_json::json!({
@@ -127,12 +122,12 @@ pub(super) async fn materialize(
     let mut created_secondary_snapshots: Vec<(String, PathBuf)> = Vec::new();
     for pin in &target.secondary_pins {
         let dest = secondary_snapshot_path(run_repo_root, run_id, &pin.alias);
-        if let Err(e) = create_secondary_snapshot(Path::new(&pin.repo), &dest, &pin.sha) {
+        if let Err(e) = runner.create_secondary_snapshot(Path::new(&pin.repo), &dest, &pin.sha) {
             error!("failed to create secondary snapshot for {}: {e}", pin.repo);
             for (repo, snapshot) in &created_secondary_snapshots {
-                remove_secondary_snapshot(Path::new(repo), snapshot);
+                runner.remove_secondary_snapshot(Path::new(repo), snapshot);
             }
-            reap_orphan_run_worktree(run_repo_root, &worktree_dir, &branch_name);
+            reap_orphan_run_worktree(runner, run_repo_root, &worktree_dir, &branch_name);
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 serde_json::json!({
@@ -146,9 +141,9 @@ pub(super) async fn materialize(
     if let Err(e) = append_event(state, &started.event).await {
         error!("failed to append run_started: {e}");
         for (repo, snapshot) in &created_secondary_snapshots {
-            remove_secondary_snapshot(Path::new(repo), snapshot);
+            runner.remove_secondary_snapshot(Path::new(repo), snapshot);
         }
-        reap_orphan_run_worktree(run_repo_root, &worktree_dir, &branch_name);
+        reap_orphan_run_worktree(runner, run_repo_root, &worktree_dir, &branch_name);
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({ "error": "event log error" }),
@@ -237,12 +232,13 @@ pub(crate) fn copy_pipeline_to_run(
 /// #672: a Run aborted at create may already have snapshotted skills beside the
 /// worktree and excluded their paths in the repo's `info/exclude`; take both back
 /// before the (then empty) Run directory goes.
-pub fn reap_orphan_run_worktree(repo_root: &Path, worktree_dir: &Path, branch: &str) {
-    pdo_workspace::adapters::git::worktrees::reap_orphan_sub_worktree(
-        repo_root,
-        worktree_dir,
-        branch,
-    );
+pub fn reap_orphan_run_worktree(
+    workspaces: &dyn Workspaces,
+    repo_root: &Path,
+    worktree_dir: &Path,
+    branch: &str,
+) {
+    workspaces.reap_orphan_sub_worktree(repo_root, worktree_dir, branch);
     if let Some(run_id) = branch.strip_prefix("pdo/run-") {
         let _ = pdo_skill::adapters::delivery::remove_exclusions(repo_root, run_id);
         let _ = std::fs::remove_dir_all(pdo_skill::domain::delivery::snapshot_root(

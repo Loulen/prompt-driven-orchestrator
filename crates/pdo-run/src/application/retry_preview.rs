@@ -13,7 +13,7 @@ use crate::domain::projection;
 use crate::domain::{graph_resolver, loop_region};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// What a retry of `node_id` would invalidate (a read: it asks no
 /// authorization).

@@ -49,6 +49,7 @@ pdo-extension-api.workspace = true
 pdo-harness.workspace = true
 pdo-pipeline.workspace = true
 pdo-sandbox.workspace = true
+pdo-runner = { workspace = true, features = ["testing"] }
 pdo-skill.workspace = true
 pretty_assertions.workspace = true
 sqlx.workspace = true

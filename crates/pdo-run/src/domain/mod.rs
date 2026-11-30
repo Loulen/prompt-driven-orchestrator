@@ -19,6 +19,7 @@
 //!   (the contributions and a transcript's usage).
 
 pub mod admission;
+pub mod attempt;
 pub mod auto_fail;
 pub mod blackboard;
 pub mod child_awaiting;

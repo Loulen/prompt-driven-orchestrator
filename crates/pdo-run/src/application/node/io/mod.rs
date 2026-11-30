@@ -71,6 +71,7 @@ pub struct NodeIO {
 /// archived runs (#315): the projection comes from the durable event log, never
 /// purged by archival; only *where files are read* differs.
 pub fn resolve(
+    reads: &dyn pdo_runner::application::reads::Reads,
     pipeline: &PipelineDef,
     artifacts_dir: &Path,
     node_id: &str,
@@ -184,7 +185,7 @@ pub fn resolve(
     // #796: an artifact git can name was checked out with the worktree, not
     // written by any session of this run (the completion commit never stages
     // `.pdo/artifacts/`). Inherited regardless of its mtime.
-    let tracked = git_tracked_paths(artifacts_dir, node_id, iter);
+    let tracked = git_tracked_paths(reads, artifacts_dir, node_id, iter);
 
     let mut outputs: Vec<PortIO> = Vec::new();
     for output_port in &node.outputs {
@@ -295,6 +296,34 @@ pub fn predates(path: &Path, not_before: chrono::DateTime<chrono::Utc>) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The resolver over an embedded Runner's real git reads.
+    fn resolve(
+        pipeline: &PipelineDef,
+        artifacts_dir: &Path,
+        node_id: &str,
+        iter: i64,
+        run_state: &RunState,
+    ) -> NodeIO {
+        let reads = pdo_runner::adapters::embedded::testing::reads();
+        super::resolve(
+            reads.as_ref(),
+            pipeline,
+            artifacts_dir,
+            node_id,
+            iter,
+            run_state,
+        )
+    }
+
+    fn git_tracked_paths(
+        artifacts_dir: &Path,
+        node_id: &str,
+        iter: i64,
+    ) -> std::collections::HashSet<std::path::PathBuf> {
+        let reads = pdo_runner::adapters::embedded::testing::reads();
+        super::git_tracked_paths(reads.as_ref(), artifacts_dir, node_id, iter)
+    }
     use crate::domain::state::IterationInfo;
     use crate::domain::state::NodeState;
     use crate::domain::state::NodeStatus;

@@ -162,10 +162,10 @@ impl Runs {
         // line counts. A resolve failure is non-fatal — it degrades to the
         // `source_branch`/`HEAD` fallback ladder at read time and must never
         // block run creation.
-        let fork_sha = match pdo_workspace::adapters::git::worktrees::rev_parse_verified(
-            &target.run_repo_root,
-            &target.source_ref,
-        ) {
+        let fork_sha = match self
+            .runner()
+            .rev_parse_verified(&target.run_repo_root, &target.source_ref)
+        {
             Ok(sha) => Some(sha),
             Err(e) => {
                 warn!(

@@ -2,14 +2,15 @@
 //! script's tail, in the Run's container when sandboxed), and the benign loser
 //! of a duplicate told apart from a genuine failure.
 
-use pdo_session::domain::launch::{SessionTail, SCRIPT_TIMEOUT_SECS};
+use pdo_runner::application::LaunchError;
+use pdo_runner::domain::contract::{AttemptKey, NodeCommand, NodeTail, SandboxSpec};
+use pdo_session::domain::launch::SCRIPT_TIMEOUT_SECS;
 use pdo_session::domain::names::node_session_name;
 use tracing::warn;
 
 use super::interrupts::*;
 use super::warnings::*;
 use super::*;
-use crate::application::sandbox::SandboxExec;
 use crate::application::settings::stored_autocomplete_turn_end;
 use pdo_pipeline::domain::pipeline;
 
@@ -36,6 +37,7 @@ pub(super) async fn launch(
         resolved_model,
         resolved_effort,
         session_id,
+        attempt,
         ..
     } = plan;
     let run_sandboxed = *run_sandboxed;
@@ -44,9 +46,9 @@ pub(super) async fn launch(
     let session_name = node_session_name(run_id, &node.id, iter);
     let is_script = node.node_type == pipeline::NodeType::Script;
     let tail = if is_script {
-        SessionTail::Script {
+        NodeTail::Script {
             timeout_secs: SCRIPT_TIMEOUT_SECS,
-            env: &script_env,
+            env: script_env,
         }
     } else {
         // Resolved above the panic span so the `NodeStarted` payload could record
@@ -55,26 +57,16 @@ pub(super) async fn launch(
         let descriptor = harness_descriptor
             .as_ref()
             .expect("a non-script node resolved a harness descriptor");
-        SessionTail::Agent {
-            harness: descriptor,
-            model: resolved_model.as_deref(),
-            effort: resolved_effort.as_deref(),
-            session_id: session_id.as_deref(),
+        NodeTail::Agent {
+            harness: Box::new((*descriptor).clone()),
+            model: resolved_model.clone(),
+            effort: resolved_effort.clone(),
+            session_id: session_id.clone(),
         }
     };
     // A script node executes the RAW bash body (`role_prompt`), never the
     // augmented prompt — the preamble is prose an agent reads, not runnable bash.
     let spawn_prompt: &str = if is_script { role_prompt } else { &full_prompt };
-    // #407: when sandboxed, the tail runs in `docker exec … pdo-sbx-<run>`.
-    let sandbox = run_sandboxed.then(|| {
-        SandboxExec::new(
-            deps.docker_cmd_override,
-            run_id,
-            &session_name,
-            working_dir,
-            set_env,
-        )
-    });
     // #433 / ADR-0043: arm the turn-end `Stop` hook only when the operator has
     // opted into turn-end auto-completion (the SAME setting as the daemon sweep,
     // read FRESH — parity with model/effort) and never for a `script` node (bash
@@ -90,41 +82,63 @@ pub(super) async fn launch(
             warn_turn_end_unsupported_once(run_id, &r.harness);
         }
     }
-    if let Err(e) = pdo_session::application::launch::spawn(
-        deps.tmux,
-        &session_name,
-        spawn_prompt,
-        working_dir,
-        run_id,
-        &node.id,
-        iter,
-        deps.port,
-        deps.tmux_cmd_override,
+    let command = NodeCommand {
+        key: AttemptKey::new(run_id, &node.id, iter, *attempt),
+        session: session_name.clone(),
+        repo: spawn_ctx.repo_root.to_path_buf(),
+        branch: Some(match &wt.orphan_to_reap {
+            Some((_, branch)) => branch.clone(),
+            None if wt.has_sub_worktree => {
+                pdo_workspace::domain::worktree_layout::sub_worktree_branch(run_id, &node.id, iter)
+            }
+            None => format!("pdo/run-{run_id}"),
+        }),
+        secondary_repos: plan.secondary_repos.clone(),
+        profile: match &node.agent_choice {
+            Some(pdo_harness::agent_choice::AgentChoice::Profile { profile_id }) => {
+                Some(profile_id.clone())
+            }
+            _ => None,
+        },
+        skills: plan
+            .resolved_skills
+            .as_ref()
+            .map(|s| s.skills.iter().map(|a| a.id.clone()).collect())
+            .unwrap_or_default(),
+        working_dir: working_dir.clone(),
+        prompt: spawn_prompt.to_string(),
         tail,
-        sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
-        inject_hook,
-        &crate::application::node::extension_launch::env_pairs(&plan.extension),
-    ) {
+        // #407: when sandboxed, the tail runs in `docker exec … pdo-sbx-<run>`.
+        sandbox: run_sandboxed.then(|| SandboxSpec {
+            set_env: set_env.to_vec(),
+        }),
+        turn_end_hook: inject_hook,
+        session_env: crate::application::node::extension_launch::env_pairs(&plan.extension),
+    };
+    let launched = deps.runner.launch_node(&command);
+    // The `NodeLaunched` reply is applied as it arrives: acknowledged.
+    if let Ok(launched) = &launched {
+        deps.runs.runner_link().settled(launched);
+    }
+    if let Err(e) = launched {
         // #785 / ADR-0050 §2: `duplicate session` while the session of this very
         // `(run, node, iter)` is alive means a WINNER already runs this iteration —
-        // this spawn is the benign loser, never a failure. No `NodeInterrupted`, no
-        // `RunInterrupted`: parking the run `spawn_aborted` over a healthy winner
-        // is exactly what the ADR forbids (and what made "Reopen" fail ten times
-        // in a row on the pipeline `grill-with-docs`). The redundant `NodeStarted`
-        // this loser appended is harmless to the projection: `upsert_iteration`
-        // keeps ONE iteration row per `(node, iter)`, so it re-stamps the winner's
-        // live row rather than opening a phantom one. Nothing is reaped either —
-        // the sub-worktree, if any, is the winner's.
-        let msg = format!("{e:#}");
-        if msg.contains("duplicate session") && deps.tmux.session_exists(&session_name) {
-            let reason = format!(
-                "node {} iter {iter}: tmux reported duplicate session {session_name} \
-                 and it is alive — losing spawn is a benign no-op (ADR-0050 §2)",
-                node.id
-            );
-            warn!("Run {run_id}: {reason}");
-            return Err(SpawnOutcome::Refused { reason });
-        }
+        // this spawn is the benign loser, never a failure. The Runner tells it
+        // apart (its launch guard, or tmux's duplicate session on a live one).
+        // No `NodeInterrupted`, no `RunInterrupted`: parking the run
+        // `spawn_aborted` over a healthy winner is exactly what the ADR forbids.
+        // The redundant `NodeStarted` this loser appended is harmless to the
+        // projection: `upsert_iteration` keeps ONE iteration row per `(node,
+        // iter)`. Nothing is reaped either — the sub-worktree, if any, is the
+        // winner's.
+        let e = match e {
+            LaunchError::AlreadyLaunched { reason } => {
+                let reason = format!("node {} iter {iter}: {reason}", node.id);
+                warn!("Run {run_id}: {reason}");
+                return Err(SpawnOutcome::Refused { reason });
+            }
+            LaunchError::Failed(e) => e,
+        };
         // #508: the tmux spawn itself failed *after* `NodeStarted` is durable. It
         // used to be swallowed (`error!` + fall through), leaving the node
         // projected `Running` with NO session — the liveness sweep then rewrote it

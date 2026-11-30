@@ -101,15 +101,15 @@ impl Runs {
         emit_run_event(state, run_id, EventKind::ManagerStopped, None).await;
 
         let session_name = pdo_session::domain::names::manager_session_name(run_id);
-        let tmux = state.tmux();
-        if !tmux.session_exists(&session_name) {
+        let runner = state.runner();
+        if !runner.session_alive(&session_name) {
             return (
                 StatusCode::OK,
                 Json(serde_json::json!({ "ok": true, "stopped": false })),
             )
                 .into_response();
         }
-        tmux.kill(&session_name);
+        runner.kill_session(&session_name);
         info!("Stopped manager session: {session_name}");
         (
             StatusCode::OK,
@@ -142,8 +142,8 @@ pub async fn ensure_run_manager(
     first_message: Option<&str>,
 ) -> Result<bool, (StatusCode, serde_json::Value)> {
     let session_name = pdo_session::domain::names::manager_session_name(run_id);
-    let tmux = state.tmux();
-    if tmux.session_exists(&session_name) {
+    let runner = state.runner();
+    if runner.session_alive(&session_name) {
         return Ok(false);
     }
 
@@ -151,7 +151,7 @@ pub async fn ensure_run_manager(
     // left, and a session spawned into a dead cwd would only fail at tmux.
     let repo_root = effective_repo_root(state, run_state);
     let worktree_dir =
-        pdo_workspace::adapters::git::worktrees::worktree_dir_for_run(&repo_root, run_id);
+        pdo_workspace::domain::worktree_layout::worktree_dir_for_run(&repo_root, run_id);
     if !worktree_dir.exists() {
         return Err((
             StatusCode::CONFLICT,
@@ -186,7 +186,7 @@ pub async fn ensure_run_manager(
     .await;
 
     // Create-then-verify (the run shell's benign-race rule).
-    if !tmux.session_exists(&session_name) {
+    if !runner.session_alive(&session_name) {
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({

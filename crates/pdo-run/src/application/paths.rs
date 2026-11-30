@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::domain::state;
 use crate::Runs;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// Resolve the repository a Run works in, for a **projected** `RunState`.
 ///

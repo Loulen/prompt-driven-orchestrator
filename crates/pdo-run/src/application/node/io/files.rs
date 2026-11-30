@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use pdo_pipeline::domain::pipeline;
+use pdo_runner::application::reads::Reads;
 
 use super::*;
 
@@ -16,35 +17,18 @@ use super::*;
 /// **modified** (or deleted) is left out: the current execution rewrote it, so
 /// "tracked" no longer means "came with the checkout" and the mtime gate takes
 /// over (FP1d — the same port path is reused by every run of a pipeline).
-/// Two `git ls-files` per call; an artifacts dir outside any repository (unit
-/// tests, a broken worktree) yields the empty set, which leaves the mtime gate
-/// as the only signal.
-pub fn git_tracked_paths(artifacts_dir: &Path, node_id: &str, iter: i64) -> HashSet<PathBuf> {
+/// Two `git ls-files` per call, asked of the Runner that holds the worktree
+/// (CORE-387); an artifacts dir outside any repository (unit tests, a broken
+/// worktree) yields the empty set, which leaves the mtime gate as the only
+/// signal.
+pub fn git_tracked_paths(
+    reads: &dyn Reads,
+    artifacts_dir: &Path,
+    node_id: &str,
+    iter: i64,
+) -> HashSet<PathBuf> {
     let rel = format!("{node_id}/iter-{iter}");
-    let ls_files = |flag: Option<&str>| -> Option<HashSet<PathBuf>> {
-        let mut cmd = std::process::Command::new("git");
-        cmd.arg("ls-files").arg("-z");
-        if let Some(flag) = flag {
-            cmd.arg(flag);
-        }
-        let output = cmd
-            .args(["--", &rel])
-            .current_dir(artifacts_dir)
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        Some(
-            output
-                .stdout
-                .split(|b| *b == 0)
-                .filter(|p| !p.is_empty())
-                .map(|p| artifacts_dir.join(String::from_utf8_lossy(p).as_ref()))
-                .collect(),
-        )
-    };
-    let Some(mut tracked) = ls_files(None) else {
+    let Some(mut tracked) = reads.tracked_paths(artifacts_dir, &rel, false) else {
         return HashSet::new();
     };
     if tracked.is_empty() {
@@ -52,7 +36,7 @@ pub fn git_tracked_paths(artifacts_dir: &Path, node_id: &str, iter: i64) -> Hash
     }
     // `-m`: tracked paths whose working copy differs from the index (modified
     // or deleted). Without the verdict, be safe and trust nothing from git.
-    let Some(modified) = ls_files(Some("-m")) else {
+    let Some(modified) = reads.tracked_paths(artifacts_dir, &rel, true) else {
         return HashSet::new();
     };
     tracked.retain(|p| !modified.contains(p));

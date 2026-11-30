@@ -31,7 +31,7 @@ use crate::domain::scheduler;
 use crate::domain::scheduler::dispatcher as scheduler_dispatcher;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 pub use super::children_binding::*;
 pub use super::completion_head::*;

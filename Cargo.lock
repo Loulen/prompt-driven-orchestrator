@@ -2136,6 +2136,7 @@ dependencies = [
  "pdo-platform",
  "pdo-review",
  "pdo-run",
+ "pdo-runner",
  "pdo-sandbox",
  "pdo-session",
  "pdo-settings",
@@ -2283,6 +2284,7 @@ dependencies = [
  "pdo-pipeline",
  "pdo-platform",
  "pdo-run",
+ "pdo-runner",
  "pdo-sandbox",
  "pdo-session",
  "pdo-skill",
@@ -2316,6 +2318,7 @@ dependencies = [
  "pdo-kernel",
  "pdo-pipeline",
  "pdo-platform",
+ "pdo-runner",
  "pdo-sandbox",
  "pdo-session",
  "pdo-skill",
@@ -2336,6 +2339,24 @@ dependencies = [
  "ts-rs",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "pdo-runner"
+version = "2.97.0"
+dependencies = [
+ "anyhow",
+ "pdo-harness",
+ "pdo-kernel",
+ "pdo-sandbox",
+ "pdo-session",
+ "pdo-workspace",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

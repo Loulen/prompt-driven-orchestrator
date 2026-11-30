@@ -8,14 +8,12 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use tracing::{error, info, warn};
 
-use crate::application::create_run::repos::{secondary_repos_dir, snapshot_owning_secondary};
+use crate::application::create_run::repos::secondary_repos_dir;
 use crate::application::events::append_event;
 use crate::application::paths::{dirs_next_home, durable_run_dir, effective_repo_root};
-use crate::application::sandbox::{cleanup, sandbox_home_roots};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::RunState;
 use crate::Runs;
-use pdo_workspace::adapters::git::worktrees::remove_secondary_snapshot;
 
 /// Tear ONE run down and mark it `Archived`: kill its tmux sessions, merge and
 /// purge its sandbox, preserve its outputs to the durable store, remove its
@@ -37,17 +35,19 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
         ));
     }
 
-    let tmux = state.tmux();
+    let runner = state.runner();
     for node in run_state.nodes.values() {
         let session_name =
             pdo_session::domain::names::node_session_name(run_id, &node.node_id, node.iter);
-        tmux.kill(&session_name);
+        runner.kill_session(&session_name);
     }
     let mgr_session = pdo_session::domain::names::manager_session_name(run_id);
-    tmux.kill(&mgr_session);
+    runner.kill_session(&mgr_session);
+    // Its Tentatives never come back: both ends of the link forget them.
+    state.runner_link().forget_run(run_id);
     // Kill any ad-hoc run shell before the worktree is torn down.
     let shell_session = pdo_session::domain::names::shell_session_name(run_id);
-    tmux.kill(&shell_session);
+    runner.kill_session(&shell_session);
 
     // Merge the transcripts back, then destroy the container and purge its staging,
     // all BEFORE any `git worktree remove` below: the container bind-mounts the repo,
@@ -56,17 +56,7 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
     // harvest before purge — capturing post-terminal growth the detached terminal
     // merge missed; idempotent, so the double-merge is safe.
     if !run_state.sandbox.is_off() {
-        match sandbox_home_roots(state) {
-            Ok((home_root, sandbox_root)) => cleanup(
-                state.docker_cmd_override.as_deref().unwrap_or("docker"),
-                &home_root,
-                &sandbox_root,
-                run_id,
-            ),
-            Err(e) => {
-                warn!("cleanup_run: cannot merge/purge sandbox staging for run {run_id}: {e:#}")
-            }
-        }
+        runner.cleanup_sandbox(run_id);
     }
 
     let repo_root = effective_repo_root(state, run_state);
@@ -78,72 +68,14 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
     // `remove_dir_all(&run_dir)` at the end.
     preserve_run_outputs_on_archive(&repo_root, &run_dir, run_id);
 
-    // Sub-worktrees (nodes/) must go before the main worktree.
-    let nodes_dir = run_dir.join("nodes");
-    if nodes_dir.exists() {
-        for node_entry in std::fs::read_dir(&nodes_dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            for iter_entry in std::fs::read_dir(node_entry.path())
-                .into_iter()
-                .flatten()
-                .flatten()
-            {
-                let sub_wt = iter_entry.path();
-                if sub_wt.is_dir() {
-                    let _ = std::process::Command::new("git")
-                        .args(["worktree", "remove", "--force"])
-                        .arg(&sub_wt)
-                        .current_dir(&repo_root)
-                        .output();
-                }
-            }
-        }
-    }
-
-    let worktree_dir = run_dir.join("worktree");
-    if worktree_dir.exists() {
-        let output = std::process::Command::new("git")
-            .args(["worktree", "remove", "--force"])
-            .arg(&worktree_dir)
-            .current_dir(&repo_root)
-            .output();
-        if let Ok(o) = output {
-            if !o.status.success() {
-                warn!(
-                    "git worktree remove failed: {}",
-                    String::from_utf8_lossy(&o.stderr)
-                );
-            }
-        }
-    }
+    // Its worktrees — the sub-worktrees (nodes/) before the main one.
+    runner.remove_run_workspace(&repo_root, run_id);
 
     // #672 / ADR-0062: take back the per-skill exclusions this Run wrote in the target
     // repo's `info/exclude` (its `# pdo <run-id>` marked lines only — every other
     // line, PDO's for another Run or the user's, stays intact).
     if let Err(e) = state.skills.withdraw(&repo_root, run_id) {
         warn!("cleanup_run: cannot remove skill exclusions for run {run_id}: {e:#}");
-    }
-
-    for pattern in [format!("pdo/run-{run_id}"), format!("pdo/sub-{run_id}*")] {
-        let branch_output = std::process::Command::new("git")
-            .args(["branch", "--list", &pattern])
-            .current_dir(&repo_root)
-            .output();
-        if let Ok(o) = branch_output {
-            let branches = String::from_utf8_lossy(&o.stdout);
-            for branch in branches.lines() {
-                let branch = branch.trim().trim_start_matches("* ");
-                if !branch.is_empty() {
-                    let _ = std::process::Command::new("git")
-                        .args(["branch", "-D", branch])
-                        .current_dir(&repo_root)
-                        .output();
-                }
-            }
-        }
     }
 
     // Tear down every secondary snapshot BEFORE `remove_dir_all`, and from inside the
@@ -166,8 +98,8 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
         if !snapshot_dir.is_dir() {
             continue;
         }
-        match snapshot_owning_secondary(&snapshot_dir) {
-            Some(secondary) => remove_secondary_snapshot(&secondary, &snapshot_dir),
+        match runner.snapshot_owning_secondary(&snapshot_dir) {
+            Some(secondary) => runner.remove_secondary_snapshot(&secondary, &snapshot_dir),
             None => {
                 warn!(
                     "cleanup_run: cannot resolve the owning secondary repo of snapshot {} \

@@ -1,0 +1,77 @@
+//! The runner port: what the decision side of a Run asks a Runner.
+
+use crate::domain::contract::{
+    AttemptKey, EventSeq, Hello, LiveAttempt, NodeCommand, ProtocolMismatch, ResumeCommand,
+    Sequenced, Welcome,
+};
+
+use super::reads::Reads;
+use super::sandboxes::Sandboxes;
+use super::sessions::Sessions;
+use super::workspaces::Workspaces;
+
+/// Why a launch launched nothing.
+#[derive(Debug)]
+pub enum LaunchError {
+    /// The Tentative is already launched (or its session already runs): the
+    /// caller is the benign loser of a duplicate, never a failure.
+    AlreadyLaunched { reason: String },
+    /// The launch failed; nothing runs.
+    Failed(anyhow::Error),
+}
+
+impl std::fmt::Display for LaunchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LaunchError::AlreadyLaunched { reason } => write!(f, "{reason}"),
+            LaunchError::Failed(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// A Runner, as the decision side sees it. The embedded Runner implements it
+/// inside the daemon; every operation is blocking unless it returns a future.
+pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
+    /// Open the link: the version both sides speak, or why there is none.
+    fn hello(&self, hello: &Hello) -> Result<Welcome, ProtocolMismatch>;
+
+    /// The decision side applied event `seq`: never send it again.
+    fn ack(&self, seq: EventSeq);
+
+    /// Send every reliable event not yet acknowledged again.
+    fn resend_unacknowledged(&self);
+
+    /// Which of `candidates` (a Tentative and its session) are alive: the
+    /// inventory the decision side reconciles at boot.
+    fn inventory(&self, candidates: &[(AttemptKey, String)]) -> Vec<LiveAttempt>;
+
+    /// Launch one Tentative and answer with its `NodeLaunched` (reliable: the
+    /// decision side acknowledges it). A second launch of the same
+    /// [`AttemptKey`] is [`LaunchError::AlreadyLaunched`] and launches nothing.
+    fn launch_node(&self, command: &NodeCommand) -> Result<Sequenced, LaunchError>;
+
+    /// Launch a Run's infra session (its Pipeline Manager): no Tentative, so
+    /// no launch guard beyond the session's own name.
+    fn launch_infra_session(&self, command: &NodeCommand) -> anyhow::Result<()>;
+
+    /// Re-enter a Tentative's session on its pinned conversation. Keeps the
+    /// attempt.
+    fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()>;
+
+    /// Whether a harness's binary is on the host's interactive `PATH` (always
+    /// `true` under the per-daemon test seam that replaces the harness tail).
+    fn harness_binary_available(&self, binary: &str) -> bool;
+
+    /// The `PATH` the harness binary probe reads, for a message.
+    fn harness_probe_path(&self) -> String;
+
+    /// Release a Tentative the decision side settled: a later launch of the
+    /// same key is a new launch (a retry of a launch that failed).
+    fn release(&self, key: &AttemptKey);
+
+    /// Forget a Run (archived or forgotten): its Tentatives never come back.
+    fn forget_run(&self, run_id: &str);
+
+    /// The events not yet acknowledged, for a test or a diagnostic.
+    fn unacknowledged(&self) -> Vec<Sequenced>;
+}

@@ -180,6 +180,7 @@ pub mod palette;
 pub mod projets;
 mod routes;
 pub mod run_view;
+pub mod runners;
 pub mod sessions;
 
 use std::path::PathBuf;
@@ -490,6 +491,8 @@ pub struct Control {
     pub bug_reports: bug_reports::BugReports,
     /// Whether its application banner shows (API 0.31).
     pub banner: banner::AppBanner,
+    /// The Runners it provides (API 0.38).
+    pub runners: runners::Runners,
 }
 
 impl Default for Control {
@@ -510,6 +513,7 @@ impl Default for Control {
             inbox: palette::Inbox::default(),
             bug_reports: bug_reports::BugReports::default(),
             banner: banner::AppBanner::default(),
+            runners: runners::Runners::default(),
         }
     }
 }
@@ -680,6 +684,19 @@ impl Extension for TestExtension {
     fn start(&self, context: &ExtensionContext) {
         *self.control.data_dir.lock().unwrap() = Some(context.data_dir.clone());
         self.control.creation.keep_host(context.host.clone());
+        self.control.runners.keep_host(context.host.clone());
+    }
+
+    fn runner_provider(&self) -> Option<Arc<dyn pdo::extension_api::RunnerProvider>> {
+        self.control.runners.provider()
+    }
+
+    fn runner_transport(
+        &self,
+        args: &pdo::extension_api::RunnerModeArgs,
+        inbound: Arc<dyn pdo::extension_api::FrameSink>,
+    ) -> Option<Box<dyn pdo::extension_api::FrameLink>> {
+        runners::transport(args, inbound)
     }
 
     fn node_env(&self, launch: &NodeLaunch) -> NodeEnv {

@@ -186,6 +186,7 @@ where
         Commands::Review { action } => exit_code(run_review(action)),
         // `ext` owns its exit code: the extension's, relayed as is.
         Commands::Ext { args } => run_ext(args),
+        Commands::Runner { args } => exit(run_runner(args, extensions)),
         // The operator's commands share the `4` of `run status`: no such
         // Projet, Trigger or session.
         Commands::Project { action } => exit_code(run_project(action)),
@@ -241,6 +242,40 @@ fn run_daemon(
             let config = configure(crate::Config::from_cli(bind, port)?);
             crate::serve(config, extensions()).await?.wait().await
         })
+}
+
+/// `pdo runner`: the execution of the Runs a daemon assigns to this process,
+/// over the link the first of the binary's extensions that carries one opens.
+/// No extension is started: only `manifest` and `runner_transport` are asked.
+fn run_runner(
+    args: Vec<String>,
+    extensions: impl FnOnce() -> Vec<Box<dyn Extension>>,
+) -> Result<()> {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .try_init();
+    let args = pdo_extension_api::RunnerModeArgs::new(args);
+    let options = pdo_runner::adapters::runner_mode::RunnerModeOptions::from_args(&args)?;
+    let extensions = extensions();
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("failed to build tokio runtime")?
+        .block_on(pdo_runner::adapters::runner_mode::serve(
+            options,
+            |inbound| {
+                extensions.iter().find_map(|extension| {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        extension.runner_transport(&args, inbound.clone())
+                    }))
+                    .ok()
+                    .flatten()
+                })
+            },
+        ))
 }
 
 /// `pdo service`: the binary's extensions rule on the install and the

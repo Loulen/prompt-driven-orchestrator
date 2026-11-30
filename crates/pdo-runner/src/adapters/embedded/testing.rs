@@ -144,6 +144,21 @@ pub fn link_over(
     Arc::new(crate::application::RunnerLink::open(runner).expect("the embedded Runner speaks"))
 }
 
+/// The Runners of a daemon without a provider: an embedded Runner over
+/// `tmux`, no profile, a transport nobody reads.
+pub fn registry_over(
+    tmux: Arc<dyn Tmux>,
+    options: EmbeddedOptions,
+) -> Arc<crate::application::RunnerRegistry> {
+    let runner = EmbeddedRunner::new(
+        tmux,
+        Arc::new(NoProfiles),
+        Arc::new(crate::application::transport::Discard),
+        options,
+    );
+    crate::application::RunnerRegistry::embedded_only(runner)
+}
+
 /// The read-only probes of an embedded Runner nobody launches through.
 pub fn reads() -> Arc<EmbeddedRunner> {
     runner(

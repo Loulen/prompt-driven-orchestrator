@@ -1,6 +1,7 @@
 //! A Run's state, as the projection folds its event log: the Run itself, its
 //! nodes, its regions, its cost and its pinned repositories.
 
+mod affectation;
 mod cost;
 mod node;
 mod queries;
@@ -10,6 +11,7 @@ mod run;
 mod status;
 mod views;
 
+pub use affectation::*;
 pub use cost::*;
 pub use node::*;
 pub use regions::*;

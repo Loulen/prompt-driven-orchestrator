@@ -180,6 +180,17 @@ impl Runs {
         // `PUT /settings` bites on the next create with no restart (ADR-0015).
         let defaults = self.settings.defaults().await.unwrap_or_default();
         let sandbox = freeze::sandbox(self, &req, defaults.default_sandbox.clone()).await?;
+        // CORE-388: where the Run runs, asked once its target and sandbox are
+        // frozen and before any of it exists: the Runner it is assigned to
+        // makes its workspace.
+        let assigned = crate::application::affectation::assign_new_run(
+            self,
+            &run_id,
+            &target.run_repo_root,
+            project.as_deref(),
+            req.created_by.as_ref(),
+            !sandbox.mode.is_off(),
+        );
         let mut started = payload::run_started(
             self,
             payload::Frozen {
@@ -198,7 +209,7 @@ impl Runs {
             },
         )
         .await;
-        let worktree_dir = materialize::materialize(
+        let worktree_dir = match materialize::materialize(
             self,
             &run_id,
             &mut started,
@@ -210,7 +221,18 @@ impl Runs {
                 attachments: &attachments,
             },
         )
-        .await?;
+        .await
+        {
+            Ok(dir) => dir,
+            Err(refusal) => {
+                crate::application::affectation::forget_assignment(self, &run_id);
+                return Err(refusal);
+            }
+        };
+        Box::pin(crate::application::affectation::record_assignment(
+            self, &run_id, &assigned, None,
+        ))
+        .await;
 
         // Manager on demand: the automatic spawn is GATED on the instance
         // setting (`stored → env PDO_MANAGER_ENABLED → false`), read FRESH at the

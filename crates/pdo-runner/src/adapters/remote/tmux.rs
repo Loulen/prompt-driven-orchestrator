@@ -1,0 +1,167 @@
+//! The sessions of a provided Runner as the session context drives tmux: a
+//! [`Tmux`] whose every gesture is a request on the link, and whose liveness
+//! is the heartbeat's cache. The session context's use cases (a message to an
+//! agent, the text of a terminal, the lift of a declared wait, the frozen
+//! pane of a reap) run on it unchanged.
+
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Weak;
+use std::time::{Instant, SystemTime};
+
+use anyhow::bail;
+use pdo_session::application::ports::Tmux;
+use tracing::warn;
+
+use super::RemoteRunner;
+use crate::domain::contract::{RunnerRequest, SessionOp};
+
+/// tmux on a provided Runner.
+pub struct RemoteTmux {
+    pub(super) runner: Weak<RemoteRunner>,
+    pub(super) socket: String,
+}
+
+impl RemoteTmux {
+    fn op(&self, session: &str, op: SessionOp) -> Option<serde_json::Value> {
+        let runner = self.runner.upgrade()?;
+        let timeout = runner
+            .wiring
+            .timeouts
+            .probe
+            .max(std::time::Duration::from_secs(10));
+        match runner.request(
+            RunnerRequest::Session {
+                session: session.to_string(),
+                op,
+            },
+            timeout,
+        ) {
+            Ok(value) => Some(value),
+            Err(e) => {
+                warn!("session {session} on Runner `{}`: {e:#}", runner.id);
+                None
+            }
+        }
+    }
+
+    fn flag(&self, session: &str, op: SessionOp) -> bool {
+        self.op(session, op)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    }
+}
+
+impl Tmux for RemoteTmux {
+    fn socket(&self) -> &str {
+        &self.socket
+    }
+
+    fn session_path(&self) -> String {
+        String::new()
+    }
+
+    fn new_session(
+        &self,
+        name: &str,
+        _working_dir: &Path,
+        _script: &str,
+        _what: Option<&str>,
+    ) -> anyhow::Result<()> {
+        bail!("session {name} belongs to a Run on another Runner: it is launched there")
+    }
+
+    fn kill(&self, name: &str) {
+        if let Some(runner) = self.runner.upgrade() {
+            runner.state().probes.killed(name);
+        }
+        let _ = self.op(name, SessionOp::Kill);
+    }
+
+    /// Unknown (no recent heartbeat) is never a death.
+    fn session_exists(&self, name: &str) -> bool {
+        self.runner.upgrade().is_some_and(|runner| {
+            runner
+                .state()
+                .probes
+                .alive(name, Instant::now())
+                .unwrap_or(true)
+        })
+    }
+
+    fn session_closed_at(&self, name: &str) -> Option<SystemTime> {
+        self.runner.upgrade()?.state().probes.closed_at(name)
+    }
+
+    fn last_output_at(&self, name: &str) -> Option<SystemTime> {
+        self.runner.upgrade()?.state().probes.last_output_at(name)
+    }
+
+    fn server_alive(&self) -> Option<bool> {
+        let runner = self.runner.upgrade()?;
+        let state = runner.state();
+        state.probes.fresh(Instant::now()).then_some(true)
+    }
+
+    fn list_pdo_sessions(&self) -> HashSet<String> {
+        HashSet::new()
+    }
+
+    fn is_attached(&self, _name: &str) -> bool {
+        false
+    }
+
+    fn capture(&self, name: &str) -> Option<String> {
+        self.op(name, SessionOp::Capture)
+            .and_then(|v| v.as_str().map(String::from))
+    }
+
+    fn send_keys(&self, name: &str, text: &str) {
+        let _ = self.op(
+            name,
+            SessionOp::SendKeys {
+                text: text.to_string(),
+            },
+        );
+    }
+
+    fn paste(&self, name: &str, text: &str) {
+        let _ = self.op(
+            name,
+            SessionOp::Paste {
+                text: text.to_string(),
+            },
+        );
+    }
+
+    fn paste_without_enter(&self, name: &str, text: &str) -> bool {
+        self.flag(
+            name,
+            SessionOp::PasteWithoutEnter {
+                text: text.to_string(),
+            },
+        )
+    }
+
+    fn press_enter(&self, name: &str) -> bool {
+        self.flag(name, SessionOp::PressEnter)
+    }
+
+    /// Never run: the PTY bridge opens such a session's terminal through its
+    /// Runner. An attach of it here would say so.
+    fn attach_argv(&self, name: &str, _ignore_size: bool) -> Vec<String> {
+        vec![
+            "sh".into(),
+            "-c".into(),
+            format!("echo 'session {name} runs on another Runner'"),
+        ]
+    }
+
+    fn attach_command(&self, name: &str) -> String {
+        format!("echo 'session {name} runs on another Runner'")
+    }
+
+    fn set_client_ignore_size(&self, _client_pid: u32, _ignore_size: bool) -> bool {
+        false
+    }
+}

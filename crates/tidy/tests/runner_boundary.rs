@@ -336,3 +336,44 @@ fn only_whole_segments_count() {
     ));
     assert!(!names(&code_of("let s = \"Tmux\";"), "Tmux"));
 }
+
+/// The crates of the core an extension's API may not depend on: the API
+/// carries the runner contract's frames opaque (CORE-388), it never knows
+/// the contract's types.
+fn core_dependencies(manifest: &str) -> Vec<String> {
+    let mut in_dependencies = false;
+    let mut found = Vec::new();
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_dependencies = line == "[dependencies]";
+            continue;
+        }
+        if in_dependencies && line.starts_with("pdo-") {
+            if let Some(name) = line.split(['.', ' ', '=']).next() {
+                found.push(name.to_string());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_extension_api_depends_on_no_crate_of_the_core() {
+    let manifest =
+        std::fs::read_to_string(tidy::workspace_root().join("crates/pdo-extension-api/Cargo.toml"))
+            .unwrap();
+    assert_eq!(
+        core_dependencies(&manifest),
+        Vec::<String>::new(),
+        "pdo-extension-api must depend on no crate of the core (pdo-runner above all): \
+         an extension carries the runner frames without their types"
+    );
+}
+
+#[test]
+fn a_core_dependency_of_a_manifest_is_found() {
+    let manifest = "[dependencies]\nserde.workspace = true\npdo-runner.workspace = true\n\
+                    [dev-dependencies]\npdo-kernel = { path = \"x\" }\n";
+    assert_eq!(core_dependencies(manifest), vec!["pdo-runner"]);
+}

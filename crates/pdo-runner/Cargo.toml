@@ -16,12 +16,24 @@ description = "PDO's runner context: the versioned runner contract, its guarante
 publish = false
 
 [dependencies]
+# The frames an extension carries between the daemon and a Runner in another
+# process (CORE-388): `RunnerFrame`, `FrameLink`, `FrameSink`.
+pdo-extension-api.workspace = true
 pdo-kernel.workspace = true
 pdo-harness.workspace = true
 pdo-sandbox.workspace = true
 pdo-session.workspace = true
 pdo-workspace.workspace = true
 anyhow.workspace = true
+# The `pdo runner` mode relays the agents' calls to the daemon's API: an HTTP
+# server on the Runner's loopback.
+axum.workspace = true
+# Bytes on the wire (outputs, transcripts, terminal chunks) travel in base64.
+base64 = "0.22"
+# A transcript travels compressed with its Fin de nœud.
+flate2 = "1"
+# The `pdo runner` mode attaches a terminal to a session in a pseudo-terminal.
+portable-pty.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

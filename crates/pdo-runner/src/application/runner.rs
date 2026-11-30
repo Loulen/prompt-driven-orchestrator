@@ -38,6 +38,13 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
     /// The decision side applied event `seq`: never send it again.
     fn ack(&self, seq: EventSeq);
 
+    /// The decision side applied `event`: never send it again. A Runner that
+    /// routes to several (one per Run) acknowledges it on the Runner that sent
+    /// it; any other acknowledges its number.
+    fn ack_event(&self, event: &Sequenced) {
+        self.ack(event.seq);
+    }
+
     /// Send every reliable event not yet acknowledged again.
     fn resend_unacknowledged(&self);
 

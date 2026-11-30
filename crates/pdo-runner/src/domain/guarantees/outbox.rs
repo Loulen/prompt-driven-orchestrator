@@ -51,6 +51,8 @@ mod tests {
         let mut outbox = Outbox::default();
         let ended = outbox.push(RunnerEvent::CompletionRequested {
             key: AttemptKey::new("r", "n", 1, 1),
+            call: None,
+            files: vec![],
         });
         let beat = outbox.push(RunnerEvent::Heartbeat);
         assert_eq!((ended.seq, beat.seq), (1, 2));

@@ -4,6 +4,14 @@
 //! Tentative, against the event log when the link's ledger does not know it
 //! (after a restart of the daemon) — then acknowledged.
 //!
+//! A Runner an extension provides sends one more (CORE-388): the
+//! `CompletionRequested` its relay made of an agent's `pdo complete`, with the
+//! call and the outputs. It is applied here: ruled on the link without being
+//! recorded, the call answered by the daemon's API through the registry, and
+//! recorded only once granted — a refused completion leaves the Tentative
+//! free to complete again. A copy resent while the first is being applied is
+//! left for later.
+//!
 //! The embedded Runner answers every command with its reply, which the caller
 //! applies and acknowledges at once; what reaches this loop is a reply the
 //! decision side never acknowledged. Its effect is already in the log (the
@@ -14,8 +22,9 @@ use std::sync::Arc;
 
 use pdo_runner::domain::contract::{RunnerEvent, Sequenced};
 use pdo_runner::domain::guarantees::Admission;
+use pdo_runner::AttemptKey;
 use tokio::sync::mpsc::UnboundedReceiver;
-use tracing::{debug, warn};
+use tracing::debug;
 
 use crate::application::events::load_events;
 use crate::domain::event::{Event, EventKind};
@@ -25,28 +34,84 @@ use crate::Runs;
 /// closes.
 pub async fn consume_runner_events(runs: Arc<Runs>, mut events: UnboundedReceiver<Sequenced>) {
     while let Some(event) = events.recv().await {
-        rule_on(&runs, &event).await;
+        // A completion is applied through the daemon's own API, which may
+        // take its time (a delivery): on its own task, so the events behind
+        // it are not held.
+        if matches!(event.event, RunnerEvent::CompletionRequested { .. }) {
+            let runs = runs.clone();
+            tokio::spawn(async move { rule_on(&runs, &event).await });
+        } else {
+            rule_on(&runs, &event).await;
+        }
     }
 }
 
 /// One event: ruled on the link, acknowledged.
 pub async fn rule_on(runs: &Runs, event: &Sequenced) {
+    if let RunnerEvent::CompletionRequested { key, .. } = &event.event {
+        return rule_on_completion(runs, event, key).await;
+    }
     let log = match event.event.key() {
         Some(key) => load_events(runs, &key.run_id).await.unwrap_or_default(),
         None => Vec::new(),
     };
+    // A Fin de nœud is the reply of a delivery, which records it once the
+    // node is settled: a copy resent meanwhile (a provided Runner resends on a
+    // timer) is ruled without being recorded, and left unacknowledged while
+    // nothing settled it, so the delivery still applies its reply.
+    if let RunnerEvent::NodeEnded(ended) = &event.event {
+        match runs
+            .runner_link()
+            .rule(event, || already_applied(&log, &event.event))
+        {
+            Admission::Fresh => debug!(
+                "runner: a copy of the Fin de nœud of {} before its node settled — left for later",
+                ended.key
+            ),
+            Admission::Duplicate | Admission::Stale => runs.runner_link().ack(event),
+        }
+        return;
+    }
     let admission = runs
         .runner_link()
         .admit(event, || already_applied(&log, &event.event));
-    match (admission, &event.event) {
-        (Admission::Fresh, RunnerEvent::NodeEnded(ended)) => warn!(
-            "runner: a Fin de nœud for {} arrived that no completion applied — acknowledged; \
-             the liveness sweep and the boot recovery rule on its node",
-            ended.key
-        ),
-        (admission, event) => debug!("runner: {} ruled {admission:?}", event.kind()),
-    }
+    debug!("runner: {} ruled {admission:?}", event.event.kind());
     runs.runner_link().ack(event);
+}
+
+/// A completion a provided Runner relayed: applied once per Tentative.
+async fn rule_on_completion(runs: &Runs, event: &Sequenced, key: &AttemptKey) {
+    let fresh = runs
+        .completions_in_flight
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key.clone());
+    if !fresh {
+        debug!("runner: a copy of the completion of {key} while it is applied — left for later");
+        return;
+    }
+    let log = load_events(runs, &key.run_id).await.unwrap_or_default();
+    let link = runs.runner_link();
+    match link.rule(event, || {
+        crate::domain::attempt::settled_in_log(&log, &key.node_id, key.iter)
+    }) {
+        Admission::Fresh => match runs.runners().apply_completion(event).await {
+            Some(status) if (200..300).contains(&status) => link.settled(event),
+            Some(status) => {
+                debug!("runner: the completion of {key} was refused ({status}): not recorded");
+                link.ack(event);
+            }
+            None => link.ack(event),
+        },
+        Admission::Duplicate | Admission::Stale => {
+            runs.runners().answer_duplicate(event);
+            link.ack(event);
+        }
+    }
+    runs.completions_in_flight
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(key);
 }
 
 /// Whether the log already holds the effect of `event`.

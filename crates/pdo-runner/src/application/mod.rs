@@ -12,6 +12,8 @@
 
 pub mod link;
 pub mod reads;
+pub mod registry;
+pub mod relay;
 pub mod runner;
 pub mod sandboxes;
 pub mod sessions;
@@ -19,6 +21,7 @@ pub mod transport;
 pub mod workspaces;
 
 pub use link::RunnerLink;
+pub use registry::{ProvidedRunner, RunnerConnector, RunnerRegistry};
 pub use runner::{LaunchError, Runner};
 
 /// A future a port returns: boxed, so the port stays object-safe behind an

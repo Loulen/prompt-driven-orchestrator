@@ -1,8 +1,8 @@
 use crate::{
     Actor, ActorDisplay, Admission, Attributes, Authorization, BugReport, BugReportDestination,
     BugReportSent, CliInvocation, CliOutput, CliSpec, EntityRef, ExtensionContext, ExtensionSkill,
-    GitEnv, GitOperation, GuardEnd, Manifest, NodeEnv, NodeLaunch, Operation, ResourceKind,
-    SessionLaunch, TriggerRef, UiContributions,
+    FrameLink, FrameSink, GitEnv, GitOperation, GuardEnd, Manifest, NodeEnv, NodeLaunch, Operation,
+    ResourceKind, RunnerModeArgs, RunnerProvider, SessionLaunch, TriggerRef, UiContributions,
 };
 
 /// The head of an HTTP request, as `identify` sees it: method, URI, headers.
@@ -376,6 +376,25 @@ pub trait Extension: Send + Sync + 'static {
     /// Called on the Trigger's tick, after the guard and before the fire:
     /// keep it quick. A panic is ignored.
     fn guard_ended(&self, _end: &GuardEnd) {}
+
+    /// The Runners this extension provides (API 0.38, [`RunnerProvider`]):
+    /// the first registered extension providing some answers every Run's
+    /// Affectation. None by default: the embedded Runner. Called once, after
+    /// [`Self::start`].
+    fn runner_provider(&self) -> Option<std::sync::Arc<dyn RunnerProvider>> {
+        None
+    }
+
+    /// In a `pdo runner` process only (API 0.38): the outbound link to the
+    /// daemon, frames from it to `inbound`; the first `Some` carries it.
+    /// Nothing else but [`Self::manifest`] is called there. None by default.
+    fn runner_transport(
+        &self,
+        _args: &RunnerModeArgs,
+        _inbound: std::sync::Arc<dyn FrameSink>,
+    ) -> Option<Box<dyn FrameLink>> {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -470,6 +489,14 @@ mod tests {
                 &BugReport::new("d", "t", "x", crate::BugReportFields::default())
             )
             .is_err());
+        assert!(ext.runner_provider().is_none());
+        struct Deaf;
+        impl FrameSink for Deaf {
+            fn frame(&self, _frame: crate::RunnerFrame) {}
+        }
+        assert!(ext
+            .runner_transport(&RunnerModeArgs::default(), std::sync::Arc::new(Deaf))
+            .is_none());
         assert_eq!(ext.manifest().id, "bare");
     }
 

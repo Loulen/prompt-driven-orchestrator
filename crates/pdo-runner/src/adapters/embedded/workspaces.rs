@@ -164,6 +164,8 @@ impl Workspaces for EmbeddedRunner {
                 outputs: Vec::new(),
                 commit,
                 transcript_refs: Vec::new(),
+                files: Vec::new(),
+                transcripts: Vec::new(),
             })))
         })
     }

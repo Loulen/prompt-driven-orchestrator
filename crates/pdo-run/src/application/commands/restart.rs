@@ -93,6 +93,19 @@ pub(super) async fn restart_node(
         }
     }
 
+    // CORE-388: a Run whose Runner was lost moves to the Runner of a new
+    // Affectation (its mirror reset to the last commit the lost one pushed)
+    // before anything is killed or started.
+    if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id, None)).await {
+        let refusal = restart_verdict::RestartRefusal::RestartRejected {
+            message,
+            session_killed: false,
+        };
+        return crate::adapters::http::verdicts::restart_response(
+            &restart_verdict::RestartVerdict::Refused(refusal),
+        );
+    }
+
     // PRE-KILL PROBE 2: does the Run exist at all? `404` WITHOUT a trace —
     // this used to be answered after the kill and the `CommandIssued` append.
     // The probes below read the preview too: the Run they judge is the

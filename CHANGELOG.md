@@ -23,6 +23,19 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   its first implementation, the embedded Runner, inside the daemon. Nothing changes on screen.
 - `node_started` carries `attempt`: the launch of the iteration it opens, from 1 (a restart opens
   the next one, a reattach keeps its own). A log written before reads attempt 1.
+- New seam (extension API 0.38): an extension provides Runners. `Extension::runner_provider`
+  answers where each Run runs (`Assignment`) and opens a link to a Runner (`RunnerProvider`,
+  `FrameLink`, `FrameSink`, opaque `RunnerFrame`s); `Extension::runner_transport` opens the link
+  of a `pdo runner` process, the hidden mode of the binary that executes the Runs assigned to it
+  in a clone of their branch; `Host::runner_lost` interrupts the nodes of a lost Runner. A Run on
+  such a Runner has its branch pushed to its repository's `origin` after every node, its agent
+  API and terminal relayed, its outputs and transcript brought back. Without a provider nothing
+  changes.
+- A node interrupted because its Runner was lost says so (`runner_lost`); relaunching it starts it
+  again on another Runner from the last commit the lost one pushed. The Run detail names the
+  Runner a Run runs on (`runner`, `runner_workspace`), and its log records it (`run_assigned`).
+- The runner contract speaks protocol 2: a peer speaking only protocol 1 is refused at the
+  opening.
 
 ## 2.97.0
 

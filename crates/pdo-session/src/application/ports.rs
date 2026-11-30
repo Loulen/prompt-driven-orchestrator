@@ -118,6 +118,32 @@ pub trait TerminalWindow: Send + Sync {
     fn open(&self, session: &str, attach: &str) -> anyhow::Result<String>;
 }
 
+/// Keystrokes for a remote terminal; `false` once its attach is gone.
+pub type TerminalInput = Box<dyn Fn(&[u8]) -> bool + Send + Sync>;
+
+/// A terminal of a session that runs elsewhere than on this daemon's tmux (a
+/// node of a Run on a Runner in another process, CORE-388): the PTY bridge
+/// pipes its socket through it instead of attaching a local `tmux attach`.
+pub struct RemoteTerminal {
+    /// What the session's terminal writes; closed when the attach ends on
+    /// the other side.
+    pub output: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    /// Keystrokes for the session.
+    pub input: TerminalInput,
+    /// The browser's terminal changed size.
+    pub resize: Box<dyn Fn(u16, u16) + Send + Sync>,
+    /// The browser left: detach.
+    pub close: Box<dyn Fn() + Send + Sync>,
+}
+
+/// Where the terminals of the sessions running elsewhere are opened (the
+/// runner context, CORE-388).
+pub trait RemoteTerminals: Send + Sync {
+    /// The terminal of `session` at `cols` × `rows`, `None` when it runs on
+    /// this daemon's tmux (the bridge attaches it locally).
+    fn open(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal>;
+}
+
 /// Why a Run could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunLookup {

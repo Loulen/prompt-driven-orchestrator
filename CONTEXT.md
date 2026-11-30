@@ -770,6 +770,14 @@ Process local qui héberge le **serveur HTTP** (REST + WebSocket), est l'**ordon
 
 **Fin de nœud** *(terme, CORE-387)* : ce qu'un Runner rapporte d'une Tentative terminée : son issue, ce que la livraison a fait de la branche du Run (livrée, résolue en faveur du nœud, en conflit), ses outputs, son commit, ses références de transcript. Événement fiable : la décision l'applique une fois, l'inscrit quand le nœud est réglé, l'acquitte. _Éviter_ : « résultat », « callback ».
 
+**Fournisseur de Runners** *(terme, CORE-388)* : une extension qui fournit des Runners hors du daemon (API 0.38). Elle répond à l'**Affectation** de chaque Run et transporte, par son propre moyen, les trames du contrat runner entre le daemon et le processus `pdo runner`, sans les lire. Le premier fournisseur enregistré répond pour tous. _Éviter_ : « backend d'exécution », « cloud runner ».
+
+**Runner fourni** *(terme, CORE-388)* : un Runner qu'un fournisseur désigne par son nom (`RunnerId`), qui exécute les Runs qu'on lui affecte dans un autre processus : le mode `pdo runner` du binaire, avec ses mécaniques sur son propre disque. Le daemon le pilote par des commandes grossières (lancement, livraison, geste de session) ; il ne lui demande aucune lecture. Un Runner fourni que son fournisseur déclare **perdu** interrompt chaque nœud vivant de ses Runs (`runner_lost`). _Éviter_ : « runner distant » au sens de « sur une autre machine » (il peut être sur la même), « worker ».
+
+**Affectation** *(terme, CORE-388)* : où un Run s'exécute, le Runner embarqué ou un Runner fourni. Demandée au fournisseur une fois à la création du Run, après le gel de sa cible et de sa Sandbox, puis à chaque relance d'un nœud dont le Runner a été perdu ; inscrite au journal (`RunAssigned`), relue au boot. Un Run garde son Runner pour tous ses NodeRuns et son Pipeline Manager. Un Run en Sandbox, ou dont le dépôt n'a pas d'`origin`, reste embarqué. Sans `RunAssigned`, un Run est embarqué. _Éviter_ : « placement », « scheduling ».
+
+**Espace de travail cloné** *(terme, CORE-388)* : ce qu'un Runner fourni fait d'un Run : un clone de la branche du Run poussée par le daemon (et des dépôts secondaires à leur pin), sous sa propre racine, avec la même disposition relative au dépôt que chez le daemon. Il pousse la branche du Run après chaque nœud. Le daemon garde son **miroir** : son propre worktree du Run, ramené sur la branche poussée après chaque nœud, avec les outputs et le transcript que la Fin de nœud rapporte ; toutes les lectures (diff, review, coût) s'y font. _Éviter_ : « checkout distant », « copie ».
+
 ### Conséquence pour la prompt augmentation
 
 Le préambule inclut **l'URL de base du daemon** pour les nœuds qui en ont besoin. Cette URL **n'est pas une constante** : elle dépend du côté où l'agent s'exécute (hôte vs conteneur) et passe par le résolveur d'URL du daemon — cf. *Sandbox*.

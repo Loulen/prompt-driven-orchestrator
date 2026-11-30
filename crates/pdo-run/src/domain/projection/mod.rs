@@ -64,6 +64,7 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::RunResumed
             | EventKind::RunRenamed
             | EventKind::RunReposEdited
+            | EventKind::RunAssigned
             | EventKind::RunArchived
             | EventKind::RunInterrupted
             | EventKind::SandboxPrepStarted

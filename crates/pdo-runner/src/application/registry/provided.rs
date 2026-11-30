@@ -1,0 +1,74 @@
+//! What the registry drives a provided Runner by, and how it reaches one.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use pdo_extension_api::RunnerId;
+use pdo_session::application::ports::{RemoteTerminal, Tmux};
+
+use crate::application::{BoxFuture, Runner};
+use crate::domain::contract::Sequenced;
+
+/// A Runner an extension provides, as the registry drives it: the [`Runner`]
+/// port, plus what only a Runner outside the daemon has — a cloned workspace
+/// per Run, agent calls relayed, terminals across the link.
+pub trait ProvidedRunner: Runner {
+    /// How its provider names it.
+    fn id(&self) -> &RunnerId;
+
+    /// Whether a Run of `repo` can run there: its branch must be pushable.
+    /// `Err` says why not.
+    fn can_host(&self, repo: &Path) -> Result<(), String>;
+
+    /// Take a Run on: `actor` runs it (its git credentials). Before any of
+    /// its workspace is made.
+    fn adopt(&self, run_id: &str, actor: Option<pdo_extension_api::Actor>);
+
+    /// The Run is already cloned there under `workspace_root` (a daemon
+    /// restart reading its `RunAssigned`).
+    fn restore(&self, run_id: &str, daemon_root: &Path, workspace_root: &Path);
+
+    /// Where the Run is cloned, once it is.
+    fn workspace_root(&self, run_id: &str) -> Option<PathBuf>;
+
+    /// Apply a completion the Runner relayed (an agent's `pdo complete`):
+    /// its outputs written into the mirror, its call answered by the daemon's
+    /// API, the answer relayed back. The HTTP status of the answer.
+    fn apply_completion(&self, event: &Sequenced) -> BoxFuture<'_, Option<u16>>;
+
+    /// Answer a completion already applied, to an agent still waiting.
+    fn answer_duplicate(&self, event: &Sequenced);
+
+    /// The session operations of its sessions, as the session context
+    /// drives tmux.
+    fn tmux(&self) -> Arc<dyn Tmux>;
+
+    /// The terminal of one of its sessions.
+    fn open_terminal(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal>;
+
+    /// Its provider declared it lost: no more commands go to it.
+    fn mark_lost(&self, detail: &str);
+
+    /// Whether its provider declared it lost.
+    fn is_lost(&self) -> bool;
+
+    /// Take a Run over whose Runner was lost: clone it from its pushed
+    /// branch (the daemon's mirror was reset to it), and its secondary
+    /// repositories (`(repository, snapshot, sha)`, daemon paths).
+    fn take_over(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        secondaries: &[(PathBuf, PathBuf, String)],
+    ) -> anyhow::Result<()>;
+
+    /// Reset the mirror of a Run (under the daemon's repository
+    /// `daemon_root`) to the last commit the Runner pushed. The commit, `None`
+    /// when nothing was pushed, or why it could not.
+    fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>>;
+}
+
+/// How the registry reaches a provided Runner it was told the name of.
+pub trait RunnerConnector: Send + Sync {
+    fn connect(&self, id: &RunnerId) -> Arc<dyn ProvidedRunner>;
+}

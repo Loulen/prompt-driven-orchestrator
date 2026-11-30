@@ -152,10 +152,11 @@ and unit tests beside the code.
   The scheduler's own transitions never build an Operation (D10). The context reads the others
   through narrow ports (`application/ports.rs`, wired by `adapters/contexts.rs` and the
   composition root). Its execution — sessions, worktrees, merges, containers, git reads — goes
-  through the runner contract (`Runs::runner()`, the `RunnerLink` of `RunsPorts`), never straight to
+  through the runner contract (`Runs::runner()`, the `RunnerRegistry` of `RunsPorts`), never straight to
   tmux, git or Docker (the runner boundary above); the Tentative of an iteration is read off its
   `NodeStarted` events (`domain/attempt.rs`), and what the Runner sends unasked is ruled by
-  `application/runner_events.rs`. The agent CLI (`pdo complete`, `fail`, `skip`, `wait-user`, `run`,
+  `application/runner_events.rs`; where a Run runs, a lost Runner and the relaunch elsewhere are
+  `application/affectation.rs`. The agent CLI (`pdo complete`, `fail`, `skip`, `wait-user`, `run`,
   `reap`) is `adapters/cli/`.
 - `review` (`crates/pdo-review`, `frontend/src/review/`): a Run's diff as data and the parser of the
   unified patch (`domain/diff/`), the rules of the review comments (`domain/comments/`). The

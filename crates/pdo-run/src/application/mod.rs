@@ -35,6 +35,7 @@
 //!   pipeline on disk ([`pipeline_modified`]).
 
 pub mod admission_count;
+pub mod affectation;
 pub mod append_event;
 pub mod archive;
 pub mod artifact;

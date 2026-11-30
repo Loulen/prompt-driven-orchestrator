@@ -664,6 +664,8 @@ button.ri-port__name:hover { text-decoration: underline; }
   border-color: color-mix(in oklab, var(--primary) 35%, var(--line));
   background: color-mix(in oklab, var(--primary) 15%, transparent);
 }
+/* A person's message keeps the lines they typed: a single newline is not a markdown soft break here. */
+.ri-cv__msg[data-from="human"] .ri-cv__md p { white-space: pre-wrap; }
 .ri-cv__brief { border: 1px dashed var(--line); border-radius: 8px; min-width: 0; }
 .ri-cv__briefline,
 .ri-cv__actline {
@@ -777,3 +779,23 @@ button.ri-port__name:hover { text-decoration: underline; }
 .ri-qc__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--g-3); }
 .ri-qc__hint { font-size: var(--fs-xs); color: var(--text-3); }
 .ri-qc__error { font-size: var(--fs-xs); color: var(--color-st-failed); }
+
+/* CORE-365: the Réponse, at the foot of the session zone, under both tabs.
+   Orange while the agent waits for the answer. */
+.ri-reply {
+  flex: none;
+  display: grid;
+  gap: var(--g-1);
+  padding: var(--g-3) var(--pad-x) var(--g-2);
+  border-top: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.ri-reply[data-awaiting] {
+  border-top-color: color-mix(in oklab, var(--color-st-await) 45%, var(--line));
+  background: color-mix(in oklab, var(--color-st-await) 8%, var(--surface-1));
+}
+.ri-reply__row { display: flex; align-items: flex-end; gap: var(--g-3); min-width: 0; }
+.ri-reply__input { flex: 1; min-width: 0; }
+.ri-reply[data-awaiting] .ri-reply__input { border-color: color-mix(in oklab, var(--color-st-await) 45%, var(--line)); }
+.ri-reply__status { margin: 0; font-size: var(--fs-xs); color: var(--text-3); }
+.ri-reply__status[data-kind="refused"] { color: var(--color-st-failed); }

@@ -10,6 +10,7 @@ mod ledger;
 mod pane;
 mod projects;
 mod reap;
+mod reply;
 mod shell;
 mod status;
 mod support;

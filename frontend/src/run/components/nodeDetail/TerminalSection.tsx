@@ -50,6 +50,7 @@ export default function TerminalSection({
   completion,
   sessionTabs,
   conversation = null,
+  reply = null,
 }: {
   node: NodeState;
   nodeName?: string | null;
@@ -73,6 +74,9 @@ export default function TerminalSection({
   /** The Mode Conversation's thread: shown in the terminal's place, which is
    *  then not mounted. `null`: the terminal, laid out per `terminalView`. */
   conversation?: ReactNode;
+  /** The Réponse box at the foot of the session zone, under both tabs
+   *  (CORE-365); `null` when the iteration on screen does not take one. */
+  reply?: ReactNode;
 }) {
   // #44: the « Terminal agrandi ». The terminal's own wrapper switches to
   // `position: fixed` (same element, same React parent, no portal), so the
@@ -260,6 +264,7 @@ export default function TerminalSection({
         <div className="ri-session" data-testid="session-zone">
           {sessionTabs}
           <div className="ri-session__body">{conversation ?? terminalPane}</div>
+          {reply}
         </div>
       </ResizablePanel>
       <ResizableHandle />

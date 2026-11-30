@@ -1,6 +1,7 @@
 //! `claude`'s transcript lines: `type:"user"` / `type:"assistant"` records
 //! whose `message.content` is a string or an array of blocks (`text`,
-//! `thinking`, `tool_use`, `tool_result`).
+//! `thinking`, `tool_use`, `tool_result`) — plus the `queued_command`
+//! attachment a person's message typed during a turn becomes.
 
 use serde_json::Value;
 
@@ -18,12 +19,15 @@ pub fn records(line: &str) -> Vec<TranscriptRecord> {
     let Ok(v) = serde_json::from_str::<Value>(line) else {
         return Vec::new();
     };
-    let kind = v.get("type").and_then(Value::as_str);
-    if !matches!(kind, Some("user") | Some("assistant")) {
-        return Vec::new();
-    }
     let flagged = |key: &str| v.get(key).and_then(Value::as_bool) == Some(true);
     if flagged("isSidechain") || flagged("isMeta") || flagged("isCompactSummary") {
+        return Vec::new();
+    }
+    let kind = v.get("type").and_then(Value::as_str);
+    if kind == Some("attachment") {
+        return queued_message(&v).into_iter().collect();
+    }
+    if !matches!(kind, Some("user") | Some("assistant")) {
         return Vec::new();
     }
     let Some(content) = v.get("message").and_then(|m| m.get("content")) else {
@@ -110,4 +114,36 @@ pub fn records(line: &str) -> Vec<TranscriptRecord> {
         );
     }
     out
+}
+
+/// A message a person typed while the agent worked (a Réponse sent mid-turn,
+/// CORE-365): Claude Code queues it and writes it as a `queued_command`
+/// attachment, never as a user turn. Its task notifications and a
+/// coordinator's messages ride the same attachment: skipped.
+fn queued_message(v: &Value) -> Option<TranscriptRecord> {
+    let attachment = v.get("attachment")?;
+    let field = |key: &str| attachment.get(key).and_then(Value::as_str);
+    if field("type") != Some("queued_command")
+        || field("commandMode") != Some("prompt")
+        || attachment.get("isMeta").and_then(Value::as_bool) == Some(true)
+    {
+        return None;
+    }
+    let origin = attachment
+        .get("origin")
+        .and_then(|o| o.get("kind"))
+        .and_then(Value::as_str);
+    if origin.is_some_and(|kind| kind != "human") {
+        return None;
+    }
+    let text = attachment.get("prompt").map(text_of)?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    Some(TranscriptRecord::Message {
+        speaker: Speaker::Prompt,
+        text,
+        at: str_field(v, "timestamp"),
+        key: str_field(v, "uuid"),
+    })
 }

@@ -10,6 +10,7 @@ mod hosted;
 mod native_question;
 pub mod origin;
 mod pane;
+mod reply;
 mod sessions;
 mod support;
 mod terminal;
@@ -31,6 +32,7 @@ use crate::Session;
 pub use assistant::LibassistResponse;
 pub use native_question::{NativeAnswer, NativeAnswerRequest, NativeAnswerResponse};
 pub use pane::PaneResponse;
+pub use reply::ReplyResponse;
 pub use sessions::{AttachResponse, ShellResponse};
 pub use support::{
     AskSupportRequest, CoreSourceResponse, OpenSupportRequest, StillThereView, SupportAgentView,
@@ -66,6 +68,8 @@ pub fn router(session: Arc<Session>) -> Router {
             "/runs/{run_id}/nodes/{node_id}/terminal-text",
             post(terminal_text::send),
         )
+        // CORE-365: the Réponse from a node's panel, pasted and submitted.
+        .route("/runs/{run_id}/nodes/{node_id}/reply", post(reply::send))
         .route("/runs/{run_id}/nodes/{node_id}/pane", get(pane::read))
         .route("/sessions/{session_id}/pty", get(terminal::pty))
         .route("/sessions/{session_id}/attach", post(sessions::attach))

@@ -101,6 +101,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `send_text`; refusals `no_pending_question`, `already_answered`, `not_held`,
   `no_native_question`, `invalid_answer`. The transcript page's tool entry carries `question` (the
   questions, and the answers once given).
+- Reply from a node's panel: under the Conversation and Terminal tabs of an agent node, a reply
+  box sends the agent a message (Ctrl/⌘+Enter, or Send), pasted and submitted into its session as
+  your turn. While the agent waits for you it turns orange ("Answer the agent…") and the reply
+  lifts the wait; while it works the message is queued, and shows in the thread all the same (Claude
+  Code's queued message is read), its line breaks kept. A browser that only watches the terminal
+  replies too, without taking control. The box shows on the node's current iteration while its
+  session lives; a refusal reads under it. New route `POST /runs/{run_id}/nodes/{node_id}/reply`
+  (`node` × `send_text`, `node_resumed` source `reply`) and command `pdo node reply`.
 - Turn end of an interactive node: under a harness that signals its turn end (today Claude Code,
   through its `Stop` hook), an interactive node whose agent ends its turn turns "Awaiting you", and
   its Run with it, even when the agent asked its question in prose without `pdo wait-user`. The

@@ -1,7 +1,9 @@
 //! `pdo node`: the gestures on one node of a Run, as the run view's node
 //! panel and the Pipeline Manager make them (start, stop, retry, skip,
-//! restart, kill, recover, complete, release, extend a cycle, import files),
-//! and what the panel reads (prompt, inputs and outputs, diff, transcript).
+//! restart, kill, recover, complete, release, extend a cycle, import files,
+//! reply to its agent),
+//! and what the panel reads (prompt, inputs and outputs, diff, transcript);
+//! the gestures on its live session are in `node_session`.
 //! Over `/runs/{id}/nodes/{node}*` and `/runs/{id}/commands`; the rules stay
 //! behind the routes.
 
@@ -11,11 +13,11 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::Subcommand;
 use pdo_platform::adapters::cli::daemon::{print_json, segment, Daemon};
-use reqwest::blocking::multipart::{Form, Part};
 use serde_json::{json, Value};
 
 use super::node_answer::{run_node_answer, AnswerArgs};
 use super::node_read::{run_node_read, NodeRead};
+use super::node_session::{attach, reply};
 use super::run_gesture::{command, said, value};
 use super::run_render::retry_preview_line;
 
@@ -131,6 +133,20 @@ pub enum NodeAction {
     /// Answer the native question waiting in a node's session, as a card of
     /// the Conversation does.
     Answer(AnswerArgs),
+    /// Reply to the agent of a node that holds a live session: the text is
+    /// pasted and submitted as the user's message, lifting the node's wait
+    /// if it shows one. It takes no control of the terminal.
+    Reply {
+        run_id: String,
+        node_id: String,
+        /// The message; `-` reads it from stdin.
+        text: String,
+        /// The iteration (default: the node's latest).
+        #[arg(long)]
+        iter: Option<i64>,
+        #[arg(long)]
+        json: bool,
+    },
     /// What the node panel shows (prompt, inputs and outputs, diff,
     /// transcript).
     #[command(flatten)]
@@ -286,36 +302,14 @@ pub fn run_node(action: NodeAction) -> Result<()> {
             files,
             iter,
             json,
-        } => {
-            let (r, n) = (segment(&run_id), segment(&node_id));
-            let mut form = Form::new();
-            for file in &files {
-                let bytes = std::fs::read(file)
-                    .with_context(|| format!("cannot read {}", file.display()))?;
-                let name = file
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                form = form.part("files", Part::bytes(bytes).file_name(name));
-            }
-            let url = match iter {
-                Some(i) => format!("/runs/{r}/nodes/{n}/attachments?iter={i}"),
-                None => format!("/runs/{r}/nodes/{n}/attachments"),
-            };
-            let answer = value(daemon.post_multipart(&url, form)?)?;
-            let imported: Vec<String> = answer["files"]
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or_default()
-                .iter()
-                .map(|f| f["path"].as_str().unwrap_or_default().to_string())
-                .collect();
-            said(
-                &answer,
-                json,
-                &format!("{node_id} received {}", imported.join(", ")),
-            );
-        }
+        } => attach(&daemon, &run_id, &node_id, &files, iter, json)?,
+        NodeAction::Reply {
+            run_id,
+            node_id,
+            text,
+            iter,
+            json,
+        } => reply(&daemon, &run_id, &node_id, text, iter, json)?,
         NodeAction::Answer(args) => run_node_answer(&daemon, args)?,
         NodeAction::Read(read) => run_node_read(&daemon, read)?,
     }

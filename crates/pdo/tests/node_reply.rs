@@ -1,0 +1,166 @@
+//! The **Réponse** from a node's panel (CORE-365), over a real daemon:
+//!
+//! - `POST …/reply` pastes the text into the node's session **and submits
+//!   it**, during the agent's turn as well as during a wait;
+//! - it lifts the declared wait (`NodeResumed`, source `reply`), with no
+//!   take-over: a spectator poste replies and the pilot keeps the terminal;
+//! - a `script` node and a node with no live session refuse it by name, and an
+//!   extension refusing `Node × send_text` refuses it.
+
+use pdo::extension_api::{ResourceKind, Verb};
+use pdo_session::domain::names::node_session_name;
+use serde_json::{json, Value};
+
+use crate::common::TestDaemon;
+use crate::declared_wait::{create_run, get_json, wait_node_status, wait_user};
+use crate::node_import::{
+    open_terminal, pane_with, running_import_run, seed, tmux, wait_role, NODE,
+};
+use crate::test_extension::{Refusal, TestExtension};
+
+async fn reply(
+    daemon: &TestDaemon,
+    run_id: &str,
+    node: &str,
+    text: &str,
+    poste: Option<&str>,
+) -> (u16, Value) {
+    let mut body = json!({ "text": text });
+    if let Some(poste) = poste {
+        body["poste"] = json!(poste);
+    }
+    let resp = reqwest::Client::new()
+        .post(format!("{}/runs/{run_id}/nodes/{node}/reply", daemon.url()))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    (status, resp.json().await.unwrap_or(Value::Null))
+}
+
+fn kinds(log: &Value, kind: &str) -> Vec<Value> {
+    log.as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(|e| e["kind"] == kind)
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn a_reply_during_the_agent_s_turn_is_submitted() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = running_import_run(&daemon).await;
+    let session = node_session_name(&run_id, NODE, 1);
+
+    let (status, body) = reply(&daemon, &run_id, NODE, "also check the logs", None).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        json!({ "ok": true, "iter": 1, "resumed": false, "pilot_elsewhere": false })
+    );
+    // The pane (a `sleep`, whose tty echoes input) shows the text, and the
+    // Enter moved the cursor to the start of the next line.
+    pane_with(&daemon, &session, &["also check the logs"]).await;
+    let cursor = tmux(&daemon, &["display", "-p", "-t", &session, "#{cursor_x}"]);
+    assert_eq!(cursor.trim(), "0", "the reply was submitted");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"][NODE]["status"], "running", "{run}");
+
+    // Blank or too long: 400; unknown node: 404.
+    let (status, body) = reply(&daemon, &run_id, NODE, "  ", None).await;
+    assert_eq!((status, body["error"].as_str()), (400, Some("empty_text")));
+    let long = "x".repeat(16 * 1024 + 1);
+    let (status, body) = reply(&daemon, &run_id, NODE, &long, None).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (400, Some("text_too_long"))
+    );
+    let (status, body) = reply(&daemon, &run_id, "ghost", "hello", None).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (404, Some("node_not_found"))
+    );
+}
+
+#[tokio::test]
+async fn a_spectator_s_reply_lifts_the_wait_and_the_pilot_keeps_the_terminal() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = running_import_run(&daemon).await;
+    let session = node_session_name(&run_id, NODE, 1);
+    let mut a = open_terminal(&daemon, &session, "posteA").await;
+    wait_role(&mut a, "solo").await;
+    let mut b = open_terminal(&daemon, &session, "posteB").await;
+    wait_role(&mut b, "spectator").await;
+    let (status, body) = wait_user(&daemon, &run_id, NODE, Some("Which retention?")).await;
+    assert_eq!(status, 200, "{body}");
+    wait_node_status(&daemon, &run_id, NODE, "awaiting_user").await;
+    // Poste A's terminal took the hand once, before any reply.
+    let before = get_json(&daemon, &format!("/runs/{run_id}/events")).await;
+    let taken_over = kinds(&before, "node_taken_over").len();
+
+    let (status, body) = reply(&daemon, &run_id, NODE, "30 days", Some("posteB")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        json!({ "ok": true, "iter": 1, "resumed": true, "pilot_elsewhere": true })
+    );
+    wait_node_status(&daemon, &run_id, NODE, "running").await;
+    pane_with(&daemon, &session, &["30 days"]).await;
+
+    let log = get_json(&daemon, &format!("/runs/{run_id}/events")).await;
+    let resumed = kinds(&log, "node_resumed");
+    assert_eq!(resumed.len(), 1, "{log:#}");
+    assert_eq!(resumed[0]["payload"]["source"], "reply", "{log:#}");
+    assert_eq!(
+        kinds(&log, "node_taken_over").len(),
+        taken_over,
+        "the reply takes no control: {log:#}"
+    );
+
+    // The pilot's own reply is not elsewhere; B still watches.
+    let (status, body) = reply(&daemon, &run_id, NODE, "and log it", Some("posteA")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["pilot_elsewhere"], false, "{body}");
+}
+
+#[tokio::test]
+async fn a_script_node_and_an_ended_session_refuse_the_reply() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(&daemon, "import-script", None).await;
+    wait_node_status(&daemon, &run_id, "scripter", "running").await;
+    let (status, body) = reply(&daemon, &run_id, "scripter", "hello", None).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (409, Some("node_is_script")),
+        "{body}"
+    );
+
+    let run_id = running_import_run(&daemon).await;
+    let session = node_session_name(&run_id, NODE, 1);
+    tmux(&daemon, &["kill-session", "-t", &session]);
+    let (status, body) = reply(&daemon, &run_id, NODE, "hello", None).await;
+    // The liveness sweep may already have ended the node (and the Run).
+    assert_eq!(status, 409, "{body}");
+    assert!(
+        ["node_session_not_live", "run_not_live"].contains(&body["error"].as_str().unwrap()),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn an_extension_refusing_send_text_refuses_the_reply() {
+    let (ext, _control) = TestExtension::new(Refusal::Only(
+        ResourceKind::Node,
+        Verb::Action("send_text".into()),
+    ));
+    let daemon = TestDaemon::spawn_with_extensions(seed, ext.boxed())
+        .await
+        .unwrap();
+    let run_id = running_import_run(&daemon).await;
+    let (status, body) = reply(&daemon, &run_id, NODE, "hello", None).await;
+    assert_eq!(status, 403, "{body}");
+    assert_eq!(body["error"], "operation_refused");
+}

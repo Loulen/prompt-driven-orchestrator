@@ -9,6 +9,8 @@
 //! - **Declared wait**: `pdo wait-user`, lifted by the user's Enter.
 //! - **Terminal text**: a text written into a node's input on the user's
 //!   gesture, without Enter.
+//! - **Réponse**: a message from a node's panel, pasted and submitted into its
+//!   agent's session, spectator included, taking no control (CORE-365).
 //! - **Write to a Node**: a text an extension has typed and submitted into a
 //!   Node that waits for a person, on behalf of an Actor (API 0.23).
 //! - **Library assistant**: one authoring session per Actor, told which
@@ -49,6 +51,7 @@ use application::native_answer::LiftOnAnswer;
 use application::open_shell::OpenShell;
 use application::ports::{RunProjects, Tmux};
 use application::read_pane::ReadPane;
+use application::reply::Reply;
 use application::session_ledger::SessionLedger;
 use application::shared_terminal::SharedTerminalRegistry;
 use application::status::ReadStatus;
@@ -71,6 +74,7 @@ pub struct Session {
     lift_on_answer: LiftOnAnswer,
     answer_question: AnswerQuestion,
     send_terminal_text: SendTerminalText,
+    reply: Reply,
     write_to_node: Arc<WriteToNode>,
     terminals: Terminals,
     sweep: SweepOrphans,
@@ -155,6 +159,14 @@ impl Session {
             )
             .with_projects(projects.clone()),
             send_terminal_text: SendTerminalText::new(
+                waits.clone(),
+                tmux.clone(),
+                typed.clone(),
+                extensions.clone(),
+            )
+            .with_projects(projects.clone())
+            .with_terminals(shared_terminals.clone()),
+            reply: Reply::new(
                 waits.clone(),
                 tmux.clone(),
                 typed.clone(),
@@ -280,6 +292,12 @@ impl Session {
     /// « Copy & send to terminal »: a text into a node's input, no Enter.
     pub fn send_terminal_text(&self) -> &SendTerminalText {
         &self.send_terminal_text
+    }
+
+    /// The Réponse from a node's panel (CORE-365): pasted and submitted,
+    /// spectator included, no take-over.
+    pub fn reply(&self) -> &Reply {
+        &self.reply
     }
 
     /// Write into a Node that waits for a person, on behalf of an Actor (API

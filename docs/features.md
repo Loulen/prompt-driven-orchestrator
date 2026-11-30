@@ -287,7 +287,10 @@ chips (one, or several for a multiple choice) and « Other, or add a note… » 
 « Submit answers » has PDO pick them in the dialog with the keys you would press, and the hook after
 the tool lifts the wait. Answered here or at the terminal, the card then reads the answers; a
 question no wait of PDO holds sends you to the terminal. The Transcript tab below keeps its own
-order and the detail of every call.
+order and the detail of every call. Under both tabs, a **reply box** sends the agent a
+message (Ctrl+Enter), pasted and submitted into its session: it answers a wait, or is queued while
+the agent works; either way it shows in the thread as typed, line breaks kept. A browser that
+only watches the terminal replies too, without taking control.
 A shell can be opened in any run's worktree. Drop a file on a running node's terminal to import it into the Run. Copy and paste, import: [terminal.md](reference/terminal.md).
 
 Decisions: [ADR-0005](adr/0005-inline-xterm-over-os-spawn.md),

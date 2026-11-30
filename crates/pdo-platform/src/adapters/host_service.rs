@@ -161,8 +161,22 @@ mod tests {
 
     #[test]
     fn wildcard_service_probe_detects_a_listener_on_another_local_address() {
-        let listener = std::net::TcpListener::bind("127.0.1.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        // A port free on every address: an ephemeral port of 127.0.1.1 may be
+        // taken on 127.0.0.1 by another process (a test daemon running
+        // alongside), which the probe would rightly report as such.
+        let (_listener, port) = (0..20)
+            .find_map(|_| {
+                let port = std::net::TcpListener::bind("0.0.0.0:0")
+                    .ok()?
+                    .local_addr()
+                    .ok()?
+                    .port();
+                let listener = std::net::TcpListener::bind(("127.0.1.1", port)).ok()?;
+                std::net::TcpStream::connect(("127.0.0.1", port))
+                    .is_err()
+                    .then_some((listener, port))
+            })
+            .expect("a port free on every address");
         let state = RealServiceHost.probe_port(SocketAddr::from(([0, 0, 0, 0], port)));
         assert_eq!(state, PortState::Foreign);
     }

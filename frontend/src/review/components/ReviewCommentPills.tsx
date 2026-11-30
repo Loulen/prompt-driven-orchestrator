@@ -7,7 +7,7 @@ import type { ReviewDraft } from "../model/drafts";
 import type { ReviewEntry } from "../model/entries";
 
 interface Props {
-  pairDrafts: ReviewDraft[];
+  drafts: ReviewDraft[];
   sentCount: number;
   unreadComments: ReviewComment[];
   jumpUnread: () => void;
@@ -24,15 +24,15 @@ interface Props {
  * unread replies, the counts per state (icon + count, only when non-zero) and
  * the eye toggle that hides resolved cards.
  */
-export default function ReviewCommentPills({ pairDrafts, sentCount, unreadComments, jumpUnread, jumpComment, cycleEntries, pairStates, toggleShowResolved, showResolved }: Props) {
-  return pairDrafts.length > 0 ? (
+export default function ReviewCommentPills({ drafts, sentCount, unreadComments, jumpUnread, jumpComment, cycleEntries, pairStates, toggleShowResolved, showResolved }: Props) {
+  return drafts.length > 0 ? (
       <>
         <span
           className="rv-pill rv-pill--draft"
-          title={`${plural(pairDrafts.length, "draft")} not sent yet — the bar at the bottom sends them`}
+          title={`${plural(drafts.length, "draft")} not sent yet — the bar at the bottom sends them`}
           data-testid="review-drafts-pill"
         >
-          <PencilLine size={12} strokeWidth={1.5} aria-hidden /> {plural(pairDrafts.length, "draft")}
+          <PencilLine size={12} strokeWidth={1.5} aria-hidden /> {plural(drafts.length, "draft")}
         </span>
         {sentCount > 0 && (
           <span

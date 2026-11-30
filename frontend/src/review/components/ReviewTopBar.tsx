@@ -48,7 +48,7 @@ interface Props {
   changeView: (v: ViewMode) => void;
   collapseAll: () => void;
   filesCount: number;
-  pairDrafts: ReviewDraft[];
+  drafts: ReviewDraft[];
   sentCount: number;
   unreadComments: ReviewComment[];
   jumpUnread: () => void;
@@ -99,7 +99,7 @@ export default function ReviewTopBar({
   changeView,
   collapseAll,
   filesCount,
-  pairDrafts,
+  drafts,
   sentCount,
   unreadComments,
   jumpUnread,
@@ -169,7 +169,7 @@ export default function ReviewTopBar({
         )}
         <span className="rv-grow" />
         <ReviewCommentPills
-          pairDrafts={pairDrafts}
+          drafts={drafts}
           sentCount={sentCount}
           unreadComments={unreadComments}
           jumpUnread={jumpUnread}

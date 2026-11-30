@@ -15,6 +15,7 @@ import { useReviewRefusals } from "../store/useReviewRefusals";
 import { useReviewKeyboard } from "../store/useReviewKeyboard";
 import { useReviewLayout } from "../store/useReviewLayout";
 import { useReviewFileLanding } from "../store/useReviewFileLanding";
+import { useReviewFollow } from "../store/useReviewFollow";
 import { useReviewLive } from "../store/useReviewLive";
 import { useReviewRun } from "../store/useReviewRun";
 import { useReviewViewed } from "../store/useReviewViewed";
@@ -175,6 +176,8 @@ export default function ReviewPage({ runId }: Props) {
     [chooseRepo, setNodeDelivered],
   );
 
+  const { follow, jumpToDraft, otherRepoOf } = useReviewFollow({ repo, pair, repos, shown, jumpTo, setRepo, setPair });
+
   const c = useReviewCommentState(runId);
   const pathOrder = useMemo(() => files.map(filePath), [files]);
   const { pathOrderRef } = d;
@@ -186,6 +189,7 @@ export default function ReviewPage({ runId }: Props) {
     refs,
     pair: scope,
     drafts: c.drafts,
+    repos,
     pathOrder,
     mappings: d.activeMappings,
     seen: c.seen,
@@ -240,7 +244,7 @@ export default function ReviewPage({ runId }: Props) {
   }
 
   const { toast } = c;
-  const { pairDrafts, sentCount } = entries;
+  const { sendDrafts, sentCount } = entries;
   return (
     <ReviewExtensions run={run}>
     <div className="pdo-review h-[calc(100dvh/var(--app-zoom,1))] bg-surface-0 text-text" data-testid="review-page">
@@ -262,7 +266,7 @@ export default function ReviewPage({ runId }: Props) {
         changeView={changeView}
         collapseAll={collapseAll}
         filesCount={files.length}
-        pairDrafts={pairDrafts}
+        drafts={sendDrafts}
         sentCount={sentCount}
         unreadComments={entries.unreadComments}
         jumpUnread={g.jumpUnread}
@@ -307,9 +311,7 @@ export default function ReviewPage({ runId }: Props) {
               const o = entries.otherEntries.find((x) => x.entry === e);
               if (!o) return;
               // CORE-384: a comment of another repository opens that repository first.
-              if (o.repo !== repo) setRepo(o.repo, o.refPair);
-              else setPair(o.refPair);
-              window.setTimeout(() => jumpTo(e.anchor), o.repo !== repo ? 800 : 400);
+              follow(o.repo, o.refPair, e.anchor);
             }}
           />
         ) : (
@@ -347,12 +349,13 @@ export default function ReviewPage({ runId }: Props) {
             registerEl={registerEl}
             entriesByPath={entries.entriesByPath}
             commentsApi={g.commentsApi}
-            pairDrafts={pairDrafts}
+            sendDrafts={sendDrafts}
             sentCount={sentCount}
             sendingKeys={c.sendingKeys}
             managerRunning={run?.has_manager ?? false}
             sendDisabledReason={sendDisabledReason}
-            jumpTo={jumpTo}
+            otherRepoOf={otherRepoOf}
+            jumpToDraft={jumpToDraft}
             send={g.send}
           />
         </div>
@@ -363,7 +366,7 @@ export default function ReviewPage({ runId }: Props) {
           role="status"
           data-testid="review-toast"
           data-error={toast.error ? "true" : undefined}
-          className={`rv-toast ${pairDrafts.length > 0 ? "bottom-[52px]" : "bottom-3.5"}`}
+          className={`rv-toast ${sendDrafts.length > 0 ? "bottom-[52px]" : "bottom-3.5"}`}
         >
           {toast.text}
         </div>

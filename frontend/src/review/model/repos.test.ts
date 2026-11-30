@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isMultiRepo, repoHint, repoName, repoOfValue, repoPosition, repoTitle, repoValue } from "./repos";
-import { addDraft, draftsForPair, toSendInputs } from "./drafts";
+import { addDraft, draftsForPair, draftsToSend, toSendInputs } from "./drafts";
 import { mergeEntries } from "./entries";
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
 
@@ -40,6 +40,22 @@ describe("the repositories of a Review (CORE-384)", () => {
     expect(draftsForPair(drafts, pair).map((d) => d.text)).toEqual(["primary"]);
     expect(draftsForPair(drafts, { ...pair, repo: "ext" }).map((d) => d.text)).toEqual(["secondary"]);
     expect(toSendInputs(drafts).map((i) => i.repo)).toEqual([undefined, "ext"]);
+  });
+
+  it("sends the displayed pair's drafts and every draft of the other reviewed repositories", () => {
+    const anchor = { path: "a.rs", side: "new" as const, line: 1 };
+    const pair = { from: "upstream", to: "worktree" };
+    let drafts = addDraft([], anchor, pair, "primary, this pair");
+    drafts = addDraft(drafts, anchor, { from: "fork", to: "tip" }, "primary, another pair");
+    drafts = addDraft(drafts, anchor, { from: "fork", to: "tip", repo: "ext" }, "secondary");
+    drafts = addDraft(drafts, anchor, { from: "fork", to: "tip", repo: "gone" }, "no longer reviewed");
+    const reviewed = [null, "ext"];
+    expect(draftsToSend(drafts, pair, reviewed).map((d) => d.text)).toEqual(["primary, this pair", "secondary"]);
+    expect(draftsToSend(drafts, { from: "fork", to: "tip", repo: "ext" }, reviewed).map((d) => d.text)).toEqual([
+      "secondary",
+      "primary, this pair",
+      "primary, another pair",
+    ]);
   });
 
   it("places on a pair only the comments of its repository", () => {

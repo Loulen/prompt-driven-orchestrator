@@ -44,7 +44,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Review comments are anchored in their repository: each row of COMMENTS carries a grey line
   `repository · file:line`, those of another repository stay listed, greyed, and a click opens
   their repository. Comments written before stay on the primary. The message sent to the manager
-  lists the repositories with their folder and names the repository of each comment.
+  lists the repositories with their folder and names the repository of each comment. The send
+  bar holds the drafts of every repository: a draft of another repository shows its chip as
+  `repository · file:line`, which opens it, and "Send all to manager" sends it with the others.
 - New seams: `GET /runs/<id>/review/repos`; a `repo` query on `GET /runs/<id>/refs`,
   `/runs/<id>/diff/structured`, `/runs/<id>/file` and `/runs/<id>/review/comments`; `repo` on a
   sent comment (`review_comment_sent`) and on the send's input. Kit: `Select` gains `meta` (muted

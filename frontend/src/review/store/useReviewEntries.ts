@@ -1,12 +1,13 @@
 import { useCallback, useMemo } from "react";
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
+import type { ReviewRepos } from "../../shared/generated/ReviewRepos";
 import type { RunRefs } from "../../shared/generated/RunRefs";
 import type { RunState } from "../../shared/generated/RunState";
 import type { RefPair } from "../../run/model/runRefs";
 import { repoOf } from "../model/drafts";
 import type { ReviewScope } from "../model/drafts";
 import { stateCounts, stateCountsByPath } from "../model/commentStatus";
-import { draftsForPair } from "../model/drafts";
+import { draftsForPair, draftsToSend } from "../model/drafts";
 import type { ReviewDraft } from "../model/drafts";
 import { countsByPath, homeIds, mergeEntries, outdatedCountByPath } from "../model/entries";
 import type { MappingMap, ReviewEntry } from "../model/entries";
@@ -29,6 +30,8 @@ interface Args {
   /** The displayed pair, in its repository (CORE-384). */
   pair: ReviewScope;
   drafts: ReviewDraft[];
+  /** CORE-384: the repositories of the Review, whose drafts « Send all » sends. */
+  repos: ReviewRepos | null;
   pathOrder: string[];
   mappings: MappingMap | undefined;
   seen: SeenMap;
@@ -41,7 +44,7 @@ interface Args {
  * this pair (written elsewhere, file absent here, in another repository —
  * CORE-384), listed greyed, never lost.
  */
-export function useReviewEntries({ run, refs, pair, drafts, pathOrder, mappings, seen }: Args) {
+export function useReviewEntries({ run, refs, pair, drafts, repos, pathOrder, mappings, seen }: Args) {
   const entries = useMemo<ReviewEntry[]>(
     () => mergeEntries(drafts, run?.review_comments, pair, pathOrder, mappings),
     [drafts, run?.review_comments, pair, pathOrder, mappings],
@@ -60,6 +63,9 @@ export function useReviewEntries({ run, refs, pair, drafts, pathOrder, mappings,
   const states = useMemo(() => stateCountsByPath(entries), [entries]);
   const pairDrafts = useMemo(() => draftsForPair(drafts, pair), [drafts, pair]);
   const sentCount = entries.length - pairDrafts.length;
+  /** CORE-384: what « Send all » sends — this pair's drafts, then those of the other repositories. */
+  const reviewed = useMemo(() => (repos?.repos ?? []).map((r) => r.id ?? null), [repos]);
+  const sendDrafts = useMemo(() => draftsToSend(drafts, pair, reviewed), [drafts, pair, reviewed]);
   const sentEntries = useMemo(() => entries.flatMap((e) => (e.kind === "sent" ? [e.comment] : [])), [entries]);
   const pairStates = useMemo(() => stateCounts(sentEntries), [sentEntries]);
   /**
@@ -132,6 +138,7 @@ export function useReviewEntries({ run, refs, pair, drafts, pathOrder, mappings,
     counts,
     states,
     pairDrafts,
+    sendDrafts,
     sentCount,
     pairStates,
     unreadComments,

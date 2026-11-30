@@ -1344,4 +1344,74 @@ describe("ReviewPage — several repositories (CORE-384)", () => {
     expect(stored).toHaveLength(1);
     expect(stored[0].repo).toBe("ext");
   });
+
+  it("Send all also sends the drafts of the other repository; its chip names it and opens it", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    const extDraft = {
+      key: "d-ext",
+      repo: "ext",
+      path: "src/main.tsx",
+      side: "new",
+      line: 2,
+      from: "fork",
+      to: "tip",
+      text: "in the secondary",
+      created_at: "2026-11-30T00:00:00Z",
+      updated_at: "2026-11-30T00:00:00Z",
+    };
+    localStorage.setItem(`pdo.review.drafts.${RUN_ID}`, JSON.stringify([extDraft]));
+    render(<ReviewPage runId={RUN_ID} />);
+    await screen.findByTestId("review-repo");
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openEditorAndSave("in the primary");
+    expect(screen.getByTestId("review-send-bar")).toHaveTextContent("2 drafts");
+    expect(screen.getByTestId("review-drafts-pill")).toHaveTextContent("2 drafts");
+    const chips = screen.getAllByTestId("review-send-chip");
+    expect(chips.map((c) => c.textContent)).toEqual(["main.tsx:R2", "ext · main.tsx:R2"]);
+    expect(chips[1]).toHaveAttribute("data-repo", "ext");
+
+    mockedSend.mockResolvedValue({ sent: [], batch_id: "b1", manager_started: false });
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    await waitFor(() => expect(mockedSend).toHaveBeenCalledTimes(1));
+    expect(mockedSend).toHaveBeenCalledWith(RUN_ID, [
+      // In the order they were written.
+      { repo: "ext", path: "src/main.tsx", side: "new", line: 2, from: "fork", to: "tip", text: "in the secondary" },
+      { path: "src/main.tsx", side: "new", line: 2, from: "fork", to: "tip", text: "in the primary" },
+    ]);
+  });
+
+  it("a chip of the other repository's draft opens that repository, then reaches its line once that diff is loaded", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    const scrollTo = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", { value: scrollTo, configurable: true, writable: true });
+    localStorage.setItem(
+      `pdo.review.drafts.${RUN_ID}`,
+      JSON.stringify([
+        {
+          key: "d-ext",
+          repo: "ext",
+          path: "src/main.tsx",
+          side: "new",
+          line: 2,
+          from: "fork",
+          to: "tip",
+          text: "in the secondary",
+          created_at: "2026-11-30T00:00:00Z",
+          updated_at: "2026-11-30T00:00:00Z",
+        },
+      ]),
+    );
+    render(<ReviewPage runId={RUN_ID} />);
+    await screen.findByTestId("review-repo");
+    fireEvent.click(await screen.findByTestId("review-send-chip"));
+    await waitFor(() => expect(mockedRefs).toHaveBeenCalledWith(RUN_ID, "ext"));
+    await waitFor(() => expect(screen.getByTestId("review-repo")).toHaveAttribute("data-repo", "ext"));
+    // On its repository, the draft is back in the diff body.
+    await waitFor(() => expect(screen.getAllByTestId("review-comment")).toHaveLength(1));
+    expect(screen.getByTestId("review-send-chip").textContent).toBe("main.tsx:R2");
+    // The jump waits for the secondary's diff, then scrolls to the draft's file.
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" })));
+    expect(mockedDiff).toHaveBeenCalledWith(RUN_ID, undefined, "ext");
+    delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+  });
 });

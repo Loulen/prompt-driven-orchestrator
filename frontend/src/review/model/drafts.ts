@@ -148,6 +148,19 @@ export function draftsForPair(drafts: ReviewDraft[], pair: ReviewScope): ReviewD
   return drafts.filter((d) => d.from === pair.from && d.to === pair.to && repoOf(d) === repoOf(pair));
 }
 
+/**
+ * What the send bar sends (CORE-384): the drafts of the displayed pair, then
+ * every draft of the other repositories — those are out of sight, and « Send
+ * all » must not leave them behind. The drafts of another pair of the same
+ * repository stay stored (#750). `reviewed`: the repositories of the Review
+ * (`null` for the primary).
+ */
+export function draftsToSend(drafts: ReviewDraft[], pair: ReviewScope, reviewed: readonly (string | null)[]): ReviewDraft[] {
+  const here = repoOf(pair);
+  // A draft of a repository no longer reviewed (gone, or read-only now) would fail the whole batch: it stays stored.
+  const others = drafts.filter((d) => repoOf(d) !== here && reviewed.includes(repoOf(d)));
+  return [...draftsForPair(drafts, pair), ...others];
+}
 
 /** `ReviewPage.tsx:R48` — basename, GitHub's side letter, line. */
 export function anchorLabel(anchor: Anchor): string {

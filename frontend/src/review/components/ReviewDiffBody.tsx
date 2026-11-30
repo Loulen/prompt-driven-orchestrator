@@ -5,7 +5,7 @@ import ReviewSendBar from "./ReviewSendBar";
 import type { DiffFile } from "../../shared/generated/DiffFile";
 import type { ViewMode } from "../../run/model/runRefs";
 import type { ReviewCommentsApi } from "../model/commentsApi";
-import type { Anchor, ReviewDraft, ReviewScope } from "../model/drafts";
+import type { ReviewDraft, ReviewScope } from "../model/drafts";
 import type { ReviewEntry } from "../model/entries";
 import type { Load } from "../store/useReviewDiff";
 
@@ -27,12 +27,16 @@ interface Props {
   registerEl: (path: string, el: HTMLDivElement | null) => void;
   entriesByPath: Map<string, ReviewEntry[]>;
   commentsApi: ReviewCommentsApi;
-  pairDrafts: ReviewDraft[];
+  /** What « Send all » sends: this pair's drafts, then those of the other repositories (CORE-384). */
+  sendDrafts: ReviewDraft[];
   sentCount: number;
   sendingKeys: ReadonlySet<string>;
   managerRunning: boolean;
   sendDisabledReason: string | null;
-  jumpTo: (anchor: Anchor) => void;
+  /** CORE-384: the repository of a draft of another repository, as the send bar names it. */
+  otherRepoOf?: (draft: ReviewDraft) => string | null;
+  /** Show a draft, in its repository and pair. */
+  jumpToDraft: (draft: ReviewDraft) => void;
   send: (keys: string[]) => Promise<void>;
 }
 
@@ -57,12 +61,13 @@ export default function ReviewDiffBody({
   registerEl,
   entriesByPath,
   commentsApi,
-  pairDrafts,
+  sendDrafts,
   sentCount,
   sendingKeys,
   managerRunning,
   sendDisabledReason,
-  jumpTo,
+  otherRepoOf,
+  jumpToDraft,
   send,
 }: Props) {
   return (
@@ -130,14 +135,15 @@ export default function ReviewDiffBody({
             );
           })}
           <ReviewSendBar
-            drafts={pairDrafts}
+            drafts={sendDrafts}
             sentCount={sentCount}
             sending={sendingKeys.size > 0}
             managerRunning={managerRunning}
             sendDisabledReason={sendDisabledReason}
             sendRefused={commentsApi.sendRefused}
-            onJump={(d) => jumpTo(d)}
-            onSendAll={() => void send(pairDrafts.map((d) => d.key))}
+            otherRepoOf={otherRepoOf}
+            onJump={jumpToDraft}
+            onSendAll={() => void send(sendDrafts.map((d) => d.key))}
           />
           <div className="h-[calc(40vh/var(--app-zoom,1))]" />
         </>

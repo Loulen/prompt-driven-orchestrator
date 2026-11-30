@@ -31,6 +31,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Performance reads them, "unreadable" with its reason rather than `0` for a harness without a
   steering source. A Run unknown or unreadable by the Actor is `404`; the `NeutralHost` answers
   `503`.
+- Stats › Performance: the steering messages of a claude node follow the origin of its turns. The end
+  of a background task (`task-notification`) no longer counts as a human message, and a message
+  typed while the agent works (queued) now counts.
 
 ## 2.97.0
 

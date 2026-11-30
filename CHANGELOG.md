@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
+  back to 30 days, from the address bar, a markdown link or an extension. A link toward an
+  extension without a Stats tab shows the deep links' error toast. The pages' links do not change.
+- Extension API: `StatsTabContext` gains `path`, the `<path>` of the deep link that opened the tab,
+  absent when Stats opened otherwise.
+
 ## 2.97.0
 
 - Native questions: under a harness that declares a native question tool (today Claude Code,

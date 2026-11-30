@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closePage, leaveSettingsPage, usePages, type OpenPage } from "../shared/extensions/deepLink";
 import type { SettingsPosition, StatsOpenIntent } from "../settings/components/SettingsSurface";
+import { useStatsTabLink } from "./useStatsTabLink";
 
 /** Whether `page` is a page of the top bar (`topbar/start`, `topbar/end`): a surface of its own. */
 function isTopbarPage(page: OpenPage | null): boolean {
@@ -93,6 +94,8 @@ export function useSurfaces() {
     },
     [leaveSettings],
   );
+  // `#/ext/<extension>/stats/tab/<path>`: Stats on the extension's tab, with the path.
+  useStatsTabLink(openStats);
   /** Settings' icon: opens Settings, or, open, asks it to close. */
   const toggleSettings = useCallback(() => {
     if (settingsOpen) leaveSettings(() => {});

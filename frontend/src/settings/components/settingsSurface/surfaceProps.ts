@@ -21,10 +21,14 @@ export interface SettingsPosition {
   project?: ProjectsEntry;
 }
 
-export interface StatsOpenIntent {
-  tab: "cost";
-  pricingOpen: boolean;
-}
+/**
+ * How Stats opens when an entry asks for a place: Cost with its pricing
+ * drawer (Settings › Diagnostics), or an extension's tab (its rail key,
+ * `<extension>:<id>`) with the path of the deep link that named it.
+ */
+export type StatsOpenIntent =
+  | { tab: "cost"; pricingOpen: boolean }
+  | { tab: "extension"; key: string; path: string };
 
 export interface SettingsSurfaceProps {
   open: boolean;

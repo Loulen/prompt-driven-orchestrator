@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { formatDeepLink, formatNodeLink, formatRunLink, isDeepLink, isRunLink, parseDeepLink, parseRunLink, parseRunTarget } from "./deepLink";
+import {
+  formatDeepLink,
+  formatNodeLink,
+  formatRunLink,
+  formatStatsTabLink,
+  isDeepLink,
+  isRunLink,
+  parseDeepLink,
+  parseRunLink,
+  parseRunTarget,
+  parseStatsTabLink,
+} from "./deepLink";
 import { extensionUiModule } from "./uiModule";
 
 describe("a deep link", () => {
@@ -34,6 +45,30 @@ describe("a deep link", () => {
     expect(isDeepLink(link)).toBe(true);
     expect(isDeepLink("/#/ext/demo/topbar/end")).toBe(true);
     expect(isDeepLink("https://example.com/#/ext/demo")).toBe(false);
+  });
+});
+
+describe("a link toward an extension's Stats tab", () => {
+  it("names the extension and the path handed to its tab", () => {
+    expect(parseStatsTabLink("#/ext/trust/stats/tab/foo/bar")).toEqual({ extension: "trust", path: "foo/bar" });
+    expect(parseStatsTabLink("http://localhost:6280/#/ext/trust/stats/tab")).toEqual({ extension: "trust", path: "" });
+    expect(parseStatsTabLink("/#/ext/trust/stats/tab/")).toEqual({ extension: "trust", path: "" });
+  });
+
+  it("is no link toward a page, and a page's link is no Stats tab", () => {
+    expect(parseDeepLink("#/ext/trust/stats/tab/foo")?.location).toBeNull();
+    expect(parseStatsTabLink("#/ext/demo/topbar/end/stats/tab")).toBeNull();
+    expect(parseStatsTabLink("#/ext/trust/stats/tabs/foo")).toBeNull();
+    expect(parseStatsTabLink("#/ext/trust")).toBeNull();
+    expect(parseStatsTabLink("#/runs/r1")).toBeNull();
+  });
+
+  it("round-trips through its written form, and is followed as a deep link", () => {
+    const link = formatStatsTabLink("trust", "/delivery pipeline");
+    expect(link).toBe("#/ext/trust/stats/tab/delivery%20pipeline");
+    expect(parseStatsTabLink(link)).toEqual({ extension: "trust", path: "delivery pipeline" });
+    expect(formatStatsTabLink("trust")).toBe("#/ext/trust/stats/tab");
+    expect(isDeepLink(link)).toBe(true);
   });
 });
 

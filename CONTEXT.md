@@ -554,6 +554,16 @@ Surface **Stats** en pleine fenêtre sous la barre du haut, avec navigation lat�
 
 **Accès rapide Review** *(terme)* : bouton de la toolbar du canvas qui ouvre la page de Review du Run et porte une pastille du nombre de commentaires **en attente** (`sent` non résolus, réponses non lues incluses) — pour que la relecture se voie depuis le canvas. Il prend la place du bouton « Run repositories », et la vue **Repositories** devient un onglet du panneau info du Run (`Info | Diff | Repositories | Manager | YAML`), comme le demandait déjà #566. _Éviter_ : « sidebar Repositories » (elle n'existe plus comme surface propre).
 
+### Feedback de Run (concept de l'extension Project)
+
+**Phase d'alignement** *(terme, CORE-355)* : les Nodes d'un Pipeline qui alignent l'humain et l'agent sur l'intention avant d'implémenter (grilling, spec, découpage en tickets). Ce n'est pas un type de Node : c'est un rôle que l'auteur du Pipeline donne à certains Nodes par leur prompt. _Éviter_ : « agent d'alignement » (aucun Node ne porte ce nom).
+
+**Feedback de Run** *(terme, CORE-355)* : le signalement, par toute personne qui peut **lire** le Run, que son exécution s'est écartée de l'intention, sur le Run entier ou sur un Node précis (avec son `iter`). Il sert à l'**auteur du Pipeline**, aidé de l'Assistant de bibliothèque, pour retoucher les prompts de la phase d'alignement ; il ne change rien au Run qu'il vise ni aux Runs suivants. C'est une **Tâche** de l'extension Project, dans le Backlog de feedback du Pipeline, liée au Run : son texte est le corps, son verdict, son Pipeline et son Node sont des Propriétés, et son état est celui de la Tâche. Le core n'en sait rien ; il fournit les emplacements où l'extension le saisit et le montre (ADR draft *le feedback de run est une tâche du pm*). Sans rapport avec la Tâche métier éventuellement liée au même Run. _Éviter_ : « rapport de bug » (un bug du core), « commentaire de review » (ancré sur une ligne de diff), « avis », « note ».
+
+**Verdict d'alignement** *(terme, CORE-355)* : l'écart qu'un Feedback de Run déclare, **partiel** ou **à côté**. Il n'y a pas de verdict « aligné » : on ne dépose un feedback que pour signaler un écart, et son texte est toujours requis. _Éviter_ : « note », « satisfaction ».
+
+**Backlog de feedback** *(terme, CORE-355)* : le Backlog où naissent les Feedbacks de Run d'un Pipeline, choisi par Pipeline dans Pipeline info et gardé par l'extension Project, jamais dans le YAML du Pipeline. Un Pipeline qui n'en a pas ne reçoit pas de feedback : le geste est grisé, avec sa raison.
+
 ### Contrôles de Run (niveau Run)
 
 Trois commandes agissent sur le **Run entier** — `pause_run`, `resume_run`, `retry_all` — à ne pas confondre avec le niveau **nœud** (boutons Start/Stop/Retry du canvas, et commandes du manager).

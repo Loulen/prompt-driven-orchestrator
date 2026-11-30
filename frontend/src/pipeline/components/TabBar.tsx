@@ -209,7 +209,7 @@ export default function TabBar({
             )}
             {activeTab?.runId != null && !activeLocked ? (
               <RunSaveGroup tab={{ ...activeTab, runId: activeTab.runId }} />
-            ) : activeLocked ? null : (
+            ) : activeLocked || activeTab == null ? null : (
               <Tooltip label={activeDraft ? "Save…" : "Save"} kbd="Ctrl+S">
                 <Button
                   size="sm"

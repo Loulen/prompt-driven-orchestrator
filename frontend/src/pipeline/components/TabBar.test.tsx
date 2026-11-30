@@ -188,6 +188,14 @@ describe("TabBar Save on a run tab (ADR-0085)", () => {
     expect(save).toHaveBeenCalledWith("__run__r1");
   });
 
+  it("on the home (tabs open, none active), no Save button is shown (CORE-376)", () => {
+    seed([tab("tpl", { dirty: true })], "tpl");
+    useEditStore.setState({ activeTabId: null });
+    render(<TabBar />);
+    expect(screen.getByTestId("tab-title-tpl")).toBeInTheDocument();
+    expect(screen.queryByTestId("save-button")).toBeNull();
+  });
+
   it("a pipeline tab keeps its plain Save", () => {
     seed([tab("tpl", { dirty: true })], "tpl");
     render(<TabBar />);

@@ -134,6 +134,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Opening a Run opens its landing node: the node waiting for someone, else a failed one, else a
   running one; else the Run's panel. Once per opening: a node you click is never replaced by a
   live update.
+- The Run given to extensions follows the Selection: none while a Pipeline, a Trigger or the home
+  is selected. Leaving a Run that waits for someone for another Run no longer leaves the right
+  panel empty, and the home shows no Save button.
 
 ## 2.102.0
 

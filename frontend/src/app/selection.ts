@@ -50,6 +50,22 @@ export function selectedRunOf(selection: Selection): string | null {
   return selection.kind === "run" ? selection.runId : null;
 }
 
+/**
+ * The Run the extensions are given (their context): the Run of the Sélection,
+ * once its state is the one loaded; none when the Sélection names something
+ * else (a Pipeline, a Trigger, the home). A mounted page's tab in the centre
+ * keeps the Run it was opened over.
+ */
+export function contextRunOf<R extends { run_id: string }>(
+  selection: Selection,
+  run: R | null,
+  pageShown: boolean,
+): R | null {
+  if (!run) return null;
+  if (selection.kind === "run") return selection.runId === run.run_id ? run : null;
+  return selection.kind === "home" && pageShown ? run : null;
+}
+
 /** The Pipeline whose row is highlighted: not when a Trigger opened it (the Trigger's is). */
 export function selectedPipelineOf(selection: Selection): string | null {
   return selection.kind === "pipeline" ? selection.id : null;

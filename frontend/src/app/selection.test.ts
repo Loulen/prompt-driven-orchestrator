@@ -6,6 +6,7 @@ import { formatPipelineLink, parsePipelineLink } from "../shared/extensions/deep
 import {
   addressOf,
   addressShows,
+  contextRunOf,
   HOME,
   isBareAddress,
   selectedPipelineOf,
@@ -119,5 +120,25 @@ describe("the Pipeline link", () => {
     expect(parsePipelineLink("#/pipelines/deploy")).toBeNull();
     expect(parsePipelineLink("#/pipelines/repo/deploy/extra")).toBeNull();
     expect(parsePipelineLink("#/runs/r1")).toBeNull();
+  });
+});
+
+describe("contextRunOf: the Run the extensions are given", () => {
+  const r1 = { run_id: "r1" };
+
+  it("is the Run of the Sélection, once its state is the one loaded", () => {
+    expect(contextRunOf({ kind: "run", runId: "r1" }, r1, false)).toBe(r1);
+    expect(contextRunOf({ kind: "run", runId: "r2" }, r1, false)).toBeNull();
+  });
+
+  it("is none when the Sélection is a Pipeline, a Trigger or the home", () => {
+    expect(contextRunOf({ kind: "pipeline", scope: "instance", id: "p" }, r1, false)).toBeNull();
+    expect(contextRunOf({ kind: "trigger", triggerId: "t", scope: "instance", pipelineId: "p" }, r1, false)).toBeNull();
+    expect(contextRunOf(HOME, r1, false)).toBeNull();
+  });
+
+  it("stays the Run a mounted page's tab was opened over", () => {
+    expect(contextRunOf(HOME, r1, true)).toBe(r1);
+    expect(contextRunOf(HOME, null, true)).toBeNull();
   });
 });

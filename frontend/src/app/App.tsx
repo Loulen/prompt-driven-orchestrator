@@ -27,7 +27,7 @@ import { useAppTour } from "./useAppTour";
 import { useRunNavigation } from "./useRunNavigation";
 import { useMountedPageShell } from "./usePageLink";
 import { useGuideNavigation } from "./useGuideNavigation";
-import { selectedPipelineOf, selectedRunOf, selectedTriggerOf } from "./selection";
+import { contextRunOf, selectedPipelineOf, selectedRunOf, selectedTriggerOf } from "./selection";
 import { useShellSelection } from "./useShellSelection";
 import { useEditorHotkeys } from "./useEditorHotkeys";
 import { useLaunchActions } from "./useLaunchActions";
@@ -226,7 +226,7 @@ export default function App() {
   return (
     <>
     {/* ADR-0081 #29: every extension contribution receives the selected Run and its Projet. */}
-    <ExtensionContextProvider selectedRun={selectedRun} runs={runs} projects={projects}>
+    <ExtensionContextProvider selectedRun={contextRunOf(selected, selectedRun, activePage != null)} runs={runs} projects={projects}>
     <div className="flex h-full flex-col bg-surface-0 text-text">
       <TopBar {...surfaces.topBar} onNewRun={() => openNewRunModal({ kind: "run" })} onHome={handleHome} />
       <main className="min-h-0 flex-1">

@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.97.0
 
 - Native questions: under a harness that declares a native question tool (today Claude Code,
   `AskUserQuestion`), a node turns "Awaiting you" as soon as the dialog opens, with the first

@@ -2339,6 +2339,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdo-runner"
+version = "2.97.0"
+dependencies = [
+ "anyhow",
+ "pdo-harness",
+ "pdo-kernel",
+ "pdo-sandbox",
+ "pdo-session",
+ "pdo-workspace",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "pdo-sandbox"
 version = "2.97.0"
 dependencies = [

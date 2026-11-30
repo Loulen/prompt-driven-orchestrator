@@ -1,0 +1,32 @@
+[package]
+# The `runner` bounded context (ADR-0079): the runner contract between the
+# decision side of a Run (scheduler, event log, routing) and its execution
+# (processes, worktrees, containers), its guarantees, and its first
+# implementation, the embedded Runner, which runs inside the daemon over an
+# in-memory transport. Hexagonal inside: `domain/` (the contract's messages,
+# the pure guarantees), `application/` (the `Runner` port, the link, the
+# transport port), `adapters/` (the in-memory transport, the embedded Runner).
+name = "pdo-runner"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "PDO's runner context: the versioned runner contract, its guarantees, and the embedded Runner"
+publish = false
+
+[dependencies]
+pdo-kernel.workspace = true
+pdo-harness.workspace = true
+pdo-sandbox.workspace = true
+pdo-session.workspace = true
+pdo-workspace.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+tempfile.workspace = true

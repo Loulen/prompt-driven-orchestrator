@@ -1,0 +1,171 @@
+//! The embedded Runner: the execution of a Run inside the daemon — tmux on
+//! the daemon's private socket, git worktrees and merges, the Docker
+//! container of a sandboxed Run. It implements the whole
+//! [`crate::application::Runner`] port; the decision side never reaches the
+//! mechanics but through it.
+
+mod launch;
+mod reads;
+mod sandbox;
+mod sessions;
+mod workspaces;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use pdo_sandbox::application::ports::SandboxProfileRepository;
+use pdo_session::application::ports::Tmux;
+
+use crate::application::transport::EventSink;
+use crate::application::Runner;
+use crate::domain::contract::{
+    negotiate, AttemptKey, EventSeq, Hello, LiveAttempt, ProtocolMismatch, RunnerEvent, Sequenced,
+    Welcome, PROTOCOL_VERSION,
+};
+use crate::domain::guarantees::{LaunchRegistry, Outbox};
+
+/// The name the embedded Runner goes by on the link.
+pub const EMBEDDED_RUNNER: &str = "embedded";
+
+/// The daemon's knobs the embedded Runner reads.
+#[derive(Debug, Clone, Default)]
+pub struct EmbeddedOptions {
+    /// The daemon's port: a session calls home on it.
+    pub daemon_port: u16,
+    /// Replaces the harness tail of a node session (per-daemon test seam).
+    pub tmux_cmd_override: Option<String>,
+    /// Replaces the `docker` binary of the sandbox wiring (per-daemon test seam).
+    pub docker_cmd_override: Option<String>,
+    /// Replaces `$HOME` for the sandbox staging and the harness descriptors.
+    pub sandbox_home_override: Option<PathBuf>,
+}
+
+/// The embedded Runner.
+pub struct EmbeddedRunner {
+    tmux: Arc<dyn Tmux>,
+    profiles: Arc<dyn SandboxProfileRepository>,
+    options: EmbeddedOptions,
+    launches: Mutex<LaunchRegistry>,
+    outbox: Mutex<Outbox>,
+    sink: Arc<dyn EventSink>,
+    /// Serializes the merge-back of a delivery into a Run's branch.
+    merge_lock: tokio::sync::Mutex<()>,
+}
+
+impl EmbeddedRunner {
+    pub fn new(
+        tmux: Arc<dyn Tmux>,
+        profiles: Arc<dyn SandboxProfileRepository>,
+        sink: Arc<dyn EventSink>,
+        options: EmbeddedOptions,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            tmux,
+            profiles,
+            options,
+            launches: Mutex::new(LaunchRegistry::default()),
+            outbox: Mutex::new(Outbox::default()),
+            sink,
+            merge_lock: tokio::sync::Mutex::new(()),
+        })
+    }
+
+    pub fn options(&self) -> &EmbeddedOptions {
+        &self.options
+    }
+
+    fn docker_bin(&self) -> &str {
+        self.options
+            .docker_cmd_override
+            .as_deref()
+            .unwrap_or("docker")
+    }
+
+    fn outbox(&self) -> std::sync::MutexGuard<'_, Outbox> {
+        self.outbox.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn launches(&self) -> std::sync::MutexGuard<'_, LaunchRegistry> {
+        self.launches.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Number `event`, keep it when reliable, and send it.
+    fn emit(&self, event: RunnerEvent) -> Sequenced {
+        let sequenced = self.outbox().push(event);
+        self.sink.send(sequenced.clone());
+        sequenced
+    }
+
+    /// Number `event` and keep it when reliable, without sending it: the
+    /// caller answers with it directly (the reply of a command).
+    fn record(&self, event: RunnerEvent) -> Sequenced {
+        self.outbox().push(event)
+    }
+}
+
+impl Runner for EmbeddedRunner {
+    fn hello(&self, hello: &Hello) -> Result<Welcome, ProtocolMismatch> {
+        let protocol = negotiate(hello, &[PROTOCOL_VERSION])?;
+        Ok(Welcome {
+            protocol,
+            runner: EMBEDDED_RUNNER.to_string(),
+        })
+    }
+
+    fn ack(&self, seq: EventSeq) {
+        self.outbox().ack(seq);
+    }
+
+    fn resend_unacknowledged(&self) {
+        let pending = self.outbox().unacknowledged();
+        for event in pending {
+            self.sink.send(event);
+        }
+    }
+
+    fn inventory(&self, candidates: &[(AttemptKey, String)]) -> Vec<LiveAttempt> {
+        candidates
+            .iter()
+            .map(|(key, session)| LiveAttempt {
+                key: key.clone(),
+                session_alive: self.tmux.session_exists(session),
+            })
+            .collect()
+    }
+
+    fn launch_node(
+        &self,
+        command: &crate::domain::contract::NodeCommand,
+    ) -> Result<(), crate::application::LaunchError> {
+        launch::launch_node(self, command)
+    }
+
+    fn launch_infra_session(
+        &self,
+        command: &crate::domain::contract::NodeCommand,
+    ) -> anyhow::Result<()> {
+        launch::spawn_session(self, command)
+    }
+
+    fn resume_node(&self, command: &crate::domain::contract::ResumeCommand) -> anyhow::Result<()> {
+        launch::resume_node(self, command)
+    }
+
+    fn release(&self, key: &AttemptKey) {
+        self.launches().release(key);
+    }
+
+    fn forget_run(&self, run_id: &str) {
+        self.launches().forget_run(run_id);
+    }
+
+    fn unacknowledged(&self) -> Vec<Sequenced> {
+        self.outbox().unacknowledged()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support;
+
+#[cfg(test)]
+mod tests;

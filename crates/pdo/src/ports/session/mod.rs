@@ -151,8 +151,11 @@ mod tests {
     /// projection folds them under the same names.
     #[test]
     fn the_wait_causes_are_the_ones_the_projection_folds() {
-        use pdo_session::domain::declared_wait::{CAUSE_COMPLETION_NOT_RELEASED, CAUSE_DECLARED};
+        use pdo_session::domain::declared_wait::{
+            CAUSE_COMPLETION_NOT_RELEASED, CAUSE_DECLARED, CAUSE_TURN_ENDED,
+        };
         assert_eq!(CAUSE_DECLARED, event_log::AWAITING_CAUSE_DECLARED);
+        assert_eq!(CAUSE_TURN_ENDED, event_log::AWAITING_CAUSE_TURN_ENDED);
         assert_eq!(
             CAUSE_COMPLETION_NOT_RELEASED,
             event_log::AWAITING_CAUSE_COMPLETION_NOT_RELEASED
@@ -884,6 +887,119 @@ mod tests {
         let n = t.events(run_id).await.len();
         assert!(!lift_on_answer(&t, run_id).await);
         assert_eq!(t.events(run_id).await.len(), n);
+    }
+
+    /// The harness's turn end, through the session context's use case — what
+    /// `POST …/wait-user/turn-ended` runs (CORE-364). Whether it declared.
+    async fn turn_end(t: &TestContexts, run_id: &str, node_id: &str) -> bool {
+        t.contexts
+            .session
+            .declare_wait()
+            .on_turn_end(&pdo_kernel::Actor::LocalOperator, run_id, node_id, 1)
+            .await
+            .expect("a turn end on a live node is never refused")
+            == pdo_session::domain::declared_wait::DeclareOutcome::Declared
+    }
+
+    #[tokio::test]
+    async fn the_turn_end_of_an_interactive_node_declares_the_wait_and_a_typed_answer_lifts_it() {
+        let t = with_alive_sessions().await;
+        let run_id = "20261130-100000-7e0d001";
+        seed_started_node(&t, run_id, true).await;
+
+        assert!(turn_end(&t, run_id, "griller").await);
+        let waiting = projected(&t, run_id).await;
+        assert_eq!(waiting.status, event_log::RunStatus::AwaitingUser);
+        let node = &waiting.nodes["griller"];
+        assert_eq!(node.status, event_log::NodeStatus::AwaitingUser);
+        let info = node.awaiting.as_ref().expect("awaiting info");
+        assert_eq!(info.cause, event_log::AWAITING_CAUSE_TURN_ENDED);
+        assert!(info.message.is_none(), "the banner has its own words");
+        assert!(waiting.awaiting_reason_code.is_none(), "no incident");
+
+        // A second turn end finds the wait shown: nothing written.
+        let n = t.events(run_id).await.len();
+        assert!(!turn_end(&t, run_id, "griller").await);
+        assert_eq!(t.events(run_id).await.len(), n);
+
+        // The user's typed answer lifts it, as any declared wait.
+        let session = pdo_session::domain::names::node_session_name(run_id, "griller", 1);
+        note_pty_input(&t, &session, b"the strip\r").await;
+        let lifted = projected(&t, run_id).await;
+        assert_eq!(lifted.status, event_log::RunStatus::Running);
+        assert!(lifted.nodes["griller"].awaiting.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_turn_end_never_replaces_a_wait_already_declared() {
+        let t = with_alive_sessions().await;
+        let run_id = "20261130-100000-7e0d002";
+        seed_started_node(&t, run_id, true).await;
+        let _ = post_wait_user(
+            &t,
+            run_id,
+            "griller",
+            serde_json::json!({ "iter": 1, "message": "Strip or card?" }),
+        )
+        .await;
+        let n = t.events(run_id).await.len();
+        assert!(!turn_end(&t, run_id, "griller").await);
+        assert_eq!(t.events(run_id).await.len(), n, "nothing written");
+        let still = projected(&t, run_id).await;
+        let info = still.nodes["griller"].awaiting.as_ref().unwrap();
+        assert_eq!(info.cause, event_log::AWAITING_CAUSE_DECLARED);
+        assert_eq!(info.message.as_deref(), Some("Strip or card?"));
+        assert_eq!(still.awaiting_reason.as_deref(), Some("Strip or card?"));
+    }
+
+    #[tokio::test]
+    async fn the_turn_end_after_a_refused_completion_keeps_its_wait_and_the_release_lifts_it() {
+        let t = with_alive_sessions().await;
+        let run_id = "20261130-100000-7e0d003";
+        seed_started_node(&t, run_id, true).await;
+        // The `Stop` hook with turn-end auto-completion: `pdo complete --auto`,
+        // refused on the unreleased node, then the turn end.
+        complete_node_iteration(
+            &t.contexts.run,
+            run_id.into(),
+            "griller".into(),
+            1,
+            CompletionSource::StopHook,
+        )
+        .await;
+        assert!(!turn_end(&t, run_id, "griller").await);
+        assert_eq!(
+            projected(&t, run_id).await.nodes["griller"]
+                .awaiting
+                .as_ref()
+                .unwrap()
+                .cause,
+            event_log::AWAITING_CAUSE_COMPLETION_NOT_RELEASED
+        );
+
+        // A turn-end wait lifts on the release too.
+        let run_id = "20261130-100000-7e0d004";
+        seed_started_node(&t, run_id, true).await;
+        assert!(turn_end(&t, run_id, "griller").await);
+        let response = release_node_completion(&t.contexts.run, run_id, "griller", 1, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let released = projected(&t, run_id).await;
+        assert_eq!(released.status, event_log::RunStatus::Running);
+        assert!(released.nodes["griller"].awaiting.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_turn_end_of_a_non_interactive_node_declares_nothing() {
+        let t = with_alive_sessions().await;
+        let run_id = "20261130-100000-7e0d005";
+        seed_started_node(&t, run_id, false).await;
+        let n = t.events(run_id).await.len();
+        assert!(!turn_end(&t, run_id, "griller").await);
+        assert_eq!(t.events(run_id).await.len(), n);
+        assert_eq!(
+            projected(&t, run_id).await.status,
+            event_log::RunStatus::Running
+        );
     }
 
     #[tokio::test]

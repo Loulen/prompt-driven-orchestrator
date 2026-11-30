@@ -40,7 +40,7 @@ mod tests {
     use pdo_run::domain::event::{Event, EventKind};
     use pdo_run::domain::state::{
         AWAITING_CAUSE_CHILD_AWAITING, AWAITING_CAUSE_COMPLETION_NOT_RELEASED,
-        AWAITING_CAUSE_DECLARED,
+        AWAITING_CAUSE_DECLARED, AWAITING_CAUSE_TURN_ENDED,
     };
     use pretty_assertions::assert_eq;
     use serde_json::Value;
@@ -102,6 +102,18 @@ mod tests {
             event("10:10", EventKind::NodeCompleted, "chat", Value::Null),
         ];
         assert_eq!(waited(&events, "chat"), 3.0 * MIN);
+    }
+
+    #[test]
+    fn a_turn_end_wait_counts_like_a_declared_one() {
+        // CORE-364: the harness's turn end gave the hand back to the human.
+        let events = [
+            event("10:00", EventKind::NodeStarted, "chat", Value::Null),
+            awaiting("10:01", "chat", AWAITING_CAUSE_TURN_ENDED),
+            event("10:03", EventKind::NodeResumed, "chat", Value::Null),
+            event("10:10", EventKind::NodeCompleted, "chat", Value::Null),
+        ];
+        assert_eq!(waited(&events, "chat"), 2.0 * MIN);
     }
 
     #[test]

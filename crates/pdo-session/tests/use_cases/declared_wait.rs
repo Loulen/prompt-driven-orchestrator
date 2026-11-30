@@ -32,6 +32,7 @@ fn running(awaiting: Option<AwaitingMarker>) -> WaitFacts {
             iterations: vec![IterationFacts {
                 iter: 1,
                 holds_session: true,
+                interactive: false,
             }],
         }),
     }
@@ -205,6 +206,83 @@ async fn the_daemon_declares_a_refused_completion_without_asking_the_extensions(
     let awaiting = world.waits.awaiting.lock().unwrap().clone();
     assert_eq!(awaiting[0].3["cause"], CAUSE_COMPLETION_NOT_RELEASED);
     assert_eq!(awaiting[0].3["message"], COMPLETION_NOT_RELEASED_MESSAGE);
+}
+
+/// `running(…)` on an interactive node.
+fn interactive(mut facts: WaitFacts) -> WaitFacts {
+    if let Some(node) = facts.node.as_mut() {
+        for attempt in &mut node.iterations {
+            attempt.interactive = true;
+        }
+    }
+    facts
+}
+
+#[tokio::test]
+async fn the_turn_end_of_an_interactive_node_is_authorized_then_declares_the_wait() {
+    let world = World::new(interactive(running(None)), Host::allowing());
+    let outcome = world
+        .declare()
+        .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert_eq!(outcome, Ok(DeclareOutcome::Declared));
+    let asked = world.host.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].verb, Verb::Action("wait_user".into()));
+    let awaiting = world.waits.awaiting.lock().unwrap().clone();
+    assert_eq!(
+        awaiting,
+        vec![(
+            RUN.to_string(),
+            "griller".to_string(),
+            1,
+            serde_json::json!({ "cause": "turn_ended" })
+        )]
+    );
+}
+
+#[tokio::test]
+async fn the_turn_end_never_replaces_a_wait_nor_waits_on_a_non_interactive_node() {
+    let declared = AwaitingMarker {
+        cause: "declared".into(),
+        message: Some("q?".into()),
+    };
+    for facts in [interactive(running(Some(declared))), running(None)] {
+        let world = World::new(facts, Host::allowing());
+        assert_eq!(
+            world
+                .declare()
+                .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+                .await,
+            Ok(DeclareOutcome::Noop)
+        );
+        assert!(world.waits.awaiting.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_refused_turn_end_writes_nothing() {
+    let world = World::new(interactive(running(None)), Host::refusing());
+    let outcome = world
+        .declare()
+        .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert!(matches!(outcome, Err(DeclareWaitError::Refused(_))));
+    assert!(world.waits.awaiting.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_turn_end_wait_is_lifted_by_a_typed_answer() {
+    let marker = AwaitingMarker {
+        cause: "turn_ended".into(),
+        message: None,
+    };
+    let world = World::new(interactive(running(Some(marker))), Host::allowing());
+    let session = node_session_name(RUN, "griller", 1);
+    let lift = world.lift();
+    lift.note_input(&Actor::LocalOperator, &session, b"go on\r")
+        .await;
+    assert_eq!(world.waits.resumed.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]

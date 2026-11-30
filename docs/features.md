@@ -208,7 +208,11 @@ run turn **awaiting you**, with the question on the banner. You reply in the nod
 your Enter lifts the wait. PDO never infers a wait from a silence. Under a harness with a native
 question tool (Claude Code's pick-list dialog), the dialog itself declares the wait, its first
 question on the banner, and your choice with the arrows and Enter lifts it; Esc keeps the wait.
-The node's completion is guarded until you release it (« Auto-approve when ready », in the menu of
+Under a harness that signals its turn end (Claude Code), an agent that ends its turn hands the node
+back to you as well: the node turns awaiting you with « The agent finished its turn and waits for
+you » on the banner, even when it asked in prose and forgot `pdo wait-user`. That turn end never
+replaces a wait already declared, and a node that is not interactive never waits on it. The node's
+completion is guarded until you release it (« Auto-approve when ready », in the menu of
 **Approve ▾**) or approve it (**Approve**, greyed while a declared output is missing).
 
 Any node can launch runs itself: `pdo run create` starts a child pipeline (the same one, or
@@ -224,7 +228,8 @@ start.
 Decisions: [ADR-0064](adr/0064-la-provenance-parent-enfant-est-mecanique-et-la-liaison-orchestrateur-est-forte.md),
 [ADR-0068](adr/0068-la-liberation-de-la-completion-est-une-garde-du-daemon-pas-un-message-dans-le-pane.md),
 [ADR-0069](adr/0069-l-attente-utilisateur-est-declaree-par-l-agent-et-le-suivi-des-enfants-est-un-pull-bloquant.md),
-[the native question tool](adr/0110-l-outil-de-question-natif-declare-et-leve-l-attente-par-les-hooks-du-harnais.md).
+[the native question tool](adr/0110-l-outil-de-question-natif-declare-et-leve-l-attente-par-les-hooks-du-harnais.md),
+[the turn end](adr/draft-la-fin-de-tour-d-un-noeud-interactif-declare-l-attente.md).
 Commands: [`pdo wait-user`, `pdo run create`, `pdo run wait`](reference/cli.md#cli-commands).
 
 ## Agent profiles

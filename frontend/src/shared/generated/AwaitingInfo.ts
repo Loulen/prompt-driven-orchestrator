@@ -6,7 +6,8 @@
 export type AwaitingInfo = { 
 /**
  * `declared` (`pdo wait-user`), `completion_not_released` (a refused
- * `pdo complete` on an unreleased interactive node), `children_pending`
+ * `pdo complete` on an unreleased interactive node), `turn_ended` (the
+ * harness signalled the turn end of an interactive node), `children_pending`
  * (the orchestrator binding marker, ADR-0064) or `child_awaiting` (derived
  * on read from an awaiting child run, never written to this run's log).
  */

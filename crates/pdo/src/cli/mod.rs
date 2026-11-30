@@ -91,6 +91,11 @@ pub enum Commands {
         /// for agents.
         #[arg(long, hide = true, conflicts_with_all = ["message", "hook"])]
         lift: bool,
+        /// Run by the harness's hook on a turn end: an interactive node now
+        /// waits on its user, unless it already waits (CORE-364). Not for
+        /// agents.
+        #[arg(long, hide = true, conflicts_with_all = ["message", "hook", "lift"])]
+        turn_ended: bool,
     },
     /// Graceful no-op: there is legitimately nothing to do, so end the run as
     /// `skipped` instead of `failed`. Use when the input/pool is empty, NOT for

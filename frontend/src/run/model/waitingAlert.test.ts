@@ -46,6 +46,20 @@ describe("waitingTransitionOf: a live transition to a human wait", () => {
     expect(waitingTransitionOf(event("node_awaiting_user", null))?.reason).toBe("declared");
   });
 
+  it("reads the turn end of an interactive node as a wait on the human", () => {
+    expect(waitingTransitionOf(event("node_awaiting_user", { cause: "turn_ended" }))).toEqual({
+      reason: "turn",
+      runId: "r1",
+      nodeId: "ask",
+      iter: 2,
+      message: null,
+    });
+    expect(decideWaitingAlert(input({ message: event("node_awaiting_user", { cause: "turn_ended" }) }))).toMatchObject({
+      notify: true,
+      chime: "rising",
+    });
+  });
+
   it("reads a completion not released, and an incident park of a node or of the Run", () => {
     expect(waitingTransitionOf(event("node_awaiting_user", { cause: "completion_not_released" }))?.reason).toBe("completion");
     expect(waitingTransitionOf(event("node_interrupted", { reason: "session_died: the session crashed" }))).toMatchObject({
@@ -116,6 +130,11 @@ describe("the notification", () => {
     expect(buildNotificationSpec(completion, labels)).toMatchObject({
       title: "implement is done, waiting for your go",
       body: "core-219-alerts · Approve to complete it",
+    });
+    const turn = waitingTransitionOf(event("node_awaiting_user", { cause: "turn_ended" }))!;
+    expect(buildNotificationSpec(turn, labels)).toMatchObject({
+      title: "implement is waiting for you",
+      body: "core-219-alerts · The agent finished its turn",
     });
     const incident = waitingTransitionOf(event("node_interrupted", { reason: "session_died: the session crashed" }))!;
     expect(buildNotificationSpec(incident, { runName: "nightly-triage", nodeName: "deploy" })).toMatchObject({

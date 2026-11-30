@@ -130,7 +130,8 @@ pub struct NodeState {
 #[ts(export)]
 pub struct AwaitingInfo {
     /// `declared` (`pdo wait-user`), `completion_not_released` (a refused
-    /// `pdo complete` on an unreleased interactive node), `children_pending`
+    /// `pdo complete` on an unreleased interactive node), `turn_ended` (the
+    /// harness signalled the turn end of an interactive node), `children_pending`
     /// (the orchestrator binding marker, ADR-0064) or `child_awaiting` (derived
     /// on read from an awaiting child run, never written to this run's log).
     pub cause: String,
@@ -152,6 +153,8 @@ pub struct AwaitingInfo {
 /// Cause slugs of [`AwaitingInfo`].
 pub const AWAITING_CAUSE_DECLARED: &str = "declared";
 pub const AWAITING_CAUSE_COMPLETION_NOT_RELEASED: &str = "completion_not_released";
+/// The harness signalled the turn end of an interactive node (CORE-364).
+pub const AWAITING_CAUSE_TURN_ENDED: &str = "turn_ended";
 pub const AWAITING_CAUSE_CHILD_AWAITING: &str = "child_awaiting";
 
 /// The `awaiting_reason_code`s of a Run its routing parked

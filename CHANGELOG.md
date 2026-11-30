@@ -87,6 +87,21 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   forgotten Run, `None`.
 - Run toolbar: the extensions' `run/toolbar` actions now open the group of Review and Pipeline
   info, with no separator of their own, right before Review.
+## Unreleased
+
+- Turn end of an interactive node: under a harness that signals its turn end (today Claude Code,
+  through its `Stop` hook), an interactive node whose agent ends its turn turns "Awaiting you", and
+  its Run with it, even when the agent asked its question in prose without `pdo wait-user`. The
+  banner reads "The agent finished its turn and waits for you"; the waiting alerts (notification
+  and chime) ring for it. A wait already declared (`pdo wait-user`, a native question, a refused
+  completion) is never replaced, its message and cause kept; a non-interactive node never waits on
+  its turn end. The typed answer, the completion release and every other lift of a declared wait
+  lift it, and Stats › Performance counts it as waiting time. New wait cause in the event log,
+  `turn_ended`.
+- The `--settings` file of a `claude` node now always carries a `Stop` hook, which runs
+  `pdo wait-user --turn-ended` (a mode out of the help, for the hook only), after
+  `pdo complete --auto` when turn-end auto-completion is on. New route
+  `POST /runs/{run_id}/nodes/{node_id}/wait-user/turn-ended`.
 
 ## 2.97.0
 

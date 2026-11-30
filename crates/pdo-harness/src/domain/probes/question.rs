@@ -39,6 +39,20 @@ pub const QUESTION_DECLARE_COMMAND: &str = "pdo wait-user --hook; exit 0";
 /// token's node, nothing else. `; exit 0` for the same reason.
 pub const QUESTION_LIFT_COMMAND: &str = "pdo wait-user --lift; exit 0";
 
+/// The command of the `Stop` hook of a claude node without turn-end
+/// auto-completion (CORE-364): its turn end declares the `turn_ended` wait — the
+/// daemon keeps it to an interactive node with no wait already shown.
+/// `; exit 0` unconditionally: a `Stop` hook only forces the turn to continue on
+/// `exit 2`.
+pub const TURN_END_WAIT_COMMAND: &str = "pdo wait-user --turn-ended; exit 0";
+
+/// The same with turn-end auto-completion (ADR-0043): `pdo complete --auto`
+/// first, then the wait. A completion granted leaves no session to wait in; one
+/// refused on an unreleased interactive node already declared its own wait,
+/// which the turn end never replaces.
+pub const TURN_END_COMPLETE_THEN_WAIT_COMMAND: &str =
+    "pdo complete --auto; pdo wait-user --turn-ended; exit 0";
+
 /// The native question tool `harness` declares, or `None` (no hook armed; the
 /// agent asks in text and the keystroke lifts the wait, as before). A dispatch
 /// point (ADR-0051): read off the catalogue, never off the name — a
@@ -57,14 +71,16 @@ fn hook_entry(matcher: &str, command: &str) -> serde_json::Value {
 }
 
 /// The claude-format settings body that frames `tool` with its two hooks, plus
-/// the turn-end `Stop` hook when `with_stop_hook` (ADR-0043).
-pub fn question_settings_json(tool: QuestionTool, with_stop_hook: bool) -> String {
+/// the `Stop` hook of the turn end: it declares the `turn_ended` wait (CORE-364),
+/// after `pdo complete --auto` when `autocomplete_turn_end` (ADR-0043).
+pub fn question_settings_json(tool: QuestionTool, autocomplete_turn_end: bool) -> String {
     let mut hooks = serde_json::Map::new();
-    if with_stop_hook {
-        let stop: serde_json::Value =
-            serde_json::from_str(STOP_HOOK_SETTINGS_JSON).expect("the Stop hook JSON parses");
-        hooks.insert("Stop".into(), stop["hooks"]["Stop"].clone());
-    }
+    let stop = if autocomplete_turn_end {
+        TURN_END_COMPLETE_THEN_WAIT_COMMAND
+    } else {
+        TURN_END_WAIT_COMMAND
+    };
+    hooks.insert("Stop".into(), hook_entry("", stop));
     hooks.insert(
         tool.before_hook.into(),
         hook_entry(tool.tool_name, QUESTION_DECLARE_COMMAND),
@@ -93,7 +109,6 @@ mod tests {
     fn the_settings_frame_the_tool_with_both_hooks_each_ending_on_exit_zero() {
         let v: serde_json::Value =
             serde_json::from_str(&question_settings_json(CLAUDE_QUESTION_TOOL, false)).unwrap();
-        assert!(v["hooks"].get("Stop").is_none());
         let before = &v["hooks"]["PreToolUse"][0];
         assert_eq!(before["matcher"], "AskUserQuestion");
         assert_eq!(
@@ -107,14 +122,21 @@ mod tests {
     }
 
     #[test]
-    fn the_stop_hook_joins_the_question_hooks_when_turn_end_is_on() {
-        let v: serde_json::Value =
-            serde_json::from_str(&question_settings_json(CLAUDE_QUESTION_TOOL, true)).unwrap();
+    fn the_turn_end_declares_the_wait_with_and_without_auto_completion() {
+        let stop = |autocomplete: bool| {
+            let v: serde_json::Value =
+                serde_json::from_str(&question_settings_json(CLAUDE_QUESTION_TOOL, autocomplete))
+                    .unwrap();
+            assert!(v["hooks"]["PreToolUse"].is_array());
+            assert!(v["hooks"]["PostToolUse"].is_array());
+            assert_eq!(v["hooks"]["Stop"][0]["matcher"], "");
+            assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["type"], "command");
+            v["hooks"]["Stop"][0]["hooks"][0]["command"].clone()
+        };
+        assert_eq!(stop(false), "pdo wait-user --turn-ended; exit 0");
         assert_eq!(
-            v["hooks"]["Stop"][0]["hooks"][0]["command"],
-            "pdo complete --auto; exit 0"
+            stop(true),
+            "pdo complete --auto; pdo wait-user --turn-ended; exit 0"
         );
-        assert!(v["hooks"]["PreToolUse"].is_array());
-        assert!(v["hooks"]["PostToolUse"].is_array());
     }
 }

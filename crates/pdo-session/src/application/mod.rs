@@ -9,6 +9,7 @@ pub mod declared_wait;
 pub mod hosted;
 pub mod ignore_size;
 pub mod launch;
+pub mod lift_wait;
 pub mod messages;
 pub mod native_answer;
 pub mod open_shell;

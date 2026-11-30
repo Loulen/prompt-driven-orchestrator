@@ -45,6 +45,7 @@ fn facts(iter: i64, cause: Option<&str>) -> WaitFacts {
                 .map(|i| IterationFacts {
                     iter: i,
                     holds_session: i == iter,
+                    interactive: false,
                 })
                 .collect(),
         }),

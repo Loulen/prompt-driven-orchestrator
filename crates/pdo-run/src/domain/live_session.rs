@@ -30,6 +30,7 @@ pub fn wait_facts(run: &RunState, node_id: &str) -> WaitFacts {
                 .map(|a| IterationFacts {
                     iter: a.iter,
                     holds_session: a.status.holds_session(),
+                    interactive: a.interactive,
                 })
                 .collect(),
         }),

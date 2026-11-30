@@ -3,7 +3,9 @@
 //! `POST /sessions/{session_id}/wait-user`, the same from the agent of a
 //! Session hébergée (ADR-0092); and
 //! `POST /runs/{run_id}/nodes/{node_id}/wait-user/lift`, the harness's hook once
-//! the user answered its native question tool (CORE-349).
+//! the user answered its native question tool (CORE-349); and
+//! `POST /runs/{run_id}/nodes/{node_id}/wait-user/turn-ended`, the harness's
+//! turn end on an interactive node (CORE-364).
 
 use std::sync::Arc;
 
@@ -59,7 +61,7 @@ pub(super) async fn declare(
     }
 }
 
-/// The body of `wait-user/lift`.
+/// The body of `wait-user/lift` and `wait-user/turn-ended`.
 #[derive(Deserialize, Default)]
 pub(super) struct LiftRequest {
     #[serde(default)]
@@ -85,6 +87,35 @@ pub(super) async fn lift(
         Ok(lifted) => (
             StatusCode::OK,
             Json(serde_json::json!({ "ok": true, "lifted": lifted })),
+        )
+            .into_response(),
+        Err(DeclareWaitError::Refused(denied)) => denied.into_response(),
+        Err(DeclareWaitError::Wait(refusal)) => wait_refused(&refusal, &run_id, &node_id, iter),
+    }
+}
+
+/// `POST /runs/{run_id}/nodes/{node_id}/wait-user/turn-ended` — the harness's
+/// turn end (CORE-364): declares the `turn_ended` wait of an interactive node;
+/// `declared: false` on a node that is not interactive or already waits.
+pub(super) async fn turn_ended(
+    State(session): State<Arc<Session>>,
+    Extension(actor): Extension<Actor>,
+    AxumPath((run_id, node_id)): AxumPath<(String, String)>,
+    body: Option<Json<LiftRequest>>,
+) -> Response {
+    let Json(body) = body.unwrap_or_default();
+    let iter = body.iter.unwrap_or(1);
+    match session
+        .declare_wait()
+        .on_turn_end(&actor, &run_id, &node_id, iter)
+        .await
+    {
+        Ok(outcome) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "declared": outcome == DeclareOutcome::Declared,
+            })),
         )
             .into_response(),
         Err(DeclareWaitError::Refused(denied)) => denied.into_response(),

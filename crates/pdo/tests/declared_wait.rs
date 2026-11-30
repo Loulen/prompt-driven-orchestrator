@@ -554,3 +554,37 @@ async fn the_answer_to_a_native_question_lifts_a_declared_wait_over_http() {
     assert_eq!(run["nodes"]["worker"]["status"], "running");
     assert!(run["awaiting_reason"].is_null(), "{run}");
 }
+
+/// `POST …/wait-user/turn-ended`, what the harness's `Stop` hook reaches
+/// (CORE-364).
+async fn turn_ended(daemon: &TestDaemon, run_id: &str, node_id: &str) -> (u16, serde_json::Value) {
+    let resp = reqwest::Client::new()
+        .post(format!(
+            "{}/runs/{run_id}/nodes/{node_id}/wait-user/turn-ended",
+            daemon.url()
+        ))
+        .json(&serde_json::json!({ "iter": 1 }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    (status, resp.json().await.unwrap())
+}
+
+/// CORE-364: a declared wait is never replaced by the turn end (the
+/// declaration itself is covered through the real binary, `cli_wait_exit_codes`).
+#[tokio::test]
+async fn the_turn_end_declares_the_wait_of_an_interactive_node_over_http_never_over_another() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(&daemon, PARENT, None).await;
+    wait_node_status(&daemon, &run_id, "worker", "running").await;
+
+    let (status, body) = wait_user(&daemon, &run_id, "worker", Some("Strip or card?")).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = turn_ended(&daemon, &run_id, "worker").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["declared"], false, "the question stays");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"]["worker"]["awaiting"]["cause"], "declared");
+    assert_eq!(run["awaiting_reason"], "Strip or card?");
+}

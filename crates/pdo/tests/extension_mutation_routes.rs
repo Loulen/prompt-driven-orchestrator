@@ -429,6 +429,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
         ),
         call(
             "POST",
+            "/runs/{run_id}/nodes/{node_id}/wait-user/turn-ended",
+            format!("/runs/{RUN}/nodes/worker/wait-user/turn-ended"),
+            Some(json!({ "iter": 1 })),
+        ),
+        call(
+            "POST",
             "/runs/{run_id}/nodes/{node_id}/terminal-text",
             format!("/runs/{RUN}/nodes/worker/terminal-text"),
             Some(json!({ "text": "hello" })),

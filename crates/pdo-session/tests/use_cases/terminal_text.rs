@@ -36,6 +36,7 @@ fn facts(run_live: bool, is_script: bool, iter: i64, awaiting: bool) -> WaitFact
                 .map(|i| IterationFacts {
                     iter: i,
                     holds_session: i == iter,
+                    interactive: false,
                 })
                 .collect(),
         }),

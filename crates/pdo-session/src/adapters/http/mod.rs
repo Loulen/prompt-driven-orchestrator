@@ -50,6 +50,11 @@ pub fn router(session: Arc<Session>) -> Router {
             "/runs/{run_id}/nodes/{node_id}/wait-user/lift",
             post(wait::lift),
         )
+        // CORE-364: the harness's turn end declares the wait of an interactive node.
+        .route(
+            "/runs/{run_id}/nodes/{node_id}/wait-user/turn-ended",
+            post(wait::turn_ended),
+        )
         .route(
             "/runs/{run_id}/nodes/{node_id}/terminal-text",
             post(terminal_text::send),

@@ -710,6 +710,30 @@ describe("primitives", () => {
     expect(screen.getByRole("tab", { name: "Report" }).querySelector(".d-tab__n")).toBeNull();
   });
 
+  it("Tabs grey a refused tab with its reason, and keep it out of the arrow keys", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Tabs
+        label="Session"
+        value="terminal"
+        onChange={onChange}
+        items={[
+          { value: "conversation", label: "Conversation", disabledReason: "A script node has no conversation", testId: "tab-c" },
+          { value: "terminal", label: "Terminal" },
+        ]}
+      />,
+    );
+    const refused = screen.getByTestId("tab-c");
+    expect(refused).toHaveAttribute("aria-disabled", "true");
+    await user.click(refused);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("A script node has no conversation");
+    screen.getByRole("tab", { name: "Terminal" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(onChange).toHaveBeenLastCalledWith("terminal");
+  });
+
   it("Section folds from its head", async () => {
     const user = userEvent.setup();
     render(

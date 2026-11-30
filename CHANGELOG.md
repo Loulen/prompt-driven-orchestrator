@@ -87,6 +87,19 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   forgotten Run, `None`.
 - Run toolbar: the extensions' `run/toolbar` actions now open the group of Review and Pipeline
   info, with no separator of their own, right before Review.
+## Unreleased
+
+- Node panel: the panel of an agent node opens on its **Conversation**, under `Conversation |
+  Terminal` tabs at the head of the session zone. The thread is the iteration's transcript,
+  chronological and anchored at the bottom, followed live without moving a reader who scrolled up:
+  the agent's messages on the left, a person's on the right, the prompt PDO gave folded on a dotted
+  line, consecutive tool calls folded into one row (spinning on the step in progress), PDO's
+  `[pdo-runtime]` lines centred. The Terminal tab is the layout of before; the I/O, Transcript and
+  Orchestration tabs and Approve ▾ do not move. The tab chosen is part of the Actor's Appearance,
+  so another browser opens on it too; Settings › Appearance gains a "Node panel" row. A script
+  node, or a harness whose transcript PDO does not read, opens on its terminal, the Conversation
+  tab greyed with the reason. A node waiting on a dialog only its terminal shows offers "Open the
+  terminal", which switches that panel without changing the choice.
 
 ## 2.97.0
 

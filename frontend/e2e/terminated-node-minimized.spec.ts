@@ -4,7 +4,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
 import { fileURLToPath } from "node:url";
-import { cleanupRuns, runMultipart } from "./helpers";
+import { cleanupRuns, runMultipart, showTerminalTab } from "./helpers";
 
 // Layer 3b — Terminated-node default layout (#346).
 //
@@ -137,6 +137,7 @@ test("a terminated node opens minimized with the Outputs on screen, and the bar 
   const node = page.getByText("worker", { exact: true }).first();
   await expect(node).toBeVisible({ timeout: 5_000 });
   await node.click();
+  await showTerminalTab(page);
 
   const runTab = page.getByTestId("inspector-tab-run");
   if (await runTab.count()) {

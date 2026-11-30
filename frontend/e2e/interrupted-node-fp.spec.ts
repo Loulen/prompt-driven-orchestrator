@@ -5,7 +5,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
 import { fileURLToPath } from "node:url";
-import { cleanupRuns, runMultipart } from "./helpers";
+import { cleanupRuns, runMultipart, showTerminalTab } from "./helpers";
 
 // FP validation — #598 / ADR-0049: an interactive node whose tmux session dies
 // parks `interrupted` (recoverable) and the panel must now offer a way out:
@@ -130,6 +130,7 @@ async function openWorker(page: Page, runId: string) {
   const node = page.getByText("worker", { exact: true }).first();
   await expect(node).toBeVisible({ timeout: 5_000 });
   await node.click();
+  await showTerminalTab(page);
   const runTab = page.getByTestId("inspector-tab-run");
   if (await runTab.count()) await runTab.click({ timeout: 5_000 });
 }

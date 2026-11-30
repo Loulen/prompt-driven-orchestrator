@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
-import { cleanupRuns, runMultipart } from "./helpers";
+import { cleanupRuns, runMultipart, showTerminalTab } from "./helpers";
 
 // Layer 3b — Inline xterm.js terminal (refs #55, ADR 0004).
 // Verifies:
@@ -88,6 +88,7 @@ test("selecting a running node shows inline xterm terminal", async ({
   const workerNode = page.getByText("echoer", { exact: true }).first();
   await expect(workerNode).toBeVisible({ timeout: 3_000 });
   await workerNode.click();
+  await showTerminalTab(page);
 
   const terminal = page.getByTestId("tmux-terminal");
   await expect(terminal).toBeVisible({ timeout: 5_000 });
@@ -149,6 +150,7 @@ test("terminal toolbar shows expand and detach buttons", async ({
   const workerNode = page.getByText("echoer", { exact: true }).first();
   await expect(workerNode).toBeVisible({ timeout: 3_000 });
   await workerNode.click();
+  await showTerminalTab(page);
 
   const terminal = page.getByTestId("tmux-terminal");
   await expect(terminal).toBeVisible({ timeout: 5_000 });

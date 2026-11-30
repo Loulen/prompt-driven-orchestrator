@@ -1,0 +1,248 @@
+/**
+ * CORE-363: the Mode Conversation of a node's panel. An agent node opens on
+ * its Conversation — the Transcript read as a thread, no terminal mounted —
+ * under `Conversation | Terminal` tabs; the tab chosen is the Actor's
+ * Apparence. A script node, or a harness PDO does not read, shows its
+ * terminal with the Conversation greyed and saying why. « Open the terminal »
+ * switches this panel only.
+ */
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { NodeState } from "../../shared/generated/NodeState";
+import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
+import type { TranscriptPage } from "../../shared/generated/TranscriptPage";
+
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+vi.mock("../../shared/authorization/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../shared/authorization/api")>()),
+  askAuthorization: vi.fn(async (questions: unknown[]) => questions.map(() => ({ decision: "allow" }))),
+}));
+vi.mock("../../settings/api/settings", () => ({
+  fetchArtifact: vi.fn(),
+  artifactUrl: (runId: string, path: string) => `/runs/${runId}/artifact?path=${path}`,
+}));
+vi.mock("../../settings/api/agentProfiles", async () => await import("../../settings/api/settings"));
+vi.mock("../api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ...(await import("../../settings/api/settings")),
+}));
+vi.mock("../api/commands", () => ({ killNode: vi.fn(), restartNode: vi.fn() }));
+vi.mock("../api/completion", () => ({ markNodeDone: vi.fn(), releaseNodeCompletion: vi.fn() }));
+vi.mock("../api/nodes", () => ({
+  fetchPrompt: vi.fn().mockResolvedValue(""),
+  fetchNodeIO: vi.fn().mockResolvedValue({ inputs: [], outputs: [] }),
+  stopNode: vi.fn(),
+  retryNode: vi.fn(),
+  retryNodePreview: vi.fn(),
+  startNode: vi.fn(),
+}));
+vi.mock("../../workspace/api/provisioning", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../workspace/api/provisioning")>()),
+  previewProvisioning: vi.fn().mockResolvedValue({ entries: [], rules: [], conflicts: [] }),
+}));
+vi.mock("../../session/components/TmuxTerminal", () => ({
+  default: () => <div data-testid="tmux-terminal" />,
+}));
+vi.mock("../../shared/ui/resizable", () => ({
+  ResizablePanelGroup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  ResizablePanel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  ResizableHandle: () => <div />,
+}));
+const fetchTranscriptPage = vi.fn();
+vi.mock("../api/transcript", () => ({
+  fetchTranscriptPage: (...args: unknown[]) => fetchTranscriptPage(...args),
+  fetchToolCallDetail: vi.fn().mockResolvedValue({ input: "ls", output: "a\nb", diff: [], is_error: false, truncated: false }),
+}));
+const saveAppearance = vi.fn();
+vi.mock("../../settings/api/appearance", () => ({
+  fetchAppearance: vi.fn().mockResolvedValue({ appearance: null }),
+  saveAppearance: (...args: unknown[]) => saveAppearance(...args),
+}));
+
+const { default: NodeDetailPanel } = await import("./NodeDetailPanel");
+const { resetAppearance } = await import("../../hooks/useAppearance");
+const { resetUnreadable } = await import("../store/unreadableTranscripts");
+const { pinTerminalPanel } = await import("../../test/appearance");
+
+function node(overrides: Partial<NodeState> = {}): NodeState {
+  return {
+    frontmatter_retries: 0,
+    node_id: "worker",
+    harness: "claude",
+    status: "running",
+    iter: 1,
+    started_at: "2026-01-01T00:00:00Z",
+    completed_at: null,
+    failure_reason: null,
+    iterations: [],
+    ...overrides,
+  };
+}
+
+const THREAD: TranscriptEntry[] = [
+  { kind: "message", index: 0, speaker: "prompt", text: "# PDO Runtime Preamble\nDo the thing." },
+  { kind: "tool", index: 1, name: "Bash", summary: "cat output.md", status: "ok" },
+  { kind: "tool", index: 2, name: "Read", summary: "panel.tsx", status: "ok" },
+  { kind: "message", index: 3, speaker: "agent", text: "I read the **panel**." },
+  { kind: "message", index: 4, speaker: "prompt", text: "[pdo-runtime] your output is missing" },
+  { kind: "message", index: 5, speaker: "prompt", text: "Keep going" },
+  { kind: "tool", index: 6, name: "Bash", summary: "vite build", status: "pending" },
+];
+
+/** The daemon's paging: `limit` entries from `after`, the counts of the whole transcript. */
+function serve(entries: TranscriptEntry[], extra: Partial<TranscriptPage> = {}): void {
+  fetchTranscriptPage.mockReset().mockImplementation(async (_run: string, _node: string, _iter: number, after: number, limit: number) => ({
+    ...page(entries, extra),
+    entries: entries.slice(after, after + limit),
+  }));
+}
+
+function page(entries: TranscriptEntry[], extra: Partial<TranscriptPage> = {}): TranscriptPage {
+  return {
+    available: true,
+    harness: "claude",
+    entries,
+    total: entries.length,
+    messages: entries.filter((e) => e.kind === "message").length,
+    tool_calls: entries.filter((e) => e.kind === "tool").length,
+    ...extra,
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  resetAppearance();
+  resetUnreadable();
+  saveAppearance.mockReset().mockImplementation(async (document: unknown) => ({ appearance: document }));
+  serve(THREAD);
+});
+afterEach(() => {
+  localStorage.clear();
+  resetAppearance();
+});
+
+const tab = (mode: "conversation" | "terminal") => screen.getByTestId(`session-tab-${mode}`);
+
+describe("the Mode Conversation of a node's panel (CORE-363)", () => {
+  it("opens an agent node on its Conversation: the thread, no terminal", async () => {
+    render(<NodeDetailPanel node={node()} runId="r1" />);
+    expect(tab("conversation")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("tmux-terminal")).toBeNull();
+    expect(await screen.findByTestId("conversation-brief")).toHaveTextContent("Instructions PDO gave the agent");
+    // Chronological: the brief, the folded calls, the agent, PDO's line, a person, the running call.
+    const rows = screen.getByTestId("conversation-view").querySelectorAll(".ri-cv__list > *");
+    expect(Array.from(rows, (row) => row.getAttribute("data-testid"))).toEqual([
+      "conversation-brief",
+      "conversation-activity",
+      "conversation-message-agent",
+      "conversation-runtime",
+      "conversation-message-human",
+      "conversation-activity",
+    ]);
+    expect(screen.getByTestId("conversation-runtime")).toHaveTextContent("PDO: your output is missing");
+    const [done, running] = screen.getAllByTestId("conversation-activity");
+    expect(done).toHaveAttribute("data-state", "done");
+    expect(done).toHaveTextContent("Read· panel.tsx+1");
+    expect(running).toHaveAttribute("data-state", "running");
+    // The Transcript tab below is still there, the same as before.
+    expect(screen.getByTestId("detail-tabs")).toHaveTextContent("Transcript");
+  });
+
+  it("unfolds an activity into its calls, and the brief into the prompt", async () => {
+    const user = userEvent.setup();
+    render(<NodeDetailPanel node={node()} runId="r1" />);
+    const [done] = await screen.findAllByTestId("conversation-activity");
+    await user.click(done.querySelector("button")!);
+    const calls = within(screen.getByTestId("conversation-activity-calls"));
+    expect(calls.getAllByTestId("transcript-tool-toggle").map((b) => b.textContent)).toEqual([
+      expect.stringContaining("cat output.md"),
+      expect.stringContaining("panel.tsx"),
+    ]);
+    await user.click(screen.getByText("Instructions PDO gave the agent"));
+    expect(screen.getByTestId("conversation-brief-body")).toHaveTextContent("Do the thing.");
+  });
+
+  it("switches to the Terminal and writes the choice to the Actor's Apparence", async () => {
+    render(<NodeDetailPanel node={node()} runId="r1" />);
+    await screen.findByTestId("conversation-brief");
+    fireEvent.click(tab("terminal"));
+    expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
+    expect(screen.queryByTestId("conversation-view")).toBeNull();
+    await waitFor(() => expect(saveAppearance).toHaveBeenCalled());
+    expect(saveAppearance.mock.calls.at(-1)![0]).toMatchObject({ elements: { "run.node.conversation": false } });
+    fireEvent.click(tab("conversation"));
+    expect(await screen.findByTestId("conversation-view")).toBeInTheDocument();
+    await waitFor(() => expect(saveAppearance.mock.calls.at(-1)![0]).toMatchObject({ elements: {} }));
+  });
+
+  it("opens on the Terminal for an Actor who chose it", () => {
+    pinTerminalPanel();
+    render(<NodeDetailPanel node={node()} runId="r1" />);
+    expect(tab("terminal")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
+  });
+
+  it("forces the Terminal on a script node, the Conversation greyed with why", async () => {
+    render(<NodeDetailPanel node={node({ harness: undefined })} runId="r1" isScript />);
+    expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
+    const conversation = tab("conversation");
+    expect(conversation).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(conversation);
+    expect(screen.queryByTestId("conversation-view")).toBeNull();
+    await userEvent.setup().hover(conversation);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("A script node has no conversation");
+    expect(saveAppearance).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the Terminal for a harness PDO does not read, and remembers it", async () => {
+    serve([], { available: false, harness: "opencode" });
+    const { unmount } = render(<NodeDetailPanel node={node({ harness: "opencode" })} runId="r1" />);
+    expect(await screen.findByTestId("tmux-terminal")).toBeInTheDocument();
+    expect(tab("conversation")).toHaveAttribute("aria-disabled", "true");
+    unmount();
+    // The next node on that harness opens on its terminal at once.
+    render(<NodeDetailPanel node={node({ node_id: "other", harness: "opencode" })} runId="r1" />);
+    expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
+  });
+
+  it("offers « Open the terminal » while the agent is blocked in a dialog, switching this panel only", async () => {
+    const awaiting = node({
+      status: "awaiting_user",
+      awaiting: { cause: "declared", message: "Pick a layout", since: "2026-01-01T00:00:00Z" },
+    });
+    render(<NodeDetailPanel node={awaiting} runId="r1" />);
+    fireEvent.click(await screen.findByTestId("conversation-open-terminal-btn"));
+    expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
+    expect(tab("terminal")).toHaveAttribute("aria-selected", "true");
+    // The Actor's choice stays the Conversation.
+    expect(saveAppearance).not.toHaveBeenCalled();
+  });
+
+  it("offers no terminal card while the agent works, nor on a question the thread reads", async () => {
+    serve(THREAD.slice(0, 6));
+    const asked = node({
+      status: "awaiting_user",
+      awaiting: { cause: "declared", message: "Which layout?", since: "2026-01-01T00:00:00Z" },
+    });
+    const { rerender } = render(<NodeDetailPanel node={node()} runId="r1" />);
+    await screen.findByTestId("conversation-brief");
+    expect(screen.queryByTestId("conversation-open-terminal")).toBeNull();
+    rerender(<NodeDetailPanel node={asked} runId="r1" />);
+    await act(async () => {});
+    expect(screen.queryByTestId("conversation-open-terminal")).toBeNull();
+  });
+
+  it("lets a finished node's thread be read again", async () => {
+    const ended = node({ status: "completed", completed_at: "2026-01-01T01:00:00Z" });
+    serve(THREAD.slice(0, 4));
+    render(<NodeDetailPanel node={ended} runId="r1" isArchived />);
+    expect(await screen.findByTestId("conversation-message-agent")).toHaveTextContent("I read the panel.");
+    expect(screen.queryByTestId("terminal-minimized")).toBeNull();
+  });
+});

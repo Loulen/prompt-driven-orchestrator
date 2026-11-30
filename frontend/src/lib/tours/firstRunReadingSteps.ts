@@ -24,6 +24,7 @@ import {
   RELEASE_BUTTON,
   REOPEN_BUTTON,
   TERMINAL,
+  TERMINAL_TAB,
   endedBadly,
   followedNode,
   inspectorShows,
@@ -101,8 +102,8 @@ export const READING_STEPS: TourStep[] = [
     body: (o) => {
       const name = followedNode(o.app)?.name ?? "agent";
       return inspectorShows(o, followedNode(o.app))
-        ? `The inspector on the right is already showing the ${name} node — opening a Run selects the node it is running. It is the one agent of this pipeline, and that pane is its live terminal.`
-        : `Click the ${name} node. It is the one agent of this pipeline; the inspector on the right shows its live terminal.`;
+        ? `The inspector on the right is already showing the ${name} node — opening a Run selects the node it is running. It is the one agent of this pipeline, and that pane follows it live: its conversation, and its terminal one tab away.`
+        : `Click the ${name} node. It is the one agent of this pipeline; the inspector on the right follows it live.`;
     },
     target: (o) => nodeSel(followedNode(o.app)),
     waitingFor: "the agent node on the canvas",
@@ -118,8 +119,12 @@ export const READING_STEPS: TourStep[] = [
   {
     id: "talk-to-agent",
     title: "Talk to the agent",
-    body: "Click in the terminal and paste the line, then press Enter. This is the agent's own session; if it first asks whether you trust the folder, answer yes.",
-    target: () => [TERMINAL],
+    // The panel opens on the Conversation (CORE-363): the Terminal tab first.
+    body: (o) =>
+      o.present(TERMINAL)
+        ? "Click in the terminal and paste the line, then press Enter. This is the agent's own session; if it first asks whether you trust the folder, answer yes."
+        : "Click the Terminal tab: the panel opens on the conversation with the agent, and this first line goes in its terminal.",
+    target: (o) => (o.present(TERMINAL) || !o.present(TERMINAL_TAB) ? [TERMINAL] : [TERMINAL_TAB]),
     ...REOPEN_REACHABLE,
     waitingFor: "the agent's terminal in the Run inspector",
     failureHint: "The terminal is in the Run tab of the inspector, above the buttons.",

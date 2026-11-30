@@ -1364,6 +1364,20 @@ describe("the definition holds the copy rules", () => {
     expect(stepById("talk-to-agent").copyBlock).toBe(TUTORIAL_TERMINAL_LINE);
   });
 
+  /** CORE-363: the panel opens on its Conversation, the terminal one tab away:
+   *  the step lights the Terminal tab first, then the terminal. */
+  it("sends the reader to the Terminal tab when the panel shows its Conversation", () => {
+    const fake = new FakeApp();
+    const step = stepById("talk-to-agent");
+    const tab = t("session-tab-terminal");
+    fake.show(INSPECTOR_RUN, tab);
+    expect(step.target(fake.obs())).toEqual([tab]);
+    expect(stepBody(step, fake.obs())).toContain("Click the Terminal tab");
+    fake.show(TERMINAL);
+    expect(step.target(fake.obs())).toEqual([TERMINAL]);
+    expect(stepBody(step, fake.obs())).toContain("Click in the terminal");
+  });
+
   /** The card is placed beside its hole: the word « Auto » the copy points at
    *  must be inside the hole, not under the card (FP of CORE-227). */
   it("lights the Name field and the whole Auto control, word included", () => {

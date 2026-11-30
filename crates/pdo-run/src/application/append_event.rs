@@ -15,18 +15,23 @@ use crate::domain::event::{Event, EventKind};
 use crate::domain::projection::project;
 use crate::domain::run_names::RunNameBook;
 use crate::domain::run_projects::RunProjects;
+use crate::domain::run_worktrees::RunWorktreeBook;
 use crate::domain::transition_guard::{validate_transition, Verdict};
 
 pub struct AppendEvent {
     store: Arc<dyn EventStore>,
     bus: Arc<dyn EventBus>,
     run_names: Arc<RunNameBook>,
-    /// Held from the read of a Résumé to the update of the names: of two
-    /// concurrent appends on a Run, the last to refresh reads the Résumé of
-    /// both, so a stale name never overwrites a fresher one.
-    names_refresh: tokio::sync::Mutex<()>,
+    /// Held from the read of a Résumé to the update of the names and the
+    /// worktrees: of two concurrent appends on a Run, the last to refresh
+    /// reads the Résumé of both, so a stale entry never overwrites a fresher
+    /// one.
+    books_refresh: tokio::sync::Mutex<()>,
     /// The Projet of each Run (API 0.36): a `RunStarted` records its own.
     run_projects: Arc<RunProjects>,
+    /// The repository of each Run and whether it is archived (API 0.38),
+    /// refreshed with the names, under the same lock.
+    run_worktrees: Arc<RunWorktreeBook>,
 }
 
 impl AppendEvent {
@@ -35,13 +40,15 @@ impl AppendEvent {
         bus: Arc<dyn EventBus>,
         run_names: Arc<RunNameBook>,
         run_projects: Arc<RunProjects>,
+        run_worktrees: Arc<RunWorktreeBook>,
     ) -> Self {
         Self {
             store,
             bus,
             run_names,
-            names_refresh: tokio::sync::Mutex::new(()),
+            books_refresh: tokio::sync::Mutex::new(()),
             run_projects,
+            run_worktrees,
         }
     }
 
@@ -75,7 +82,7 @@ impl AppendEvent {
             }
         }
         self.store.append(event).await?;
-        self.refresh_run_names(event).await;
+        self.refresh_run_books(event).await;
         if let Some(project_id) = event.started_project_id() {
             self.run_projects.record(&event.run_id, project_id);
         }
@@ -83,24 +90,35 @@ impl AppendEvent {
         Ok(())
     }
 
-    /// Keep the names an extension reads (API 0.37) up to date with the
-    /// Résumé of a Run that started, was renamed or archived, before anyone
-    /// hears of it. A Résumé that cannot be read forgets the names: the caller
-    /// shows the ids rather than a stale name.
-    async fn refresh_run_names(&self, event: &Event) {
+    /// Keep the names (API 0.37) and the worktree (API 0.38) an extension
+    /// reads up to date with the Résumé of a Run that started, was renamed or
+    /// archived, before anyone hears of it. A Résumé that cannot be read
+    /// forgets them: the caller shows the ids rather than a stale name, and
+    /// finds no worktree rather than one that was archived.
+    async fn refresh_run_books(&self, event: &Event) {
         if !matches!(
             event.kind,
             EventKind::RunStarted | EventKind::RunRenamed | EventKind::RunArchived
         ) {
             return;
         }
-        let _refreshing = self.names_refresh.lock().await;
+        let _refreshing = self.books_refresh.lock().await;
         match self.store.summary(&event.run_id).await {
-            Ok(Some(summary)) => self.run_names.apply(&summary),
-            Ok(None) => self.run_names.remove(&event.run_id),
-            Err(e) => {
-                warn!("the names of run {} are forgotten: {e}", event.run_id);
+            Ok(Some(summary)) => {
+                self.run_names.apply(&summary);
+                self.run_worktrees.apply(&summary);
+            }
+            Ok(None) => {
                 self.run_names.remove(&event.run_id);
+                self.run_worktrees.remove(&event.run_id);
+            }
+            Err(e) => {
+                warn!(
+                    "the names and the worktree of run {} are forgotten: {e}",
+                    event.run_id
+                );
+                self.run_names.remove(&event.run_id);
+                self.run_worktrees.remove(&event.run_id);
             }
         }
     }

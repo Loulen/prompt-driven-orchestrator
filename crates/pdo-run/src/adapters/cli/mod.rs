@@ -13,6 +13,7 @@ mod complete;
 mod disk;
 mod node;
 mod node_read;
+mod node_session;
 mod reap;
 mod run_action;
 mod run_create;

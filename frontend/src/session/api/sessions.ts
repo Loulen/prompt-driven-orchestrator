@@ -4,6 +4,7 @@
 // `WS /sessions/<session>/pty` bridge (see `components/TmuxTerminal`).
 
 import type { DaemonStatus } from "../../platform/model/daemon";
+import type { ReplyResponse } from "../../shared/generated/ReplyResponse";
 import type { TerminalTextResponse } from "../../shared/generated/TerminalTextResponse";
 import type { TerminalZoomResponse } from "../../shared/generated/TerminalZoomResponse";
 import { request } from "../../shared/http/client";
@@ -85,6 +86,19 @@ export function sendTextToNodeTerminal(
     "POST",
     `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/terminal-text`,
     { body: { iter, text, poste: posteId() }, label: "Sending to terminal" },
+  );
+}
+
+/** The Réponse (CORE-365): `text` pasted **and submitted** into the session of
+ *  a node's iteration, as the user's message — during a wait (which it lifts)
+ *  or the agent's turn (queued). A spectator may send it: it takes no control,
+ *  and the answer says whether another poste keeps the terminal. A refusal
+ *  (`4xx`) is the caller's to say, at the gesture. */
+export function replyToNode(runId: string, nodeId: string, iter: number, text: string): Promise<ReplyResponse> {
+  return request<ReplyResponse>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/reply`,
+    { body: { iter, text, poste: posteId() }, label: "Sending the reply", quietOn: [400, 403, 404, 409] },
   );
 }
 

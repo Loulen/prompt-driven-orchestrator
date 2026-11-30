@@ -3,8 +3,10 @@ import { useNodePanelMode } from "../../../../hooks/useNodePanelMode";
 import type { NodePanelMode } from "../../../../lib/appearance";
 import type { NodeState } from "../../../../shared/generated/NodeState";
 import { conversationRefusal, shownMode } from "../../../model/conversation";
+import { replyAwaited, replyOffered } from "../../../model/reply";
 import { knownUnreadable, rememberUnreadable } from "../../../store/unreadableTranscripts";
 import ConversationView from "./ConversationView";
+import ReplyBox from "./ReplyBox";
 import SessionViewSwitch from "./SessionViewSwitch";
 
 /**
@@ -13,8 +15,9 @@ import SessionViewSwitch from "./SessionViewSwitch";
  * this node has no Conversation (a script, a harness PDO does not read), or its
  * « Open the terminal » card switched this panel alone — for as long as the
  * node stays where it was (same node, iteration and status): once the wait
- * that asked for it ends, the panel is back on the Actor's choice. Gives the tabs, and the
- * thread when the Conversation is on screen (`null`: the terminal).
+ * that asked for it ends, the panel is back on the Actor's choice. Gives the tabs, the
+ * thread when the Conversation is on screen (`null`: the terminal), and the Réponse
+ * box under both (CORE-365) while the node's current iteration lives (`null` otherwise).
  */
 export function useSessionView({
   runId,
@@ -29,7 +32,7 @@ export function useSessionView({
   /** The iteration on screen, and whether it still runs. */
   iter: number;
   live: boolean;
-}): { mode: NodePanelMode; sessionTabs: ReactNode; conversation: ReactNode } {
+}): { mode: NodePanelMode; zone: { sessionTabs: ReactNode; conversation: ReactNode; reply: ReactNode } } {
   const { mode: preferred, setMode: setPreferred } = useNodePanelMode();
   // The card's switch, and the moment it was made for.
   const moment = `${node.node_id}/${iter}/${node.status}`;
@@ -53,17 +56,28 @@ export function useSessionView({
   }, []);
   return {
     mode,
-    sessionTabs: <SessionViewSwitch mode={mode} onChange={pick} refusal={refusal} />,
-    conversation:
-      mode === "conversation" ? (
-        <ConversationView
+    zone: {
+      sessionTabs: <SessionViewSwitch mode={mode} onChange={pick} refusal={refusal} />,
+      conversation:
+        mode === "conversation" ? (
+          <ConversationView
+            runId={runId}
+            node={node}
+            iter={iter}
+            live={live}
+            onUnreadable={markUnreadable}
+            onOpenTerminal={openTerminal}
+          />
+        ) : null,
+      reply: replyOffered({ node, iter, live, isScript }) ? (
+        <ReplyBox
+          key={`${runId}/${node.node_id}/${iter}`}
           runId={runId}
-          node={node}
+          nodeId={node.node_id}
           iter={iter}
-          live={live}
-          onUnreadable={markUnreadable}
-          onOpenTerminal={openTerminal}
+          awaiting={replyAwaited(node)}
         />
       ) : null,
+    },
   };
 }

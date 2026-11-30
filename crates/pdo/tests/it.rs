@@ -365,6 +365,9 @@ mod node_done_detach;
 #[path = "node_import.rs"]
 mod node_import;
 
+#[path = "node_reply.rs"]
+mod node_reply;
+
 #[path = "node_io.rs"]
 mod node_io;
 

@@ -180,6 +180,7 @@ function NodeDetailPanelOfRun({
     selectedIter === node.iter && node.status === "awaiting_user" && node.awaiting != null;
   const iterLive = !isArchived && (selectedIterStatus === "running" || selectedIterStatus === "awaiting_user");
   // CORE-363: the Conversation or the Terminal; under the Conversation no terminal reports.
+  // CORE-365: the Réponse under both, on the current iteration while it lives.
   const session = useSessionView({ runId, node, isScript, iter: selectedIter, live: iterLive });
   const awaitsApproval =
     nodeAwaitsOnLatestIter && node.awaiting?.cause === "completion_not_released";
@@ -307,8 +308,7 @@ function NodeDetailPanelOfRun({
         setTerminalLive={setTerminalLive}
         setTerminalSpectating={setTerminalSpectating}
         terminalSpectating={terminalSpectating}
-        sessionTabs={session.sessionTabs}
-        conversation={session.conversation}
+        {...session.zone}
         // #44, CORE-212: the enlarged terminal carries the panel's Approve ▾, in the normal size.
         completion={{
           show: approveShown(node, selectedIter, effectiveRunStatus),

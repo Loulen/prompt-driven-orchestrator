@@ -108,6 +108,7 @@ defaults otherwise), and check with `--dry-run` first. Check it with
 | `pdo node release <run-id> <node-id> [--iter <n>] [--json]` | Release the completion an interactive node holds for its user. |
 | `pdo node extend <run-id> <node-id> <n> [--json]` | Run a cycle node `n` more iterations. |
 | `pdo node attach <run-id> <node-id> <file>… [--iter <n>] [--json]` | Import files into a node that holds a live session (one budget per import, `max_attachments_mb`). |
+| `pdo node reply <run-id> <node-id> <text>\|- [--iter <n>] [--json]` | Reply to the agent of a node with a live session: the text (`-`: read from stdin) is pasted and submitted as your message, lifting its wait if it shows one; it takes no control of the terminal. |
 | `pdo node prompt\|io <run-id> <node-id> [--iter <n>]` | The prompt an iteration received, or its inputs and outputs (JSON). |
 | `pdo node diff <run-id> <node-id>` | The diff the node made on its branch. |
 | `pdo node transcript <run-id> <node-id> [--iter <n>] [--after <i>] [--limit <n>] [--tool <index>] [--json]` | A page of the node's transcript, one entry a line (`#index`, speaker or tool, text); `--tool` shows one tool call in full (JSON). |

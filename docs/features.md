@@ -282,7 +282,9 @@ it, brings the terminal back; the tab you pick is remembered for your account, o
 (Settings › Appearance › Node panel). A script node, or a harness whose transcript PDO does not
 read, shows its terminal, the Conversation tab greyed with why. When the agent waits on a dialog
 only its terminal shows, the thread offers « Open the terminal ». The Transcript tab below keeps
-its own order and the detail of every call.
+its own order and the detail of every call. Under both tabs, a **reply box** sends the agent a
+message (Ctrl+Enter), pasted and submitted into its session: it answers a wait, or is queued while
+the agent works; a browser that only watches the terminal replies too, without taking control.
 A shell can be opened in any run's worktree. Drop a file on a running node's terminal to import it into the Run. Copy and paste, import: [terminal.md](reference/terminal.md).
 
 Decisions: [ADR-0005](adr/0005-inline-xterm-over-os-spawn.md),

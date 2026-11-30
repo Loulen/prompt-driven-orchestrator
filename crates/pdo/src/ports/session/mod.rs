@@ -463,6 +463,15 @@ mod tests {
                     node_id: node_id.into(),
                     iter: body["iter"].as_i64().unwrap_or(1),
                     message: body["message"].as_str().map(str::to_string),
+                    options: body["options"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|o| o.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    multi: body["multi"].as_bool().unwrap_or(false),
                 },
             )
             .await

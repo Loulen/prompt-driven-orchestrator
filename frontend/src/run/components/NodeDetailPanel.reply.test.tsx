@@ -215,3 +215,66 @@ describe("the Réponse from a node's panel (CORE-365)", () => {
     expect(screen.queryByTestId("reply-box")).toBeNull();
   });
 });
+
+const proposing = (options: string[], multi?: boolean, since = "2026-01-01T00:00:00Z") =>
+  node({
+    status: "awaiting_user",
+    awaiting: { cause: "declared", message: "Which one?", since, options, multi },
+  });
+
+describe("the answers a wait proposes (CORE-367)", () => {
+  it("sends one option as the Réponse in a click, and leaves the box to type anything else", async () => {
+    render(<NodeDetailPanel node={proposing(["Validate", "Iterate", "Discuss first"])} runId="r1" />);
+    const chips = screen.getAllByRole("button", { name: /^(Validate|Iterate|Discuss first)$/ });
+    expect(chips.map((c) => c.textContent)).toEqual(["Validate", "Iterate", "Discuss first"]);
+    expect(screen.queryByTestId("reply-options-send")).toBeNull();
+    fireEvent.change(input(), { target: { value: "my draft" } });
+
+    fireEvent.click(screen.getByTestId("reply-option-1"));
+
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "worker", 1, "Iterate"));
+    await waitFor(() =>
+      expect(status()).toHaveTextContent("Sent — the agent reads it as soon as it finishes what it is doing."),
+    );
+    expect(input().value).toBe("my draft");
+  });
+
+  it("with --multi, checks the options then sends them joined", async () => {
+    render(<NodeDetailPanel node={proposing(["CORE-363", "CORE-365", "CORE-366"], true)} runId="r1" />);
+    const sendPicked = () => screen.getByTestId("reply-options-send");
+    expect(sendPicked()).toHaveTextContent("Send selection");
+    expect(sendPicked()).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(screen.getByTestId("reply-option-2"));
+    fireEvent.click(screen.getByTestId("reply-option-0"));
+    fireEvent.click(screen.getByTestId("reply-option-1"));
+    fireEvent.click(screen.getByTestId("reply-option-1"));
+    expect(replyToNode).not.toHaveBeenCalled();
+    expect(screen.getByTestId("reply-option-0")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("reply-option-1")).toHaveAttribute("aria-checked", "false");
+    expect(sendPicked()).toHaveTextContent("Send 2 selected");
+    expect(sendPicked()).not.toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(sendPicked());
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "worker", 1, "CORE-363, CORE-366"));
+    await waitFor(() => expect(screen.getByTestId("reply-option-0")).toHaveAttribute("aria-checked", "false"));
+  });
+
+  it("starts a new wait with nothing checked, even with the same labels", () => {
+    const { rerender } = render(<NodeDetailPanel node={proposing(["A", "B"], true)} runId="r1" />);
+    fireEvent.click(screen.getByTestId("reply-option-0"));
+    expect(screen.getByTestId("reply-option-0")).toHaveAttribute("aria-checked", "true");
+    rerender(<NodeDetailPanel node={proposing(["A", "B"], true, "2026-01-01T00:05:00Z")} runId="r1" />);
+    expect(screen.getByTestId("reply-option-0")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("reply-options-send")).toHaveTextContent("Send selection");
+  });
+
+  it("shows no option once the wait is lifted, nor on a wait that proposes none", () => {
+    const { rerender } = render(<NodeDetailPanel node={proposing(["Yes", "No"])} runId="r1" />);
+    expect(screen.getByTestId("reply-options")).toBeInTheDocument();
+    rerender(<NodeDetailPanel node={node()} runId="r1" />);
+    expect(screen.queryByTestId("reply-options")).toBeNull();
+    rerender(<NodeDetailPanel node={waiting("declared")} runId="r1" />);
+    expect(screen.queryByTestId("reply-options")).toBeNull();
+  });
+});

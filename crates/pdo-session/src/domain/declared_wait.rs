@@ -2,11 +2,13 @@
 //! agent says so — never inferred from a spawn or from a silence.
 //!
 //! Four doors into the wait, one out by keystroke:
-//! - `pdo wait-user [--message "<question>"]` → cause `declared`; accepted on
-//!   **any** node holding a live session, interactive or not (a node stuck on a
-//!   question becomes visible, #290); refused by name on a `script` node or
-//!   without a live session; idempotent (a repeat with the same message is a
-//!   `noop`, a new message refreshes the banner).
+//! - `pdo wait-user [--message "<question>"] [--option "<choice>"]… [--multi]`
+//!   → cause `declared`; accepted on **any** node holding a live session,
+//!   interactive or not (a node stuck on a question becomes visible, #290);
+//!   refused by name on a `script` node or without a live session; idempotent
+//!   (a repeat with the same message and options is a `noop`, a new one
+//!   refreshes the banner). The options it proposes (CORE-367,
+//!   [`super::proposed_answers`]) go with the wait.
 //! - a refused `pdo complete` on an unreleased interactive node → the daemon
 //!   declares the wait for the agent, cause `completion_not_released`.
 //! - the turn end of an **interactive** node, signalled by its harness (the
@@ -21,6 +23,8 @@
 //!   are escape sequences, the last never crosses the bridge.
 //!
 //! Pure: the facts come from the Run's projection, the decision is taken here.
+
+use super::proposed_answers::{ProposedAnswers, MULTI_WITHOUT_OPTIONS_MESSAGE};
 
 /// The agent declared the wait (`pdo wait-user`).
 pub const CAUSE_DECLARED: &str = "declared";
@@ -63,6 +67,8 @@ pub enum WaitRefusal {
     /// A `script` node runs no agent: nobody there can be waiting on a human.
     NodeIsScript,
     NodeSessionNotLive,
+    /// `--multi` with no `--option` (CORE-367).
+    MultiWithoutOptions,
 }
 
 impl WaitRefusal {
@@ -73,6 +79,7 @@ impl WaitRefusal {
             Self::NodeNotFound => "node_not_found",
             Self::NodeIsScript => "node_is_script",
             Self::NodeSessionNotLive => "node_session_not_live",
+            Self::MultiWithoutOptions => "multi_without_options",
         }
     }
 
@@ -87,6 +94,7 @@ impl WaitRefusal {
             Self::NodeSessionNotLive => {
                 format!("node {node_id} iter {iter} has no live session")
             }
+            Self::MultiWithoutOptions => MULTI_WITHOUT_OPTIONS_MESSAGE.to_string(),
         }
     }
 
@@ -107,6 +115,12 @@ impl WaitRefusal {
     pub fn is_not_found(&self) -> bool {
         matches!(self, Self::RunNotFound | Self::NodeNotFound)
     }
+
+    /// Whether the refusal is about the request itself (a `400`), whatever the
+    /// node's state.
+    pub fn is_bad_request(&self) -> bool {
+        matches!(self, Self::MultiWithoutOptions)
+    }
 }
 
 /// What one declaration did.
@@ -125,6 +139,8 @@ pub enum DeclareOutcome {
 pub struct AwaitingMarker {
     pub cause: String,
     pub message: Option<String>,
+    /// The answers the wait proposes (CORE-367); empty for most waits.
+    pub proposed: ProposedAnswers,
 }
 
 /// One iteration of the node, as far as a wait cares.
@@ -210,10 +226,13 @@ pub fn live_target(
 
 /// What a declaration writes: nothing (`None`, a no-op), or the
 /// `NodeAwaitingUser` payload and whether it refreshes a wait already shown.
+/// The `proposed` answers (CORE-367) ride in the payload as `options` and
+/// `multi`, only when there are some.
 pub fn plan_declaration(
     node: &NodeWaitFacts,
     cause: &str,
     message: Option<&str>,
+    proposed: &ProposedAnswers,
 ) -> Option<(serde_json::Value, DeclareOutcome)> {
     // The cap is for the agent's `--message`; the daemon's own sentence on a
     // refused completion is authored to fit the banner and stays whole.
@@ -228,7 +247,8 @@ pub fn plan_declaration(
         .filter(|m| !m.is_empty());
     if node.awaiting {
         if let Some(current) = node.marker.as_ref() {
-            if current.cause == cause && current.message == message {
+            if current.cause == cause && current.message == message && &current.proposed == proposed
+            {
                 return None;
             }
         }
@@ -236,6 +256,12 @@ pub fn plan_declaration(
     let mut payload = serde_json::json!({ "cause": cause });
     if let Some(m) = &message {
         payload["message"] = serde_json::json!(m);
+    }
+    if !proposed.is_empty() {
+        payload["options"] = serde_json::json!(proposed.options);
+        if proposed.multi {
+            payload["multi"] = serde_json::json!(true);
+        }
     }
     let outcome = if node.awaiting {
         DeclareOutcome::Refreshed
@@ -565,6 +591,7 @@ mod tests {
                 Some(AwaitingMarker {
                     cause: cause.into(),
                     message: Some("Which DB?".into()),
+                    proposed: Default::default(),
                 }),
             ));
             assert_eq!(plan_turn_end(&waiting, 1), None, "{cause}");
@@ -615,8 +642,13 @@ mod tests {
     #[test]
     fn a_repeat_is_a_noop_and_a_new_message_refreshes() {
         let running = started(1, None);
-        let (payload, outcome) =
-            plan_declaration(&running, CAUSE_DECLARED, Some(" Which DB? ")).unwrap();
+        let (payload, outcome) = plan_declaration(
+            &running,
+            CAUSE_DECLARED,
+            Some(" Which DB? "),
+            &ProposedAnswers::default(),
+        )
+        .unwrap();
         assert_eq!(
             payload,
             serde_json::json!({"cause": "declared", "message": "Which DB?"})
@@ -628,16 +660,33 @@ mod tests {
             Some(AwaitingMarker {
                 cause: CAUSE_DECLARED.into(),
                 message: Some("Which DB?".into()),
+                proposed: Default::default(),
             }),
         );
         assert_eq!(
-            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which DB?")),
+            plan_declaration(
+                &waiting,
+                CAUSE_DECLARED,
+                Some("Which DB?"),
+                &ProposedAnswers::default()
+            ),
             None
         );
-        let (_, outcome) =
-            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which cache?")).unwrap();
+        let (_, outcome) = plan_declaration(
+            &waiting,
+            CAUSE_DECLARED,
+            Some("Which cache?"),
+            &ProposedAnswers::default(),
+        )
+        .unwrap();
         assert_eq!(outcome, DeclareOutcome::Refreshed);
-        let (payload, _) = plan_declaration(&running, CAUSE_DECLARED, Some("   ")).unwrap();
+        let (payload, _) = plan_declaration(
+            &running,
+            CAUSE_DECLARED,
+            Some("   "),
+            &ProposedAnswers::default(),
+        )
+        .unwrap();
         assert_eq!(
             payload,
             serde_json::json!({"cause": "declared"}),
@@ -646,11 +695,77 @@ mod tests {
     }
 
     #[test]
+    fn the_proposed_answers_ride_with_the_wait_and_a_change_refreshes_it() {
+        let proposed = ProposedAnswers {
+            options: vec!["CORE-363".into(), "CORE-365".into()],
+            multi: true,
+        };
+        let (payload, outcome) =
+            plan_declaration(&started(1, None), CAUSE_DECLARED, Some("Which?"), &proposed).unwrap();
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "cause": "declared",
+                "message": "Which?",
+                "options": ["CORE-363", "CORE-365"],
+                "multi": true,
+            })
+        );
+        assert_eq!(outcome, DeclareOutcome::Declared);
+
+        let waiting = started(
+            1,
+            Some(AwaitingMarker {
+                cause: CAUSE_DECLARED.into(),
+                message: Some("Which?".into()),
+                proposed: proposed.clone(),
+            }),
+        );
+        assert_eq!(
+            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which?"), &proposed),
+            None,
+            "the same question with the same options"
+        );
+        let single = ProposedAnswers {
+            options: proposed.options.clone(),
+            multi: false,
+        };
+        let (payload, outcome) =
+            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which?"), &single).unwrap();
+        assert_eq!(outcome, DeclareOutcome::Refreshed);
+        assert_eq!(
+            payload.get("multi"),
+            None,
+            "single choice writes no `multi`"
+        );
+        let (payload, outcome) = plan_declaration(
+            &waiting,
+            CAUSE_DECLARED,
+            Some("Which?"),
+            &ProposedAnswers::default(),
+        )
+        .unwrap();
+        assert_eq!(outcome, DeclareOutcome::Refreshed, "options withdrawn");
+        assert_eq!(payload.get("options"), None);
+    }
+
+    #[test]
+    fn a_multi_without_options_is_a_bad_request() {
+        assert_eq!(
+            WaitRefusal::MultiWithoutOptions.slug(),
+            "multi_without_options"
+        );
+        assert!(WaitRefusal::MultiWithoutOptions.is_bad_request());
+        assert!(!WaitRefusal::MultiWithoutOptions.is_not_found());
+    }
+
+    #[test]
     fn the_daemon_sentence_is_never_capped() {
         let (payload, _) = plan_declaration(
             &started(1, None),
             CAUSE_COMPLETION_NOT_RELEASED,
             Some(COMPLETION_NOT_RELEASED_MESSAGE),
+            &ProposedAnswers::default(),
         )
         .unwrap();
         assert_eq!(payload["message"], COMPLETION_NOT_RELEASED_MESSAGE);
@@ -663,6 +778,7 @@ mod tests {
             Some(AwaitingMarker {
                 cause: cause.into(),
                 message: None,
+                proposed: Default::default(),
             })
         };
         assert!(liftable(&started(1, marker(CAUSE_DECLARED)), 1));
@@ -691,6 +807,7 @@ mod tests {
             Some(AwaitingMarker {
                 cause: cause.into(),
                 message: None,
+                proposed: Default::default(),
             })
         };
         assert!(answer_liftable(&started(1, marker(CAUSE_DECLARED)), 1));

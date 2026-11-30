@@ -11,17 +11,36 @@ use crate::application::children_wait::CHILDREN_WAIT_SERVER_MAX_SECS;
 /// (ADR-0069 §3). Not a failure: the agent loops and calls again.
 pub const EXIT_WAIT_TIMEOUT: u8 = 2;
 
-/// `pdo wait-user [--message]` — declare the wait (#588 / ADR-0069 §1), of
-/// the node, or of the Session hébergée the process runs in (ADR-0092). Exit
+/// `pdo wait-user [--message] [--option]… [--multi]` — declare the wait (#588
+/// / ADR-0069 §1), of the node, or of the Session hébergée the process runs in
+/// (ADR-0092), with the answers it proposes (CORE-367, a node's only). Exit
 /// `0` declared or legal no-op · `3` refused by name (script node, no live
-/// session: still your turn, nothing terminal happened) · `1` daemon
-/// unreachable.
-pub fn run_wait_user(message: Option<String>) -> std::process::ExitCode {
+/// session, `--multi` without `--option`: still your turn, nothing terminal
+/// happened) · `1` daemon unreachable.
+pub fn run_wait_user(
+    message: Option<String>,
+    options: Vec<String>,
+    multi: bool,
+) -> std::process::ExitCode {
+    use pdo_session::domain::proposed_answers::{proposed_answers, MULTI_WITHOUT_OPTIONS_MESSAGE};
     let message = message
         .as_deref()
         .map(pdo_session::domain::declared_wait::truncate_message)
         .filter(|m| !m.is_empty());
+    let Ok(proposed) = proposed_answers(&options, multi) else {
+        eprintln!(
+            "pdo wait-user REFUSED — multi_without_options: {MULTI_WITHOUT_OPTIONS_MESSAGE}.\n\
+             Nothing changed; it is still your turn. Do NOT run `pdo fail`."
+        );
+        return std::process::ExitCode::from(EXIT_REFUSED_RECOVERABLE);
+    };
     if let Some(id) = hosted_session_claim() {
+        if !proposed.is_empty() {
+            eprintln!(
+                "pdo wait-user: a hosted session shows no proposed answers — the --option are \
+                 not sent; write them in the conversation."
+            );
+        }
         let request = reqwest::blocking::Client::builder()
             .default_headers(pdo_kernel::env::cli_headers())
             .build()
@@ -51,13 +70,20 @@ pub fn run_wait_user(message: Option<String>) -> std::process::ExitCode {
         .post(format!("{url}/runs/{rid}/nodes/{nid}/wait-user"))
         .header(SESSION_RUN_HEADER, &rid)
         .header(SESSION_NODE_HEADER, &nid)
-        .json(&serde_json::json!({ "iter": iter, "message": message }));
-    wait_user_verdict(
-        request,
-        &format!("Node {nid}"),
-        "The wait lifts when the user answers in the PDO terminal (Enter) or releases completion.",
-        message.as_deref(),
-    )
+        .json(&serde_json::json!({
+            "iter": iter,
+            "message": message,
+            "options": proposed.options,
+            "multi": proposed.multi,
+        }));
+    let lifts = if proposed.is_empty() {
+        "The wait lifts when the user answers in the PDO terminal (Enter) or releases completion."
+    } else {
+        "The node's panel shows your options as buttons; the user's pick reaches you as their \
+         message. The wait lifts when the user answers (a pick, a reply, Enter in the PDO \
+         terminal) or releases completion."
+    };
+    wait_user_verdict(request, &format!("Node {nid}"), lifts, message.as_deref())
 }
 
 /// The banner of the wait the harness's hook declares before its native

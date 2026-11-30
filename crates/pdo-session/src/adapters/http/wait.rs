@@ -27,10 +27,16 @@ pub(super) struct WaitUserRequest {
     iter: Option<i64>,
     #[serde(default)]
     message: Option<String>,
+    /// The proposed answers (CORE-367).
+    #[serde(default)]
+    options: Vec<String>,
+    #[serde(default)]
+    multi: bool,
 }
 
 /// Accepted on any node holding a live session; named `409` on a `script` node
-/// or without a live session; `noop` on a repeat with the same message.
+/// or without a live session, `400` for `multi` with no option; `noop` on a
+/// repeat with the same message and options.
 pub(super) async fn declare(
     State(session): State<Arc<Session>>,
     Extension(actor): Extension<Actor>,
@@ -44,6 +50,8 @@ pub(super) async fn declare(
         node_id: node_id.clone(),
         iter,
         message: body.message,
+        options: body.options,
+        multi: body.multi,
     };
     match session.declare_wait().execute(&actor, command).await {
         Ok(outcome) => (
@@ -182,6 +190,8 @@ pub(super) async fn declare_hosted(
 fn wait_refused(refusal: &WaitRefusal, run_id: &str, node_id: &str, iter: i64) -> Response {
     let status = if refusal.is_not_found() {
         StatusCode::NOT_FOUND
+    } else if refusal.is_bad_request() {
+        StatusCode::BAD_REQUEST
     } else {
         StatusCode::CONFLICT
     };

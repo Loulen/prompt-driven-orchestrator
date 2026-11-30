@@ -286,4 +286,6 @@ pub(crate) fn str_field(v: &Value, key: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+mod question_tests;
+#[cfg(test)]
 mod tests;

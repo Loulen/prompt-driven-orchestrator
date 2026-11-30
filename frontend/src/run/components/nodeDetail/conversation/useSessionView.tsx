@@ -3,7 +3,7 @@ import { useNodePanelMode } from "../../../../hooks/useNodePanelMode";
 import type { NodePanelMode } from "../../../../lib/appearance";
 import type { NodeState } from "../../../../shared/generated/NodeState";
 import { conversationRefusal, shownMode } from "../../../model/conversation";
-import { replyAwaited, replyOffered } from "../../../model/reply";
+import { proposedAnswers, replyAwaited, replyOffered } from "../../../model/reply";
 import { knownUnreadable, rememberUnreadable } from "../../../store/unreadableTranscripts";
 import ConversationView from "./ConversationView";
 import ReplyBox from "./ReplyBox";
@@ -17,7 +17,8 @@ import SessionViewSwitch from "./SessionViewSwitch";
  * node stays where it was (same node, iteration and status): once the wait
  * that asked for it ends, the panel is back on the Actor's choice. Gives the tabs, the
  * thread when the Conversation is on screen (`null`: the terminal), and the Réponse
- * box under both (CORE-365) while the node's current iteration lives (`null` otherwise).
+ * box under both (CORE-365) while the node's current iteration lives (`null` otherwise),
+ * with the answers its wait proposes (CORE-367).
  */
 export function useSessionView({
   runId,
@@ -76,6 +77,7 @@ export function useSessionView({
           nodeId={node.node_id}
           iter={iter}
           awaiting={replyAwaited(node)}
+          proposed={proposedAnswers(node)}
         />
       ) : null,
     },

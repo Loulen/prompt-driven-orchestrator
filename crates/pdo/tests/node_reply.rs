@@ -164,3 +164,81 @@ async fn an_extension_refusing_send_text_refuses_the_reply() {
     assert_eq!(status, 403, "{body}");
     assert_eq!(body["error"], "operation_refused");
 }
+
+/// CORE-367: the answers `pdo wait-user --option … [--multi]` proposes ride
+/// with the wait, read in the node's state; the Réponse that picks one lifts
+/// the wait, and they go with it. `--multi` with no option is refused by name.
+#[tokio::test]
+async fn proposed_answers_ride_with_the_wait_and_go_with_it() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = running_import_run(&daemon).await;
+    let declare = |body: Value| {
+        let url = format!("{}/runs/{run_id}/nodes/{NODE}/wait-user", daemon.url());
+        async move {
+            let resp = reqwest::Client::new()
+                .post(url)
+                .json(&body)
+                .send()
+                .await
+                .unwrap();
+            let status = resp.status().as_u16();
+            (status, resp.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+
+    let (status, body) = declare(json!({ "iter": 1, "multi": true, "options": ["  "] })).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (400, Some("multi_without_options")),
+        "{body}"
+    );
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"][NODE]["status"], "running", "nothing declared");
+
+    let (status, body) = declare(json!({
+        "iter": 1,
+        "message": "Which tickets?",
+        "options": ["CORE-363", " CORE-365 ", "CORE-363"],
+        "multi": true,
+    }))
+    .await;
+    assert_eq!(status, 200, "{body}");
+    wait_node_status(&daemon, &run_id, NODE, "awaiting_user").await;
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    let awaiting = &run["nodes"][NODE]["awaiting"];
+    assert_eq!(
+        awaiting["options"],
+        json!(["CORE-363", "CORE-365"]),
+        "{run}"
+    );
+    assert_eq!(awaiting["multi"], true, "{run}");
+
+    // The same wait again is a no-op; a single choice refreshes it.
+    let (_, body) = declare(json!({
+        "iter": 1,
+        "message": "Which tickets?",
+        "options": ["CORE-363", "CORE-365"],
+        "multi": true,
+    }))
+    .await;
+    assert_eq!(body["noop"], true, "{body}");
+    let (_, body) = declare(json!({
+        "iter": 1,
+        "message": "Which tickets?",
+        "options": ["CORE-363", "CORE-365"],
+    }))
+    .await;
+    assert_eq!(body["refreshed"], true, "{body}");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert!(
+        run["nodes"][NODE]["awaiting"].get("multi").is_none(),
+        "{run}"
+    );
+
+    let (status, body) = reply(&daemon, &run_id, NODE, "CORE-363", None).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["resumed"], true, "{body}");
+    wait_node_status(&daemon, &run_id, NODE, "running").await;
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert!(run["nodes"][NODE]["awaiting"].is_null(), "{run}");
+}

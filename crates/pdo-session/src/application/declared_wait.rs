@@ -16,6 +16,7 @@ use crate::domain::declared_wait::{
     CAUSE_COMPLETION_NOT_RELEASED, CAUSE_DECLARED, COMPLETION_NOT_RELEASED_MESSAGE,
 };
 use crate::domain::names::{node_session_name, parse_session_name, ParsedSession};
+use crate::domain::proposed_answers::{proposed_answers, ProposedAnswers};
 
 pub use crate::application::lift_wait::LiftWait;
 pub use crate::application::typed_input::TypedInput;
@@ -97,6 +98,11 @@ pub struct DeclareWaitCommand {
     pub node_id: String,
     pub iter: i64,
     pub message: Option<String>,
+    /// The answers proposed with the wait (`--option`, repeatable; CORE-367),
+    /// raw: the use case normalises them.
+    pub options: Vec<String>,
+    /// The user may pick several of them (`--multi`); refused without one.
+    pub multi: bool,
 }
 
 pub struct DeclareWait {
@@ -129,8 +135,9 @@ impl DeclareWait {
         self
     }
 
-    /// The agent (or the operator) declares the wait. Accepted on any node
-    /// holding a live session; refused by name otherwise; a no-op on a repeat.
+    /// The agent (or the operator) declares the wait, with the answers it
+    /// proposes. Accepted on any node holding a live session; refused by name
+    /// otherwise, or for `multi` with no option; a no-op on a repeat.
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -140,12 +147,15 @@ impl DeclareWait {
             .on(node_target(&command.run_id, &command.node_id))
             .in_projects(self.projects.projects_of_run(&command.run_id).await);
         authorize(self.host.as_ref(), actor, &operation).map_err(DeclareWaitError::Refused)?;
+        let proposed = proposed_answers(&command.options, command.multi)
+            .map_err(|_| DeclareWaitError::Wait(WaitRefusal::MultiWithoutOptions))?;
         self.declare(
             &command.run_id,
             &command.node_id,
             command.iter,
             CAUSE_DECLARED,
             command.message.as_deref(),
+            &proposed,
         )
         .await
         .map_err(DeclareWaitError::Wait)
@@ -162,6 +172,7 @@ impl DeclareWait {
                 iter,
                 CAUSE_COMPLETION_NOT_RELEASED,
                 Some(COMPLETION_NOT_RELEASED_MESSAGE),
+                &ProposedAnswers::default(),
             )
             .await
         {
@@ -195,9 +206,9 @@ impl DeclareWait {
         .map_err(DeclareWaitError::Wait)
     }
 
-    /// Append one `NodeAwaitingUser` with `{cause, message}` unless the node
-    /// already awaits on exactly that, and forget any keystroke typed before the
-    /// declaration (the Enter rule counts from here).
+    /// Append one `NodeAwaitingUser` with `{cause, message, options, multi}`
+    /// unless the node already awaits on exactly that, and forget any keystroke
+    /// typed before the declaration (the Enter rule counts from here).
     async fn declare(
         &self,
         run_id: &str,
@@ -205,9 +216,10 @@ impl DeclareWait {
         iter: i64,
         cause: &str,
         message: Option<&str>,
+        proposed: &ProposedAnswers,
     ) -> Result<DeclareOutcome, WaitRefusal> {
         self.declare_with(run_id, node_id, iter, |node| {
-            plan_declaration(node, cause, message)
+            plan_declaration(node, cause, message, proposed)
         })
         .await
     }

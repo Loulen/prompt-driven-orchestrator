@@ -26,4 +26,13 @@ since: string,
 /**
  * The awaiting child run, for the `child_awaiting` overlay only.
  */
-child_run_id?: string, };
+child_run_id?: string, 
+/**
+ * The answers the agent proposes with a `declared` wait (`pdo wait-user
+ * --option`, CORE-367): chips above the Réponse box. Absent when none.
+ */
+options?: Array<string>, 
+/**
+ * The user may pick several [`Self::options`], sent together (`--multi`).
+ */
+multi?: boolean, };

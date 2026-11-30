@@ -75,12 +75,22 @@ pub enum Commands {
     /// its run turn `awaiting_user`, the message is shown on the run's banner.
     /// Accepted on any node with a live session; refused (exit 3) on a `script`
     /// node or without a live session; a repeat is a no-op. The wait lifts when
-    /// the user answers in the PDO terminal (Enter) or releases completion.
+    /// the user answers in the PDO terminal (Enter), from the node's panel, or
+    /// releases completion.
     WaitUser {
         /// The question you are waiting on, shown verbatim on the banner
         /// (capped at 100 characters).
         #[arg(long)]
         message: Option<String>,
+        /// A proposed answer, repeatable: the node's panel shows each as a
+        /// button; one click sends it to you as the user's message (at most 8,
+        /// each capped at 80 characters).
+        #[arg(long, value_name = "CHOICE", conflicts_with_all = ["hook", "lift", "turn_ended"])]
+        option: Vec<String>,
+        /// The user may pick several `--option`s: they reach you together, one
+        /// message, joined by « , ». Refused (exit 3) without an `--option`.
+        #[arg(long, conflicts_with_all = ["hook", "lift", "turn_ended"])]
+        multi: bool,
         /// Run by the harness's hook before its native question tool: the
         /// banner is read off the hook's JSON input on stdin (CORE-349). Not
         /// for agents.

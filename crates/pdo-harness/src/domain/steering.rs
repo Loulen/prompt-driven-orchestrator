@@ -76,12 +76,14 @@ fn typed_text(content: &Value) -> Option<String> {
 }
 
 /// Text a harness writes as a user turn on the human's behalf, without the
-/// human typing it: an interruption marker, a local slash-command echo.
+/// human typing it: an interruption marker, a local slash-command echo, the
+/// notice that a background task finished.
 fn is_synthetic_user_text(text: &str) -> bool {
     let t = text.trim_start();
     t.starts_with("[Request interrupted by user")
         || t.starts_with("<local-command-stdout>")
         || t.starts_with("<local-command-caveat>")
+        || t.starts_with("<task-notification>")
 }
 
 /// Count the steering messages in an ordered list of human turns: drop the
@@ -248,6 +250,7 @@ mod tests {
             r#"{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued from a previous conversation"}}"#.to_string(),
             r#"{"type":"user","isSidechain":true,"message":{"role":"user","content":"subagent prompt"}}"#.to_string(),
             r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#.to_string(),
+            r#"{"type":"user","message":{"role":"user","content":"<task-notification>\n<status>completed</status>\n</task-notification>"}}"#.to_string(),
             r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"typed as a block"}]}}"#.to_string(),
             "not json".to_string(),
         ]

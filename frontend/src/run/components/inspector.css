@@ -707,6 +707,18 @@ button.ri-port__name:hover { text-decoration: underline; }
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
+.ri-cv__pdo[data-kind="notice"] { font-style: italic; }
+.ri-cv__hint { margin: var(--g-1) 0 0; font-size: var(--fs-xs); color: var(--text-3); }
+.ri-cv__hintlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary-hi);
+  font: inherit;
+  cursor: pointer;
+}
+.ri-cv__hintlink:hover { text-decoration: underline; }
+.ri-cv__hintlink:focus-visible { outline: 2px solid var(--primary-hi); outline-offset: 2px; border-radius: 2px; }
 .ri-cv__card {
   display: grid;
   justify-items: start;

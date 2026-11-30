@@ -148,7 +148,8 @@ describe("the Mode Conversation of a node's panel (CORE-363)", () => {
     expect(screen.getByTestId("conversation-runtime")).toHaveTextContent("PDO: your output is missing");
     const [done, running] = screen.getAllByTestId("conversation-activity");
     expect(done).toHaveAttribute("data-state", "done");
-    expect(done).toHaveTextContent("Read· panel.tsx+1");
+    // Folded, a row names its first call (or the one still running).
+    expect(done).toHaveTextContent("Bash· cat output.md+1");
     expect(running).toHaveAttribute("data-state", "running");
     // The Transcript tab below is still there, the same as before.
     expect(screen.getByTestId("detail-tabs")).toHaveTextContent("Transcript");
@@ -221,6 +222,41 @@ describe("the Mode Conversation of a node's panel (CORE-363)", () => {
     expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
     expect(tab("terminal")).toHaveAttribute("aria-selected", "true");
     // The Actor's choice stays the Conversation.
+    expect(saveAppearance).not.toHaveBeenCalled();
+  });
+
+  it("drops the card's switch once the wait that asked for it is over", async () => {
+    const awaiting = node({
+      status: "awaiting_user",
+      awaiting: { cause: "declared", message: "Pick a layout", since: "2026-01-01T00:00:00Z" },
+    });
+    const { rerender } = render(<NodeDetailPanel node={awaiting} runId="r1" />);
+    fireEvent.click(await screen.findByTestId("conversation-open-terminal-btn"));
+    expect(tab("terminal")).toHaveAttribute("aria-selected", "true");
+    rerender(<NodeDetailPanel node={node()} runId="r1" />);
+    await waitFor(() => expect(tab("conversation")).toHaveAttribute("aria-selected", "true"));
+    expect(screen.queryByTestId("tmux-terminal")).toBeNull();
+    // A later wait does not bring the old switch back.
+    rerender(<NodeDetailPanel node={awaiting} runId="r1" />);
+    await act(async () => {});
+    expect(tab("conversation")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("reads a background task's notice as the harness's line, not a person's", async () => {
+    serve([
+      THREAD[0],
+      { kind: "message", index: 1, speaker: "prompt", text: "<task-notification>\n<summary>Background command done</summary>\n</task-notification>" },
+    ]);
+    render(<NodeDetailPanel node={node()} runId="r1" />);
+    expect(await screen.findByTestId("conversation-notice")).toHaveTextContent("Background command done");
+    expect(screen.queryByTestId("conversation-message-human")).toBeNull();
+  });
+
+  it("points at the terminal while no message came yet: a dialog may hold the agent", async () => {
+    serve([]);
+    render(<NodeDetailPanel node={node()} runId="r1" />);
+    fireEvent.click(await screen.findByTestId("conversation-empty-terminal"));
+    expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
     expect(saveAppearance).not.toHaveBeenCalled();
   });
 

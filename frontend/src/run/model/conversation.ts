@@ -24,6 +24,8 @@ export type ThreadItem =
   | { kind: "message"; key: string; index: number; from: "agent" | "human"; text: string }
   /** A `[pdo-runtime]` line, without its prefix: « PDO: … ». */
   | { kind: "runtime"; key: string; index: number; text: string }
+  /** A turn the harness wrote on nobody's behalf (a background task finished, an interruption): a centred line. */
+  | { kind: "notice"; key: string; index: number; text: string }
   /** Consecutive tool calls, folded on one line. */
   | { kind: "activity"; key: string; index: number; tools: ToolEntry[] };
 
@@ -31,7 +33,8 @@ export type ThreadItem =
  * The Transcript's entries (in transcript order) as the thread's rows. The
  * first message, when it is the prompt and the transcript's start is loaded
  * (`fromStart`), is the brief; a prompt message prefixed by the runtime is
- * PDO's line; consecutive tool calls fold into one activity.
+ * PDO's line; a turn the harness wrote itself is a notice, never a person's;
+ * consecutive tool calls fold into one activity.
  */
 export function threadItems(entries: readonly TranscriptEntry[], fromStart: boolean): ThreadItem[] {
   const items: ThreadItem[] = [];
@@ -58,7 +61,34 @@ function messageItem(entry: MessageEntry, brief: boolean): ThreadItem {
   if (trimmed.startsWith(RUNTIME_PREFIX)) {
     return { kind: "runtime", key, index: entry.index, text: trimmed.slice(RUNTIME_PREFIX.length).trim() };
   }
+  const notice = harnessNotice(trimmed);
+  if (notice !== null) return { kind: "notice", key, index: entry.index, text: notice };
   return { kind: "message", key, index: entry.index, from: "human", text: entry.text };
+}
+
+/** The inner text of `<tag>…</tag>` in `text`, trimmed, or `null`. */
+function tagText(text: string, tag: string): string | null {
+  const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text);
+  const inner = match?.[1].trim();
+  return inner ? inner : null;
+}
+
+/**
+ * What a user turn the harness wrote itself says, or `null` for a person's.
+ * Claude Code writes a `<task-notification>` when a background command ends,
+ * `[Request interrupted by user…]` on Esc, `<local-command-stdout>` after a
+ * local slash command: none was typed by anyone.
+ */
+export function harnessNotice(text: string): string | null {
+  if (text.startsWith("<task-notification>")) {
+    const summary = tagText(text, "summary");
+    if (summary) return summary;
+    const status = tagText(text, "status");
+    return status ? `A background task ${status}` : "A background task finished";
+  }
+  if (text.startsWith("[Request interrupted by user")) return "Interrupted by the user";
+  if (text.startsWith("<local-command-stdout>")) return tagText(text, "local-command-stdout") ?? "A local command ran";
+  return null;
 }
 
 /** Where an activity row stands: its step still running, one failed, or all done. */
@@ -70,9 +100,9 @@ export function activityState(tools: readonly ToolEntry[], live: boolean): Activ
   return "done";
 }
 
-/** The call an activity row names: the step in progress, else the latest. */
+/** The call an activity row names: the step in progress, else the first. */
 export function activityLead(tools: readonly ToolEntry[]): ToolEntry {
-  return tools.find((tool) => tool.status === "pending") ?? tools[tools.length - 1];
+  return tools.find((tool) => tool.status === "pending") ?? tools[0];
 }
 
 /**

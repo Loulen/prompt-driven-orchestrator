@@ -115,6 +115,16 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: Conve
                 <EmptyState icon={live ? LoaderCircle : MessageSquare} layout="row" spin={live}>
                   {live ? "Waiting for the first message" : "No message"}
                 </EmptyState>
+                {live && node.status === "running" && (
+                  // No signal tells a TUI dialog (a trust prompt, a key to confirm) from an agent
+                  // still starting: the thread says where to look.
+                  <p className="ri-cv__hint">
+                    Nothing yet? The agent may be on a dialog only its terminal shows.{" "}
+                    <button type="button" className="ri-cv__hintlink" onClick={onOpenTerminal} data-testid="conversation-empty-terminal">
+                      Open the terminal
+                    </button>
+                  </p>
+                )}
               </div>
             )
           )}
@@ -128,7 +138,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: Conve
   );
 }
 
-function ThreadRow({
+export function ThreadRow({
   item,
   runId,
   nodeId,
@@ -150,6 +160,12 @@ function ThreadRow({
       return (
         <div className="ri-cv__pdo" data-testid="conversation-runtime" title={item.text}>
           {brandName()}: {item.text}
+        </div>
+      );
+    case "notice":
+      return (
+        <div className="ri-cv__pdo" data-kind="notice" data-testid="conversation-notice" title={item.text}>
+          {item.text}
         </div>
       );
     case "message":

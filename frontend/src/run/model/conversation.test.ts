@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 import {
   activityLead,
+  harnessNotice,
   activityState,
   conversationRefusal,
   needsTerminal,
@@ -41,12 +42,33 @@ describe("the thread of a Conversation", () => {
     expect(items[0]).toMatchObject({ kind: "message", from: "human" });
   });
 
-  it("spins an activity on its running step, names it, else the latest", () => {
+  it("reads a turn the harness wrote itself as a notice, never a person's", () => {
+    const notification =
+      "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"sleep 5\" completed (exit code 0)</summary>\n</task-notification>\nRead the output file to retrieve the result: /tmp/x";
+    const items = threadItems(
+      [
+        msg(0, "prompt", "brief"),
+        msg(1, "prompt", notification),
+        msg(2, "prompt", "<task-notification>\n<status>failed</status>\n</task-notification>"),
+        msg(3, "prompt", "[Request interrupted by user]"),
+        msg(4, "prompt", "a person typed this"),
+      ],
+      true,
+    );
+    expect(items.map((item) => item.kind)).toEqual(["brief", "notice", "notice", "notice", "message"]);
+    expect(items[1]).toMatchObject({ text: 'Background command "sleep 5" completed (exit code 0)' });
+    expect(items[2]).toMatchObject({ text: "A background task failed" });
+    expect(items[3]).toMatchObject({ text: "Interrupted by the user" });
+    expect(harnessNotice("<local-command-stdout>Total cost: $0.10</local-command-stdout>")).toBe("Total cost: $0.10");
+    expect(harnessNotice("I wrote <task-notification> in the middle")).toBeNull();
+  });
+
+  it("spins an activity on its running step, names it, else the first", () => {
     expect(activityState([tool(1), tool(2, "pending")], true)).toBe("running");
     expect(activityState([tool(1), tool(2, "pending")], false)).toBe("done");
     expect(activityState([tool(1, "error"), tool(2)], false)).toBe("error");
     expect(activityLead([tool(1), tool(2, "pending"), tool(3)]).index).toBe(2);
-    expect(activityLead([tool(1), tool(2)]).index).toBe(2);
+    expect(activityLead([tool(1), tool(2)]).index).toBe(1);
   });
 });
 

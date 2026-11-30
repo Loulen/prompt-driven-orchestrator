@@ -1,5 +1,7 @@
 # ADR-0033 — Le cwd du daemon n'est jamais une cible de Run implicite : `target_repo` obligatoire à l'écriture, replié à la lecture
 
+> Amendée par ADR draft-le-run-sans-depot : un Run lancé explicitement sans dépôt n'en exige pas.
+
 Sans cette ADR, on « symétriserait » le champ `target_repo` — soit en gardant le repli sur le cwd du
 daemon à l'écriture (le daemon invente alors la seule réponse qui compte : quel dépôt ce travail va
 muter), soit en rendant le repli de **lecture** faillible, ce qui ferait disparaître la moitié de

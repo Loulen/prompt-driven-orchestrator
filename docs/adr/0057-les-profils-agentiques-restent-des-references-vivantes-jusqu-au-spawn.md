@@ -1,6 +1,8 @@
 # Les profils agentiques restent des références vivantes jusqu'au spawn
 
-**Un référent ne copie jamais les valeurs d'un profil : il en stocke l'identifiant et affiche la combinaison vivante, jusqu'au gel au spawn.** Copier réduirait le profil à un raccourci de saisie et interdirait toute modification centralisée ; une édition de profil ne salit donc aucun pipeline référent. Le profil associe un harnais obligatoire à un modèle et un effort facultatifs, et le premier tier explicite de la chaîne `Node → Run → Projet → Configuration d'instance → Default` fournit les trois **atomiquement** — un tier ne complète pas le tier suivant. Chaque tier choisit Inherit, un profil nommé, ou Custom, ce dernier portant une combinaison inline complète plutôt que de réactiver l'ancien résolveur.
+> Amendée par ADR draft-le-defaut-d-un-acteur : la chaîne gagne le tier Acteur, entre le Projet et la Configuration d'instance.
+
+**Un référent ne copie jamais les valeurs d'un profil : il en stocke l'identifiant et affiche la combinaison vivante, jusqu'au gel au spawn.** Copier réduirait le profil à un raccourci de saisie et interdirait toute modification centralisée ; une édition de profil ne salit donc aucun pipeline référent. Le profil associe un harnais obligatoire à un modèle et un effort facultatifs, et le premier tier explicite de la chaîne `Node → Run → Projet → Acteur → Configuration d'instance → Default` fournit les trois **atomiquement** — un tier ne complète pas le tier suivant. Chaque tier choisit Inherit, un profil nommé, ou Custom, ce dernier portant une combinaison inline complète plutôt que de réactiver l'ancien résolveur.
 
 **Identité.** Un profil porte un identifiant stable distinct de son nom, donc le renommage préserve ses référents. Le pipeline distingue visuellement les nodes en Custom de ceux qui suivent un profil, sans quoi une évolution du profil semblerait ignorée. Les noms sont uniques sans distinction de casse.
 

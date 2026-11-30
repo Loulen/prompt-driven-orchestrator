@@ -1,5 +1,7 @@
 # La fraîcheur de la branche source est visible au lancement, et PDO ne fait que fetch et fast-forward
 
+> Amendée par ADR draft-la-branche-source-par-defaut-est-distante : à défaut de branche choisie, la coupe se fait sur la branche distante, après un fetch.
+
 > Statut : accepted (grilling #800). Vocabulaire : CONTEXT.md § « Branche source », « Écart amont », « Synchro de la branche source », « Dérive de la source ». Amende #571 (« la fraîcheur appartient à l'opérateur, jamais au daemon ») et précise ADR-0042 (la coupe reste sans fetch).
 
 ## Contexte

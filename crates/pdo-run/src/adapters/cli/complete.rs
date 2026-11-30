@@ -138,7 +138,8 @@ fn complete_refusal_text(
              **Approve** menu (or to click **Approve** to take the artifacts as they are). \
              When the user releases the node, PDO types a `[pdo-runtime]` line in this \
              terminal: then run `pdo complete` again. For any later question, declare it with \
-             `pdo wait-user --message \"<question>\"`.\n\
+             `pdo wait-user --message \"<question>\"`, unless a native question dialog PDO \
+             frames declares it for you (your preamble says which).\n\
              Do NOT run `pdo fail`."
         }
         (_, Some(true)) => {

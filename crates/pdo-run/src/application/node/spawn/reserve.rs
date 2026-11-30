@@ -189,10 +189,8 @@ pub(super) async fn reserve(
             iter,
             artifacts_dir: spawn_ctx.artifacts_dir,
             variables: spawn_ctx.resolved_vars,
-            // #447: same single resolver as the manager preamble and
-            // `PDO_DAEMON_URL` — `run_sandboxed` is already projected above for the
-            // spawn precondition. Defensive here: no node preamble consumes
-            // `daemon_url` yet (see the note in `node_primitives::start_node`).
+            // #447: same resolver as the manager preamble and `PDO_DAEMON_URL`.
+            // Defensive: no node preamble consumes `daemon_url` yet.
             daemon_url: &pdo_sandbox::domain::container::daemon_url(deps.port, run_sandboxed),
             foreach_context: foreach_context.clone(),
             source_worktree_dir: has_sub_worktree.then_some(working_dir.as_path()),
@@ -207,10 +205,9 @@ pub(super) async fn reserve(
             absent_sources,
             repeated_iters,
             secondary_repos,
-            // #516: both computed above (outside this span), borrowed read-only
-            // here so `build_preamble` can route the interrupted-git-op notice. The
-            // `Vec` is moved into `SpawnOutcome::Spawned` only after this span is
-            // awaited, so the borrow is already released — see G7 in the plan.
+            // #516: borrowed read-only so `build_preamble` can route the
+            // interrupted-git-op notice; the `Vec` moves into
+            // `SpawnOutcome::Spawned` only once this span is awaited (G7).
             reused_sub_worktree,
             interrupted_git_ops,
             partial_outputs: &partial_outputs,
@@ -219,6 +216,9 @@ pub(super) async fn reserve(
                 .env
                 .get(pdo_kernel::public_url::PUBLIC_URL_ENV)
                 .map(String::as_str),
+            question_tool_framed: prompt_augmenter::question_tool_framed(
+                resolved_harness.as_ref().map(|r| r.harness.as_str()),
+            ),
         };
 
         let full_prompt = prompt_augmenter::build_full_prompt(&aug_ctx, role_prompt);

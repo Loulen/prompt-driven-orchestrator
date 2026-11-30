@@ -81,6 +81,16 @@ pub enum Commands {
         /// (capped at 100 characters).
         #[arg(long)]
         message: Option<String>,
+        /// Run by the harness's hook before its native question tool: the
+        /// banner is read off the hook's JSON input on stdin (CORE-349). Not
+        /// for agents.
+        #[arg(long, hide = true, conflicts_with = "message")]
+        hook: bool,
+        /// Run by the harness's hook once the user answered its native question
+        /// tool: lifts the node's `declared` wait, nothing else (CORE-349). Not
+        /// for agents.
+        #[arg(long, hide = true, conflicts_with_all = ["message", "hook"])]
+        lift: bool,
     },
     /// Graceful no-op: there is legitimately nothing to do, so end the run as
     /// `skipped` instead of `failed`. Use when the input/pool is empty, NOT for

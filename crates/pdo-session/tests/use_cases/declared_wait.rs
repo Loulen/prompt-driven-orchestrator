@@ -7,6 +7,7 @@ use pdo_kernel::{Actor, ResourceKind, Verb};
 use pdo_session::application::declared_wait::{
     DeclareWait, DeclareWaitCommand, DeclareWaitError, LiftWait, TypedInput,
 };
+use pdo_session::application::native_answer::LiftOnAnswer;
 use pdo_session::domain::declared_wait::{
     AwaitingMarker, DeclareOutcome, IterationFacts, NodeWaitFacts, WaitFacts, WaitRefusal,
     CAUSE_COMPLETION_NOT_RELEASED, COMPLETION_NOT_RELEASED_MESSAGE,
@@ -73,6 +74,10 @@ impl World {
 
     fn lift(&self) -> LiftWait {
         LiftWait::new(self.waits.clone(), self.typed.clone(), self.host.clone())
+    }
+
+    fn answer(&self) -> LiftOnAnswer {
+        LiftOnAnswer::new(self.waits.clone(), self.typed.clone(), self.host.clone())
     }
 }
 
@@ -513,4 +518,61 @@ async fn input_into_an_ended_run_records_nothing() {
         .note_input(&person("bob"), &session, b"hello")
         .await;
     assert!(gestures(&world).is_empty());
+}
+
+fn awaiting_on(cause: &str) -> WaitFacts {
+    running(Some(AwaitingMarker {
+        cause: cause.into(),
+        message: Some("Strip or card?".into()),
+    }))
+}
+
+/// CORE-349: the hook after the native question tool lifts the `declared` wait,
+/// authorized as the wait's own gesture, source `harness_answer`.
+#[tokio::test]
+async fn the_answer_to_a_native_question_lifts_a_declared_wait() {
+    let world = World::new(awaiting_on("declared"), Host::allowing());
+    let lifted = world
+        .answer()
+        .execute(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert_eq!(lifted, Ok(true));
+    assert_eq!(world.host.asked()[0].verb, Verb::Action("wait_user".into()));
+    assert_eq!(
+        world.waits.resumed.lock().unwrap().clone(),
+        vec![(
+            RUN.to_string(),
+            "griller".to_string(),
+            1,
+            serde_json::json!({ "source": "harness_answer", "actor": { "kind": "local_operator" } })
+        )]
+    );
+}
+
+#[tokio::test]
+async fn the_answer_to_a_native_question_leaves_any_other_wait_alone() {
+    for facts in [
+        awaiting_on(CAUSE_COMPLETION_NOT_RELEASED),
+        awaiting_on("children_pending"),
+        running(None),
+    ] {
+        let world = World::new(facts, Host::allowing());
+        let lifted = world
+            .answer()
+            .execute(&Actor::LocalOperator, RUN, "griller", 1)
+            .await;
+        assert_eq!(lifted, Ok(false));
+        assert!(world.waits.resumed.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_refused_answer_lifts_nothing() {
+    let world = World::new(awaiting_on("declared"), Host::refusing());
+    let lifted = world
+        .answer()
+        .execute(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert!(matches!(lifted, Err(DeclareWaitError::Refused(_))));
+    assert!(world.waits.resumed.lock().unwrap().is_empty());
 }

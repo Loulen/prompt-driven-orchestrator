@@ -47,6 +47,7 @@ use application::assistant::{
 use application::attach::AttachTerminal;
 use application::declared_wait::{DeclareWait, LiftWait, TypedInput};
 use application::hosted::{Hosted, HostedPorts, WithHosted};
+use application::native_answer::LiftOnAnswer;
 use application::open_shell::OpenShell;
 use application::ports::{
     AssistantHarness, DaemonGauges, NodePanes, NodeWaits, RunProjects, RunShells, SessionOwners,
@@ -124,6 +125,7 @@ pub struct Session {
     ledger: Arc<SessionLedger>,
     options: SessionOptions,
     declare_wait: DeclareWait,
+    lift_on_answer: LiftOnAnswer,
     send_terminal_text: SendTerminalText,
     write_to_node: Arc<WriteToNode>,
     terminals: Terminals,
@@ -198,6 +200,8 @@ impl Session {
                 extensions.clone(),
             )
             .with_projects(projects.clone()),
+            lift_on_answer: LiftOnAnswer::new(waits.clone(), typed.clone(), extensions.clone())
+                .with_projects(projects.clone()),
             send_terminal_text: SendTerminalText::new(
                 waits.clone(),
                 tmux.clone(),
@@ -308,6 +312,12 @@ impl Session {
     /// completion).
     pub fn declare_wait(&self) -> &DeclareWait {
         &self.declare_wait
+    }
+
+    /// The answer to a native question lifts the `declared` wait (CORE-349):
+    /// what the harness's hook after the tool reaches.
+    pub fn lift_on_answer(&self) -> &LiftOnAnswer {
+        &self.lift_on_answer
     }
 
     /// « Copy & send to terminal »: a text into a node's input, no Enter.

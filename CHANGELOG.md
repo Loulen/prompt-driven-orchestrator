@@ -14,6 +14,33 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.97.0
+
+- Native questions: under a harness that declares a native question tool (today Claude Code,
+  `AskUserQuestion`), a node turns "Awaiting you" as soon as the dialog opens, with the first
+  question on the banner (cut to 100 characters, followed by "(+N)" when the dialog holds N more),
+  and back to "Running" as soon as the user picks an option with the arrows and Enter, with no typed
+  byte needed. Cancelling the dialog (Esc) keeps the wait, lifted by the next typed answer. Holds on
+  every node of the harness, interactive or not, with or without turn-end auto-completion.
+- Harness catalogue: a new capability, the native question tool (its name and the hooks that frame
+  it); only `claude` declares it. The `--settings` file of a `claude` node now always carries the
+  `PreToolUse` / `PostToolUse` hooks of the tool, plus the `Stop` hook when turn-end
+  auto-completion is on. A harness without the capability gets no question hook.
+- `pdo wait-user` gains two modes the hooks run, out of the help: one reads the hook's JSON input on
+  stdin to compose the banner (an unreadable input declares the wait without a message), and
+  `--lift` lifts the node's wait when its cause is `declared`, never a refused completion nor a
+  `children_pending` marker. New route `POST /runs/{run_id}/nodes/{node_id}/wait-user/lift`. The
+  event log gains a `NodeResumed` source, `harness_answer`.
+- Agent instructions: the seeded skill `pdo-interactive` (`skill_version` 5) and the common preamble
+  stay generic over harnesses. On a node whose harness declares a native question tool PDO frames,
+  the preamble tells the agent to ask through the dialog without running `pdo wait-user` before it:
+  the harness's hooks declare the wait, so the node no longer turns "Awaiting you" seconds before
+  the dialog, nor does the hook's banner overwrite the agent's. Elsewhere the agent declares the
+  wait, then asks through the harness's native question tool if it has one, otherwise in text. A
+  question asked in text is always declared; with the dialog, only the context goes in text.
+- Contributor skills: the `grilling` copy follows its upstream and routes a round through the
+  harness's native question tool.
+
 ## 2.96.4
 
 - Contributor docs: GitHub issues of `Loulen/prompt-driven-orchestrator` are reserved for reports

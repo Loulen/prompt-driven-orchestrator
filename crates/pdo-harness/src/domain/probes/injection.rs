@@ -94,6 +94,46 @@ pub fn turn_end_injection(harness: &str) -> Option<TurnEndInjection> {
     }
 }
 
+/// The per-node file a harness's `{settings}` hole takes at launch: what to name
+/// it (a suffix after `<node>-iter-<n>`) and what to write in it. Owned, because
+/// the claude file is composed of the hooks the harness and the setting arm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSettings {
+    pub suffix: &'static str,
+    pub body: String,
+}
+
+/// What PDO writes into an agent node's `{settings}` hole at launch, or `None`
+/// (the token then drops at render). Two independent sources, one file:
+///
+/// - turn-end auto-completion, when `autocomplete_turn_end` is on
+///   ([`turn_end_injection`], ADR-0043);
+/// - the **native question tool** the harness declares ([`question_tool`],
+///   CORE-349), armed on every node of the harness whatever the setting, and
+///   only into a hole that takes the claude-format file
+///   ([`settings_hole_takes_claude_file`]): its hooks are claude settings.
+///
+/// With both, the claude file carries the `Stop` hook beside the question hooks.
+pub fn session_settings(harness: &str, autocomplete_turn_end: bool) -> Option<SessionSettings> {
+    let turn_end = autocomplete_turn_end
+        .then(|| turn_end_injection(harness))
+        .flatten();
+    let question = question_tool(harness).filter(|_| settings_hole_takes_claude_file(harness));
+    match (turn_end, question) {
+        (None, None) => None,
+        (Some(t), None) => Some(SessionSettings {
+            suffix: t.suffix,
+            body: t.body.to_string(),
+        }),
+        // The question hooks are claude settings, so only a claude-file hole gets
+        // here, and its turn-end injection, when on, is claude's `Stop` hook.
+        (t, Some(tool)) => Some(SessionSettings {
+            suffix: CLAUDE_TURN_END_INJECTION.suffix,
+            body: question_settings_json(tool, t == Some(CLAUDE_TURN_END_INJECTION)),
+        }),
+    }
+}
+
 /// The one-time note for a node whose harness has **no turn-end substrate** while
 /// turn-end auto-completion is enabled (ADR-0051 / correctif AC #7). `Some(msg)`
 /// when the setting cannot be honoured for `harness`, `None` for a harness that
@@ -123,4 +163,42 @@ pub fn staging_set_absence_note(harness: &str) -> Option<String> {
          holds only by the profile's image and its `$HOME` exceptions, without a staged home \
          (credentials, settings) or autonomy fixups (pre-granted trust, permissions bypass)"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::registry::{CLAUDE, COPILOT, OPENCODE, PI};
+
+    fn hooks(settings: &SessionSettings) -> serde_json::Value {
+        serde_json::from_str::<serde_json::Value>(&settings.body).unwrap()["hooks"].clone()
+    }
+
+    #[test]
+    fn a_claude_node_carries_the_question_hooks_with_and_without_turn_end() {
+        let off = session_settings(CLAUDE, false).expect("claude always gets its file");
+        assert_eq!(off.suffix, ".settings.json");
+        assert!(hooks(&off).get("Stop").is_none());
+        assert!(hooks(&off)["PreToolUse"].is_array());
+        assert!(hooks(&off)["PostToolUse"].is_array());
+
+        let on = session_settings(CLAUDE, true).unwrap();
+        assert_eq!(on.suffix, ".settings.json");
+        assert!(hooks(&on)["Stop"].is_array());
+        assert!(hooks(&on)["PreToolUse"].is_array());
+        assert!(hooks(&on)["PostToolUse"].is_array());
+    }
+
+    #[test]
+    fn a_harness_without_the_question_tool_gets_no_question_hook() {
+        assert_eq!(session_settings(COPILOT, true), None);
+        assert_eq!(session_settings(PI, false), None);
+        let pi = session_settings(PI, true).expect("pi keeps its extension");
+        assert_eq!(pi.suffix, ".turn-end.ts");
+        // A data-declared harness keeps the bare Stop hook, byte for byte.
+        let wrapper = session_settings("my-claude-wrapper", true).unwrap();
+        assert_eq!(wrapper.body, STOP_HOOK_SETTINGS_JSON);
+        assert_eq!(session_settings("my-claude-wrapper", false), None);
+        assert_eq!(session_settings(OPENCODE, false), None);
+    }
 }

@@ -64,18 +64,15 @@ pub fn spawn(
     // (`pdo_harness::probes::turn_end_injection`): the `Stop`-hook JSON for `claude` (and
     // any data-declared harness), the `agent_settled` extension for `pi`, nothing for
     // a harness without a substrate. One switch (`inject_hook`, i.e.
-    // `autocomplete_turn_end`) governs all of them; off ⇒ no file, and the token
-    // (`--settings` / `-e`) drops at render.
+    // `autocomplete_turn_end`) governs all of them.
+    //
+    // CORE-349: the native question tool's hooks ride the same claude file, on
+    // every node of a harness that declares the tool, whatever the setting
+    // (`pdo_harness::probes::session_settings`). Nothing to write ⇒ no file, and
+    // the token (`--settings` / `-e`) drops at render.
     let settings_path = match &tail {
-        SessionTail::Agent { harness, .. } if inject_hook && harness.has_settings_hole() => {
-            match pdo_harness::probes::turn_end_injection(&harness.name) {
-                Some(injection) => {
-                    let p = prompt_dir.join(format!("{node_id}-iter-{iter}{}", injection.suffix));
-                    std::fs::write(&p, injection.body)?;
-                    Some(p)
-                }
-                None => None,
-            }
+        SessionTail::Agent { harness, .. } if harness.has_settings_hole() => {
+            write_session_settings(&prompt_dir, node_id, iter, &harness.name, inject_hook)?
         }
         _ => None,
     };
@@ -102,6 +99,24 @@ pub fn spawn(
 
     info!("Spawned tmux session: {session_name}");
     Ok(())
+}
+
+/// Write the `{settings}` file `harness` takes for `(node, iter)` beside its
+/// prompt, and return its path; `None` when there is nothing to write.
+fn write_session_settings(
+    prompt_dir: &Path,
+    node_id: &str,
+    iter: i64,
+    harness: &str,
+    autocomplete_turn_end: bool,
+) -> Result<Option<std::path::PathBuf>> {
+    let Some(settings) = pdo_harness::probes::session_settings(harness, autocomplete_turn_end)
+    else {
+        return Ok(None);
+    };
+    let p = prompt_dir.join(format!("{node_id}-iter-{iter}{}", settings.suffix));
+    std::fs::write(&p, settings.body)?;
+    Ok(Some(p))
 }
 
 /// Spawn a detached tmux session running an interactive `bash -i` (#316 / ADR-0021).
@@ -260,17 +275,11 @@ pub fn resume(
     // file is the one its substrate takes (`pdo_harness::probes::turn_end_injection`) —
     // a resumed `pi` node re-arms its `agent_settled` extension (ADR-0043 D7: the
     // primary substrate must survive a resume), never the claude JSON.
-    let settings_path = if inject_hook && descriptor.has_settings_hole() {
-        match pdo_harness::probes::turn_end_injection(&descriptor.name) {
-            Some(injection) => {
-                let prompt_dir = working_dir.join(".pdo").join("prompts");
-                std::fs::create_dir_all(&prompt_dir)?;
-                let p = prompt_dir.join(format!("{node_id}-iter-{iter}{}", injection.suffix));
-                std::fs::write(&p, injection.body)?;
-                Some(p)
-            }
-            None => None,
-        }
+    // CORE-349: the question hooks are re-armed too, whatever the setting.
+    let settings_path = if descriptor.has_settings_hole() {
+        let prompt_dir = working_dir.join(".pdo").join("prompts");
+        std::fs::create_dir_all(&prompt_dir)?;
+        write_session_settings(&prompt_dir, node_id, iter, &descriptor.name, inject_hook)?
     } else {
         None
     };
@@ -475,10 +484,100 @@ mod tests {
         if found.0 {
             assert_eq!(
                 std::fs::read_to_string(&settings_json).unwrap(),
-                pdo_harness::probes::STOP_HOOK_SETTINGS_JSON
+                pdo_harness::probes::session_settings(&harness.name, inject_hook)
+                    .unwrap()
+                    .body
             );
         }
         found
+    }
+
+    /// The hooks of the claude settings file `spawn` wrote for `harness`.
+    fn spawned_hooks(
+        harness: &pdo_harness::registry::HarnessDescriptor,
+        inject_hook: bool,
+    ) -> Option<serde_json::Value> {
+        let wd = tempfile::tempdir().unwrap();
+        spawn(
+            &Recorder::default(),
+            &node_session_name("run-q", "n", 1),
+            "prompt body",
+            wd.path(),
+            "run-q",
+            "n",
+            1,
+            6172,
+            Some("true"),
+            SessionTail::Agent {
+                harness,
+                model: None,
+                effort: None,
+                session_id: None,
+            },
+            None,
+            inject_hook,
+            &[],
+        )
+        .unwrap();
+        let path = wd.path().join(".pdo/prompts/n-iter-1.settings.json");
+        let body = std::fs::read_to_string(path).ok()?;
+        Some(serde_json::from_str::<serde_json::Value>(&body).unwrap()["hooks"].clone())
+    }
+
+    #[test]
+    fn a_claude_node_gets_the_question_hooks_with_and_without_turn_end() {
+        // CORE-349: the native question tool's hooks are armed on every claude
+        // node; the `Stop` hook joins them only with turn-end auto-completion.
+        let claude = pdo_harness::registry::claude();
+        let off = spawned_hooks(&claude, false).expect("a settings file without the setting");
+        assert_eq!(
+            off["PreToolUse"][0]["hooks"][0]["command"],
+            pdo_harness::probes::QUESTION_DECLARE_COMMAND
+        );
+        assert_eq!(
+            off["PostToolUse"][0]["hooks"][0]["command"],
+            pdo_harness::probes::QUESTION_LIFT_COMMAND
+        );
+        assert!(off.get("Stop").is_none());
+        let on = spawned_hooks(&claude, true).unwrap();
+        assert!(on["Stop"].is_array());
+        assert_eq!(on["PreToolUse"][0]["matcher"], "AskUserQuestion");
+        assert_eq!(on["PostToolUse"][0]["matcher"], "AskUserQuestion");
+    }
+
+    #[test]
+    fn a_harness_without_the_question_tool_gets_no_question_hook() {
+        assert!(spawned_hooks(&pdo_harness::registry::pi(), false).is_none());
+        assert!(spawned_hooks(&pdo_harness::registry::opencode(), true).is_none());
+    }
+
+    #[test]
+    fn a_resumed_claude_node_re_arms_the_question_hooks() {
+        let wd = tempfile::tempdir().unwrap();
+        let tmux = Recorder::default();
+        resume(
+            &tmux,
+            &node_session_name("run-r", "n", 1),
+            wd.path(),
+            "run-r",
+            "n",
+            1,
+            6172,
+            &pdo_harness::registry::claude(),
+            None,
+            None,
+            None,
+            None,
+            false,
+            &[],
+        )
+        .unwrap();
+        let body =
+            std::fs::read_to_string(wd.path().join(".pdo/prompts/n-iter-1.settings.json")).unwrap();
+        let hooks = serde_json::from_str::<serde_json::Value>(&body).unwrap()["hooks"].clone();
+        assert!(hooks["PreToolUse"].is_array());
+        assert!(hooks["PostToolUse"].is_array());
+        assert!(tmux.created.lock().unwrap()[0].1.contains("--settings"));
     }
 
     #[test]

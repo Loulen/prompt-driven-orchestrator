@@ -10,6 +10,7 @@ pub mod hosted;
 pub mod ignore_size;
 pub mod launch;
 pub mod messages;
+pub mod native_answer;
 pub mod open_shell;
 pub mod ports;
 pub mod read_pane;

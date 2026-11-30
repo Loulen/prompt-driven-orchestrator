@@ -40,6 +40,10 @@ impl HarnessProbes for ClaudeProbes {
     fn steering_source(&self) -> Option<SteeringSource> {
         Some(SteeringSource::ClaudeTranscriptTurns)
     }
+    /// `AskUserQuestion`, framed by `PreToolUse` / `PostToolUse` (CORE-349).
+    fn question_tool(&self) -> Option<QuestionTool> {
+        Some(CLAUDE_QUESTION_TOOL)
+    }
     /// `claude` is the only harness with a confirmed nested-subagent convention
     /// today (#585): `<project_root>/<encoded_cwd>/<session_id>/subagents/`.
     fn subagent_layout(&self) -> Option<SubagentLayout> {

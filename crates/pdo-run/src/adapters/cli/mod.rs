@@ -37,7 +37,9 @@ pub use run_gesture::{run_run_gesture, RunGesture};
 pub use run_list::run_run_list;
 pub use run_read::{run_run_read, RunRead};
 pub use run_status::{run_run_status, RunStatusLine, EXIT_RUN_NOT_FOUND};
-pub use wait::{run_run_wait, run_wait_user, EXIT_WAIT_TIMEOUT};
+pub use wait::{
+    hook_banner_from_stdin, run_run_wait, run_wait_user, run_wait_user_lift, EXIT_WAIT_TIMEOUT,
+};
 
 pub fn cli_daemon_url() -> String {
     std::env::var("PDO_DAEMON_URL")

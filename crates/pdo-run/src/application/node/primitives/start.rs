@@ -83,6 +83,14 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         }
     };
 
+    // A `script` node (ADR-0017) resolves no harness. Resolved before the
+    // preamble, which reads the harness's native question tool (CORE-350).
+    let is_script = node.node_type == pipeline::NodeType::Script;
+    let (resolved_harness, harness_descriptor) = match resolve_harness(params, node, is_script) {
+        Ok(resolved) => resolved,
+        Err(reason) => return rejected(reason),
+    };
+
     // A sandboxed node's session execs into the container, where `localhost` is
     // the container — hence the same resolver as the manager preamble. Defensive:
     // no node preamble prints `AugmentContext.daemon_url` yet.
@@ -142,6 +150,9 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
             .env
             .get(pdo_kernel::public_url::PUBLIC_URL_ENV)
             .map(String::as_str),
+        question_tool_framed: crate::application::node::prompt::question_tool_framed(
+            resolved_harness.as_ref().map(|r| r.harness.as_str()),
+        ),
     };
 
     let full_prompt = crate::application::node::prompt::build_full_prompt(&aug_ctx, &role_prompt);
@@ -150,8 +161,6 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     // arrives as env vars (a script can't read the prose preamble) and its declared
     // output dirs must exist before the body's `>` redirect runs. The file `bash`
     // executes must be the RAW body, never the augmented prompt.
-    let is_script = node.node_type == pipeline::NodeType::Script;
-
     // An empty script body would `bash <empty>` → exit 0 → a silent no-op that
     // masquerades as success. `create_run` refuses it at launch; this guards the
     // manual force-spawn / restart door.
@@ -175,10 +184,6 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         crate::application::node::prompt::build_script_env(&aug_ctx)
     } else {
         Vec::new()
-    };
-    let (resolved_harness, harness_descriptor) = match resolve_harness(params, node, is_script) {
-        Ok(resolved) => resolved,
-        Err(reason) => return rejected(reason),
     };
     // Model + effort feed both the tail and the `NodeStarted` payload, which the
     // resume path reads back to re-pose `--effort`.

@@ -241,7 +241,9 @@ garde l'ancien comportement, sans changer de protocole.
 gardent leur pane après la sortie de leur processus (`remain-on-exit`, armé sur son socket dans la
 même commande tmux que la session ; jamais sur celui du daemon, ADR-0032), et leur shell inscrit le
 code de sortie du script dans une option du serveur (tmux peut fermer un pane avant de connaître le
-statut de son processus). À chaque battement, un
+statut de son processus). tmux 3.4 rate parfois le `SIGCHLD` du processus d'un pane, qui reste
+zombie : le pane se lit mort sans statut (CORE-404). L'option notée par le shell suffit : un
+`run-shell true` qui ferait récolter le serveur avant chaque relecture a été écarté. À chaque battement, un
 pane mort est lu (code de sortie ou signal, ~20 dernières lignes sans échappements), sa session
 fermée, et la session qui porte une Tentative émet `SessionEnded` (fiable, avant la sonde). Une
 session est suivie une fois lancée, jamais avant ; elle ne l'est plus quand le daemon la tue, la

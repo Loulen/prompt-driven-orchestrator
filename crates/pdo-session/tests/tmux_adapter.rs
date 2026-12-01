@@ -226,6 +226,46 @@ fn a_dead_pane_is_readable_then_closed_by_tmux_once_its_grace_is_over() {
     );
 }
 
+/// CORE-404 (F4 of CORE-399): tmux 3.4 sometimes misses the `SIGCHLD` of a
+/// pane's process, which stays a zombie: the pane reads dead with no exit
+/// status, about one run in three of a process that lived a moment. Read as
+/// the Runner does, often, from the first read of the dead pane, every run
+/// tells its exit code.
+#[test]
+fn a_kept_dead_pane_tells_its_exit_code_on_every_run() {
+    let server = Server(
+        TmuxCli::on_socket(format!("pdo-session-it-kept-runs-{}", std::process::id()))
+            .keeping_dead_panes(),
+    );
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    // A live session keeps the server up between runs, as on a Runner.
+    tmux.new_session("pdo-it-keep-alive", dir.path(), "sleep 60", None)
+        .unwrap();
+    for run in 0..20 {
+        let name = format!("pdo-it-run-{run}");
+        tmux.new_session(&name, dir.path(), "echo a line; sleep 0.2; exit 7", None)
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let exit = loop {
+            if let Some(exit) = tmux.pane_exit(&name) {
+                break exit;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "run {run}: the dead pane is kept"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(
+            exit,
+            pdo_session::application::ports::PaneExit::Code(7),
+            "run {run}"
+        );
+        tmux.kill(&name);
+    }
+}
+
 /// The close of a dead pane never hits a live one: a session read and closed,
 /// its server gone, a new server numbers its first pane `%0` again; when the
 /// old grace is over, the live session is still there.

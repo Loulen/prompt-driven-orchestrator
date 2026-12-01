@@ -12,6 +12,8 @@ import { IconButton } from "../shared/ui/kit";
 import { useTheme } from "../hooks/useTheme";
 import { whyNoRunAnywhere } from "../run/model/runCreationRights";
 import { useRunCreationRightsStore } from "../run/store/runCreationRightsStore";
+import { useDiskHealth } from "../run/store/diskHealth";
+import { diskHealthAppBanner } from "../run/components/diskHealthAppBanner";
 import CommandField from "./palette/CommandField";
 import CommandPalette from "./palette/CommandPalette";
 import BugReportHost from "../platform/components/bugReport/BugReportHost";
@@ -26,7 +28,8 @@ const ACCOUNT_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = { 
  * entries, the command field in the middle, then the right-hand group: the
  * extensions' `topbar/end` icons, New run, Stats, Settings, the Dark mode, and the
  * extensions' `topbar/account` components (an avatar menu, say). Under it, the
- * extensions' application banners (`app/banner`, full width, on every screen),
+ * disk banner at `critical` (CORE-396) then the extensions' application
+ * banners (`app/banner`, full width, on every screen),
  * the banner of the extensions whose interface could not be loaded, and the
  * extension page open (by its entry or its deep link), under the bar like
  * Settings and Stats (CORE-183); over everything, the command palette, and
@@ -51,6 +54,7 @@ export default function TopBar({
   /** Absent: no New run in the bar. */
   onNewRun?: () => void;
 }) {
+  const diskBanner = diskHealthAppBanner(useDiskHealth());
   return (
     <>
       <header className="sh-tb" data-testid="topbar">
@@ -94,8 +98,8 @@ export default function TopBar({
           />
         </div>
       </header>
-      {/* `app/banner`: the extensions' full-width banners, nothing when none shows. */}
-      <ExtensionAppBanner />
+      {/* `app/banner`: the core's disk banner, then the extensions' full-width banners, nothing when none shows. */}
+      <ExtensionAppBanner core={diskBanner} />
       {/* ADR-0081: a UI bundle built for another React is not loaded: the banner says so. */}
       <ExtensionBanner />
       <ExtensionPageHost />

@@ -43,6 +43,7 @@ pub mod children_wait;
 pub mod commands;
 pub mod complete_node;
 pub mod create_run;
+pub mod disk_health;
 pub mod edit_repos;
 pub mod events;
 pub mod fail_node;

@@ -17,14 +17,18 @@
 //! - [`provenance`]: where a Run an extension created comes from.
 //! - What a Run costs: [`prices`] (the price table's tiers) and [`run_cost`]
 //!   (the contributions and a transcript's usage).
+//! - The disk of the Runs: [`disk_health`] (the *Santé du disque*'s levels and
+//!   thresholds) and [`build_cache`] (what a *Cache de build* is).
 
 pub mod admission;
 pub mod auto_fail;
 pub mod blackboard;
+pub mod build_cache;
 pub mod child_awaiting;
 pub mod completion_refusal;
 pub mod condition;
 pub mod declared_wait;
+pub mod disk_health;
 pub mod edge_router;
 pub mod event;
 pub mod graph_resolver;

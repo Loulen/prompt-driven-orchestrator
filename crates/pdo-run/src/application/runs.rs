@@ -173,6 +173,9 @@ pub struct Runs {
         std::sync::Mutex<std::collections::HashMap<ConnectionId, Arc<tokio::sync::Notify>>>,
     /// How the event stream pings its connections (a test shortens it).
     pub(crate) stream_liveness: std::sync::RwLock<StreamLiveness>,
+    /// The last measurement of the Runs' footprints on the disk, and the
+    /// loop's early wake (the *Santé du disque*).
+    pub(crate) disk: super::disk_health::measure::DiskMeasures,
 }
 
 impl Runs {
@@ -243,6 +246,7 @@ impl Runs {
             next_connection: AtomicU64::new(1),
             stream_ends: Default::default(),
             stream_liveness: Default::default(),
+            disk: Default::default(),
             options,
         })
     }

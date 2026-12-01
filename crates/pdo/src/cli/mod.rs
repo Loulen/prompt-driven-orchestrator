@@ -142,6 +142,15 @@ pub enum Commands {
         #[arg(long, default_value_t = 40)]
         budget_secs: u64,
     },
+    /// Show the disk health of the Runs (`GET /disk/health`): each filesystem
+    /// that holds Runs (free space, % used, level ok/warn/critical) and the
+    /// footprint of each non-archived Run, largest first, with its build
+    /// caches. Read-only; exits 0 whatever the level.
+    Disk {
+        /// Print the JSON of `GET /disk/health` (`pdo disk --json | jq .level`).
+        #[arg(long)]
+        json: bool,
+    },
     /// Manage the persistent OS service unit for the daemon.
     ///
     /// Installs the daemon as a `systemd --user` unit (Linux) or a launchd
@@ -437,6 +446,14 @@ mod tests {
     #[test]
     fn cli_fail_requires_reason() {
         assert!(Cli::try_parse_from(["pdo", "fail"]).is_err());
+    }
+
+    #[test]
+    fn cli_parses_disk() {
+        let cli = Cli::try_parse_from(["pdo", "disk"]).unwrap();
+        assert!(matches!(cli.command, Commands::Disk { json: false }));
+        let cli = Cli::try_parse_from(["pdo", "disk", "--json"]).unwrap();
+        assert!(matches!(cli.command, Commands::Disk { json: true }));
     }
 
     #[test]

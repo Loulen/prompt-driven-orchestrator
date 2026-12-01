@@ -107,6 +107,11 @@ how many reclaims are **confirmed gone**.
 Under disk pressure, tighten from the Trigger without touching code:
 `pdo reap --ttl-hours 1`.
 
+To see *where* the disk goes before deciding, `pdo disk` (`GET /disk/health`)
+lists each filesystem of the Runs with its level (`ok`, `warn`, `critical`) and
+every non-archived Run, live ones included, largest first, with the part of its
+build caches. A guard can gate on the level: `[ "$(pdo disk --json | jq -r .level)" != ok ]`.
+
 ---
 
 ## 3. The cron Trigger (unattended) — an ops step

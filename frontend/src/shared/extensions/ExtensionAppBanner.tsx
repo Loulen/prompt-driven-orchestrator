@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Banner } from "../ui/kit";
 import { toCss } from "../ui/zoom";
 import { useContributions, useLocationContext } from "./catalogue";
@@ -23,14 +23,18 @@ export const APP_BANNER_HEIGHT_VAR = "--h-appbanner";
  * Its height is published on `<html>` as `--h-appbanner`, so a full-window
  * surface (Settings, Stats, an extension's page) opens under the banner
  * rather than over it.
+ *
+ * `core`: the core's own banner (the Santé du disque at `critical`,
+ * CORE-396), drawn first, in the same zone; `null` when it has nothing to
+ * say.
  */
-export default function ExtensionAppBanner() {
+export default function ExtensionAppBanner({ core = null }: { core?: ReactNode }) {
   const context = useLocationContext<DecorationContext>("app/banner", APP_BANNER_ITEM);
   const banners = useContributions<DecorationProps<DecorationContext>>("app/banner", context).filter(
     (element) => element.Component !== null,
   );
   const ref = useRef<HTMLDivElement>(null);
-  const shown = banners.length > 0;
+  const shown = banners.length > 0 || core != null;
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -51,6 +55,11 @@ export default function ExtensionAppBanner() {
   if (!shown) return null;
   return (
     <div ref={ref} className="sh-appbanner" data-testid="extension-app-banner">
+      {core != null && (
+        <div className="sh-appbanner__item" data-testid="app-banner-core">
+          {core}
+        </div>
+      )}
       {banners.map(({ key, extension, Component }) =>
         Component && (
           <div key={key} className="sh-appbanner__item" data-testid={`extension-app-banner-${key}`}>

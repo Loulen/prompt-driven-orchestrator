@@ -65,6 +65,7 @@ mod hosted;
 mod hosted_event;
 mod launch;
 mod manifest;
+mod neutral_host;
 mod node_write;
 mod operation;
 mod public_url;
@@ -89,7 +90,7 @@ pub use event::{OperationApplied, OPERATION_APPLIED};
 pub use extension::{Extension, RequestParts};
 pub use extension_event::{ExtensionEvent, EXTENSION_EVENT};
 pub use git_operation::{GitEnv, GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
-pub use host::{Host, NeutralHost};
+pub use host::Host;
 pub use hosted::{
     EndReason, HostedConfig, HostedFolder, HostedGesture, HostedKind, HostedRefusal, HostedSession,
     HostedState, LiveArtifact, OpenSession, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM,
@@ -101,6 +102,7 @@ pub use hosted_event::{
 };
 pub use launch::{NodeEnv, NodeKind, NodeLaunch, TriggerProvenance, TriggerRef};
 pub use manifest::Manifest;
+pub use neutral_host::NeutralHost;
 pub use node_write::{
     node_link, run_link, NodeNotWritten, NodeWrite, NodeWriting, NodeWritten, NODE_NOT_WAITING,
     NODE_NOT_WAITING_MESSAGE, NODE_WRITE_FAILED, NODE_WRITE_INVALID, NODE_WRITE_MAX_BYTES,

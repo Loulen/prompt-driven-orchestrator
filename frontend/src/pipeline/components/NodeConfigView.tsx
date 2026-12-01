@@ -11,12 +11,13 @@ import SkillSelector from "../../skill/components/SkillSelector";
 import { useSkillBank } from "../../skill/store/useSkillBank";
 import { useSkillTiers } from "../../skill/store/useSkillTiers";
 import type { InheritedTier } from "../../skill/model/skillSelection";
+import { NodeConfigSections } from "./ExtensionInspectorSections";
 
 /**
  * ADR-0085: the inspector's « Config » tab while a Run is followed
- * (« pilotage ») or archived: what the node runs with, its prompt and its
- * skills, read-only. Changing it goes through « Edit for this run », never
- * through this pane.
+ * (« pilotage ») or archived: what the node runs with, its prompt, its
+ * skills and the extensions' `node/config` sections, read-only. Changing
+ * it goes through « Edit for this run », never through this pane.
  */
 export default function NodeConfigView({
   provisioningRepository = "",
@@ -131,6 +132,17 @@ export default function NodeConfigView({
           </div>
         )}
       </Section>
+
+      {/* ADR-0081: the `node/config` sections of the extensions, read-only. */}
+      <NodeConfigSections
+        nodeId={node.id}
+        nodeName={node.name ?? null}
+        pipelineId={tab.id}
+        pipelineName={tab.pipeline.name}
+        readOnly
+        ownSkills={node.skills}
+        frozenSkills={runNode?.skills}
+      />
     </aside>
   );
 }

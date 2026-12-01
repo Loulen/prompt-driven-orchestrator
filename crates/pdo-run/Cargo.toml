@@ -49,6 +49,8 @@ tower = { version = "0.5", features = ["util"] }
 percent-encoding = "2"
 futures-util = "0.3"
 libc = "0.2"
+# The Santé du disque's statvfs, safe; already in the tree (through tempfile).
+rustix = { version = "1", features = ["fs"] }
 reqwest.workspace = true
 zip = { version = "2", default-features = false, features = ["deflate"] }
 

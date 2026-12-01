@@ -14,6 +14,38 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.101.0
+
+- Disk health: when the filesystem that holds the Runs is 90 % full or more, a banner "Disk almost
+  full" shows under the top bar on every screen. An administrator reads the free space, the mount
+  and the % used, and the 3 largest Runs, each opening its Run; someone else is told that Runs may
+  fail to build and to contact an administrator, with no figure. The banner cannot be dismissed: it
+  leaves when the level drops, and a toast says "Disk back under 90 %". From 80 %, the status bar
+  shows administrators the drive and its % (amber, then red at 90 %), whose detail lists the largest
+  Runs with their build caches.
+- New route `GET /disk/health` and its command `pdo disk [--json]`: each filesystem holding Runs
+  (`mount`, `total_bytes`, `available_bytes`, `used_pct`, `level`), the global `level`, the
+  `thresholds`, and the footprint of each non-archived Run, live ones included (`run_id`,
+  `pipeline_name`, `status`, `effective_repo`, `footprint_bytes`, `build_cache_bytes`), largest
+  first, with `measured_at`. The free space is read at each request; the footprints come from a
+  measure the daemon runs at boot then every 5 minutes, never during a request. A build cache is a
+  directory holding a valid `CACHEDIR.TAG`. Someone who may not update the instance settings gets
+  `level`, `thresholds` and `measured_at` only. The thresholds (80 / 90 by default) are set by
+  `PDO_DISK_WARN_PCT` and `PDO_DISK_CRITICAL_PCT` on the daemon.
+- Disk: at the end of every Run (completed, failed, halted, skipped), the daemon purges its build
+  caches, every directory of its worktree, sub-worktrees and secondary repositories tagged by a
+  valid `CACHEDIR.TAG` (Cargo's `target/`, for one). The branch, the worktree, the outputs and the
+  transcripts stay; the bytes freed go to the daemon's log, and a failed purge never holds the end
+  of the Run. A `CACHEDIR.TAG` without the norm's signature purges nothing, and the purge follows no
+  symbolic link.
+- New command `purge_caches` (`POST /runs/{id}/commands`) and `pdo run purge-caches <run-id>`:
+  the same purge on demand for a Run that is not running (awaiting you, paused, or finished and not
+  archived); it answers the bytes freed and the directories purged. A running Run is refused (409).
+  Extensions: a new verb `purge_caches` on the Runs.
+- Node sessions: when `sccache` is on the session's `PATH` and the daemon does not set
+  `RUSTC_WRAPPER` itself (even empty), a Node's session gets `RUSTC_WRAPPER=sccache`, so a Run
+  rebuilds its dependencies from the shared cache. Not in a sandboxed Run, whose container has its
+  own `PATH`.
 ## 2.100.0
 
 - Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,

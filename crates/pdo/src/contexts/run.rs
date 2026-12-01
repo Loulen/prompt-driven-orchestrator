@@ -73,6 +73,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
                 r.db.clone(),
             )))),
             extensions: w.host,
+            build_caches: Arc::new(pdo_run::adapters::fs_build_caches::FsBuildCaches),
         },
         RunsOptions {
             daemon_port: r.port,

@@ -3,12 +3,14 @@
 //! carries the session headers, so `identify` names the caller as the node's
 //! Agent (`Actor::Agent`). `pdo run create` creates a Run (a child of the
 //! node's Run when called from a session, ADR-0064), `pdo run status` reads one
-//! Run in a line, `pdo reap` reclaims the disk of old terminal Runs. The
+//! Run in a line, `pdo reap` reclaims the disk of old terminal Runs, `pdo disk`
+//! reads the Santé du disque. The
 //! operator's gestures on a Run (`pdo run cancel|retry|reopen|archive|…`,
 //! [`RunGesture`]) and on a node (`pdo node`, [`NodeAction`]) are thin clients
 //! of the shared one (`pdo_platform::adapters::cli::daemon`).
 
 mod complete;
+mod disk;
 mod node;
 mod node_read;
 mod reap;
@@ -29,6 +31,7 @@ use anyhow::{Context, Result};
 use pdo_kernel::actor::{SESSION_NODE_HEADER, SESSION_RUN_HEADER};
 
 pub use complete::run_complete;
+pub use disk::run_disk;
 pub use node::{run_node, NodeAction};
 pub use reap::run_reap;
 pub use run_action::RunAction;

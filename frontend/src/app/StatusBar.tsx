@@ -4,6 +4,8 @@ import type { UpdateStatus } from "../platform/model/update";
 import { installedVersionLabel, isDistribution } from "../platform/model/updateStatus";
 import SessionCounter from "../run/components/SessionCounter";
 import ServiceHealthIndicator from "../platform/components/ServiceHealthIndicator";
+import DiskIndicator from "../run/components/DiskIndicator";
+import { useDiskHealth } from "../run/store/diskHealth";
 import VersionBadge from "../platform/components/VersionBadge";
 import ExtensionDecorations from "../shared/extensions/ExtensionDecorations";
 import SupportAgentEntry from "../session/components/support/SupportAgentEntry";
@@ -16,7 +18,8 @@ const STATUSBAR_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = 
 /** The status bar, 22 px, icons and numbers only (their names in the tooltips):
  *  the live sessions and the daemon's indicator (its connection and the
  *  Opérations en cours) on the left; the extensions'
- *  `statusbar` decorations, the service health, the installed version and, at
+ *  `statusbar` decorations, the service health, the disk of the Runs (an
+ *  administrator's, at warn or critical), the installed version and, at
  *  the right end, the support agent's entry on the right. */
 export default function StatusBar({
   status,
@@ -38,6 +41,7 @@ export default function StatusBar({
     ? distribution.installed_version
     : (sessions.version ?? update?.installed_version);
   const versionLabel = distribution ? installedVersionLabel(distribution) : undefined;
+  const disk = useDiskHealth();
 
   return (
     <footer className="sh-sb" data-testid="statusbar">
@@ -51,6 +55,7 @@ export default function StatusBar({
         className="sh-sb__ext flex-nowrap"
       />
       <ServiceHealthIndicator service={sessions.service} />
+      <DiskIndicator health={disk} />
       {version && (
         <VersionBadge version={version} label={versionLabel} update={update} onClick={onOpenVersion} />
       )}

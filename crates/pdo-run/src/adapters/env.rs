@@ -105,6 +105,38 @@ pub fn resolve_manager_enabled(stored: Option<i64>) -> bool {
     }
 }
 
+/// Env seams of the *Santé du disque*'s thresholds (% of use from which a
+/// filesystem of the Runs is `warn`, then `critical`), read at each
+/// `GET /disk/health` (ADR-0015 style: no restart to change them).
+pub const DISK_WARN_PCT_ENV: &str = "PDO_DISK_WARN_PCT";
+pub const DISK_CRITICAL_PCT_ENV: &str = "PDO_DISK_CRITICAL_PCT";
+
+/// The thresholds of the *Santé du disque*, from [`DISK_WARN_PCT_ENV`] and
+/// [`DISK_CRITICAL_PCT_ENV`], 80 / 90 by default. An invalid pair (not an
+/// integer in `1..=100`, or `warn >= critical`) falls back to the defaults,
+/// with one warning in the daemon's log per distinct pair.
+pub fn disk_thresholds() -> crate::domain::disk_health::DiskThresholds {
+    use crate::domain::disk_health::DiskThresholds;
+    static WARNED: std::sync::Mutex<Option<(Option<String>, Option<String>)>> =
+        std::sync::Mutex::new(None);
+    let warn = std::env::var(DISK_WARN_PCT_ENV).ok();
+    let critical = std::env::var(DISK_CRITICAL_PCT_ENV).ok();
+    match DiskThresholds::parse(warn.as_deref(), critical.as_deref()) {
+        Ok(thresholds) => thresholds,
+        Err(why) => {
+            let pair = Some((warn, critical));
+            let mut warned = WARNED.lock().unwrap_or_else(|e| e.into_inner());
+            if *warned != pair {
+                tracing::warn!(
+                    "{DISK_WARN_PCT_ENV} / {DISK_CRITICAL_PCT_ENV}: {why}; the disk health uses 80 / 90"
+                );
+                *warned = pair;
+            }
+            DiskThresholds::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

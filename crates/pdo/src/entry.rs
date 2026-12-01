@@ -17,9 +17,9 @@ use pdo_platform::adapters::cli::{
 };
 use pdo_review::adapters::cli::run_review;
 use pdo_run::adapters::cli::{
-    hook_banner_from_stdin, refused_in_hosted_session, run_complete, run_fail, run_node, run_reap,
-    run_run_create, run_run_gesture, run_run_list, run_run_read, run_run_status, run_run_wait,
-    run_skip, run_wait_user, run_wait_user_lift, RunAction,
+    hook_banner_from_stdin, refused_in_hosted_session, run_complete, run_disk, run_fail, run_node,
+    run_reap, run_run_create, run_run_gesture, run_run_list, run_run_read, run_run_status,
+    run_run_wait, run_skip, run_wait_user, run_wait_user_lift, RunAction,
 };
 
 use pdo_session::adapters::cli::run_session;
@@ -169,6 +169,7 @@ where
             terminal_ttl_hours,
             budget_secs,
         )),
+        Commands::Disk { json } => exit(run_disk(json)),
         Commands::Docs { action } => exit(run_docs(action)),
         Commands::Run { action } => match *action {
             // `run wait` owns the `2` (timeout, not a failure).

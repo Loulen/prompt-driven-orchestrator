@@ -48,6 +48,9 @@ export default defineConfig({
       '/repos': daemonTarget,
       '/triggers': daemonTarget,
       '/stale': daemonTarget,
+      // CORE-396: the Santé du disque. New top-level `/disk` prefix, so it needs
+      // its own entry (else dev GET /disk/health lies with a SPA 200).
+      '/disk': daemonTarget,
       '/settings': daemonTarget,
       // ADR-0090: the telemetry export's status and test export.
       '/telemetry': daemonTarget,

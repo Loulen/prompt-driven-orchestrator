@@ -15,6 +15,18 @@ The fix keeps the **origin** of the deletion in a **pipeline** (versioned,
 auditable), exactly where ADR-0012 says autonomy belongs — and fires it
 unattended via a cron Trigger.
 
+**What is already gone when the janitor runs.** The build caches of a terminal Run
+are purged by the runtime itself at the terminal transition (CONTEXT.md § *Purge des
+caches*, ADR draft « le runtime purge les caches de build d'un Run terminé »): every
+directory of its worktree, sub-worktrees and secondary snapshots that carries a valid
+`CACHEDIR.TAG` (Cargo's `target/`, for one). That is the one exception to ADR-0012(a):
+it destroys nothing a build does not redo, and leaves the branch, the worktree and the
+outputs in place. So a reapable Run weighs its checkout, not its build; the janitor
+reclaims the rest. For a Run that is **not** terminal but no longer building
+(`awaiting_user`, `paused`), purge its caches by hand: `pdo run purge-caches <run-id>`
+(or `{"kind":"purge_caches"}` on `POST /runs/<id>/commands`; refused on a `running`
+Run).
+
 Two pieces, **both now shipped as tracked artifacts** (they used to be prose here;
 #480 built them):
 
@@ -107,6 +119,11 @@ how many reclaims are **confirmed gone**.
 Under disk pressure, tighten from the Trigger without touching code:
 `pdo reap --ttl-hours 1`.
 
+To see *where* the disk goes before deciding, `pdo disk` (`GET /disk/health`)
+lists each filesystem of the Runs with its level (`ok`, `warn`, `critical`) and
+every non-archived Run, live ones included, largest first, with the part of its
+build caches. A guard can gate on the level: `[ "$(pdo disk --json | jq -r .level)" != ok ]`.
+
 ---
 
 ## 3. The cron Trigger (unattended) — an ops step
@@ -164,7 +181,8 @@ curl -s -X POST "$PDO_DAEMON_URL/triggers" \
 ## 5. Out of scope here (tracked separately)
 
 The disk-fill *incidents* (`.pdo/runs` spiking to tens of GB) are dominated by
-`target/` directories inside **live** Runs — one per isolated sub-worktree, at
+`target/` directories. A terminal Run loses them at its terminal transition (see
+the top of this recipe); what remains is the `target/` directories inside **live** Runs — one per isolated sub-worktree, at
 the same commit — which are **never** reapable by construction (`is_terminal()`).
 The janitor closes the *terminal-Run residue* leak and removes the human from that
 loop; it does **not** shrink a running build's footprint. Sharing a cargo build

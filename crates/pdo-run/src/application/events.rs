@@ -22,8 +22,9 @@ pub async fn append_event_with(run: &Runs, event: &event::Event) -> Result<()> {
 /// [`append_event_with`], plus the terminal merge-back — the name every
 /// in-process caller uses.
 ///
-/// It is also the single chokepoint for the terminal `merge_back`: every emitter of
-/// the four terminal Run events funnels through here. After a SUCCESSFUL terminal append, a sandboxed Run's staged
+/// It is also the single chokepoint for the terminal `merge_back` and the
+/// terminal Purge des caches: every emitter of the four terminal Run events
+/// funnels through here. After a SUCCESSFUL terminal append, a sandboxed Run's staged
 /// transcripts are merged into `~/.claude/projects/` so cost + stale-detection see
 /// them once the staging is purged. The walk runs detached, so it never adds latency
 /// or a failure mode to the terminal transition; it is idempotent, so a double-fire
@@ -38,6 +39,9 @@ pub async fn append_event(state: &Runs, event: &event::Event) -> Result<()> {
             | event::EventKind::RunHalted
     ) {
         run_sandbox::merge_back_best_effort(state, &event.run_id).await;
+        // The one durable action the runtime takes of itself (ADR draft « le
+        // runtime purge les caches de build d'un Run terminé »): detached too.
+        crate::application::purge_caches::purge_on_terminal(state, &event.run_id).await;
     }
     Ok(())
 }

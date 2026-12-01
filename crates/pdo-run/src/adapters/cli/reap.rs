@@ -25,7 +25,7 @@ pub(crate) fn human_bytes(n: u64) -> String {
 }
 
 /// snake_case status label for reap reports (mirrors the wire representation).
-fn reap_status_label(status: &RunStatus) -> &'static str {
+pub(crate) fn reap_status_label(status: &RunStatus) -> &'static str {
     match status {
         RunStatus::Running => "running",
         RunStatus::AwaitingUser => "awaiting_user",

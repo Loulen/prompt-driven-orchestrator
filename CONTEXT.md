@@ -378,9 +378,11 @@ Conséquences :
 - **Tout NodeRun est attachable** en tmux ; l'utilisateur peut intervenir, converser, corriger.
 - **Un Node peut être marqué `interactive: true`** : sa complétion est **gardée** jusqu'à ce que l'utilisateur la force (« Approve ») ou la **libère** à l'agent (« Auto-approve when ready », ADR-0068). Il n'est **pas** `awaiting_user` d'office : il le devient quand l'agent le **déclare** (cf. *Attente déclarée*, ADR-0069).
 - **Le Pipeline Manager** est conversationnel et permet de débloquer des Runs — pas juste de lire l'état.
-- **Aucune action durable auto par le runtime lui-même.** PDO ne merge, ne PR, ne cleanup **jamais de sa propre initiative**. Si ces effets se produisent, c'est qu'un **nœud du pipeline** les exécute — choix explicite du designer, versionné, auditable.
+- **Aucune action durable auto par le runtime lui-même.** PDO ne merge, ne PR, ne cleanup **jamais de sa propre initiative**. Seule exception : la *Purge des caches* d'un Run terminé, qui ne détruit rien qu'un build ne refasse. Si ces effets se produisent, c'est qu'un **nœud du pipeline** les exécute — choix explicite du designer, versionné, auditable.
   - **« auto-cleanup » vs « reapable surfacing » (#128)** : faire supprimer worktrees/branches par le runtime de lui-même = interdit (ADR-0012). **Exposer** les candidats sans rien supprimer = autorisé : le runtime *liste* (`GET /runs/reapable`, lecture seule), la suppression reste au pipeline/humain via `cleanup_run`. La recette `docs/recipes/disk-janitor.md` câble ce surfacing à un Trigger cron — l'autonomie reste *dans le pipeline*.
-  - **Reapable run** *(terme)* : un Run **terminal** pas encore `archived`, dont le(s) worktree(s) existent encore. Son disque est récupérable via `cleanup_run`.
+  - **Reapable run** *(terme)* : un Run **terminal** pas encore `archived`, dont le(s) worktree(s) existent encore. Ses *Caches de build* sont déjà purgés (*Purge des caches*) ; le reste de son disque est récupérable via `cleanup_run`.
+  - **Purge des caches** *(terme)* : la suppression des *Caches de build* d'un Run, faite par le runtime lui-même à la transition terminale du Run, ou sur commande (`purge_caches`, `pdo run purge-caches`) pour un Run qui n'est pas en cours (`awaiting_user`, `paused`, terminal non archivé). Seule exception à « jamais d'action durable » : elle ne détruit rien qu'un build ne refasse, et laisse branche, worktree et sorties intacts (ADR draft « le runtime purge les caches de build d'un Run terminé »). _Éviter_ : « cleanup », « reap » (réservés à la suppression du worktree et de la branche).
+  - **Cache de build** *(terme)* : un répertoire d'un worktree du Run (worktree principal, sous-worktrees, dépôts secondaires) qui porte un `CACHEDIR.TAG` valide, comme le `target/` de Cargo. Le core ne nomme aucun outil de build. _Éviter_ : « target » pour le concept, « artefacts » (ce sont les sorties d'un Node).
 
 À distinguer de *Sharp tool* (ADR-0001) : *Sharp tool* parle de l'**éditeur** (on ne contraint pas le design). *Deliberate, then autonomous* parle du **runtime** (on laisse l'utilisateur *choisir* d'inscrire l'autonomie dans son pipeline).
 
@@ -1013,6 +1015,12 @@ Le point ne peut pas être **tout** le signal (#503) : un Run non vert projette 
 **Status icon** *(terme)* : le glyphe qui dit le statut d'un Run, d'un nœud ou d'un Trigger, partout où il s'affiche (listes, panneaux, sélecteur d'itération, enfants, canvas, tour *Overview*). Sa **forme** porte le statut ; la couleur ne fait que le renforcer. Une **seule** correspondance statut -> glyphe vaut pour toutes les surfaces. La forme n'est pas réglable ; seule la palette des statuts l'est (*Palette daltonienne*). _Éviter_ : « pastille de couleur », « point vert / rouge » pour nommer un statut.
 
 **Contrôle de sélection d'une liste** *(terme)* : le rond qui remplace le Status icon d'une ligne de liste (Runs, Triggers, Pipelines) au survol, au focus ou pendant une sélection multiple : un **anneau** de la couleur du statut au survol, un **rond plein** d'accent une fois coché. Il reste rond, comme le Status icon qu'il remplace. _Éviter_ : « checkbox », « case » (il n'est pas carré).
+
+### Santé du disque
+
+**Empreinte disque d'un Run** *(terme)* : la place qu'occupent sur le disque les worktrees d'un Run non archivé, vivant ou terminal, avec la part de ses *Caches de build*. Elle se lit dans la *Santé du disque*, mesurée en tâche de fond, jamais calculée à la demande. _Éviter_ : « taille du Run ».
+
+**Santé du disque** *(terme)* : l'espace libre du système de fichiers qui porte les Runs, son niveau (ok, warn, critical) et l'*Empreinte disque* de chaque Run. Lecture seule : elle dit quoi purger ou archiver, elle ne supprime rien. Le niveau `critical` s'affiche en bandeau aux administrateurs. _Éviter_ : « quota » (rien n'est refusé).
 
 ### Cleanup vs archive
 

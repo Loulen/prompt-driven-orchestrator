@@ -1,4 +1,4 @@
-//! `pdo run show|cancel|pause|resume|retry|reopen|archive|forget|rename|…`:
+//! `pdo run show|cancel|pause|resume|retry|reopen|archive|purge-caches|forget|rename|…`:
 //! the gestures of the Runs list and of the run view, over `/runs/{id}*`
 //! (what a Run shows: [`super::run_read`]). A thin client of the shared one
 //! (`pdo_platform::adapters::cli::daemon`): who may, which state allows what,
@@ -10,7 +10,7 @@ use pdo_platform::adapters::cli::daemon::{print_json, read_text, segment, Answer
 use serde_json::{json, Value};
 
 use super::run_pipeline_cli::{run_run_pipeline, RunPipelineAction};
-use super::run_render::node_lines;
+use super::run_render::{node_lines, purged_line};
 use super::run_repos::edit_repos;
 
 /// The gestures on one Run, and what it shows. Exits **4** when the daemon
@@ -60,6 +60,13 @@ pub enum RunGesture {
     /// Archive a Run and its finished child Runs: their worktrees go, their
     /// history stays.
     Archive {
+        run_id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Purge the build caches of a Run that is not running (every directory
+    /// tagged `CACHEDIR.TAG`): its worktrees, branch and outputs stay.
+    PurgeCaches {
         run_id: String,
         #[arg(long)]
         json: bool,
@@ -200,6 +207,10 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
                 n => format!("{run_id} archived, with {n} child run(s)"),
             };
             said(&answer, json, &line);
+        }
+        RunGesture::PurgeCaches { run_id, json } => {
+            let answer = command(&daemon, &run_id, json!({ "kind": "purge_caches" }))?;
+            said(&answer, json, &purged_line(&run_id, &answer));
         }
         RunGesture::Forget { run_id, json } => {
             let answer = value(daemon.delete(&format!("/runs/{}", segment(&run_id)), None)?)?;

@@ -3,8 +3,8 @@
 //! its repositories, its Pipeline Manager), a Run's detail and its events, the
 //! `/ws` stream, the node routes (the agent's `done` / `fail` / `skip`, the
 //! canvas buttons, what a node reads), the Pipeline Manager's
-//! `/runs/{id}/commands`, the Presences on the Runs and the liveness sweep's
-//! heartbeat. The legacy router
+//! `/runs/{id}/commands`, the Presences on the Runs, the liveness sweep's
+//! heartbeat and the Santé du disque. The legacy router
 //! merges [`router`] while it still assembles the daemon, behind the
 //! `identify` middleware of the composition root.
 //!
@@ -12,6 +12,7 @@
 //! proxy whitelist (`frontend/vite.config.ts`).
 
 mod commands;
+mod disk;
 pub mod nodes;
 mod presence;
 pub mod read_guard;
@@ -135,5 +136,8 @@ pub fn router(runs: Arc<Runs>) -> Router {
             get(read::retry_preview),
         )
         .route("/stale/health", get(stale::health))
+        // The Santé du disque (read-only): statvfs per request, the footprints
+        // of the last background measurement.
+        .route("/disk/health", get(disk::health))
         .with_state(runs)
 }

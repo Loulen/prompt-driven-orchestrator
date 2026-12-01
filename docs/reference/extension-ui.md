@@ -917,7 +917,8 @@ user that leaves the page:
 
 `true` lets the gesture go on where it stopped (Settings opens, the entry toggles), `false`
 changes nothing. The core shows no dialog: the guard opens the page's own confirmation and
-resolves with the user's answer. A gesture made while the guard waits is ignored. A guard that
+resolves with the user's answer (on Escape too: the shell consumes the key it handles, so a kit
+`ConfirmDialog` the guard opens on it stays up). A gesture made while the guard waits is ignored. A guard that
 throws or rejects lets the page close, its error in the console: a faulty guard never makes a
 page impossible to leave. `shell.close()` closes without asking (the page decided), and the guard
 falls when the page unmounts; an answer that comes after (the Back below took the page away)

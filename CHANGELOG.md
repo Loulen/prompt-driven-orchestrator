@@ -23,7 +23,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the Settings, leaving them or another rail entry. `true` lets the gesture go on, `false` keeps
   the page open; the page shows its own confirmation. `shell.close()` does not ask it, a guard that
   throws or rejects lets the page close, a gesture made while it waits is ignored, and the
-  browser's Back is not guarded. The type `CloseGuard` and the interface `PageShell` are in
+  browser's Back is not guarded. The shell of a full-window surface consumes the Escape it
+  handles (`preventDefault()`), so a confirmation the guard opens on Escape stays up. The type `CloseGuard` and the interface `PageShell` are in
   `pdo-extension-ui.d.ts`.
 - Test extension: its page has a "Modified" switch that guards the page's close behind its own
   confirmation.

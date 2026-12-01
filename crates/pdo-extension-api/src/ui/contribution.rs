@@ -48,6 +48,14 @@ pub struct UiContribution {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub rank: Option<i32>,
+    /// Whether the contribution is hidden until the user shows it (0.40; a
+    /// contribution at a masquable location, [`UiLocation::is_hideable`]):
+    /// its switch of Settings › Appearance is off by default, showing it is a
+    /// deviation from that default, and « Reset to defaults » hides it again.
+    /// Absent from the wire when false: shown by default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    pub hidden_by_default: bool,
 }
 
 /// The kinds of contribution: few kinds, many locations.
@@ -182,6 +190,7 @@ impl UiContribution {
             when: None,
             counter: None,
             rank: None,
+            hidden_by_default: false,
         }
     }
 
@@ -361,6 +370,17 @@ impl UiContribution {
         self
     }
 
+    /// The same contribution at a masquable location, hidden until the user
+    /// shows it in Settings › Appearance (0.40): see
+    /// [`UiContribution::hidden_by_default`]. Ignored at any other location
+    /// (`statusbar` included).
+    pub fn hidden_by_default(mut self) -> Self {
+        if self.location.is_hideable() {
+            self.hidden_by_default = true;
+        }
+        self
+    }
+
     /// The same contribution, rendered only while `condition` holds.
     pub fn when(mut self, condition: When) -> Self {
         self.when = Some(condition);
@@ -480,6 +500,68 @@ mod tests {
         assert!(serde_json::to_value(&plain).unwrap().get("rank").is_none());
         let page = UiContribution::page(UiLocation::TopbarEnd, "p", "P", "P").with_rank(1);
         assert!(serde_json::to_value(&page).unwrap().get("rank").is_none());
+    }
+
+    #[test]
+    fn a_contribution_at_a_masquable_location_may_be_hidden_by_default() {
+        for location in [
+            UiLocation::RunItem,
+            UiLocation::RunItemPeople,
+            UiLocation::MarkerItem,
+            UiLocation::TriggerItem,
+            UiLocation::PipelineItem,
+        ] {
+            let mark = UiContribution::decoration(location, "m", "M", "Mark").hidden_by_default();
+            assert_eq!(
+                serde_json::to_value(&mark).unwrap()["hidden_by_default"],
+                true,
+                "{}",
+                location.id()
+            );
+        }
+        let section =
+            UiContribution::section(UiLocation::RunInfo, "s", "S", "S").hidden_by_default();
+        assert_eq!(
+            serde_json::to_value(&section).unwrap(),
+            json!({
+                "location": "run/info", "id": "s", "label": "S",
+                "type": "section", "component": "S", "hidden_by_default": true,
+            })
+        );
+        let plain = UiContribution::decoration(UiLocation::RunItem, "m", "M", "Mark");
+        assert!(serde_json::to_value(&plain)
+            .unwrap()
+            .get("hidden_by_default")
+            .is_none());
+        let status =
+            UiContribution::decoration(UiLocation::Statusbar, "m", "M", "Mark").hidden_by_default();
+        assert!(serde_json::to_value(&status)
+            .unwrap()
+            .get("hidden_by_default")
+            .is_none());
+        let page = UiContribution::page(UiLocation::TopbarEnd, "p", "P", "P").hidden_by_default();
+        assert!(!page.hidden_by_default);
+    }
+
+    #[test]
+    fn only_the_six_masquable_locations_are_hideable() {
+        let hideable: Vec<_> = UiLocation::ALL
+            .iter()
+            .filter(|location| location.is_hideable())
+            .map(|location| location.id())
+            .collect();
+        assert_eq!(
+            hideable,
+            [
+                "run/info",
+                "run/item",
+                "run/item/people",
+                "trigger/item",
+                "pipeline/item",
+                "marker/item"
+            ]
+        );
+        assert!(!UiLocation::Hosted("a/panneau").is_hideable());
     }
 
     #[test]

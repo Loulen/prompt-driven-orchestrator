@@ -5,7 +5,7 @@ import { useEditStore } from "../store/editStore";
 import { type OpenPipeline } from "../store/editState";
 import { resetCompactNodes, setCompactNodes } from "../../hooks/useCompactNodes";
 import { updateAppearance } from "../../hooks/useAppearance";
-import { withElement } from "../../lib/appearance";
+import { ELEMENT_DEFAULTS, withElement } from "../../lib/appearance";
 import type { RunState } from "../../shared/generated/RunState";
 import type { EditorPipelineDef } from "../model/pipeline";
 
@@ -199,7 +199,7 @@ describe("Compact nodes on the canvas", () => {
   });
 
   it("goes back to the stored layout exactly when Compact nodes is turned off and every cell shows", () => {
-    updateAppearance((a) => withElement(withElement(a, "run.canvas.agent", true), "run.canvas.iteration", true));
+    updateAppearance((a) => withElement(withElement(a, "run.canvas.agent", true, ELEMENT_DEFAULTS), "run.canvas.iteration", true, ELEMENT_DEFAULTS));
     setCompactNodes(true);
     draw(tab("r1"));
     act(() => setCompactNodes(false));

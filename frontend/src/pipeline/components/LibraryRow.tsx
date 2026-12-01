@@ -11,9 +11,7 @@ import HoverBar, { RowAction } from "../../shared/ui/leftList/HoverBar";
 import { fmtEdited } from "../../shared/ui/leftList/format";
 import type { DraftSummary } from "../../shared/generated/DraftSummary";
 import { ParticipantStack } from "./ParticipantAvatar";
-import { useAppearancePreview, useElementMarks } from "../../hooks/useElementMarks";
-import { useAppearance } from "../../hooks/useAppearance";
-import { isVisible } from "../../lib/appearance";
+import { useAppearancePreview, useElementMarks, useElementShown } from "../../hooks/useElementMarks";
 import { useHideableContributions } from "../../shared/extensions/hideableContributions";
 import { hasSecondLine, isSecondLineElement, PIPELINE_ROW, PIPELINE_ROW_LOCATIONS } from "../model/pipelineRowElements";
 
@@ -125,9 +123,9 @@ export default function LibraryRow({
   const marksOf = useElementMarks();
   const contributions = useHideableContributions("pipelines.list", PIPELINE_ROW_LOCATIONS);
   // From what the Apparence shows alone: a preview's ghost never keeps a line.
-  const appearance = useAppearance();
+  const shown = useElementShown();
   const contributionIds = contributions.map((c) => c.id);
-  const secondLine = hasSecondLine((id) => isVisible(appearance, id), contributionIds);
+  const secondLine = hasSecondLine(shown, contributionIds);
   const pointed = preview?.pointed ?? null;
   // A preview points to an element of a hidden second line this row can draw.
   const ghostLine =

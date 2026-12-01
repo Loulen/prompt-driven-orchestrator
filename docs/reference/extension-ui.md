@@ -64,6 +64,26 @@ UiContributions::bundle("/ext/test/ui.js", 19)
 registration order, then each extension's contributions in declaration order (the command field
 orders its groups by rank first, since 0.20: [`palette`](#palette)). No contribution is exclusive.
 
+**Hidden by default (since 0.40).** A contribution at a masquable location ([`run/item`](#runitem),
+[`run/item/people`](#runitempeople), [`run/info`](#runinfo), [`marker/item`](#markeritem),
+[`trigger/item`](#triggeritem), [`pipeline/item`](#pipelineitem)) is an Élément masquable: Settings
+› Appearance lists it in the block of its surface as « Extension · label », with a switch that
+hides it. It is shown by default. `.hidden_by_default()` declares it hidden until the user shows
+it, for a secondary piece of information, available but discreet:
+
+```rust
+UiContribution::decoration(UiLocation::RunItem, "quiet", "Quiet", "QuietBadge")
+    .hidden_by_default()
+```
+
+Its switch is then off by default, like the core's elements hidden by default. Showing it is a
+deviation from that default (« changed », « Default: Hidden »), « Reset to defaults » hides it
+again, and a row or a card counts it in its height only once shown. On the wire,
+`hidden_by_default: true`, absent when false. The declaration is ignored at any other location
+(`statusbar` included), like `counter` and `rank` where they make no sense. Only the user's
+deviations are stored: a contribution that changes its default from one version to the next
+changes what everyone who never touched its switch sees.
+
 ## Kinds of contribution
 
 | Kind (`type`) | Constructor | Rendered by |

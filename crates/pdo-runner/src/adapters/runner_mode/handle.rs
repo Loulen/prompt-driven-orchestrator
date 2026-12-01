@@ -8,7 +8,7 @@ use tracing::info;
 
 use super::{ClonedRun, RunnerSide};
 use crate::adapters::files;
-use crate::adapters::remote::ALREADY_LAUNCHED;
+use crate::adapters::remote::{ALREADY_LAUNCHED, HARNESS_MISSING};
 use crate::application::sessions::Sessions;
 use crate::application::workspaces::Workspaces;
 use crate::application::{LaunchError, Runner};
@@ -86,6 +86,9 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 .and_then(|run| files::write_all(&run.workspace_root, &blobs)),
         ),
         RunnerRequest::LaunchNode(mut command) => {
+            if let Some(reason) = super::liveness::harness_missing(side, &command) {
+                return Reply::err(format!("{HARNESS_MISSING}{reason}"));
+            }
             side.own_daemon_url(&mut command.prompt, &mut command.session_env);
             if let crate::domain::contract::NodeTail::Script { env, .. } = &mut command.tail {
                 let mut none = String::new();
@@ -98,34 +101,43 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                     (command.key.run_id.clone(), command.key.node_id.clone()),
                     command.key.clone(),
                 );
-            side.sessions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(command.session.clone());
             match side.embedded.launch_node(&command) {
-                Ok(launched) => Reply::ok(launched),
+                // Probed once it exists, never before: a session not yet
+                // created is no death. One that exits at once keeps its
+                // pane (`remain-on-exit`) until the next beat reads it.
+                Ok(launched) => {
+                    side.track(&command.session, &command.key);
+                    Reply::ok(launched)
+                }
                 Err(LaunchError::AlreadyLaunched { reason }) => {
                     Reply::err(format!("{ALREADY_LAUNCHED}{reason}"))
                 }
+                Err(LaunchError::HarnessMissing { reason }) => {
+                    Reply::err(format!("{HARNESS_MISSING}{reason}"))
+                }
+                // Nothing runs: the failure is the reply.
                 Err(LaunchError::Failed(e)) => Reply::err(e),
             }
         }
         RunnerRequest::LaunchInfra(mut command) => {
             side.own_daemon_url(&mut command.prompt, &mut command.session_env);
-            side.sessions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(command.session.clone());
-            Reply::from_result(side.embedded.launch_infra_session(&command))
+            let launched = side.embedded.launch_infra_session(&command);
+            if launched.is_ok() {
+                side.sessions
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(command.session.clone());
+            }
+            Reply::from_result(launched)
         }
         RunnerRequest::ResumeNode(mut command) => {
             let mut none = String::new();
             side.own_daemon_url(&mut none, &mut command.session_env);
-            side.sessions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(command.session.clone());
-            Reply::from_result(side.embedded.resume_node(&command))
+            let resumed = side.embedded.resume_node(&command);
+            if resumed.is_ok() {
+                side.track(&command.session, &command.key);
+            }
+            Reply::from_result(resumed)
         }
         RunnerRequest::EnsureSubWorktree {
             repo,
@@ -185,6 +197,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::Session { session, op } => session_op(side, &session, op),
         RunnerRequest::Inventory { candidates } => Reply::ok(side.embedded.inventory(&candidates)),
         RunnerRequest::Release { key } => {
+            side.untrack_key(&key);
             side.embedded.release(&key);
             Reply::ok(())
         }
@@ -345,6 +358,7 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
         SessionOp::Alive => Reply::ok(tmux.session_exists(session)),
         SessionOp::Capture => Reply::ok(tmux.capture(session)),
         SessionOp::Kill => {
+            side.untrack(session);
             tmux.kill(session);
             Reply::ok(())
         }
@@ -365,6 +379,7 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
             node_id,
             iter,
         } => {
+            side.untrack(session);
             let root = side
                 .run(&run_id)
                 .map(|r| r.workspace_root)

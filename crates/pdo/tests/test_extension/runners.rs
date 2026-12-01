@@ -58,6 +58,8 @@ pub struct RunnerSetup {
     pub completion_wait_ms: u64,
     /// The daemon's end writes from a tokio task its `send` wakes.
     pub writer_task: bool,
+    /// More environment of the Runner's process (its `PATH` of harnesses).
+    pub env: Vec<(String, String)>,
 }
 
 impl RunnerSetup {
@@ -69,6 +71,7 @@ impl RunnerSetup {
             relaunch_to: None,
             completion_wait_ms: 120_000,
             writer_task: false,
+            env: Vec::new(),
         }
     }
 }
@@ -213,6 +216,7 @@ impl RunnerProvider for Provider {
                 cmd.env_remove(key);
             }
         }
+        cmd.envs(setup.env.iter().cloned());
         cmd.env(ARGS_ENV, args.join("\x1f"))
             .env("HOME", &setup.home)
             .env("RUST_LOG", "info")

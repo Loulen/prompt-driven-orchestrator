@@ -145,16 +145,21 @@ pub(super) fn resolve_harness(
     };
     // A missing harness binary is a spawn that cannot happen: reject, never a 2xx.
     if let Some(d) = &harness_descriptor {
-        if !params.runner.harness_binary_available(&d.binary) {
+        if !params
+            .runner
+            .harness_binary_available(params.run_id, &d.binary)
+        {
+            // The spawn's wording (ADR-0055: the user's interactive PATH, not
+            // the service's), plus what to do about it.
             return Err(format!(
-                "node '{}': harness '{}' binary '{}' not found in PATH {} \
-                         (ADR-0055: the user's interactive PATH, not the service's) — \
-                         install it or check the name; this is not \"not installed\" unless \
-                         the binary is truly absent from that PATH",
+                "node '{}': {} — install it or check the name",
                 params.node_id,
-                d.name,
-                d.binary,
-                params.runner.harness_probe_path()
+                pdo_runner::domain::harness_missing::harness_missing_reason(
+                    &d.name,
+                    &d.binary,
+                    pdo_runner::adapters::embedded::EMBEDDED_RUNNER,
+                    &params.runner.harness_probe_path(),
+                )
             ));
         }
     }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { RotateCcw, Square } from "lucide-react";
 import { Button } from "../../../shared/ui/kit";
 import NodeBanner from "./NodeBanner";
@@ -14,13 +14,54 @@ const MERGE_CONFLICT_PREFIX = "merge_conflict: ";
 // The prefix of a lost Runner's interruption reason (`runner_lost: <detail>`,
 // CORE-388).
 const RUNNER_LOST_PREFIX = "runner_lost: ";
+// The prefix of a harness whose binary is absent from the Runner or the sandbox
+// image (`harness_binary_missing: <detail>`, #708, CORE-399).
+const HARNESS_MISSING_PREFIX = "harness_binary_missing: ";
+
+/**
+ * A cause under the banner's line: its first line as the list's item, the rest
+ * (a dead session's last lines, CORE-399) as the terminal showed them.
+ */
+function reasonDetail(reason: string): ReactNode {
+  const [head, ...lines] = reason.split("\n");
+  return (
+    <>
+      <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
+        <li>{head}</li>
+      </ul>
+      {lines.length > 0 && <LastLines text={lines.join("\n")} />}
+    </>
+  );
+}
+
+/**
+ * A dead session's last lines, opened scrolled to the bottom (FP of CORE-399):
+ * the line that says how it ended (« Killed … ») is the last one, a terminal's.
+ */
+function LastLines({ text }: { text: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    const pre = ref.current;
+    if (pre) pre.scrollTop = pre.scrollHeight;
+  }, [text]);
+  return (
+    <pre ref={ref} className="ri-banner__lines" data-testid="interrupted-banner-lines">
+      {text}
+    </pre>
+  );
+}
 
 /**
  * The Interrupted banner's fact and detail. A merge-back conflict is not a dead session:
  * since ADR-0082 no resolver takes it over, so the node parks here with its work
  * in its sub-worktree, and « Session died » sent the reader looking for a crash.
  */
-function interruptedBanner(reason: string | null | undefined): { title: string; text: string; children?: ReactNode } {
+function interruptedBanner(reason: string | null | undefined): {
+  title: string;
+  text: string;
+  tip?: string;
+  children?: ReactNode;
+} {
   if (reason?.startsWith(MERGE_CONFLICT_PREFIX)) {
     const detail = reason.slice(MERGE_CONFLICT_PREFIX.length);
     return { title: "Merge-back conflict", text: `${detail} · work kept in the node's worktree` };
@@ -38,17 +79,24 @@ function interruptedBanner(reason: string | null | undefined): { title: string; 
       ),
     };
   }
+  // No session ever ran (FP of CORE-399): « Session died » sent the reader
+  // looking for one. The fix is the machine's: its binary, then Reopen. Short
+  // enough to stay whole on the line of a 480 px panel, beside Reopen.
+  if (reason?.startsWith(HARNESS_MISSING_PREFIX)) {
+    return {
+      title: "Harness missing",
+      text: "install it, then Reopen",
+      tip: "Harness missing · no session ran · make its binary available on the Runner, then Reopen",
+      children: reasonDetail(reason.slice(HARNESS_MISSING_PREFIX.length)),
+    };
+  }
   // The reason goes under the line, whole (FP of CORE-227): on the line, the
   // early-death hint (« it ended within N s of its start; check that its
   // harness is logged in… ») was cut before the half that says what to do.
   return {
     title: "Session died",
     text: "work presumed intact",
-    children: reason ? (
-      <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
-        <li>{reason}</li>
-      </ul>
-    ) : undefined,
+    children: reason ? reasonDetail(reason) : undefined,
   };
 }
 

@@ -106,7 +106,34 @@ pub(super) async fn interrupt_spawn_after_start(
     orphan: Option<&(PathBuf, String)>,
     reason: &str,
 ) {
-    error!("Run {run_id}: node {node_id} spawn failed after NodeStarted — {reason}");
+    interrupt_spawn_after_start_with_code(
+        deps,
+        repo_root,
+        run_id,
+        node_id,
+        iter,
+        orphan,
+        "spawn_aborted",
+        reason,
+    )
+    .await
+}
+
+/// [`interrupt_spawn_after_start`] with an explicit machine `reason_code`:
+/// [`HARNESS_BINARY_MISSING_CODE`] when the Runner the node launched on has
+/// no binary for its harness.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn interrupt_spawn_after_start_with_code(
+    deps: SpawnDeps<'_>,
+    repo_root: &std::path::Path,
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+    orphan: Option<&(PathBuf, String)>,
+    code: &str,
+    reason: &str,
+) {
+    error!("Run {run_id}: node {node_id} spawn failed after NodeStarted — {code}: {reason}");
 
     let interrupted = event::Event {
         id: None,
@@ -117,8 +144,8 @@ pub(super) async fn interrupt_spawn_after_start(
         iter: Some(iter),
         // #601: machine slug prefix, as in `interrupt_spawn_before_start`.
         payload: Some(serde_json::json!({
-            "reason": format!("spawn_aborted: {reason}"),
-            "reason_code": "spawn_aborted",
+            "reason": format!("{code}: {reason}"),
+            "reason_code": code,
             "source": "spawn",
         })),
     };

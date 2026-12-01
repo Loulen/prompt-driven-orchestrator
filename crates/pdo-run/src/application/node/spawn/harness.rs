@@ -124,17 +124,34 @@ pub(super) async fn prepare(
                     return Err(SpawnOutcome::Failed { reason });
                 }
             }
-        } else if !deps.runner.harness_binary_available(&d.binary) {
-            return Err(SpawnOutcome::Failed {
-                reason: format!(
-                    "node {}: harness '{}' binary '{}' not found in PATH {} \
-                     (ADR-0055: the user's interactive PATH, not the service's)",
-                    node.id,
-                    d.name,
-                    d.binary,
-                    deps.runner.harness_probe_path()
-                ),
-            });
+        } else if !deps.runner.harness_binary_available(run_id, &d.binary) {
+            // As a sandbox image without it: the node is interrupted under its
+            // own code, the cause visible, never a Run left `running` with no
+            // node and no cause (CORE-399).
+            // The provided Runner's wording, naming the embedded one (ADR-0055:
+            // the PATH probed is the user's interactive one, not the service's).
+            let reason = format!(
+                "node {}: {}",
+                node.id,
+                pdo_runner::domain::harness_missing::harness_missing_reason(
+                    &d.name,
+                    &d.binary,
+                    pdo_runner::adapters::embedded::EMBEDDED_RUNNER,
+                    &deps.runner.harness_probe_path(),
+                )
+            );
+            interrupt_spawn_before_start_with_code(
+                deps,
+                spawn_ctx.repo_root,
+                run_id,
+                &node.id,
+                iter,
+                None,
+                HARNESS_BINARY_MISSING_CODE,
+                &reason,
+            )
+            .await;
+            return Err(SpawnOutcome::Failed { reason });
         }
     }
 

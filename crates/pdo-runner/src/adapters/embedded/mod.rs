@@ -154,7 +154,7 @@ impl Runner for EmbeddedRunner {
         launch::resume_node(self, command)
     }
 
-    fn harness_binary_available(&self, binary: &str) -> bool {
+    fn harness_binary_available(&self, _run_id: &str, binary: &str) -> bool {
         self.options.tmux_cmd_override.is_some()
             || pdo_harness::adapters::binary_path::binary_available(binary)
     }

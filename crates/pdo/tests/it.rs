@@ -118,6 +118,9 @@ mod provided_runner_sessions;
 #[path = "provided_runner_creation.rs"]
 mod provided_runner_creation;
 
+#[path = "provided_runner_deaths.rs"]
+mod provided_runner_deaths;
+
 #[path = "extension_mutation_routes.rs"]
 mod extension_mutation_routes;
 
@@ -329,6 +332,9 @@ mod harness_freeze_resume;
 
 #[path = "harness_resume_frozen_gone.rs"]
 mod harness_resume_frozen_gone;
+
+#[path = "harness_missing_on_host.rs"]
+mod harness_missing_on_host;
 
 #[path = "pipeline_draft.rs"]
 mod pipeline_draft;

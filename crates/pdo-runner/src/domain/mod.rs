@@ -3,4 +3,6 @@
 
 pub mod contract;
 pub mod guarantees;
+pub mod harness_missing;
 pub mod placement;
+pub mod session_end;

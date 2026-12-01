@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use pdo_extension_api::RunnerModeArgs;
 
-use super::RunnerModeOptions;
+use super::{dead_pane_grace, RunnerModeOptions};
 
 fn args(list: &[&str]) -> RunnerModeArgs {
     RunnerModeArgs::new(list.iter().map(|s| s.to_string()).collect())
@@ -171,5 +171,23 @@ fn a_clone_kept_by_the_runner_restarts_from_the_commit_the_daemon_names() {
     assert!(
         worktree.join(".pdo/artifacts/kept.md").exists(),
         "its artifacts stay"
+    );
+}
+
+/// A dead pane waits for many beats, however slow: tmux never closes it
+/// before a beat read its exit and its last lines (CORE-399).
+#[test]
+fn a_dead_pane_waits_for_many_beats() {
+    assert_eq!(
+        dead_pane_grace(Duration::from_millis(200)),
+        Duration::from_secs(60)
+    );
+    assert_eq!(
+        dead_pane_grace(Duration::from_secs(5)),
+        Duration::from_secs(60)
+    );
+    assert_eq!(
+        dead_pane_grace(Duration::from_secs(10)),
+        Duration::from_secs(120)
     );
 }

@@ -60,6 +60,33 @@ impl LaunchFile {
         )
     }
 
+    /// [`Self::command`] whose shell, once `bash` ended, writes its exit
+    /// status in the global user option `option` of the server on `socket`,
+    /// has its own pane closed after `grace` (in the background, deaf to the
+    /// hang-up of the pane's exit: a reader gone, as a Runner killed, leaves
+    /// no server behind), then exits with the status. The close checks that
+    /// the pane is still this one, dead: a server started afresh since numbers
+    /// its panes from `%0` again, and a live session must never be closed.
+    pub(super) fn command_telling_its_exit(
+        &self,
+        socket: &str,
+        option: &str,
+        grace: Duration,
+    ) -> String {
+        let socket = sh_single_quote(socket);
+        format!(
+            "bash {}; code=$?; tmux -L {socket} set-option -g {} \"$code\" 2>/dev/null; \
+             trap '' HUP; pane=\"$TMUX_PANE\"; me=$$; \
+             (sleep {}; \
+             [ \"$(tmux -L {socket} display-message -p -t \"$pane\" '#{{pane_dead}}:#{{pane_pid}}')\" = \"1:$me\" ] \
+             && tmux -L {socket} kill-pane -t \"$pane\") \
+             </dev/null >/dev/null 2>&1 & exit $code",
+            sh_single_quote(&self.path.to_string_lossy()),
+            sh_single_quote(option),
+            grace.as_secs().max(1),
+        )
+    }
+
     /// Wait until `bash` has read the file and deleted it, up to
     /// [`READ_DEADLINE`]: whether it did. When it did not, the session never
     /// started its script, and the drop deletes the file unread.
@@ -133,6 +160,27 @@ mod tests {
             !launch.command().contains("witness-value"),
             "only the path reaches the argv"
         );
+    }
+
+    #[test]
+    fn a_command_telling_its_exit_keeps_the_scripts_exit_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let launch = LaunchFile::write_in(dir.path(), "echo out; exit 3").unwrap();
+        // No tmux server on this socket: the note fails quietly, the code stays.
+        let out = Command::new("sh")
+            .args([
+                "-c",
+                &launch.command_telling_its_exit(
+                    "pdo-no-such-socket-399",
+                    "@pdo-exit-s",
+                    Duration::from_secs(1),
+                ),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3), "{out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "out\n");
+        assert!(out.stderr.is_empty(), "{out:?}");
     }
 
     #[test]

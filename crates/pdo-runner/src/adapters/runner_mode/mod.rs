@@ -14,6 +14,7 @@
 mod deliver;
 mod handle;
 mod link;
+mod liveness;
 mod relay;
 mod terminal;
 
@@ -35,10 +36,7 @@ use tracing::{info, warn};
 use crate::adapters::embedded::{EmbeddedOptions, EmbeddedRunner};
 use crate::application::Runner;
 use crate::domain::contract::wire::{from_frame, to_frame};
-use crate::domain::contract::{
-    AgentReply, AttemptKey, FromRunner, RunnerEvent, SessionProbe, ToRunner,
-};
-use crate::domain::guarantees::to_epoch_ms;
+use crate::domain::contract::{AgentReply, AttemptKey, FromRunner, ToRunner};
 use link::{reconnect, CurrentLink, Inbound, LinkSink};
 
 /// What `pdo runner` reads from its command line.
@@ -144,6 +142,12 @@ pub(crate) struct RunnerSide {
     pub launched: Mutex<HashMap<(String, String), AttemptKey>>,
     /// Every session launched here, probed with the heartbeat.
     pub sessions: Mutex<HashSet<String>>,
+    /// The sessions that run a Tentative, whose death the Runner tells
+    /// (`SessionEnded`): untracked once the daemon ends them or their agent
+    /// asked to complete.
+    pub tentatives: Mutex<HashMap<String, AttemptKey>>,
+    /// The dead panes whose exit status tmux does not know yet, since when.
+    pub exits_pending: Mutex<HashMap<String, std::time::Instant>>,
     /// The agents' calls waiting for the daemon's answer.
     pub calls: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<AgentReply>>>,
     pub next_call: std::sync::atomic::AtomicU64,
@@ -164,39 +168,6 @@ impl RunnerSide {
             .get(run_id)
             .cloned()
             .ok_or_else(|| anyhow!("run {run_id} is not cloned on this Runner"))
-    }
-
-    /// The heartbeat and the probes of every session launched here.
-    fn beat(&self) {
-        let sessions: Vec<String> = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .cloned()
-            .collect();
-        let probes: Vec<SessionProbe> = sessions
-            .iter()
-            .map(|session| SessionProbe {
-                session: session.clone(),
-                alive: self.tmux.session_exists(session),
-                last_output_ms: self.tmux.last_output_at(session).map(to_epoch_ms),
-                closed_ms: self.tmux.session_closed_at(session).map(to_epoch_ms),
-            })
-            .collect();
-        // A session reported dead once is no longer probed.
-        let dead: Vec<String> = probes
-            .iter()
-            .filter(|p| !p.alive)
-            .map(|p| p.session.clone())
-            .collect();
-        self.embedded.emit(RunnerEvent::Heartbeat);
-        self.embedded
-            .emit(RunnerEvent::SessionsProbe { sessions: probes });
-        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-        for session in dead {
-            sessions.remove(&session);
-        }
     }
 
     /// Write this Runner's relay where a command marks the daemon's URL.
@@ -226,10 +197,19 @@ impl RunnerSide {
             }
             ended
         };
+        for session in &ended {
+            self.untrack(session);
+        }
         for session in ended {
             self.tmux.kill(&session);
         }
     }
+}
+
+/// How long a dead pane waits for the beat that reads it: tmux's default, or
+/// twelve beats when they are slower.
+fn dead_pane_grace(heartbeat: Duration) -> Duration {
+    pdo_session::adapters::tmux::DEAD_PANE_GRACE.max(heartbeat * 12)
 }
 
 /// Run `pdo runner` until its link to the daemon closes and cannot be opened
@@ -260,7 +240,11 @@ pub async fn serve(
     current.set(Some(Arc::from(first)));
     let link: Arc<dyn FrameLink> = current.clone();
 
-    let tmux: Arc<dyn Tmux> = Arc::new(TmuxCli::for_daemon(port));
+    // A session's pane outlives its process, so that its exit status and its
+    // last lines can be told (`beat`), for many beats however slow they are.
+    let tmux: Arc<dyn Tmux> = Arc::new(
+        TmuxCli::for_daemon(port).keeping_dead_panes_for(dead_pane_grace(options.heartbeat)),
+    );
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
@@ -283,6 +267,8 @@ pub async fn serve(
         runs: Mutex::default(),
         launched: Mutex::default(),
         sessions: Mutex::default(),
+        tentatives: Mutex::default(),
+        exits_pending: Mutex::default(),
         calls: Mutex::default(),
         next_call: std::sync::atomic::AtomicU64::new(1),
         terminals: terminal::Terminals::default(),

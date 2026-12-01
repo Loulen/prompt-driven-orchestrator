@@ -54,6 +54,26 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   last pushed commit: the Runner resets its clone to the commit the daemon reset its mirror to
   (`PrepareRun::reset_to` on the runner contract): a commit it never pushed, and the files the
   node left untracked, are dropped.
+- A node whose session dies on a provided Runner (its agent exits, crashes or is killed) is
+  interrupted within seconds, as on the embedded Runner, instead of staying "running": its cause
+  gives the exit code (or the signal) and the last ~20 lines of its terminal, read on the Runner
+  (`session_died`). A session that ends after its `pdo complete` is no death.
+- A node whose harness is not installed on its provided Runner is interrupted at its launch with
+  "harness `<name>` not found on Runner <runner>" (`harness_binary_missing`). The daemon's own
+  `PATH` no longer decides for a Run that runs elsewhere.
+- A node whose harness binary is absent from the daemon's machine is interrupted under
+  `harness_binary_missing`, naming the harness, instead of leaving its Run "running" with no node
+  and no cause. Its cause reads as on a provided Runner ("harness `<name>` not found on Runner
+  embedded: …"), and so does a force-spawn's refusal.
+- The node's banner says "Harness missing · install it, then Reopen" for a harness absent from the
+  machine, the sandbox image or the Runner, and shows a dead session's last lines one per line,
+  scrolled to the last.
+- The probe of the user's interactive `PATH` keeps only the `PATH`: what the shell's rc files
+  print (Ubuntu's sudo hint on a fresh `HOME`) no longer leaks into it and into the causes that
+  name it.
+- A provided Runner's dead session no longer outlives a Runner gone: it closes its own pane a
+  minute after its exit, so no tmux server stays behind.
+
 ## 2.100.0
 
 - Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,

@@ -177,11 +177,10 @@ pub(super) fn harness_missing(side: &RunnerSide, command: &NodeCommand) -> Optio
     {
         return None;
     }
-    Some(format!(
-        "harness `{}` not found on Runner {}: its binary `{}` is not on the PATH {}",
-        harness.name,
-        side.options.name,
-        harness.binary,
-        pdo_harness::adapters::binary_path::harness_probe_path()
+    Some(crate::domain::harness_missing::harness_missing_reason(
+        &harness.name,
+        &harness.binary,
+        &side.options.name,
+        &pdo_harness::adapters::binary_path::harness_probe_path(),
     ))
 }

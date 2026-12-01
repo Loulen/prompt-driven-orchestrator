@@ -149,15 +149,17 @@ pub(super) fn resolve_harness(
             .runner
             .harness_binary_available(params.run_id, &d.binary)
         {
+            // The spawn's wording (ADR-0055: the user's interactive PATH, not
+            // the service's), plus what to do about it.
             return Err(format!(
-                "node '{}': harness '{}' binary '{}' not found in PATH {} \
-                         (ADR-0055: the user's interactive PATH, not the service's) — \
-                         install it or check the name; this is not \"not installed\" unless \
-                         the binary is truly absent from that PATH",
+                "node '{}': {} — install it or check the name",
                 params.node_id,
-                d.name,
-                d.binary,
-                params.runner.harness_probe_path()
+                pdo_runner::domain::harness_missing::harness_missing_reason(
+                    &d.name,
+                    &d.binary,
+                    pdo_runner::adapters::embedded::EMBEDDED_RUNNER,
+                    &params.runner.harness_probe_path(),
+                )
             ));
         }
     }

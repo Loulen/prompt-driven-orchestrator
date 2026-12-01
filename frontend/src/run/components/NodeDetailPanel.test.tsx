@@ -1428,7 +1428,8 @@ describe("NodeDetailPanel", () => {
       );
       expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Harness missing");
       const message = screen.getByTestId("interrupted-banner-message");
-      expect(message).toHaveTextContent("no session ran");
+      expect(message).toHaveTextContent("install it, then Reopen");
+      expect(message).toHaveAttribute("title", expect.stringContaining("no session ran"));
       expect(message).not.toHaveTextContent("presumed intact");
       const detail = screen.getByTestId("interrupted-banner-reason");
       expect(detail).toHaveTextContent("harness `opencode` not found on Runner test-runner");
@@ -1453,6 +1454,23 @@ describe("NodeDetailPanel", () => {
       const lines = screen.getByTestId("interrupted-banner-lines");
       expect(lines.tagName).toBe("PRE");
       expect(lines.textContent).toBe("Killed bash '/run/x.sh'\n────────────\n> ");
+    });
+
+    // FP of CORE-399: the line that says how the session ended is the last
+    // one; the block opens on it, not on the first.
+    it("opens a dead session's last lines scrolled to the bottom", () => {
+      const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(301);
+      try {
+        const reason = "session_died: the session s ended with exit code 137 on Runner r1; its last lines:\na\nb\nKilled";
+        render(
+          <>
+            <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+          </>,
+        );
+        expect(screen.getByTestId("interrupted-banner-lines").scrollTop).toBe(301);
+      } finally {
+        height.mockRestore();
+      }
     });
 
     it("offers a Play button in the node controls", () => {

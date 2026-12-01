@@ -63,9 +63,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `PATH` no longer decides for a Run that runs elsewhere.
 - A node whose harness binary is absent from the daemon's machine is interrupted under
   `harness_binary_missing`, naming the harness, instead of leaving its Run "running" with no node
-  and no cause.
-- The node's banner says "Harness missing · no session ran" for a harness absent from the machine,
-  the sandbox image or the Runner, and shows a dead session's last lines one per line.
+  and no cause. Its cause reads as on a provided Runner ("harness `<name>` not found on Runner
+  embedded: …"), and so does a force-spawn's refusal.
+- The node's banner says "Harness missing · install it, then Reopen" for a harness absent from the
+  machine, the sandbox image or the Runner, and shows a dead session's last lines one per line,
+  scrolled to the last.
 - The probe of the user's interactive `PATH` keeps only the `PATH`: what the shell's rc files
   print (Ubuntu's sudo hint on a fresh `HOME`) no longer leaks into it and into the causes that
   name it.

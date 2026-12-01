@@ -128,13 +128,17 @@ pub(super) async fn prepare(
             // As a sandbox image without it: the node is interrupted under its
             // own code, the cause visible, never a Run left `running` with no
             // node and no cause (CORE-399).
+            // The provided Runner's wording, naming the embedded one (ADR-0055:
+            // the PATH probed is the user's interactive one, not the service's).
             let reason = format!(
-                "node {}: harness '{}' binary '{}' not found in PATH {} \
-                 (ADR-0055: the user's interactive PATH, not the service's)",
+                "node {}: {}",
                 node.id,
-                d.name,
-                d.binary,
-                deps.runner.harness_probe_path()
+                pdo_runner::domain::harness_missing::harness_missing_reason(
+                    &d.name,
+                    &d.binary,
+                    pdo_runner::adapters::embedded::EMBEDDED_RUNNER,
+                    &deps.runner.harness_probe_path(),
+                )
             );
             interrupt_spawn_before_start_with_code(
                 deps,

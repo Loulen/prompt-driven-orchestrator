@@ -38,7 +38,8 @@ async fn a_harness_absent_from_the_host_interrupts_its_node_naming_it() {
         .as_str()
         .unwrap_or_default();
     assert!(
-        reason.starts_with("harness_binary_missing: ") && reason.contains("'ghost'"),
+        reason.starts_with("harness_binary_missing: ")
+            && reason.contains("harness `ghost` not found on Runner embedded"),
         "{run:#}"
     );
     assert_eq!(

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { RotateCcw, Square } from "lucide-react";
 import { Button } from "../../../shared/ui/kit";
 import NodeBanner from "./NodeBanner";
@@ -29,12 +29,25 @@ function reasonDetail(reason: string): ReactNode {
       <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
         <li>{head}</li>
       </ul>
-      {lines.length > 0 && (
-        <pre className="ri-banner__lines" data-testid="interrupted-banner-lines">
-          {lines.join("\n")}
-        </pre>
-      )}
+      {lines.length > 0 && <LastLines text={lines.join("\n")} />}
     </>
+  );
+}
+
+/**
+ * A dead session's last lines, opened scrolled to the bottom (FP of CORE-399):
+ * the line that says how it ended (« Killed … ») is the last one, a terminal's.
+ */
+function LastLines({ text }: { text: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    const pre = ref.current;
+    if (pre) pre.scrollTop = pre.scrollHeight;
+  }, [text]);
+  return (
+    <pre ref={ref} className="ri-banner__lines" data-testid="interrupted-banner-lines">
+      {text}
+    </pre>
   );
 }
 
@@ -43,7 +56,12 @@ function reasonDetail(reason: string): ReactNode {
  * since ADR-0082 no resolver takes it over, so the node parks here with its work
  * in its sub-worktree, and « Session died » sent the reader looking for a crash.
  */
-function interruptedBanner(reason: string | null | undefined): { title: string; text: string; children?: ReactNode } {
+function interruptedBanner(reason: string | null | undefined): {
+  title: string;
+  text: string;
+  tip?: string;
+  children?: ReactNode;
+} {
   if (reason?.startsWith(MERGE_CONFLICT_PREFIX)) {
     const detail = reason.slice(MERGE_CONFLICT_PREFIX.length);
     return { title: "Merge-back conflict", text: `${detail} · work kept in the node's worktree` };
@@ -62,11 +80,13 @@ function interruptedBanner(reason: string | null | undefined): { title: string; 
     };
   }
   // No session ever ran (FP of CORE-399): « Session died » sent the reader
-  // looking for one. The fix is the machine's: its binary, then Reopen.
+  // looking for one. The fix is the machine's: its binary, then Reopen. Short
+  // enough to stay whole on the line of a 480 px panel, beside Reopen.
   if (reason?.startsWith(HARNESS_MISSING_PREFIX)) {
     return {
       title: "Harness missing",
-      text: "no session ran · make its binary available, then Reopen",
+      text: "install it, then Reopen",
+      tip: "Harness missing · no session ran · make its binary available on the Runner, then Reopen",
       children: reasonDetail(reason.slice(HARNESS_MISSING_PREFIX.length)),
     };
   }

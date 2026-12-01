@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closePage, leaveSettingsPage, usePages, type OpenPage } from "../shared/extensions/deepLink";
 import type { SettingsPosition, StatsOpenIntent } from "../settings/components/SettingsSurface";
+import { usePipelineLink } from "./usePipelineLink";
 import { useStatsTabLink } from "./useStatsTabLink";
 
 /** Whether `page` is a page of the top bar (`topbar/start`, `topbar/end`): a surface of its own. */
@@ -115,6 +116,8 @@ export function useSurfaces() {
     },
     [leaveSettings],
   );
+  // `#/pipelines/<name>` (MT-15): every surface gives way to the Pipeline's template.
+  usePipelineLink(closeSurfaces);
   // A page of `settings/page` opened by its deep link (or by `openPage`): the
   // Settings surface shows it, so it opens; the surface picks the page itself.
   // A page of the top bar replaces Settings (through its guard: kept, the page closes)

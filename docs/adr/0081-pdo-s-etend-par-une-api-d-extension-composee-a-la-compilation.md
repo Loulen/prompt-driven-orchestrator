@@ -239,6 +239,14 @@ des *contribution points* de VS Code : peu de types de contribution, beaucoup d'
   commentaires de Review, `SKILL.md`, notes de version), écrits en lien ou en texte brut. Un lien
   vers une extension absente, non chargée ou sans Page à cet emplacement affiche un toast
   d'erreur, jamais une page blanche.
+- **Lien profond vers un Pipeline** (MT-15) : `#/pipelines/<nom>`, le nom percent-encodé en un
+  seul segment, est un lien du core comme `#/runs/<id>` : le shell le suit, ferme la Page et les
+  surfaces ouvertes, ouvre la template du Pipeline (id de la bibliothèque, sinon nom) et Pipeline
+  info, puis le lien quitte la barre d'adresse ; suivi depuis l'app, l'éditeur offre « Back to
+  <écran> » (retour à l'entrée précédente, qui remontre le Run ou la template d'où le lien a été
+  suivi). Un nom inconnu affiche un toast d'avertissement
+  « Pipeline not found » et l'écran courant reste. L'UI d'une extension l'écrit avec
+  `pipelineLink(name)` de `@pdo/extension-ui` (0.38) ; cliquable dans tout rendu markdown du core.
 - **Rétrocompatibilité** : `Slot` et `UiSlot` restent acceptés ; le daemon convertit chaque slot
   0.1 vers son emplacement (`UiSlot::contribution`) et le front ne connaît plus que le
   catalogue. Les composants 0.1 reçoivent toujours leurs props (`entity`, `filter`,

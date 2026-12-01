@@ -16,6 +16,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
+  address bar, a markdown link or an extension; the open page and Stats close. Followed from a
+  screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
+  Trust" from the Trust tab of Stats; from a Run's view, that Run selected again, as with the
+  browser's Back). A name the library does not hold shows the warning toast
+  "Pipeline not found" and the screen stays.
+- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.38), the name
+  percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
   back to 30 days, from the address bar, a markdown link or an extension. A link toward an
   extension without a Stats tab shows the deep links' error toast. The pages' links do not change.

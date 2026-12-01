@@ -952,6 +952,30 @@ click on its row would; the link then leaves the address bar.
   iter?)`, each segment percent-encoded, as the daemon's `run_link` and `node_link` write them.
   Prefix one with `location.origin` to copy it (`copyToClipboard`).
 
+### Toward a Pipeline
+
+`#/pipelines/<name>` is the core's deep link toward a Pipeline of the library (since 0.38). Following
+it closes the open extension page, Stats and the Settings (through their draft guard), and any
+artifact viewer, opens the Pipeline's template (its latest version) and shows Pipeline info; the
+link then leaves the address bar.
+
+- `<name>` is one segment, percent-encoded (spaces, `/`, accents): the Pipeline's id in the
+  library, else its name. `pipelineLink(name)` of `@pdo/extension-ui` writes it.
+- It works however it is followed: a click on an `<a href={pipelineLink(name)}>` (a real link:
+  Ctrl/⌘-click and the middle button open a new tab), `CommandHost.open`, `window.location.hash`, a
+  markdown link whose target is the link, or the address bar on load.
+- Followed from a screen of the app, « Back to <screen> » leads the editor's toolbar over the template while
+  it is the active tab: it goes back one entry in the history, as the browser's Back does. The screen
+  is the Stats tab on show (« Back to Trust »), else « Back »; back on an entry without a link of
+  its own, the core shows again the Run or the template that was on show when the link was
+  followed. To come back to a precise place, rewrite the current entry
+  before following the link (`history.replaceState`, with a `#/ext/<extension>/stats/tab/<path>`
+  say): « Back » then follows that link.
+- A name the library does not hold (deleted, renamed) shows the warning toast « Pipeline not
+  found »; the screen on show and its deep link stay as they were. `usePipelineKnown(name)` says
+  beforehand whether the library holds it (`false`: deleted or renamed; `null`: the library is not
+  read, the Review page say): show such a name as text rather than as a link.
+
 ## Opening New Run prefilled
 
 Since 0.22 an extension's UI opens the core's New Run form, prefilled, instead of copying it: a
@@ -999,7 +1023,7 @@ The test extension demonstrates it on its page at the path `new-run`
 interface CommandContext extends LocationContext { extension: ExtensionRef; contribution: string }
 interface CommandHost {
   notify(message: string, kind?: "info" | "error"): void; // a toast
-  open(link: string): void;                               // follow a deep link: #/ext/… or #/runs/<id>
+  open(link: string): void;                               // follow a deep link: #/ext/…, #/runs/<id> or #/pipelines/<name>
   openNewRun(prefill?: Omit<NewRunPrefill, "extension">): boolean; // 0.22, its `data` for this command's extension
 }
 type CommandFunction = (context: CommandContext, host: CommandHost) => unknown;
@@ -1126,6 +1150,7 @@ tabs.map((tab) => <button key={tab.key} onClick={() => select(tab.key)}>{tab.lab
 | `copyToClipboard(text)` | Put `text` on the clipboard from a user gesture, as every Copy button of the core does: the Clipboard API, or outside a secure context (an instance served over plain http) `execCommand("copy")` on a hidden textarea. Resolves to whether the text was written, never rejects. Since 0.11 |
 | `openNewRun(prefill?)` | Open the core's New Run form, prefilled; `false` where none can open. Since 0.22 ([Opening New Run prefilled](#opening-new-run-prefilled)) |
 | `runLink(runId)`, `nodeLink(runId, nodeId, iter?)` | The deep link toward a Run, or a Node at an iteration, as the daemon writes it. Since 0.23 ([Toward a Run](#toward-a-run)) |
+| `pipelineLink(name)`, `usePipelineKnown(name)` | The deep link toward a Pipeline of the library, `#/pipelines/<name>`, and whether the library holds it. Since 0.38 ([Toward a Pipeline](#toward-a-pipeline)) |
 | `Button`, `IconButton`, `Select`, `Menu`, `Modal`, `toast`… | The primitives of the design system, since 0.17 ([The design system](#the-design-system)) |
 | `SessionTerminal`, `TerminalZoom`, `useTerminalZoom(session)` | The core's session terminal and the Zoom du terminal, since 0.19 ([The session terminal](#the-session-terminal)) |
 | `SessionHeader`, `SessionActions`, `SessionWaiting`, `SessionTabs`, `LiveArtifacts`, `SessionInfo`, `SessionConfig`, `SessionEvents`, `useHostedSession(session)` | The bricks of a Session hébergée's detail and its live state, since 0.19 ([The detail of a Session hébergée](#the-detail-of-a-session-hébergée)) |

@@ -149,8 +149,13 @@
 .ri-banner { border-bottom: 1px solid var(--line-soft); }
 .ri-banner .d-banner { padding-right: var(--g-2); }
 .ri-banner__quote { color: var(--text); }
-/* An instruction read whole (CORE-400): wraps under its own start, never cut. */
-.ri-banner .d-banner__text.ri-banner__text--wrap { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+/* An instruction read whole (CORE-400): the kit's wrap grid puts it under the
+   fact, across the panel, never cut; the fact keeps its weight, the time waited
+   and the actions stay on the right. */
+.ri-banner .d-banner[data-wrap] { grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: var(--g-3); }
+.ri-banner .d-banner[data-wrap] .d-banner__title { font-weight: var(--w-strong); }
+.ri-banner .d-banner[data-wrap] .ri-banner__since { grid-row: 1 / span 2; grid-column: 3; }
+.ri-banner .d-banner[data-wrap] .d-banner__actions { grid-column: 4; }
 .ri-banner__since { flex: none; font-family: var(--font-code); font-size: var(--fs-2xs); color: var(--text-3); }
 .ri-banner__list {
   margin: 0;

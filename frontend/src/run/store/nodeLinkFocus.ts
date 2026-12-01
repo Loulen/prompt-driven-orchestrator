@@ -35,12 +35,13 @@ export const useNodeLinkFocus = create<NodeLinkFocusState>((set) => ({
 /**
  * Calls `select(iter)` once per link aimed at `node` of `runId`: the iteration
  * it names when the node ran it (one it never ran leaves the panel as it is),
- * its current one when it names none.
+ * `null` when it names none: the panel follows the node's current iteration,
+ * the next one included (CORE-400, a Retry from elsewhere starts it).
  */
 export function useNodeLinkIter(
   runId: string,
   node: Pick<NodeState, "node_id" | "iter" | "iterations">,
-  select: (iter: number) => void,
+  select: (iter: number | null) => void,
 ): void {
   const request = useNodeLinkFocus((s) => s.request);
   const applied = useNodeLinkFocus((s) => s.applied);
@@ -50,8 +51,10 @@ export function useNodeLinkIter(
     if (!request || request.nonce === applied) return;
     if (request.runId !== runId || request.nodeId !== nodeId) return;
     markApplied(request.nonce);
-    // No iteration named: the current one, where the node waits.
-    const iter = request.iter ?? current;
-    if (iter === current || (iterations ?? []).some((it) => it.iter === iter)) select(iter);
+    // No iteration named: the current one, where the node waits, and the
+    // ones after it.
+    const iter = request.iter;
+    if (iter === null) select(null);
+    else if (iter === current || (iterations ?? []).some((it) => it.iter === iter)) select(iter);
   }, [request, applied, runId, nodeId, current, iterations, select, markApplied]);
 }

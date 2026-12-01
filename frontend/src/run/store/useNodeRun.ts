@@ -96,7 +96,7 @@ export interface UseNodeRunOptions {
  *
  * `selectedIter` is an **argument, not state**. It is both an orchestration
  * input (every read and `mark_node_done` is iter-scoped) and the IterSelector's
- * UI state; the panel owns the selector (`userSelectedIter`, which falls back to
+ * UI state; the panel owns the selector (`useSelectedIter`, which falls back to
  * `node.iter` when the selection belongs to another node) and passes the
  * resolved iter down, so there is exactly one owner and no second copy to keep
  * in sync.
@@ -126,7 +126,7 @@ export function useNodeRun(
   // first") arrived with an empty list and the banner was gated on `length > 0`, so
   // the most frequent refusal of all rendered nothing.
   //
-  // Scoped by `iter` on the `userSelectedIter` idiom of the detail panel, which also
+  // Scoped by `iter` on the `useSelectedIter` idiom of the detail panel, which also
   // kills a latent second bug: a verdict from iter 3 surviving a switch back to iter 1.
   const [markVerdict, setMarkVerdict] = useState<
     ({ iter: number } & MarkVerdict) | null

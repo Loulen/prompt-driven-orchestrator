@@ -17,6 +17,21 @@ const RUNNER_LOST_PREFIX = "runner_lost: ";
 // The prefix of a harness whose binary is absent from the Runner or the sandbox
 // image (`harness_binary_missing: <detail>`, #708, CORE-399).
 const HARNESS_MISSING_PREFIX = "harness_binary_missing: ";
+// The prefix of a node whose harness exited on its dialog at start
+// (`harness_dialog_exit: <what it asked>`, CORE-400).
+const HARNESS_DIALOG_EXIT_PREFIX = "harness_dialog_exit: ";
+
+/**
+ * The generic Failed banner's detail. The exit on a harness's dialog says what
+ * was asked and what to do, without its machine code, read whole (FP of
+ * CORE-400); any other reason verbatim, on one line.
+ */
+function failedDetail(reason: string | null | undefined): { text?: string; wrapText: boolean } {
+  if (reason?.startsWith(HARNESS_DIALOG_EXIT_PREFIX)) {
+    return { text: reason.slice(HARNESS_DIALOG_EXIT_PREFIX.length), wrapText: true };
+  }
+  return { text: reason ?? undefined, wrapText: false };
+}
 
 /**
  * A cause under the banner's line: its first line as the list's item, the rest
@@ -291,7 +306,7 @@ export default function NodeBanners({
         <NodeBanner
           tone="failed"
           title="Failed"
-          text={node.failure_reason ?? undefined}
+          {...failedDetail(node.failure_reason)}
           testId="failed-banner"
           actions={failedActions}
         />

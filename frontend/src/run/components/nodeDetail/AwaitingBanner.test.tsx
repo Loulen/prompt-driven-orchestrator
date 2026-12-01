@@ -73,12 +73,13 @@ describe("AwaitingBanner on harness_dialog (CORE-400)", () => {
     expect(banner.querySelector("button")).toBeNull();
   });
 
-  it("wraps what to answer instead of cutting it, a declared question keeps one line", () => {
+  it("puts what to answer whole under the fact, a declared question keeps one line", () => {
+    const line = () => screen.getByTestId("awaiting-banner-message").closest(".d-banner");
     const { unmount } = render(<AwaitingBanner awaiting={dialog} terminalLive />);
-    expect(screen.getByTestId("awaiting-banner-message")).toHaveClass("ri-banner__text--wrap");
+    expect(line()).toHaveAttribute("data-wrap", "true");
     unmount();
     render(<AwaitingBanner awaiting={{ cause: "declared", message: "Which one?", since: "2026-12-01T10:00:00Z" }} terminalLive />);
-    expect(screen.getByTestId("awaiting-banner-message")).not.toHaveClass("ri-banner__text--wrap");
+    expect(line()).not.toHaveAttribute("data-wrap");
   });
 
   it("says the snapshot and the spectator as a declared wait does", () => {

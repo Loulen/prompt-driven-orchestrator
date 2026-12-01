@@ -29,7 +29,7 @@ import type { ModalState, NodeDetailPanelProps as Props, TerminalView } from "./
 import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
 import { useFocusTab } from "../store/runSearchStore";
 import { useOrchestrationFocusTab } from "../store/orchestrationFocus";
-import { useNodeLinkIter } from "../store/nodeLinkFocus";
+import { useSelectedIter } from "../store/useSelectedIter";
 
 /** A node's detail, its own for each Run: two Runs of one pipeline share their
  *  node ids, and what the panel seeds at mount (its folded terminal, the chosen
@@ -84,17 +84,7 @@ function NodeDetailPanelOfRun({
     if (initialTerminalExpanded) return "expanded"; // seam #270/#129 (dead in prod)
     return nodeSessionEnded(node.status, isArchived) ? "minimized" : "split";
   });
-  const [userSelectedIter, setUserSelectedIter] = useState<{
-    nodeId: string;
-    iter: number;
-  } | null>(null);
-
-  const selectedIter =
-    userSelectedIter?.nodeId === node.node_id
-      ? userSelectedIter.iter
-      : node.iter;
-
-  const setSelectedIter = useCallback((iter: number) => setUserSelectedIter({ nodeId: node.node_id, iter }), [node.node_id]);
+  const { selectedIter, selectIter: setSelectedIter, followNode } = useSelectedIter(runId, node);
 
   // A hit chosen in the Run's search opens this node's Transcript at its
   // iteration.
@@ -106,17 +96,19 @@ function NodeDetailPanelOfRun({
     [setSelectedIter],
   );
   useFocusTab(runId, node.node_id, focusTranscript);
-  // A deep link toward this node at an iteration it ran shows that iteration.
-  useNodeLinkIter(runId, node, setSelectedIter);
   // The « N runs » row of the card opens the Orchestration tab.
   const focusOrchestration = useCallback(() => setDetailTab("orchestration"), []);
   useOrchestrationFocusTab(runId, node.node_id, focusOrchestration);
 
   // The retry handlers used to call `setTerminalView("split")` inline. The mode
   // stays presentational state here; it travels into `useNodeRun` as a *stable*
-  // callback (`useCallback` on the setter, which never changes), so the retry
-  // callbacks keep the identity they had.
-  const showTerminalSplit = useCallback(() => setTerminalView("split"), [setTerminalView]);
+  // callback (`useCallback` on the setters, which never change), so the retry
+  // callbacks keep the identity they had. CORE-400: a Retry starts the next
+  // iteration, the one to show (its terminal, its wait), whichever was on screen.
+  const showRetriedIteration = useCallback(() => {
+    setTerminalView("split");
+    followNode();
+  }, [setTerminalView, followNode]);
 
   // Every read and command of this panel is iter-scoped, so the resolved
   // `selectedIter` is an argument: the panel owns the IterSelector's state and the
@@ -143,7 +135,7 @@ function NodeDetailPanelOfRun({
   } = useNodeRun(runId, node, selectedIter, {
     isArchived,
     nodeName,
-    onRetryStarted: showTerminalSplit,
+    onRetryStarted: showRetriedIteration,
   });
 
   // CORE-206: Stop, Restart clean and the stale Stop ask first, from the controls and the banners.

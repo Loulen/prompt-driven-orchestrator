@@ -1,6 +1,6 @@
 # Une contribution d'Extension peut déclarer son défaut masqué
 
-> Statut : draft (story CORE-389). Vocabulaire : CONTEXT.md § *Élément masquable*, *Apparence*.
+> Statut : accepted (story CORE-389). Vocabulaire : CONTEXT.md § *Élément masquable*, *Apparence*.
 > Amende la règle « une contribution d'Extension est affichée par défaut, sans exception » posée
 > avec les Éléments masquables ; s'appuie sur ADR-0096 (seuls les écarts aux défauts sont
 > enregistrés).

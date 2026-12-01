@@ -152,6 +152,26 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   empty points at the terminal too, where a first-launch dialog may hold the agent.
 - Stats › Performance: the notice Claude Code writes into a session when a background task ends no
   longer counts as a steering message.
+- Extensions (API 0.40): `Host::public_url()` answers the instance's Public URL (an origin with its
+  scheme, without a trailing `/`), resolved as for the agents: the stored setting, else
+  `PDO_PUBLIC_URL`, else the machine's address. Read again at each call, so a changed setting is
+  answered without a restart. The `NeutralHost` answers `DEFAULT_PUBLIC_URL`
+  (`http://localhost:5272`). An extension writes absolute links into the app with it.
+
+## 2.99.0
+
+- Extensions (API 0.39): a page may guard its close, `shell.setCloseGuard(guard | null)`, with
+  `guard: () => boolean | Promise<boolean>`. The core asks it, and waits for it, before any
+  gesture of the user that leaves the page: on a page of the top bar, ✕, Escape, a second click on
+  its entry, opening Settings, Stats or another page, going back to the Workbench; on a page of
+  the Settings, leaving them or another rail entry. `true` lets the gesture go on, `false` keeps
+  the page open; the page shows its own confirmation. `shell.close()` does not ask it, a guard that
+  throws or rejects lets the page close, a gesture made while it waits is ignored, and the
+  browser's Back is not guarded. The shell of a full-window surface consumes the Escape it
+  handles (`preventDefault()`), so a confirmation the guard opens on Escape stays up. The type `CloseGuard` and the interface `PageShell` are in
+  `pdo-extension-ui.d.ts`.
+- Test extension: its page has a "Modified" switch that guards the page's close behind its own
+  confirmation.
 
 ## 2.98.0
 

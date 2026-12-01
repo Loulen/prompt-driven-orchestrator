@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.101.0
 
 - Disk health: when the filesystem that holds the Runs is 90 % full or more, a banner "Disk almost
   full" shows under the top bar on every screen. An administrator reads the free space, the mount

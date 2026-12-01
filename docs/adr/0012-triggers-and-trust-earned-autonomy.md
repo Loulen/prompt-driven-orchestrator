@@ -1,6 +1,6 @@
 # Triggers + autonomie gagnée par la confiance (révise « pas d'auto-merge, jamais »)
 
-> Amendé par ADR draft-le-runtime-purge-les-caches-de-build-d-un-run-termine : la purge des caches de build d'un Run terminé n'est pas une action durable.
+> Amendé par ADR-0112 : la purge des caches de build d'un Run terminé n'est pas une action durable.
 
 **L'interdit « pas d'auto-merge vers main, jamais » est révisé en *Deliberate, then autonomous (trust-earned)* : l'autonomie devient une cible atteignable, pas un interdit.** Sans cette révision, les Runs récurrents (#104, #137) — un auditeur qui crée des issues `ready-for-agent`, un fixer qui les ramasse sur cron — buteraient sur un « jamais » qu'ils contredisent frontalement. Le défaut reste délibéré, humain dans la boucle.
 

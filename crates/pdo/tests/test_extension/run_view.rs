@@ -1,11 +1,12 @@
 //! A Run as the test extension sees it through its `Host` (API 0.12, 0.36,
-//! 0.37): the core's fixture for the Presences, the cost, the Projet and the
-//! names of a Run.
+//! 0.37, 0.38): the core's fixture for the Presences, the cost, the Projet,
+//! the names and the worktree of a Run.
 //!
 //! - `GET /ext/test/runs/<id>/view`: `{"presences": […], "cost": <RunCost |
-//!   null>, "project": <id | null>, "names": <RunNames | null>}`, as
-//!   `Host::presences`, `Host::run_cost`, `Host::run_project` and
-//!   `Host::run_names` answer them;
+//!   null>, "project": <id | null>, "names": <RunNames | null>, "worktree":
+//!   <RunWorktree | null>}`, as `Host::presences`, `Host::run_cost`,
+//!   `Host::run_project`, `Host::run_names` and `Host::run_worktree` answer
+//!   them;
 //! - `GET /ext/test/act-as?actor=<id>`: signs the browser in as the Actor
 //!   `<id>` (the cookie [`ACTOR_COOKIE`], read by `identify` like the
 //!   [`ACTOR_HEADER`](super::ACTOR_HEADER)), then back to `/`: two browsers,
@@ -50,11 +51,13 @@ pub(super) fn routes(creation: Creation) -> Router {
                     let names = host.run_names(&id);
                     let cost = host.run_cost(&id).await;
                     let project = host.run_project(&id);
+                    let worktree = host.run_worktree(&id);
                     Json(json!({
                         "presences": presences,
                         "cost": cost,
                         "project": project,
-                        "names": names
+                        "names": names,
+                        "worktree": worktree
                     }))
                     .into_response()
                 }

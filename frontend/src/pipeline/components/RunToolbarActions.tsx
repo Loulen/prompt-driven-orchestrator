@@ -5,7 +5,8 @@ import { ExtensionActionButtons } from "../../shared/extensions/ExtensionActions
 
 /**
  * The extensions' `run/toolbar` actions (#30) in the toolbar of a Run's canvas,
- * after a separator. Their context's Run is the Run on screen, whatever the
+ * at the head of the group of Review and Pipeline info, without a separator of
+ * their own (IIP-2). Their context's Run is the Run on screen, whatever the
  * list's selection.
  */
 export default function RunToolbarActions({ run }: { run: RunState }) {
@@ -14,7 +15,6 @@ export default function RunToolbarActions({ run }: { run: RunState }) {
     <ExtensionActionButtons
       location="run/toolbar"
       extra={extra}
-      before={<span className="cv-tb__sep" aria-hidden />}
       className="flex items-center gap-px"
       buttonClassName="d-icon"
       iconSize={14}

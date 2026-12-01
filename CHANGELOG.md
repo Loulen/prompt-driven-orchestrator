@@ -22,7 +22,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Extension API: `NodeConfigContext` gains `skills`, the skills of the node's Node tier (id and
   name, `[]` when none; never the instance, Projet or Run tiers), following the inspector's edits
   without a reload. On a node of a Run, `readOnly` is true and `skills` lists the ones frozen at
-  spawn once its NodeRun spawned; « Edit for this run » now hands `readOnly: true` too (it was
+  spawn once its NodeRun spawned; "Edit for this run" now hands `readOnly: true` too (it was
   `false`). The read-only Config of a Run's node now shows the extensions'
   `node/config` sections too.
 - Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the

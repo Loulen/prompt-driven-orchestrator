@@ -396,8 +396,27 @@ unchanged.
 - **Accepts**: section.
 - **Renders**: the inspector of a node of the pipeline editor, after Outputs.
 - **Context**: `NodeConfigContext` = `LocationContext` + `entity` (`{ kind: "node", id, name?,
-  attributes: {} }`) + `pipeline` (`{ id, name }`) + `readOnly` (the canvas shows a Run). No
-  `form`: the inspector saves as it edits, and so does a section, the way its extension decides.
+  attributes: {} }`) + `pipeline` (`{ id, name }`) + `readOnly` (the canvas shows a Run) +
+  `skills` (since 0.41). No `form`: the inspector saves as it edits, and so does a section, the way
+  its extension decides.
+
+  ```ts
+  interface NodeConfigSkill { id: string; name: string }
+  interface NodeConfigContext extends LocationContext {
+    entity: EntityContext;
+    pipeline: { id: string; name: string };
+    readOnly: boolean;
+    skills: NodeConfigSkill[];
+  }
+  ```
+
+  `skills` lists the skills of the node's **Node tier** (id and name, in the order of its
+  selection), `[]` when it selects none; the instance, Projet and Run tiers are never in it. On a
+  template, they are the node's skills as edited: the section re-renders when the inspector adds or
+  removes one. On a node of a Run (`readOnly` true, in the read-only Config as in « Edit for this
+  run »), they are the skills its NodeRun was frozen with at spawn, under their name at spawn, once
+  it spawned; the node's own before. An extension recognises a node by them (a skill it delivers in
+  the Bank, say), the graph staying the only source.
 
 ### `pipeline/config`
 

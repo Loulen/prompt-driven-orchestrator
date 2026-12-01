@@ -17,8 +17,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 ## 2.101.0
 
 - Extension API 0.41: the history of the Runs (`Host::runs`, `Host::run_events`,
-  `Host::run_steering`), `StatsTabContext::path`, the deep links `pipelineLink` and
-  `usePipelineKnown`, and the Verdict de passage (`scenario_verdict_recorded`), each below.
+  `Host::run_steering`), `StatsTabContext::path`, `NodeConfigContext::skills`, the deep links `pipelineLink`
+  and `usePipelineKnown`, and the Verdict de passage (`scenario_verdict_recorded`), each below.
+- Extension API: `NodeConfigContext` gains `skills`, the skills of the node's Node tier (id and
+  name, `[]` when none; never the instance, Projet or Run tiers), following the inspector's edits
+  without a reload. On a node of a Run, `readOnly` is true and `skills` lists the ones frozen at
+  spawn once its NodeRun spawned; « Edit for this run » now hands `readOnly: true` too (it was
+  `false`). The read-only Config of a Run's node now shows the extensions'
+  `node/config` sections too.
 - Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
   address bar, a markdown link or an extension; the open page and Stats close. Followed from a
   screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to

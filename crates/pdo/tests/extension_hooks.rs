@@ -699,7 +699,7 @@ async fn ext_lists_each_extension_and_its_ui_contributions() {
     let inbox = contribution("inbox");
     assert_eq!(inbox["counter"], "/ext/test/inbox");
     assert!(inbox.get("rank").is_none());
-    // 0.38: a mark of a Run's row hidden by default, beside one shown.
+    // 0.40: a mark of a Run's row hidden by default, beside one shown.
     assert_eq!(contribution("run-quiet")["hidden_by_default"], true);
     assert!(contribution("run-badge").get("hidden_by_default").is_none());
     assert_eq!(

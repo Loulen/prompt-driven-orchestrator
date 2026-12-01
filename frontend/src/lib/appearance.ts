@@ -29,7 +29,7 @@
  * as it is, never dropped. {@link ELEMENT_DEFAULTS} holds the core's defaults
  * per surface; an element it does not name (an extension contribution) is
  * shown by default, unless its extension declares it hidden by default (API
- * 0.38): {@link effectiveDefaults} adds those. Every reader of a default reads
+ * 0.40): {@link effectiveDefaults} adds those. Every reader of a default reads
  * the effective ones (`useElementDefaults`).
  */
 

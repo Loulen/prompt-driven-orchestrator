@@ -64,7 +64,7 @@ UiContributions::bundle("/ext/test/ui.js", 19)
 registration order, then each extension's contributions in declaration order (the command field
 orders its groups by rank first, since 0.20: [`palette`](#palette)). No contribution is exclusive.
 
-**Hidden by default (since 0.38).** A contribution at a masquable location ([`run/item`](#runitem),
+**Hidden by default (since 0.40).** A contribution at a masquable location ([`run/item`](#runitem),
 [`run/item/people`](#runitempeople), [`run/info`](#runinfo), [`marker/item`](#markeritem),
 [`trigger/item`](#triggeritem), [`pipeline/item`](#pipelineitem)) is an Élément masquable: Settings
 › Appearance lists it in the block of its surface as « Extension · label », with a switch that
@@ -209,7 +209,8 @@ selected Run, or when its repository belongs to no Projet.
   categories and the Extensions entry (which keeps listing the `settings` sections). The entry
   opens the page in the Settings' content pane, behind its error boundary; the Settings header
   shows its breadcrumb and its actions (`shell.setBreadcrumb`, `shell.setActions`), `shell.close()`
-  closes the Settings. The page saves the way its extension decides, never with the instance
+  closes the Settings. Its close guard (`shell.setCloseGuard`, [Pages](#pages)) is asked before
+  the Settings close and before another rail entry shows. The page saves the way its extension decides, never with the instance
   form: the Settings' Save footer is hidden while the page is on screen. Nothing without a
   contribution.
 - **Context**: `PageContext` ([Pages](#pages)); `navigate(path)` changes `context.path`.
@@ -666,8 +667,10 @@ interface ReviewFileContext extends ReviewContext { entity: FileEntity; file: { 
 ### `run/toolbar`
 
 - **Accepts**: action.
-- **Renders**: an icon button per action in the toolbar of a Run's canvas, after its finished-run
-  group and before Review and Pipeline info. Not on a pipeline template's canvas.
+- **Renders**: an icon button per action in the toolbar of a Run's canvas, at the head of the
+  group of Review and Pipeline info: after the separator that follows the view group (Fit, Zoom in,
+  Zoom out), right before Review, with no separator of its own. Not on a pipeline template's
+  canvas.
 - **Context**: `LocationContext`, whose `run` is the Run on the canvas.
 
 ### `canvas/node/menu`
@@ -893,8 +896,10 @@ interface PageShell {
   setBreadcrumb(items: string[]): void; // crumbs after the page's title, in the shell's header
   setActions(node: ReactNode): void;    // right-aligned header content, before ✕
   setTitle(title: string | null, icon?: PageIcon): void; // the header's title and icon (0.20)
-  close(): void;
+  close(): void;                        // closes at once, without asking the close guard
+  setCloseGuard(guard: CloseGuard | null): void; // the page's close guard (0.39)
 }
+type CloseGuard = () => boolean | Promise<boolean>; // true: close, false: keep the page open
 interface PageProps { extension: ExtensionRef; context: PageContext; navigate(path: string): void; shell: PageShell }
 ```
 
@@ -918,6 +923,34 @@ Settings (`settings/page`) the header keeps the Settings' title: `setTitle` does
 **Escape** closes the page. A page that handles Escape itself (a dialog, a drawer) listens on
 `document` or on its own elements and calls `event.preventDefault()`: the shell listens on
 `window`, so it sees the event last and leaves the page open.
+
+**Close guard** (since 0.39, ADR-0081 amendment IIP-11): a page holding unsaved work poses a
+guard with `shell.setCloseGuard(guard)`, and removes it with `setCloseGuard(null)` once nothing
+is left to lose. The core asks the guard, and waits for its answer, before any gesture of the
+user that leaves the page:
+
+- a page of `topbar/start` or `topbar/end`: ✕, Escape, a second click on its entry in the top
+  bar, opening Settings, Stats or another page (another entry, the rail of `topbar/start`), and
+  going back to the Workbench (a Run picked in the command field, a waiting alert);
+- a page of `settings/page`: leaving the Settings (✕, Escape, the gear, Stats) and another rail
+  entry.
+
+`true` lets the gesture go on where it stopped (Settings opens, the entry toggles), `false`
+changes nothing. The core shows no dialog: the guard opens the page's own confirmation and
+resolves with the user's answer (on Escape too: the shell consumes the key it handles, so a kit
+`ConfirmDialog` the guard opens on it stays up). A gesture made while the guard waits is ignored. A guard that
+throws or rejects lets the page close, its error in the console: a faulty guard never makes a
+page impossible to leave. `shell.close()` closes without asking (the page decided), and the guard
+falls when the page unmounts; an answer that comes after (the Back below took the page away)
+changes nothing. Not guarded: the browser's Back (a `popstate` cannot be cancelled
+without rewriting the history), the reload and the closing of the tab (the page's own
+`beforeunload` handles them).
+
+```ts
+useEffect(() => {
+  shell.setCloseGuard(dirty.size > 0 ? () => confirmLeaving() : null); // confirmLeaving: Promise<boolean>
+}, [shell, dirty]);
+```
 
 ## Deep links
 

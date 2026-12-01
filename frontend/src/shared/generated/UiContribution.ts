@@ -52,7 +52,7 @@ counter?: string,
  */
 rank?: number, 
 /**
- * Whether the contribution is hidden until the user shows it (0.38; a
+ * Whether the contribution is hidden until the user shows it (0.40; a
  * contribution at a masquable location, [`UiLocation::is_hideable`]):
  * its switch of Settings › Appearance is off by default, showing it is a
  * deviation from that default, and « Reset to defaults » hides it again.

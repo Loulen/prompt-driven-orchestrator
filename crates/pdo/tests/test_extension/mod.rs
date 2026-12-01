@@ -46,7 +46,10 @@
 //!   an action whose `when` never holds. The page, at `screens/alpha` and
 //!   `screens/beta`, sets the title and the icon of the shell's header per
 //!   route; `screens/beta` shows a read-only Banner with a lock (0.20); its
-//!   body shows a text kept in a yjs document, the front's own yjs (0.20). At
+//!   body shows a text kept in a yjs document, the front's own yjs (0.20), and
+//!   a « Modified » switch that poses the page's close guard (0.39,
+//!   `shell.setCloseGuard`): ✕, Escape or another surface then opens the
+//!   page's own confirmation, « Close the test page without saving? ». At
 //!   the path `new-run` (0.22), it opens the core's New Run through `openNewRun`
 //!   of `@pdo/extension-ui`, prefilled with its fields (Projet, repositories,
 //!   name, prompt, and `cle`, the data of its `run/new` section, which starts
@@ -59,7 +62,7 @@
 //!   decoration (`EntityBadge`, in a button that counts its clicks on a
 //!   Trigger's row, `TriggerMark`; plus one that throws, `Exploding`, on the
 //!   status bar) and a list filter (`StartedByFilter`) wherever the catalogue accepts
-//!   one. A Run's row carries a second mark (0.38), `QuietBadge`, declared
+//!   one. A Run's row carries a second mark (0.40), `QuietBadge`, declared
 //!   hidden by default: its switch of Settings › Appearance is off until the
 //!   user shows it.
 //! - **`cli`** / **`run_cli`**: `pdo ext test echo|cat|exit|panic` (see
@@ -151,6 +154,9 @@
 //!   board », the board alone for the Actor `guest`; each report kept and
 //!   answered `BUG-<n>`, readable at `/ext/test/bug-reports/<n>`; `PUT
 //!   /ext/test/bug-reports/refusal` has it refuse them.
+//! - **`Host::public_url`** (API 0.40, `public_url.rs`): `GET
+//!   /ext/test/public-url` and `pdo ext test public-url` answer the
+//!   instance's Public URL, read again at each call.
 //! - [`SecondTestExtension`] (`test2`): a second extension with a section at
 //!   `project/edit`, a tab at `session/detail` and a global action of
 //!   `palette` ranked 1, so two extensions share a location, and its group
@@ -180,6 +186,7 @@ pub mod messages;
 pub mod node_write;
 pub mod palette;
 pub mod projets;
+pub mod public_url;
 mod routes;
 pub mod run_view;
 pub mod sessions;
@@ -905,7 +912,7 @@ impl Extension for TestExtension {
                 "Test",
                 "EntityBadge",
             ))
-            // 0.38: a second mark of a Run's row, hidden until the user
+            // 0.40: a second mark of a Run's row, hidden until the user
             // shows it in Settings › Appearance.
             .contribute(
                 UiContribution::decoration(UiLocation::RunItem, "run-quiet", "Quiet", "QuietBadge")
@@ -1104,7 +1111,8 @@ impl Extension for TestExtension {
     }
 
     /// `echo <words…>` writes the words; `cat` its standard input; `exit
-    /// <code>` exits with it; each writes the Actor on stderr. `panic`
+    /// <code>` exits with it; each writes the Actor on stderr.
+    /// `public-url` writes the instance's Public URL (API 0.40). `panic`
     /// panics; anything else exits `2`.
     fn run_cli(&self, invocation: &CliInvocation) -> CliOutput {
         self.control
@@ -1123,6 +1131,7 @@ impl Extension for TestExtension {
                 Ok(code) => CliOutput::failure(code, actor),
                 Err(_) => CliOutput::failure(2, format!("`{code}` is not an exit code\n")),
             },
+            ["public-url"] => public_url::cli(&self.control.creation),
             ["panic"] => panic!("the test extension panics in run_cli"),
             _ => CliOutput::failure(2, "unknown command\n"),
         }

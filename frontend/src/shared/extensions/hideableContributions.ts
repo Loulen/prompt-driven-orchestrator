@@ -17,7 +17,7 @@ export interface HideableContribution {
   /** « Extension name · label ». */
   label: string;
   location: UiLocation;
-  /** Its extension declares it hidden until the user shows it (API 0.38). */
+  /** Its extension declares it hidden until the user shows it (API 0.40). */
   hiddenByDefault: boolean;
 }
 

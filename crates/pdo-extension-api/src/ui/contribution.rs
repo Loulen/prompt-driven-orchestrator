@@ -48,7 +48,7 @@ pub struct UiContribution {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub rank: Option<i32>,
-    /// Whether the contribution is hidden until the user shows it (0.38; a
+    /// Whether the contribution is hidden until the user shows it (0.40; a
     /// contribution at a masquable location, [`UiLocation::is_hideable`]):
     /// its switch of Settings › Appearance is off by default, showing it is a
     /// deviation from that default, and « Reset to defaults » hides it again.
@@ -371,7 +371,7 @@ impl UiContribution {
     }
 
     /// The same contribution at a masquable location, hidden until the user
-    /// shows it in Settings › Appearance (0.38): see
+    /// shows it in Settings › Appearance (0.40): see
     /// [`UiContribution::hidden_by_default`]. Ignored at any other location
     /// (`statusbar` included).
     pub fn hidden_by_default(mut self) -> Self {

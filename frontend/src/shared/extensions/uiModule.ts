@@ -24,7 +24,10 @@
  * `NewRunPrefill` of `contract.ts`): the caller names itself in `extension`
  * for its `run/new` sections to receive `data`. Since 0.23 it writes the
  * deep links toward a Run and a Node (`runLink`, `nodeLink`), as the daemon
- * writes them (`run_link`, `node_link` of the extension API). It follows
+ * writes them (`run_link`, `node_link` of the extension API). Since 0.38
+ * it writes the deep link toward a Pipeline of the library
+ * (`pipelineLink`, MT-15), and says whether the library still holds a
+ * Pipeline (`usePipelineKnown`). It follows
  * the extensions' mutations as the core follows its own (Opérations en
  * cours): `trackOperation(label, work, { done, icon })` names one in the
  * status bar's indicator and says its outcome in a toast, and `usePending`
@@ -51,7 +54,8 @@ import * as kit from "../ui/kit";
 import { HostedContribution, HostedContributions } from "./HostedContributions";
 import { runHostedCommand, useHostedContributions } from "./hosted";
 import { openNewRun } from "./newRun";
-import { formatNodeLink, formatRunLink } from "./deepLink";
+import { formatNodeLink, formatPipelineLink, formatRunLink } from "./deepLink";
+import { usePipelineKnown } from "./pipelineKnown";
 import { UI_MODULE_MAJOR, UI_MODULE_VERSION } from "./uiModuleVersion";
 
 export const extensionUiModule = {
@@ -71,6 +75,8 @@ export const extensionUiModule = {
   openNewRun,
   runLink: formatRunLink,
   nodeLink: formatNodeLink,
+  pipelineLink: formatPipelineLink,
+  usePipelineKnown,
   Avatar: kit.Avatar,
   AvatarStack: kit.AvatarStack,
   personColor: kit.personColor,

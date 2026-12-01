@@ -22,6 +22,7 @@ import {
   type PerformanceBand,
 } from "../model/statsFilters";
 import { useRefusal } from "../../shared/authorization/useRefusals";
+import { noteScreen } from "../../shared/extensions/pipelineLinkReturn";
 
 /** The Operation behind « Sync costs » (`POST /stats/prices/sync`). */
 const SYNC_PRICES = { resource: "price_table", verb: { action: "sync" } } as const;
@@ -217,6 +218,8 @@ function StatsSurface({
     })),
   ];
   const railLabel = rail.find((item) => item.id === (tab ?? active))?.label;
+  // MT-15: a Pipeline opened by its link from here offers « Back to <tab> ».
+  useEffect(() => (railLabel ? noteScreen(railLabel) : undefined), [railLabel]);
   const days = periodDays(preset, period);
 
   // CORE-205: Sync costs greyed, with why, when the caller may not sync the price table.

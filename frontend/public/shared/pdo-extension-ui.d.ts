@@ -157,14 +157,14 @@ export function nodeLink(runId: string, nodeId: string, iter?: number | null): s
  *  closes the open page and Stats, opens the Pipeline's template and shows
  *  Pipeline info, with « Back to … » over the editor; a name the library does
  *  not hold shows the warning toast « Pipeline not found » and changes nothing.
- *  `name` is the Pipeline's id in the library, or its name. Since 0.38. */
+ *  `name` is the Pipeline's id in the library, or its name. Since 0.39. */
 export function pipelineLink(name: string): string;
 
 /** Whether the library holds the Pipeline `name` (its id, else its name), as
  *  the app last read it: `false` for a Pipeline deleted or renamed since,
  *  `null` while the library is not read (the Review page) or its read was
  *  refused. Show the name as text, not as a `pipelineLink`, when `false`.
- *  Since 0.38. */
+ *  Since 0.39. */
 export function usePipelineKnown(name: string): boolean | null;
 
 // ---------------------------------------------------------------- the command field (since 0.18)

@@ -112,8 +112,8 @@ pub use run_history::{
     RunSteeringRead, RunsRead,
 };
 pub use run_view::{
-    Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, PRESENCE_ARRIVED,
-    PRESENCE_LEFT,
+    Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
+    PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
 pub use scenario_verdict::{PassageVerdict, ScenarioVerdict, SCENARIO_VERDICT_RECORDED};
 pub use session::{
@@ -163,5 +163,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// 0.30 only added `SessionKind::SupportAgent`; 0.34 only added
 /// `SessionLaunch::working_dir`; 0.35 only added
 /// `HostedRefusal::denied`; 0.36 only added
-/// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`).
+/// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`;
+/// 0.38 only added `Host::run_worktree` and `RunWorktree`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

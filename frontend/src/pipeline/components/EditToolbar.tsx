@@ -240,9 +240,11 @@ export default function EditToolbar({ onAddNode, onAddNote, onAddNodeFromYaml, l
         </>
       )}
 
-      {run && <RunToolbarActions run={run} />}
-
       {(reviewHref || run || onToggleInfo || (assistantAvailable && onOpenAssistant)) && sep}
+
+      {/* The extensions' `run/toolbar` actions open the Review group, with no
+          separator of their own (IIP-2). */}
+      {run && <RunToolbarActions run={run} />}
 
       {/* #752: the Review quick access — navigation, not a toggle (no
           `aria-pressed`). The pill is the pending count; its tone is the nuance. */}

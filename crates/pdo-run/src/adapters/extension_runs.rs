@@ -2,14 +2,14 @@
 //! create as `POST /runs`, for the Actor the extension names. And a Run as
 //! an extension sees it (API 0.12): its Presences, and its cost as its Info
 //! tab shows it, the cost of its tree of child Runs included, (API 0.36)
-//! the Projet it was launched in, and how it and its Nodes are named
-//! (API 0.37).
+//! the Projet it was launched in, how it and its Nodes are named
+//! (API 0.37), and where its worktree is (API 0.38).
 
 use std::sync::{Arc, Weak};
 
 use pdo_extension_api::{
     NewRun, Presence, RunCost, RunCostRead, RunCreation, RunDepthCost, RunNames, RunNotCreated,
-    RunTreeCost,
+    RunTreeCost, RunWorktree,
 };
 use pdo_kernel::extension_host::{RunCreator, RunViews};
 use pdo_kernel::Actor;
@@ -92,6 +92,10 @@ impl RunViews for ExtensionRuns {
 
     fn run_project(&self, run_id: &str) -> Option<String> {
         self.0.upgrade().and_then(|runs| runs.run_project(run_id))
+    }
+
+    fn run_worktree(&self, run_id: &str) -> Option<RunWorktree> {
+        self.0.upgrade()?.run_worktree(run_id)
     }
 
     /// The cost `GET /runs/{id}` serves the Info tab, read the same way: the

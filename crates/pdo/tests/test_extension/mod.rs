@@ -67,7 +67,7 @@
 //! - `topbar/account` (0.8): `AccountMenu`, an avatar opening a menu that
 //!   names the signed-in Actor through `useCurrentActor` of `@pdo/extension-ui`.
 //! - `stats/tab` (0.9): `StatsTab`, which shows the period and the Refresh
-//!   count it is handed, and the path of its deep link (0.38,
+//!   count it is handed, and the path of its deep link (0.39,
 //!   `#/ext/test/stats/tab/<path>`), and `Exploding`, a tab that throws; `settings/page`
 //!   (0.9): `SettingsPage`, which shows its deep link's path.
 //! - `runs/empty` (0.11): `RunsEmptyNote`, a line saying why the Runs list is

@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`; 0.38 the worktree of a Run, `Host::run_worktree`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks
@@ -347,6 +347,20 @@ core's mechanisms (amendment #34):
   the history of the Runs, derived at each read from the event log and the transcripts, for an
   extension that builds a historical view without accumulating `on_event`
   ([The history of the Runs](#the-history-of-the-runs)).
+- `run_worktree(run_id)` (0.38): where the files of the Run are, `RunWorktree { path, branch,
+  present }`: `path` the absolute folder of the worktree of its primary repository (the one its
+  Nodes write into, `<target repo>/.pdo/runs/<id>/worktree`), `branch` the Run's branch
+  (`pdo/run-<id>`), `present` whether that worktree is on disk. A live Run, or a finished one not
+  archived, answers it present; an archived Run answers it absent (`present: false`: the archive
+  deleted it, read nothing from `path`); `None` for a Run the core does not know and a forgotten
+  one. Secondary repositories are not part of it. Synchronous and quick, from memory (loaded from
+  the Résumés de Run before the core serves, kept at each start, renaming and archiving of a Run,
+  before the event is announced) and one look for the worktree's `.git` on disk: an extension may
+  call it from its own `authorize`, to refuse a gesture on an archived Run. `present` is also
+  `false` in the instant between a Run's start and the creation of its worktree, and when the
+  folder is gone from disk. It asks no Actor: whether the Actor
+  may read the Run (`run` × `read`) is the extension's job. An extension that shows or edits a
+  Run's files finds them so, without knowing the core's layout.
 - `triggers_changed()` (0.11): the suspensions of the Triggers changed for a cause outside a
   Trigger's mutation, one the extension holds itself. The core announces
   `{"type": "trigger_updated"}`, without `trigger_id`, and the list of the Triggers reads them all

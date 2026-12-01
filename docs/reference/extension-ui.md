@@ -64,6 +64,26 @@ UiContributions::bundle("/ext/test/ui.js", 19)
 registration order, then each extension's contributions in declaration order (the command field
 orders its groups by rank first, since 0.20: [`palette`](#palette)). No contribution is exclusive.
 
+**Hidden by default (since 0.40).** A contribution at a masquable location ([`run/item`](#runitem),
+[`run/item/people`](#runitempeople), [`run/info`](#runinfo), [`marker/item`](#markeritem),
+[`trigger/item`](#triggeritem), [`pipeline/item`](#pipelineitem)) is an Élément masquable: Settings
+› Appearance lists it in the block of its surface as « Extension · label », with a switch that
+hides it. It is shown by default. `.hidden_by_default()` declares it hidden until the user shows
+it, for a secondary piece of information, available but discreet:
+
+```rust
+UiContribution::decoration(UiLocation::RunItem, "quiet", "Quiet", "QuietBadge")
+    .hidden_by_default()
+```
+
+Its switch is then off by default, like the core's elements hidden by default. Showing it is a
+deviation from that default (« changed », « Default: Hidden »), « Reset to defaults » hides it
+again, and a row or a card counts it in its height only once shown. On the wire,
+`hidden_by_default: true`, absent when false. The declaration is ignored at any other location
+(`statusbar` included), like `counter` and `rank` where they make no sense. Only the user's
+deviations are stored: a contribution that changes its default from one version to the next
+changes what everyone who never touched its switch sees.
+
 ## Kinds of contribution
 
 | Kind (`type`) | Constructor | Rendered by |
@@ -220,10 +240,10 @@ selected Run, or when its repository belongs to no Projet.
   `period` is the window the header shows (ISO instants, `to` excluded, whole UTC days) and the
   bucket the core's charts fold by; `refresh` grows by one at each click on Refresh: a tab reloads
   what it shows when it changes. Like every Stats setting, the period is back to 30 days at each
-  open. `path` (since 0.40) is the `<path>` of the deep link that opened Stats on the tab (`""` for
+  open. `path` (since 0.41) is the `<path>` of the deep link that opened Stats on the tab (`""` for
   a link without one); it is absent when Stats opened otherwise (its icon, the palette, a click on
   the tab), and once the person moved to another tab.
-- **Deep link** (since 0.40): `#/ext/<extension>/stats/tab/<path>` opens Stats on its defaults
+- **Deep link** (since 0.41): `#/ext/<extension>/stats/tab/<path>` opens Stats on its defaults
   (30 days) on the extension's **first** tab, in declaration order, whatever its `when`, and hands
   it `<path>`. Stats replaces the full-window surface on screen (an extension's page, Settings
   through its draft guard), and the link leaves the address bar, as a Run's does: Stats keeps
@@ -957,7 +977,7 @@ is never opened by a link) and hands `<path>` to it as `context.path`.
 - A link toward an extension that is not installed, whose interface is not loaded, or that has no
   page at that location shows an error toast and opens nothing.
 - `#/ext/<extension>/stats/tab/<path>` is not a page's link: it opens Stats on the extension's tab
-  (since 0.40, [`stats/tab`](#statstab)).
+  (since 0.41, [`stats/tab`](#statstab)).
 
 - The **External source** of a Run an extension created (its Provenance,
   [extension-api.md](extension-api.md#the-provenance-of-a-run-an-extension-creates)) is a deep link
@@ -987,7 +1007,7 @@ click on its row would; the link then leaves the address bar.
 
 ### Toward a Pipeline
 
-`#/pipelines/<name>` is the core's deep link toward a Pipeline of the library (since 0.40). Following
+`#/pipelines/<name>` is the core's deep link toward a Pipeline of the library (since 0.41). Following
 it closes the open extension page, Stats and the Settings (through their draft guard), and any
 artifact viewer, opens the Pipeline's template (its latest version) and shows Pipeline info; the
 link then leaves the address bar.
@@ -1183,7 +1203,7 @@ tabs.map((tab) => <button key={tab.key} onClick={() => select(tab.key)}>{tab.lab
 | `copyToClipboard(text)` | Put `text` on the clipboard from a user gesture, as every Copy button of the core does: the Clipboard API, or outside a secure context (an instance served over plain http) `execCommand("copy")` on a hidden textarea. Resolves to whether the text was written, never rejects. Since 0.11 |
 | `openNewRun(prefill?)` | Open the core's New Run form, prefilled; `false` where none can open. Since 0.22 ([Opening New Run prefilled](#opening-new-run-prefilled)) |
 | `runLink(runId)`, `nodeLink(runId, nodeId, iter?)` | The deep link toward a Run, or a Node at an iteration, as the daemon writes it. Since 0.23 ([Toward a Run](#toward-a-run)) |
-| `pipelineLink(name)`, `usePipelineKnown(name)` | The deep link toward a Pipeline of the library, `#/pipelines/<name>`, and whether the library holds it. Since 0.40 ([Toward a Pipeline](#toward-a-pipeline)) |
+| `pipelineLink(name)`, `usePipelineKnown(name)` | The deep link toward a Pipeline of the library, `#/pipelines/<name>`, and whether the library holds it. Since 0.41 ([Toward a Pipeline](#toward-a-pipeline)) |
 | `Button`, `IconButton`, `Select`, `Menu`, `Modal`, `toast`… | The primitives of the design system, since 0.17 ([The design system](#the-design-system)) |
 | `SessionTerminal`, `TerminalZoom`, `useTerminalZoom(session)` | The core's session terminal and the Zoom du terminal, since 0.19 ([The session terminal](#the-session-terminal)) |
 | `SessionHeader`, `SessionActions`, `SessionWaiting`, `SessionTabs`, `LiveArtifacts`, `SessionInfo`, `SessionConfig`, `SessionEvents`, `useHostedSession(session)` | The bricks of a Session hébergée's detail and its live state, since 0.19 ([The detail of a Session hébergée](#the-detail-of-a-session-hébergée)) |

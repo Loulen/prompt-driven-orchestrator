@@ -62,7 +62,9 @@
 //!   decoration (`EntityBadge`, in a button that counts its clicks on a
 //!   Trigger's row, `TriggerMark`; plus one that throws, `Exploding`, on the
 //!   status bar) and a list filter (`StartedByFilter`) wherever the catalogue accepts
-//!   one.
+//!   one. A Run's row carries a second mark (0.40), `QuietBadge`, declared
+//!   hidden by default: its switch of Settings › Appearance is off until the
+//!   user shows it.
 //! - **`cli`** / **`run_cli`**: `pdo ext test echo|cat|exit|panic` (see
 //!   [`TestExtension::run_cli`]), and `pdo ext test history …`, the history
 //!   of the Runs read through the Host (`history.rs`, MT-3); each call is
@@ -70,7 +72,7 @@
 //! - `topbar/account` (0.8): `AccountMenu`, an avatar opening a menu that
 //!   names the signed-in Actor through `useCurrentActor` of `@pdo/extension-ui`.
 //! - `stats/tab` (0.9): `StatsTab`, which shows the period and the Refresh
-//!   count it is handed, and the path of its deep link (0.40,
+//!   count it is handed, and the path of its deep link (0.41,
 //!   `#/ext/test/stats/tab/<path>`), and `Exploding`, a tab that throws; `settings/page`
 //!   (0.9): `SettingsPage`, which shows its deep link's path.
 //! - `runs/empty` (0.11): `RunsEmptyNote`, a line saying why the Runs list is
@@ -914,6 +916,12 @@ impl Extension for TestExtension {
                 "Test",
                 "EntityBadge",
             ))
+            // 0.40: a second mark of a Run's row, hidden until the user
+            // shows it in Settings › Appearance.
+            .contribute(
+                UiContribution::decoration(UiLocation::RunItem, "run-quiet", "Quiet", "QuietBadge")
+                    .hidden_by_default(),
+            )
             // A button around the badge: a gesture on the row, which its
             // hover bar never covers.
             .contribute(UiContribution::decoration(

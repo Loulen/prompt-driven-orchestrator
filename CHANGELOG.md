@@ -14,20 +14,18 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## 2.100.0
+## 2.101.0
 
-- Extensions (API 0.40): `Host::public_url()` answers the instance's Public URL (an origin with its
-  scheme, without a trailing `/`), resolved as for the agents: the stored setting, else
-  `PDO_PUBLIC_URL`, else the machine's address. Read again at each call, so a changed setting is
-  answered without a restart. The `NeutralHost` answers `DEFAULT_PUBLIC_URL`
-  (`http://localhost:5272`). An extension writes absolute links into the app with it.
+- Extension API 0.41: the history of the Runs (`Host::runs`, `Host::run_events`,
+  `Host::run_steering`), `StatsTabContext::path`, the deep links `pipelineLink` and
+  `usePipelineKnown`, and the Verdict de passage (`scenario_verdict_recorded`), each below.
 - Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
   address bar, a markdown link or an extension; the open page and Stats close. Followed from a
   screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
   Trust" from the Trust tab of Stats; from a Run's view, that Run selected again, as with the
   browser's Back). A name the library does not hold shows the warning toast
   "Pipeline not found" and the screen stays.
-- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.40), the name
+- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.41), the name
   percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
   back to 30 days, from the address bar, a markdown link or an extension. A link toward an
@@ -59,6 +57,23 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Stats › Performance: the steering messages of a claude node follow the origin of its turns. The end
   of a background task (`task-notification`) no longer counts as a human message, and a message
   typed while the agent works (queued) now counts.
+
+## 2.100.0
+
+- Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,
+  `run/info`, `marker/item`, `trigger/item`, `pipeline/item`) may declare itself hidden by default,
+  `UiContribution::hidden_by_default()` (`hidden_by_default: true` on the wire, absent when false).
+  Settings › Appearance shows its switch off by default, like the core's elements hidden by default;
+  showing it is a deviation ("changed", "Default: Hidden"), and "Reset to defaults" hides it
+  again. A row of the lists and a card of the Run canvas count it in their height only once shown.
+  Ignored at any other location, `statusbar` included. The existing contributions stay shown by
+  default; the Apparence document and the daemon do not change.
+- Test extension: a second `run/item` mark, `QuietBadge` ("Quiet"), declared hidden by default.
+- Extensions (API 0.40): `Host::public_url()` answers the instance's Public URL (an origin with its
+  scheme, without a trailing `/`), resolved as for the agents: the stored setting, else
+  `PDO_PUBLIC_URL`, else the machine's address. Read again at each call, so a changed setting is
+  answered without a restart. The `NeutralHost` answers `DEFAULT_PUBLIC_URL`
+  (`http://localhost:5272`). An extension writes absolute links into the app with it.
 
 ## 2.99.0
 

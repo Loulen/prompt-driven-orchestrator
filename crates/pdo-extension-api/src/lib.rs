@@ -169,9 +169,10 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `HostedRefusal::denied`; 0.36 only added
 /// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`;
 /// 0.38 only added `Host::run_worktree` and `RunWorktree`; 0.40 only added
-/// `Host::public_url`, `PublicUrlRead` and `DEFAULT_PUBLIC_URL`, the history
-/// of the Runs (`Host::runs`, `Host::run_events`, `Host::run_steering` and
-/// their types), `StatsTabContext::path`, the `scenario_verdict_recorded`
+/// `Host::public_url`, `PublicUrlRead` and `DEFAULT_PUBLIC_URL`, and,
+/// on the wire, `UiContribution::hidden_by_default`; 0.41 only added the
+/// history of the Runs (`Host::runs`, `Host::run_events`, `Host::run_steering`
+/// and their types), `StatsTabContext::path`, the `scenario_verdict_recorded`
 /// event with `RunEvent::scenario_verdict()`, `ScenarioVerdict` and
 /// `PassageVerdict`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

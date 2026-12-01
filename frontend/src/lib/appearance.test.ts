@@ -3,6 +3,7 @@ import {
   contributionElementId,
   DEFAULT_APPEARANCE,
   deviationCount,
+  effectiveDefaults,
   ELEMENT_DEFAULTS,
   ELEMENTS_STORAGE_KEY,
   fromDocument,
@@ -76,7 +77,7 @@ describe("the Apparence module", () => {
   });
 
   it("holds the core's « less loaded » defaults of the Runs list", () => {
-    const shown = (id: string) => isVisible(DEFAULT_APPEARANCE, `runs.list.${id}`);
+    const shown = (id: string) => isVisible(DEFAULT_APPEARANCE, `runs.list.${id}`, ELEMENT_DEFAULTS);
     expect(["trigger", "pipeline", "duration"].filter(shown)).toEqual(["trigger", "pipeline", "duration"]);
     expect(["child-pills", "node-pips", "parent", "cost"].filter(shown)).toEqual([]);
     // Every core element of every surface has its default.
@@ -86,20 +87,40 @@ describe("the Apparence module", () => {
   it("names an extension contribution `<surface>.ext.<extension>:<contribution>`, shown by default", () => {
     const id = contributionElementId("runs.list", "test:badge");
     expect(id).toBe("runs.list.ext.test:badge");
-    expect(isVisible(DEFAULT_APPEARANCE, id)).toBe(true);
-    const hidden = withElement(DEFAULT_APPEARANCE, id, false);
+    expect(isVisible(DEFAULT_APPEARANCE, id, ELEMENT_DEFAULTS)).toBe(true);
+    const hidden = withElement(DEFAULT_APPEARANCE, id, false, ELEMENT_DEFAULTS);
     expect(hidden.elements).toEqual({ [id]: false });
     expect(isChanged(hidden, id)).toBe(true);
   });
 
   it("stores only what the user touched, against the core's defaults", () => {
-    const shown = withElement(DEFAULT_APPEARANCE, "runs.list.cost", true);
+    const shown = withElement(DEFAULT_APPEARANCE, "runs.list.cost", true, ELEMENT_DEFAULTS);
     expect(shown.elements).toEqual({ "runs.list.cost": true });
     expect(isChanged(shown, "runs.list.cost")).toBe(true);
     expect(isChanged(shown, "runs.list.pipeline")).toBe(false);
-    expect(withElement(shown, "runs.list.cost", false).elements).toEqual({});
-    expect(withElement(DEFAULT_APPEARANCE, "runs.list.pipeline", true).elements).toEqual({});
-    expect(resetToDefaults(withElement(shown, "runs.list.pipeline", false)).elements).toEqual({});
+    expect(withElement(shown, "runs.list.cost", false, ELEMENT_DEFAULTS).elements).toEqual({});
+    expect(withElement(DEFAULT_APPEARANCE, "runs.list.pipeline", true, ELEMENT_DEFAULTS).elements).toEqual({});
+    expect(resetToDefaults(withElement(shown, "runs.list.pipeline", false, ELEMENT_DEFAULTS)).elements).toEqual({});
+  });
+
+  it("reads an extension's contribution declared hidden by default as a default of the core", () => {
+    const id = contributionElementId("runs.list", "test:quiet");
+    const defaults = effectiveDefaults([id]);
+    expect(defaults).toEqual({ ...ELEMENT_DEFAULTS, [id]: false });
+    // Hidden without a deviation.
+    expect(isVisible(DEFAULT_APPEARANCE, id, defaults)).toBe(false);
+    // Shown: a deviation, kept, from the default « Hidden ».
+    const shown = withElement(DEFAULT_APPEARANCE, id, true, defaults);
+    expect(shown.elements).toEqual({ [id]: true });
+    expect(isVisible(shown, id, defaults)).toBe(true);
+    expect(isChanged(shown, id)).toBe(true);
+    expect(deviationCount(shown)).toBe(1);
+    // Back to its default: the deviation goes.
+    expect(withElement(shown, id, false, defaults).elements).toEqual({});
+    // « Reset to defaults » hides it again.
+    expect(isVisible(resetToDefaults(shown), id, defaults)).toBe(false);
+    // The core's defaults are untouched.
+    expect(effectiveDefaults([])).toEqual(ELEMENT_DEFAULTS);
   });
 
   it("keeps a deviation on an element nobody knows any more", () => {

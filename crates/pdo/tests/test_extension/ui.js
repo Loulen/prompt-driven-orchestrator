@@ -736,6 +736,29 @@ export function EntityBadge({ entity, context }) {
   );
 }
 
+// Decoration of `run/item` declared hidden by default (0.40): a boxed « Q »,
+// drawn only once the user shows it in Settings › Appearance.
+export function QuietBadge({ entity }) {
+  return h(
+    "span",
+    {
+      title: `Test · quiet · ${describeEntity(entity)}`,
+      "data-testid": "test-quiet-badge",
+      style: {
+        display: "inline-flex",
+        alignItems: "center",
+        border: "1px dashed currentColor",
+        borderRadius: "3px",
+        padding: "0 3px",
+        fontSize: "9px",
+        lineHeight: "12px",
+        opacity: 0.8,
+      },
+    },
+    "Q",
+  );
+}
+
 // Decoration of `trigger/item`: the boxed « T » in a button, as an extension
 // puts a gesture on a Trigger's row. A click stays off the row
 // (it does not select the Trigger), counts in `data-clicks` and says so in a
@@ -770,7 +793,7 @@ export function TriggerMark({ entity, context }) {
 }
 
 // Tab of `stats/tab` (0.9): the period of the Stats header, the Refresh
-// count and the path of its deep link (0.40), as its context hands them over.
+// count and the path of its deep link (0.41), as its context hands them over.
 export function StatsTab({ context }) {
   const period = context?.period;
   return h(

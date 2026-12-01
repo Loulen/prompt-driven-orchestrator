@@ -247,7 +247,7 @@ des *contribution points* de VS Code : peu de types de contribution, beaucoup d'
   <écran> » (retour à l'entrée précédente, qui remontre le Run ou la template d'où le lien a été
   suivi). Un nom inconnu affiche un toast d'avertissement
   « Pipeline not found » et l'écran courant reste. L'UI d'une extension l'écrit avec
-  `pipelineLink(name)` de `@pdo/extension-ui` (0.40) ; cliquable dans tout rendu markdown du core.
+  `pipelineLink(name)` de `@pdo/extension-ui` (0.41) ; cliquable dans tout rendu markdown du core.
 - **Rétrocompatibilité** : `Slot` et `UiSlot` restent acceptés ; le daemon convertit chaque slot
   0.1 vers son emplacement (`UiSlot::contribution`) et le front ne connaît plus que le
   catalogue. Les composants 0.1 reçoivent toujours leurs props (`entity`, `filter`,

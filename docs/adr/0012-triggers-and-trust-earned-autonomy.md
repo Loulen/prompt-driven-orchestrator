@@ -1,5 +1,7 @@
 # Triggers + autonomie gagnée par la confiance (révise « pas d'auto-merge, jamais »)
 
+> Amendé par ADR draft-le-runtime-purge-les-caches-de-build-d-un-run-termine : la purge des caches de build d'un Run terminé n'est pas une action durable.
+
 **L'interdit « pas d'auto-merge vers main, jamais » est révisé en *Deliberate, then autonomous (trust-earned)* : l'autonomie devient une cible atteignable, pas un interdit.** Sans cette révision, les Runs récurrents (#104, #137) — un auditeur qui crée des issues `ready-for-agent`, un fixer qui les ramasse sur cron — buteraient sur un « jamais » qu'ils contredisent frontalement. Le défaut reste délibéré, humain dans la boucle.
 
 **(a) L'autonomie est une propriété du pipeline, jamais du runtime ni du Trigger.** Le « jamais » ne porte plus sur l'*effet* (merge, PR, cleanup) mais sur son *origine* : **le runtime ne déclenche jamais d'action durable de lui-même** ; si elle se produit, c'est qu'un **nœud du pipeline** l'exécute — choix explicite du designer, versionné et auditable. Conséquence : un pipeline auto-shippant se comporte à l'identique lancé à la main ou par Trigger. Contre *une termination-policy sur le Trigger* (cases « auto-PR / auto-merge » appliquées par PDO après le Run) : ça scinderait le comportement manuel/déclenché et placerait les actions effrayantes hors du graphe auditable.

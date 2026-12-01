@@ -55,9 +55,13 @@ test("rail, sections, search, discard, then a save that holds after a reload", a
   await expect(ttl).toHaveValue(before);
   await expect(page.getByTestId("settings-footer")).toHaveCount(0);
 
-  // Only the changed settings: none left, nothing to show.
+  // Only the changed settings: the discarded one is gone. What is left is the
+  // suite's own deviation, the node panel opening on the Terminal
+  // (playwright.config's storage, CORE-363), and nothing else.
   await page.getByTestId("settings-modified-only").click();
-  await expect(page.getByText("No settings")).toBeVisible();
+  await expect(page.getByTestId("setting-reaper-ttl")).toHaveCount(0);
+  await expect(page.getByTestId("setting-row-node-panel")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Appearance"]);
   await page.getByTestId("settings-modified-only").click();
 
   // Ctrl+S saves; the value holds after a reload.

@@ -17,6 +17,11 @@
 //!   `node_defs` of `GET /runs/<id>`, follows a renaming at once, keeps them
 //!   across a restart, and answers nothing once the Run is archived or
 //!   forgotten.
+//! - **Worktree** (0.38): `Host::run_worktree` answers the worktree of the
+//!   Run's primary repository, on disk with the Run's branch checked out,
+//!   keeps it across a restart and once the Run finished, answers it absent
+//!   once the Run is archived,
+//!   and nothing once it is forgotten or for a Run the daemon does not know.
 
 use std::time::Duration;
 
@@ -24,7 +29,9 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::common::flow::{git_init, solo_pipeline_yaml, write_pipeline};
+use crate::common::flow::{
+    completed_solo_run, git_init, seed_solo, solo_pipeline_yaml, write_pipeline,
+};
 use crate::common::{ws_text, TestDaemon};
 use crate::test_extension::{Refusal, TestExtension};
 
@@ -531,4 +538,97 @@ async fn the_host_names_a_run_and_its_nodes_as_its_detail_does() {
         .unwrap();
     assert!(resp.status().is_success(), "{}", resp.status());
     assert_eq!(view(&daemon, &run_id).await["names"], Value::Null);
+}
+
+/// The branch checked out in `dir`.
+fn checked_out(dir: &std::path::Path) -> String {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git rev-parse in {}", dir.display());
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+#[tokio::test]
+async fn the_host_shows_a_run_its_worktree_until_it_is_archived() {
+    let root = tempfile::tempdir().unwrap();
+    write_pipeline(root.path(), "solo", &solo_pipeline_yaml("solo", false)).unwrap();
+    git_init(root.path()).unwrap();
+    let daemon = daemon_over(root.path()).await;
+    let resp = reqwest::Client::new()
+        .post(format!("{}/runs", daemon.url()))
+        .json(&json!({
+            "pipeline": "solo",
+            "input": "go",
+            "target_repo": root.path().to_string_lossy(),
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201);
+    let run_id = resp.json::<Value>().await.unwrap()["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let path = root
+        .path()
+        .join(".pdo")
+        .join("runs")
+        .join(&run_id)
+        .join("worktree");
+    let branch = format!("pdo/run-{run_id}");
+    let live = json!({
+        "path": path.to_string_lossy(),
+        "branch": branch,
+        "present": true,
+    });
+
+    // A live Run: its worktree, on disk, its branch checked out.
+    assert_eq!(view(&daemon, &run_id).await["worktree"], live);
+    assert!(path.is_dir());
+    assert_eq!(checked_out(&path), branch);
+    assert_eq!(view(&daemon, "no-such-run").await["worktree"], Value::Null);
+
+    // A restart reads it again from the Résumés.
+    drop(daemon);
+    let daemon = daemon_over(root.path()).await;
+    assert_eq!(view(&daemon, &run_id).await["worktree"], live);
+
+    // Archived: the worktree is deleted, the Run answers it absent.
+    command(&daemon, &run_id, json!({ "kind": "cleanup_run" })).await;
+    crate::common::flow::wait_run(&daemon, &run_id, "archived", |run| {
+        run["status"] == "archived"
+    })
+    .await;
+    assert_eq!(
+        view(&daemon, &run_id).await["worktree"],
+        json!({ "path": path.to_string_lossy(), "branch": branch, "present": false })
+    );
+
+    // Forgotten: nothing.
+    let resp = reqwest::Client::new()
+        .delete(format!("{}/runs/{run_id}", daemon.url()))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "{}", resp.status());
+    assert_eq!(view(&daemon, &run_id).await["worktree"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_finished_run_not_archived_keeps_its_worktree_present() {
+    let (ext, _control) = TestExtension::new(Refusal::Nothing);
+    let daemon =
+        TestDaemon::spawn_with_extensions(|repo| seed_solo(repo, &[("solo", false)]), ext.boxed())
+            .await
+            .unwrap();
+    let run_id = completed_solo_run(&daemon, "solo").await;
+    let worktree = view(&daemon, &run_id).await["worktree"].clone();
+    assert_eq!(worktree["branch"], format!("pdo/run-{run_id}"));
+    assert_eq!(worktree["present"], true, "{worktree}");
+    let path = std::path::PathBuf::from(worktree["path"].as_str().unwrap());
+    assert_eq!(path, crate::common::flow::worktree(&daemon, &run_id));
+    assert_eq!(checked_out(&path), format!("pdo/run-{run_id}"));
 }

@@ -3,7 +3,7 @@ use crate::{
     HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
     NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied, Presence, Resource,
     RunCostRead, RunCreation, RunEventsRead, RunNames, RunNotCreated, RunPeriod, RunSteeringRead,
-    RunsRead,
+    RunWorktree, RunsRead,
 };
 
 /// What the core offers an extension for its **own** mutations (ADR-0081,
@@ -187,6 +187,21 @@ pub trait Host: Send + Sync {
     /// `503`.
     fn run_steering(&self, _actor: &Actor, _run_id: &str) -> RunSteeringRead {
         no_history()
+    }
+
+    /// Where the files of the Run `run_id` are (API 0.38): the worktree of
+    /// its primary repository (the one its Nodes write into), the Run's
+    /// branch, and whether the worktree is on disk. `None` for a Run the core
+    /// does not know, a forgotten Run, and by default. An archived Run
+    /// answers its worktree **absent** (`present: false`): it was deleted.
+    /// Secondary repositories are not part of it.
+    ///
+    /// Synchronous and quick, from memory and one look at the disk: an
+    /// extension may call it from its own `authorize`, to refuse a gesture on
+    /// an archived Run. It asks no Actor: whether the Actor may read the Run
+    /// (`run` × `read`) is the caller's job.
+    fn run_worktree(&self, _run_id: &str) -> Option<RunWorktree> {
+        None
     }
 
     /// Have the core open the Session hébergée `open` on behalf of `actor`
@@ -400,6 +415,7 @@ mod tests {
         assert_eq!(host.catalogue(), crate::core_resources());
         assert_eq!(host.project_name("prj-1"), None);
         assert_eq!(host.run_project("r1"), None);
+        assert_eq!(host.run_worktree("r1"), None);
         host.triggers_changed();
     }
 
@@ -422,6 +438,7 @@ mod tests {
         Older.triggers_changed();
         assert!(Older.presences("r1").is_empty());
         assert_eq!(Older.run_project("r1"), None);
+        assert_eq!(Older.run_worktree("r1"), None);
     }
 
     #[tokio::test]

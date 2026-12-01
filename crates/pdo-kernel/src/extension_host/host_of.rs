@@ -10,7 +10,7 @@ use pdo_extension_api::{
     HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
     NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied, Presence, Resource,
     RunCostRead, RunCreation, RunEventsRead, RunNames, RunNotCreated, RunPeriod, RunSteeringRead,
-    RunsRead,
+    RunWorktree, RunsRead,
 };
 
 use super::{ExtensionHost, Extensions, HostedSessions, Registry};
@@ -182,6 +182,13 @@ impl Host for ExtensionHostOf {
             Some(history) => history.run_steering(actor, run_id),
             None => no_history(),
         }
+    }
+
+    fn run_worktree(&self, run_id: &str) -> Option<RunWorktree> {
+        self.registry
+            .upgrade()
+            .and_then(|registry| registry.run_views.get().cloned())
+            .and_then(|views| views.run_worktree(run_id))
     }
 
     fn create_run(&self, actor: &Actor, run: NewRun) -> RunCreation {

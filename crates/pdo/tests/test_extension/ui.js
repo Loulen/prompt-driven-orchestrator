@@ -733,7 +733,7 @@ export function TriggerMark({ entity, context }) {
 }
 
 // Tab of `stats/tab` (0.9): the period of the Stats header, the Refresh
-// count and the path of its deep link (0.38), as its context hands them over.
+// count and the path of its deep link (0.39), as its context hands them over.
 export function StatsTab({ context }) {
   const period = context?.period;
   return h(

@@ -219,10 +219,10 @@ selected Run, or when its repository belongs to no Projet.
   `period` is the window the header shows (ISO instants, `to` excluded, whole UTC days) and the
   bucket the core's charts fold by; `refresh` grows by one at each click on Refresh: a tab reloads
   what it shows when it changes. Like every Stats setting, the period is back to 30 days at each
-  open. `path` (since 0.38) is the `<path>` of the deep link that opened Stats on the tab (`""` for
+  open. `path` (since 0.39) is the `<path>` of the deep link that opened Stats on the tab (`""` for
   a link without one); it is absent when Stats opened otherwise (its icon, the palette, a click on
   the tab), and once the person moved to another tab.
-- **Deep link** (since 0.38): `#/ext/<extension>/stats/tab/<path>` opens Stats on its defaults
+- **Deep link** (since 0.39): `#/ext/<extension>/stats/tab/<path>` opens Stats on its defaults
   (30 days) on the extension's **first** tab, in declaration order, whatever its `when`, and hands
   it `<path>`. Stats replaces the full-window surface on screen (an extension's page, Settings
   through its draft guard), and the link leaves the address bar, as a Run's does: Stats keeps
@@ -656,8 +656,10 @@ interface ReviewFileContext extends ReviewContext { entity: FileEntity; file: { 
 ### `run/toolbar`
 
 - **Accepts**: action.
-- **Renders**: an icon button per action in the toolbar of a Run's canvas, after its finished-run
-  group and before Review and Pipeline info. Not on a pipeline template's canvas.
+- **Renders**: an icon button per action in the toolbar of a Run's canvas, at the head of the
+  group of Review and Pipeline info: after the separator that follows the view group (Fit, Zoom in,
+  Zoom out), right before Review, with no separator of its own. Not on a pipeline template's
+  canvas.
 - **Context**: `LocationContext`, whose `run` is the Run on the canvas.
 
 ### `canvas/node/menu`
@@ -924,7 +926,7 @@ is never opened by a link) and hands `<path>` to it as `context.path`.
 - A link toward an extension that is not installed, whose interface is not loaded, or that has no
   page at that location shows an error toast and opens nothing.
 - `#/ext/<extension>/stats/tab/<path>` is not a page's link: it opens Stats on the extension's tab
-  (since 0.38, [`stats/tab`](#statstab)).
+  (since 0.39, [`stats/tab`](#statstab)).
 
 - The **External source** of a Run an extension created (its Provenance,
   [extension-api.md](extension-api.md#the-provenance-of-a-run-an-extension-creates)) is a deep link
@@ -954,7 +956,7 @@ click on its row would; the link then leaves the address bar.
 
 ### Toward a Pipeline
 
-`#/pipelines/<name>` is the core's deep link toward a Pipeline of the library (since 0.38). Following
+`#/pipelines/<name>` is the core's deep link toward a Pipeline of the library (since 0.39). Following
 it closes the open extension page, Stats and the Settings (through their draft guard), and any
 artifact viewer, opens the Pipeline's template (its latest version) and shows Pipeline info; the
 link then leaves the address bar.
@@ -1150,7 +1152,7 @@ tabs.map((tab) => <button key={tab.key} onClick={() => select(tab.key)}>{tab.lab
 | `copyToClipboard(text)` | Put `text` on the clipboard from a user gesture, as every Copy button of the core does: the Clipboard API, or outside a secure context (an instance served over plain http) `execCommand("copy")` on a hidden textarea. Resolves to whether the text was written, never rejects. Since 0.11 |
 | `openNewRun(prefill?)` | Open the core's New Run form, prefilled; `false` where none can open. Since 0.22 ([Opening New Run prefilled](#opening-new-run-prefilled)) |
 | `runLink(runId)`, `nodeLink(runId, nodeId, iter?)` | The deep link toward a Run, or a Node at an iteration, as the daemon writes it. Since 0.23 ([Toward a Run](#toward-a-run)) |
-| `pipelineLink(name)`, `usePipelineKnown(name)` | The deep link toward a Pipeline of the library, `#/pipelines/<name>`, and whether the library holds it. Since 0.38 ([Toward a Pipeline](#toward-a-pipeline)) |
+| `pipelineLink(name)`, `usePipelineKnown(name)` | The deep link toward a Pipeline of the library, `#/pipelines/<name>`, and whether the library holds it. Since 0.39 ([Toward a Pipeline](#toward-a-pipeline)) |
 | `Button`, `IconButton`, `Select`, `Menu`, `Modal`, `toast`… | The primitives of the design system, since 0.17 ([The design system](#the-design-system)) |
 | `SessionTerminal`, `TerminalZoom`, `useTerminalZoom(session)` | The core's session terminal and the Zoom du terminal, since 0.19 ([The session terminal](#the-session-terminal)) |
 | `SessionHeader`, `SessionActions`, `SessionWaiting`, `SessionTabs`, `LiveArtifacts`, `SessionInfo`, `SessionConfig`, `SessionEvents`, `useHostedSession(session)` | The bricks of a Session hébergée's detail and its live state, since 0.19 ([The detail of a Session hébergée](#the-detail-of-a-session-hébergée)) |

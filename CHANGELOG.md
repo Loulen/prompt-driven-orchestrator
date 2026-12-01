@@ -22,7 +22,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Trust" from the Trust tab of Stats; from a Run's view, that Run selected again, as with the
   browser's Back). A name the library does not hold shows the warning toast
   "Pipeline not found" and the screen stays.
-- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.38), the name
+- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.39), the name
   percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
   back to 30 days, from the address bar, a markdown link or an extension. A link toward an
@@ -42,6 +42,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Stats › Performance: the steering messages of a claude node follow the origin of its turns. The end
   of a background task (`task-notification`) no longer counts as a human message, and a message
   typed while the agent works (queued) now counts.
+## 2.98.0
+
+- Extensions (API 0.38): `Host::run_worktree(run_id)` answers where the files of a Run are
+  (`RunWorktree { path, branch, present }`: the worktree of its primary repository, the Run's
+  branch, and whether the worktree is on disk), synchronously and from memory, so an extension may
+  call it from its `authorize`. An archived Run answers its worktree absent; an unknown or
+  forgotten Run, `None`.
+- Run toolbar: the extensions' `run/toolbar` actions now open the group of Review and Pipeline
+  info, with no separator of their own, right before Review.
 
 ## 2.97.0
 

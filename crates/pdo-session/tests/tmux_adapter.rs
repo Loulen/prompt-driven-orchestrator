@@ -195,3 +195,59 @@ fn a_closed_session_leaves_the_moment_it_closed() {
     assert_eq!(tmux.session_closed_at("pdo-it brief;$(touch pwned)"), None);
     assert_eq!(tmux.session_closed_at("pdo-it-never"), None);
 }
+
+/// A socket that keeps dead panes tells the exit and the last lines, then
+/// closes a pane nobody read once the grace is over: a reader gone (a Runner
+/// killed) leaves no tmux server behind.
+#[test]
+fn a_dead_pane_is_readable_then_closed_by_tmux_once_its_grace_is_over() {
+    let server = Server(
+        TmuxCli::on_socket(format!("pdo-session-it-grace-{}", std::process::id()))
+            .keeping_dead_panes_for(Duration::from_secs(1)),
+    );
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    tmux.new_session("pdo-it-dies", dir.path(), "echo last-words; exit 3", None)
+        .unwrap();
+    assert!(wait_until(|| tmux.pane_exit("pdo-it-dies").is_some()));
+    assert_eq!(
+        tmux.pane_exit("pdo-it-dies"),
+        Some(pdo_session::application::ports::PaneExit::Code(3))
+    );
+    assert!(tmux.capture("pdo-it-dies").unwrap().contains("last-words"));
+
+    assert!(
+        wait_until(|| !tmux.session_exists("pdo-it-dies")),
+        "tmux closed the dead pane after its grace"
+    );
+    assert!(
+        wait_until(|| tmux.server_alive() == Some(false)),
+        "and the server exited"
+    );
+}
+
+/// The close of a dead pane never hits a live one: a session read and closed,
+/// its server gone, a new server numbers its first pane `%0` again; when the
+/// old grace is over, the live session is still there.
+#[test]
+fn the_close_of_a_dead_pane_spares_a_live_pane_of_a_new_server() {
+    let server = Server(
+        TmuxCli::on_socket(format!("pdo-session-it-spare-{}", std::process::id()))
+            .keeping_dead_panes_for(Duration::from_secs(2)),
+    );
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    tmux.new_session("pdo-it-read", dir.path(), "exit 1", None)
+        .unwrap();
+    assert!(wait_until(|| tmux.pane_exit("pdo-it-read").is_some()));
+    tmux.kill("pdo-it-read");
+    assert!(wait_until(|| tmux.server_alive() == Some(false)));
+
+    tmux.new_session("pdo-it-live", dir.path(), "sleep 30", None)
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(
+        tmux.session_exists("pdo-it-live"),
+        "the old pane's close spared the new live one"
+    );
+}

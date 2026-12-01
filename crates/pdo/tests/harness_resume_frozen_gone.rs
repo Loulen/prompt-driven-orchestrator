@@ -54,7 +54,7 @@ fn descriptors_path(home: &std::path::Path) -> std::path::PathBuf {
     home.join(".pdo").join("harnesses").join("descriptors.yaml")
 }
 
-fn seed(repo: &std::path::Path) -> anyhow::Result<()> {
+pub(crate) fn seed(repo: &std::path::Path) -> anyhow::Result<()> {
     let pipelines_dir = repo.join(".pdo").join("pipelines");
     std::fs::create_dir_all(&pipelines_dir)?;
     std::fs::write(
@@ -92,7 +92,7 @@ fn seed(repo: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn create_run(daemon: &TestDaemon) -> String {
+pub(crate) async fn create_run(daemon: &TestDaemon) -> String {
     let resp = reqwest::Client::new()
         .post(format!("{}/runs", daemon.url()))
         .json(&serde_json::json!({

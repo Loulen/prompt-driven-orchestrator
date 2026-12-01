@@ -206,6 +206,12 @@ impl RunnerSide {
     }
 }
 
+/// How long a dead pane waits for the beat that reads it: tmux's default, or
+/// twelve beats when they are slower.
+fn dead_pane_grace(heartbeat: Duration) -> Duration {
+    pdo_session::adapters::tmux::DEAD_PANE_GRACE.max(heartbeat * 12)
+}
+
 /// Run `pdo runner` until its link to the daemon closes and cannot be opened
 /// again within [`RunnerModeOptions::reconnect`]: its sessions, its clones
 /// and its outbox outlive a cut. `transport` opens the outbound link (the
@@ -235,8 +241,10 @@ pub async fn serve(
     let link: Arc<dyn FrameLink> = current.clone();
 
     // A session's pane outlives its process, so that its exit status and its
-    // last lines can be told (`beat`).
-    let tmux: Arc<dyn Tmux> = Arc::new(TmuxCli::for_daemon(port).keeping_dead_panes());
+    // last lines can be told (`beat`), for many beats however slow they are.
+    let tmux: Arc<dyn Tmux> = Arc::new(
+        TmuxCli::for_daemon(port).keeping_dead_panes_for(dead_pane_grace(options.heartbeat)),
+    );
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();

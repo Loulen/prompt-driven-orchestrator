@@ -8,6 +8,7 @@ mod text;
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::time::Duration;
 
 use pdo_harness::adapters::binary_path::harness_probe_path;
 
@@ -26,10 +27,16 @@ fn tmux(socket: &str) -> std::process::Command {
 #[derive(Debug, Clone)]
 pub struct TmuxCli {
     socket: String,
-    /// Whether a session's pane outlives its process (`remain-on-exit`), so
-    /// that its exit status and its last lines can still be read.
-    keep_dead_panes: bool,
+    /// How long a session's pane outlives its process (`remain-on-exit`), so
+    /// that its exit status and its last lines can still be read; `None` when
+    /// it closes with its process.
+    dead_pane_grace: Option<Duration>,
 }
+
+/// How long a dead pane waits for its reader before tmux closes it itself
+/// ([`TmuxCli::keeping_dead_panes`]): many beats of a Runner, so a reader
+/// alive reads it first; bounded, so a reader gone leaks no server.
+pub const DEAD_PANE_GRACE: Duration = Duration::from_secs(60);
 
 impl TmuxCli {
     /// The socket of the daemon listening on `daemon_port`.
@@ -41,16 +48,24 @@ impl TmuxCli {
     pub fn on_socket(socket: impl Into<String>) -> Self {
         Self {
             socket: socket.into(),
-            keep_dead_panes: false,
+            dead_pane_grace: None,
         }
     }
 
     /// The same socket, whose sessions keep their pane once their process
     /// exited ([`Tmux::pane_exit`]): whoever reads the pane closes the
     /// session. The daemon's socket never does (ADR-0032: the exit of the
-    /// agent is the death of its session).
-    pub fn keeping_dead_panes(mut self) -> Self {
-        self.keep_dead_panes = true;
+    /// agent is the death of its session). A pane nobody read is closed by
+    /// tmux after [`DEAD_PANE_GRACE`]: a reader that died (a Runner killed)
+    /// leaves no server behind.
+    pub fn keeping_dead_panes(self) -> Self {
+        self.keeping_dead_panes_for(DEAD_PANE_GRACE)
+    }
+
+    /// [`Self::keeping_dead_panes`], with a dead pane closed after `grace`
+    /// (whole seconds, at least one).
+    pub fn keeping_dead_panes_for(mut self, grace: Duration) -> Self {
+        self.dead_pane_grace = Some(grace);
         self
     }
 }
@@ -78,13 +93,13 @@ impl Tmux for TmuxCli {
             working_dir,
             script,
             what,
-            self.keep_dead_panes,
+            self.dead_pane_grace,
         )
     }
 
     fn kill(&self, name: &str) {
         lifecycle::kill(&self.socket, name);
-        if self.keep_dead_panes {
+        if self.dead_pane_grace.is_some() {
             lifecycle::forget_exit(&self.socket, name);
         }
     }

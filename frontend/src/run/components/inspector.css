@@ -160,6 +160,18 @@
   color: var(--text-2);
 }
 .ri-banner__list li { overflow-wrap: anywhere; }
+/* A dead session's last lines (CORE-399): a terminal's, one per line. */
+.ri-banner__lines {
+  margin: 0;
+  padding: 0 var(--pad-x) var(--g-2) 30px;
+  max-height: 16em;
+  overflow: auto;
+  background: color-mix(in oklch, var(--st) 13%, transparent);
+  font-family: var(--font-code);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  white-space: pre;
+}
 
 /* ------------------------------------------------------------ terminal: an always-dark screen */
 .ri-term-bar {

@@ -14,6 +14,29 @@ const MERGE_CONFLICT_PREFIX = "merge_conflict: ";
 // The prefix of a lost Runner's interruption reason (`runner_lost: <detail>`,
 // CORE-388).
 const RUNNER_LOST_PREFIX = "runner_lost: ";
+// The prefix of a harness whose binary is absent from the Runner or the sandbox
+// image (`harness_binary_missing: <detail>`, #708, CORE-399).
+const HARNESS_MISSING_PREFIX = "harness_binary_missing: ";
+
+/**
+ * A cause under the banner's line: its first line as the list's item, the rest
+ * (a dead session's last lines, CORE-399) as the terminal showed them.
+ */
+function reasonDetail(reason: string): ReactNode {
+  const [head, ...lines] = reason.split("\n");
+  return (
+    <>
+      <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
+        <li>{head}</li>
+      </ul>
+      {lines.length > 0 && (
+        <pre className="ri-banner__lines" data-testid="interrupted-banner-lines">
+          {lines.join("\n")}
+        </pre>
+      )}
+    </>
+  );
+}
 
 /**
  * The Interrupted banner's fact and detail. A merge-back conflict is not a dead session:
@@ -38,17 +61,22 @@ function interruptedBanner(reason: string | null | undefined): { title: string; 
       ),
     };
   }
+  // No session ever ran (FP of CORE-399): « Session died » sent the reader
+  // looking for one. The fix is the machine's: its binary, then Reopen.
+  if (reason?.startsWith(HARNESS_MISSING_PREFIX)) {
+    return {
+      title: "Harness missing",
+      text: "no session ran · make its binary available, then Reopen",
+      children: reasonDetail(reason.slice(HARNESS_MISSING_PREFIX.length)),
+    };
+  }
   // The reason goes under the line, whole (FP of CORE-227): on the line, the
   // early-death hint (« it ended within N s of its start; check that its
   // harness is logged in… ») was cut before the half that says what to do.
   return {
     title: "Session died",
     text: "work presumed intact",
-    children: reason ? (
-      <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
-        <li>{reason}</li>
-      </ul>
-    ) : undefined,
+    children: reason ? reasonDetail(reason) : undefined,
   };
 }
 

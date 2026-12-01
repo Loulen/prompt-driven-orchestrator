@@ -62,13 +62,28 @@ impl LaunchFile {
 
     /// [`Self::command`] whose shell, once `bash` ended, writes its exit
     /// status in the global user option `option` of the server on `socket`,
-    /// then exits with it.
-    pub(super) fn command_telling_its_exit(&self, socket: &str, option: &str) -> String {
+    /// has its own pane closed after `grace` (in the background, deaf to the
+    /// hang-up of the pane's exit: a reader gone, as a Runner killed, leaves
+    /// no server behind), then exits with the status. The close checks that
+    /// the pane is still this one, dead: a server started afresh since numbers
+    /// its panes from `%0` again, and a live session must never be closed.
+    pub(super) fn command_telling_its_exit(
+        &self,
+        socket: &str,
+        option: &str,
+        grace: Duration,
+    ) -> String {
+        let socket = sh_single_quote(socket);
         format!(
-            "bash {}; code=$?; tmux -L {} set-option -g {} \"$code\" 2>/dev/null; exit $code",
+            "bash {}; code=$?; tmux -L {socket} set-option -g {} \"$code\" 2>/dev/null; \
+             trap '' HUP; pane=\"$TMUX_PANE\"; me=$$; \
+             (sleep {}; \
+             [ \"$(tmux -L {socket} display-message -p -t \"$pane\" '#{{pane_dead}}:#{{pane_pid}}')\" = \"1:$me\" ] \
+             && tmux -L {socket} kill-pane -t \"$pane\") \
+             </dev/null >/dev/null 2>&1 & exit $code",
             sh_single_quote(&self.path.to_string_lossy()),
-            sh_single_quote(socket),
             sh_single_quote(option),
+            grace.as_secs().max(1),
         )
     }
 
@@ -155,7 +170,11 @@ mod tests {
         let out = Command::new("sh")
             .args([
                 "-c",
-                &launch.command_telling_its_exit("pdo-no-such-socket-399", "@pdo-exit-s"),
+                &launch.command_telling_its_exit(
+                    "pdo-no-such-socket-399",
+                    "@pdo-exit-s",
+                    Duration::from_secs(1),
+                ),
             ])
             .output()
             .unwrap();

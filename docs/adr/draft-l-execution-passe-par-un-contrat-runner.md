@@ -250,6 +250,11 @@ récolte ou libère sa Tentative, ni quand son agent a demandé à compléter (u
 `NodeInterrupted { reason_code: "session_died" }` avec la cause du Runner, session récoltée,
 nœuds en attente relancés, une fois par Tentative (une copie, une tentative plus ancienne ou un
 nœud déjà réglé ne change rien ; une mort dite pendant l'application de sa complétion attend).
+Un pane mort que personne ne lit (Runner tué) ne retient pas le serveur tmux : le shell de la
+session, une fois son code noté, ferme son propre pane après un délai de grâce (60 s, ou douze
+battements s'ils sont plus lents), en arrière-plan, s'il est encore ce pane-là et mort (un serveur
+relancé numérote de nouveau ses panes depuis `%0`). Un hook `pane-died` a été écarté : tmux ne le
+déclenche pas quand il a perdu le statut du processus.
 
 **23. Le harnais est vérifié sur le Runner.** `Runner::harness_binary_available` prend le Run :
 le registre le route vers son Runner. Un Runner fourni répond « oui » et `pdo runner` vérifie le

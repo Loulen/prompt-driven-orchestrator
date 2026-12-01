@@ -125,16 +125,29 @@ pub(super) async fn prepare(
                 }
             }
         } else if !deps.runner.harness_binary_available(run_id, &d.binary) {
-            return Err(SpawnOutcome::Failed {
-                reason: format!(
-                    "node {}: harness '{}' binary '{}' not found in PATH {} \
-                     (ADR-0055: the user's interactive PATH, not the service's)",
-                    node.id,
-                    d.name,
-                    d.binary,
-                    deps.runner.harness_probe_path()
-                ),
-            });
+            // As a sandbox image without it: the node is interrupted under its
+            // own code, the cause visible, never a Run left `running` with no
+            // node and no cause (CORE-399).
+            let reason = format!(
+                "node {}: harness '{}' binary '{}' not found in PATH {} \
+                 (ADR-0055: the user's interactive PATH, not the service's)",
+                node.id,
+                d.name,
+                d.binary,
+                deps.runner.harness_probe_path()
+            );
+            interrupt_spawn_before_start_with_code(
+                deps,
+                spawn_ctx.repo_root,
+                run_id,
+                &node.id,
+                iter,
+                None,
+                HARNESS_BINARY_MISSING_CODE,
+                &reason,
+            )
+            .await;
+            return Err(SpawnOutcome::Failed { reason });
         }
     }
 

@@ -333,6 +333,9 @@ mod harness_freeze_resume;
 #[path = "harness_resume_frozen_gone.rs"]
 mod harness_resume_frozen_gone;
 
+#[path = "harness_missing_on_host.rs"]
+mod harness_missing_on_host;
+
 #[path = "pipeline_draft.rs"]
 mod pipeline_draft;
 

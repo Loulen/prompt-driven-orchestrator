@@ -48,6 +48,8 @@ paquets, et demande à PDO de connaître l'écosystème d'installation de chaque
 
 - **Le daemon hérite de ce que font les fichiers de configuration du shell**, lenteur et effets de
   bord compris. Le coût est payé au démarrage, pas par spawn.
+  Ce qu'ils écrivent sur la sortie standard (l'aide `sudo` d'Ubuntu sur un `HOME` neuf) en fait
+  partie : la sonde encadre le `PATH` de marqueurs et ne garde que ce qu'ils entourent (CORE-399).
 - **Un changement de `PATH` côté utilisateur n'est pas vu immédiatement** : il faut une
   re-résolution. Même contrainte et même déclencheur que le catalogue de modèles (ADR-0053).
 - **Le `PATH` du daemon devient dépendant de l'utilisateur** qui l'exécute — déjà vrai en pratique,

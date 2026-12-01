@@ -61,6 +61,17 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - A node whose harness is not installed on its provided Runner is interrupted at its launch with
   "harness `<name>` not found on Runner <runner>" (`harness_binary_missing`). The daemon's own
   `PATH` no longer decides for a Run that runs elsewhere.
+- A node whose harness binary is absent from the daemon's machine is interrupted under
+  `harness_binary_missing`, naming the harness, instead of leaving its Run "running" with no node
+  and no cause.
+- The node's banner says "Harness missing · no session ran" for a harness absent from the machine,
+  the sandbox image or the Runner, and shows a dead session's last lines one per line.
+- The probe of the user's interactive `PATH` keeps only the `PATH`: what the shell's rc files
+  print (Ubuntu's sudo hint on a fresh `HOME`) no longer leaks into it and into the causes that
+  name it.
+- A provided Runner's dead session no longer outlives a Runner gone: it closes its own pane a
+  minute after its exit, so no tmux server stays behind.
+
 ## 2.100.0
 
 - Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,

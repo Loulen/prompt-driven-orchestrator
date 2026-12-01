@@ -1416,6 +1416,45 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
     });
 
+    // FP of CORE-399: a harness absent from the Runner (or the sandbox image)
+    // never started a session: « Session died » sent the reader looking for one.
+    it("names a missing harness instead of a dead session", () => {
+      const reason =
+        "harness_binary_missing: node w: harness `opencode` not found on Runner test-runner: its binary `opencode` is not on the PATH /usr/bin:/bin";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Harness missing");
+      const message = screen.getByTestId("interrupted-banner-message");
+      expect(message).toHaveTextContent("no session ran");
+      expect(message).not.toHaveTextContent("presumed intact");
+      const detail = screen.getByTestId("interrupted-banner-reason");
+      expect(detail).toHaveTextContent("harness `opencode` not found on Runner test-runner");
+      expect(detail).not.toHaveTextContent("harness_binary_missing:");
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
+    });
+
+    // FP of CORE-399: a session's last lines are a terminal's: one per line,
+    // as the terminal showed them, not run together in a paragraph.
+    it("shows a dead session's last lines one per line, under its cause", () => {
+      const reason =
+        "session_died: the session s ended with exit code 137 on Runner r1; its last lines:\nKilled bash '/run/x.sh'\n────────────\n> ";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Session died");
+      expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent(
+        "session_died: the session s ended with exit code 137 on Runner r1; its last lines:",
+      );
+      const lines = screen.getByTestId("interrupted-banner-lines");
+      expect(lines.tagName).toBe("PRE");
+      expect(lines.textContent).toBe("Killed bash '/run/x.sh'\n────────────\n> ");
+    });
+
     it("offers a Play button in the node controls", () => {
       render(
         <>

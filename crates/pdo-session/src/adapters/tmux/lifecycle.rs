@@ -15,17 +15,19 @@ use crate::application::ports::PaneExit;
 /// mouse-report escape sequences instead of being silently dropped, and the
 /// status line off. `what`
 /// names the session kind in the error. The file is gone when this returns.
-/// `keep_dead_panes` arms `remain-on-exit` on the server in the same tmux
+/// `dead_pane_grace` arms `remain-on-exit` on the server in the same tmux
 /// command as the session, so that no exit, however quick, escapes it, and
 /// has the session write its script's exit status down ([`exit_option`]):
-/// tmux may close a pane before it learns its process's status.
+/// tmux may close a pane before it learns its process's status. The session
+/// closes its own dead pane once the grace is over (a `pane-died` hook would
+/// not: tmux skips it when it lost the status).
 pub(super) fn new_session(
     socket: &str,
     name: &str,
     working_dir: &Path,
     script: &str,
     what: Option<&str>,
-    keep_dead_panes: bool,
+    dead_pane_grace: Option<std::time::Duration>,
 ) -> Result<()> {
     let label = what.map(|w| format!(" ({w})")).unwrap_or_default();
     let launch = LaunchFile::write(script)
@@ -35,20 +37,19 @@ pub(super) fn new_session(
     let _ = tmux(socket)
         .args(["set-option", "-gu", &closed_option(name)])
         .output();
-    if keep_dead_panes {
+    if dead_pane_grace.is_some() {
         forget_exit(socket, name);
     }
     let mut command = tmux(socket);
-    if keep_dead_panes {
+    if dead_pane_grace.is_some() {
         command.args(["set-option", "-g", "remain-on-exit", "on", ";"]);
     }
     let output = command
         .args(["new-session", "-d", "-s", name, "-c"])
         .arg(working_dir)
-        .arg(if keep_dead_panes {
-            launch.command_telling_its_exit(socket, &exit_option(name))
-        } else {
-            launch.command()
+        .arg(match dead_pane_grace {
+            Some(grace) => launch.command_telling_its_exit(socket, &exit_option(name), grace),
+            None => launch.command(),
         })
         .output()
         .with_context(|| format!("failed to run tmux new-session{label}"))?;

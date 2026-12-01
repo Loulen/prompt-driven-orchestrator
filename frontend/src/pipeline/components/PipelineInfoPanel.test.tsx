@@ -129,6 +129,20 @@ beforeEach(() => {
   fetchSourceDrift.mockRejectedValue(new Error("no drift in this test"));
 });
 
+describe("PipelineInfoPanel — Affectation (CORE-388)", () => {
+  it("names the provided Runner a Run is assigned to, its workspace in the tip", () => {
+    renderPanel(makeRun({ runner: "test-runner", runner_workspace: "/srv/runner/run-1" }));
+    const runner = screen.getByTestId("run-runner");
+    expect(runner).toHaveTextContent("test-runner");
+    expect(runner.closest("[title]")?.getAttribute("title") ?? "").toContain("/srv/runner/run-1");
+  });
+
+  it("has no Runner row for a Run on the embedded Runner", () => {
+    renderPanel(makeRun());
+    expect(screen.queryByTestId("run-runner")).not.toBeInTheDocument();
+  });
+});
+
 describe("PipelineInfoPanel — sandbox surface (#410)", () => {
   it("shows the sandbox badge for a sandboxed run (minimal)", () => {
     renderPanel(makeRun({ sandbox: "minimal" }));

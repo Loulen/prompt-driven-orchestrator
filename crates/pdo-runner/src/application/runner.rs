@@ -65,6 +65,13 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
     /// attempt.
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()>;
 
+    /// `prompt` as the session of a Run reads it: a Runner that does not share
+    /// the daemon's disk names its own paths there. What the journal records
+    /// of a launch (its preview), so it shows what the agent received.
+    fn prompt_as_sent(&self, _run_id: &str, prompt: &str) -> String {
+        prompt.to_string()
+    }
+
     /// Whether a harness's binary is on the host's interactive `PATH` (always
     /// `true` under the per-daemon test seam that replaces the harness tail).
     fn harness_binary_available(&self, binary: &str) -> bool;

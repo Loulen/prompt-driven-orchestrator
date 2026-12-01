@@ -31,9 +31,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   such a Runner has its branch pushed to its repository's `origin` after every node, its agent
   API and terminal relayed, its outputs and transcript brought back. Without a provider nothing
   changes.
-- A node interrupted because its Runner was lost says so (`runner_lost`); relaunching it starts it
-  again on another Runner from the last commit the lost one pushed. The Run detail names the
-  Runner a Run runs on (`runner`, `runner_workspace`), and its log records it (`run_assigned`).
+- A node interrupted because its Runner was lost says so (`runner_lost`): its banner reads
+  "Runner lost · unpushed work lost · Reopen restarts from the last pushed commit"; Reopen starts
+  it again on another Runner from the last commit the lost one pushed. The Run detail names the
+  Runner a Run runs on (`runner`, `runner_workspace`), shown as a "Runner" row of the Run's Info
+  tab (Settings › Appearance can hide it), and its log records it (`run_assigned`). The prompt of
+  a node run on a provided Runner opens in the node detail, with the paths the agent read.
 - The runner contract speaks protocol 2: a peer speaking only protocol 1 is refused at the
   opening.
 

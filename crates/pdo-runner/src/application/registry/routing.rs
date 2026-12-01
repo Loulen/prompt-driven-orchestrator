@@ -71,6 +71,10 @@ impl Runner for RunnerRegistry {
         self.of_run(&command.key.run_id).resume_node(command)
     }
 
+    fn prompt_as_sent(&self, run_id: &str, prompt: &str) -> String {
+        self.of_run(run_id).prompt_as_sent(run_id, prompt)
+    }
+
     fn harness_binary_available(&self, binary: &str) -> bool {
         self.embedded.harness_binary_available(binary)
     }

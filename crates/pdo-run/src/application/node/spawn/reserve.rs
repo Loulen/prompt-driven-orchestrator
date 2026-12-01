@@ -243,7 +243,13 @@ pub(super) async fn reserve(
             node_id: Some(node.id.clone()),
             iter: Some(iter),
             payload: Some(serde_json::json!({
-                "prompt_preview": full_prompt.chars().take(500).collect::<String>(),
+                // CORE-388: as the session reads it (a provided Runner's paths).
+                "prompt_preview": deps
+                    .runner
+                    .prompt_as_sent(run_id, &full_prompt)
+                    .chars()
+                    .take(500)
+                    .collect::<String>(),
                 "node_type": node.node_type.as_str(),
                 "interactive": node.interactive,
                 // #810/ADR-0007: FREEZE the « Orchestrator » toggle beside

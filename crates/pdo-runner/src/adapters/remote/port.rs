@@ -5,17 +5,15 @@ use crate::domain::contract::wire::mark_daemon_url;
 use std::path::Path;
 use std::time::{Instant, SystemTime};
 
-use anyhow::{anyhow, Context};
+use anyhow::anyhow;
 use pdo_session::application::ports::Tmux;
-use tracing::{info, warn};
+use tracing::warn;
 
 use super::{RemoteRunner, RemoteTmux};
-use crate::adapters::files;
 use crate::application::sessions::Sessions;
-use crate::application::workspaces::DeliverRequest;
 use crate::application::{LaunchError, Runner};
 use crate::domain::contract::{
-    AttemptKey, EventSeq, Hello, LiveAttempt, NodeCommand, NodeEnded, NodeTail, ProtocolMismatch,
+    AttemptKey, EventSeq, Hello, LiveAttempt, NodeCommand, NodeTail, ProtocolMismatch,
     ResumeCommand, RunnerRequest, Sequenced, SessionOp, ToRunner, Welcome,
 };
 use crate::domain::placement::{run_of_path, Placement};
@@ -24,36 +22,9 @@ use crate::domain::placement::{run_of_path, Placement};
 pub(crate) const ALREADY_LAUNCHED: &str = "already_launched: ";
 
 impl RemoteRunner {
-    /// The files the daemon wrote for a launch that the Runner must have:
-    /// the Run's artifacts (its inputs overwrite, the rest only fills what is
-    /// missing) and the skills delivered into the working directory.
-    pub(super) fn seed(&self, run_id: &str, working_dir: &Path) -> anyhow::Result<()> {
-        let placement = self.placement(run_id)?;
-        let root = &placement.daemon_root;
-        let run_worktree =
-            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(root, run_id);
-        let mut blobs = files::collect(
-            root,
-            &run_worktree.join(".pdo").join("artifacts"),
-            &|rel: &Path| {
-                rel.components()
-                    .any(|c| c.as_os_str().to_string_lossy().starts_with('_'))
-            },
-        );
-        for skills in [".agents/skills", ".claude/skills"] {
-            blobs.extend(files::collect(root, &working_dir.join(skills), &|_| false));
-        }
-        if blobs.is_empty() {
-            return Ok(());
-        }
-        self.request(
-            RunnerRequest::Seed {
-                run_id: run_id.to_string(),
-                files: blobs,
-            },
-            self.wiring.timeouts.long,
-        )?;
-        Ok(())
+    /// `text` as the Runner reads it: its paths, its relay of the daemon.
+    fn text_to_runner(&self, p: &Placement, text: &str) -> String {
+        mark_daemon_url(&p.text_to_runner(text), self.wiring.daemon_port)
     }
 
     pub(super) fn translate(&self, command: &NodeCommand) -> anyhow::Result<NodeCommand> {
@@ -61,8 +32,7 @@ impl RemoteRunner {
         let mut out = command.clone();
         out.repo = p.to_runner(&command.repo);
         out.working_dir = p.to_runner(&command.working_dir);
-        let port = self.wiring.daemon_port;
-        let mark = |text: &str| mark_daemon_url(&p.text_to_runner(text), port);
+        let mark = |text: &str| self.text_to_runner(&p, text);
         let mark_env = |env: &[(String, String)]| -> Vec<(String, String)> {
             env.iter().map(|(k, v)| (k.clone(), mark(v))).collect()
         };
@@ -116,44 +86,6 @@ impl RemoteRunner {
             },
             self.wiring.timeouts.command,
         )
-    }
-
-    /// The outputs and transcripts a Fin de nœud carried, into the mirror;
-    /// then the mirror on the Runner's branch.
-    pub(super) fn mirror_node_end(
-        &self,
-        request: &DeliverRequest,
-        ended: &NodeEnded,
-    ) -> anyhow::Result<()> {
-        let run_id = &request.key.run_id;
-        let placement = self.placement(run_id)?;
-        files::write_confined(&placement.daemon_root, &artifacts_of(run_id), &ended.files)
-            .context("write the node's outputs into the mirror")?;
-        if !ended.transcripts.is_empty() {
-            let dir = Self::mirror_transcripts(&placement.daemon_root, run_id).join(
-                pdo_harness::domain::claude_transcript::cc_project_dirname(&request.node_worktree),
-            );
-            files::write_confined(&dir, Path::new(""), &ended.transcripts)
-                .context("write the node's transcripts into the mirror")?;
-        }
-        if ended.commit.is_some() {
-            let head = self.follow(run_id)?;
-            info!("run {run_id}: mirror at {head} after {}", request.key);
-            if request.isolated {
-                if let Some(url) = self.run_url(run_id) {
-                    let env = self.git_env(run_id, &url, false);
-                    if let Err(e) =
-                        files::fetch_branch(&placement.daemon_root, &url, &request.sub_branch, &env)
-                    {
-                        warn!(
-                            "run {run_id}: sub-branch {} not mirrored: {e:#}",
-                            request.sub_branch
-                        );
-                    }
-                }
-            }
-        }
-        Ok(())
     }
 }
 
@@ -223,14 +155,24 @@ impl Runner for RemoteRunner {
         }
     }
 
+    fn prompt_as_sent(&self, run_id: &str, prompt: &str) -> String {
+        match self.placement(run_id) {
+            Ok(p) => self.text_to_runner(&p, prompt),
+            Err(_) => prompt.to_string(),
+        }
+    }
+
     fn launch_node(&self, command: &NodeCommand) -> Result<Sequenced, LaunchError> {
         let launched = (|| {
             self.seed(&command.key.run_id, &command.working_dir)?;
             let translated = self.translate(command)?;
-            self.request(
-                RunnerRequest::LaunchNode(translated),
+            let launched = self.request(
+                RunnerRequest::LaunchNode(translated.clone()),
                 self.wiring.timeouts.command,
-            )
+            )?;
+            // Only a prompt a session read is kept.
+            self.mirror_prompt(&translated);
+            anyhow::Ok(launched)
         })();
         match launched {
             Ok(value) => {
@@ -255,9 +197,10 @@ impl Runner for RemoteRunner {
         self.seed(&command.key.run_id, &command.working_dir)?;
         let translated = self.translate(command)?;
         self.request(
-            RunnerRequest::LaunchInfra(translated),
+            RunnerRequest::LaunchInfra(translated.clone()),
             self.wiring.timeouts.command,
         )?;
+        self.mirror_prompt(&translated);
         self.state().probes.launched(&command.session);
         Ok(())
     }
@@ -382,14 +325,4 @@ impl Sessions for RemoteRunner {
         }
         session
     }
-}
-
-/// Where a Runner may write in the daemon's repository for a Run: its
-/// artifacts, relative to the repository.
-pub(super) fn artifacts_of(run_id: &str) -> std::path::PathBuf {
-    std::path::PathBuf::from(".pdo")
-        .join("runs")
-        .join(run_id)
-        .join("worktree")
-        .join(pdo_workspace::domain::worktree_layout::RUN_ARTIFACTS_RELATIVE)
 }

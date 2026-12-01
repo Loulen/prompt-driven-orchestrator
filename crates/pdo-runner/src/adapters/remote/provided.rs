@@ -63,7 +63,7 @@ impl ProvidedRunner for RemoteRunner {
                 Ok(p) => {
                     if let Err(e) = files::write_confined(
                         &p.daemon_root,
-                        &super::port::artifacts_of(&key.run_id),
+                        &super::mirror::artifacts_of(&key.run_id),
                         &blobs,
                     ) {
                         warn!("{key}: the outputs of its completion were not mirrored: {e:#}");

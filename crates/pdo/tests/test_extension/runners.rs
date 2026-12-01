@@ -178,12 +178,16 @@ impl RunnerProvider for Provider {
             args.push(tail.clone());
         }
         std::fs::create_dir_all(&setup.home).map_err(|e| e.to_string())?;
-        // The Runner's machine has its git identity, as a developer's has.
-        std::fs::write(
-            setup.home.join(".gitconfig"),
-            "[user]\n\temail = runner@example.com\n\tname = Runner\n[commit]\n\tgpgsign = false\n",
-        )
-        .map_err(|e| e.to_string())?;
+        // The Runner's machine has its git identity, as a developer's has: a
+        // HOME that has one (the demo daemon's) keeps it.
+        let gitconfig = setup.home.join(".gitconfig");
+        if !gitconfig.exists() {
+            std::fs::write(
+                gitconfig,
+                "[user]\n\temail = runner@example.com\n\tname = Runner\n[commit]\n\tgpgsign = false\n",
+            )
+            .map_err(|e| e.to_string())?;
+        }
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.args([
             "--exact",

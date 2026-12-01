@@ -320,6 +320,29 @@ async fn a_two_node_run_on_a_provided_runner_is_cloned_pushed_mirrored_and_compl
         std::fs::read_to_string(mirror.join(".pdo/artifacts/b/iter-1/out/output.md")).unwrap();
     assert!(output.contains("runner-root"), "ran in the clone: {output}");
     assert!(!output.contains(&mirror.to_string_lossy().to_string()));
+
+    // The prompt the session read is readable from the daemon, and the
+    // journal's preview names the Runner's paths, as the session saw them.
+    let prompt = reqwest::get(format!(
+        "{}/runs/{run_id}/nodes/b/prompt?iter=1",
+        f.daemon.url()
+    ))
+    .await
+    .unwrap();
+    assert_eq!(prompt.status(), 200, "the prompt of a node on the Runner");
+    assert_eq!(prompt.text().await.unwrap(), script("b"));
+    let started = events(&f.daemon, &run_id)
+        .await
+        .into_iter()
+        .find(|e| e["kind"] == "node_started" && e["node_id"] == "b")
+        .expect("b started");
+    let preview = started["payload"]["prompt_preview"].as_str().unwrap();
+    let daemon_runs = f.daemon.repo_root().join(".pdo/runs");
+    assert!(preview.contains("runner-root"), "{preview}");
+    assert!(
+        !preview.contains(&daemon_runs.to_string_lossy().to_string()),
+        "no path of the daemon in the preview: {preview}"
+    );
 }
 
 #[tokio::test]

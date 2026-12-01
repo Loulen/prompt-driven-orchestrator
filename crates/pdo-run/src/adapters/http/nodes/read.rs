@@ -53,9 +53,13 @@ pub(in crate::adapters::http) async fn node_prompt(
     let prompt_path = working_dir
         .join(".pdo")
         .join("prompts")
-        .join(format!("{node_id}-iter-{iter}.md"));
+        .join(pdo_session::domain::names::prompt_file_name(&node_id, iter));
+    // CORE-388: a NodeRun on a provided Runner read its prompt on that
+    // Runner's disk; the daemon keeps a copy beside the Run's worktree.
+    let mirrored =
+        pdo_session::domain::names::mirrored_prompt_path(&repo_root, &run_id, &node_id, iter);
 
-    match std::fs::read_to_string(&prompt_path) {
+    match std::fs::read_to_string(&prompt_path).or_else(|_| std::fs::read_to_string(&mirrored)) {
         Ok(content) => (
             StatusCode::OK,
             [(header::CONTENT_TYPE, "text/markdown")],

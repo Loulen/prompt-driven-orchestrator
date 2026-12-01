@@ -1,6 +1,7 @@
-/** The Settings surface's hooks: what a search finds, the Save shortcut, a close asked from outside. */
+/** The Settings surface's hooks: what a search finds, the Save shortcut, its guarded close. */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { isLeaving, requestLeave } from "../../../shared/extensions/closeGuard";
 import { SEARCH_HIT } from "./search";
 
 /** What a search counts: the setting rows, and the other rows it finds (a tour). */
@@ -72,4 +73,52 @@ export function useCloseRequest(closeRequest: number, open: boolean, requestClos
     seen.current = closeRequest;
     if (open) requestCloseRef.current();
   }, [closeRequest, open]);
+}
+
+/**
+ * The Settings' close, through its guards: the close guard of the extension page on screen
+ * (IIP-11) first, then the dirty draft (story 16).
+ */
+export function useGuardedClose({
+  isDirty,
+  closeNow,
+  setConfirmClose,
+  afterClose,
+  onCloseCancelled,
+}: {
+  isDirty: boolean;
+  closeNow: () => void;
+  setConfirmClose: (open: boolean) => void;
+  /** What waits for the surface to actually close: a tour (#823), Update, What's new. */
+  afterClose: RefObject<(() => void) | null>;
+  onCloseCancelled?: () => void;
+}) {
+  /** The close behind the dirty draft only: an extension page's `shell.close()`. */
+  const closeUnlessDirty = () => {
+    if (isDirty) setConfirmClose(true);
+    else closeNow();
+  };
+  /** A close that does not happen: a parked action or switch (CORE-183) is cancelled. */
+  const closeKept = () => {
+    afterClose.current = null;
+    onCloseCancelled?.();
+  };
+  /** ✕, Cancel, Escape, a close asked from outside. */
+  const requestClose = () => requestLeave("settings", closeUnlessDirty, closeKept);
+  /** The dirty-draft confirm answered by staying. */
+  const keepEditing = () => {
+    setConfirmClose(false);
+    closeKept();
+  };
+  /** Leave Settings through the SAME guards as every exit, then `run` (kept: nothing runs):
+   *  a tour (#823), Update, What's new. */
+  const leaveThen = (run: () => void) => {
+    // A guard waits for an answer: this gesture is ignored, and parks nothing.
+    if (isLeaving("settings")) return;
+    afterClose.current = run;
+    requestClose();
+  };
+  /** An entry that opens over the app: it leaves Settings first. Absent, it stays absent. */
+  const leavingFor = (run?: () => void) => run && (() => leaveThen(run));
+  return { closeUnlessDirty, requestClose, keepEditing, leaveThen, leavingFor };
 }

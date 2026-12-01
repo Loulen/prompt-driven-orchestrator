@@ -29,6 +29,8 @@ export type * from "./pageContract";
 export type * from "./newRunContract";
 // API 0.32: the Start and End markers of a Run, `marker/item` and `marker/detail`.
 export type * from "./markerContract";
+// The canvas inspectors' sections: `node/config`, `pipeline/config`.
+export type * from "./inspectorContract";
 
 /** Who the element belongs to. */
 export interface ExtensionRef {
@@ -159,19 +161,6 @@ export interface RunNewContext extends LocationContext {
    * value at Launch as usual (`SectionForm.provide`).
    */
   prefill?: unknown;
-}
-
-/** `node/config`: the node of a pipeline the inspector shows. */
-export interface NodeConfigContext extends LocationContext {
-  entity: EntityContext;
-  pipeline: { id: string; name: string };
-  /** The inspector shows a node of a Run: nothing may change. */
-  readOnly: boolean;
-}
-
-/** `pipeline/config`: the template the Info tab of Pipeline info shows. */
-export interface PipelineConfigContext extends LocationContext {
-  entity: EntityContext;
 }
 
 /** `run/info`: the Run the Info tab shows. */

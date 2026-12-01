@@ -152,6 +152,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   empty points at the terminal too, where a first-launch dialog may hold the agent.
 - Stats › Performance: the notice Claude Code writes into a session when a background task ends no
   longer counts as a steering message.
+
+## 2.100.0
+
+- Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,
+  `run/info`, `marker/item`, `trigger/item`, `pipeline/item`) may declare itself hidden by default,
+  `UiContribution::hidden_by_default()` (`hidden_by_default: true` on the wire, absent when false).
+  Settings › Appearance shows its switch off by default, like the core's elements hidden by default;
+  showing it is a deviation ("changed", "Default: Hidden"), and "Reset to defaults" hides it
+  again. A row of the lists and a card of the Run canvas count it in their height only once shown.
+  Ignored at any other location, `statusbar` included. The existing contributions stay shown by
+  default; the Apparence document and the daemon do not change.
+- Test extension: a second `run/item` mark, `QuietBadge` ("Quiet"), declared hidden by default.
 - Extensions (API 0.40): `Host::public_url()` answers the instance's Public URL (an origin with its
   scheme, without a trailing `/`), resolved as for the agents: the stored setting, else
   `PDO_PUBLIC_URL`, else the machine's address. Read again at each call, so a changed setting is

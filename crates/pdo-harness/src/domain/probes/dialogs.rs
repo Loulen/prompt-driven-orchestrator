@@ -1,0 +1,201 @@
+//! The **blocking dialogs** a harness may show when its session starts
+//! (CORE-400): a question only a person may answer, which leaves the node
+//! silent until someone does. The table is per harness
+//! ([`super::HarnessProbes::blocking_dialogs`]); the core recognizes an entry
+//! on the node's terminal and declares the wait with its words. It never
+//! answers in the person's place.
+
+/// One dialog a harness shows, how it is recognized on a terminal, and what
+/// the surfaces say about it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct HarnessDialog {
+    /// Stable id, recorded with the wait.
+    pub id: &'static str,
+    /// The banner's title: who asks.
+    pub title: &'static str,
+    /// The banner's text: the question, what to answer and where.
+    pub text: &'static str,
+    /// The banner's tooltip: what follows each answer.
+    pub hint: &'static str,
+    /// The dialog in one clause, after the node's name on the Run's Info tab.
+    pub summary: &'static str,
+    /// The question, lowercased: one of them on the screen.
+    questions: &'static [&'static str],
+    /// The answers it offers, lowercased, as numbered choices: one of them
+    /// opening a line of the screen too (past a box border or a cursor). A
+    /// question alone is no dialog, nor a line quoting the choices: the
+    /// conversation may quote one (a ticket, this very file).
+    answers: &'static [&'static str],
+}
+
+/// The dialogs `claude` may block on at start.
+pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[HarnessDialog {
+    id: "managed_settings",
+    title: "Claude Code is asking you",
+    text: "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal",
+    hint: "The node resumes as soon as you answer. 2 exits Claude Code: the node then fails.",
+    summary: "Claude Code asks to trust your organization's managed settings",
+    questions: &[
+        "only accept if you trust your organization",
+        "your organization's it administration",
+        "managed settings",
+    ],
+    answers: &["1. yes, i trust these settings", "2. no, exit claude code"],
+}];
+
+/// How many lines, from the bottom of a capture, a dialog is looked for: a
+/// harness draws it at the bottom of its screen, while a capture may carry
+/// scrollback where an answered dialog lingers.
+const DIALOG_LINES: usize = 20;
+
+/// The dialog of `dialogs` that `capture` shows, if any. `capture` is a raw
+/// terminal capture (ANSI escapes kept, blank padding below).
+pub fn shown_dialog(
+    dialogs: &'static [HarnessDialog],
+    capture: &str,
+) -> Option<&'static HarnessDialog> {
+    if dialogs.is_empty() {
+        return None;
+    }
+    let lines = bottom(capture, DIALOG_LINES);
+    let screen = lines.join(" ");
+    dialogs.iter().find(|d| {
+        d.questions.iter().any(|q| screen.contains(q))
+            && lines
+                .iter()
+                .any(|line| d.answers.iter().any(|a| choice(line).starts_with(a)))
+    })
+}
+
+/// The last `n` non-blank lines of `capture`, normalized.
+fn bottom(capture: &str, n: usize) -> Vec<String> {
+    let lines: Vec<String> = capture
+        .lines()
+        .map(normalized)
+        .filter(|l| !l.is_empty())
+        .collect();
+    lines[lines.len().saturating_sub(n)..].to_vec()
+}
+
+/// A normalized line without what may draw before a choice: a box border, a
+/// selection cursor, spaces.
+fn choice(line: &str) -> &str {
+    line.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '│' | '|' | '❯' | '>' | '›' | '*' | '●')
+    })
+}
+
+/// Escapes stripped, lowercased, typographic apostrophes straightened,
+/// whitespace collapsed: neither escapes nor padding split a marker.
+fn normalized(text: &str) -> String {
+    strip_escapes(text)
+        .to_lowercase()
+        .replace(['\u{2019}', '\u{2018}'], "'")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `text` without its CSI escape sequences (`ESC [ … final`), nor the
+/// character after a lone escape.
+fn strip_escapes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+            continue;
+        }
+        if chars.next() == Some('[') {
+            for c in chars.by_ref() {
+                if ('@'..='~').contains(&c) {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The dialog as `claude` draws it, in a box, a choice highlighted.
+    const MANAGED_SETTINGS: &str = "\
+╭──────────────────────────────────────────────────────────────╮
+│ Managed settings                                              │
+│                                                               │
+│ Your organization has configured settings for Claude Code.    │
+│ Only accept if you trust your organization\u{2019}s IT administration. │
+│                                                               │
+│ \u{1b}[36m❯ 1. Yes, I trust these settings\u{1b}[0m                       │
+│   2. No, exit Claude Code                                     │
+╰──────────────────────────────────────────────────────────────╯
+
+
+";
+
+    #[test]
+    fn the_managed_settings_dialog_is_recognized_on_its_screen() {
+        let shown = shown_dialog(CLAUDE_DIALOGS, MANAGED_SETTINGS).expect("recognized");
+        assert_eq!(shown.id, "managed_settings");
+        assert_eq!(shown.title, "Claude Code is asking you");
+        assert!(shown
+            .text
+            .contains("Answer 1 (yes) or 2 (exit) in the terminal"));
+    }
+
+    #[test]
+    fn the_dialog_printed_plainly_is_recognized_too() {
+        let plain = "Only accept if you trust your organization's IT administration.\n\
+                     1. Yes, I trust these settings\n2. No, exit Claude Code\n";
+        assert!(shown_dialog(CLAUDE_DIALOGS, plain).is_some());
+    }
+
+    #[test]
+    fn a_screen_without_the_dialog_shows_none() {
+        let working = "● Reading src/main.rs\n  ⎿ 120 lines\n\n> \n  ? for shortcuts\n";
+        assert!(shown_dialog(CLAUDE_DIALOGS, working).is_none());
+        assert!(shown_dialog(CLAUDE_DIALOGS, "").is_none());
+    }
+
+    #[test]
+    fn a_quoted_question_without_its_answers_is_no_dialog() {
+        let quoted = "> the banner says « Only accept if you trust your organization's IT \
+                      administration »\n  ? for shortcuts";
+        assert!(shown_dialog(CLAUDE_DIALOGS, quoted).is_none());
+    }
+
+    #[test]
+    fn the_dialog_quoted_on_one_line_is_no_dialog() {
+        // The ticket as `pdo ext pm tache show` prints it, or source code.
+        let ticket = "Premier dialogue reconnu : « Only accept if you trust your organization's IT \
+                      administration… 1. Yes, I trust these settings / 2. No, exit Claude Code ».\n";
+        assert!(shown_dialog(CLAUDE_DIALOGS, ticket).is_none());
+        let code =
+            "    questions: &[\"managed settings\"],\n    answers: &[\"1. yes, i trust these \
+                    settings\"],\n";
+        assert!(shown_dialog(CLAUDE_DIALOGS, code).is_none());
+    }
+
+    #[test]
+    fn an_answered_dialog_scrolled_above_the_screen_is_no_longer_shown() {
+        let mut capture = MANAGED_SETTINGS.to_string();
+        for i in 0..DIALOG_LINES {
+            capture.push_str(&format!("● step {i}\n"));
+        }
+        assert!(shown_dialog(CLAUDE_DIALOGS, &capture).is_none());
+    }
+
+    #[test]
+    fn a_harness_without_dialogs_never_recognizes_one() {
+        use crate::domain::probes::{blocking_dialog, has_blocking_dialogs};
+        use crate::domain::registry::{CLAUDE, PI};
+        assert!(shown_dialog(&[], MANAGED_SETTINGS).is_none());
+        assert!(blocking_dialog(CLAUDE, MANAGED_SETTINGS).is_some());
+        assert!(has_blocking_dialogs(CLAUDE));
+        assert!(blocking_dialog(PI, MANAGED_SETTINGS).is_none());
+        assert!(!has_blocking_dialogs("opencode"));
+    }
+}

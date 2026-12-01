@@ -949,6 +949,56 @@ SwapFree:         204800 kB
         );
     }
 
+    /// CORE-400: « 2 » to its harness's dialog exits it: the node fails,
+    /// saying what was asked, with no early-death hint about a login.
+    #[test]
+    fn a_session_ending_on_its_harness_dialog_fails_the_node() {
+        let now = SystemTime::now();
+        let start = now - Duration::from_secs(12);
+        let ts = chrono::DateTime::<chrono::Utc>::from(start).to_rfc3339();
+        let on_worker = |kind, payload| event::Event {
+            id: None,
+            run_id: "run1".to_string(),
+            ts: ts.clone(),
+            kind,
+            node_id: Some("worker".to_string()),
+            iter: Some(1),
+            payload,
+        };
+        let prior = vec![
+            on_worker(EventKind::NodeStarted, None),
+            on_worker(
+                EventKind::NodeAwaitingUser,
+                Some(crate::domain::harness_dialog::awaiting_payload(
+                    &pdo_harness::probes::CLAUDE_DIALOGS[0],
+                )),
+            ),
+        ];
+        let probes = FakeProbes {
+            session_alive: false,
+            closed_at: Some(now - Duration::from_secs(2)),
+            ..FakeProbes::alive()
+        };
+        let a = assess_node(
+            &probes,
+            &prior,
+            "run1",
+            "worker",
+            1,
+            now,
+            true,
+            pdo_harness::registry::CLAUDE,
+        );
+        assert_eq!(a.detection, Detection::SessionDied, "its session is reaped");
+        assert_eq!(a.events.len(), 2);
+        assert_eq!(a.events[0].kind, EventKind::NodeFailed);
+        assert_eq!(a.events[1].kind, EventKind::RunInterrupted);
+        let reason = reason_of(&a);
+        assert!(reason.starts_with("harness_dialog_exit: "), "{reason}");
+        assert!(reason.contains("managed settings"), "{reason}");
+        assert!(!reason.contains("logged in"), "{reason}");
+    }
+
     #[test]
     fn a_session_dead_after_working_a_while_says_nothing_more() {
         let worked = Some(Duration::from_secs(590));

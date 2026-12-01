@@ -73,6 +73,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   name it.
 - A provided Runner's dead session no longer outlives a Runner gone: it closes its own pane a
   minute after its exit, so no tmux server stays behind.
+- A node whose harness stops at start on a dialog only a person may answer no longer stays
+  "running" in silence: within seconds it turns "Awaiting you", on the embedded Runner as on a
+  provided one (cause `harness_dialog`). The first dialog recognized is Claude Code's trust of an
+  organization's managed settings: the node's banner reads "Claude Code is asking you · Trust your
+  organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal", the Run's Info tab
+  "Awaiting you" with the node's name; what to answer sits whole under the banner's title. Answering
+  in the node's terminal resumes it; 2 exits the harness and the node then fails (reason
+  `harness_dialog_exit`, the Run waits for you with the same words, never as a session that died),
+  its Failed banner saying what was asked without the machine code. PDO never answers in your
+  place. Waiting alerts and Stats › Performance count it as a wait.
+- An open node panel follows the iteration a Retry starts: its banner and its terminal are the new
+  iteration's, even when the panel was opened by a link or showed an older iteration.
 
 ## 2.100.0
 

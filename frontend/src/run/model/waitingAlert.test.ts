@@ -46,6 +46,17 @@ describe("waitingTransitionOf: a live transition to a human wait", () => {
     expect(waitingTransitionOf(event("node_awaiting_user", null))?.reason).toBe("declared");
   });
 
+  it("reads a harness's dialog at start as a question (CORE-400)", () => {
+    const dialog = event("node_awaiting_user", {
+      cause: "harness_dialog",
+      message: "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal",
+    });
+    expect(waitingTransitionOf(dialog)).toMatchObject({
+      reason: "question",
+      message: "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal",
+    });
+  });
+
   it("reads a completion not released, and an incident park of a node or of the Run", () => {
     expect(waitingTransitionOf(event("node_awaiting_user", { cause: "completion_not_released" }))?.reason).toBe("completion");
     expect(waitingTransitionOf(event("node_interrupted", { reason: "session_died: the session crashed" }))).toMatchObject({

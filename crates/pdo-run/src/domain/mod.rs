@@ -11,6 +11,7 @@
 //! - [`review_comment`]: the review comments a Run folds.
 //! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084), and
 //!   [`run_root`]: the Run at the top of a chain of parents.
+//! - [`harness_dialog`]: a node blocked on its harness's dialog (CORE-400).
 //! - [`live_session`]: a node's facts for the gestures that speak to its agent.
 //! - [`presence`]: who has a Run open in a browser (API 0.12).
 //! - [`run_projects`]: the Projet of each Run, in memory (API 0.36).
@@ -31,6 +32,7 @@ pub mod declared_wait;
 pub mod edge_router;
 pub mod event;
 pub mod graph_resolver;
+pub mod harness_dialog;
 pub mod input_resolution;
 pub mod live_session;
 pub mod loop_region;

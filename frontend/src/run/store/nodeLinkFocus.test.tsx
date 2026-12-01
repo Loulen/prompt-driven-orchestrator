@@ -7,7 +7,7 @@ import type { NodeState } from "../../shared/generated/NodeState";
 
 const ran = [1, 2, 3].map((iter) => ({ iter, status: "completed", started_at: null, completed_at: null })) as NodeState["iterations"];
 
-function Panel({ runId, nodeId, apply }: { runId: string; nodeId: string; apply: (iter: number) => void }) {
+function Panel({ runId, nodeId, apply }: { runId: string; nodeId: string; apply: (iter: number | null) => void }) {
   useNodeLinkIter(runId, { node_id: nodeId, iter: 3, iterations: ran }, apply);
   return null;
 }
@@ -50,10 +50,10 @@ describe("the iteration a node link names", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
-  it("shows the current iteration when the link names none", () => {
+  it("follows the current iteration when the link names none", () => {
     const apply = vi.fn();
     render(<Panel runId="r1" nodeId="design" apply={apply} />);
     act(() => useNodeLinkFocus.getState().open("r1", "design", null));
-    expect(apply).toHaveBeenCalledWith(3);
+    expect(apply).toHaveBeenCalledWith(null);
   });
 });

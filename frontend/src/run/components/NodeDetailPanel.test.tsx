@@ -693,6 +693,35 @@ describe("NodeDetailPanel", () => {
       act(() => useNodeLinkFocus.getState().open("run-1", "test-node", 7));
       expect(screen.getByRole("button", { name: /^Iteration 1 of 2/ })).toBeInTheDocument();
     });
+
+    it("follows the node's next iteration after a link that names none (CORE-400)", () => {
+      const one = [{ iter: 1, status: "failed", started_at: null, completed_at: null }] as NodeState["iterations"];
+      const { rerender } = render(<NodeDetailPanel node={makeNode({ iter: 1, status: "failed", iterations: one })} runId="run-1" />);
+      act(() => useNodeLinkFocus.getState().open("run-1", "test-node", null));
+
+      // A Retry from elsewhere starts iteration 2: the open panel shows it.
+      const two = [...one, { iter: 2, status: "awaiting_user", started_at: null, completed_at: null }] as NodeState["iterations"];
+      rerender(<NodeDetailPanel node={makeNode({ iter: 2, status: "awaiting_user", iterations: two })} runId="run-1" />);
+      expect(screen.getByRole("button", { name: /^Iteration 2 of 2/ })).toBeInTheDocument();
+    });
+
+    it("shows the new iteration after a Retry, whichever was on screen (CORE-400)", async () => {
+      retryNodePreviewMock.mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [] });
+      const ran = [
+        { iter: 1, status: "completed", started_at: null, completed_at: null },
+        { iter: 2, status: "failed", started_at: null, completed_at: null },
+      ] as NodeState["iterations"];
+      const { rerender } = render(<NodeDetailPanel node={makeNode({ iter: 2, status: "failed", iterations: ran })} runId="run-1" />);
+      act(() => useNodeLinkFocus.getState().open("run-1", "test-node", 1));
+      expect(await screen.findByRole("button", { name: /^Iteration 1 of 2/ })).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("play-retry-btn"));
+      });
+      const three = [...ran, { iter: 3, status: "running", started_at: null, completed_at: null }] as NodeState["iterations"];
+      rerender(<NodeDetailPanel node={makeNode({ iter: 3, status: "running", iterations: three })} runId="run-1" />);
+      expect(screen.getByRole("button", { name: /^Iteration 3 of 3/ })).toBeInTheDocument();
+    });
   });
 
   describe("FrontmatterRetryBanners", () => {
@@ -765,6 +794,18 @@ describe("NodeDetailPanel", () => {
       // `includes`, not `startsWith`: the script reason does not start with the
       // after-retry one, so the generic banner must NOT also fire.
       expect(screen.queryByTestId("failed-banner")).toBeNull();
+    });
+
+    it("says what a harness's dialog asked, without its machine code, when its answer exited it (CORE-400)", () => {
+      const told =
+        "Claude Code asks to trust your organization's managed settings, and the answer exited it · restart the node to be asked again";
+      render(<NodeDetailPanel node={makeNode({ status: "failed", failure_reason: `harness_dialog_exit: ${told}` })} runId="run-1" />);
+      const message = screen.getByTestId("failed-banner-message");
+      expect(message).toHaveTextContent(told);
+      expect(message).not.toHaveTextContent("harness_dialog_exit");
+      // Read whole: what to do is at the end of the sentence.
+      expect(message.closest(".d-banner")).toHaveAttribute("data-wrap", "true");
+      expect(screen.getByTestId("failed-retry-btn")).toBeInTheDocument();
     });
 
     it("lists the missing output ports of a script fail-fast", () => {

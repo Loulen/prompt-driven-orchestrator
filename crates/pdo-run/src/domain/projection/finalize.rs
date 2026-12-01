@@ -80,13 +80,23 @@ pub(super) fn finalize(state: &mut RunState) {
             })
             .min_by(|a, b| a.0.cmp(b.0))
         {
-            state.awaiting_reason = node.awaiting.as_ref().and_then(|a| a.message.clone());
+            state.awaiting_reason = node.awaiting.as_ref().and_then(|a| match &a.dialog {
+                // CORE-400: a harness's dialog names its node and where to answer.
+                Some(dialog) => Some(harness_dialog_reason(&node.node_id, &dialog.summary)),
+                None => a.message.clone(),
+            });
         }
     }
 
     // ADR-0086: a `Running` Run past `End` says how many started nodes it
     // still waits for.
     state.waiting_for_started_nodes = crate::domain::on_demand::started_nodes_waited(state);
+}
+
+/// The Run's reason while `node_id` waits on its harness's dialog (CORE-400):
+/// which node, what it asks, where to answer.
+fn harness_dialog_reason(node_id: &str, summary: &str) -> String {
+    format!("{node_id}: {summary} · answer in the node's terminal")
 }
 
 /// Is this Run *stalled* (#180)? A run with no node currently `running` or

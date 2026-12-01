@@ -43,3 +43,54 @@ describe("AwaitingBanner on children_pending", () => {
     expect(onOpenChildRun).toHaveBeenCalledWith("child-ko");
   });
 });
+
+describe("AwaitingBanner on harness_dialog (CORE-400)", () => {
+  const dialog = {
+    cause: "harness_dialog",
+    message: "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal",
+    since: "2026-12-01T10:00:00Z",
+    dialog: {
+      id: "managed_settings",
+      title: "Claude Code is asking you",
+      hint: "The node resumes as soon as you answer. 2 exits Claude Code: the node then fails.",
+      summary: "Claude Code asks to trust your organization's managed settings",
+    },
+  } as const;
+
+  it("names who asks and what to answer where, the consequences in the tooltip, no action", () => {
+    render(<AwaitingBanner awaiting={dialog} terminalLive />);
+    const banner = screen.getByTestId("awaiting-banner");
+    expect(banner).toHaveAttribute("data-cause", "harness_dialog");
+    expect(screen.getByTestId("awaiting-banner-title")).toHaveTextContent("Claude Code is asking you");
+    const text = screen.getByTestId("awaiting-banner-message");
+    expect(text).toHaveTextContent(
+      "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal",
+    );
+    expect(text.getAttribute("title")).toContain(
+      "The node resumes as soon as you answer. 2 exits Claude Code: the node then fails.",
+    );
+    expect(screen.getByTestId("awaiting-banner-since")).toBeInTheDocument();
+    expect(banner.querySelector("button")).toBeNull();
+  });
+
+  it("puts what to answer whole under the fact, a declared question keeps one line", () => {
+    const line = () => screen.getByTestId("awaiting-banner-message").closest(".d-banner");
+    const { unmount } = render(<AwaitingBanner awaiting={dialog} terminalLive />);
+    expect(line()).toHaveAttribute("data-wrap", "true");
+    unmount();
+    render(<AwaitingBanner awaiting={{ cause: "declared", message: "Which one?", since: "2026-12-01T10:00:00Z" }} terminalLive />);
+    expect(line()).not.toHaveAttribute("data-wrap");
+  });
+
+  it("says the snapshot and the spectator as a declared wait does", () => {
+    const { unmount } = render(<AwaitingBanner awaiting={dialog} terminalLive={false} />);
+    expect(screen.getByTestId("awaiting-banner-hint")).toHaveTextContent(
+      "This pane is a snapshot: reopen the session to reply.",
+    );
+    unmount();
+    render(<AwaitingBanner awaiting={dialog} terminalLive terminalSpectating />);
+    expect(screen.getByTestId("awaiting-banner-hint")).toHaveTextContent(
+      "Another browser has control of the terminal: take control to reply, then press Enter.",
+    );
+  });
+});

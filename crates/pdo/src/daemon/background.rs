@@ -1,5 +1,5 @@
 //! The daemon's background work: the periodic loops (the reaper, the stale
-//! detection, the Triggers' heartbeat, the relay of a Run's pipeline edits,
+//! detection, the watch of the harness dialogs, the Triggers' heartbeat, the relay of a Run's pipeline edits,
 //! the end of the sessions announced to the extensions, the telemetry's
 //! recording of the Runs),
 //! each panic-isolated, and the detached boot tasks (the price refresh, the
@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pdo_pipeline::adapters::watcher::RunPipelineModified;
+use pdo_run::application::harness_dialog::{watch_dialogs, DIALOG_TICK};
 use pdo_run::application::pipeline_modified::relay_pipeline_modifications;
 use pdo_run::application::stale::detector::STALE_TICK_INTERVAL_SECS;
 use pdo_run::application::stale::sweep::run_stale_detection_supervised;
@@ -28,6 +29,7 @@ const TELEMETRY_SESSIONS_PERIOD: Duration = Duration::from_secs(10);
 pub(super) struct Loops {
     _reaper: Option<JoinHandle<()>>,
     _stale: Option<JoinHandle<()>>,
+    _dialogs: Option<JoinHandle<()>>,
     _trigger: Option<JoinHandle<()>>,
     _run_modified: Option<JoinHandle<()>>,
     _sessions: JoinHandle<()>,
@@ -49,6 +51,8 @@ impl Loops {
         Self {
             _reaper: (!nested).then(|| reaper(session.clone())),
             _stale: (!nested).then(|| stale_detection(run.clone())),
+            // CORE-400: the harness dialogs of the starting nodes.
+            _dialogs: (!nested).then(|| dialog_watch(run.clone())),
             // The Triggers' heartbeat (#927): fires due Triggers on a ~30s tick.
             _trigger: (!nested && config.run_trigger_scheduler_loop)
                 .then(|| pdo_trigger::adapters::heartbeat::spawn(triggers.clone())),
@@ -143,6 +147,24 @@ fn stale_detection(run: Arc<Runs>) -> JoinHandle<()> {
         loop {
             tick.tick().await;
             run_stale_detection_supervised(&run).await;
+        }
+    })
+}
+
+/// The watch of the harness dialogs (CORE-400), every few seconds: a node
+/// blocked on one shows « Awaiting you » within seconds.
+fn dialog_watch(run: Arc<Runs>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tick = time::interval(DIALOG_TICK);
+        // A slow pass (a provided Runner's relay) is not followed by a burst.
+        tick.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let run = run.clone();
+            run_isolated("harness dialog watch", async move {
+                watch_dialogs(&run).await;
+            })
+            .await;
         }
     })
 }

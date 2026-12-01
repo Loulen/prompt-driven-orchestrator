@@ -96,7 +96,7 @@ pub(crate) fn script(node: &str) -> String {
 }
 
 /// The repository, its bare `origin`, the pipeline and its prompts.
-fn seed(
+pub(crate) fn seed(
     yaml: &'static str,
     prompts: Vec<(&'static str, String)>,
 ) -> impl FnOnce(&Path) -> anyhow::Result<()> {

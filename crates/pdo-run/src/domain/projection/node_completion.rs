@@ -151,11 +151,16 @@ pub(super) fn node_awaiting_user(state: &mut RunState, event: &Event) {
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
                 .map(str::to_string);
+            // CORE-400: a harness's dialog carries its words.
+            let dialog = payload
+                .and_then(|p| p.get("dialog"))
+                .and_then(|d| serde_json::from_value::<AwaitingDialog>(d.clone()).ok());
             node.awaiting = Some(AwaitingInfo {
                 cause,
                 message,
                 since: event.ts.clone(),
                 child_run_id: None,
+                dialog,
             });
         }
     }

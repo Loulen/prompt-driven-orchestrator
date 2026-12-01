@@ -5,8 +5,18 @@ import type { AwaitingInfo } from "../../../shared/generated/AwaitingInfo";
 import { useWaitingLabel } from "../../store/useWaitingLabel";
 
 /**
+ * What to do to answer a wait in the terminal: the frozen-pane hint, the
+ * spectator's, else `live` (the `declared` and `harness_dialog` causes).
+ */
+function replyHint(terminalLive: boolean, terminalSpectating: boolean, live: string): string {
+  if (!terminalLive) return "This pane is a snapshot: reopen the session to reply.";
+  if (terminalSpectating) return "Another browser has control of the terminal: take control to reply, then press Enter.";
+  return live;
+}
+
+/**
  * #588 / ADR-0069 — the awaiting-user banner of a NodeRun: one tinted line,
- * four contents keyed on `awaiting.cause`, what to do in the tooltip:
+ * five contents keyed on `awaiting.cause`, what to do in the tooltip:
  * - `declared` (A1/A2): « Question » and the agent's message verbatim; the
  *   Enter hint (the frozen-pane hint when no live socket, A4; « take control
  *   to reply » for a spectator, #870);
@@ -17,6 +27,9 @@ import { useWaitingLabel } from "../../store/useWaitingLabel";
  * - `children_pending`: a parent node gave its turn back and waits on its
  *   child runs (ADR-0064), with Open Orchestration; once a child failed, the
  *   failed variant: « N child runs failed » and Open, toward that child.
+ * - `harness_dialog` (CORE-400): the harness asks a question at start (« Claude
+ *   Code is asking you »), what to answer in the text, what follows each answer
+ *   in the tooltip; no action, the answer goes in the terminal.
  * `data-cause` is the assertion surface, the copy may move.
  */
 export default function AwaitingBanner({
@@ -51,6 +64,7 @@ export default function AwaitingBanner({
   let title: string;
   let text: string | undefined;
   let quote = false;
+  let wrapText = false;
   let actions: React.ReactNode = null;
   // What to do, in the tooltip: the banner itself says the fact only.
   let hint: string | null = null;
@@ -95,16 +109,21 @@ export default function AwaitingBanner({
         Open Orchestration
       </Button>
     );
+  } else if (cause === "harness_dialog") {
+    // CORE-400: the harness blocks on a dialog at start; the words are its
+    // table's, recorded with the wait. No action: the answer goes in the
+    // terminal below.
+    title = awaiting?.dialog?.title ?? "Awaiting you";
+    text = awaiting?.message ?? undefined;
+    // What to answer is read whole, never cut by a narrow panel.
+    wrapText = true;
+    hint = replyHint(terminalLive, terminalSpectating, awaiting?.dialog?.hint ?? "Answer in the terminal to resume.");
   } else {
     // `declared` — with or without a message.
     title = awaiting?.message ? "Question" : "Awaiting you";
     text = awaiting?.message ?? undefined;
     quote = true;
-    hint = !terminalLive
-      ? "This pane is a snapshot: reopen the session to reply."
-      : terminalSpectating
-        ? "Another browser has control of the terminal: take control to reply, then press Enter."
-        : "Reply in the terminal and press Enter to resume.";
+    hint = replyHint(terminalLive, terminalSpectating, "Reply in the terminal and press Enter to resume.");
   }
   return (
     <NodeBanner
@@ -112,6 +131,7 @@ export default function AwaitingBanner({
       title={title}
       text={text}
       quote={quote}
+      wrapText={wrapText}
       aside={waitingLabel && <span data-testid="awaiting-banner-since">{waitingLabel}</span>}
       actions={actions}
       testId="awaiting-banner"

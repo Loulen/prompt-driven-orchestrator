@@ -9,7 +9,8 @@
  * (`alertScope.ts`), since it may need the daemon.
  *
  * Alert on a **live** transition to a human wait:
- * - `node_awaiting_user` of cause `declared` (the agent ran `pdo wait-user`) or
+ * - `node_awaiting_user` of cause `declared` (the agent ran `pdo wait-user`),
+ *   `harness_dialog` (the harness asks at start, CORE-400) or
  *   `completion_not_released` (the daemon refused an unreleased completion);
  * - an incident park: `node_interrupted` or `run_interrupted`.
  *
@@ -83,7 +84,8 @@ export function waitingTransitionOf(msg: WsMessage): WaitingTransition | null {
     // The daemon's projection reads `cause`, else the binding marker's
     // `reason` slug, else a payload-less event as `declared`.
     const cause = payloadString(payload, "cause") ?? payloadString(payload, "reason") ?? "declared";
-    if (cause === "declared") {
+    // CORE-400: a harness's dialog at start asks its question as an agent would.
+    if (cause === "declared" || cause === "harness_dialog") {
       const message = payloadString(payload, "message");
       return { ...base, reason: message ? "question" : "declared", message };
     }

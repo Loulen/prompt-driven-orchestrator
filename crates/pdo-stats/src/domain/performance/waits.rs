@@ -40,7 +40,7 @@ mod tests {
     use pdo_run::domain::event::{Event, EventKind};
     use pdo_run::domain::state::{
         AWAITING_CAUSE_CHILD_AWAITING, AWAITING_CAUSE_COMPLETION_NOT_RELEASED,
-        AWAITING_CAUSE_DECLARED,
+        AWAITING_CAUSE_DECLARED, AWAITING_CAUSE_HARNESS_DIALOG,
     };
     use pretty_assertions::assert_eq;
     use serde_json::Value;
@@ -84,6 +84,18 @@ mod tests {
             event("10:10", EventKind::NodeCompleted, "chat", Value::Null),
         ];
         assert_eq!(waited(&events, "chat"), 3.0 * MIN);
+    }
+
+    #[test]
+    fn a_harness_dialog_at_start_is_a_wait_too() {
+        // CORE-400: the node waits on a person's answer to its harness.
+        let events = [
+            event("10:00", EventKind::NodeStarted, "chat", Value::Null),
+            awaiting("10:00", "chat", AWAITING_CAUSE_HARNESS_DIALOG),
+            event("10:02", EventKind::NodeResumed, "chat", Value::Null),
+            event("10:10", EventKind::NodeCompleted, "chat", Value::Null),
+        ];
+        assert_eq!(waited(&events, "chat"), 2.0 * MIN);
     }
 
     #[test]

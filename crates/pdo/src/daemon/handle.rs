@@ -38,6 +38,12 @@ impl DaemonHandle {
         run_stale_detection_supervised(&self.run).await;
     }
 
+    /// Run one pass of the harness dialog watch synchronously (CORE-400),
+    /// instead of racing its background tick.
+    pub async fn run_harness_dialog_tick(&self) {
+        pdo_run::application::harness_dialog::watch_dialogs(&self.run).await;
+    }
+
     /// Run the boot-recovery reconciliation pass synchronously. The daemon runs
     /// this once at startup; the seam lets integration tests drive it
     /// deterministically (orphaned Running node -> Failed at boot).

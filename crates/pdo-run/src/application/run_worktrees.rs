@@ -6,7 +6,7 @@
 //! [`Runs::forget_run`]; its presence from one look at the disk.
 
 use pdo_extension_api::RunWorktree;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 use crate::application::paths::effective_repo_of;
 use crate::domain::run_refs::tip_branch;

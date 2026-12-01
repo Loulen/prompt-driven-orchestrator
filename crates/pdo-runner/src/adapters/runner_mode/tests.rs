@@ -88,3 +88,88 @@ async fn a_closed_link_is_opened_again_and_the_runner_stops_only_when_it_cannot_
         "linked twice, then tried again"
     );
 }
+
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+#[test]
+fn a_clone_kept_by_the_runner_restarts_from_the_commit_the_daemon_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, bare, root) = (
+        dir.path().join("repo"),
+        dir.path().join("remote.git"),
+        dir.path().join("root"),
+    );
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    git(dir.path(), &["init", "-q", "--bare", "remote.git"]);
+    let run = "20261201-000001-abc0001";
+    let branch = format!("pdo/run-{run}");
+    git(&repo, &["branch", &branch]);
+    git(
+        &repo,
+        &[
+            "push",
+            "-q",
+            &bare.to_string_lossy(),
+            &format!("{branch}:{branch}"),
+        ],
+    );
+    let pushed = git(&repo, &["rev-parse", &branch]);
+    let prepare = crate::domain::contract::PrepareRun {
+        run_id: run.into(),
+        clone_url: bare.to_string_lossy().to_string(),
+        branch: branch.clone(),
+        fork_sha: Some(pushed.clone()),
+        git_env: vec![],
+        identity: Default::default(),
+        reset_to: None,
+    };
+    let workspace = super::handle::clone_run(&root, &prepare).unwrap();
+    let worktree = pdo_workspace::domain::worktree_layout::worktree_dir_for_run(&workspace, run);
+    assert_eq!(git(&worktree, &["rev-parse", "HEAD"]), pushed);
+
+    // The node commits there, never pushes; its Runner is lost and comes
+    // back with its disk.
+    git(
+        &worktree,
+        &["commit", "-q", "--allow-empty", "-m", "unpushed"],
+    );
+    assert_ne!(git(&worktree, &["rev-parse", "HEAD"]), pushed);
+    std::fs::write(worktree.join("left.txt"), "untracked").unwrap();
+    std::fs::create_dir_all(worktree.join(".pdo/artifacts")).unwrap();
+    std::fs::write(worktree.join(".pdo/artifacts/kept.md"), "output").unwrap();
+
+    let relaunch = crate::domain::contract::PrepareRun {
+        reset_to: Some(pushed.clone()),
+        ..prepare
+    };
+    super::handle::clone_run(&root, &relaunch).unwrap();
+    assert_eq!(
+        git(&worktree, &["rev-parse", "HEAD"]),
+        pushed,
+        "the relaunch starts from the last pushed commit"
+    );
+    assert!(!git(&worktree, &["log", "--format=%s"]).contains("unpushed"));
+    assert!(
+        !worktree.join("left.txt").exists(),
+        "what it left untracked goes"
+    );
+    assert!(
+        worktree.join(".pdo/artifacts/kept.md").exists(),
+        "its artifacts stay"
+    );
+}

@@ -92,14 +92,18 @@ impl RunnerRegistry {
                     );
                     Assignment::Embedded
                 });
+        // A Runner the provider named but the core does not keep: the
+        // provider is told at once, as for an Affectation forgotten later.
+        let overruled = |id: &RunnerId| self.tell_forgotten(&request.run_id, id);
         let runner = match answer {
             Assignment::Embedded => None,
-            Assignment::Runner(_) if request.sandboxed => {
+            Assignment::Runner(id) if request.sandboxed => {
                 warn!(
                     "run {}: a sandboxed Run stays on the embedded Runner, whatever the \
                      provider answers",
                     request.run_id
                 );
+                overruled(&id);
                 None
             }
             Assignment::Runner(id) => {
@@ -116,9 +120,13 @@ impl RunnerRegistry {
                             "run {}: Runner `{id}` cannot host it ({why}): embedded Runner",
                             request.run_id
                         );
+                        overruled(&id);
                         None
                     }
-                    None => None,
+                    None => {
+                        overruled(&id);
+                        None
+                    }
                 }
             }
         };
@@ -135,6 +143,33 @@ impl RunnerRegistry {
             }
             None => {
                 assignments.remove(run_id);
+            }
+        }
+    }
+
+    /// Forget the Affectation of `run_id`: its creation, or its relaunch on
+    /// a new Runner, failed after it. A Run that was on a provided Runner
+    /// leaves it, and its provider is told ([`RunnerProvider::forget`]) so
+    /// it frees what it reserved; a panic of the provider is a warning.
+    /// Nothing for a Run on the embedded Runner.
+    pub fn forget(&self, run_id: &str) {
+        let Some(runner) = self.assignments().remove(run_id) else {
+            return;
+        };
+        if let Some(provided) = self.provided_map().get(&runner).cloned() {
+            provided.drop_affectation(run_id);
+        }
+        self.tell_forgotten(run_id, &runner);
+    }
+
+    /// Tell the provider the Affectation of `run_id` to `runner` is
+    /// forgotten; a panic of the provider is a warning.
+    fn tell_forgotten(&self, run_id: &str, runner: &RunnerId) {
+        if let Some(provider) = &self.provider {
+            let told =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.forget(run_id)));
+            if told.is_err() {
+                warn!("the Runner provider panicked forgetting run {run_id} on `{runner}`");
             }
         }
     }

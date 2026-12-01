@@ -139,6 +139,13 @@ pub trait FrameLink: Send + Sync {
     /// Send one frame to the other end. Must not block for long: queue it.
     /// `Err` when the link is down; the core resends what must arrive once it
     /// is back.
+    ///
+    /// The core may call it from any thread, and then wait for the reply on
+    /// that same thread: never from a worker of the daemon's tokio runtime,
+    /// so a link whose `send` wakes a task of that runtime (a writer task fed
+    /// by a channel) gets its frame written while the core waits. A caller of
+    /// the core that waits for a Runner's reply from async code moves off the
+    /// runtime's workers first (`spawn_blocking`).
     fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown>;
 
     /// Close the link. Nothing by default.
@@ -176,6 +183,15 @@ pub trait RunnerProvider: Send + Sync {
         runner: &RunnerId,
         inbound: Arc<dyn FrameSink>,
     ) -> Result<Box<dyn FrameLink>, String>;
+
+    /// The core forgot the Affectation of `run_id` it got from
+    /// [`assign`](Self::assign): the creation of the Run (or its relaunch on
+    /// a new Runner) failed after it, or the core did not keep the Runner
+    /// named (a sandboxed Run, a repository it cannot host, a Runner it
+    /// cannot reach), and nothing of the Run runs on that Runner. Free what the provider reserved for it (a place on
+    /// the Runner). Called at most once per Affectation, never for an
+    /// [`Assignment::Embedded`] answer. Nothing by default.
+    fn forget(&self, _run_id: &str) {}
 }
 
 /// The command line of `pdo runner`, after `runner`: what the extension reads

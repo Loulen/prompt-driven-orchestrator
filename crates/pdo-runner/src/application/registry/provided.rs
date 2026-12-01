@@ -24,6 +24,10 @@ pub trait ProvidedRunner: Runner {
     /// its workspace is made.
     fn adopt(&self, run_id: &str, actor: Option<pdo_extension_api::Actor>);
 
+    /// The Run's Affectation to it was forgotten (its creation failed): drop
+    /// what the daemon knew of the Run there.
+    fn drop_affectation(&self, run_id: &str);
+
     /// The Run is already cloned there under `workspace_root` (a daemon
     /// restart reading its `RunAssigned`).
     fn restore(&self, run_id: &str, daemon_root: &Path, workspace_root: &Path);

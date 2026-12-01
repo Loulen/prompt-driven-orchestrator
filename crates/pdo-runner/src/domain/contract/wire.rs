@@ -262,6 +262,12 @@ pub struct PrepareRun {
     /// Who signs the commits the Runner makes.
     #[serde(default)]
     pub identity: CommitIdentity,
+    /// On a relaunch after the Run's Runner was lost: the last commit pushed
+    /// on the Run's branch, the daemon's mirror reset to it. A clone the
+    /// Runner kept is reset to it too, dropping what was never pushed; a
+    /// fresh clone is already there. `None` at the Run's creation.
+    #[serde(default)]
+    pub reset_to: Option<String>,
 }
 
 /// The Runner's answer to [`PrepareRun`]: where it put the Run. Every path
@@ -416,6 +422,7 @@ mod tests {
                 fork_sha: Some("abc".into()),
                 git_env: vec![("GIT_X".into(), "1".into())],
                 identity: CommitIdentity::default(),
+                reset_to: Some("abc".into()),
             }),
             RunnerRequest::CreateSecondarySnapshot {
                 url: "/s.git".into(),

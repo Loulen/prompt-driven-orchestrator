@@ -4,10 +4,12 @@
 //! takes back what was already made: a refused Run leaves nothing behind.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use axum::http::StatusCode;
 use pdo_runner::application::workspaces::Workspaces;
+use pdo_runner::application::Runner;
 use pdo_workspace::domain::provisioning::ProvisioningPlan;
 use pdo_workspace::domain::worktree_layout::{secondary_snapshot_path, worktree_dir_for_run};
 use tracing::{error, warn};
@@ -49,22 +51,53 @@ pub(super) async fn materialize(
     let worktree_dir = worktree_dir_for_run(run_repo_root, run_id);
     let branch_name = format!("pdo/run-{run_id}");
 
-    let runner = state.runner();
-    if let Err(e) = runner.create_worktree(
-        run_repo_root,
-        &worktree_dir,
-        &branch_name,
-        &target.source_ref,
-    ) {
-        error!("failed to create worktree: {e}");
+    // Every call to the Runner below waits for its reply: a provided Runner
+    // answers over a link, off the runtime's workers (`on_runner`).
+    let runner = state.runner_link().runner();
+    let reap = || {
+        let (repo, worktree, branch) = (
+            run_repo_root.clone(),
+            worktree_dir.clone(),
+            branch_name.clone(),
+        );
+        on_runner(runner, move |r| {
+            reap_orphan_run_worktree(r, &repo, &worktree, &branch)
+        })
+    };
+    let created = {
+        let (repo, worktree, branch, source) = (
+            run_repo_root.clone(),
+            worktree_dir.clone(),
+            branch_name.clone(),
+            target.source_ref.clone(),
+        );
+        on_runner(runner, move |r| {
+            r.create_worktree(&repo, &worktree, &branch, &source)
+        })
+        .await
+    };
+    if let Err(e) = created {
+        error!("failed to create worktree: {e:#}");
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
-            serde_json::json!({ "error": format!("worktree creation failed: {e}") }),
+            serde_json::json!({ "error": format!("worktree creation failed: {e:#}") }),
         ));
     }
 
-    if let Err(e) = runner.provision_missing(run_repo_root, &worktree_dir, provisioning_plan) {
-        reap_orphan_run_worktree(runner, run_repo_root, &worktree_dir, &branch_name);
+    let provisioned = {
+        let (repo, worktree, plan) = (
+            run_repo_root.clone(),
+            worktree_dir.clone(),
+            provisioning_plan.clone(),
+        );
+        on_runner(runner, move |r| {
+            r.provision_missing(&repo, &worktree, &plan)
+        })
+        .await
+    };
+    if let Err(e) = provisioned {
+        error!("failed to provision the Run's worktree: {e:#}");
+        reap().await;
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({
@@ -102,7 +135,7 @@ pub(super) async fn materialize(
         }
         Err(e) => {
             let _ = state.skills.withdraw(run_repo_root, run_id);
-            reap_orphan_run_worktree(runner, run_repo_root, &worktree_dir, &branch_name);
+            reap().await;
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 serde_json::json!({
@@ -120,18 +153,33 @@ pub(super) async fn materialize(
     // path with no new mount. A failure fails the Run loud before `RunStarted`;
     // otherwise a missing snapshot would silently starve every node reading it.
     let mut created_secondary_snapshots: Vec<(String, PathBuf)> = Vec::new();
+    let remove_snapshots = |created: Vec<(String, PathBuf)>| {
+        on_runner(runner, move |r| {
+            for (repo, snapshot) in &created {
+                r.remove_secondary_snapshot(Path::new(repo), snapshot);
+            }
+        })
+    };
     for pin in &target.secondary_pins {
         let dest = secondary_snapshot_path(run_repo_root, run_id, &pin.alias);
-        if let Err(e) = runner.create_secondary_snapshot(Path::new(&pin.repo), &dest, &pin.sha) {
-            error!("failed to create secondary snapshot for {}: {e}", pin.repo);
-            for (repo, snapshot) in &created_secondary_snapshots {
-                runner.remove_secondary_snapshot(Path::new(repo), snapshot);
-            }
-            reap_orphan_run_worktree(runner, run_repo_root, &worktree_dir, &branch_name);
+        let snapshot = {
+            let (repo, dest, sha) = (pin.repo.clone(), dest.clone(), pin.sha.clone());
+            on_runner(runner, move |r| {
+                r.create_secondary_snapshot(Path::new(&repo), &dest, &sha)
+            })
+            .await
+        };
+        if let Err(e) = snapshot {
+            error!(
+                "failed to create secondary snapshot for {}: {e:#}",
+                pin.repo
+            );
+            remove_snapshots(created_secondary_snapshots).await;
+            reap().await;
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 serde_json::json!({
-                    "error": format!("secondary snapshot creation failed for {}: {e}", pin.repo)
+                    "error": format!("secondary snapshot creation failed for {}: {e:#}", pin.repo)
                 }),
             ));
         }
@@ -139,11 +187,9 @@ pub(super) async fn materialize(
     }
 
     if let Err(e) = append_event(state, &started.event).await {
-        error!("failed to append run_started: {e}");
-        for (repo, snapshot) in &created_secondary_snapshots {
-            runner.remove_secondary_snapshot(Path::new(repo), snapshot);
-        }
-        reap_orphan_run_worktree(runner, run_repo_root, &worktree_dir, &branch_name);
+        error!("failed to append run_started: {e:#}");
+        remove_snapshots(created_secondary_snapshots).await;
+        reap().await;
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({ "error": "event log error" }),
@@ -184,6 +230,20 @@ pub(super) async fn materialize(
         }
     }
     Ok(worktree_dir)
+}
+
+/// Run `work` on the Runner from a blocking thread: a provided Runner waits
+/// for its reply on the calling thread, which must not be a worker of the
+/// runtime (see `FrameLink::send`). The embedded one costs a thread hop.
+async fn on_runner<T: Send + 'static>(
+    runner: &Arc<dyn Runner>,
+    work: impl FnOnce(&dyn Runner) -> T + Send + 'static,
+) -> T {
+    let runner = runner.clone();
+    match tokio::task::spawn_blocking(move || work(runner.as_ref())).await {
+        Ok(done) => done,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
 }
 
 pub(crate) fn copy_pipeline_to_run(

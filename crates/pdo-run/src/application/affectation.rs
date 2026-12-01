@@ -90,9 +90,10 @@ pub(crate) async fn record_assignment(
     }
 }
 
-/// The Run creation failed after its Affectation: forget it.
+/// The Run creation failed after its Affectation: forget it, and tell the
+/// provider that assigned it ([`RunnerProvider::forget`](pdo_extension_api::RunnerProvider::forget)).
 pub(crate) fn forget_assignment(runs: &Runs, run_id: &str) {
-    runs.runners().record(run_id, None);
+    runs.runners().forget(run_id);
 }
 
 impl Runs {
@@ -254,9 +255,17 @@ impl Runs {
             .relaunching(Some(lost_id.clone()));
         let affectation = runners.assign(&request, &repo);
         if let Some(new) = &affectation.runner {
+            // A Runner that cannot take the Run: its Affectation is forgotten
+            // (its provider told), the Run stays on the lost one, and the
+            // next relaunch asks again.
+            let forget = |why: String| {
+                runners.forget(run_id);
+                runners.record(run_id, Some(lost_id.clone()));
+                why
+            };
             let provided = runners
                 .fresh(new)
-                .ok_or_else(|| format!("the Runner `{new}` cannot be reached"))?;
+                .ok_or_else(|| forget(format!("the Runner `{new}` cannot be reached")))?;
             let secondaries: Vec<(PathBuf, PathBuf, String)> = state
                 .target_repos
                 .iter()
@@ -273,8 +282,8 @@ impl Runs {
             let (run, root) = (run_id.to_string(), repo.clone());
             tokio::task::spawn_blocking(move || provided.take_over(&run, &root, &secondaries))
                 .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| format!("the Runner `{new}` could not take the Run: {e:#}"))?;
+                .map_err(|e| forget(e.to_string()))?
+                .map_err(|e| forget(format!("the Runner `{new}` could not take the Run: {e:#}")))?;
         }
         info!(
             "run {run_id}: relaunched from lost Runner `{lost}` onto {}",

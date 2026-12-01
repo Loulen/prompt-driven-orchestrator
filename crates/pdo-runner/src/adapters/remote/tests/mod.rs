@@ -2,6 +2,7 @@
 //! against a fake Runner end that answers the wire in process.
 
 mod fake;
+mod reconciled;
 
 use fake::*;
 

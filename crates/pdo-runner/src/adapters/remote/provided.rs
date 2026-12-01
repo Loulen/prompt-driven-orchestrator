@@ -42,6 +42,10 @@ impl ProvidedRunner for RemoteRunner {
         );
     }
 
+    fn drop_affectation(&self, run_id: &str) {
+        self.state().runs.remove(run_id);
+    }
+
     fn restore(&self, run_id: &str, daemon_root: &Path, workspace_root: &Path) {
         let mut state = self.state();
         let run = state.runs.entry(run_id.to_string()).or_default();
@@ -180,14 +184,18 @@ impl ProvidedRunner for RemoteRunner {
         let branch = format!("pdo/run-{run_id}");
         let worktree =
             pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
+        // The mirror was reset to the last pushed commit: the Runner starts
+        // from it too, even from a clone it kept.
+        let head = self.wiring.local.rev_parse(&worktree, "HEAD");
         let value = self.request(
             RunnerRequest::PrepareRun(PrepareRun {
                 run_id: run_id.to_string(),
                 clone_url: url.clone(),
                 branch,
-                fork_sha: self.wiring.local.rev_parse(&worktree, "HEAD"),
+                fork_sha: head.clone(),
                 git_env: self.git_env(run_id, &url, true),
                 identity: Default::default(),
+                reset_to: head,
             }),
             self.wiring.timeouts.long,
         )?;

@@ -1,0 +1,157 @@
+//! Creating a Run on a Runner an extension provides, safely:
+//!
+//! - a provider whose link writes from a task of the daemon's tokio runtime
+//!   (its `send` only wakes that task) gets its frames while a Run is
+//!   created, on a multi-thread runtime;
+//! - a clone the Runner refuses refuses the Run with the cause git gave, and
+//!   the provider is told to forget its Affectation;
+//! - a node relaunched on the same Runner, come back with its disk, starts
+//!   again from the last pushed commit, not from what it committed unpushed.
+
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::common::flow::git;
+use crate::provided_runner::{
+    create_run, events, fixture, remote_branch, script, wait_for, wait_node, worktree, PIPELINE,
+};
+use crate::test_extension::runners::RUNNER;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_written_from_a_task_of_the_daemons_runtime_carries_the_creation_of_a_run() {
+    let f = fixture([script("a"), script("b")], |setup| setup.writer_task = true).await;
+    let run_id = create_run(&f.daemon).await;
+    let run = wait_for(
+        &f.daemon,
+        &run_id,
+        "the Run to complete",
+        Duration::from_secs(90),
+        |r| r["status"] == "completed" || r["status"] == "failed",
+    )
+    .await;
+    assert_eq!(run["status"], "completed", "{run:#}");
+    assert_eq!(run["runner"], RUNNER, "{run:#}");
+    assert!(remote_branch(f.daemon.repo_root(), &run_id).is_some());
+}
+
+#[tokio::test]
+async fn a_clone_the_runner_refuses_refuses_the_run_with_its_cause_and_forgets_its_affectation() {
+    let f = fixture([script("a"), script("b")], |setup| {
+        // The Runner's git refuses every local repository: its clone fails.
+        std::fs::create_dir_all(&setup.home).unwrap();
+        std::fs::write(
+            setup.home.join(".gitconfig"),
+            "[user]\n\temail = runner@example.com\n\tname = Runner\n\
+             [protocol \"file\"]\n\tallow = never\n",
+        )
+        .unwrap();
+    })
+    .await;
+    let resp = reqwest::Client::new()
+        .post(format!("{}/runs", f.daemon.url()))
+        .json(&json!({
+            "pipeline": PIPELINE,
+            "input": "hello",
+            "target_repo": f.daemon.target_repo(),
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap();
+    assert!(!status.is_success(), "{status}: {body}");
+    let error = body["error"].as_str().unwrap_or_default();
+    assert!(
+        error.contains("could not take the Run") && error.contains("transport 'file' not allowed"),
+        "the refusal carries git's cause: {error}"
+    );
+
+    let asked = f.control.runners.requests();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(
+        f.control.runners.forgotten(),
+        vec![asked[0].run_id.clone()],
+        "the provider frees the Run's place"
+    );
+}
+
+/// `b`, on its first attempt, commits without pushing and hangs; after
+/// that, it finishes. The mark lives beside the Run's worktree, untracked.
+const COMMITS_UNPUSHED_THEN_HANGS: &str = "#!/usr/bin/env bash\nset -euo pipefail\n\
+     if [ ! -f ../attempted ]; then\n\
+       touch ../attempted\n\
+       echo unpushed > unpushed.txt\n\
+       git add unpushed.txt\n\
+       git commit -q -m unpushed\n\
+       sleep 600\n\
+     fi\n\
+     echo 'b was here' > b.txt\n\
+     printf 'output of b on %s\\n' \"$(pwd)\" > \"$PDO_OUTPUT_OUT\"\n";
+
+#[tokio::test]
+async fn a_node_relaunched_on_its_runner_back_with_its_disk_starts_from_the_last_pushed_commit() {
+    let f = fixture(
+        [script("a"), COMMITS_UNPUSHED_THEN_HANGS.to_string()],
+        |setup| setup.relaunch_to = Some(RUNNER.to_string()),
+    )
+    .await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "a", "completed").await;
+    wait_node(&f.daemon, &run_id, "b", "running").await;
+    let pushed = remote_branch(f.daemon.repo_root(), &run_id).expect("a's commit pushed");
+    let clone = crate::provided_runner::runner_worktree(&f.daemon, &run_id).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while !git(&clone, &["log", "--format=%s", "-1"]).contains("unpushed") {
+        assert!(std::time::Instant::now() < deadline, "b never committed");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    f.control.runners.kill(RUNNER);
+    wait_for(
+        &f.daemon,
+        &run_id,
+        "b interrupted",
+        Duration::from_secs(30),
+        |r| r["nodes"]["b"]["status"] == "interrupted",
+    )
+    .await;
+    let resp = reqwest::Client::new()
+        .post(format!("{}/runs/{run_id}/commands", f.daemon.url()))
+        .json(&json!({ "kind": "recover_node", "node_id": "b", "iter": 1 }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    assert!(status.is_success(), "{status}: {body}");
+
+    let run = wait_for(
+        &f.daemon,
+        &run_id,
+        "the Run to complete",
+        Duration::from_secs(90),
+        |r| r["status"] == "completed" || r["status"] == "failed",
+    )
+    .await;
+    assert_eq!(run["status"], "completed", "{run:#}");
+    assert_eq!(
+        run["runner"], RUNNER,
+        "relaunched on the same Runner: {run:#}"
+    );
+    let relaunched = events(&f.daemon, &run_id)
+        .await
+        .into_iter()
+        .rfind(|e| e["kind"] == "run_assigned")
+        .unwrap();
+    assert_eq!(relaunched["payload"]["relaunch_of"], RUNNER);
+
+    // b ran again on top of the commit pushed before the loss: the unpushed
+    // one is gone, on the Runner as in the mirror.
+    for tree in [worktree(&f.daemon, &run_id), clone] {
+        assert_eq!(git(&tree, &["rev-parse", "HEAD~1"]), pushed, "{tree:?}");
+        let log = git(&tree, &["log", "--format=%s"]);
+        assert!(!log.contains("unpushed"), "{tree:?}: {log}");
+        assert!(!tree.join("unpushed.txt").exists(), "{tree:?}");
+    }
+}

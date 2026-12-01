@@ -199,7 +199,8 @@ relancé seul (ADR-0049). `recover_node`, `restart_node` et la relance d'un nœu
 demandent une nouvelle Affectation (`relaunch_of`), ramènent le miroir au dernier commit poussé,
 clonent le Run sur le nouveau Runner (ou gardent le miroir comme worktree du Runner embarqué),
 inscrivent `RunAssigned`, puis redémarrent le nœud : jamais de reattach, la conversation est restée
-sur la machine perdue. Le travail non poussé de ce nœud est perdu.
+sur la machine perdue. Le travail non poussé de ce nœud est perdu (même sur le même Runner revenu,
+point 21).
 
 **18. Le processus `pdo runner` survit à une coupure ; il ne fait pas confiance au daemon, ni
 l'inverse.** Quand son lien se ferme, il redemande un lien à ses extensions pendant `--reconnect-ms`
@@ -210,6 +211,29 @@ sous le dossier de ses transcripts, jamais au travers d'un lien symbolique, et i
 envoyés. Une copie de Fin de nœud renvoyée par le minuteur du Runner avant que le nœud soit réglé
 n'est ni inscrite ni acquittée : la livraison l'applique. L'URL du daemon dans un prompt ou un
 environnement est réécrite vers le relais du Runner.
+
+## Amendement CORE-391 : une création sûre sur un Runner fourni
+
+**19. Attendre un Runner fourni ne tient pas un worker du runtime.** Un appel synchrone qui attend
+la réponse d'un Runner fourni (création du worktree, provisionnement, `Hello` du lien…) ne se fait
+pas depuis un worker du runtime tokio du daemon : la création d'un Run passe par
+`spawn_blocking`, et l'attente du `RemoteRunner` quitte le worker (`block_in_place`) pour un
+appelant qui l'aurait oublié. Un `FrameLink::send` qui réveille une tâche de ce runtime (un
+écrivain nourri par un canal) voit sa tâche tourner pendant l'attente, au lieu de rester derrière
+le worker bloqué jusqu'au délai.
+
+**20. Une Affectation oubliée est dite au fournisseur.** `RunnerProvider::forget(run_id)`
+(méthode par défaut vide, rétrocompatible) est appelée quand le core abandonne l'Affectation que
+le fournisseur a donnée : création échouée après elle, relance qui n'a pas pu prendre le Run, ou
+Runner nommé que le core ne garde pas (Run sandboxé, dépôt sans `origin`, Runner injoignable).
+Pas d'événement au journal : le Run n'existe pas, ou garde son Runner perdu. Le refus porte la
+chaîne complète des causes (`{e:#}`).
+
+**21. Une relance sur le même Runner repart du commit poussé.** `PrepareRun` porte `reset_to` :
+à la relance, le commit au bout duquel le daemon a remis son miroir. Un Runner revenu avec son
+disque remet son clone à ce commit (`reset --hard`, puis `clean` hors `.pdo`), et le commit qu'il
+n'avait pas poussé disparaît, comme les fichiers non suivis laissés par le nœud : le Runner et le daemon repartent du même état. Champ optionnel : un pair qui l'ignore
+garde l'ancien comportement, sans changer de protocole.
 
 ### Conséquences
 

@@ -39,6 +39,21 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   a node run on a provided Runner opens in the node detail, with the paths the agent read.
 - The runner contract speaks protocol 2: a peer speaking only protocol 1 is refused at the
   opening.
+- New seam (extension API 0.41): `RunnerProvider::forget(run_id)`, empty by default. The core
+  calls it when it drops an Affectation the provider gave, because the creation of the Run (or
+  its relaunch on a new Runner) failed after it, or because it did not keep the Runner named (a
+  sandboxed Run, a repository without `origin`): the provider frees the Run's place. A provider
+  that does not implement it compiles and behaves as before.
+- Creating a Run on a provided Runner no longer holds a worker of the daemon's runtime while it
+  waits for the Runner: a provider whose `FrameLink::send` wakes a tokio task (a writer fed by a
+  channel) gets its frames during the creation instead of timing out. `FrameLink::send`
+  documents it.
+- A Run creation the Runner refuses (a clone that fails, a provisioning, a secondary
+  repository) answers and logs the whole chain of causes, git's message included.
+- A node relaunched on the same provided Runner, come back with its disk, starts again from the
+  last pushed commit: the Runner resets its clone to the commit the daemon reset its mirror to
+  (`PrepareRun::reset_to` on the runner contract): a commit it never pushed, and the files the
+  node left untracked, are dropped.
 ## 2.100.0
 
 - Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,

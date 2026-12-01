@@ -113,6 +113,11 @@ mod provided_runner;
 #[path = "provided_runner_sessions.rs"]
 mod provided_runner_sessions;
 
+// Creating a Run there safely: a link written from a tokio task, a refused
+// clone with its cause, a relaunch from the last pushed commit (CORE-391).
+#[path = "provided_runner_creation.rs"]
+mod provided_runner_creation;
+
 #[path = "extension_mutation_routes.rs"]
 mod extension_mutation_routes;
 

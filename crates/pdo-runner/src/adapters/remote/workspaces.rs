@@ -52,6 +52,7 @@ impl Workspaces for RemoteRunner {
                     fork_sha: self.wiring.local.rev_parse(worktree_dir, "HEAD"),
                     git_env: self.git_env(&run_id, &url, true),
                     identity: Default::default(),
+                    reset_to: None,
                 }),
                 self.wiring.timeouts.long,
             )?;

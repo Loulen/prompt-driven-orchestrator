@@ -14,6 +14,10 @@
 //! - When the child exits (killed by [`Runners::kill`], or on its own), the
 //!   link closes and the provider declares the Runner lost through its
 //!   `Host::runner_lost`.
+//! - **`forget`**: recorded ([`Runners::forgotten`]).
+//! - With [`RunnerSetup::writer_task`], the daemon's end of the link writes
+//!   from a task of the daemon's tokio runtime, fed by a channel: its `send`
+//!   only wakes that task.
 //! - **`runner_transport`** (in the child): connects to the address
 //!   `--connect` names.
 
@@ -52,6 +56,8 @@ pub struct RunnerSetup {
     pub relaunch_to: Option<String>,
     /// How long an agent's `pdo complete` waits for the daemon on the Runner.
     pub completion_wait_ms: u64,
+    /// The daemon's end writes from a tokio task its `send` wakes.
+    pub writer_task: bool,
 }
 
 impl RunnerSetup {
@@ -62,6 +68,7 @@ impl RunnerSetup {
             tmux_cmd: None,
             relaunch_to: None,
             completion_wait_ms: 120_000,
+            writer_task: false,
         }
     }
 }
@@ -76,6 +83,7 @@ struct Spawned {
 pub struct Runners {
     setup: Arc<Mutex<Option<RunnerSetup>>>,
     requests: Arc<Mutex<Vec<AssignmentRequest>>>,
+    forgotten: Arc<Mutex<Vec<String>>>,
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
 }
@@ -89,6 +97,11 @@ impl Runners {
     /// Every Affectation the core asked, in order.
     pub fn requests(&self) -> Vec<AssignmentRequest> {
         self.requests.lock().unwrap().clone()
+    }
+
+    /// Every Run whose Affectation the core told the provider to forget.
+    pub fn forgotten(&self) -> Vec<String> {
+        self.forgotten.lock().unwrap().clone()
     }
 
     /// Drop every frame both ways (`true`) or carry them again (`false`).
@@ -230,6 +243,11 @@ impl RunnerProvider for Provider {
         stream.set_nonblocking(false).map_err(|e| e.to_string())?;
         let cut = Arc::new(AtomicBool::new(false));
         let link = TcpLink::over(stream, inbound.clone(), cut.clone())?;
+        let link: Box<dyn FrameLink> = if setup.writer_task {
+            Box::new(TaskLink::over(link)?)
+        } else {
+            Box::new(link)
+        };
 
         // The process gone: the link closes, the Runner is declared lost.
         let (watched, host, name) = (child.clone(), self.0.host.clone(), runner.clone());
@@ -249,7 +267,48 @@ impl RunnerProvider for Provider {
             .lock()
             .unwrap()
             .insert(runner.clone(), Spawned { child, cut });
-        Ok(Box::new(link))
+        Ok(link)
+    }
+
+    fn forget(&self, run_id: &str) {
+        self.0.forgotten.lock().unwrap().push(run_id.to_string());
+    }
+}
+
+/// A link that writes from a task of the daemon's tokio runtime: `send` only
+/// queues the frame and wakes the task.
+struct TaskLink {
+    queue: tokio::sync::mpsc::UnboundedSender<RunnerFrame>,
+    inner: Arc<TcpLink>,
+}
+
+impl TaskLink {
+    fn over(link: TcpLink) -> Result<Self, String> {
+        let runtime = tokio::runtime::Handle::try_current()
+            .map_err(|_| "no tokio runtime to write from".to_string())?;
+        let inner = Arc::new(link);
+        let (queue, mut frames) = tokio::sync::mpsc::unbounded_channel::<RunnerFrame>();
+        let writer = inner.clone();
+        runtime.spawn(async move {
+            while let Some(frame) = frames.recv().await {
+                if writer.send(frame).is_err() {
+                    return;
+                }
+            }
+        });
+        Ok(Self { queue, inner })
+    }
+}
+
+impl FrameLink for TaskLink {
+    fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
+        self.queue
+            .send(frame)
+            .map_err(|_| LinkDown("the writer task stopped".into()))
+    }
+
+    fn close(&self) {
+        self.inner.close();
     }
 }
 

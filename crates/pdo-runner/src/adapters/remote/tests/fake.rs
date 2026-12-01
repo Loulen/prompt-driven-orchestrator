@@ -29,6 +29,11 @@ pub(super) struct FakeEnd {
     pub(super) reachable: Mutex<bool>,
     pub(super) assign_to: Mutex<Option<String>>,
     pub(super) panics: Mutex<bool>,
+    /// The Runs the core told the provider to forget.
+    pub(super) forgotten: Mutex<Vec<String>>,
+    /// The link hands every frame to a tokio task that answers it, as a
+    /// provider with a writer task does.
+    pub(super) through_tokio: Mutex<bool>,
 }
 
 impl FakeEnd {
@@ -113,7 +118,30 @@ impl RunnerProvider for FakeProvider {
             return Err("unreachable".into());
         }
         *self.0.inbound.lock().unwrap() = Some(inbound);
+        if *self.0.through_tokio.lock().unwrap() {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<RunnerFrame>();
+            let writer = FakeLink(self.0.clone());
+            tokio::runtime::Handle::current().spawn(async move {
+                while let Some(frame) = rx.recv().await {
+                    let _ = writer.send(frame);
+                }
+            });
+            return Ok(Box::new(TokioLink(tx)));
+        }
         Ok(Box::new(FakeLink(self.0.clone())))
+    }
+
+    fn forget(&self, run_id: &str) {
+        self.0.forgotten.lock().unwrap().push(run_id.to_string());
+    }
+}
+
+/// A link whose `send` only wakes the task that writes.
+pub(super) struct TokioLink(tokio::sync::mpsc::UnboundedSender<RunnerFrame>);
+
+impl FrameLink for TokioLink {
+    fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
+        self.0.send(frame).map_err(|e| LinkDown(e.to_string()))
     }
 }
 

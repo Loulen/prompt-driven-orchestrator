@@ -956,6 +956,12 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   - `open_link(&RunnerId, inbound) -> Box<dyn FrameLink>`: a link to that Runner, at its first
     command and again after the link closed. Frames from the Runner go to `inbound`
     (`FrameSink::frame`), and `FrameSink::closed` says the link is gone.
+  - `forget(run_id)` (default: nothing): the core dropped the Affectation it got for `run_id`,
+    because the creation of the Run (or its relaunch on a new Runner) failed after it (a clone
+    the Runner refused, for instance), or because it did not keep the Runner you named (a
+    sandboxed Run, a repository without `origin`). Free what you reserved for the Run (its place on the
+    Runner). Never called after an `Embedded` answer, at most once per Affectation; a provider that does not
+    implement it compiles and works as before.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
   its extensions; with none answering, it refuses to start. Only `manifest` is called there
@@ -969,13 +975,18 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
 - **`RunnerFrame { protocol, body }`** is what travels. The extension carries it as it is (one
   JSON line per frame, for instance) and never reads `body`: both ends are the core's, and the
   core resends what must arrive (a node end, a completion) until the other end acknowledges it.
-  `FrameLink::send` must not block for long; answer `Err(LinkDown)` when the link is down.
+  `FrameLink::send` must not block for long; answer `Err(LinkDown)` when the link is down. The
+  core never calls it from a worker of the daemon's tokio runtime while it waits for the reply
+  on the same thread: a `send` that hands the frame to a task of that runtime (a writer task fed
+  by a channel) is safe.
 - **`Host::runner_lost(&RunnerId, detail)`**: the Runner is gone (its machine, its process). Every
   live node of the Runs on it is interrupted with the reason code `runner_lost`, and each of its
   Runs records the loss (`run_assigned` with `lost`); nothing is relaunched by itself, and the next
   launch of a node of such a Run moves it first. Relaunching one asks for a new Affectation (`relaunch_of` set), resets the
   daemon's copy of the Run to the last commit the lost Runner pushed, and starts the node again
-  on the new Runner, or on the embedded one.
+  on the new Runner, or on the embedded one. A Runner that comes back with its disk (the same
+  name, its clone kept) resets its clone to that same commit: a commit it made but never pushed
+  is dropped, the Runner and the daemon start again from the same state.
 
 What a Run on a provided Runner does differently:
 

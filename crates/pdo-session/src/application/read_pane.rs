@@ -78,7 +78,7 @@ impl ReadPane {
         // persisted on the terminal transition. Never resurrect the session for a
         // terminal iteration — a pane request must not violate the
         // one-live-iteration invariant.
-        let snapshot_path = pane_snapshot_path(&target.repo_root, run_id, node_id, iter);
+        let snapshot_path = pane_snapshot_path(&target.run_dir, node_id, iter);
         if target.terminal || target.interrupted {
             if let Ok(content) = std::fs::read_to_string(&snapshot_path) {
                 return Ok((session, Pane::new(content, PaneSource::Snapshot, stale)));

@@ -115,7 +115,8 @@ pub trait Workspaces: Send + Sync {
     /// kept until the decision side acknowledges it.
     fn deliver_node(&self, request: DeliverRequest) -> BoxFuture<'_, anyhow::Result<Sequenced>>;
 
-    /// Remove a Run's worktrees and branches (`pdo/run-<id>`, `pdo/sub-<id>*`)
+    /// Remove a Run's worktrees (under its run dir `run_dir`, wherever the
+    /// Racine des Runs put it) and branches (`pdo/run-<id>`, `pdo/sub-<id>*`)
     /// from its repository. Best-effort.
-    fn remove_run_workspace(&self, repo_root: &Path, run_id: &str);
+    fn remove_run_workspace(&self, repo_root: &Path, run_dir: &Path, run_id: &str);
 }

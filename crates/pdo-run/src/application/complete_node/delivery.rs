@@ -11,7 +11,7 @@ use pdo_runner::application::workspaces::{DeliverRequest, ADOPTION_RULE};
 use pdo_runner::domain::contract::{Delivery, RunnerEvent, Sequenced};
 use pdo_runner::domain::guarantees::Admission;
 use pdo_workspace::domain::worktree_layout::{
-    secondary_snapshot_path, sub_worktree_branch, sub_worktree_path,
+    secondary_snapshot_in, sub_worktree_branch, sub_worktree_in,
 };
 
 use super::*;
@@ -32,7 +32,7 @@ use crate::Runs;
 /// pure and IO-free.
 pub fn secondary_repos_dirtied_refusal(
     reads: &dyn pdo_runner::application::reads::Reads,
-    repo_root: &Path,
+    run_dir: &Path,
     run_id: &str,
     run_state: &state::RunState,
 ) -> Option<completion_refusal::CompletionRefusal> {
@@ -43,7 +43,7 @@ pub fn secondary_repos_dirtied_refusal(
         if !pin.read_only {
             continue;
         }
-        let snapshot = secondary_snapshot_path(repo_root, run_id, &pin.alias);
+        let snapshot = secondary_snapshot_in(run_dir, &pin.alias);
         if !snapshot.exists() {
             continue;
         }
@@ -102,18 +102,18 @@ pub async fn deliver_node_run(
     state: &Arc<Runs>,
     events: &[event::Event],
     run_state: &state::RunState,
-    repo_root: &std::path::Path,
     worktree_dir: &std::path::Path,
     run_id: &str,
     node_id: &str,
     iter: i64,
 ) -> Result<Option<Sequenced>, completion_refusal::CompletionRefusal> {
+    let run_dir = crate::application::paths::run_dir(state, run_state);
     let runner = state.runner();
     // #653/ADR-0060: where the NodeRun WORKED, read from its frozen isolation —
     // not from a type that no longer implies a working directory.
     let isolated = node_run_isolation(events, run_state, node_id, iter);
     let node_worktree_dir = if isolated {
-        sub_worktree_path(repo_root, run_id, node_id, iter)
+        sub_worktree_in(&run_dir, node_id, iter)
     } else {
         worktree_dir.to_path_buf()
     };
@@ -195,7 +195,7 @@ pub async fn deliver_node_run(
             let _ = append_event(state, &interrupt_event).await;
             reap_dead_node_after_run_failure(
                 state,
-                repo_root,
+                &run_dir,
                 run_id,
                 node_id,
                 iter,
@@ -363,7 +363,7 @@ pub async fn deliver_node_run(
             warn!("Merge conflict for node {node_id} in run {run_id}: {reason}");
             reap_dead_node_after_run_failure(
                 state,
-                repo_root,
+                &run_dir,
                 run_id,
                 node_id,
                 iter,
@@ -461,6 +461,7 @@ mod tests {
         let rw = tmp.path().join("rw");
         let ro_sha = init_repo_with_tracked_file(&ro);
         let rw_sha = init_repo_with_tracked_file(&rw);
+        let run_dir = pdo_workspace::domain::worktree_layout::default_run_dir(&primary, run_id);
         let ro_snap = secondary_snapshot_path(&primary, run_id, "ro");
         let rw_snap = secondary_snapshot_path(&primary, run_id, "rw");
         create_secondary_snapshot(&ro, &ro_snap, &ro_sha).unwrap();
@@ -481,13 +482,13 @@ mod tests {
         // A writable secondary, dirtied, is tolerated → no refusal.
         state.target_repos = vec![pin(&rw, "rw", &rw_sha, false)];
         assert!(
-            secondary_repos_dirtied_refusal(reads.as_ref(), &primary, run_id, &state).is_none(),
+            secondary_repos_dirtied_refusal(reads.as_ref(), &run_dir, run_id, &state).is_none(),
             "a writable secondary with a dirty tracked tree must NOT be refused"
         );
 
         // A read-only secondary, dirtied, still trips the guard.
         state.target_repos = vec![pin(&ro, "ro", &ro_sha, true)];
-        match secondary_repos_dirtied_refusal(reads.as_ref(), &primary, run_id, &state) {
+        match secondary_repos_dirtied_refusal(reads.as_ref(), &run_dir, run_id, &state) {
             Some(completion_refusal::CompletionRefusal::SecondaryRepoDirtied { alias, .. }) => {
                 assert_eq!(alias, "ro");
             }
@@ -499,7 +500,7 @@ mod tests {
             pin(&rw, "rw", &rw_sha, false),
             pin(&ro, "ro", &ro_sha, true),
         ];
-        match secondary_repos_dirtied_refusal(reads.as_ref(), &primary, run_id, &state) {
+        match secondary_repos_dirtied_refusal(reads.as_ref(), &run_dir, run_id, &state) {
             Some(completion_refusal::CompletionRefusal::SecondaryRepoDirtied { alias, .. }) => {
                 assert_eq!(
                     alias, "ro",

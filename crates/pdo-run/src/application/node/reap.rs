@@ -12,19 +12,19 @@ use crate::Runs;
 /// keep no pane (CORE-232); that reap re-captures if the session is still there.
 pub fn freeze_node_pane(
     state: &Runs,
-    repo_root: &std::path::Path,
+    run_dir: &std::path::Path,
     run_id: &str,
     node_id: &str,
     iter: i64,
 ) {
-    state.runner().freeze_pane(repo_root, run_id, node_id, iter);
+    state.runner().freeze_pane(run_dir, run_id, node_id, iter);
 }
 
 /// Reap a NodeRun's tmux session on its terminal transition: the session
 /// context snapshots its pane then kills it.
 pub fn reap_node_session(
     state: &Runs,
-    repo_root: &std::path::Path,
+    run_dir: &std::path::Path,
     run_id: &str,
     node_id: &str,
     iter: i64,
@@ -34,7 +34,7 @@ pub fn reap_node_session(
     // Run's container when sandboxed (a bare tmux kill leaves it alive there).
     state
         .runner()
-        .reap_node_session(repo_root, run_id, node_id, iter, sandboxed);
+        .reap_node_session(run_dir, run_id, node_id, iter, sandboxed);
 }
 
 /// A commit SHA cut to git's own abbreviation length, for a human-facing reason
@@ -56,16 +56,16 @@ pub fn short(sha: &str) -> &str {
 /// its session is still doing something.
 pub fn reap_dead_node_after_run_failure(
     state: &Arc<Runs>,
-    repo_root: &std::path::Path,
+    run_dir: &std::path::Path,
     run_id: &str,
     node_id: &str,
     iter: i64,
     sandboxed: bool,
 ) {
     // The refusal ends a script's shell before the detached reap runs: freeze first.
-    freeze_node_pane(state, repo_root, run_id, node_id, iter);
+    freeze_node_pane(state, run_dir, run_id, node_id, iter);
     let tail_state = state.clone();
-    let tail_repo = repo_root.to_path_buf();
+    let tail_run_dir = run_dir.to_path_buf();
     let tail_run = run_id.to_string();
     let tail_node = node_id.to_string();
     detach_terminal_tail(
@@ -76,7 +76,7 @@ pub fn reap_dead_node_after_run_failure(
         async move {
             reap_node_session(
                 &tail_state,
-                &tail_repo,
+                &tail_run_dir,
                 &tail_run,
                 &tail_node,
                 iter,

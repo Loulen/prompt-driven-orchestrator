@@ -240,6 +240,9 @@ pub struct InstanceDefaults {
     pub manager_profile: Option<String>,
     /// The stored Public URL, before the environment tier.
     pub public_url: Option<String>,
+    /// The stored Racine des Runs (CORE-383), as typed (`~` kept): read at a
+    /// Run's creation only, frozen in its run dir.
+    pub runs_root: Option<String>,
 }
 
 /// The instance settings and the agentic profiles, which the settings context
@@ -293,12 +296,13 @@ pub trait BuildCaches: Send + Sync {
 pub trait NodeSkills: Send + Sync {
     /// The bank's `id → name`; empty when it cannot be read.
     fn bank_names(&self) -> BoxFuture<'_, BTreeMap<String, String>>;
-    /// Deliver `skills` into the tree a node works in; the skills skipped (a
+    /// Deliver `skills` into the tree a node works in, frozen first in the
+    /// snapshot of the Run whose folder is `run_dir`; the skills skipped (a
     /// versioned homonym) are handed back.
     fn deliver(
         &self,
         worktree: &Path,
-        run_repo_root: &Path,
+        run_dir: &Path,
         run_id: &str,
         skills: &[ActiveSkill],
     ) -> anyhow::Result<Vec<SkippedSkill>>;

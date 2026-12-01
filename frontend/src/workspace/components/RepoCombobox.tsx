@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, CircleCheck, FolderGit2, FolderSearch, History, LoaderCircle, Search } from "lucide-react";
+import { Check, ChevronDown, CircleCheck, FolderGit2, FolderSearch, History, LoaderCircle, Search, SquareDashed } from "lucide-react";
 import FsExplorerModal from "./FsExplorerModal";
 import { tildify } from "../../lib/homePath";
 import { AnchoredPanel } from "../../shared/ui/kit/layer";
 import { IconButton } from "../../shared/ui/kit";
 import MidPath from "../../shared/ui/MidPath";
+import NoRepoOption, { type NoRepoChoice } from "./NoRepoOption";
 
 /** A group of repositories the dropdown offers, under a heading (a Projet's name). */
 export interface RepoChoiceGroup {
@@ -71,6 +72,12 @@ interface Props {
   ariaLabel?: string;
   /** `id` of the input, for an outer `<label htmlFor>`. */
   id?: string;
+  /**
+   * CORE-383: offer « No repository » last in the list (New Run): `chosen` while it is the
+   * field's value, then the field names it instead of a path; typing or picking a
+   * repository leaves it (through `onChange` / `onPick`).
+   */
+  noRepo?: NoRepoChoice;
 }
 
 /**
@@ -104,7 +111,11 @@ export default function RepoCombobox({
   id = "target-repo",
   searchOnly = false,
   onPick,
+  noRepo,
 }: Props) {
+  const noRepoChosen = noRepo?.chosen ?? false;
+  // « No repository » chosen, the field holds no path: what is typed starts a new one.
+  const shownValue = noRepoChosen ? "" : value;
   const [dropdownOpen, setDropdownOpen] = useState(false);
   // CORE-108: out of focus, the path is shown cut in its middle over the input;
   // focused, the input shows the raw value to edit.
@@ -123,8 +134,8 @@ export default function RepoCombobox({
   // narrows them.
   const grouped = groups !== undefined;
   const offered: RepoChoiceGroup[] = grouped ? groups : [{ label: "Recent", repos: recentRepos }];
-  const narrowing = searchOnly ? !!query?.trim() : !offered.some((g) => g.repos.includes(value));
-  const needle = (searchOnly ? (query ?? "").trim() : value).toLowerCase();
+  const narrowing = searchOnly ? !!query?.trim() : !offered.some((g) => g.repos.includes(shownValue));
+  const needle = (searchOnly ? (query ?? "").trim() : shownValue).toLowerCase();
   const shownGroups = offered
     .map((g) => ({
       ...g,
@@ -132,10 +143,17 @@ export default function RepoCombobox({
     }))
     .filter((g) => g.repos.length > 0);
   const noMatch = searchOnly && shownGroups.length === 0;
-  const showList = dropdownOpen && !explorerOpen && (shownGroups.length > 0 || noMatch || (grouped && !!groupsNote));
+  // CORE-383: « No repository » closes a list that offers something; a typed
+  // path that matches no repository closes it, so it never lies over the
+  // fields below while the user types a repository.
+  const typedPath = !searchOnly && narrowing && shownValue.trim() !== "";
+  const offerNoRepo = !!noRepo && (!typedPath || shownGroups.length > 0);
+  const showList =
+    dropdownOpen && !explorerOpen && (shownGroups.length > 0 || noMatch || (grouped && !!groupsNote) || offerNoRepo);
 
-  const showPath = !focused && value.trim() !== "";
-  const invalid = !hint && (repoValid === false || !!repoError || !!refusal);
+  const showPath = !focused && shownValue.trim() !== "";
+  const showNoRepo = !focused && noRepoChosen;
+  const invalid = !noRepoChosen && !hint && (repoValid === false || !!repoError || !!refusal);
 
   const handleSelect = useCallback(
     (repo: string, group: RepoChoiceGroup) => {
@@ -159,7 +177,7 @@ export default function RepoCombobox({
     setExplorerOpen(true);
   }, []);
 
-  const verdict = hint ? null : repoValidating ? (
+  const verdict = hint || noRepoChosen ? null : repoValidating ? (
     <LoaderCircle size={12} strokeWidth={2} className="d-spin ln-field__verdict" aria-label="Validating" role="img" />
   ) : repoValid && !repoError && !refusal ? (
     <span className="ln-field__verdict ln-field__verdict--ok" role="img" aria-label="Valid git repository" title="Valid git repository" data-testid="repo-valid">
@@ -175,7 +193,9 @@ export default function RepoCombobox({
             shrinks before it and never runs under it. */}
         <div ref={fieldRef} className="ln-field" data-invalid={invalid || undefined} data-open={showList || undefined}>
           {leading ??
-            (searchOnly && (query !== null || value.trim() === "") ? (
+            (noRepoChosen ? (
+              <SquareDashed size={13} strokeWidth={1.5} className="ln-field__lead" aria-hidden data-testid="repo-no-repo-icon" />
+            ) : searchOnly && (query !== null || value.trim() === "") ? (
               <Search size={13} strokeWidth={1.5} className="ln-field__lead" aria-hidden data-testid="repo-search-icon" />
             ) : (
               <FolderGit2 size={13} strokeWidth={1.5} className="ln-field__lead" aria-hidden />
@@ -184,14 +204,14 @@ export default function RepoCombobox({
             <input
               ref={inputRef}
               id={id}
-              className={showPath ? "ln-field__input text-transparent" : "ln-field__input"}
+              className={showPath || showNoRepo ? "ln-field__input text-transparent" : "ln-field__input"}
               placeholder={searchOnly ? "Search your Projects' repositories" : "Path or URL"}
               aria-label={ariaLabel}
               aria-invalid={invalid || undefined}
               aria-expanded={showList}
               aria-haspopup="listbox"
-              title={value || undefined}
-              value={searchOnly && query !== null ? query : value}
+              title={noRepoChosen ? "No repository" : value || undefined}
+              value={searchOnly && query !== null ? query : shownValue}
               onChange={(e) => {
                 const next = e.target.value;
                 if (searchOnly) {
@@ -240,6 +260,11 @@ export default function RepoCombobox({
             {showPath && (
               <span className="ln-field__over" aria-hidden>
                 <MidPath path={tildify(value, home)} title={false} testId="target-repo-path" />
+              </span>
+            )}
+            {showNoRepo && (
+              <span className="ln-field__over" aria-hidden data-testid="target-repo-none">
+                No repository
               </span>
             )}
           </div>
@@ -301,7 +326,7 @@ export default function RepoCombobox({
                 <div
                   key={repo}
                   role="option"
-                  aria-selected={repo === value}
+                  aria-selected={!noRepoChosen && repo === value}
                   title={repo}
                   className="d-pop__row ln-repo__row"
                   onMouseDown={(e) => {
@@ -310,7 +335,7 @@ export default function RepoCombobox({
                   }}
                   data-testid={grouped ? "repo-group-item" : "recent-repo-item"}
                 >
-                  <span className="d-pop__mark">{repo === value && <Check size={12} strokeWidth={2} aria-hidden />}</span>
+                  <span className="d-pop__mark">{!noRepoChosen && repo === value && <Check size={12} strokeWidth={2} aria-hidden />}</span>
                   <History size={13} strokeWidth={1.5} className="d-pop__ic" aria-hidden />
                   <MidPath path={tildify(repo, home)} title={false} className="ln-repo__rowpath" />
                   {rowBadge?.(repo, group)}
@@ -323,6 +348,8 @@ export default function RepoCombobox({
               No repository matches.
             </div>
           )}
+          {/* CORE-383: last, apart from the repositories. */}
+          {noRepo && offerNoRepo && <NoRepoOption choice={noRepo} separated={shownGroups.length > 0 || noMatch} onChosen={closeList} />}
           {groupsNote && (
             <div className="d-pop__empty ln-repo__note" data-testid="repo-groups-note">
               {groupsNote}

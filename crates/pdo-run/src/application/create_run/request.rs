@@ -28,6 +28,13 @@ pub struct CreateRunRequest {
     /// a gesture's primary repository must be one of its members.
     #[serde(default)]
     pub project_id: Option<String>,
+    /// A **Run sans dépôt** (CORE-383, ADR draft-le-run-sans-depot): asked
+    /// explicitly, never deduced from a missing repository (that stays a
+    /// `400`, ADR-0033). It names no repository nor branch, and is launched in
+    /// a Projet (the one it names, or its parent Run's): its nodes work in
+    /// `work/` under its run dir, without git.
+    #[serde(default)]
+    pub no_repo: bool,
     /// Secondary repos to associate with this Run (ADR-0042). An omitted field
     /// means "mono-repo". When present, `target_repos[0]` is the **primary** and
     /// must agree with `target_repo`; `[1..]` are the secondaries. An absent list
@@ -149,6 +156,7 @@ pub const CREATE_RUN_FIELDS: &[&str] = &[
     "pipeline_id",
     "target_repo",
     "project_id",
+    "no_repo",
     "target_repos",
     "source_branch",
     "name",

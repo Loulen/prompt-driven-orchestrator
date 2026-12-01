@@ -71,6 +71,9 @@ export function useNewRunState(open: boolean) {
   // `null` = no Projet. `projectChosen` once the user picked one: the form's
   // own default no longer replaces it.
   const [projectId, setProjectId] = useState<string | null>(null);
+  // CORE-383: « No repository » chosen in the Repo field (run mode only): the Run works in
+  // `work/` under its folder, with no branch, no secondary and no provisioning.
+  const [noRepo, setNoRepo] = useState(false);
   const [projectChosen, setProjectChosen] = useState(false);
   // The Projet the last pick of a repository set (search-only), while it is the form's.
   const [setFromRepo, setSetFromRepo] = useState<string | null>(null);
@@ -228,7 +231,7 @@ export function useNewRunState(open: boolean) {
   }, []);
 
   return {
-    projectId, setProjectId, projectChosen, setProjectChosen, setFromRepo, setSetFromRepo,
+    projectId, setProjectId, noRepo, setNoRepo, projectChosen, setProjectChosen, setFromRepo, setSetFromRepo,
     toggleProjectSecondary,
     pipelines, projects, selectedPipeline, selectedPipelineId, setSelectedPipelineId,
     pipelineChosen, setPipelineChosen, loadPipelines, branches, defaultSource, fixedBranchOf,

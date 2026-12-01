@@ -147,16 +147,23 @@ impl SettingsSection for PlatformDefaults {
     }
 }
 
-/// Where a repository given by its URL is cloned (CORE-97).
+/// Where a repository given by its URL is cloned (CORE-97), and where a new
+/// Run's folders go (the Racine des Runs, CORE-383).
 pub struct WorkspaceDefaults;
 
 impl SettingsSection for WorkspaceDefaults {
     fn disclose<'a>(&'a self, c: &'a InstanceConfig) -> Keys<'a> {
         Box::pin(async move {
-            Ok(section([(
-                "clones_folder",
-                json(workspace::clones_folder(c.clones_folder.as_deref())),
-            )]))
+            Ok(section([
+                (
+                    "clones_folder",
+                    json(workspace::clones_folder(c.clones_folder.as_deref())),
+                ),
+                (
+                    "runs_root",
+                    json(workspace::runs_root(c.runs_root.as_deref())),
+                ),
+            ]))
         })
     }
 }

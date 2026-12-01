@@ -10,7 +10,7 @@ use tracing::{error, info, warn};
 
 use crate::application::create_run::repos::secondary_repos_dir;
 use crate::application::events::append_event;
-use crate::application::paths::{dirs_next_home, durable_run_dir, effective_repo_root};
+use crate::application::paths::{durable_run_dir, effective_repo_root, run_dir, run_worktree};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -59,17 +59,27 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
         runner.cleanup_sandbox(run_id);
     }
 
-    let repo_root = effective_repo_root(state, run_state);
-    let run_dir = repo_root.join(".pdo").join("runs").join(run_id);
+    // CORE-383: the run dir the Run froze, wherever the Racine des Runs put it
+    // (every Run created before the setting reads its default one).
+    let run_dir = run_dir(state, run_state);
+    let shared_tree = run_worktree(state, run_state);
 
     // Copy the run's outputs to the durable store BEFORE any worktree is destroyed,
     // so an archived run stays inspectable (ADR-0020). Ordering is load-bearing:
     // `git worktree remove` wipes `worktree/.pdo/artifacts` well before the
     // `remove_dir_all(&run_dir)` at the end.
-    preserve_run_outputs_on_archive(&repo_root, &run_dir, run_id);
+    preserve_run_outputs_on_archive(&run_dir, &shared_tree, run_id);
+
+    if run_state.place.no_repo {
+        // A Run sans dépôt has no git to take back: no worktree, branch,
+        // exclusion nor snapshot. Its folder goes, its outputs preserved.
+        remove_run_dir(&run_dir, run_id);
+        return append_archived(state, run_id).await;
+    }
+    let repo_root = effective_repo_root(state, run_state);
 
     // Its worktrees — the sub-worktrees (nodes/) before the main one.
-    runner.remove_run_workspace(&repo_root, run_id);
+    runner.remove_run_workspace(&repo_root, &run_dir, run_id);
 
     // #672 / ADR-0062: take back the per-skill exclusions this Run wrote in the target
     // repo's `info/exclude` (its `# pdo <run-id>` marked lines only — every other
@@ -88,7 +98,7 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
     // no longer lists — a secondary removed mid-run keeps its snapshot until now, and
     // an orphan snapshot whose event never landed has no pin at all. Iterating
     // `target_repos` would skip and leak both.
-    let repos_dir = secondary_repos_dir(&repo_root, run_id);
+    let repos_dir = secondary_repos_dir(&run_dir);
     for entry in std::fs::read_dir(&repos_dir)
         .into_iter()
         .flatten()
@@ -112,12 +122,47 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
         }
     }
 
-    if run_dir.exists() {
-        if let Err(e) = std::fs::remove_dir_all(&run_dir) {
+    remove_run_dir(&run_dir, run_id);
+    append_archived(state, run_id).await
+}
+
+/// Remove the run dir. When it IS the durable store (a Run sans dépôt with no
+/// Racine des Runs lives in `~/.pdo/runs/<id>/`), only what the store does not
+/// keep goes: its `work/` and its other folders, never the outputs just
+/// preserved there.
+fn remove_run_dir(run_dir: &std::path::Path, run_id: &str) {
+    if !run_dir.exists() {
+        return;
+    }
+    let is_durable = durable_run_dir(run_id).is_some_and(|durable| durable == run_dir);
+    if !is_durable {
+        if let Err(e) = std::fs::remove_dir_all(run_dir) {
             warn!("failed to remove run dir {}: {e}", run_dir.display());
         }
+        return;
     }
+    for entry in std::fs::read_dir(run_dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if DURABLE_ENTRIES.iter().any(|kept| name == *kept) {
+            continue;
+        }
+        let path = entry.path();
+        let removed = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if let Err(e) = removed {
+            warn!("failed to remove {}: {e}", path.display());
+        }
+    }
+}
 
+/// What the durable store keeps of a Run (ADR-0020).
+const DURABLE_ENTRIES: [&str; 3] = ["artifacts", "pipeline.yaml", "pipeline.prompts"];
+
+/// Append the Run's `RunArchived`, its teardown done.
+async fn append_archived(state: &Runs, run_id: &str) -> Result<(), Box<Response>> {
     let archived_event = Event {
         id: None,
         run_id: run_id.to_string(),
@@ -165,8 +210,8 @@ pub(crate) fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> std:
 /// still succeed and append `RunArchived`. Called from `cleanup_run` **before** the
 /// worktree is destroyed — copy first, delete after.
 pub(crate) fn preserve_run_outputs_on_archive(
-    repo_root: &std::path::Path,
     run_dir: &std::path::Path,
+    shared_tree: &std::path::Path,
     run_id: &str,
 ) {
     let Some(durable) = durable_run_dir(run_id) else {
@@ -174,24 +219,23 @@ pub(crate) fn preserve_run_outputs_on_archive(
         return;
     };
 
-    // If the target repo *is* $HOME then `run_dir == durable`, and the copy would sit
-    // inside the tree `remove_dir_all(run_dir)` is about to delete. A repo merely
-    // *under* $HOME is disjoint and fine.
-    let repo_is_home = match (
-        repo_root.canonicalize(),
-        dirs_next_home().and_then(|h| h.canonicalize().ok()),
-    ) {
-        (Ok(repo), Some(home)) => repo == home,
-        _ => false,
+    // If the run dir IS the durable store (a repo that is $HOME, or a Run sans
+    // dépôt without a Racine des Runs, CORE-383), the pipeline already sits
+    // where the store keeps it; only the artifacts move up from the tree.
+    let same = match (run_dir.canonicalize(), durable.canonicalize()) {
+        (Ok(run_dir), Ok(durable)) => run_dir == durable,
+        _ => run_dir == durable,
     };
-    if repo_is_home {
-        warn!(
-            "#315: repo root == $HOME for run {run_id} — durable store overlaps run dir, skipping preservation"
-        );
+
+    let src_artifacts = shared_tree.join(".pdo").join("artifacts");
+    if same {
+        if src_artifacts.is_dir() {
+            if let Err(e) = copy_dir_all(&src_artifacts, &durable.join("artifacts")) {
+                warn!("#315: failed to preserve artifacts for run {run_id}: {e}");
+            }
+        }
         return;
     }
-
-    let src_artifacts = run_dir.join("worktree").join(".pdo").join("artifacts");
     let src_yaml = run_dir.join("pipeline.yaml");
     let src_prompts = run_dir.join("pipeline.prompts");
 

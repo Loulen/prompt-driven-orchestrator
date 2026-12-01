@@ -30,7 +30,6 @@ use crate::domain::{event, projection, state};
 use crate::Runs;
 use pdo_kernel::Actor;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// `StartNode`: the operator force-spawns a node out of dependency order (the
 /// canvas's Start button).
@@ -138,8 +137,7 @@ pub async fn force_spawn_node(
 
     // An unknown node is refused before the re-open below: a mistyped id must
     // not reopen a finished Run.
-    if let Some(refusal) =
-        crate::application::node_known::unknown_node(state, run_id, &run_state, node_id)
+    if let Some(refusal) = crate::application::node_known::unknown_node(state, &run_state, node_id)
     {
         return refusal;
     }
@@ -212,7 +210,8 @@ pub async fn force_spawn_node(
 
     let repo_root = effective_repo_root(state, &run_state);
     let pipeline_path = {
-        let run_scoped = run_scoped_pipeline_path(&repo_root, run_id);
+        let run_scoped =
+            run_scoped_pipeline_path(&crate::application::paths::run_dir(state, &run_state));
         if run_scoped.exists() {
             run_scoped
         } else {
@@ -235,7 +234,7 @@ pub async fn force_spawn_node(
     };
     let pipeline_def = parse_result.pipeline;
 
-    let worktree_dir = worktree_dir_for_run(&repo_root, run_id);
+    let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     let resolved_vars = resolve_run_variables(&pipeline_def, &events);
 

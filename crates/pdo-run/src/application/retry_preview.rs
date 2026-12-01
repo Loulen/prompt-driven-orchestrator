@@ -13,7 +13,6 @@ use crate::domain::projection;
 use crate::domain::{graph_resolver, loop_region};
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// What a retry of `node_id` would invalidate (a read: it asks no
 /// authorization).
@@ -34,13 +33,14 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
                 .into_response();
         }
     };
-    if let Some(refusal) = unknown_node(state, &run_id, &run_state, &node_id) {
+    if let Some(refusal) = unknown_node(state, &run_state, &node_id) {
         return refusal;
     }
 
     let repo_root = effective_repo_root(state, &run_state);
     let pipeline_path = {
-        let run_scoped = run_scoped_pipeline_path(&repo_root, &run_id);
+        let run_scoped =
+            run_scoped_pipeline_path(&crate::application::paths::run_dir(state, &run_state));
         if run_scoped.exists() {
             run_scoped
         } else {
@@ -63,7 +63,7 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
     };
     let pipeline_def = parse_result.pipeline;
 
-    let worktree_dir = worktree_dir_for_run(&repo_root, &run_id);
+    let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
     // Must mirror `node_retry`'s loop-aware invalidation exactly, or the preview

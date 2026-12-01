@@ -347,6 +347,7 @@ pub fn compute_run_cost(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdo_workspace::domain::worktree_layout::default_run_dir;
     use std::path::Path;
 
     // `strip_date_suffix` and the whole `price_for` family moved to
@@ -655,7 +656,7 @@ mod tests {
         std::fs::create_dir_all(&projects).unwrap();
         let repo = tempfile::tempdir().unwrap();
         assert_eq!(
-            max_transcript_mtime_millis(&projects, repo.path(), "no-such-run"),
+            max_transcript_mtime_millis(&projects, &default_run_dir(repo.path(), "no-such-run")),
             0,
             "no transcript dir → 0 (so a later write bumps the key)"
         );
@@ -666,7 +667,7 @@ mod tests {
             run_id,
             &assistant("m1", "r1", "claude-opus-4-8", 1000, 0),
         );
-        assert!(max_transcript_mtime_millis(&projects, repo.path(), run_id) > 0);
+        assert!(max_transcript_mtime_millis(&projects, &default_run_dir(repo.path(), run_id)) > 0);
     }
 
     #[test]
@@ -1062,8 +1063,13 @@ mod tests {
         };
         let events = vec![started("sid-first"), started("sid-restart")];
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), "r", &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), "r"),
+            &builtin(),
+        );
         let node: Vec<&CostContribution> = breakdown
             .contributions
             .iter()
@@ -1130,8 +1136,13 @@ mod tests {
             started("b", "sid-b", Some(&alice)),
         ];
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
         let nodes: Vec<_> = breakdown
             .contributions
             .iter()
@@ -1149,7 +1160,7 @@ mod tests {
             &events,
             &claude,
             &stores,
-            repo.path(),
+            &default_run_dir(repo.path(), run_id),
             run_id,
             &builtin(),
         );
@@ -1171,7 +1182,7 @@ mod tests {
             &events,
             &claude,
             &stores,
-            repo.path(),
+            &default_run_dir(repo.path(), run_id),
             run_id,
             &builtin(),
         );
@@ -1233,8 +1244,13 @@ mod tests {
             copilot_start,
         ];
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
         let nodes: Vec<_> = breakdown
             .contributions
             .iter()
@@ -1265,8 +1281,7 @@ mod tests {
             &[start.clone(), start],
             &claude,
             &stores,
-            repo.path(),
-            "legacy-restarts",
+            &default_run_dir(repo.path(), "legacy-restarts"),
             &builtin(),
         );
         assert_eq!(
@@ -1323,8 +1338,13 @@ mod tests {
             })),
         }];
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
 
         assert_eq!(breakdown.contributions.len(), 1);
         let contribution = &breakdown.contributions[0];
@@ -1380,8 +1400,7 @@ mod tests {
             &[started("first"), started("second")],
             &claude,
             &stores,
-            repo.path(),
-            run_id,
+            &default_run_dir(repo.path(), run_id),
             &builtin(),
         );
 
@@ -1401,8 +1420,13 @@ mod tests {
             node_started("unknown", Some("opencode")),
         ];
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), "r", &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), "r"),
+            &builtin(),
+        );
         let cost = breakdown.cost.unwrap();
 
         assert_eq!(cost.usd, 0.0);
@@ -1434,8 +1458,7 @@ mod tests {
             &events,
             &claude,
             &stores,
-            repo.path(),
-            "no-infra",
+            &default_run_dir(repo.path(), "no-infra"),
             &builtin(),
         );
 
@@ -1479,8 +1502,13 @@ mod tests {
             payload: Some(serde_json::json!({ "harness": "claude" })),
         }];
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
 
         let infra = breakdown
             .contributions
@@ -1540,8 +1568,13 @@ mod tests {
             },
         ];
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
 
         assert_eq!(breakdown.contributions.len(), 1);
         let infra = &breakdown.contributions[0];
@@ -1632,8 +1665,13 @@ mod tests {
         let state = crate::domain::projection::project(&events).unwrap();
         assert_eq!(state.node_defs[0].node_type, "merge");
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
 
         let node = breakdown
             .contributions
@@ -1676,8 +1714,7 @@ mod tests {
             &events,
             &claude,
             &stores,
-            repo.path(),
-            "copilot-infra",
+            &default_run_dir(repo.path(), "copilot-infra"),
             &builtin(),
         );
         let infrastructure = breakdown
@@ -1739,8 +1776,13 @@ mod tests {
             event(Some("deterministic"), None),
         ];
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
 
         let node: Vec<_> = breakdown
             .contributions
@@ -1823,8 +1865,13 @@ mod tests {
             started("copilot-node", "copilot", "sid-copilot", false),
         ];
 
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
         let run_cost = breakdown.cost.clone().unwrap();
         let node_sum: f64 = breakdown
             .contributions
@@ -1875,7 +1922,7 @@ mod tests {
             &events,
             &claude,
             &stores,
-            repo.path(),
+            &default_run_dir(repo.path(), "memo-run"),
             "memo-run",
             &builtin(),
         );
@@ -1891,7 +1938,7 @@ mod tests {
             &events,
             &claude,
             &stores,
-            repo.path(),
+            &default_run_dir(repo.path(), "memo-run"),
             "memo-run",
             &builtin(),
         );
@@ -1945,8 +1992,13 @@ mod tests {
         );
 
         let events = vec![claude_start(run_id, Some("claude-opus-4-8"), Some("high"))];
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
         let node = breakdown
             .contributions
             .iter()
@@ -1992,8 +2044,13 @@ mod tests {
             &assistant("m1", "r1", "claude-fable-9-20260101", 1_000_000, 0),
         );
         let events = vec![claude_start(run_id, Some("claude-fable-9-20260101"), None)];
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
         let node = breakdown
             .contributions
             .iter()
@@ -2020,8 +2077,13 @@ mod tests {
         // No transcript for the claude node → the startup event's id in fallback,
         // carrying the execution's unreadability.
         let events = vec![claude_start(run_id, Some("sonnet"), Some("medium"))];
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
         let node = breakdown
             .contributions
             .iter()
@@ -2065,8 +2127,7 @@ mod tests {
             &events,
             &claude,
             &stores,
-            repo.path(),
-            "reported-fallback",
+            &default_run_dir(repo.path(), "reported-fallback"),
             &builtin(),
         );
         let node = breakdown
@@ -2140,8 +2201,13 @@ mod tests {
                 "model": "sonnet", "effort": "medium"
             })),
         }];
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
         let node = breakdown
             .contributions
             .iter()
@@ -2182,8 +2248,13 @@ mod tests {
             ),
         );
         let events = vec![node_started_sid("worker", "pi", "sid-pi")];
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
         let node = breakdown
             .contributions
             .iter()
@@ -2237,8 +2308,7 @@ mod tests {
             &events,
             &claude,
             &stores,
-            repo.path(),
-            "copilot-observed",
+            &default_run_dir(repo.path(), "copilot-observed"),
             &builtin(),
         );
         let node = breakdown
@@ -2287,8 +2357,7 @@ mod tests {
             &events,
             &claude,
             &stores,
-            repo.path(),
-            "no-source",
+            &default_run_dir(repo.path(), "no-source"),
             &builtin(),
         );
         let node = breakdown
@@ -2330,8 +2399,13 @@ mod tests {
                 "node_type": "agent", "isolated_worktree": false, "harness": "claude"
             })),
         }];
-        let breakdown =
-            compute_run_cost_breakdown(&events, &claude, &stores, repo.path(), run_id, &builtin());
+        let breakdown = compute_run_cost_breakdown(
+            &events,
+            &claude,
+            &stores,
+            &default_run_dir(repo.path(), run_id),
+            &builtin(),
+        );
         let unassigned = breakdown
             .contributions
             .iter()

@@ -56,6 +56,8 @@ const ADDED_COLUMNS: &[(&str, &str)] = &[
     ("public_url", "TEXT"),
     // CORE-97: where a repository given by its URL is cloned; NULL → ~/pdo/repos.
     ("clones_folder", "TEXT"),
+    // CORE-383: the Racine des Runs; NULL keeps each Run in its repository.
+    ("runs_root", "TEXT"),
     // The Agents de support's idle timeout; NULL keeps the env tier, then 1800 s.
     ("support_idle_timeout_secs", "INTEGER"),
 ];

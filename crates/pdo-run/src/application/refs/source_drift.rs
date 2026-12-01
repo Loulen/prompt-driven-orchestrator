@@ -135,6 +135,9 @@ impl Runs {
             Ok(t) => t,
             Err(resp) => return *resp,
         };
+        if let Some(refusal) = super::without_repository(&run_state) {
+            return refusal;
+        }
         let repo = effective_repo_root(state, &run_state);
         Json(source_drift(state.runner(), &repo, run_id, &run_state)).into_response()
     }

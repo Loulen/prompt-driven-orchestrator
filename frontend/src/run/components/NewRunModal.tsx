@@ -59,6 +59,7 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
     handlePaste, requestClose, triggerInputRejectReason, selectedPipelineId, editingTriggerId,
     input, runName, triggerName, launchProject, pendingDraft, cancelPendingDraft, handleLaunch,
     handleCreateTrigger, remoteUrl, clone, cloning, submitting, canLaunch, canCreateTrigger, validatedRepo,
+    noRepoLaunch,
   } = form;
   // CORE-5: where a Run may be created, asked again at each open (a right may
   // have changed since the Projets were last read).
@@ -73,7 +74,8 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
       return {
         mode,
         pipeline: selectedPipelineId || null,
-        repository: targetRepo,
+        // CORE-383: a Run without repository names none.
+        repository: noRepoLaunch ? "" : targetRepo,
         input,
         name: mode === "trigger" ? triggerName : runName,
         targetProject: target
@@ -82,7 +84,7 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
         trigger: editingTriggerId ?? null,
       };
     },
-    [mode, selectedPipelineId, targetRepo, input, runName, triggerName, editingTriggerId, launchProject],
+    [mode, selectedPipelineId, targetRepo, noRepoLaunch, input, runName, triggerName, editingTriggerId, launchProject],
   );
 
   // API 0.22: the data an extension opened the form with, for its sections only.
@@ -103,7 +105,7 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
   // enable its button.
   const submit = () => {
     if (submitting) return;
-    if (remoteUrl) {
+    if (remoteUrl && !noRepoLaunch) {
       if (!cloning) void clone(mode === "run");
     } else if (mode === "run") {
       if (canLaunch) void handleLaunch();
@@ -144,7 +146,8 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
 
         <FormSection label="What">
           <WhatSection form={form} />
-          {mode === "run" && (
+          {/* CORE-383: no worktree to provision without a repository. */}
+          {mode === "run" && !noRepoLaunch && (
             <ProvisioningRulesEditor
               level="run"
               // A URL has no worktree to resolve against until it is cloned; a

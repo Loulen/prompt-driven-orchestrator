@@ -10,7 +10,6 @@ use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use pdo_kernel::Actor;
-use pdo_workspace::domain::worktree_layout::secondary_snapshot_path;
 use tracing::error;
 
 use crate::adapters::http::verdicts::repo_edit::{repo_edit_refusal_response, RepoEditRefusal};
@@ -20,7 +19,7 @@ use crate::application::create_run::repos::{
 use crate::application::create_run::request::PatchRunReposRequest;
 use crate::application::events::{append_event, reload_run_state, run_is_forgotten};
 use crate::application::operations::on_run;
-use crate::application::paths::effective_repo_root;
+use crate::application::paths::{effective_repo_root, run_dir, secondary_snapshot};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::state::RepoPin;
 use crate::Runs;
@@ -72,6 +71,11 @@ impl Runs {
             });
         }
 
+        // CORE-383: a Run sans dépôt has no primary to pin secondaries beside.
+        if run_state.place.no_repo {
+            return repo_edit_refusal_response(&RepoEditRefusal::RunWithoutRepository);
+        }
+
         // An empty edit is a no-op: return the current projection without touching the log.
         if req.add.is_empty() && req.remove.is_empty() {
             return (StatusCode::OK, Json(run_state)).into_response();
@@ -114,7 +118,7 @@ impl Runs {
             .map(|p| canonical_or_self(Path::new(&p.repo)))
             .collect();
         let mut used_aliases: HashSet<String> = active.iter().map(|p| p.alias.clone()).collect();
-        for name in existing_snapshot_dir_names(&repo_root, &run_id) {
+        for name in existing_snapshot_dir_names(&run_dir(state, &run_state)) {
             used_aliases.insert(name);
         }
 
@@ -138,7 +142,7 @@ impl Runs {
         //     whose snapshot is missing. A snapshot orphaned by a later add's failure is
         //     reaped by the disk-driven `cleanup_run` and invisible to the projection.
         for pin in &new_pins {
-            let dest = secondary_snapshot_path(&repo_root, &run_id, &pin.alias);
+            let dest = secondary_snapshot(state, &run_state, &pin.alias);
             if let Err(e) =
                 state
                     .runner()

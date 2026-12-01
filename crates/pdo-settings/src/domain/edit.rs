@@ -71,6 +71,18 @@ pub fn check_ranges(edit: &UpdateInstanceConfig) -> Result<(), String> {
     Ok(())
 }
 
+/// The Racine des Runs in its stored form: trimmed, without a trailing `/`, or
+/// `""` (the clear) for a blank one; refused, naming why, when it is neither
+/// absolute nor under `~` (CORE-383).
+pub fn normalize_runs_root(edit: &mut UpdateInstanceConfig) -> Result<(), String> {
+    if let Some(raw) = edit.runs_root.take() {
+        edit.runs_root = Some(
+            pdo_workspace::domain::worktree_layout::normalize_runs_root(&raw)?.unwrap_or_default(),
+        );
+    }
+    Ok(())
+}
+
 /// The Public URL in its stored form: normalized, or `""` (the clear) for a
 /// blank one; refused, naming why, when it is no `http(s)://` address.
 pub fn normalize_public_url(edit: &mut UpdateInstanceConfig) -> Result<(), String> {
@@ -132,6 +144,20 @@ mod tests {
         let mut untouched = parse_edit(json!({})).unwrap();
         normalize_public_url(&mut untouched).unwrap();
         assert_eq!(untouched.public_url, None);
+    }
+
+    #[test]
+    fn the_runs_root_is_stored_trimmed_cleared_or_refused() {
+        let mut edit = parse_edit(json!({ "runs_root": " /mnt/runs/ " })).unwrap();
+        normalize_runs_root(&mut edit).unwrap();
+        assert_eq!(edit.runs_root.as_deref(), Some("/mnt/runs"));
+        let mut clear = parse_edit(json!({ "runs_root": "" })).unwrap();
+        normalize_runs_root(&mut clear).unwrap();
+        assert_eq!(clear.runs_root.as_deref(), Some(""));
+        let mut bad = parse_edit(json!({ "runs_root": "runs" })).unwrap();
+        assert!(normalize_runs_root(&mut bad)
+            .unwrap_err()
+            .contains("absolute"));
     }
 
     #[test]

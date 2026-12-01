@@ -158,6 +158,7 @@ async fn an_instance_setting_is_set_as_settings_saves_it_and_refused_as_it_refus
         "public_url",
         "reaper_ttl_secs",
         "review_agent_can_resolve",
+        "runs_root",
         "session_cap",
         "skills",
         "support_idle_timeout_secs",

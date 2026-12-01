@@ -64,11 +64,13 @@ pub async fn retry_all_run(state: &Arc<Runs>, run_id: &str) -> Response {
         .and_then(|p| p.get("extensions"))
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_default();
-    let target_repo = Some(
+    // CORE-383: a Run sans dépôt is retried without one, never on the
+    // folder its first attempt worked in.
+    let target_repo = (!run_state.place.no_repo).then(|| {
         effective_repo_root(state, &run_state)
             .to_string_lossy()
-            .into_owned(),
-    );
+            .into_owned()
+    });
     let source_branch = run_state.source_branch.clone();
     // Preserve the original Run's read-only secondaries so the retry runs in
     // the same multi-repo context. The primary must sit at [0]; the create
@@ -112,6 +114,7 @@ pub async fn retry_all_run(state: &Arc<Runs>, run_id: &str) -> Response {
         target_repo,
         // A retry stays in the Projet the original was launched in (ADR-0087).
         project_id: run_state.project_id.clone(),
+        no_repo: run_state.place.no_repo,
         target_repos,
         source_branch,
         // The twin keeps the original's name; an unnamed original is named

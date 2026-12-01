@@ -10,16 +10,26 @@ pub(super) async fn kill_node(
     iter: i64,
 ) -> Response {
     // READ-ONLY, and BEFORE any append: one projection yields both the
-    // `repo_root` the snapshot goes under (a Run may target a repo other than
+    // `run_dir` the snapshot goes under (a Run may target a repo other than
     // the daemon's) and the sandbox flag the in-container kill needs. Both
     // must come from the SAME projection. `reload_run_state`, not
     // `load_projected`: both of its failure modes mean the same thing here —
     // no overridden repo, no container to kill — so neither may become a 4xx.
     let projected = reload_run_state(&state, &run_id).await.map(|(_, s)| s);
-    let (repo_root, kill_sandbox) = projected
+    let (run_dir, kill_sandbox) = projected
         .as_ref()
-        .map(|s| (effective_repo_root(&state, s), !s.sandbox.is_off()))
-        .unwrap_or_else(|| (state.repo_root.clone(), false));
+        .map(|s| {
+            (
+                crate::application::paths::run_dir(&state, s),
+                !s.sandbox.is_off(),
+            )
+        })
+        .unwrap_or_else(|| {
+            (
+                pdo_workspace::domain::worktree_layout::default_run_dir(&state.repo_root, &run_id),
+                false,
+            )
+        });
 
     // THE TERMINAL EVENT FIRST, THE REAP SECOND. Reaping first opens a
     // "dead session / projection still Running" window that `GET …/pane`
@@ -60,7 +70,7 @@ pub(super) async fn kill_node(
     // above was no-op'd by the transition guard, so a second `kill_node` stays
     // an idempotent cleanup — and the first snapshot stays immutable, since a
     // dead session makes `capture` return `None`.
-    reap_node_session(&state, &repo_root, &run_id, &node_id, iter, kill_sandbox);
+    reap_node_session(&state, &run_dir, &run_id, &node_id, iter, kill_sandbox);
 
     let cmd_event = event::Event {
         id: None,

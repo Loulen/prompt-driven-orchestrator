@@ -37,6 +37,8 @@ export interface DraftValues extends TelemetryDraft {
   publicUrl: string;
   /** CORE-97: the clones folder, as typed; `""` goes back to the default. */
   clonesFolder: string;
+  /** CORE-383: the Runs root, as typed; `""` is none (each Run in its repository). */
+  runsRoot: string;
 }
 
 export function seedFrom(settings: InstanceSettings): DraftValues {
@@ -61,14 +63,15 @@ export function seedFrom(settings: InstanceSettings): DraftValues {
     ...seedTelemetry(settings),
     publicUrl: settings.public_url.stored ?? "",
     clonesFolder: settings.clones_folder?.effective ?? DEFAULT_CLONES_FOLDER,
+    runsRoot: settings.runs_root?.stored ?? "",
   };
 }
 
 /** The clones folder when none is stored (the daemon's built-in default). */
 export const DEFAULT_CLONES_FOLDER = "~/pdo/repos";
 
-/** The clones folder as the daemon stores it: trimmed, no trailing `/`. */
-function storedClonesFolder(raw: string): string {
+/** A folder setting as the daemon stores it: trimmed, no trailing `/`. */
+export function storedFolder(raw: string): string {
   const folder = raw.trim();
   return folder === "" ? "" : folder.replace(/\/+$/, "") || "/";
 }
@@ -80,8 +83,13 @@ function clonesFolderInForce(settings: InstanceSettings): string {
 
 /** A clones folder the daemon will accept: absolute, or under `~`. Blank is the default. */
 export function isClonesFolder(raw: string): boolean {
-  const folder = storedClonesFolder(raw);
+  const folder = storedFolder(raw);
   return folder === "" || folder === "~" || folder.startsWith("~/") || folder.startsWith("/");
+}
+
+/** A Runs root the daemon will accept (CORE-383): absolute, or under `~`. Blank is none. */
+export function isRunsRoot(raw: string): boolean {
+  return isClonesFolder(raw);
 }
 
 /** A Public URL the daemon will accept: an origin `http(s)://host[:port]`, no path. */
@@ -165,6 +173,7 @@ export function computeDirty(values: DraftValues, settings: InstanceSettings): S
   for (const field of telemetryDirty(values, settings)) dirty.add(field);
   if (values.publicUrl.trim() !== (settings.public_url.stored ?? "")) dirty.add("public-url");
   if (clonesFolderEdit(values, settings) !== null) dirty.add("clones-folder");
+  if (runsRootEdit(values, settings) !== null) dirty.add("runs-root");
   return dirty;
 }
 
@@ -311,6 +320,14 @@ export function buildPatch(
     }
     patch.clones_folder = clonesFolder;
   }
+  // CORE-383: `""` clears the Runs root (each new Run in its repository again).
+  const runsRoot = runsRootEdit(values, settings);
+  if (runsRoot !== null) {
+    if (!isRunsRoot(runsRoot)) {
+      return { error: "Runs root must be an absolute path or start with ~/." };
+    }
+    patch.runs_root = runsRoot;
+  }
   // ADR-0090: the OTLP export.
   const telemetry = telemetryPatch(values, settings);
   if ("error" in telemetry) return telemetry;
@@ -320,9 +337,18 @@ export function buildPatch(
 /** The clones folder to store, or `null` when the typed one is the one in force. Blank, or
  *  the default itself while none is stored, changes nothing but the stored tier's clear. */
 function clonesFolderEdit(values: DraftValues, settings: InstanceSettings): string | null {
-  const typed = storedClonesFolder(values.clonesFolder);
+  const typed = storedFolder(values.clonesFolder);
   const stored = settings.clones_folder?.stored ?? null;
   if (typed === "") return stored === null ? null : "";
   if (typed === clonesFolderInForce(settings)) return null;
   return typed;
+}
+
+/** The Runs root to store, or `null` when the typed one is the stored one (blank with none
+ *  stored included). Blank with one stored clears it. */
+function runsRootEdit(values: DraftValues, settings: InstanceSettings): string | null {
+  const typed = storedFolder(values.runsRoot);
+  const stored = settings.runs_root?.stored ?? null;
+  if (typed === "") return stored === null ? null : "";
+  return typed === stored ? null : typed;
 }

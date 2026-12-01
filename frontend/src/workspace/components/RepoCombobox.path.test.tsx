@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import RepoCombobox from "./RepoCombobox";
@@ -135,6 +136,32 @@ describe("RepoCombobox — when its list opens (CORE-116)", () => {
     expect(screen.getByTestId("recent-repos-dropdown")).toBeInTheDocument();
     fireEvent.change(screen.getByTestId("target-repo-input"), { target: { value: DEEP } });
     expect(onChange).toHaveBeenCalledWith(DEEP);
+    expect(screen.queryByTestId("recent-repos-dropdown")).toBeNull();
+  });
+
+  it("keeps « No repository » on an empty field, drops it for a typed path matching nothing", () => {
+    // CORE-383: the option closes a list that offers something; a typed path
+    // that matches no repository closes the list, never over the fields below.
+    const noRepo = { chosen: false, onChoose: vi.fn() };
+    function Field() {
+      const [value, setValue] = useState("");
+      return (
+        <RepoCombobox
+          value={value}
+          onChange={setValue}
+          recentRepos={[]}
+          repoValid={null}
+          repoValidating={false}
+          repoError={null}
+          noRepo={noRepo}
+        />
+      );
+    }
+    render(<Field />);
+    fireEvent.focus(screen.getByTestId("target-repo-input"));
+    expect(screen.getByTestId("repo-no-repo-option")).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("target-repo-input"), { target: { value: "/no/such/repo" } });
+    expect(screen.queryByTestId("repo-no-repo-option")).toBeNull();
     expect(screen.queryByTestId("recent-repos-dropdown")).toBeNull();
   });
 });

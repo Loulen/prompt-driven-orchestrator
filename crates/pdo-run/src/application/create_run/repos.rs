@@ -156,12 +156,8 @@ pub fn disambiguate_alias(repo: &Path, used: &mut HashSet<String>) -> String {
 }
 
 /// The directory that parents a Run's secondary snapshots: `<run_dir>/repos/`.
-pub fn secondary_repos_dir(repo_root: &Path, run_id: &str) -> PathBuf {
-    repo_root
-        .join(".pdo")
-        .join("runs")
-        .join(run_id)
-        .join("repos")
+pub fn secondary_repos_dir(run_dir: &Path) -> PathBuf {
+    run_dir.join("repos")
 }
 
 /// The snapshot folder names present on disk under `<run_dir>/repos/`.
@@ -169,8 +165,8 @@ pub fn secondary_repos_dir(repo_root: &Path, run_id: &str) -> PathBuf {
 /// The DISK is the source of truth for taken aliases: a removed-but-persistent
 /// snapshot (its teardown is deferred to cleanup) still owns its folder name, so a
 /// later `add` reusing it makes `git worktree add` fail on the existing directory.
-pub fn existing_snapshot_dir_names(repo_root: &Path, run_id: &str) -> Vec<String> {
-    std::fs::read_dir(secondary_repos_dir(repo_root, run_id))
+pub fn existing_snapshot_dir_names(run_dir: &Path) -> Vec<String> {
+    std::fs::read_dir(secondary_repos_dir(run_dir))
         .into_iter()
         .flatten()
         .flatten()

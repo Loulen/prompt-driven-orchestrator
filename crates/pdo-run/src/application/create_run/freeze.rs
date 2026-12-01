@@ -21,6 +21,17 @@ pub(super) struct Provisioning {
     pub plan: ProvisioningPlan,
 }
 
+impl Provisioning {
+    /// A Run sans dépôt provisions nothing: there is no repository to copy
+    /// from (CORE-383).
+    pub fn none() -> Self {
+        Self {
+            rules: Vec::new(),
+            plan: ProvisioningPlan::default(),
+        }
+    }
+}
+
 pub(super) async fn provisioning(
     state: &Runs,
     req: &CreateRunRequest,

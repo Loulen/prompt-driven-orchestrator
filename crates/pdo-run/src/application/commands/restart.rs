@@ -121,7 +121,7 @@ pub(super) async fn restart_node(
     // PRE-KILL PROBE 3: the Run's pipeline SNAPSHOT, not the library
     // (ADR-0025 §2) — the same snapshot-first helper `extend_cycle` uses.
     let repo_root = effective_repo_root(&state, &run_state);
-    let pipeline_path = resolve_run_pipeline_path(&repo_root, &run_id, &run_state.pipeline_name);
+    let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
     let Ok(yaml) = std::fs::read_to_string(&pipeline_path) else {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -178,9 +178,8 @@ pub(super) async fn restart_node(
     let owns_sub_worktree = crate::domain::merge_action::frozen_isolation(&events, &node_id, iter)
         .unwrap_or(node.is_isolated());
     if owns_sub_worktree {
-        let sub_wt_dir = pdo_workspace::domain::worktree_layout::sub_worktree_path(
-            &repo_root, &run_id, &node_id, iter,
-        );
+        let sub_wt_dir =
+            crate::application::paths::sub_worktree(&state, &run_state, &node_id, iter);
         let sub_branch =
             pdo_workspace::domain::worktree_layout::sub_worktree_branch(&run_id, &node_id, iter);
         let pipeline_branch = format!("pdo/run-{run_id}");
@@ -246,7 +245,7 @@ pub(super) async fn restart_node(
         error!("failed to append restart_node command event: {e}");
     }
 
-    let worktree_dir = worktree_dir_for_run(&repo_root, &run_id);
+    let worktree_dir = crate::application::paths::run_worktree(&state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     let resolved_vars = resolve_run_variables(&pipeline, &events);
     let spawn_ctx = SpawnContext {

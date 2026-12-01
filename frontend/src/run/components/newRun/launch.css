@@ -1497,4 +1497,27 @@
     font-family: var(--font-code);
     font-size: var(--fs-xs);
   }
+
+  /* CORE-383: what « No repository » means, under the Repo field. */
+  .ln-norepo {
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-1);
+    margin-top: var(--g-1);
+    padding: var(--g-2) var(--g-3);
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-ui);
+    color: var(--text-2);
+    font-size: var(--fs-xs);
+  }
+  .ln-norepo p {
+    margin: 0;
+  }
+  .ln-norepo strong {
+    color: var(--text);
+    font-weight: var(--w-medium);
+  }
+  .ln-norepo code {
+    font-family: var(--font-code);
+  }
 }

@@ -69,4 +69,6 @@ export interface NodeDetailPanelProps {
   runTreeCost?: TreeCost | null;
   /** A `script` node: no agent, so no Conversation (CORE-363). */
   isScript?: boolean;
+  /** CORE-383: the Run has no repository: no Review shortcut. */
+  noRepo?: boolean;
 }

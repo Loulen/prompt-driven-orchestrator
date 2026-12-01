@@ -129,8 +129,7 @@ pub(super) async fn reserve(
                     ),
                     input_resolution::absent_sources(spawn_ctx.pipeline, &fresh_state, &node.id),
                     prompt_augmenter::secondary_repo_contexts(
-                        spawn_ctx.repo_root,
-                        run_id,
+                        spawn_ctx.run_dir(),
                         &fresh_state.target_repos,
                     ),
                     // #796: the run's own start, to tell an interrupted attempt's

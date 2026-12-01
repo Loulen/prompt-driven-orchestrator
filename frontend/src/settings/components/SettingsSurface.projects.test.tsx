@@ -206,6 +206,47 @@ describe("SettingsSurface — Projects (CORE-96)", () => {
     );
   });
 
+  it("sets the Runs root with the form's Save, its preview following what is typed (CORE-383)", async () => {
+    updateSettingsMock.mockImplementation(async () =>
+      settings({
+        runs_root: { effective: "/mnt/fast/pdo-runs", source: "stored", stored: "/mnt/fast/pdo-runs", env: null, default: null },
+      }),
+    );
+    render(
+      <SettingsSurface
+        open
+        onClose={() => {}}
+        initialPosition={{ category: "sandbox", section: "runs-root" }}
+        projects={{
+          projects: [{ id: "p1", name: "Acogni", members: ["/code/acogni-driver"], primary_repo: "/code/acogni-driver" }],
+          runs: [],
+          onChanged: () => {},
+        }}
+      />,
+    );
+    const input = await screen.findByTestId("setting-runs-root");
+    expect(input).toHaveValue("");
+    expect(within(screen.getByTestId("settings-section-body-runs-root")).getByText("Instance")).toBeInTheDocument();
+    expect(screen.getByTestId("runs-root-preview-repo")).toHaveTextContent("acogni-driver/.pdo/runs/<run id>/");
+    expect(screen.getByTestId("runs-root-preview-no-repo")).toHaveTextContent("~/.pdo/runs/<run id>/work/");
+    expect(screen.getByTestId("setting-runs-root-preview")).toHaveTextContent(
+      "New Runs only: existing Runs keep their folder; .pdo/pipelines/ stays in the repository.",
+    );
+
+    fireEvent.change(input, { target: { value: "runs" } });
+    expect(screen.getByTestId("setting-runs-root-invalid")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "/mnt/fast/pdo-runs/" } });
+    expect(screen.queryByTestId("setting-runs-root-invalid")).toBeNull();
+    expect(screen.getByTestId("runs-root-preview-repo")).toHaveTextContent("/mnt/fast/pdo-runs/acogni-driver/<run id>/");
+    expect(screen.getByTestId("runs-root-preview-no-repo")).toHaveTextContent("/mnt/fast/pdo-runs/<run id>/work/");
+    expect(screen.getByTestId("settings-section-runs-root-dirty")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("settings-save"));
+    await waitFor(() =>
+      expect(updateSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ runs_root: "/mnt/fast/pdo-runs" })),
+    );
+  });
+
   it("is reached from the rail, between Sandbox & worktrees and Telemetry", async () => {
     render(<SettingsSurface open onClose={() => {}} />);
     const rail = await screen.findByRole("tablist", { name: "Settings categories" });

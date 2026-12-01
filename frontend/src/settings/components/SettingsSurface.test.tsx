@@ -3246,12 +3246,13 @@ describe("SettingsSurface — Agents and Sandbox & worktrees as inline sections 
     );
   });
 
-  it("Sandbox & worktrees lists Default sandbox, Staging profiles, Worktree provisioning, each inline", async () => {
+  it("Sandbox & worktrees lists Runs root, Default sandbox, Staging profiles, Worktree provisioning, each inline", async () => {
     render(<SettingsSurface open onClose={() => {}} />);
     await screen.findByTestId("setting-session-cap");
     fireEvent.click(screen.getByTestId("settings-category-sandbox"));
     const page = screen.getByTestId("settings-page-sandbox");
     expect(sectionLabels(page)).toEqual([
+      "Runs root",
       "Default sandbox",
       "Staging profiles",
       "Worktree provisioning",

@@ -7,14 +7,12 @@ pub fn compute_run_cost_breakdown(
     events: &[crate::domain::event::Event],
     claude_root: &Path,
     stores: &HarnessStores,
-    repo_root: &Path,
-    run_id: &str,
+    run_dir: &Path,
     prices: &PriceTable,
 ) -> RunCostBreakdown {
-    let executions = collect_executions(events, claude_root, repo_root, run_id);
+    let executions = collect_executions(events, claude_root, run_dir);
 
-    let run_dir = repo_root.join(".pdo").join("runs").join(run_id);
-    let prefix = format!("{}-", cc_project_dirname(&run_dir));
+    let prefix = format!("{}-", cc_project_dirname(run_dir));
     let mut project_dirs: Vec<PathBuf> = claude_roots(events, claude_root)
         .iter()
         .flat_map(std::fs::read_dir)

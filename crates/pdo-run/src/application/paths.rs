@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 
 use crate::domain::state;
 use crate::Runs;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
+pub use pdo_workspace::domain::worktree_layout::shared_tree_in;
+use pdo_workspace::domain::worktree_layout::{
+    default_run_dir, node_tree_in, secondary_snapshot_in, sub_worktree_in,
+};
 
 /// Resolve the repository a Run works in, for a **projected** `RunState`.
 ///
@@ -17,8 +20,133 @@ use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 /// Do NOT "restore symmetry" with the create boundary: the asymmetry IS the design.
 /// `target_repo` is required where there is a caller to answer 400 to, and resolved
 /// where there is only a past record to interpret.
+///
+/// A **Run sans dépôt** (CORE-383) has none, and is NEVER resolved to the
+/// daemon's root (ADR draft-le-run-sans-depot): its root is its run dir, which
+/// is no git repository, so a git call there fails as outside a repository.
+/// Every git effect of the daemon checks `no_repo` first anyway.
 pub fn effective_repo_root(state: &Runs, run_state: &state::RunState) -> PathBuf {
+    if run_state.place.no_repo {
+        return run_dir(state, run_state);
+    }
     effective_repo_of(state, run_state.target_repo.as_deref())
+}
+
+/// A Run's own folder (CONTEXT.md § *Racine des Runs*): the one its
+/// `RunStarted` froze, else — every Run created with no Racine des Runs —
+/// `<effective repo>/.pdo/runs/<id>/`. Every path of a Run is under it.
+pub fn run_dir(state: &Runs, run_state: &state::RunState) -> PathBuf {
+    run_dir_with(&state.repo_root, run_state)
+}
+
+/// [`run_dir`], the daemon's root being `daemon_root` (the read-side fallback
+/// of a historical Run that names no repository, ADR-0033).
+pub fn run_dir_with(daemon_root: &Path, run_state: &state::RunState) -> PathBuf {
+    run_dir_of(
+        daemon_root,
+        &run_state.run_id,
+        run_state.place.run_dir.as_deref(),
+        run_state.target_repo.as_deref(),
+    )
+}
+
+/// [`run_dir`] of a Run read from its Résumé (`RunSummary`): the lists and
+/// the background measures, which hold no projected state.
+pub fn run_dir_of_summary(
+    state: &Runs,
+    summary: &crate::domain::run_summary::RunSummary,
+) -> PathBuf {
+    run_dir_of(
+        &state.repo_root,
+        &summary.run_id,
+        summary.run_dir.as_deref(),
+        summary.target_repo.as_deref(),
+    )
+}
+
+/// Whether a `RunStarted` payload is a Run sans dépôt's (CORE-383).
+pub fn no_repo_of_started(payload: &serde_json::Value) -> bool {
+    payload.get("no_repo").and_then(|v| v.as_bool()) == Some(true)
+}
+
+/// The run dir a `RunStarted` payload froze: its `run_dir`, else the default
+/// one in its `target_repo`, else in `daemon_root`.
+pub fn run_dir_of_started(
+    daemon_root: &Path,
+    run_id: &str,
+    payload: &serde_json::Value,
+) -> PathBuf {
+    let text = |key: &str| payload.get(key).and_then(|v| v.as_str());
+    run_dir_of(daemon_root, run_id, text("run_dir"), text("target_repo"))
+}
+
+/// A run dir from its frozen `run_dir` and `target_repo`.
+pub(crate) fn run_dir_of(
+    daemon_root: &Path,
+    run_id: &str,
+    run_dir: Option<&str>,
+    target_repo: Option<&str>,
+) -> PathBuf {
+    match run_dir {
+        Some(dir) => PathBuf::from(dir),
+        None => default_run_dir(
+            &target_repo
+                .map(PathBuf::from)
+                .unwrap_or_else(|| daemon_root.to_path_buf()),
+            run_id,
+        ),
+    }
+}
+
+/// The tree a Run's shared nodes, its Manager and its shell work in: `work/`
+/// for a Run sans dépôt, its worktree otherwise.
+pub fn run_worktree(state: &Runs, run_state: &state::RunState) -> PathBuf {
+    shared_tree_in(&run_dir(state, run_state), run_state.place.no_repo)
+}
+
+/// Where a node iteration works: its sub-worktree when isolated, the Run's
+/// shared tree otherwise; every node of a Run sans dépôt works in `work/`.
+pub fn node_working_dir(
+    state: &Runs,
+    run_state: &state::RunState,
+    node_id: &str,
+    iter: i64,
+    isolated: bool,
+) -> PathBuf {
+    node_tree_in(
+        &run_dir(state, run_state),
+        run_state.place.no_repo,
+        isolated,
+        node_id,
+        iter,
+    )
+}
+
+/// The folder a sandboxed Run's harness is told to trust, which covers every
+/// session's working folder: the repository, as always, while the run dir is
+/// in it; the run dir itself when the Racine des Runs (or a Run sans dépôt)
+/// put it elsewhere (CORE-383).
+pub fn sandbox_trust_root<'a>(repo_root: &'a Path, run_dir: &'a Path) -> &'a Path {
+    if run_dir.starts_with(repo_root) {
+        repo_root
+    } else {
+        run_dir
+    }
+}
+
+/// A node iteration's sub-worktree, in the Run's run dir.
+pub fn sub_worktree(
+    state: &Runs,
+    run_state: &state::RunState,
+    node_id: &str,
+    iter: i64,
+) -> PathBuf {
+    sub_worktree_in(&run_dir(state, run_state), node_id, iter)
+}
+
+/// A secondary's snapshot, in the Run's run dir.
+pub fn secondary_snapshot(state: &Runs, run_state: &state::RunState, alias: &str) -> PathBuf {
+    secondary_snapshot_in(&run_dir(state, run_state), alias)
 }
 
 /// [`effective_repo_root`] of a Run whose `target_repo` is `target_repo` (a
@@ -29,20 +157,14 @@ pub fn effective_repo_of(state: &Runs, target_repo: Option<&str>) -> PathBuf {
         .unwrap_or_else(|| state.repo_root.clone())
 }
 
-pub fn run_scoped_pipeline_path(repo_root: &std::path::Path, run_id: &str) -> PathBuf {
-    repo_root
-        .join(".pdo")
-        .join("runs")
-        .join(run_id)
-        .join("pipeline.yaml")
+/// The Run's own copy of its pipeline, in its run dir.
+pub fn run_scoped_pipeline_path(run_dir: &Path) -> PathBuf {
+    run_dir.join("pipeline.yaml")
 }
 
-pub fn run_scoped_prompts_dir(repo_root: &std::path::Path, run_id: &str) -> PathBuf {
-    repo_root
-        .join(".pdo")
-        .join("runs")
-        .join(run_id)
-        .join("pipeline.prompts")
+/// The Run's own copy of its prompts, in its run dir.
+pub fn run_scoped_prompts_dir(run_dir: &Path) -> PathBuf {
+    run_dir.join("pipeline.prompts")
 }
 
 /// A run's artifacts dir: the durable global store when the run is `Archived` (its
@@ -57,8 +179,7 @@ pub fn archived_or_live_artifacts_dir(
             return durable.join("artifacts");
         }
     }
-    let repo_root = effective_repo_root(state, run_state);
-    worktree_dir_for_run(&repo_root, run_id)
+    run_worktree(state, run_state)
         .join(".pdo")
         .join("artifacts")
 }
@@ -75,8 +196,7 @@ pub fn archived_or_live_pipeline_yaml(
             return durable.join("pipeline.yaml");
         }
     }
-    let repo_root = effective_repo_root(state, run_state);
-    run_scoped_pipeline_path(&repo_root, run_id)
+    run_scoped_pipeline_path(&run_dir(state, run_state))
 }
 
 /// A run's prompts dir: durable store when `Archived`, else the live run-scoped path.
@@ -90,8 +210,7 @@ pub fn archived_or_live_prompts_dir(
             return durable.join("pipeline.prompts");
         }
     }
-    let repo_root = effective_repo_root(state, run_state);
-    run_scoped_prompts_dir(&repo_root, run_id)
+    run_scoped_prompts_dir(&run_dir(state, run_state))
 }
 
 /// The instance registry of the pipeline context. A test binary of the
@@ -141,16 +260,20 @@ pub fn repo_pipeline_path(repo_root: &std::path::Path, pipeline_name: &str) -> P
         .join(format!("{pipeline_name}.yaml"))
 }
 
-pub fn resolve_run_pipeline_path(
-    repo_root: &std::path::Path,
-    run_id: &str,
-    pipeline_name: &str,
-) -> PathBuf {
-    let run_scoped = run_scoped_pipeline_path(repo_root, run_id);
+/// The pipeline a live Run reads: its own copy, else the registry's (a Run
+/// whose copy is gone). The registry is the daemon's, never the Run's repo.
+pub fn resolve_run_pipeline_path(state: &Runs, run_state: &state::RunState) -> PathBuf {
+    let run_scoped = run_scoped_pipeline_path(&run_dir(state, run_state));
     if run_scoped.exists() {
         run_scoped
     } else {
-        resolve_pipeline_path(repo_root, pipeline_name)
+        // A Run sans dépôt reads the daemon's registry, never its run dir's.
+        let registry_root = if run_state.place.no_repo {
+            state.repo_root.clone()
+        } else {
+            effective_repo_root(state, run_state)
+        };
+        resolve_pipeline_path(&registry_root, &run_state.pipeline_name)
     }
 }
 
@@ -167,8 +290,17 @@ pub fn durable_run_dir(run_id: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_cargo_test_binary_path;
+    use super::{is_cargo_test_binary_path, sandbox_trust_root};
     use std::path::Path;
+
+    #[test]
+    fn the_sandbox_trusts_the_repository_or_the_run_dir_outside_it() {
+        let repo = Path::new("/code/api");
+        let inside = Path::new("/code/api/.pdo/runs/r1");
+        let outside = Path::new("/mnt/runs/api/r1");
+        assert_eq!(sandbox_trust_root(repo, inside), repo);
+        assert_eq!(sandbox_trust_root(repo, outside), outside);
+    }
 
     #[test]
     fn a_test_binary_is_recognised_in_both_cargo_layouts() {

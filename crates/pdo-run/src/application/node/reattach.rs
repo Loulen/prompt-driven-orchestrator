@@ -44,9 +44,9 @@ pub async fn reattach_node_session(
 
     // #653: the FROZEN isolation of this iteration — re-attaching has to open the
     // directory the session actually runs in, not the one the document now names.
-    let working_dir = pdo_session::domain::names::working_dir_for_node(
-        repo_root,
-        run_id,
+    let working_dir = crate::application::paths::node_working_dir(
+        state,
+        run_state,
         node_id,
         iter,
         node_run_isolation(events, run_state, node_id, iter),
@@ -128,7 +128,15 @@ pub async fn reattach_node_session(
     let set_env = if run_state.sandbox.is_off() {
         Vec::new()
     } else {
-        run_sandbox::stage_harness_set(state, run_state, &descriptor.name, repo_root)
+        run_sandbox::stage_harness_set(
+            state,
+            run_state,
+            &descriptor.name,
+            crate::application::paths::sandbox_trust_root(
+                repo_root,
+                &crate::application::paths::run_dir(state, run_state),
+            ),
+        )
             .unwrap_or_else(|e| {
                 warn!("reattach run {run_id} node {node_id}: staging `{}` set failed (best-effort): {e:#}", descriptor.name);
                 Vec::new()
@@ -146,10 +154,8 @@ pub async fn reattach_node_session(
     // CORE-382: a resumed session is launched again, with the declared
     // variables as they stand now.
     {
-        use crate::application::node::declared_env::{
-            apply, pipeline_path_of, session_names, DeclaredLayers,
-        };
-        let pipeline_path = pipeline_path_of(repo_root, run_state);
+        use crate::application::node::declared_env::{apply, session_names, DeclaredLayers};
+        let pipeline_path = crate::application::paths::resolve_run_pipeline_path(state, run_state);
         let layers = DeclaredLayers::read(state, run_state, node_id, &pipeline_path).await;
         let resolved = layers.resolve(run_id, node_id, iter, &working_dir, repo_root);
         let taken = session_names(Some(&descriptor.env), false, &set_env);

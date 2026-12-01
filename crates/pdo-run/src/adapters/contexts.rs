@@ -103,11 +103,11 @@ impl NodeSkills for ContextSkills {
     fn deliver(
         &self,
         worktree: &Path,
-        run_repo_root: &Path,
+        run_dir: &Path,
         run_id: &str,
         skills: &[ActiveSkill],
     ) -> anyhow::Result<Vec<SkippedSkill>> {
-        self.0.deliver(worktree, run_repo_root, run_id, skills)
+        self.0.deliver(worktree, run_dir, run_id, skills)
     }
 
     fn withdraw(&self, repo_root: &Path, run_id: &str) -> anyhow::Result<()> {

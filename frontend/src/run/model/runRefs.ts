@@ -75,6 +75,14 @@ export function hasExplicitPair(search: string): boolean {
   return params.has("from") || params.has("to");
 }
 
+/**
+ * CORE-383: whether a Run has a diff to show and review. A Run without repository has
+ * none (no branch, no commit): its Diff tab and every way to its Review go.
+ */
+export function runHasDiff(run: { no_repo?: boolean } | null | undefined): boolean {
+  return run != null && run.no_repo !== true;
+}
+
 /** `/runs/<id>/review` — the only real URL of the app so far. */
 export const REVIEW_PATH_RE = /^\/runs\/([^/]+)\/review\/?$/;
 

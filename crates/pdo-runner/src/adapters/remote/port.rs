@@ -296,10 +296,10 @@ impl Sessions for RemoteRunner {
 
     /// The pane is captured on the Runner and frozen in the mirror, where the
     /// daemon reads it.
-    fn freeze_pane(&self, repo_root: &Path, run_id: &str, node_id: &str, iter: i64) -> bool {
+    fn freeze_pane(&self, run_dir: &Path, run_id: &str, node_id: &str, iter: i64) -> bool {
         pdo_session::application::reap::snapshot_pane(
             &self.remote_tmux(),
-            repo_root,
+            run_dir,
             run_id,
             node_id,
             iter,
@@ -308,7 +308,7 @@ impl Sessions for RemoteRunner {
 
     fn reap_node_session(
         &self,
-        repo_root: &Path,
+        run_dir: &Path,
         run_id: &str,
         node_id: &str,
         iter: i64,
@@ -317,7 +317,7 @@ impl Sessions for RemoteRunner {
         let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
         pdo_session::application::reap::snapshot_pane(
             &self.remote_tmux(),
-            repo_root,
+            run_dir,
             run_id,
             node_id,
             iter,

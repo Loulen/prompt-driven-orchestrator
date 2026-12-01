@@ -13,7 +13,6 @@ use crate::application::events::reload_run_state;
 use crate::application::gesture;
 use crate::application::node::reap::{freeze_node_pane, reap_node_session};
 use crate::application::operations::on_node;
-use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::supervision::detach_terminal_tail;
@@ -40,12 +39,9 @@ pub async fn resolve_run_auto_fail(
     run_state: &state::RunState,
     node_id: &str,
 ) -> bool {
-    let repo_root = effective_repo_root(state, run_state);
-
     // Node tier: parse the run-scoped pipeline and read this node's `auto_fail`.
     let node = {
-        let pipeline_path =
-            resolve_run_pipeline_path(&repo_root, &run_state.run_id, &run_state.pipeline_name);
+        let pipeline_path = resolve_run_pipeline_path(state, run_state);
         std::fs::read_to_string(&pipeline_path)
             .ok()
             .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())
@@ -120,10 +116,10 @@ impl Runs {
         // Resolve `auto_fail` BEFORE the terminal append, so the tail knows whether this
         // deliberate `pdo fail` terminalises the run or parks it `AwaitingUser`. The
         // `NodeFailed` itself is unconditional — the agent's iteration genuinely failed.
-        let (auto_fail_run, repo_root) = match reload_run_state(state, &run_id).await {
+        let (auto_fail_run, run_dir) = match reload_run_state(state, &run_id).await {
             Some((_, rs)) => (
                 resolve_run_auto_fail(state, &rs, &node_id).await,
-                Some(effective_repo_root(state, &rs)),
+                Some(crate::application::paths::run_dir(state, &rs)),
             ),
             // No projected state: default to the safe park behaviour; the terminal
             // append below is a no-op anyway.
@@ -145,8 +141,8 @@ impl Runs {
         }
 
         // The pane is frozen before the answer: a script's shell exits right after it.
-        if let Some(repo_root) = &repo_root {
-            freeze_node_pane(state, repo_root, &run_id, &node_id, iter);
+        if let Some(run_dir) = &run_dir {
+            freeze_node_pane(state, run_dir, &run_id, &node_id, iter);
         }
 
         // Same self-cancellation window as `node_done`: the reap kills `pdo fail`'s own
@@ -158,17 +154,36 @@ impl Runs {
         let tail_reason = reason.clone();
         detach_terminal_tail("node_fail", state.clone(), run_id, node_id, async move {
             // Snapshot the pane then kill the session; post-mortem inspection survives
-            // via the snapshot. Capture repo_root AND the sandbox mode from the SAME
+            // via the snapshot. Capture run_dir AND the sandbox mode from the SAME
             // projection — the targeted container kill needs the mode.
-            let (repo_root, tail_sandbox) = match load_events(&tail_state, &tail_run).await {
+            let (run_dir, tail_sandbox) = match load_events(&tail_state, &tail_run).await {
                 Ok(evs) => projection::project(&evs)
-                    .map(|s| (effective_repo_root(&tail_state, &s), !s.sandbox.is_off()))
-                    .unwrap_or_else(|| (tail_state.repo_root.clone(), false)),
-                Err(_) => (tail_state.repo_root.clone(), false),
+                    .map(|s| {
+                        (
+                            crate::application::paths::run_dir(&tail_state, &s),
+                            !s.sandbox.is_off(),
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        (
+                            pdo_workspace::domain::worktree_layout::default_run_dir(
+                                &tail_state.repo_root,
+                                &tail_run,
+                            ),
+                            false,
+                        )
+                    }),
+                Err(_) => (
+                    pdo_workspace::domain::worktree_layout::default_run_dir(
+                        &tail_state.repo_root,
+                        &tail_run,
+                    ),
+                    false,
+                ),
             };
             reap_node_session(
                 &tail_state,
-                &repo_root,
+                &run_dir,
                 &tail_run,
                 &tail_node,
                 iter,

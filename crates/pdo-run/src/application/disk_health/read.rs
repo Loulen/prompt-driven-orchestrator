@@ -109,18 +109,32 @@ impl Runs {
 
     /// The roots of Runs: the daemon's, then each non-archived Run's
     /// repository's, each its `.pdo/runs` (the repository itself while that
-    /// does not exist yet).
+    /// does not exist yet); a Run whose folder the Racine des Runs put
+    /// elsewhere (CORE-383), or a Run sans dépôt, adds the folder holding it.
     fn run_roots(&self, summaries: &[RunSummary]) -> Vec<PathBuf> {
         let mut seen = BTreeSet::new();
         let mut roots = Vec::new();
         let repos = std::iter::once(self.repo_root.clone()).chain(
             summaries
                 .iter()
+                .filter(|s| !s.no_repo)
                 .map(|s| effective_repo_of(self, s.target_repo.as_deref())),
         );
         for repo in repos {
             if seen.insert(repo.clone()) {
                 roots.push(root_of(&repo));
+            }
+        }
+        let elsewhere = summaries
+            .iter()
+            .filter(|s| s.run_dir.is_some())
+            .filter_map(|s| {
+                let dir = crate::application::paths::run_dir_of_summary(self, s);
+                dir.parent().map(Path::to_path_buf)
+            });
+        for holder in elsewhere {
+            if seen.insert(holder.clone()) {
+                roots.push(holder);
             }
         }
         roots

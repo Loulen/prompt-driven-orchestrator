@@ -118,7 +118,7 @@ pub struct RunListEntry {
     /// Resolved target repo for "group by project": the run's `target_repo`, or
     /// the daemon's `repo_root` when unset. Only runs predating the hardened
     /// create boundary (ADR-0033) can be unset — this is a READ, so keep the
-    /// fallback forever.
+    /// fallback forever. Empty for a Run sans dépôt (CORE-383): no repository.
     pub effective_repo: String,
     /// The Projet the Run was launched in (ADR-0087): the group the list
     /// ranks it under. Absent for a Run launched in no Projet.
@@ -231,9 +231,14 @@ impl Runs {
 
         let runs: Vec<RunListEntry> = page
             .map(|summary| {
-                let effective_repo = effective_repo_of(self, summary.target_repo.as_deref())
-                    .to_string_lossy()
-                    .into_owned();
+                // CORE-383: a Run sans dépôt is grouped under no repository.
+                let effective_repo = if summary.no_repo {
+                    String::new()
+                } else {
+                    effective_repo_of(self, summary.target_repo.as_deref())
+                        .to_string_lossy()
+                        .into_owned()
+                };
                 let attributes = attributed.of(&summary.run_id);
                 let root_run_id = roots
                     .remove(&summary.run_id)

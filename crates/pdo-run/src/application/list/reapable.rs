@@ -128,10 +128,10 @@ impl Runs {
                 continue;
             }
 
-            let repo_root = effective_repo_root(state, &run_state);
-            let run_dir = repo_root.join(".pdo").join("runs").join(&run_id);
-            let worktree_present =
-                run_dir.join("worktree").exists() || run_dir.join("nodes").exists();
+            let run_dir = crate::application::paths::run_dir(state, &run_state);
+            let worktree_present = crate::application::paths::run_worktree(state, &run_state)
+                .exists()
+                || run_dir.join("nodes").exists();
             if !worktree_present {
                 continue;
             }
@@ -152,6 +152,9 @@ impl Runs {
                 None
             };
 
+            let effective_repo = effective_repo_root(state, &run_state)
+                .to_string_lossy()
+                .into_owned();
             entries.push(ReapableEntry {
                 run_id: run_state.run_id,
                 pipeline_name: run_state.pipeline_name,
@@ -159,7 +162,7 @@ impl Runs {
                 completed_at: run_state.completed_at,
                 age_secs,
                 worktree_present,
-                effective_repo: repo_root.to_string_lossy().into_owned(),
+                effective_repo,
                 approx_disk_bytes,
             });
         }

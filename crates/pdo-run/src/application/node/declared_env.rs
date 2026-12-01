@@ -12,7 +12,6 @@ use pdo_kernel::extension_host::NodeContribution;
 use pdo_workspace::domain::declared_env::{
     self, DeclaredVar, EnvLayer, EnvOwner, ResolvedVar, Tokens,
 };
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 use tracing::warn;
 
 use crate::domain::event;
@@ -26,6 +25,9 @@ pub struct DeclaredLayers {
     pub project: Vec<DeclaredVar>,
     pub run: Vec<DeclaredVar>,
     pub node: Vec<DeclaredVar>,
+    /// The Run's run dir, the `{run_dir}` token (CORE-383: frozen with the
+    /// Run, under the Racine des Runs when one was set at its creation).
+    pub run_dir: std::path::PathBuf,
 }
 
 impl DeclaredLayers {
@@ -64,6 +66,7 @@ impl DeclaredLayers {
             project,
             run: read(EnvOwner::Run(run.run_id.clone())).await,
             node: declared_env::node_layer(&node),
+            run_dir: crate::application::paths::run_dir(runs, run),
         }
     }
 
@@ -77,10 +80,7 @@ impl DeclaredLayers {
         worktree: &Path,
         repo: &Path,
     ) -> Vec<ResolvedVar> {
-        let run_dir = worktree_dir_for_run(repo, run_id)
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
+        let run_dir = &self.run_dir;
         let tokens = Tokens {
             run_id: run_id.to_string(),
             node_id: node_id.to_string(),
@@ -98,18 +98,6 @@ impl DeclaredLayers {
             ],
             &tokens,
         )
-    }
-}
-
-/// The pipeline a session of `run` launches from: the Run's own copy, else
-/// the shared pipeline it names.
-pub fn pipeline_path_of(repo_root: &Path, run: &RunState) -> std::path::PathBuf {
-    use crate::application::paths::{resolve_pipeline_path, run_scoped_pipeline_path};
-    let run_scoped = run_scoped_pipeline_path(repo_root, &run.run_id);
-    if run_scoped.exists() {
-        run_scoped
-    } else {
-        resolve_pipeline_path(repo_root, &run.pipeline_name)
     }
 }
 
@@ -164,7 +152,24 @@ pub fn apply(
             .insert(var.name.clone(), var.value.clone().unwrap_or_default());
         received.push(var.clone());
     }
+    confine_git(contribution, run);
     received
+}
+
+/// The variable that stops git's search for a repository (CORE-383).
+pub const GIT_CEILING: &str = "GIT_CEILING_DIRECTORIES";
+
+/// A session of a Run sans dépôt works in `work/`, no git checkout: its git
+/// never searches above the run dir, so a git command fails as outside a
+/// repository even when a folder above is one (a versioned home, a Racine des
+/// Runs inside a repository), rather than acting on that repository.
+fn confine_git(contribution: &mut NodeContribution, run: &RunState) {
+    if let (true, Some(run_dir)) = (run.place.no_repo, run.place.run_dir.as_deref()) {
+        contribution
+            .env
+            .entry(GIT_CEILING.to_string())
+            .or_insert_with(|| run_dir.to_string());
+    }
 }
 
 /// FREEZE on the `NodeStarted` the variables the session received, each
@@ -213,6 +218,7 @@ mod tests {
             ],
             run: vec![],
             node: vec![DeclaredVar::plain("TARGET", "{worktree}/target")],
+            run_dir: "/repo/.pdo/runs/r1".into(),
         }
     }
 
@@ -237,6 +243,24 @@ mod tests {
         let resolved = run.resolve("r1", "n", 0, Path::new("/w"), Path::new("/repo"));
         let dir = resolved.iter().find(|v| v.name == "RUN_DIR").unwrap();
         assert_eq!(dir.value.as_deref(), Some("/repo/.pdo/runs/r1"));
+    }
+
+    #[test]
+    fn a_session_of_a_run_without_repository_does_not_search_git_above_its_run_dir() {
+        let mut run = RunState::new("r1".into(), "p".into());
+        let mut contribution = NodeContribution::default();
+        apply(&mut contribution, &[], &run, &[]);
+        assert!(
+            !contribution.env.contains_key(GIT_CEILING),
+            "a Run on a repository: untouched"
+        );
+        run.place.no_repo = true;
+        run.place.run_dir = Some("/runs/r1".into());
+        apply(&mut contribution, &[], &run, &[]);
+        assert_eq!(
+            contribution.env.get(GIT_CEILING).map(String::as_str),
+            Some("/runs/r1")
+        );
     }
 
     #[test]

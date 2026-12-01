@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::SettingsError;
 use crate::domain::edit::{
-    check_ranges, normalize_clones_folder, normalize_public_url, parse_edit,
+    check_ranges, normalize_clones_folder, normalize_public_url, normalize_runs_root, parse_edit,
     unknown_manager_profile,
 };
 use crate::domain::instance_config::UpdateInstanceConfig;
@@ -27,6 +27,7 @@ impl Settings {
         check_ranges(&edit).map_err(SettingsError::Invalid)?;
         normalize_public_url(&mut edit).map_err(SettingsError::Invalid)?;
         normalize_clones_folder(&mut edit).map_err(SettingsError::Invalid)?;
+        normalize_runs_root(&mut edit).map_err(SettingsError::Invalid)?;
         self.check_references(&edit).await?;
         self.resolve_kept_headers(&mut edit).await?;
 

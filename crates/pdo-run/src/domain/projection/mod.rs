@@ -259,7 +259,7 @@ mod tests {
         let state = project(&events).unwrap();
         assert_eq!(state.sandbox, SandboxMode::Profile("minimal".into()));
         assert_eq!(state.sandbox_entries, Some(Vec::new()));
-        assert_eq!(state.sandbox_entries_raw_error, None);
+        assert_eq!(state.sandbox_raw_errors.entries, None);
     }
 
     #[test]
@@ -294,7 +294,7 @@ mod tests {
         let state = project(&events).unwrap();
         assert_eq!(state.sandbox, SandboxMode::Profile("full".into()));
         assert_eq!(state.sandbox_entries, None);
-        assert_eq!(state.sandbox_entries_raw_error, None);
+        assert_eq!(state.sandbox_raw_errors.entries, None);
     }
 
     /// ADR-0064: the mechanical parent provenance is projected when the payload
@@ -340,7 +340,7 @@ mod tests {
         )];
         let state = project(&events).unwrap();
         assert_eq!(state.sandbox_entries, None);
-        assert_eq!(state.sandbox_entries_raw_error.as_deref(), Some("42"));
+        assert_eq!(state.sandbox_raw_errors.entries.as_deref(), Some("42"));
     }
 
     /// `sandbox_entries` is INTERNAL to the projection when it is unreadable: the wire
@@ -348,9 +348,9 @@ mod tests {
     #[test]
     fn the_raw_error_is_never_serialised() {
         let mut state = RunState::new("r1".into(), "p".into());
-        state.sandbox_entries_raw_error = Some("42".into());
+        state.sandbox_raw_errors.entries = Some("42".into());
         let value = serde_json::to_value(&state).unwrap();
-        assert!(value.get("sandbox_entries_raw_error").is_none());
+        assert!(value.get("sandbox_raw_errors").is_none());
         // …and an absent list is skipped entirely (back-compat of the `off` shape).
         assert!(value.get("sandbox_entries").is_none());
     }
@@ -374,7 +374,7 @@ mod tests {
             env.get("PUPPETEER_EXECUTABLE_PATH").map(String::as_str),
             Some("/usr/bin/chromium")
         );
-        assert_eq!(state.sandbox_env_raw_error, None);
+        assert_eq!(state.sandbox_raw_errors.env, None);
     }
 
     /// The asymmetry with `sandbox_entries`, pinned: an absent `sandbox_env` is NOT a
@@ -395,7 +395,7 @@ mod tests {
         )];
         let state = project(&events).unwrap();
         assert_eq!(state.sandbox_env, None);
-        assert_eq!(state.sandbox_env_raw_error, None);
+        assert_eq!(state.sandbox_raw_errors.env, None);
     }
 
     /// A present-but-unreadable env keeps its RAW value so the prep can fail loud. The
@@ -421,7 +421,7 @@ mod tests {
             let state = project(&events).unwrap();
             assert_eq!(state.sandbox_env, None, "{bad} must not project a map");
             assert!(
-                state.sandbox_env_raw_error.is_some(),
+                state.sandbox_raw_errors.env.is_some(),
                 "{bad} must be kept raw for the failure reason"
             );
         }
@@ -432,9 +432,9 @@ mod tests {
     #[test]
     fn the_env_raw_error_is_never_serialised() {
         let mut state = RunState::new("r1".into(), "p".into());
-        state.sandbox_env_raw_error = Some("42".into());
+        state.sandbox_raw_errors.env = Some("42".into());
         let value = serde_json::to_value(&state).unwrap();
-        assert!(value.get("sandbox_env_raw_error").is_none());
+        assert!(value.get("sandbox_raw_errors").is_none());
         assert!(value.get("sandbox_env").is_none());
     }
 
@@ -466,7 +466,7 @@ mod tests {
             )];
             let state = project(&events).unwrap();
             assert_eq!(state.sandbox_image, Some(expected));
-            assert_eq!(state.sandbox_image_raw_error, None);
+            assert_eq!(state.sandbox_raw_errors.image, None);
         }
     }
 
@@ -486,7 +486,7 @@ mod tests {
         )];
         let state = project(&events).unwrap();
         assert_eq!(state.sandbox_image, None);
-        assert_eq!(state.sandbox_image_raw_error, None);
+        assert_eq!(state.sandbox_raw_errors.image, None);
     }
 
     /// A present-but-unreadable image source keeps its RAW value so the prep can fail loud.
@@ -514,7 +514,7 @@ mod tests {
             let state = project(&events).unwrap();
             assert_eq!(state.sandbox_image, None, "{bad} must not project a source");
             assert!(
-                state.sandbox_image_raw_error.is_some(),
+                state.sandbox_raw_errors.image.is_some(),
                 "{bad} must be kept raw for the failure reason"
             );
         }
@@ -525,9 +525,9 @@ mod tests {
     #[test]
     fn the_image_source_raw_error_is_never_serialised() {
         let mut state = RunState::new("r1".into(), "p".into());
-        state.sandbox_image_raw_error = Some("42".into());
+        state.sandbox_raw_errors.image = Some("42".into());
         let value = serde_json::to_value(&state).unwrap();
-        assert!(value.get("sandbox_image_raw_error").is_none());
+        assert!(value.get("sandbox_raw_errors").is_none());
         assert!(value.get("sandbox_image").is_none());
     }
 
@@ -566,7 +566,7 @@ mod tests {
             }),
             "the frozen source still reads: an unknown sibling key changes nothing"
         );
-        assert_eq!(state.sandbox_image_raw_error, None);
+        assert_eq!(state.sandbox_raw_errors.image, None);
         // And the projection does not echo the stray keys back onto the wire.
         let value = serde_json::to_value(&state).unwrap();
         assert!(value.get("image_source").is_none(), "{value}");

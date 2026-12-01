@@ -7,10 +7,7 @@ use std::path::PathBuf;
 use axum::extract::Json;
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use pdo_runner::application::reads::{is_safe_path, is_safe_ref, GitError};
-use pdo_workspace::adapters::git::revisions;
-use pdo_workspace::adapters::git::worktrees::is_git_worktree;
-use pdo_workspace::domain::worktree_layout::{secondary_snapshot_path, worktree_dir_for_run};
+use pdo_runner::application::reads::{is_safe_path, is_safe_ref, GitError, Reads};
 use serde::Deserialize;
 
 use crate::application::events::load_projected;
@@ -24,9 +21,25 @@ pub mod source_drift;
 
 /// The Run's shared worktree, when it still exists on disk (#835). `None` once
 /// the Run is finished and cleaned up, or archived: the `worktree` ref is gone.
-pub fn run_worktree_dir(state: &Runs, run_state: &RunState, run_id: &str) -> Option<PathBuf> {
-    let dir = worktree_dir_for_run(&effective_repo_root(state, run_state), run_id);
+pub fn run_worktree_dir(state: &Runs, run_state: &RunState) -> Option<PathBuf> {
+    let dir = crate::application::paths::run_worktree(state, run_state);
     state.runner().is_git_worktree(&dir).then_some(dir)
+}
+
+/// The refusal of a git read on a Run sans dépôt (CORE-383): it has no branch,
+/// no refs, no diff. `None` for any other Run.
+pub fn without_repository(run_state: &RunState) -> Option<Response> {
+    run_state.place.no_repo.then(|| {
+        let message = "this run has no repository: no branch, refs nor diff";
+        (
+            axum::http::StatusCode::CONFLICT,
+            axum::Json(serde_json::json!({
+                "error": "run_without_repository",
+                "message": message,
+            })),
+        )
+            .into_response()
+    })
 }
 
 /// A **writable secondary** of a Run, as the Review reads it (CORE-384): its
@@ -35,38 +48,33 @@ pub fn run_worktree_dir(state: &Runs, run_state: &RunState, run_id: &str) -> Opt
 pub struct ReviewedSecondary {
     pub pin: RepoPin,
     pub repo: PathBuf,
-    /// The snapshot (`.pdo/runs/<id>/repos/<alias>/`), `None` once it is gone.
+    /// The snapshot (`<run dir>/repos/<alias>/`), `None` once it is gone.
     pub snapshot: Option<PathBuf>,
 }
 
 impl ReviewedSecondary {
     /// The snapshot's `HEAD` commit — this repository's « Run tip » — while
     /// the snapshot exists.
-    pub fn head(&self) -> Option<String> {
+    pub fn head(&self, reads: &dyn Reads) -> Option<String> {
         self.snapshot
             .as_deref()
-            .and_then(|dir| revisions::rev_parse(dir, "HEAD"))
+            .and_then(|dir| reads.rev_parse(dir, "HEAD"))
     }
 }
 
 /// The Run's secondaries the Review covers: the writable ones, in pin order.
 /// A read-only secondary is context, never reviewed (CORE-384).
-pub fn reviewed_secondaries(
-    state: &Runs,
-    run_state: &RunState,
-    run_id: &str,
-) -> Vec<ReviewedSecondary> {
-    let root = effective_repo_root(state, run_state);
+pub fn reviewed_secondaries(state: &Runs, run_state: &RunState) -> Vec<ReviewedSecondary> {
     run_state
         .target_repos
         .iter()
         .filter(|pin| !pin.read_only)
         .map(|pin| {
-            let dir = secondary_snapshot_path(&root, run_id, &pin.alias);
+            let dir = crate::application::paths::secondary_snapshot(state, run_state, &pin.alias);
             ReviewedSecondary {
                 pin: pin.clone(),
                 repo: PathBuf::from(&pin.repo),
-                snapshot: is_git_worktree(&dir).then_some(dir),
+                snapshot: state.runner().is_git_worktree(&dir).then_some(dir),
             }
         })
         .collect()
@@ -78,13 +86,12 @@ pub fn reviewed_secondaries(
 pub fn secondary_param(
     state: &Runs,
     run_state: &RunState,
-    run_id: &str,
     repo: Option<&str>,
 ) -> Result<Option<ReviewedSecondary>, Box<Response>> {
     let Some(alias) = repo.map(str::trim).filter(|a| !a.is_empty()) else {
         return Ok(None);
     };
-    reviewed_secondaries(state, run_state, run_id)
+    reviewed_secondaries(state, run_state)
         .into_iter()
         .find(|s| s.pin.alias == alias)
         .map(Some)
@@ -151,6 +158,9 @@ impl Runs {
             Ok(t) => t,
             Err(resp) => return *resp,
         };
+        if let Some(refusal) = without_repository(&run_state) {
+            return refusal;
+        }
         if !is_safe_path(&q.path) {
             return (
                 StatusCode::BAD_REQUEST,
@@ -159,7 +169,7 @@ impl Runs {
                 .into_response();
         }
         // CORE-384: a writable secondary reads its own repository and snapshot.
-        let secondary = match secondary_param(state, &run_state, &run_id, q.repo.as_deref()) {
+        let secondary = match secondary_param(state, &run_state, q.repo.as_deref()) {
             Ok(s) => s,
             Err(resp) => return *resp,
         };
@@ -167,14 +177,17 @@ impl Runs {
         let (worktree, repo) = match &secondary {
             Some(s) => (s.snapshot.clone(), s.repo.clone()),
             None => (
-                run_worktree_dir(state, &run_state, &run_id),
+                run_worktree_dir(state, &run_state),
                 effective_repo_root(state, &run_state),
             ),
         };
         let resolved = match &secondary {
-            Some(s) => {
-                resolve_secondary_param(s, q.git_ref.as_deref(), default_to_id(worktree.as_ref()))
-            }
+            Some(s) => resolve_secondary_param(
+                state.runner(),
+                s,
+                q.git_ref.as_deref(),
+                default_to_id(worktree.as_ref()),
+            ),
             None => resolve_ref_param(
                 &run_id,
                 &run_state,
@@ -255,12 +268,13 @@ pub fn resolve_ref_param(
 
 /// [`resolve_ref_param`] against a writable secondary (CORE-384).
 pub fn resolve_secondary_param(
+    reads: &dyn Reads,
     secondary: &ReviewedSecondary,
     value: Option<&str>,
     default_id: &str,
 ) -> Result<RefTarget, Box<Response>> {
     let value = value.unwrap_or(default_id);
-    let head = secondary.head();
+    let head = secondary.head(reads);
     ref_target(
         value,
         run_refs::resolve_secondary_id(&secondary.pin, head.as_deref(), value),
@@ -306,15 +320,19 @@ impl Runs {
             Ok(t) => t,
             Err(resp) => return *resp,
         };
-        match secondary_param(state, &run_state, &run_id, repo) {
+        if let Some(refusal) = without_repository(&run_state) {
+            return refusal;
+        }
+        match secondary_param(state, &run_state, repo) {
             Err(resp) => return *resp,
             Ok(Some(secondary)) => {
-                let sha_of = |r: &str| revisions::rev_parse(&secondary.repo, r);
-                let head = secondary.head();
+                let runner = state.runner();
+                let sha_of = |r: &str| runner.rev_parse(&secondary.repo, r);
+                let head = secondary.head(runner);
                 let snapshot = secondary
                     .snapshot
                     .as_deref()
-                    .map(|dir| revisions::snapshot_worktree(dir).ok());
+                    .map(|dir| runner.snapshot_worktree(dir).ok());
                 return Json(run_refs::collect_secondary(
                     &secondary.pin,
                     &sha_of,
@@ -328,8 +346,8 @@ impl Runs {
         let repo = effective_repo_root(state, &run_state);
         let runner = state.runner();
         let sha_of = |r: &str| runner.rev_parse(&repo, r);
-        let snapshot = run_worktree_dir(state, &run_state, &run_id)
-            .map(|dir| runner.snapshot_worktree(&dir).ok());
+        let snapshot =
+            run_worktree_dir(state, &run_state).map(|dir| runner.snapshot_worktree(&dir).ok());
         Json(run_refs::collect(
             &run_id,
             &run_state,

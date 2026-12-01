@@ -11,12 +11,10 @@ use pdo_kernel::authorization::Denied;
 use pdo_kernel::Actor;
 use pdo_session::domain::declared_wait::{live_target, WaitRefusal};
 use pdo_session::domain::names::node_session_name;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 use pdo_workspace::domain::worktree_layout::RUN_ARTIFACTS_RELATIVE;
 
 use crate::application::events::load_events;
 use crate::application::operations::on_node;
-use crate::application::paths::effective_repo_root;
 use crate::domain::blackboard::{node_attachments_dir, suffixed_name};
 use crate::domain::live_session::wait_facts;
 use crate::domain::projection::project;
@@ -89,7 +87,7 @@ impl Runs {
         let Some(run) = run else {
             return Err(ImportError::Session(WaitRefusal::RunNotFound, iter));
         };
-        let worktree = worktree_dir_for_run(&effective_repo_root(self, &run), run_id);
+        let worktree = crate::application::paths::run_worktree(self, &run);
         if !worktree.is_dir() {
             return Err(ImportError::WorktreeMissing);
         }

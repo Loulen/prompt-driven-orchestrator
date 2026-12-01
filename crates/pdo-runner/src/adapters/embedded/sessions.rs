@@ -46,10 +46,10 @@ impl Sessions for EmbeddedRunner {
         pdo_session::application::messages::paste_message(self.tmux.as_ref(), session, text);
     }
 
-    fn freeze_pane(&self, repo_root: &Path, run_id: &str, node_id: &str, iter: i64) -> bool {
+    fn freeze_pane(&self, run_dir: &Path, run_id: &str, node_id: &str, iter: i64) -> bool {
         pdo_session::application::reap::snapshot_pane(
             self.tmux.as_ref(),
-            repo_root,
+            run_dir,
             run_id,
             node_id,
             iter,
@@ -58,7 +58,7 @@ impl Sessions for EmbeddedRunner {
 
     fn reap_node_session(
         &self,
-        repo_root: &Path,
+        run_dir: &Path,
         run_id: &str,
         node_id: &str,
         iter: i64,
@@ -66,7 +66,7 @@ impl Sessions for EmbeddedRunner {
     ) -> String {
         let session = pdo_session::application::reap::snapshot_and_kill(
             self.tmux.as_ref(),
-            repo_root,
+            run_dir,
             run_id,
             node_id,
             iter,

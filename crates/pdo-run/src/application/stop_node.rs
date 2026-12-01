@@ -13,7 +13,6 @@ use crate::application::gesture;
 use crate::application::node::primitives as node_primitives;
 use crate::application::node::reap::reap_node_session;
 use crate::application::operations::on_node;
-use crate::application::paths::effective_repo_root;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::domain::{projection, state};
 use crate::Runs;
@@ -86,10 +85,10 @@ impl Runs {
 
         // Snapshot the pane BEFORE the session is killed, so the stopped node's
         // post-mortem pane survives. `stop_node` kills the session too, idempotently.
-        let repo_root = effective_repo_root(state, &run_state);
+        let run_dir = crate::application::paths::run_dir(state, &run_state);
         reap_node_session(
             state,
-            &repo_root,
+            &run_dir,
             &run_id,
             &node_id,
             iter,

@@ -36,6 +36,15 @@ pub struct SpawnContext<'a> {
     pub repo_root: &'a std::path::Path,
 }
 
+impl SpawnContext<'_> {
+    /// The Run's own folder (CORE-383): the parent of its shared tree, which
+    /// always sits right in it (`worktree/`, or `work/` for a Run sans dépôt),
+    /// wherever the Racine des Runs put it.
+    pub fn run_dir(&self) -> &std::path::Path {
+        self.worktree_dir.parent().unwrap_or(self.worktree_dir)
+    }
+}
+
 /// Narrow, hand-buildable bundle of the exactly-six side-effects `spawn_node`
 /// touches. A struct-of-borrows (NOT a trait): `admission_lock` is a bare
 /// `tokio::sync::Mutex`, so the guard it hands out borrows `Runs`'s

@@ -38,13 +38,8 @@ impl WorktreeDelivery {
 }
 
 impl SkillDelivery for WorktreeDelivery {
-    fn snapshot(
-        &self,
-        run_repo_root: &Path,
-        run_id: &str,
-        skills: &[ActiveSkill],
-    ) -> Result<Vec<SkippedSkill>> {
-        snapshot_skills(&self.bank_root, run_repo_root, run_id, skills)
+    fn snapshot(&self, run_dir: &Path, skills: &[ActiveSkill]) -> Result<Vec<SkippedSkill>> {
+        snapshot_skills(&self.bank_root, run_dir, skills)
     }
 
     fn deliver(
@@ -141,14 +136,13 @@ pub fn deliver_to_folder(
 /// skill already snapshotted is left exactly as it is (frozen at the Run), one
 /// absent from the bank is reported back (its content cannot be frozen — the
 /// spawn will list it as skipped). `bank_root` is the daemon's repo root;
-/// `run_repo_root` is the Run's target repo.
+/// `run_dir` is the Run's own folder.
 pub fn snapshot_skills(
     bank_root: &Path,
-    run_repo_root: &Path,
-    run_id: &str,
+    run_dir: &Path,
     skills: &[ActiveSkill],
 ) -> Result<Vec<SkippedSkill>> {
-    let root = crate::domain::delivery::snapshot_root(run_repo_root, run_id);
+    let root = crate::domain::delivery::snapshot_root(run_dir);
     let mut skipped = Vec::new();
     for skill in skills {
         let dest = root.join(&skill.id);
@@ -287,7 +281,9 @@ pub fn deliver(
         report.delivered.push(name.to_string());
     }
 
-    if !exclusions.is_empty() {
+    // A Run sans dépôt works in a plain folder, no git checkout (no `.git`):
+    // nothing to exclude from a repository it does not have.
+    if !exclusions.is_empty() && worktree.join(".git").exists() {
         add_exclusions(worktree, run_id, &exclusions)?;
         record_materialized_paths(worktree, &recorded)?;
     }

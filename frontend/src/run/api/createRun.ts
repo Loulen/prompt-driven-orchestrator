@@ -33,6 +33,9 @@ export interface CreateRunRequest {
    *  `target_repo`), `[1..]` are secondaries. Omit for a mono-repo Run. */
   target_repos?: TargetRepoInput[];
   source_branch?: string;
+  /** CORE-383: a Run without repository: it works in `work/` under its folder. Names
+   *  no `target_repo` / `target_repos` / `source_branch`, and needs a `project_id`. */
+  no_repo?: boolean;
   name?: string;
   /** Explicit sandbox (#410/#432): `"off"` or a staging-profile name. Omitted → the
    *  server defers to the trigger/instance default at the create chokepoint. */
@@ -83,6 +86,7 @@ export function createRun(req: CreateRunRequest): Promise<CreateRunResponse> {
     if (req.target_repos && req.target_repos.length > 0)
       form.append("target_repos", JSON.stringify(req.target_repos));
     if (req.source_branch) form.append("source_branch", req.source_branch);
+    if (req.no_repo) form.append("no_repo", "true");
     if (req.name) form.append("name", req.name);
     if (req.sandbox) form.append("sandbox", req.sandbox);
     if (req.harness) form.append("harness", req.harness);

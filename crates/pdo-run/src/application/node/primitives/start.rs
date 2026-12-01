@@ -52,7 +52,8 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     // `node_spawn`, this path never re-poses a live iteration — the
     // `has_node_started_event` guard above already answered `AlreadyDone` for any
     // iteration that has started — so there is no frozen value to prefer here.
-    let has_sub_worktree = node.is_isolated();
+    // CORE-383: a Run sans dépôt has no sub-worktree, every node works in `work/`.
+    let has_sub_worktree = node.is_isolated() && !params.run_state.place.no_repo;
 
     let (working_dir, spawn_base_sha, node_provisioning) =
         match prepare_working_dir(params, node, has_sub_worktree) {
@@ -141,8 +142,7 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         // Absolute snapshot paths: the sub-worktree does not inherit the snapshot
         // files.
         secondary_repos: crate::application::node::prompt::secondary_repo_contexts(
-            params.repo_root,
-            params.run_id,
+            params.worktree_dir.parent().unwrap_or(params.worktree_dir),
             &params.run_state.target_repos,
         ),
         // Constant by construction here: the `Reusable` arm of

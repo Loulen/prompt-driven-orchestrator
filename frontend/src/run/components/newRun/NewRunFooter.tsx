@@ -20,7 +20,7 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
   const {
     mode, attachments, closeWarning, attachmentsOverLimit, selectedPipeline, harness,
     instanceDefaultHarness, targetRepo, sourceBranch, resolvedCron, remoteUrl, cloneReused,
-    secondaryRepos, agentChoice, agentProfiles, inheritedAgent,
+    secondaryRepos, noRepoLaunch, agentChoice, agentProfiles, inheritedAgent,
   } = form;
   if (closeWarning && attachments.length > 0) {
     return (
@@ -36,7 +36,7 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
       </span>
     );
   }
-  if (remoteUrl) {
+  if (remoteUrl && !noRepoLaunch) {
     return (
       <span className="ln-note" data-testid="clone-launch-note">
         {cloneReused ? "Existing clone" : "Clones first"}
@@ -64,7 +64,9 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
             harness ||
             instanceDefaultHarness ||
             "claude",
-          targetRepo.trim() ? `${baseName(targetRepo.trim())}@${sourceBranch || "HEAD"}${moreRepos(secondaryRepos)}` : null,
+          noRepoLaunch
+            ? "no repository"
+            : targetRepo.trim() ? `${baseName(targetRepo.trim())}@${sourceBranch || "HEAD"}${moreRepos(secondaryRepos)}` : null,
         ]
           .filter(Boolean)
           .join(" · ")
@@ -80,8 +82,10 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
 export default function NewRunFooter({ form }: { form: NewRunForm }) {
   const {
     mode, editingTriggerId, submitting, attachments, requestClose, handleLaunch, canLaunch,
-    launchBlockReason, canCreateTrigger, handleCreateTrigger, remoteUrl, clone, cloning, cloneReused,
+    launchBlockReason, canCreateTrigger, handleCreateTrigger, clone, cloning, cloneReused, noRepoLaunch,
   } = form;
+  // CORE-383: « No repository » chosen, a URL still in the field is not cloned.
+  const remoteUrl = !noRepoLaunch && form.remoteUrl;
   const launchReasonId = useId();
   const kbd = <Kbd>Ctrl ↵</Kbd>;
   return (

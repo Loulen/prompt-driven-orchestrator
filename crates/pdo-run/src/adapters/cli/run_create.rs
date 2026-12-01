@@ -114,6 +114,7 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         sandbox,
         target_repo,
         project,
+        no_repo,
         target_repos,
         source_branch,
         name,
@@ -164,6 +165,9 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
     }
     if let Some(v) = project {
         body.insert("project_id".into(), serde_json::json!(v));
+    }
+    if no_repo {
+        body.insert("no_repo".into(), serde_json::json!(true));
     }
     if let Some(v) = target_repos {
         body.insert("target_repos".into(), parse_json_arg("target-repos", &v)?);

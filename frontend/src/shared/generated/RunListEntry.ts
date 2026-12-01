@@ -80,7 +80,7 @@ archived_from?: RunStatus,
  * Resolved target repo for "group by project": the run's `target_repo`, or
  * the daemon's `repo_root` when unset. Only runs predating the hardened
  * create boundary (ADR-0033) can be unset — this is a READ, so keep the
- * fallback forever.
+ * fallback forever. Empty for a Run sans dépôt (CORE-383): no repository.
  */
 effective_repo: string, 
 /**

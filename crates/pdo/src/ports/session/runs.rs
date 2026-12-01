@@ -14,7 +14,6 @@ use pdo_run::domain::live_session::wait_facts;
 use pdo_run::domain::projection::project;
 use pdo_run::domain::state::{NodeStatus, RunStatus};
 use pdo_runner::adapters::embedded::SandboxExec;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
 
 use super::RunSide;
 
@@ -127,7 +126,7 @@ impl NodePanes for RunSide {
                 terminal,
                 pending: node.status == NodeStatus::Pending,
                 interrupted,
-                repo_root: effective_repo_root(&runs, &run_state),
+                run_dir: pdo_run::application::paths::run_dir(&runs, &run_state),
             }))
         })
     }
@@ -165,8 +164,7 @@ impl RunShells for RunSide {
     ) -> BoxFuture<'a, Result<ShellTarget, RunLookup>> {
         Box::pin(async move {
             let (runs, _, run_state) = self.projected(run_id).await?;
-            let repo_root = effective_repo_root(&runs, &run_state);
-            let worktree = worktree_dir_for_run(&repo_root, run_id);
+            let worktree = pdo_run::application::paths::run_worktree(&runs, &run_state);
             let eligible = run_state.status.is_terminal()
                 && run_state.status != RunStatus::Archived
                 && worktree.exists();

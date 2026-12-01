@@ -75,6 +75,12 @@ pub enum RunAction {
         /// node session, the Run stays in its parent's.
         #[arg(long)]
         project: Option<String>,
+        /// A Run without repository: its nodes work in a `work/` folder of
+        /// the Run, no git (no branch, commit, Diff nor Review). Needs a
+        /// Project (`--project`, or the parent Run's); names no repository
+        /// nor branch.
+        #[arg(long, conflicts_with_all = ["target_repo", "target_repos", "source_branch"])]
+        no_repo: bool,
         /// The Run's repositories as a JSON list of `{repo, base_branch?,
         /// read_only?}`, the primary first (the same as `--target-repo`), then
         /// the secondaries.

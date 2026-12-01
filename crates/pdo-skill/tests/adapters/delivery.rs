@@ -13,6 +13,7 @@ use pdo_skill::domain::selection::{ActiveSkill, SkillTier};
 use pdo_workspace::adapters::git::manifest::materialized_paths;
 use pdo_workspace::adapters::git::repository::info_exclude_path;
 use pdo_workspace::adapters::git::worktrees::stage_and_commit;
+use pdo_workspace::domain::worktree_layout::default_run_dir;
 
 use crate::common::{git, repo_and_worktree, repo_of, write_skill};
 
@@ -42,9 +43,17 @@ fn delivers_copy_and_link_and_keeps_git_status_clean() {
     let bank = bank_with(tmp.path(), "s1", "tdd");
     let skills = [eff("s1", "tdd")];
     let port = WorktreeDelivery::new(&bank);
-    assert!(port.snapshot(&repo, "r1", &skills).unwrap().is_empty());
+    assert!(port
+        .snapshot(&default_run_dir(&repo, "r1"), &skills)
+        .unwrap()
+        .is_empty());
     let report = port
-        .deliver(&wt, &snapshot_root(&repo, "r1"), "r1", &skills)
+        .deliver(
+            &wt,
+            &snapshot_root(&default_run_dir(&repo, "r1")),
+            "r1",
+            &skills,
+        )
         .unwrap();
     assert_eq!(report.delivered, vec!["tdd".to_string()]);
     assert!(report.skipped.is_empty());
@@ -86,8 +95,8 @@ fn a_second_delivery_into_the_same_worktree_is_idempotent() {
     let repo = repo_of(&wt);
     let bank = bank_with(tmp.path(), "s1", "tdd");
     let skills = [eff("s1", "tdd")];
-    snapshot_skills(&bank, &repo, "r2", &skills).unwrap();
-    let root = snapshot_root(&repo, "r2");
+    snapshot_skills(&bank, &default_run_dir(&repo, "r2"), &skills).unwrap();
+    let root = snapshot_root(&default_run_dir(&repo, "r2"));
     deliver(&wt, &root, "r2", &skills).unwrap();
     let report = deliver(&wt, &root, "r2", &skills).unwrap();
     assert_eq!(report.delivered, vec!["tdd".to_string()]);
@@ -107,8 +116,14 @@ fn a_versioned_homonym_is_kept_tracked_and_the_pdo_skill_is_skipped() {
 
     let bank = bank_with(tmp.path(), "sx", "x");
     let skills = [eff("sx", "x")];
-    snapshot_skills(&bank, &repo, "r3", &skills).unwrap();
-    let report = deliver(&wt, &snapshot_root(&repo, "r3"), "r3", &skills).unwrap();
+    snapshot_skills(&bank, &default_run_dir(&repo, "r3"), &skills).unwrap();
+    let report = deliver(
+        &wt,
+        &snapshot_root(&default_run_dir(&repo, "r3")),
+        "r3",
+        &skills,
+    )
+    .unwrap();
     assert!(report.delivered.is_empty());
     assert_eq!(report.skipped.len(), 1);
     assert!(report.skipped[0].reason.contains("versioned"));
@@ -139,8 +154,14 @@ fn an_existing_claude_skills_folder_receives_the_links_without_being_overwritten
 
     let bank = bank_with(tmp.path(), "s1", "tdd");
     let skills = [eff("s1", "tdd")];
-    snapshot_skills(&bank, &repo, "r4", &skills).unwrap();
-    let report = deliver(&wt, &snapshot_root(&repo, "r4"), "r4", &skills).unwrap();
+    snapshot_skills(&bank, &default_run_dir(&repo, "r4"), &skills).unwrap();
+    let report = deliver(
+        &wt,
+        &snapshot_root(&default_run_dir(&repo, "r4")),
+        "r4",
+        &skills,
+    )
+    .unwrap();
     assert_eq!(report.delivered, vec!["tdd".to_string()]);
     assert!(wt.join(".claude/skills/own/SKILL.md").is_file());
     assert!(wt.join(".claude/skills/tdd/SKILL.md").is_file());
@@ -162,8 +183,14 @@ fn a_symlinked_claude_skills_pointing_at_agents_skills_needs_no_second_link() {
 
     let bank = bank_with(tmp.path(), "s1", "tdd");
     let skills = [eff("s1", "tdd")];
-    snapshot_skills(&bank, &repo, "r5", &skills).unwrap();
-    let report = deliver(&wt, &snapshot_root(&repo, "r5"), "r5", &skills).unwrap();
+    snapshot_skills(&bank, &default_run_dir(&repo, "r5"), &skills).unwrap();
+    let report = deliver(
+        &wt,
+        &snapshot_root(&default_run_dir(&repo, "r5")),
+        "r5",
+        &skills,
+    )
+    .unwrap();
     assert_eq!(report.delivered, vec!["tdd".to_string()]);
     assert!(report.skipped.is_empty());
     assert!(wt.join(".claude/skills/tdd/SKILL.md").is_file());
@@ -188,8 +215,14 @@ fn cleanup_removes_only_this_runs_marked_lines() {
 
     let bank = bank_with(tmp.path(), "s1", "tdd");
     let skills = [eff("s1", "tdd")];
-    snapshot_skills(&bank, &repo, "r6", &skills).unwrap();
-    deliver(&wt, &snapshot_root(&repo, "r6"), "r6", &skills).unwrap();
+    snapshot_skills(&bank, &default_run_dir(&repo, "r6"), &skills).unwrap();
+    deliver(
+        &wt,
+        &snapshot_root(&default_run_dir(&repo, "r6")),
+        "r6",
+        &skills,
+    )
+    .unwrap();
     assert_eq!(exclusions_of(&repo, "r6").len(), 2);
 
     WorktreeDelivery::new(&bank).withdraw(&repo, "r6").unwrap();
@@ -210,15 +243,21 @@ fn snapshot_is_frozen_and_additive() {
     let repo = repo_of(&wt);
     let bank = bank_with(tmp.path(), "s1", "tdd");
     let first = [eff("s1", "tdd")];
-    snapshot_skills(&bank, &repo, "r7", &first).unwrap();
+    snapshot_skills(&bank, &default_run_dir(&repo, "r7"), &first).unwrap();
     // Editing the bank after the Run started changes nothing delivered.
     std::fs::write(
         skill_dir(&bank, "s1").join("SKILL.md"),
         "---\nname: tdd\ndescription: edited\n---\n",
     )
     .unwrap();
-    snapshot_skills(&bank, &repo, "r7", &first).unwrap();
-    deliver(&wt, &snapshot_root(&repo, "r7"), "r7", &first).unwrap();
+    snapshot_skills(&bank, &default_run_dir(&repo, "r7"), &first).unwrap();
+    deliver(
+        &wt,
+        &snapshot_root(&default_run_dir(&repo, "r7")),
+        "r7",
+        &first,
+    )
+    .unwrap();
     let delivered = std::fs::read_to_string(wt.join(".agents/skills/tdd/SKILL.md")).unwrap();
     assert!(
         delivered.contains("description: d"),
@@ -228,11 +267,19 @@ fn snapshot_is_frozen_and_additive() {
     // A node whose selection adds a skill later gets it snapshotted (additive).
     bank_with(tmp.path(), "s2", "grilling");
     let both = [eff("s1", "tdd"), eff("s2", "grilling")];
-    assert!(snapshot_skills(&bank, &repo, "r7", &both)
+    assert!(snapshot_skills(&bank, &default_run_dir(&repo, "r7"), &both)
         .unwrap()
         .is_empty());
-    assert!(snapshot_root(&repo, "r7").join("s2/SKILL.md").is_file());
-    let report = deliver(&wt, &snapshot_root(&repo, "r7"), "r7", &both).unwrap();
+    assert!(snapshot_root(&default_run_dir(&repo, "r7"))
+        .join("s2/SKILL.md")
+        .is_file());
+    let report = deliver(
+        &wt,
+        &snapshot_root(&default_run_dir(&repo, "r7")),
+        "r7",
+        &both,
+    )
+    .unwrap();
     assert_eq!(
         report.delivered,
         vec!["tdd".to_string(), "grilling".to_string()]
@@ -240,8 +287,19 @@ fn snapshot_is_frozen_and_additive() {
 
     // A skill deleted from the bank before it was ever snapshotted is reported.
     let gone = [eff("s3", "gone")];
-    assert_eq!(snapshot_skills(&bank, &repo, "r7", &gone).unwrap().len(), 1);
-    let report = deliver(&wt, &snapshot_root(&repo, "r7"), "r7", &gone).unwrap();
+    assert_eq!(
+        snapshot_skills(&bank, &default_run_dir(&repo, "r7"), &gone)
+            .unwrap()
+            .len(),
+        1
+    );
+    let report = deliver(
+        &wt,
+        &snapshot_root(&default_run_dir(&repo, "r7")),
+        "r7",
+        &gone,
+    )
+    .unwrap();
     assert_eq!(report.skipped.len(), 1);
     assert!(report.skipped[0].reason.contains("snapshot"));
 }
@@ -252,8 +310,14 @@ fn the_completion_commit_filters_a_skill_the_agent_force_added() {
     let repo = repo_of(&wt);
     let bank = bank_with(tmp.path(), "s1", "tdd");
     let skills = [eff("s1", "tdd")];
-    snapshot_skills(&bank, &repo, "r8", &skills).unwrap();
-    deliver(&wt, &snapshot_root(&repo, "r8"), "r8", &skills).unwrap();
+    snapshot_skills(&bank, &default_run_dir(&repo, "r8"), &skills).unwrap();
+    deliver(
+        &wt,
+        &snapshot_root(&default_run_dir(&repo, "r8")),
+        "r8",
+        &skills,
+    )
+    .unwrap();
     // The agent bypasses the exclusion on purpose and leaves real work too.
     git(
         &wt,
@@ -279,8 +343,14 @@ fn a_name_that_cannot_name_a_folder_is_skipped() {
     let repo = repo_of(&wt);
     let bank = bank_with(tmp.path(), "s1", "tdd");
     let skills = [eff("s1", ".hidden")];
-    snapshot_skills(&bank, &repo, "r9", &skills).unwrap();
-    let report = deliver(&wt, &snapshot_root(&repo, "r9"), "r9", &skills).unwrap();
+    snapshot_skills(&bank, &default_run_dir(&repo, "r9"), &skills).unwrap();
+    let report = deliver(
+        &wt,
+        &snapshot_root(&default_run_dir(&repo, "r9")),
+        "r9",
+        &skills,
+    )
+    .unwrap();
     assert_eq!(
         report.skipped[0].reason,
         "skill name cannot be used as a folder name"

@@ -39,6 +39,26 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   with a 400, only a person keeps one); the `NodeStarted` payload's `agent_tier` and
   `agent_profile_id`, and `NodeState.agent` (`{ tier, profile_id, model, effort }`); the tier
   `actor` of the agentic-profile chain.
+- Runs root (Settings › Sandbox & worktrees, first section; `runs_root` in `GET`/`PUT /settings`
+  and `pdo settings set runs_root=<path>`): where a new Run's folders go, its worktree,
+  sub-worktrees, snapshots and copy of its pipeline. Empty, as before, in the repository
+  (`<repo>/.pdo/runs/<id>/`); set (an absolute path or one under `~/`), under
+  `<root>/<repository name>/<id>/`, with a preview of the paths under the field. The root is read
+  when the Run is created and the Run keeps its folder, frozen in its state (`run_dir`): changing
+  the root moves no Run, and teardown, Review, LOC and Diff read that folder, as do the purge of
+  its build caches, the disk health and an extension's `Host::run_worktree`. `.pdo/pipelines/`
+  stays in the repository. A Run assigned to a Runner an extension provides keeps its folder in
+  its repository, where the daemon mirrors that Runner's workspace.
+- Run without repository: New Run › Repo › No repository (its last option), `POST /runs`
+  `no_repo: true`, `pdo run create --no-repo --project <id>`. Its nodes work in a `work/` folder
+  of the Run (under the Runs root, else `~/.pdo/runs/<id>/`), with no git: no branch, commit,
+  merge-back, Diff nor Review, only its artifacts remain; a node's git command fails as outside a
+  repository. It is launched in a Project, mandatory (400 without one), and names no repository
+  nor branch (400 otherwise). A creation that names no repository and does not ask for
+  `no_repo` is still refused, as before.
+  Its run state carries `no_repo: true`; its Diff and Review tabs are absent, and its refs and
+  diff answer `409 run_without_repository`. It is never offered to a Runner an extension
+  provides: it runs on the embedded one.
 - Declared environment variables: name = value pairs posed in the environment of a Run's
   sessions, agents and scripts alike, on four layers merged by name at each session's launch:
   the instance (Settings › General › Environment variables) < the Project (Edit project ›

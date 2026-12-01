@@ -199,6 +199,11 @@ pub struct InstanceConfig {
     /// or `None` for the default `~/pdo/repos` (CORE-97). `~` stands for the
     /// daemon's home; stored without a trailing `/`.
     pub clones_folder: Option<String>,
+    /// The Racine des Runs (CORE-383): where a new Run's folders go, as typed
+    /// (absolute, or under `~`), stored without a trailing `/`. `None`: each
+    /// Run in its repository (`<repo>/.pdo/runs/`). Read at a Run's creation
+    /// only: the Run keeps the folder it got.
+    pub runs_root: Option<String>,
     /// RFC3339-millis UTC timestamp of the last write (or the seed).
     pub updated_at: String,
 }
@@ -309,6 +314,10 @@ pub struct UpdateInstanceConfig {
     /// default; anything else must be an absolute path or start with `~/`.
     /// `None` leaves it untouched.
     pub clones_folder: Option<String>,
+    /// Set the Racine des Runs (CORE-383): `Some("")` clears it back to none
+    /// (each Run in its repository); anything else must be an absolute path or
+    /// start with `~/`. `None` leaves it untouched.
+    pub runs_root: Option<String>,
 }
 
 impl UpdateInstanceConfig {
@@ -344,5 +353,6 @@ impl UpdateInstanceConfig {
             && !self.touches_telemetry()
             && self.public_url.is_none()
             && self.clones_folder.is_none()
+            && self.runs_root.is_none()
     }
 }

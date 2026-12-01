@@ -14,6 +14,7 @@ use super::naming::validate_run_input;
 use super::repos::{canonical_or_self, required_target_repo, resolve_secondary_pins};
 use super::request::CreateRunRequest;
 use crate::application::paths::{effective_repo_root, resolve_pipeline_path};
+use crate::application::ports::InstanceDefaults;
 use crate::domain::state::{RepoPin, RunState};
 use crate::Runs;
 
@@ -25,6 +26,70 @@ pub(super) fn bad_request(message: impl Into<String>) -> Refusal {
         StatusCode::BAD_REQUEST,
         serde_json::json!({ "error": message.into() }),
     )
+}
+
+/// The refusal of a Run sans dépôt in no Projet (CORE-383): its Projet
+/// carries its Droits.
+pub(super) const NO_REPO_WITHOUT_PROJECT: &str =
+    "a run without repository is launched in a project: name it (project_id)";
+
+/// A Run sans dépôt (CORE-383) names no repository nor branch: asking for
+/// none and naming one is contradictory, refused before any effect.
+pub(super) fn no_repository(req: &CreateRunRequest) -> Result<(), Refusal> {
+    let names_one = |value: Option<&str>| value.is_some_and(|v| !v.trim().is_empty());
+    if names_one(req.target_repo.as_deref())
+        || req.target_repos.iter().any(|r| !r.repo.trim().is_empty())
+    {
+        return Err(bad_request(
+            "a run without repository names no repository (target_repo, target_repos)",
+        ));
+    }
+    if names_one(req.source_branch.as_deref()) {
+        return Err(bad_request(
+            "a run without repository has no branch (source_branch)",
+        ));
+    }
+    Ok(())
+}
+
+/// The run dir of a new Run (CONTEXT.md § *Racine des Runs*): under the Racine
+/// des Runs read FRESH from `defaults`, else in its repository, else — a Run
+/// sans dépôt — under the home's `.pdo/runs/`.
+pub(super) fn run_dir(
+    state: &Runs,
+    defaults: &InstanceDefaults,
+    target: Option<&Target>,
+    assigned: &crate::application::affectation::Assigned,
+    run_id: &str,
+) -> Result<PathBuf, Refusal> {
+    // A Run on a provided Runner keeps its folder in its repository: the
+    // daemon's mirror of the Runner's workspace lives there (CORE-388).
+    if let (Some(target), Some(_)) = (target, &assigned.runner) {
+        return Ok(pdo_workspace::domain::worktree_layout::default_run_dir(
+            &target.run_repo_root,
+            run_id,
+        ));
+    }
+    let home = Some(state.runner().host_home()).filter(|home| !home.as_os_str().is_empty());
+    let stored = defaults.runs_root.as_deref();
+    let root = pdo_workspace::domain::worktree_layout::runs_root_on_disk(stored, home.as_deref());
+    if root.is_none() && stored.is_some_and(|s| !s.trim().is_empty()) {
+        tracing::warn!("the runs root {stored:?} needs a home, and the daemon has none: ignored");
+    }
+    pdo_workspace::domain::worktree_layout::run_dir_for(
+        root.as_deref(),
+        target.map(|t| t.run_repo_root.as_path()),
+        home.as_deref(),
+        run_id,
+    )
+    .ok_or_else(|| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            serde_json::json!({
+                "error": "a run without repository needs a runs root or a home: set the runs root"
+            }),
+        )
+    })
 }
 
 /// The repositories of a new Run, resolved.
@@ -67,7 +132,13 @@ pub(super) fn resolve(
                 .map(|r| r.repo.clone())
                 .filter(|s| !s.trim().is_empty())
         })
-        .or_else(|| parent.map(|p| effective_repo_root(state, p).to_string_lossy().into_owned()));
+        .or_else(|| {
+            // CORE-383: a Run sans dépôt hands no repository down — its run
+            // dir is none, and the absence of one is asked, never deduced.
+            parent
+                .filter(|p| !p.place.no_repo)
+                .map(|p| effective_repo_root(state, p).to_string_lossy().into_owned())
+        });
     let run_repo_root = required_target_repo(state.runner(), effective_target_repo.as_deref())
         .map_err(bad_request)?;
     primary_first(&run_repo_root, req).map_err(bad_request)?;

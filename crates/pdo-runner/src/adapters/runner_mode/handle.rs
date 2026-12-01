@@ -288,9 +288,11 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
                 .run(&run_id)
                 .map(|r| r.workspace_root)
                 .unwrap_or_else(|_| side.options.root.join(&run_id));
+            // The clone's run dir, where its pane snapshot goes.
+            let run_dir = pdo_workspace::domain::worktree_layout::default_run_dir(&root, &run_id);
             Reply::ok(
                 side.embedded
-                    .reap_node_session(&root, &run_id, &node_id, iter, false),
+                    .reap_node_session(&run_dir, &run_id, &node_id, iter, false),
             )
         }
     }

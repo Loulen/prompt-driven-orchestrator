@@ -65,6 +65,14 @@ pub struct RunSummary {
     /// The primary repository the Run names; `None` for a Run older than the
     /// create boundary (ADR-0033), which works in the daemon's repo root.
     pub target_repo: Option<String>,
+    /// A Run sans dépôt (CORE-383): it names none, and is never read as
+    /// working in the daemon's repo root.
+    #[serde(default)]
+    pub no_repo: bool,
+    /// The run dir its `RunStarted` froze (CORE-383), `None` for a Run in its
+    /// repository's `.pdo/runs/<id>/`.
+    #[serde(default)]
+    pub run_dir: Option<String>,
     /// The registry pipeline it was created from, and the number of the
     /// version it launched (ADR-0088): the history counts its Runs.
     #[serde(default)]
@@ -155,6 +163,8 @@ impl RunSummary {
             parent_run_id: run.parent_run_id.clone(),
             parent_node_id: run.parent_node_id.clone(),
             target_repo: run.target_repo.clone(),
+            no_repo: run.place.no_repo,
+            run_dir: run.place.run_dir.clone(),
             pipeline_id: run.pipeline_id.clone(),
             pipeline_version: run.pipeline_version.as_ref().map(|v| v.number),
             project_id: run.project_id.clone(),

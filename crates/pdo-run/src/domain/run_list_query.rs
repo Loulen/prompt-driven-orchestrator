@@ -258,6 +258,8 @@ mod tests {
             parent_run_id: None,
             parent_node_id: None,
             target_repo: None,
+            no_repo: false,
+            run_dir: None,
             pipeline_id: None,
             pipeline_version: None,
             project_id: None,

@@ -9,6 +9,7 @@ import {
   filterPipelines,
   harnessState,
   hasRequiredPrompt,
+  noRepoBlockReason,
   overrideCount,
   parseVariableValue,
   promptOptional,
@@ -340,6 +341,22 @@ describe("canLaunch", () => {
     expect(canLaunch({ ...ok, missingProfile: true })).toBe(false);
     expect(canLaunch({ ...ok, sandboxDoomed: true })).toBe(false);
   });
+
+  // CORE-383: « No repository » needs no repository, nor ready secondaries.
+  it("launches without a repository when « No repository » is chosen", () => {
+    expect(canLaunch({ ...ok, repoValid: null, noRepo: true })).toBe(true);
+    expect(canLaunch({ ...ok, repoValid: false, secondariesReady: false, noRepo: true })).toBe(true);
+    expect(canLaunch({ ...ok, repoValid: null, noRepo: true, selectedPipeline: undefined })).toBe(false);
+    expect(canLaunch({ ...ok, secondariesReady: false })).toBe(false);
+  });
+});
+
+describe("noRepoBlockReason (CORE-383)", () => {
+  it("asks for a Project, and lets a Run with one launch", () => {
+    expect(noRepoBlockReason(null)).toBe("A Run without repository stays in a Project: choose one.");
+    expect(noRepoBlockReason(undefined)).toBeDefined();
+    expect(noRepoBlockReason("p1")).toBeUndefined();
+  });
 });
 
 describe("canCreateTrigger", () => {
@@ -607,6 +624,25 @@ describe("buildRunPayload", () => {
     expect(buildRunPayload({ ...fields, projectId: "p1" }).project_id).toBe("p1");
     expect(buildRunPayload({ ...fields, projectId: null }).project_id).toBeUndefined();
     expect(buildRunPayload(fields).project_id).toBeUndefined();
+  });
+
+  // CORE-383: a Run without repository names no repository, branch nor secondary, and
+  // says so; every other Run's body keeps no `no_repo` key at all.
+  it("sends no_repo and no repository for « No repository »", () => {
+    const body = buildRunPayload({
+      ...fields,
+      projectId: "p1",
+      noRepo: true,
+      targetRepos: [{ repo: "/home/user/project" }, { repo: "/home/user/lib", read_only: true }],
+    });
+    expect(body.no_repo).toBe(true);
+    expect(body.project_id).toBe("p1");
+    expect(body.target_repo).toBeUndefined();
+    expect(body.target_repos).toBeUndefined();
+    expect(body.source_branch).toBeUndefined();
+    expect(body.pipeline).toBe("Auditor");
+    expect("no_repo" in buildRunPayload(fields)).toBe(false);
+    expect("no_repo" in buildRunPayload({ ...fields, noRepo: false })).toBe(false);
   });
 
   it("omits the harness key for the inherit sentinel, and sends an explicit choice", () => {

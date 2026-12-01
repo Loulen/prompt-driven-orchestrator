@@ -4,17 +4,21 @@
 mod affectation;
 mod cost;
 mod node;
+mod place;
 mod queries;
 mod regions;
 mod repo;
 mod run;
+mod sandbox_raw;
 mod status;
 mod views;
 
 pub use affectation::*;
 pub use cost::*;
 pub use node::*;
+pub use place::*;
 pub use regions::*;
 pub use repo::*;
 pub use run::*;
+pub use sandbox_raw::*;
 pub use status::*;

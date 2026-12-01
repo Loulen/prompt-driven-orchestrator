@@ -176,6 +176,7 @@ export default function RightPane({
           isScript={selectedRun.node_defs?.find((d) => d.id === selection.id)?.node_type === "script"}
           onOpenChildRun={handleOpenChildRun}
           runTreeCost={selectedRun.tree_cost ?? null}
+          noRepo={selectedRun.no_repo === true}
           initialDetailTab={landOnOrchestration === runNode.node_id ? "orchestration" : "io"}
         />
       );
@@ -359,6 +360,7 @@ export default function RightPane({
                 isScript={selectedRun.node_defs?.find((d) => d.id === selectedNodeId)?.node_type === "script"}
                 onOpenChildRun={handleOpenChildRun}
                 runTreeCost={selectedRun.tree_cost ?? null}
+                noRepo={selectedRun.no_repo === true}
                 initialDetailTab={landOnOrchestration === selectedNode.node_id ? "orchestration" : "io"}
               />
             )}

@@ -148,4 +148,10 @@ public_url?: string | null,
  * default; anything else must be an absolute path or start with `~/`.
  * `None` leaves it untouched.
  */
-clones_folder?: string | null, };
+clones_folder?: string | null, 
+/**
+ * Set the Racine des Runs (CORE-383): `Some("")` clears it back to none
+ * (each Run in its repository); anything else must be an absolute path or
+ * start with `~/`. `None` leaves it untouched.
+ */
+runs_root?: string | null, };

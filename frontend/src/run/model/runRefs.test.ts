@@ -7,6 +7,7 @@ import {
   isDefaultPair,
   miniBar,
   nodeReviewTarget,
+  runHasDiff,
   pairFromSearch,
   pairOfDelivery,
   readView,
@@ -262,5 +263,14 @@ describe("browser persistence", () => {
   it("signs the Run's deliveries so a moved tip is detectable", () => {
     expect(deliverySignature({ a: { delivery: { before: "x", after: "y" } }, b: {} })).toBe("y|");
     expect(deliverySignature({})).toBe("");
+  });
+});
+
+describe("runHasDiff (CORE-383)", () => {
+  it("is false for a Run without repository, and without a Run", () => {
+    expect(runHasDiff({ no_repo: true })).toBe(false);
+    expect(runHasDiff(null)).toBe(false);
+    expect(runHasDiff({})).toBe(true);
+    expect(runHasDiff({ no_repo: false })).toBe(true);
   });
 });

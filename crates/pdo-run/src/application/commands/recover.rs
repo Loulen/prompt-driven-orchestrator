@@ -116,8 +116,8 @@ fn conversation_on_disk(
     let roots = state
         .runner()
         .transcript_locations(&run_state.run_id, !run_state.sandbox.is_off());
-    let repo_root = effective_repo_root(state, run_state);
-    match locate(events, run_state, &repo_root, node_id, iter, &roots) {
+    let run_dir = crate::application::paths::run_dir(state, run_state);
+    match locate(events, run_state, &run_dir, node_id, iter, &roots) {
         TranscriptSource::File { path, .. } if path.is_file() => Conversation::OnDisk,
         TranscriptSource::File { .. } | TranscriptSource::NotWritten { .. } => {
             Conversation::Missing

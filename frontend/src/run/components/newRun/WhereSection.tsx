@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useRefusal } from "../../../shared/authorization/useRefusals";
-import { Briefcase, FolderPlus, Globe, Info, Link2, Plus } from "lucide-react";
+import { Briefcase, FolderPlus, Globe, Info, Link2, Plus, SquareDashed } from "lucide-react";
 import RepoCombobox from "../../../workspace/components/RepoCombobox";
 import SecondaryRepoRow from "../SecondaryRepoRow";
 import SourceBranchField from "../../../workspace/components/SourceBranchField";
@@ -29,6 +29,31 @@ function DefaultPill({ of, testId }: { of: string; testId?: string }) {
 }
 
 /**
+ * CORE-383: what « No repository » means, in the dashed box under the field — and, with no
+ * Projet chosen, why the Run may not launch yet.
+ */
+function NoRepoNote({ projectName, reason }: { projectName: string | null; reason?: string }) {
+  return (
+    <div className="ln-norepo" data-testid="no-repo-note">
+      <SquareDashed size={12} strokeWidth={1.5} className="ln-faint" aria-hidden />
+      <p>
+        <strong>No repository.</strong> The nodes work in <code>work/</code> under the Run&apos;s folder (under the
+        Runs root, else <code>~/.pdo/runs/&lt;id&gt;/</code>).
+      </p>
+      <p>
+        No branch, commit, merge-back, Diff nor Review: only the artifacts remain.
+        {projectName && <> The Run stays in {projectName}.</>}
+      </p>
+      {reason && (
+        <span className="ln-err" data-testid="no-repo-project-required">
+          {reason}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
  * ── WHERE ── the Projet the Run is launched in (ADR-0087), its target
  * repository (the Projet's default primary, preselected; or a URL, cloned
  * first, CORE-97), the source branch, then the Projet's other repositories as
@@ -45,7 +70,12 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
     offeredProjects, allowNoProject, launchProject, projectNote, chooseProject, projectRepos,
     toggleProjectSecondary, outsideProjectReason, projectId, remoteUrl, projects, loadPipelines,
     searchOnly, pickRepo, projectFromRepo, ambiguousReason, prefillMarked, prefillOrigin,
+    noRepo, setNoRepo, noRepoReason,
   } = form;
+  // CORE-383: « No repository » is offered to a Run only; chosen, the rows of a repository go.
+  const noRepoOffered = mode === "run";
+  const withoutRepo = noRepoOffered && noRepo;
+  const repoRows = repoValid && !withoutRepo;
   // CORE-5: where the caller may create a Run. Restricted, the field offers the
   // repositories of the allowed Projets only, and the loupe is greyed, with
   // why, when the disk may not be browsed (CORE-205).
@@ -164,7 +194,10 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
           <RepoCombobox
             ariaLabel="Target repository"
             value={targetRepo}
-            onChange={handleRepoChange}
+            onChange={(path) => {
+              setNoRepo(false);
+              handleRepoChange(path);
+            }}
             recentRepos={recentRepos}
             repoValid={repoValid}
             repoValidating={repoValidating}
@@ -174,12 +207,20 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
             groups={groups}
             groupsNote={!launchProject && restricted && !searchOnly ? hiddenProjectsNote(rights) : null}
             searchOnly={searchOnly}
-            onPick={searchOnly ? pickRepo : undefined}
+            onPick={
+              searchOnly
+                ? (path, group) => {
+                    setNoRepo(false);
+                    pickRepo(path, group);
+                  }
+                : undefined
+            }
+            noRepo={noRepoOffered ? { chosen: noRepo, onChoose: () => setNoRepo(true) } : undefined}
             home={home}
             // CORE-97: a URL is cloned first, then launched on.
-            leading={remoteUrl ? <Globe size={13} strokeWidth={1.5} className="ln-field__lead ln-field__lead--url" aria-hidden /> : undefined}
-            hint={remoteUrl ? <RemoteRepoHint clone={form} home={home} /> : undefined}
-            badge={isProjectDefault ? <DefaultPill of={launchProject.name} testId="project-default-badge" /> : undefined}
+            leading={remoteUrl && !withoutRepo ? <Globe size={13} strokeWidth={1.5} className="ln-field__lead ln-field__lead--url" aria-hidden /> : undefined}
+            hint={remoteUrl && !withoutRepo ? <RemoteRepoHint clone={form} home={home} /> : undefined}
+            badge={isProjectDefault && !withoutRepo ? <DefaultPill of={launchProject.name} testId="project-default-badge" /> : undefined}
             rowBadge={(path, group) => (
               <>
                 {launchProject?.primary_repo === path && group.projectId === launchProject.id && (
@@ -200,11 +241,12 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
               ) : undefined
             }
           />
+          {withoutRepo && <NoRepoNote projectName={launchProject?.name ?? null} reason={noRepoReason} />}
         </div>
       </FormRow>
 
       {/* Source branch */}
-      {repoValid && (
+      {repoRows && (
         <FormRow label="Branch" htmlFor="source-branch" title={mode === "trigger" ? "Each fire cuts from this branch" : "Source branch"}>
           {/* #802/ADR-0070: the quick pick renders the held value verbatim, so the
               switch to an unlisted `origin/<x>` is safe. #804: in Trigger mode a
@@ -234,7 +276,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
 
       {/* The Projet's other repositories (ADR-0087): checkable secondaries,
           read-only by default. */}
-      {repoValid && launchProject && projectRepos.length > 0 && (
+      {repoRows && launchProject && projectRepos.length > 0 && (
         <FormRow label="Also" top title={`Other repositories of ${launchProject.name}`} testId="project-repos">
           <div className="ln-secs">
             {projectRepos.map((path) => {
@@ -281,7 +323,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
 
       {/* Secondary repositories outside the Projet (#465 / ADR-0042), each row
           self-validating, with its own base branch. */}
-      {repoValid &&
+      {repoRows &&
         outside.map(({ repo, index }) => (
           <FormRow key={index} label={<span className="ln-faint">+ repo</span>} top title="Secondary repository">
             <div className="ln-grow">
@@ -297,7 +339,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
           </FormRow>
         ))}
       {/* A repository outside the Projet is read from the disk: search-only, none. */}
-      {repoValid && !searchOnly && (
+      {repoRows && !searchOnly && (
         <FormRow label="">
           <Button
             size="sm"

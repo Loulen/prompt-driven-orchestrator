@@ -127,8 +127,10 @@ pub async fn spawn_manager_session(
     // the authoritative fail-fast on an unfillable set).
     let manager_set_env: Vec<(String, String)> = match (sandboxed, run_state.as_ref()) {
         (true, Some(rs)) => {
-            let trusted = effective_repo_root(state, rs);
-            stage_harness_set(state, rs, &manager_harness_name, &trusted)
+            let repo_root = effective_repo_root(state, rs);
+            let run_dir = crate::application::paths::run_dir(state, rs);
+            let trusted = crate::application::paths::sandbox_trust_root(&repo_root, &run_dir);
+            stage_harness_set(state, rs, &manager_harness_name, trusted)
                 .unwrap_or_else(|e| {
                     warn!("manager for run {run_id}: staging `{manager_harness_name}` set failed (best-effort): {e:#}");
                     Vec::new()

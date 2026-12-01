@@ -68,7 +68,7 @@ impl Runs {
         req: &mut CreateRunRequest,
         from_session: bool,
     ) {
-        if from_session {
+        if from_session || req.no_repo {
             return;
         }
         let project_id = named_project(req).map(str::to_string);

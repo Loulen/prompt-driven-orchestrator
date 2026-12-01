@@ -76,14 +76,28 @@ impl Runs {
             Ok(projects) => projects,
             Err((status, body)) => return (status, Json(body)).into_response(),
         };
+        // CORE-383: a Run sans dépôt names no repository, and is launched in a
+        // Projet, which carries its Droits — refused before it is asked about.
+        if req.no_repo {
+            let refusal = target::no_repository(&req).err().or_else(|| {
+                projects
+                    .is_empty()
+                    .then(|| target::bad_request(target::NO_REPO_WITHOUT_PROJECT))
+            });
+            if let Some((status, body)) = refusal {
+                return (status, Json(body)).into_response();
+            }
+        }
         let operation =
             Operation::new(ResourceKind::Run, Verb::Create).in_projects(projects.clone());
         if let Err(denied) = self.authorize(actor, &operation).await {
             return denied.into_response();
         }
         // A Projet named without a repository: its launch defaults.
+        // A Run sans dépôt takes none: it has no repository.
+        let takes_no_defaults = session.is_some() || req.no_repo;
         if let Err((status, body)) = self
-            .apply_launch_defaults(&mut req, session.is_some())
+            .apply_launch_defaults(&mut req, takes_no_defaults)
             .await
         {
             return (status, Json(body)).into_response();
@@ -160,14 +174,27 @@ impl Runs {
         // CORE-382: a reserved name in the Run layer is refused before any effect.
         let env = pdo_workspace::domain::declared_env::to_store(req.env.clone(), &[])
             .map_err(target::bad_request)?;
-        let target = target::resolve(self, &req, parent.as_ref())?;
+        // CORE-383: a Run sans dépôt, asked for, has no repository to resolve.
+        let target = if req.no_repo {
+            target::no_repository(&req)?;
+            None
+        } else {
+            Some(target::resolve(self, &req, parent.as_ref())?)
+        };
         let version = target::version_of(self, &req).await;
         let launchable = target::Launchable {
             version,
             ..target::load_pipeline(self, &req)?
         };
         let project = project::resolve(self, &req, parent.as_ref()).await?;
-        let provisioning = freeze::provisioning(self, &req, &target, project.as_deref()).await?;
+        // Its Projet carries its Droits (ADR draft-le-run-sans-depot).
+        if req.no_repo && project.is_none() {
+            return Err(target::bad_request(target::NO_REPO_WITHOUT_PROJECT));
+        }
+        let provisioning = match &target {
+            Some(target) => freeze::provisioning(self, &req, target, project.as_deref()).await?,
+            None => freeze::Provisioning::none(),
+        };
 
         let run_id = generate_run_id();
         // Freeze the fork point NOW, from the same local `source_ref`
@@ -176,40 +203,53 @@ impl Runs {
         // line counts. A resolve failure is non-fatal — it degrades to the
         // `source_branch`/`HEAD` fallback ladder at read time and must never
         // block run creation.
-        let fork_sha = match self
-            .runner()
-            .rev_parse_verified(&target.run_repo_root, &target.source_ref)
-        {
-            Ok(sha) => Some(sha),
-            Err(e) => {
-                warn!(
-                    "could not resolve fork_sha for run {run_id} from {}: {e}",
-                    target.source_ref
-                );
-                None
+        let fork_sha = target.as_ref().and_then(|target| {
+            match self
+                .runner()
+                .rev_parse_verified(&target.run_repo_root, &target.source_ref)
+            {
+                Ok(sha) => Some(sha),
+                Err(e) => {
+                    warn!(
+                        "could not resolve fork_sha for run {run_id} from {}: {e}",
+                        target.source_ref
+                    );
+                    None
+                }
             }
-        };
+        });
 
         // The instance settings, read FRESH at the create chokepoint so a
         // `PUT /settings` bites on the next create with no restart (ADR-0015).
         let defaults = self.settings.defaults().await.unwrap_or_default();
+        // CORE-383: where the Run's folders go, decided once here by the
+        // Racine des Runs and frozen with it.
         let sandbox = freeze::sandbox(self, &req, defaults.default_sandbox.clone()).await?;
         // CORE-388: where the Run runs, asked once its target and sandbox are
         // frozen and before any of it exists: the Runner it is assigned to
-        // makes its workspace.
-        let assigned = crate::application::affectation::assign_new_run(
-            self,
-            &run_id,
-            &target.run_repo_root,
-            project.as_deref(),
-            req.created_by.as_ref(),
-            !sandbox.mode.is_off(),
-        );
+        // makes its workspace. A Run sans dépôt has no git to clone: it stays
+        // on the embedded Runner.
+        let assigned = match &target {
+            Some(target) => crate::application::affectation::assign_new_run(
+                self,
+                &run_id,
+                &target.run_repo_root,
+                project.as_deref(),
+                req.created_by.as_ref(),
+                !sandbox.mode.is_off(),
+            ),
+            None => crate::application::affectation::Assigned {
+                runner: None,
+                name: None,
+            },
+        };
+        let run_dir = target::run_dir(self, &defaults, target.as_ref(), &assigned, &run_id)?;
         let mut started = payload::run_started(
             self,
             payload::Frozen {
                 req: &req,
-                target: &target,
+                target: target.as_ref(),
+                run_dir: &run_dir,
                 launchable: &launchable,
                 provisioning_rules: &provisioning.rules,
                 sandbox: &sandbox,
@@ -228,7 +268,8 @@ impl Runs {
             &run_id,
             &mut started,
             materialize::Materials {
-                target: &target,
+                target: target.as_ref(),
+                run_dir: &run_dir,
                 launchable: &launchable,
                 provisioning_plan: &provisioning.plan,
                 input: &req.input,
@@ -239,12 +280,14 @@ impl Runs {
         {
             Ok(dir) => dir,
             Err(refusal) => {
-                crate::application::affectation::forget_assignment(
-                    self,
-                    &run_id,
-                    &target.run_repo_root,
-                )
-                .await;
+                if let Some(target) = &target {
+                    crate::application::affectation::forget_assignment(
+                        self,
+                        &run_id,
+                        &target.run_repo_root,
+                    )
+                    .await;
+                }
                 return Err(refusal);
             }
         };

@@ -15,7 +15,6 @@ use crate::application::node::launch::find_launch_harness;
 use crate::application::node::launch::find_launch_session_id;
 use crate::application::node::launch::node_run_isolation;
 use crate::application::node::reap::reap_node_session;
-use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::scheduler::stall::reconcile_run_level_stall;
@@ -26,7 +25,6 @@ use crate::application::supervision::run_isolated;
 use crate::domain::{projection, state};
 use crate::Runs;
 use pdo_runner::application::sessions::Sessions;
-use pdo_workspace::domain::worktree_layout::{sub_worktree_path, worktree_dir_for_run};
 
 /// Run one stale-detection sweep under panic isolation. The ~30 s background loop
 /// *and* the [`DaemonHandle::run_stale_detection_tick`] test seam both go through
@@ -177,10 +175,10 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
             continue;
         }
 
-        let repo_root = effective_repo_root(state, &run_state);
-        let worktree_dir = worktree_dir_for_run(&repo_root, run_id);
+        let run_dir = crate::application::paths::run_dir(state, &run_state);
+        let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
         let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
-        let pipeline_path = resolve_run_pipeline_path(&repo_root, run_id, &run_state.pipeline_name);
+        let pipeline_path = resolve_run_pipeline_path(state, &run_state);
 
         // The staged home while a sandboxed Run is live, the host root otherwise.
         // The per-node encoded dirname is still derived from the node's
@@ -206,7 +204,7 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
             // #653/ADR-0060: the sweep probes where the NodeRun actually works —
             // its frozen isolation, not a type that no longer implies a directory.
             let working_dir = if node_run_isolation(&events, &run_state, node_id, *iter) {
-                sub_worktree_path(&repo_root, run_id, node_id, *iter)
+                crate::application::paths::sub_worktree(state, &run_state, node_id, *iter)
             } else {
                 worktree_dir.clone()
             };
@@ -308,7 +306,7 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
                     // throttled `waiting` nodes.
                     reap_node_session(
                         state,
-                        &repo_root,
+                        &run_dir,
                         run_id,
                         node_id,
                         *iter,

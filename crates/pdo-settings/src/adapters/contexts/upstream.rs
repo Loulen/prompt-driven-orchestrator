@@ -40,6 +40,7 @@ impl InstanceSettings for RunInstanceSettings {
                 manager_enabled: resolve_manager_enabled(c.manager_enabled),
                 manager_profile: c.manager_profile,
                 public_url: c.public_url,
+                runs_root: c.runs_root,
             })
         })
     }

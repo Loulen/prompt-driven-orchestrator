@@ -56,6 +56,14 @@ pub(super) fn apply_run_started(state: &mut RunState, event: &Event) {
         if let Some(tr) = payload.get("target_repo").and_then(|v| v.as_str()) {
             state.target_repo = Some(tr.to_string());
         }
+        // CORE-383: the frozen run dir (absent: the default one) and the Run
+        // sans dépôt.
+        if let Some(dir) = payload.get("run_dir").and_then(|v| v.as_str()) {
+            state.place.run_dir = Some(dir.to_string());
+        }
+        if crate::application::paths::no_repo_of_started(payload) {
+            state.place.no_repo = true;
+        }
         // #465 (ADR-0042): the secondary repos, frozen (repo/alias/sha) at
         // Run start. Absent → the mono-repo default (empty), which is what
         // every historical run and every mono-repo create carries. A present-
@@ -113,14 +121,14 @@ pub(super) fn apply_run_started(state: &mut RunState, event: &Event) {
         // can only mean "created by a pre-profiles daemon" — which the prep
         // resolves (virtual default) or fails (user profile), per its own
         // decision table. A present-but-unreadable value is kept verbatim in
-        // `sandbox_entries_raw_error` so the prep can name it: re-resolving
+        // `sandbox_raw_errors.entries` so the prep can name it: re-resolving
         // would silently change what the already-spawned nodes saw.
         match payload.get("sandbox_entries") {
             None => {}
             Some(raw) => match serde_json::from_value::<Vec<String>>(raw.clone()) {
                 Ok(entries) => state.sandbox_entries = Some(entries),
                 Err(_) => {
-                    state.sandbox_entries_raw_error = Some(raw.to_string());
+                    state.sandbox_raw_errors.entries = Some(raw.to_string());
                     warn!(
                         "run_started carries an unreadable `sandbox_entries` value \
                          ({raw}); the sandbox prep will fail this Run loud rather \
@@ -147,7 +155,7 @@ pub(super) fn apply_run_started(state: &mut RunState, event: &Event) {
                 ) {
                     Ok(env) => state.sandbox_env = Some(env),
                     Err(_) => {
-                        state.sandbox_env_raw_error = Some(raw.to_string());
+                        state.sandbox_raw_errors.env = Some(raw.to_string());
                         warn!(
                             "run_started carries an unreadable `sandbox_env` value \
                          (not a map of strings); the sandbox prep will fail this Run \
@@ -174,7 +182,7 @@ pub(super) fn apply_run_started(state: &mut RunState, event: &Event) {
                 ) {
                     Ok(image) => state.sandbox_image = Some(image),
                     Err(e) => {
-                        state.sandbox_image_raw_error = Some(raw.to_string());
+                        state.sandbox_raw_errors.image = Some(raw.to_string());
                         warn!(
                             "run_started carries an unreadable `sandbox_image` value \
                              ({raw}): {e}; the sandbox prep will fail this Run loud \

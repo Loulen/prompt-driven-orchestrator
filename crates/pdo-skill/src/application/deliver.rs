@@ -15,23 +15,20 @@ use crate::domain::selection::ActiveSkill;
 pub type Delivered = Vec<SkippedSkill>;
 
 impl Skills {
-    /// Freeze `skills` into the Run's snapshot, then deliver them into
-    /// `worktree`. An I/O failure is an error: the spawn refuses, like
-    /// provisioning.
+    /// Freeze `skills` into the snapshot of the Run whose folder is
+    /// `run_dir`, then deliver them into `worktree`. An I/O failure is an
+    /// error: the spawn refuses, like provisioning.
     pub fn deliver(
         &self,
         worktree: &Path,
-        run_repo_root: &Path,
+        run_dir: &Path,
         run_id: &str,
         skills: &[ActiveSkill],
     ) -> anyhow::Result<Delivered> {
-        let mut skipped = self.delivery.snapshot(run_repo_root, run_id, skills)?;
-        let mut report = self.delivery.deliver(
-            worktree,
-            &snapshot_root(run_repo_root, run_id),
-            run_id,
-            skills,
-        )?;
+        let mut skipped = self.delivery.snapshot(run_dir, skills)?;
+        let mut report =
+            self.delivery
+                .deliver(worktree, &snapshot_root(run_dir), run_id, skills)?;
         skipped.append(&mut report.skipped);
         Ok(skipped)
     }

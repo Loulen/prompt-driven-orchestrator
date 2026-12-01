@@ -6,7 +6,7 @@ use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
-use crate::application::paths::{effective_repo_root, resolve_run_pipeline_path};
+use crate::application::paths::resolve_run_pipeline_path;
 use crate::domain::state;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
@@ -14,17 +14,11 @@ use pdo_pipeline::domain::pipeline;
 /// `Some(404)` when neither the Run's state nor its pipeline snapshot names
 /// `node_id`. A snapshot that cannot be read or parsed answers `None`: the
 /// gesture then gives its own answer rather than a blind refusal.
-pub fn unknown_node(
-    state: &Runs,
-    run_id: &str,
-    run_state: &state::RunState,
-    node_id: &str,
-) -> Option<Response> {
+pub fn unknown_node(state: &Runs, run_state: &state::RunState, node_id: &str) -> Option<Response> {
     if run_state.nodes.contains_key(node_id) {
         return None;
     }
-    let repo_root = effective_repo_root(state, run_state);
-    let pipeline_path = resolve_run_pipeline_path(&repo_root, run_id, &run_state.pipeline_name);
+    let pipeline_path = resolve_run_pipeline_path(state, run_state);
     let pipeline = std::fs::read_to_string(&pipeline_path)
         .ok()
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())?

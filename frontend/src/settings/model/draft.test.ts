@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPatch, computeDirty, isClonesFolder, isPublicUrl, missingDefaultProfile, seedFrom } from "./draft";
+import { buildPatch, computeDirty, isClonesFolder, isPublicUrl, isRunsRoot, missingDefaultProfile, seedFrom } from "./draft";
 import type { InstanceSettings } from "./settings";
 
 const field = <T,>(effective: T, fallback: T) => ({
@@ -175,3 +175,42 @@ describe("the support agent's idle timeout in the draft", () => {
   });
 });
 
+
+describe("the Runs root in the draft (CORE-383)", () => {
+  it("starts empty when none is stored, sends a change trimmed, and clears when blank", () => {
+    const loaded = settings();
+    expect(seedFrom(loaded).runsRoot).toBe("");
+    expect(computeDirty(seedFrom(loaded), loaded).has("runs-root")).toBe(false);
+    // Blank (or spaces) with none stored changes nothing.
+    const blank = { ...seedFrom(loaded), runsRoot: "  " };
+    expect(computeDirty(blank, loaded).has("runs-root")).toBe(false);
+
+    const values = { ...seedFrom(loaded), runsRoot: " /mnt/fast/pdo-runs/ " };
+    const dirty = computeDirty(values, loaded);
+    expect(dirty.has("runs-root")).toBe(true);
+    expect(buildPatch(values, loaded, dirty)).toEqual({ patch: { runs_root: "/mnt/fast/pdo-runs" } });
+
+    const stored = {
+      ...loaded,
+      runs_root: { effective: "~/pdo-runs", source: "stored" as const, stored: "~/pdo-runs", env: null, default: null },
+    };
+    expect(seedFrom(stored).runsRoot).toBe("~/pdo-runs");
+    const same = { ...seedFrom(stored), runsRoot: "~/pdo-runs/" };
+    expect(computeDirty(same, stored).has("runs-root")).toBe(false);
+    const cleared = { ...seedFrom(stored), runsRoot: "" };
+    expect(buildPatch(cleared, stored, computeDirty(cleared, stored))).toEqual({ patch: { runs_root: "" } });
+  });
+
+  it("refuses a relative root", () => {
+    expect(isRunsRoot("runs")).toBe(false);
+    expect(isRunsRoot("./runs")).toBe(false);
+    expect(isRunsRoot("~/runs")).toBe(true);
+    expect(isRunsRoot("/srv/runs/")).toBe(true);
+    expect(isRunsRoot("")).toBe(true);
+    const loaded = settings();
+    const values = { ...seedFrom(loaded), runsRoot: "runs" };
+    expect(buildPatch(values, loaded, computeDirty(values, loaded))).toEqual({
+      error: "Runs root must be an absolute path or start with ~/.",
+    });
+  });
+});

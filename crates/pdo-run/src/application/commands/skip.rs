@@ -54,9 +54,8 @@ pub(super) async fn skip_node(
 
     let empty_run_state = state::RunState::new(run_id.clone(), String::new());
     let rs_ref = run_state.as_ref().unwrap_or(&empty_run_state);
-    let repo_root = effective_repo_root(&state, rs_ref);
-    let pipeline_path = resolve_run_pipeline_path(&repo_root, &run_id, &rs_ref.pipeline_name);
-    let worktree_dir = worktree_dir_for_run(&repo_root, &run_id);
+    let pipeline_path = resolve_run_pipeline_path(&state, rs_ref);
+    let worktree_dir = crate::application::paths::run_worktree(&state, rs_ref);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
     // Write the skipped node's outputs, so the downstream resolver finds a

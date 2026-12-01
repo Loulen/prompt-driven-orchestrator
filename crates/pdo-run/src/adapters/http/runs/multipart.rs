@@ -29,6 +29,7 @@ pub(super) async fn parse_multipart_create_run(
     let mut pipeline_id = None;
     let mut target_repo = None;
     let mut project_id = None;
+    let mut no_repo = false;
     let mut target_repos: Vec<TargetRepoInput> = Vec::new();
     let mut source_branch = None;
     let mut name = None;
@@ -156,6 +157,14 @@ pub(super) async fn parse_multipart_create_run(
                 if !v.is_empty() {
                     project_id = Some(v);
                 }
+            }
+            "no_repo" => {
+                // CORE-383: a Run sans dépôt, `true`/`1` like the other flags.
+                let v = field
+                    .text()
+                    .await
+                    .map_err(|e| multipart_field_error("no_repo", None, received_bytes, &e))?;
+                no_repo = parse_bool_setting(&v).unwrap_or(false);
             }
             "target_repos" => {
                 // A JSON array of {repo, base_branch?}. Empty → mono-repo; malformed
@@ -327,6 +336,7 @@ pub(super) async fn parse_multipart_create_run(
         pipeline_id,
         target_repo,
         project_id,
+        no_repo,
         target_repos,
         source_branch,
         name,

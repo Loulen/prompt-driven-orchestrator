@@ -31,7 +31,6 @@ use crate::domain::scheduler;
 use crate::domain::scheduler::dispatcher as scheduler_dispatcher;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 pub use super::children_binding::*;
 pub use super::completion_head::*;
@@ -65,7 +64,7 @@ pub async fn advance_run(state: &Runs, run_id: &str) {
     }
 
     let repo_root = effective_repo_root(state, &run_state);
-    let pipeline_path = resolve_run_pipeline_path(&repo_root, run_id, &run_state.pipeline_name);
+    let pipeline_path = resolve_run_pipeline_path(state, &run_state);
     let Ok(yaml) = std::fs::read_to_string(&pipeline_path) else {
         return;
     };
@@ -75,7 +74,7 @@ pub async fn advance_run(state: &Runs, run_id: &str) {
     let pipeline = parse_result.pipeline;
 
     let resolved_vars = resolve_run_variables(&pipeline, &events);
-    let worktree_dir = worktree_dir_for_run(&repo_root, run_id);
+    let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     // A guarded exit of a bounded loop reads decided only off its producer's
     // frontmatter: the projection alone misses a FAIL lap not yet followed by

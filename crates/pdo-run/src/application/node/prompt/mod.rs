@@ -71,15 +71,14 @@ pub struct SecondaryRepoContext {
 /// by **absolute path** — hence resolving it here. Shared by both spawn sites, so
 /// the preamble and the script env can never disagree.
 pub fn secondary_repo_contexts(
-    repo_root: &Path,
-    run_id: &str,
+    run_dir: &Path,
     pins: &[crate::domain::state::RepoPin],
 ) -> Vec<SecondaryRepoContext> {
     pins.iter()
         .map(|pin| SecondaryRepoContext {
             alias: pin.alias.clone(),
-            abs_path: pdo_workspace::domain::worktree_layout::secondary_snapshot_path(
-                repo_root, run_id, &pin.alias,
+            abs_path: pdo_workspace::domain::worktree_layout::secondary_snapshot_in(
+                run_dir, &pin.alias,
             )
             .to_string_lossy()
             .to_string(),

@@ -32,6 +32,7 @@ export type SettingsSectionId =
   | "agent-profiles"
   | "pipeline-manager"
   | "skills"
+  | "runs-root"
   | "sandbox"
   | "staging-profiles"
   | "worktree-provisioning"
@@ -208,6 +209,11 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
     label: "Sandbox & worktrees",
     sections: [
       {
+        // CORE-383: where a new Run's folder goes. Saved with the instance form.
+        id: "runs-root",
+        label: "Runs root",
+      },
+      {
         id: "sandbox",
         label: "Default sandbox",
       },
@@ -317,7 +323,8 @@ export type SettingsFieldId =
   | "telemetry-prometheus"
   | "telemetry-include-actor"
   | "public-url"
-  | "clones-folder";
+  | "clones-folder"
+  | "runs-root";
 
 export const FIELD_SECTION: Record<SettingsFieldId, SettingsSectionId> = {
   "session-cap": "runtime-limits",
@@ -344,6 +351,7 @@ export const FIELD_SECTION: Record<SettingsFieldId, SettingsSectionId> = {
   "telemetry-include-actor": "identity",
   "public-url": "public-url",
   "clones-folder": "clones-folder",
+  "runs-root": "runs-root",
 };
 
 export function categoryOf(section: SettingsSectionId): SettingsCategory {

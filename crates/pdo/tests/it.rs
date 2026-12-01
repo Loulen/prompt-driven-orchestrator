@@ -470,6 +470,9 @@ mod run_naming;
 #[path = "run_scoped_pipeline.rs"]
 mod run_scoped_pipeline;
 
+#[path = "runs_root.rs"]
+mod runs_root;
+
 #[path = "run_shell.rs"]
 mod run_shell;
 

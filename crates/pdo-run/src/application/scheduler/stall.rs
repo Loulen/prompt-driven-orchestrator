@@ -5,7 +5,6 @@ use tracing::{error, warn};
 
 use crate::application::events::append_event;
 use crate::application::events::reload_run_state;
-use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
@@ -40,8 +39,7 @@ pub async fn reconcile_run_level_stall(state: &Runs, run_id: &str) {
         return;
     }
 
-    let repo_root = effective_repo_root(state, &run_state);
-    let pipeline_path = resolve_run_pipeline_path(&repo_root, run_id, &run_state.pipeline_name);
+    let pipeline_path = resolve_run_pipeline_path(state, &run_state);
     let Ok(yaml) = std::fs::read_to_string(&pipeline_path) else {
         return;
     };

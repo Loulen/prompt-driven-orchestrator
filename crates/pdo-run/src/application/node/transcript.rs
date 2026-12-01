@@ -22,7 +22,7 @@ use crate::application::node::launch::{
     find_launch_claude_root, find_launch_harness, find_launch_node_started_payload,
     find_launch_session_id, find_node_type, node_run_isolation,
 };
-use crate::application::paths::effective_repo_root;
+use crate::application::paths::run_dir;
 use crate::domain::{event, state};
 use crate::Runs;
 
@@ -45,7 +45,7 @@ pub enum TranscriptSource {
 pub fn locate(
     events: &[event::Event],
     run_state: &state::RunState,
-    repo_root: &Path,
+    run_dir: &Path,
     node_id: &str,
     iter: i64,
     roots: &TranscriptLocations,
@@ -73,12 +73,13 @@ pub fn locate(
             harness: Some(harness),
         };
     }
-    let run_id = run_state.run_id.as_str();
-    let working_dir = if node_run_isolation(events, run_state, node_id, iter) {
-        pdo_workspace::domain::worktree_layout::sub_worktree_path(repo_root, run_id, node_id, iter)
-    } else {
-        pdo_workspace::domain::worktree_layout::worktree_dir_for_run(repo_root, run_id)
-    };
+    let working_dir = pdo_workspace::domain::worktree_layout::node_tree_in(
+        run_dir,
+        run_state.place.no_repo,
+        node_run_isolation(events, run_state, node_id, iter),
+        node_id,
+        iter,
+    );
     let claude_root = find_launch_claude_root(events, node_id, iter)
         .unwrap_or_else(|| roots.projects_root.clone());
     let stores = &roots.stores;
@@ -221,7 +222,7 @@ async fn source(
 pub struct RunTranscripts {
     pub events: Vec<event::Event>,
     pub run_state: state::RunState,
-    repo_root: PathBuf,
+    run_dir: PathBuf,
     roots: TranscriptLocations,
 }
 
@@ -235,11 +236,11 @@ impl RunTranscripts {
         let roots = state
             .runner()
             .transcript_locations(run_id, !run_state.sandbox.is_off());
-        let repo_root = effective_repo_root(state, &run_state);
+        let run_dir = run_dir(state, &run_state);
         Ok(RunTranscripts {
             events,
             run_state,
-            repo_root,
+            run_dir,
             roots,
         })
     }
@@ -249,7 +250,7 @@ impl RunTranscripts {
         locate(
             &self.events,
             &self.run_state,
-            &self.repo_root,
+            &self.run_dir,
             node_id,
             iter,
             &self.roots,

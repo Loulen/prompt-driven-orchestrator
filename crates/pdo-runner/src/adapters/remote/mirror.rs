@@ -51,9 +51,13 @@ impl RemoteRunner {
         let Ok(p) = self.placement(&command.key.run_id) else {
             return;
         };
-        let path = pdo_session::domain::names::mirrored_prompt_path(
+        // A Run on a provided Runner keeps its run dir in its repository.
+        let run_dir = pdo_workspace::domain::worktree_layout::default_run_dir(
             &p.daemon_root,
             &command.key.run_id,
+        );
+        let path = pdo_session::domain::names::mirrored_prompt_path(
+            &run_dir,
             &command.key.node_id,
             command.key.iter,
         );

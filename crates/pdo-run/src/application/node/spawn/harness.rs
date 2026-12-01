@@ -101,10 +101,14 @@ pub(super) async fn prepare(
             // the first node that resolves `pi` copies `.pi/agent`, the second finds
             // the marker, a claude-only Run never copies it. Trust is pre-granted on
             // `repo_root`, the common ancestor of every worktree (claude's fixup).
-            match deps
-                .runner
-                .stage_harness_set(run_id, &d.name, spawn_ctx.repo_root)
-            {
+            match deps.runner.stage_harness_set(
+                run_id,
+                &d.name,
+                crate::application::paths::sandbox_trust_root(
+                    spawn_ctx.repo_root,
+                    spawn_ctx.run_dir(),
+                ),
+            ) {
                 Ok(env) => set_env = env,
                 Err(e) => {
                     let reason = format!(

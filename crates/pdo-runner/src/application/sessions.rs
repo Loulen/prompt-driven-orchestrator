@@ -40,13 +40,13 @@ pub trait Sessions: Send + Sync {
 
     /// Freeze a Tentative's terminal to its pane snapshot now; `false` when
     /// the session is already gone.
-    fn freeze_pane(&self, repo_root: &Path, run_id: &str, node_id: &str, iter: i64) -> bool;
+    fn freeze_pane(&self, run_dir: &Path, run_id: &str, node_id: &str, iter: i64) -> bool;
 
     /// Freeze then kill a Tentative's session (and its process in the Run's
     /// container when sandboxed). Returns the session's name.
     fn reap_node_session(
         &self,
-        repo_root: &Path,
+        run_dir: &Path,
         run_id: &str,
         node_id: &str,
         iter: i64,

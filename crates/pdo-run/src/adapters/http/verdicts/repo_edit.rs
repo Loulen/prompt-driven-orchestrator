@@ -30,6 +30,8 @@ pub enum RepoEditRefusal {
     RunTerminal {
         status: RunStatus,
     },
+    /// A Run sans dépôt (CORE-383) has no primary to add secondaries beside.
+    RunWithoutRepository,
     /// An `add` entry resolves (by canonical path) to the Run's **primary** repo. A
     /// repo cannot be its own read-only secondary — the nodes already work in the
     /// primary.
@@ -74,6 +76,7 @@ impl RepoEditRefusal {
             Self::RunForgotten { .. } => "run_forgotten",
             Self::RunNotFound => "run_not_found",
             Self::RunTerminal { .. } => "run_not_editable",
+            Self::RunWithoutRepository => "run_without_repository",
             Self::SelfReference { .. } => "secondary_is_primary",
             Self::RepoAlreadyPinned { .. } => "secondary_already_pinned",
             Self::BadRepo { .. } => "bad_secondary_repo",
@@ -89,7 +92,9 @@ impl RepoEditRefusal {
         match self {
             Self::RunForgotten { .. } => StatusCode::GONE,
             Self::RunNotFound => StatusCode::NOT_FOUND,
-            Self::RunTerminal { .. } | Self::RepoAlreadyPinned { .. } => StatusCode::CONFLICT,
+            Self::RunTerminal { .. }
+            | Self::RunWithoutRepository
+            | Self::RepoAlreadyPinned { .. } => StatusCode::CONFLICT,
             Self::SelfReference { .. } | Self::BadRepo { .. } => StatusCode::BAD_REQUEST,
             Self::SnapshotMaterializeFailed { .. }
             | Self::Internal { .. }
@@ -107,6 +112,9 @@ impl RepoEditRefusal {
                 "run is {} and its repository list is frozen; a terminal Run is not editable",
                 status_slug(status)
             ),
+            Self::RunWithoutRepository => {
+                "run has no repository: a run without repository takes no secondary".into()
+            }
             Self::SelfReference { repo } => format!(
                 "secondary repo {repo} is the same as the primary; a repo cannot be its own secondary"
             ),
@@ -135,6 +143,7 @@ impl RepoEditRefusal {
             | Self::SnapshotMaterializeFailed { repo, .. } => serde_json::json!({ "repo": repo }),
             Self::RunForgotten { .. }
             | Self::RunNotFound
+            | Self::RunWithoutRepository
             | Self::Internal { .. }
             | Self::AppendFailed { .. } => serde_json::json!({}),
         }
@@ -185,6 +194,7 @@ mod tests {
             RepoEditRefusal::RunTerminal {
                 status: RunStatus::Completed,
             },
+            RepoEditRefusal::RunWithoutRepository,
             RepoEditRefusal::SelfReference {
                 repo: "/repos/primary".into(),
             },
@@ -213,6 +223,7 @@ mod tests {
                 RepoEditRefusal::RunForgotten { .. } => "RunForgotten",
                 RepoEditRefusal::RunNotFound => "RunNotFound",
                 RepoEditRefusal::RunTerminal { .. } => "RunTerminal",
+                RepoEditRefusal::RunWithoutRepository => "RunWithoutRepository",
                 RepoEditRefusal::SelfReference { .. } => "SelfReference",
                 RepoEditRefusal::RepoAlreadyPinned { .. } => "RepoAlreadyPinned",
                 RepoEditRefusal::BadRepo { .. } => "BadRepo",

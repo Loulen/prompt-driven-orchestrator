@@ -8,7 +8,6 @@ use std::path::Path;
 use anyhow::Result;
 use pdo_runner::application::sandboxes::{SandboxPrepError, SandboxRequest};
 use pdo_sandbox::domain::frozen::FrozenSandbox;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -18,18 +17,22 @@ fn frozen(run_state: &RunState) -> FrozenSandbox {
     FrozenSandbox {
         run_id: run_state.run_id.clone(),
         entries: run_state.sandbox_entries.clone(),
-        entries_raw_error: run_state.sandbox_entries_raw_error.clone(),
+        entries_raw_error: run_state.sandbox_raw_errors.entries.clone(),
         env: run_state.sandbox_env.clone(),
-        env_raw_error: run_state.sandbox_env_raw_error.clone(),
+        env_raw_error: run_state.sandbox_raw_errors.env.clone(),
         image: run_state.sandbox_image.clone(),
-        image_raw_error: run_state.sandbox_image_raw_error.clone(),
+        image_raw_error: run_state.sandbox_raw_errors.image.clone(),
     }
 }
 
 /// What the Runner prepares a Run's container from.
 pub fn request(state: &Runs, run_state: &RunState) -> SandboxRequest {
     let repo_root = crate::application::paths::effective_repo_root(state, run_state);
-    let run_worktree = worktree_dir_for_run(&repo_root, &run_state.run_id);
+    let run_worktree = crate::application::paths::run_worktree(state, run_state);
+    // CORE-383: a run dir the repository mount does not cover (under the
+    // Racine des Runs) is mounted at its identical path too, like a writable
+    // secondary's `.git`.
+    let run_dir = crate::application::paths::run_dir(state, run_state);
     // ADR-0047: the `.git` of every WRITABLE secondary — outside `repo_root`, so the
     // single repo mount does not cover it. Read-only secondaries get nothing.
     let writable_secondary_gitdirs = run_state
@@ -37,6 +40,7 @@ pub fn request(state: &Runs, run_state: &RunState) -> SandboxRequest {
         .iter()
         .filter(|pin| !pin.read_only)
         .map(|pin| Path::new(&pin.repo).join(".git"))
+        .chain((!run_dir.starts_with(&repo_root)).then_some(run_dir))
         .collect();
     SandboxRequest {
         run_id: run_state.run_id.clone(),

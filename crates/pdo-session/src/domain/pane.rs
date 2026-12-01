@@ -17,8 +17,8 @@ pub struct PaneTarget {
     /// incident and only a human gesture (`recover_node`, a restart) brings it
     /// back. Reading its pane is not that gesture.
     pub interrupted: bool,
-    /// The repository the Run's files live under.
-    pub repo_root: PathBuf,
+    /// The Run's own folder (CORE-383), where its panes are kept.
+    pub run_dir: PathBuf,
 }
 
 /// The outcome of an in-place session **re-attach** (ADR-0049 §3a): resume the SAME
@@ -102,11 +102,8 @@ impl Pane {
 /// Where the pane of a terminal iteration is persisted: in the node's dir,
 /// NOT inside the per-iter sub-worktree, so it survives the worktree's removal
 /// (it is the post-mortem pane of a reaped terminal node, #205).
-pub fn pane_snapshot_path(repo_root: &Path, run_id: &str, node_id: &str, iter: i64) -> PathBuf {
-    repo_root
-        .join(".pdo")
-        .join("runs")
-        .join(run_id)
+pub fn pane_snapshot_path(run_dir: &Path, node_id: &str, iter: i64) -> PathBuf {
+    run_dir
         .join("nodes")
         .join(node_id)
         .join(format!("pane-iter-{iter}.snapshot"))
@@ -118,7 +115,11 @@ mod tests {
 
     #[test]
     fn pane_snapshot_path_lives_outside_the_iter_worktree() {
-        let path = pane_snapshot_path(Path::new("/repo"), "20260101-120000-abc", "impl-1", 2);
+        let path = pane_snapshot_path(
+            Path::new("/repo/.pdo/runs/20260101-120000-abc"),
+            "impl-1",
+            2,
+        );
         assert_eq!(
             path,
             PathBuf::from("/repo/.pdo/runs/20260101-120000-abc/nodes/impl-1/pane-iter-2.snapshot")

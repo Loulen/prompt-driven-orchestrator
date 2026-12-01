@@ -247,7 +247,7 @@ pub enum UiLocation {
     /// A tab of the Stats surface: a [`UiElement::Tab`] per contribution, on
     /// the rail after the core's tabs (after Performance), rendered in the
     /// same frame (header, period, Refresh). Hands over the period on screen.
-    /// Since 0.9. Since 0.39, `#/ext/<extension>/stats/tab/<path>` opens
+    /// Since 0.9. Since 0.40, `#/ext/<extension>/stats/tab/<path>` opens
     /// Stats on the extension's first tab and hands it `<path>`
     /// (`StatsTabContext.path`).
     #[serde(rename = "stats/tab")]

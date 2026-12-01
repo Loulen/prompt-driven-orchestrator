@@ -18,6 +18,7 @@
 > suspension d'un Trigger (§ *Amendement CORE-4*).
 > Amendé par CORE-5 : les lectures passent par l'Autorisation d'opération (verbe `read`), `/ws`
 > est filtré par connexion, l'UI pose la question d'autorisation (§ *Amendement CORE-5*).
+> Amendé par IIP-11 : une Page d'extension peut garder sa fermeture (§ *Amendement IIP-11*).
 
 ## Contexte
 
@@ -246,7 +247,7 @@ des *contribution points* de VS Code : peu de types de contribution, beaucoup d'
   <écran> » (retour à l'entrée précédente, qui remontre le Run ou la template d'où le lien a été
   suivi). Un nom inconnu affiche un toast d'avertissement
   « Pipeline not found » et l'écran courant reste. L'UI d'une extension l'écrit avec
-  `pipelineLink(name)` de `@pdo/extension-ui` (0.39) ; cliquable dans tout rendu markdown du core.
+  `pipelineLink(name)` de `@pdo/extension-ui` (0.40) ; cliquable dans tout rendu markdown du core.
 - **Rétrocompatibilité** : `Slot` et `UiSlot` restent acceptés ; le daemon convertit chaque slot
   0.1 vers son emplacement (`UiSlot::contribution`) et le front ne connaît plus que le
   catalogue. Les composants 0.1 reçoivent toujours leurs props (`entity`, `filter`,
@@ -961,3 +962,36 @@ Le Relevé de confiance de l'extension `trust` (story MT-7) a besoin d'un verdic
 Écartés : une commande `pdo scenario record` appelée par l'agent (rien dans le graphe ne garantit
 l'appel) ; une méthode du Host qui relit les artefacts (illisible après nettoyage, champ non
 normalisé) ; un enum libre que chaque Pipeline déclarerait à sa façon (aucun chiffre comparable).
+
+## Amendement IIP-11 : une Page d'extension garde sa fermeture
+
+Le ✕ du shell d'une Page fermait la page sans la consulter : l'IDE lite (pdo-ide) perdait les
+fichiers non enregistrés de l'utilisateur, alors qu'il gardait déjà Échap et le rechargement du
+navigateur. Les Réglages du core ont déjà une fermeture gardée ; une Page d'extension n'en avait
+pas.
+
+- **`shell.setCloseGuard(guard | null)`** : la Page pose ou retire sa **Garde de fermeture**,
+  `() => boolean | Promise<boolean>`. `true` laisse fermer, `false` garde la page ouverte. La
+  Page montre elle-même sa confirmation (ses mots, sa liste) : le core n'affiche aucun dialogue.
+- **Tout geste de l'utilisateur qui quitte la Page la consulte** : le ✕ du shell, Échap, un
+  second clic sur l'entrée de la barre du haut, l'ouverture d'une autre surface (Settings, Stats,
+  une autre Page) ; dans les Settings (`settings/page`), quitter les Settings et changer de page du
+  rail. Un seul contrat pour tout `PageShell` : aucune méthode n'y est sans effet selon
+  l'emplacement.
+- **Le geste reprend** : le core attend la réponse ; `true` poursuit le geste interrompu
+  (Settings s'ouvre, l'entrée bascule), `false` ne change rien. Un nouveau geste de fermeture
+  pendant qu'une garde attend est ignoré.
+- **`shell.close()` ne consulte pas la garde** : c'est la Page qui ferme, elle a déjà décidé.
+- **Une garde en erreur laisse fermer** (l'erreur va en console) : une extension boguée ne doit
+  pas rendre sa Page impossible à quitter. La garde tombe au démontage de la Page.
+- **Hors garde** : le bouton Précédent du navigateur (un `popstate` ne s'annule pas sans réécrire
+  l'historique et les liens profonds), le rechargement et la fermeture de l'onglet (le
+  `beforeunload` de la Page s'en charge).
+- **Version** : mineure, par ajout (une méthode de `PageShell`) ; le numéro est posé à la fusion
+  vers `main` (ADR-0095). Une extension antérieure compile et tourne sans changement.
+
+Écartés : un dialogue rendu par le core à partir d'une liste déclarée (`setUnsaved(paths)`) : le
+core porterait un vocabulaire de fichiers et la Page perdrait sa maquette ; une garde synchrone que
+la Page lève par `shell.close()` : le geste d'origine (ouvrir les Settings) serait perdu ;
+intercepter le ✕ dans le DOM depuis l'extension : dépend du balisage du core. Le libellé anglais
+« Close » du kit reste hors de cet amendement (IIP-9, langue des libellés).

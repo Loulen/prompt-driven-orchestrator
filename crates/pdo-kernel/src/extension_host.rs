@@ -3,7 +3,8 @@
 //! runs its own mutations like the core's (amendment #34 of ADR-0081).
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{Arc, OnceLock};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use pdo_extension_api::{
     ActorDisplay, Admission, Attributes, Authorization, BugReport, BugReportSent, EntityRef,
@@ -31,9 +32,10 @@ mod launch;
 mod neutral;
 mod node_write;
 mod port;
+mod public_url;
+mod registry;
 mod run_history;
 mod run_view;
-mod services;
 mod skills;
 pub use bug_report::{BugReportNotReceived, OfferedDestination};
 pub use creation::{CreationRefusal, RunCreator};
@@ -47,43 +49,21 @@ pub use node_write::NodeWrites;
 /// What a network git operation is, as the extensions see it.
 pub use pdo_extension_api::{GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
 pub use port::ExtensionHost;
+pub use public_url::{unplugged_public_url, PublicUrls};
+use registry::{Registered, Registry};
 pub use run_history::RunHistory;
 pub use run_view::RunViews;
-pub use services::HostServices;
 pub use skills::ProvidedSkills;
 
-/// One registered extension.
-struct Registered {
-    manifest: Manifest,
-    extension: Arc<dyn Extension>,
-    delivery: Delivery,
-}
-
-/// The registered extensions and the services the daemon plugs in.
-#[derive(Default)]
-struct Registry {
-    registered: Vec<Registered>,
-    attributes: OnceLock<Arc<dyn AttributeStore>>,
-    bus: OnceLock<Arc<dyn EventBus>>,
-    /// What creates a Run for [`Host::create_run`], once the daemon wired
-    /// its contexts.
-    runs: OnceLock<Arc<dyn RunCreator>>,
-    /// The names of the Projets for [`Host::project_name`] (API 0.11), once
-    /// the daemon plugged its table.
-    project_names: OnceLock<Arc<ProjectNames>>,
-    /// What shows a Run to [`Host::presences`] and [`Host::run_cost`] (API
-    /// 0.12), once the daemon wired its contexts.
-    run_views: OnceLock<Arc<dyn RunViews>>,
-    /// What reads the history of the Runs for [`Host::runs`],
-    /// [`Host::run_events`] and [`Host::run_steering`] (MT-3), once the daemon
-    /// wired its contexts.
-    run_history: OnceLock<Arc<dyn RunHistory>>,
-    /// What holds the Sessions hébergées for [`Host::open_session`] and the
-    /// other gestures of API 0.19, once the daemon wired its contexts.
-    hosted: OnceLock<Arc<dyn HostedSessions>>,
-    /// What writes into the sessions of the Nodes for
-    /// [`Host::write_to_node`] (API 0.23), once the daemon wired its contexts.
-    node_writes: OnceLock<Arc<dyn NodeWrites>>,
+/// What the daemon gives its extension host once its resources are open.
+pub struct HostServices {
+    /// Where the entity attributes are stored.
+    pub attributes: Arc<dyn AttributeStore>,
+    /// The bus whose events the extensions observe (the JSON of `/ws`).
+    pub bus: Arc<dyn EventBus>,
+    /// The folder holding one data folder per extension
+    /// (`~/.pdo/extensions`).
+    pub data_root: PathBuf,
 }
 
 /// The host of the extensions registered at startup, in registration order.

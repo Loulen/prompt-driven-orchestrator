@@ -361,6 +361,15 @@ core's mechanisms (amendment #34):
   folder is gone from disk. It asks no Actor: whether the Actor
   may read the Run (`run` × `read`) is the extension's job. An extension that shows or edits a
   Run's files finds them so, without knowing the core's layout.
+- `public_url()` (0.40): the instance's Public URL, the address at which people open this PDO,
+  to write absolute links into the app (`format!("{url}/{}", run_link(id))`). An origin with its
+  scheme, `http(s)://host[:port]`, without a trailing `/`. The core resolves it as for the agents
+  and the pages: the stored setting (`public_url`, Settings or `pdo settings set`), else
+  `PDO_PUBLIC_URL`, else the address of the machine where the daemon listens. Read again at each
+  call: a changed setting is answered at the next one, without a restart, so do not keep it. Await
+  it from a route or a task; from `run_cli`, drive it with `tokio::runtime::Handle::block_on`. By
+  default and with the `NeutralHost`, `DEFAULT_PUBLIC_URL` (`http://localhost:5272`). The core's
+  test extension answers it at `GET /ext/test/public-url` and `pdo ext test public-url`.
 - `triggers_changed()` (0.11): the suspensions of the Triggers changed for a cause outside a
   Trigger's mutation, one the extension holds itself. The core announces
   `{"type": "trigger_updated"}`, without `trigger_id`, and the list of the Triggers reads them all

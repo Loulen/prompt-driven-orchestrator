@@ -4,6 +4,7 @@ import { dismissTransientOverlays } from "../../lib/overlays";
 import FullWindowShell from "../ui/FullWindowShell";
 import { toast } from "../ui/toast";
 import { elementsAt, useLocationContext, type ContributionElement } from "./catalogue";
+import { releaseCloseGuard, requestLeave, setCloseGuard } from "./closeGuard";
 import type { PageContext, PageIcon, PageProps, PageShell } from "./contract";
 import {
   closePage,
@@ -126,8 +127,10 @@ function ExtensionPage({
   const [breadcrumb, setBreadcrumb] = useState<string[]>([]);
   const [actions, setActions] = useState<ReactNode>(null);
   const [routeHeader, setRouteHeader] = useState<RouteHeader | null>(null);
-  const shell = useMemo<PageShell>(
-    () => ({
+  // `owner`: who owns the guard the page poses, this page until it unmounts.
+  const { shell, owner } = useMemo(() => {
+    const owner = {};
+    const shell: PageShell = {
       setBreadcrumb,
       setActions,
       // Kept for the path on screen when the page sets it: another route
@@ -137,9 +140,12 @@ function ExtensionPage({
         setRouteHeader(title === null ? null : { path, title, icon });
       },
       close: closePage,
-    }),
-    [],
-  );
+      setCloseGuard: (guard) => setCloseGuard("topbar", owner, guard),
+    };
+    return { shell, owner };
+  }, []);
+  // The guard falls with the page, and so does a gesture waiting for its answer.
+  useEffect(() => () => releaseCloseGuard("topbar", owner), [owner]);
   const extra = useMemo(() => ({ path: open.path }), [open.path]);
   const context = useLocationContext<PageContext>(open.location, extra);
   const { Component, extension, contribution } = active;
@@ -162,7 +168,8 @@ function ExtensionPage({
     headerExtras: <Breadcrumb items={breadcrumb} />,
     headerActions: actions,
     testId: "extension-page",
-    onClose: closePage,
+    // ✕ and Escape: through the page's close guard.
+    onClose: () => requestLeave("topbar", closePage),
     closeLabel: `Close ${label}`,
     mainClassName: "min-h-0 min-w-0 flex-1 overflow-y-auto px-7 py-5",
   };
@@ -176,7 +183,11 @@ function ExtensionPage({
         activeRail={active.key}
         onRailChange={(key) => {
           const next = pages.find((p) => p.key === key);
-          if (next) openPage({ key, extension: next.extension.id, location: "topbar/start", path: "" });
+          if (next) {
+            requestLeave("topbar", () =>
+              openPage({ key, extension: next.extension.id, location: "topbar/start", path: "" }),
+            );
+          }
         }}
         railWidth={176}
         railAriaLabel="Extension pages"

@@ -1,5 +1,6 @@
 //! `serve(config, extensions)`: start a daemon with its extensions.
 
+use pdo_platform::adapters::extension_public_url::ExtensionPublicUrl;
 use pdo_session::adapters::extension_hosted::ExtensionHostedSessions;
 use pdo_session::adapters::extension_node_write::ExtensionNodeWrites;
 use std::net::{IpAddr, SocketAddr};
@@ -334,6 +335,8 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
         started.serve_node_writes(Arc::new(ExtensionNodeWrites(
             contexts.session.write_to_node().clone(),
         )));
+        // API 0.40: its `Host::public_url` reads the instance's Public URL.
+        started.serve_public_url(Arc::new(ExtensionPublicUrl::of(&contexts.platform)));
         contexts
     })
 }

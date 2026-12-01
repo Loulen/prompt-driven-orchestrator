@@ -189,7 +189,8 @@ selected Run, or when its repository belongs to no Projet.
   categories and the Extensions entry (which keeps listing the `settings` sections). The entry
   opens the page in the Settings' content pane, behind its error boundary; the Settings header
   shows its breadcrumb and its actions (`shell.setBreadcrumb`, `shell.setActions`), `shell.close()`
-  closes the Settings. The page saves the way its extension decides, never with the instance
+  closes the Settings. Its close guard (`shell.setCloseGuard`, [Pages](#pages)) is asked before
+  the Settings close and before another rail entry shows. The page saves the way its extension decides, never with the instance
   form: the Settings' Save footer is hidden while the page is on screen. Nothing without a
   contribution.
 - **Context**: `PageContext` ([Pages](#pages)); `navigate(path)` changes `context.path`.
@@ -219,10 +220,10 @@ selected Run, or when its repository belongs to no Projet.
   `period` is the window the header shows (ISO instants, `to` excluded, whole UTC days) and the
   bucket the core's charts fold by; `refresh` grows by one at each click on Refresh: a tab reloads
   what it shows when it changes. Like every Stats setting, the period is back to 30 days at each
-  open. `path` (since 0.39) is the `<path>` of the deep link that opened Stats on the tab (`""` for
+  open. `path` (since 0.40) is the `<path>` of the deep link that opened Stats on the tab (`""` for
   a link without one); it is absent when Stats opened otherwise (its icon, the palette, a click on
   the tab), and once the person moved to another tab.
-- **Deep link** (since 0.39): `#/ext/<extension>/stats/tab/<path>` opens Stats on its defaults
+- **Deep link** (since 0.40): `#/ext/<extension>/stats/tab/<path>` opens Stats on its defaults
   (30 days) on the extension's **first** tab, in declaration order, whatever its `when`, and hands
   it `<path>`. Stats replaces the full-window surface on screen (an extension's page, Settings
   through its draft guard), and the link leaves the address bar, as a Run's does: Stats keeps
@@ -885,8 +886,10 @@ interface PageShell {
   setBreadcrumb(items: string[]): void; // crumbs after the page's title, in the shell's header
   setActions(node: ReactNode): void;    // right-aligned header content, before ✕
   setTitle(title: string | null, icon?: PageIcon): void; // the header's title and icon (0.20)
-  close(): void;
+  close(): void;                        // closes at once, without asking the close guard
+  setCloseGuard(guard: CloseGuard | null): void; // the page's close guard (0.39)
 }
+type CloseGuard = () => boolean | Promise<boolean>; // true: close, false: keep the page open
 interface PageProps { extension: ExtensionRef; context: PageContext; navigate(path: string): void; shell: PageShell }
 ```
 
@@ -911,6 +914,34 @@ Settings (`settings/page`) the header keeps the Settings' title: `setTitle` does
 `document` or on its own elements and calls `event.preventDefault()`: the shell listens on
 `window`, so it sees the event last and leaves the page open.
 
+**Close guard** (since 0.39, ADR-0081 amendment IIP-11): a page holding unsaved work poses a
+guard with `shell.setCloseGuard(guard)`, and removes it with `setCloseGuard(null)` once nothing
+is left to lose. The core asks the guard, and waits for its answer, before any gesture of the
+user that leaves the page:
+
+- a page of `topbar/start` or `topbar/end`: ✕, Escape, a second click on its entry in the top
+  bar, opening Settings, Stats or another page (another entry, the rail of `topbar/start`), and
+  going back to the Workbench (a Run picked in the command field, a waiting alert);
+- a page of `settings/page`: leaving the Settings (✕, Escape, the gear, Stats) and another rail
+  entry.
+
+`true` lets the gesture go on where it stopped (Settings opens, the entry toggles), `false`
+changes nothing. The core shows no dialog: the guard opens the page's own confirmation and
+resolves with the user's answer (on Escape too: the shell consumes the key it handles, so a kit
+`ConfirmDialog` the guard opens on it stays up). A gesture made while the guard waits is ignored. A guard that
+throws or rejects lets the page close, its error in the console: a faulty guard never makes a
+page impossible to leave. `shell.close()` closes without asking (the page decided), and the guard
+falls when the page unmounts; an answer that comes after (the Back below took the page away)
+changes nothing. Not guarded: the browser's Back (a `popstate` cannot be cancelled
+without rewriting the history), the reload and the closing of the tab (the page's own
+`beforeunload` handles them).
+
+```ts
+useEffect(() => {
+  shell.setCloseGuard(dirty.size > 0 ? () => confirmLeaving() : null); // confirmLeaving: Promise<boolean>
+}, [shell, dirty]);
+```
+
 ## Deep links
 
 `#/ext/<extension>/<location>/<path>` opens the extension's first **page** at `<location>` (in
@@ -926,7 +957,7 @@ is never opened by a link) and hands `<path>` to it as `context.path`.
 - A link toward an extension that is not installed, whose interface is not loaded, or that has no
   page at that location shows an error toast and opens nothing.
 - `#/ext/<extension>/stats/tab/<path>` is not a page's link: it opens Stats on the extension's tab
-  (since 0.39, [`stats/tab`](#statstab)).
+  (since 0.40, [`stats/tab`](#statstab)).
 
 - The **External source** of a Run an extension created (its Provenance,
   [extension-api.md](extension-api.md#the-provenance-of-a-run-an-extension-creates)) is a deep link
@@ -956,7 +987,7 @@ click on its row would; the link then leaves the address bar.
 
 ### Toward a Pipeline
 
-`#/pipelines/<name>` is the core's deep link toward a Pipeline of the library (since 0.39). Following
+`#/pipelines/<name>` is the core's deep link toward a Pipeline of the library (since 0.40). Following
 it closes the open extension page, Stats and the Settings (through their draft guard), and any
 artifact viewer, opens the Pipeline's template (its latest version) and shows Pipeline info; the
 link then leaves the address bar.
@@ -1152,7 +1183,7 @@ tabs.map((tab) => <button key={tab.key} onClick={() => select(tab.key)}>{tab.lab
 | `copyToClipboard(text)` | Put `text` on the clipboard from a user gesture, as every Copy button of the core does: the Clipboard API, or outside a secure context (an instance served over plain http) `execCommand("copy")` on a hidden textarea. Resolves to whether the text was written, never rejects. Since 0.11 |
 | `openNewRun(prefill?)` | Open the core's New Run form, prefilled; `false` where none can open. Since 0.22 ([Opening New Run prefilled](#opening-new-run-prefilled)) |
 | `runLink(runId)`, `nodeLink(runId, nodeId, iter?)` | The deep link toward a Run, or a Node at an iteration, as the daemon writes it. Since 0.23 ([Toward a Run](#toward-a-run)) |
-| `pipelineLink(name)`, `usePipelineKnown(name)` | The deep link toward a Pipeline of the library, `#/pipelines/<name>`, and whether the library holds it. Since 0.39 ([Toward a Pipeline](#toward-a-pipeline)) |
+| `pipelineLink(name)`, `usePipelineKnown(name)` | The deep link toward a Pipeline of the library, `#/pipelines/<name>`, and whether the library holds it. Since 0.40 ([Toward a Pipeline](#toward-a-pipeline)) |
 | `Button`, `IconButton`, `Select`, `Menu`, `Modal`, `toast`… | The primitives of the design system, since 0.17 ([The design system](#the-design-system)) |
 | `SessionTerminal`, `TerminalZoom`, `useTerminalZoom(session)` | The core's session terminal and the Zoom du terminal, since 0.19 ([The session terminal](#the-session-terminal)) |
 | `SessionHeader`, `SessionActions`, `SessionWaiting`, `SessionTabs`, `LiveArtifacts`, `SessionInfo`, `SessionConfig`, `SessionEvents`, `useHostedSession(session)` | The bricks of a Session hébergée's detail and its live state, since 0.19 ([The detail of a Session hébergée](#the-detail-of-a-session-hébergée)) |

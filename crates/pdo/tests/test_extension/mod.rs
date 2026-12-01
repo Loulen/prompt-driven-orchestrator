@@ -46,7 +46,10 @@
 //!   an action whose `when` never holds. The page, at `screens/alpha` and
 //!   `screens/beta`, sets the title and the icon of the shell's header per
 //!   route; `screens/beta` shows a read-only Banner with a lock (0.20); its
-//!   body shows a text kept in a yjs document, the front's own yjs (0.20). At
+//!   body shows a text kept in a yjs document, the front's own yjs (0.20), and
+//!   a « Modified » switch that poses the page's close guard (0.39,
+//!   `shell.setCloseGuard`): ✕, Escape or another surface then opens the
+//!   page's own confirmation, « Close the test page without saving? ». At
 //!   the path `new-run` (0.22), it opens the core's New Run through `openNewRun`
 //!   of `@pdo/extension-ui`, prefilled with its fields (Projet, repositories,
 //!   name, prompt, and `cle`, the data of its `run/new` section, which starts
@@ -67,7 +70,7 @@
 //! - `topbar/account` (0.8): `AccountMenu`, an avatar opening a menu that
 //!   names the signed-in Actor through `useCurrentActor` of `@pdo/extension-ui`.
 //! - `stats/tab` (0.9): `StatsTab`, which shows the period and the Refresh
-//!   count it is handed, and the path of its deep link (0.39,
+//!   count it is handed, and the path of its deep link (0.40,
 //!   `#/ext/test/stats/tab/<path>`), and `Exploding`, a tab that throws; `settings/page`
 //!   (0.9): `SettingsPage`, which shows its deep link's path.
 //! - `runs/empty` (0.11): `RunsEmptyNote`, a line saying why the Runs list is
@@ -152,6 +155,9 @@
 //!   board », the board alone for the Actor `guest`; each report kept and
 //!   answered `BUG-<n>`, readable at `/ext/test/bug-reports/<n>`; `PUT
 //!   /ext/test/bug-reports/refusal` has it refuse them.
+//! - **`Host::public_url`** (API 0.40, `public_url.rs`): `GET
+//!   /ext/test/public-url` and `pdo ext test public-url` answer the
+//!   instance's Public URL, read again at each call.
 //! - [`SecondTestExtension`] (`test2`): a second extension with a section at
 //!   `project/edit`, a tab at `session/detail` and a global action of
 //!   `palette` ranked 1, so two extensions share a location, and its group
@@ -182,6 +188,7 @@ pub mod messages;
 pub mod node_write;
 pub mod palette;
 pub mod projets;
+pub mod public_url;
 mod routes;
 pub mod run_view;
 pub mod sessions;
@@ -1100,7 +1107,8 @@ impl Extension for TestExtension {
     }
 
     /// `echo <words…>` writes the words; `cat` its standard input; `exit
-    /// <code>` exits with it; each writes the Actor on stderr. `panic`
+    /// <code>` exits with it; each writes the Actor on stderr.
+    /// `public-url` writes the instance's Public URL (API 0.40). `panic`
     /// panics; `history …` reads the history of the Runs through the Host
     /// (`history.rs`); anything else exits `2`.
     fn run_cli(&self, invocation: &CliInvocation) -> CliOutput {
@@ -1120,6 +1128,7 @@ impl Extension for TestExtension {
                 Ok(code) => CliOutput::failure(code, actor),
                 Err(_) => CliOutput::failure(2, format!("`{code}` is not an exit code\n")),
             },
+            ["public-url"] => public_url::cli(&self.control.creation),
             ["panic"] => panic!("the test extension panics in run_cli"),
             ["history", read @ ..] => match history::Read::parse(read) {
                 Some(read) => read.cli(&self.control.creation, &invocation.actor),

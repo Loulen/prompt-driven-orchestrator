@@ -4,6 +4,7 @@ import { SettingsIcon } from "../../shared/ui/brand/AccentIcons";
 import { harnessCatalog } from "../../harness/model/catalog";
 import { useSkillBank } from "../../skill/store/useSkillBank";
 import { useSettingsPanels } from "../../shared/extensions/catalogue";
+import { requestLeave } from "../../shared/extensions/closeGuard";
 import { leaveSettingsPage } from "../../shared/extensions/deepLink";
 import {
   SETTINGS_CATEGORIES,
@@ -33,7 +34,7 @@ import TelemetrySections from "./settingsSurface/TelemetrySections";
 import ProjectsSections from "./settingsSurface/ProjectsSections";
 import { skillBankDrawer } from "./settingsSurface/skillBankDrawer";
 import type { SettingsSurfaceProps } from "./settingsSurface/surfaceProps";
-import { useCloseRequest, useFound, useSaveShortcut } from "./settingsSurface/hooks";
+import { useCloseRequest, useFound, useGuardedClose, useSaveShortcut } from "./settingsSurface/hooks";
 
 export type { SettingsPosition, StatsOpenIntent } from "./settingsSurface/surfaceProps";
 
@@ -135,28 +136,20 @@ export default function SettingsSurface({
     parked?.();
   };
 
-  /** ✕, Cancel, Escape: guarded by the dirty draft (story 16). */
-  const requestClose = () => {
-    if (isDirty) setConfirmClose(true);
-    else closeNow();
-  };
-  const extensionPages = useSettingsExtensionPages({ open, category, setCategory, requestClose });
+  const { closeUnlessDirty, requestClose, keepEditing, leaveThen, leavingFor } = useGuardedClose({
+    isDirty,
+    closeNow,
+    setConfirmClose,
+    afterClose,
+    onCloseCancelled,
+  });
+  const extensionPages = useSettingsExtensionPages({
+    open,
+    category,
+    setCategory,
+    requestClose: closeUnlessDirty,
+  });
   useCloseRequest(closeRequest, open, requestClose);
-  /** The confirm answered by staying: a parked action or switch (CORE-183) is cancelled. */
-  const keepEditing = () => {
-    setConfirmClose(false);
-    afterClose.current = null;
-    onCloseCancelled?.();
-  };
-
-  /** Leave Settings through the SAME dirty guard as every exit, then `run` (kept: nothing
-   *  runs): a tour (#823), Update, What's new. */
-  const leaveThen = (run: () => void) => {
-    afterClose.current = run;
-    requestClose();
-  };
-  /** An entry that opens over the app: it leaves Settings first. Absent, it stays absent. */
-  const leavingFor = (run?: () => void) => run && (() => leaveThen(run));
 
   // Escape order: tooltip (Radix, before us) → skill bank if open → confirm-close if dirty
   // → close.
@@ -202,10 +195,15 @@ export default function SettingsSurface({
       current[cat] === section ? current : { ...current, [cat]: section },
     );
 
+  /** Another rail entry: it leaves an extension page through its close guard (IIP-11). */
   const selectCategory = (id: string) => {
-    setNeedle("");
-    setModifiedOnly(false);
-    extensionPages.select(id);
+    const select = () => {
+      setNeedle("");
+      setModifiedOnly(false);
+      extensionPages.select(id);
+    };
+    if (id === shownCategory) select();
+    else requestLeave("settings", select);
   };
 
   const shellDrawer = skillBankDrawer({

@@ -14,15 +14,20 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## 2.99.0
+## Unreleased
 
+- Extensions (API 0.40): `Host::public_url()` answers the instance's Public URL (an origin with its
+  scheme, without a trailing `/`), resolved as for the agents: the stored setting, else
+  `PDO_PUBLIC_URL`, else the machine's address. Read again at each call, so a changed setting is
+  answered without a restart. The `NeutralHost` answers `DEFAULT_PUBLIC_URL`
+  (`http://localhost:5272`). An extension writes absolute links into the app with it.
 - Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
   address bar, a markdown link or an extension; the open page and Stats close. Followed from a
   screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
   Trust" from the Trust tab of Stats; from a Run's view, that Run selected again, as with the
   browser's Back). A name the library does not hold shows the warning toast
   "Pipeline not found" and the screen stays.
-- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.39), the name
+- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.40), the name
   percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
   back to 30 days, from the address bar, a markdown link or an extension. A link toward an
@@ -54,6 +59,22 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Stats › Performance: the steering messages of a claude node follow the origin of its turns. The end
   of a background task (`task-notification`) no longer counts as a human message, and a message
   typed while the agent works (queued) now counts.
+
+## 2.99.0
+
+- Extensions (API 0.39): a page may guard its close, `shell.setCloseGuard(guard | null)`, with
+  `guard: () => boolean | Promise<boolean>`. The core asks it, and waits for it, before any
+  gesture of the user that leaves the page: on a page of the top bar, ✕, Escape, a second click on
+  its entry, opening Settings, Stats or another page, going back to the Workbench; on a page of
+  the Settings, leaving them or another rail entry. `true` lets the gesture go on, `false` keeps
+  the page open; the page shows its own confirmation. `shell.close()` does not ask it, a guard that
+  throws or rejects lets the page close, a gesture made while it waits is ignored, and the
+  browser's Back is not guarded. The shell of a full-window surface consumes the Escape it
+  handles (`preventDefault()`), so a confirmation the guard opens on Escape stays up. The type `CloseGuard` and the interface `PageShell` are in
+  `pdo-extension-ui.d.ts`.
+- Test extension: its page has a "Modified" switch that guards the page's close behind its own
+  confirmation.
+
 ## 2.98.0
 
 - Extensions (API 0.38): `Host::run_worktree(run_id)` answers where the files of a Run are

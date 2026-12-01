@@ -157,15 +157,47 @@ export function nodeLink(runId: string, nodeId: string, iter?: number | null): s
  *  closes the open page and Stats, opens the Pipeline's template and shows
  *  Pipeline info, with « Back to … » over the editor; a name the library does
  *  not hold shows the warning toast « Pipeline not found » and changes nothing.
- *  `name` is the Pipeline's id in the library, or its name. Since 0.39. */
+ *  `name` is the Pipeline's id in the library, or its name. Since 0.40. */
 export function pipelineLink(name: string): string;
 
 /** Whether the library holds the Pipeline `name` (its id, else its name), as
  *  the app last read it: `false` for a Pipeline deleted or renamed since,
  *  `null` while the library is not read (the Review page) or its read was
  *  refused. Show the name as text, not as a `pipelineLink`, when `false`.
- *  Since 0.39. */
+ *  Since 0.40. */
 export function usePipelineKnown(name: string): boolean | null;
+
+// ---------------------------------------------------------------- pages
+// What a page (`topbar/start`, `topbar/end`, `settings/page`) may do with the
+// shell around it: the `shell` of its props. Types only.
+
+/** A page's Garde de fermeture (since 0.39): asked, and waited for, before any
+ *  gesture of the user that leaves the page; `true` lets it go on, `false`
+ *  keeps the page open. */
+export type CloseGuard = () => boolean | Promise<boolean>;
+
+/** An icon of the shell's header: the URL of an SVG the extension serves, or an icon component. */
+export type PageIcon = string | Icon;
+
+/** The `shell` a page receives. */
+export interface PageShell {
+  /** The crumbs after the page's title, in the shell's header. */
+  setBreadcrumb(items: string[]): void;
+  /** The header's title and icon for the route on screen; `null` restores the page's (since 0.20). */
+  setTitle(title: string | null, icon?: PageIcon): void;
+  /** Right-aligned header content, before ✕. */
+  setActions(node: ReactNode): void;
+  /** Close the page at once: its close guard is not asked. */
+  close(): void;
+  /** Pose the page's close guard, or remove it with `null` (since 0.39). The
+   *  core asks it before ✕, Escape, a second click on its top-bar entry,
+   *  opening Settings, Stats or another page; in the Settings, before leaving
+   *  them or another rail entry. The page shows its own confirmation. A guard
+   *  that throws or rejects lets the page close; a gesture made while it
+   *  waits is ignored; it falls when the page unmounts. The browser's Back is
+   *  not guarded. */
+  setCloseGuard(guard: CloseGuard | null): void;
+}
 
 // ---------------------------------------------------------------- the command field (since 0.18)
 // What a Source de recherche (`type: "search"` at `palette`) exports and

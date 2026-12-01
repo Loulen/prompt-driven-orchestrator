@@ -10,9 +10,9 @@ use pdo_harness::agent_choice::ResolvedCombo;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation};
 use pdo_settings::application::ports::{
-    AgentProfileStore, AppearanceStore, BoxFuture, CatalogueEvents, Harnesses, InstanceConfigStore,
-    ProfileReferents, SettingsSection, SkillBank, StagingProfiles, Stored, TelemetryReloads,
-    UpdateChecks,
+    ActorDefaultStore, AgentProfileStore, AppearanceStore, BoxFuture, CatalogueEvents, Harnesses,
+    InstanceConfigStore, ProfileReferents, SettingsSection, SkillBank, StagingProfiles, Stored,
+    TelemetryReloads, UpdateChecks,
 };
 use pdo_settings::domain::agent_profile::{AgentProfile, ProfileDraft, DEFAULT_PROFILE_ID};
 use pdo_settings::domain::appearance::AppearanceDocument;
@@ -435,6 +435,49 @@ impl ExtensionHost for Host {
 }
 
 /// The context over fresh fakes, and the fakes.
+/// The Défaut of each Actor, in memory.
+#[derive(Default)]
+pub struct InMemoryActorDefaults {
+    pub chosen: Mutex<Vec<(Actor, String)>>,
+}
+
+impl ActorDefaultStore for InMemoryActorDefaults {
+    fn get<'a>(&'a self, actor: &'a Actor) -> BoxFuture<'a, Stored<Option<String>>> {
+        let found = self
+            .chosen
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(who, _)| who == actor)
+            .map(|(_, id)| id.clone());
+        Box::pin(ready(Ok(found)))
+    }
+
+    fn put<'a>(
+        &'a self,
+        actor: &'a Actor,
+        profile_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Stored<()>> {
+        let mut chosen = self.chosen.lock().unwrap();
+        chosen.retain(|(who, _)| who != actor);
+        if let Some(id) = profile_id {
+            chosen.push((actor.clone(), id.to_string()));
+        }
+        Box::pin(ready(Ok(())))
+    }
+
+    fn naming<'a>(&'a self, profile_id: &'a str) -> BoxFuture<'a, Stored<usize>> {
+        let n = self
+            .chosen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, id)| id == profile_id)
+            .count();
+        Box::pin(ready(Ok(n)))
+    }
+}
+
 /// The Apparence of each Actor, in memory.
 #[derive(Default)]
 pub struct InMemoryAppearances {
@@ -488,6 +531,7 @@ pub struct World {
     pub config: Arc<InMemoryConfig>,
     pub profiles: Arc<InMemoryProfiles>,
     pub appearances: Arc<InMemoryAppearances>,
+    pub actor_defaults: Arc<InMemoryActorDefaults>,
     pub harnesses: Arc<KnownHarnesses>,
     pub checks: Arc<Checks>,
     pub host: Arc<Host>,
@@ -518,10 +562,12 @@ pub fn world_with(sections: Vec<Arc<dyn SettingsSection>>, referents: Referents)
     let checks = Arc::new(Checks::default());
     let host = Arc::new(Host::default());
     let appearances = Arc::new(InMemoryAppearances::default());
+    let actor_defaults = Arc::new(InMemoryActorDefaults::default());
     let settings = Settings::new(SettingsPorts {
         config: config.clone(),
         profiles: profiles.clone(),
         appearances: appearances.clone(),
+        actor_defaults: actor_defaults.clone(),
         sections,
         harnesses: harnesses.clone(),
         catalogue_events: harnesses.clone(),
@@ -537,6 +583,7 @@ pub fn world_with(sections: Vec<Arc<dyn SettingsSection>>, referents: Referents)
         config,
         profiles,
         appearances,
+        actor_defaults,
         harnesses,
         checks,
         host,

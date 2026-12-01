@@ -12,7 +12,7 @@
 //!   (`instance_settings` × `update`, `agent_profile` × `create` / `update` /
 //!   `delete`).
 //! - [`adapters`] holds SQLite, the routes `/settings`,
-//!   `/settings/agent-profiles*` and `/actors/me/appearance`, the sections of the page, and the ports the
+//!   `/settings/agent-profiles*`, `/actors/me/appearance` and `/actors/me/agent-default`, the sections of the page, and the ports the
 //!   other contexts read their instance settings through.
 //!
 //! The hub is dissolved: each context owns its instance defaults — their env

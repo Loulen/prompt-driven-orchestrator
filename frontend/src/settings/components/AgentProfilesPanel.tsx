@@ -219,6 +219,9 @@ function referenceList(referents: AgentProfileReferents): string[] {
     ...referents.triggers.map((item) => `trigger ${item.name}`),
     ...referents.pipelines.map((item) => `pipeline ${item.name}`),
     ...referents.runs.map((item) => `run ${item.name ?? item.run_id}`),
+    ...(referents.actor_defaults
+      ? [`${referents.actor_defaults} ${referents.actor_defaults === 1 ? "person's" : "people's"} default`]
+      : []),
   ];
 }
 

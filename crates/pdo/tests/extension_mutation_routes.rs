@@ -30,6 +30,12 @@ const NOT_MUTATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "PUT",
+        "/actors/me/agent-default",
+        "the caller's own Défaut d'un Acteur (CORE-381), like its Apparence: no Ressource of \
+         the instance, never another Actor's (`actor_agent_default.rs`)",
+    ),
+    (
+        "PUT",
         "/bug-report/last",
         "the caller's own last Destination de bug report, like its Apparence: no Ressource of \
          the instance, never another Actor's (`extension_bug_report.rs`)",

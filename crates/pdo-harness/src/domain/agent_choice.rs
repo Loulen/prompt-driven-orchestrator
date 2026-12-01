@@ -1,8 +1,8 @@
 //! The **profil agentique** union each tier carries, and its pure resolver
 //! (#563, ADR-0057).
 //!
-//! Every tier of the precedence chain `Node → Run → Projet → Configuration
-//! d'instance → Default` now carries one [`AgentChoice`]: `Inherit` (continue
+//! Every tier of the precedence chain `Node → Run → Projet → Acteur →
+//! Configuration d'instance → Default` now carries one [`AgentChoice`]: `Inherit` (continue
 //! down the chain), a named `Profile` reference (a live pointer, resolved from
 //! an atomic `agent_profile::snapshot` taken once per resolution), or
 //! `Custom` (a complete inline combination that does not reactivate the old
@@ -77,12 +77,16 @@ pub enum AgentChoice {
 
 /// Which tier ultimately supplied the resolved combination — frozen into the
 /// start event so a resume can say where its combination came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "AgentTier")]
 #[serde(rename_all = "snake_case")]
 pub enum Tier {
     Node,
     Run,
     Project,
+    /// The Défaut d'un Acteur (ADR draft-le-defaut-d-un-acteur): the named
+    /// profile the Run's author chose for their executions, below the Projet.
+    Actor,
     Instance,
     /// The reserved Default profile — the floor when every tier is transparent.
     Default,
@@ -133,6 +137,9 @@ pub struct Tiers<'a> {
     pub run_harness: Option<&'a str>,
     pub project_choice: Option<&'a AgentChoice>,
     pub project_harness: Option<&'a str>,
+    /// The Défaut d'un Acteur: always a `Profile` reference (never Custom),
+    /// and no legacy signal — a missing profile warns and falls through.
+    pub actor_choice: Option<&'a AgentChoice>,
     pub instance_choice: Option<&'a AgentChoice>,
     pub instance_default_harness: Option<&'a str>,
     pub instance_default_models: Option<&'a BTreeMap<String, String>>,
@@ -147,7 +154,7 @@ fn normalise(s: Option<&str>) -> Option<String> {
 /// only the id is fixed forever, so a rename can never orphan the floor.
 pub const DEFAULT_PROFILE_ID: &str = "default";
 
-/// Resolve the effective combination for a spawn, walking the four tiers
+/// Resolve the effective combination for a spawn, walking the five tiers
 /// finest-to-coarsest and falling through to the reserved Default profile.
 ///
 /// `profiles` is the ONE atomic snapshot the caller took before this call
@@ -163,10 +170,11 @@ pub fn resolve(
     let mut warnings = Vec::new();
     let mut legacy_winner: Option<(Tier, String)> = None;
 
-    let slots: [(Tier, Option<&AgentChoice>, Option<&str>); 4] = [
+    let slots: [(Tier, Option<&AgentChoice>, Option<&str>); 5] = [
         (Tier::Node, tiers.node_choice, tiers.node_pin),
         (Tier::Run, tiers.run_choice, tiers.run_harness),
         (Tier::Project, tiers.project_choice, tiers.project_harness),
+        (Tier::Actor, tiers.actor_choice, None),
         (
             Tier::Instance,
             tiers.instance_choice,
@@ -418,6 +426,131 @@ mod tests {
         let r = resolve(&tiers, &profiles, DEFAULT_ID);
         assert_eq!(r.combo, profile(CLAUDE, Some("sonnet"), None));
         assert_eq!(r.tier, Tier::Project);
+    }
+
+    fn actor_default(id: &str) -> AgentChoice {
+        AgentChoice::Profile {
+            profile_id: id.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_actor_default_wins_over_the_instance_and_its_legacy_harness() {
+        let mut profiles = profiles_with_default();
+        profiles.insert(
+            "cheap".to_string(),
+            profile(CLAUDE, Some("haiku"), Some("high")),
+        );
+        let actor_choice = actor_default("cheap");
+        let instance_choice = AgentChoice::Custom {
+            harness: OPENCODE.to_string(),
+            model: None,
+            effort: None,
+        };
+        let tiers = Tiers {
+            actor_choice: Some(&actor_choice),
+            instance_choice: Some(&instance_choice),
+            instance_default_harness: Some(OPENCODE),
+            ..Default::default()
+        };
+        let r = resolve(&tiers, &profiles, DEFAULT_ID);
+        assert_eq!(r.combo, profile(CLAUDE, Some("haiku"), Some("high")));
+        assert_eq!(r.tier, Tier::Actor);
+        assert_eq!(
+            r.via,
+            Via::Profile {
+                profile_id: "cheap".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn the_project_wins_over_the_actor_default_by_choice_or_legacy_harness() {
+        let mut profiles = profiles_with_default();
+        profiles.insert("cheap".to_string(), profile(CLAUDE, Some("haiku"), None));
+        profiles.insert("all".to_string(), profile(CLAUDE, Some("opus"), None));
+        let actor_choice = actor_default("cheap");
+        let project_choice = actor_default("all");
+        let tiers = Tiers {
+            project_choice: Some(&project_choice),
+            actor_choice: Some(&actor_choice),
+            ..Default::default()
+        };
+        let r = resolve(&tiers, &profiles, DEFAULT_ID);
+        assert_eq!(r.tier, Tier::Project);
+        assert_eq!(r.combo.model.as_deref(), Some("opus"));
+
+        let tiers = Tiers {
+            project_harness: Some(OPENCODE),
+            actor_choice: Some(&actor_choice),
+            ..Default::default()
+        };
+        let r = resolve(&tiers, &profiles, DEFAULT_ID);
+        assert_eq!(r.tier, Tier::Project);
+        assert_eq!(r.combo.harness, OPENCODE);
+    }
+
+    #[test]
+    fn a_run_choice_wins_over_the_actor_default() {
+        let mut profiles = profiles_with_default();
+        profiles.insert("cheap".to_string(), profile(CLAUDE, Some("haiku"), None));
+        profiles.insert("hard".to_string(), profile(CLAUDE, Some("fable"), None));
+        let actor_choice = actor_default("cheap");
+        let run_choice = actor_default("hard");
+        let tiers = Tiers {
+            run_choice: Some(&run_choice),
+            actor_choice: Some(&actor_choice),
+            ..Default::default()
+        };
+        let r = resolve(&tiers, &profiles, DEFAULT_ID);
+        assert_eq!(r.tier, Tier::Run);
+        assert_eq!(r.combo.model.as_deref(), Some("fable"));
+    }
+
+    #[test]
+    fn a_deleted_actor_default_warns_and_resolves_at_the_instance() {
+        let actor_choice = actor_default("gone");
+        let tiers = Tiers {
+            actor_choice: Some(&actor_choice),
+            instance_default_harness: Some(OPENCODE),
+            ..Default::default()
+        };
+        let r = resolve(&tiers, &profiles_with_default(), DEFAULT_ID);
+        assert_eq!(r.tier, Tier::Instance);
+        assert_eq!(r.combo.harness, OPENCODE);
+        assert_eq!(
+            r.warnings,
+            vec![MissingProfileWarning {
+                tier: Tier::Actor,
+                profile_id: "gone".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn without_an_actor_default_the_resolution_is_unchanged() {
+        let tiers = Tiers {
+            instance_default_harness: Some(OPENCODE),
+            ..Default::default()
+        };
+        let r = resolve(&tiers, &profiles_with_default(), DEFAULT_ID);
+        assert_eq!(r.tier, Tier::Instance);
+        assert_eq!(r.via, Via::Legacy);
+    }
+
+    #[test]
+    fn the_tier_reads_back_from_its_wire_name_old_ones_included() {
+        for (tier, wire) in [
+            (Tier::Node, "node"),
+            (Tier::Run, "run"),
+            (Tier::Project, "project"),
+            (Tier::Actor, "actor"),
+            (Tier::Instance, "instance"),
+            (Tier::Default, "default"),
+        ] {
+            assert_eq!(serde_json::to_value(tier).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<Tier>(wire.into()).unwrap(), tier);
+        }
     }
 
     #[test]

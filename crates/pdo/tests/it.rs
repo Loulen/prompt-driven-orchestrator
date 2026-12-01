@@ -32,6 +32,9 @@ mod extension_bug_report;
 #[path = "actor_appearance.rs"]
 mod actor_appearance;
 
+#[path = "actor_agent_default.rs"]
+mod actor_agent_default;
+
 #[path = "cli_operator.rs"]
 mod cli_operator;
 

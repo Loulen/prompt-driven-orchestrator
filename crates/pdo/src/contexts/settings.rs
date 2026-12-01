@@ -56,6 +56,7 @@ pub(super) fn settings(
         config: stored.config,
         profiles: stored.profiles,
         appearances: Arc::new(SqliteAppearances::new(r.db.clone())),
+        actor_defaults: stored.actor_defaults,
         sections: vec![
             Arc::new(RunDefaults),
             Arc::new(SessionDefaults),

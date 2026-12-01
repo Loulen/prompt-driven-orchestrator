@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use pdo_harness::registry::HarnessDescriptor;
 use pdo_run::Runs;
 use pdo_session::application::hosted::{
-    AdmissionSlot, HostedHarness, HostedPlaces, NotAdmitted, SessionAdmission,
+    AdmissionSlot, HostedAgent, HostedHarness, HostedPlaces, NotAdmitted, SessionAdmission,
 };
 use pdo_session::application::ports::BoxFuture;
 
@@ -68,6 +68,39 @@ impl HostedHarness for HostedSide {
                     )
                 }
             }
+        })
+    }
+
+    /// CORE-381: the chain of the agentic profiles a Run's node resolves by,
+    /// without its Node and Run tiers: the Projet, the Défaut of `actor`, the
+    /// instance — its harness against the descriptor file.
+    fn resolve_chain<'a>(
+        &'a self,
+        project: Option<&'a str>,
+        actor: &'a pdo_kernel::Actor,
+    ) -> BoxFuture<'a, Option<HostedAgent>> {
+        Box::pin(async move {
+            let Ok(runs) = self.runs.get() else {
+                return Some(HostedAgent {
+                    harness: pdo_harness::registry::claude(),
+                    model: None,
+                    effort: None,
+                });
+            };
+            let resolved =
+                pdo_run::application::agent_chain::resolve_outside_run(&runs, project, Some(actor))
+                    .await;
+            let home_root = runs
+                .runner()
+                .home_roots()
+                .map(|(home, _)| home)
+                .unwrap_or_default();
+            let registry = pdo_harness::adapters::descriptor_file::load(&home_root);
+            Some(HostedAgent {
+                harness: registry.resolve(&resolved.combo.harness)?,
+                model: resolved.combo.model,
+                effort: resolved.combo.effort,
+            })
         })
     }
 

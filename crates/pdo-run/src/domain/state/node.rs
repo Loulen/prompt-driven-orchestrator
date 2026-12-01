@@ -17,6 +17,31 @@ struct FrontmatterViolationWire {
     reason: String,
 }
 
+/// CORE-381: what a NodeRun's agent was frozen on at spawn, and where in the
+/// chain `Node → Run → Projet → Acteur → instance → Default` it came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NodeAgent {
+    /// The tier that supplied harness, model and effort.
+    pub tier: pdo_harness::agent_choice::Tier,
+    /// The named profile that tier pointed at; absent for a Custom
+    /// combination or a legacy harness-only signal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub profile_id: Option<String>,
+    /// The tier gave a Custom combination; neither a profile nor this: a
+    /// legacy harness-only signal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub custom: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effort: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, rename = "ProjectedNodeState")]
 pub struct NodeState {
@@ -59,6 +84,14 @@ pub struct NodeState {
     /// (read from the `NodeStarted` payload). Absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub declared_env: Vec<pdo_workspace::domain::declared_env::ResolvedVar>,
+    /// CORE-381: the agentic combination this NodeRun was frozen on at spawn
+    /// and the tier of the chain that supplied it (read from the `NodeStarted`
+    /// payload). `None` for a node that never started, a `script` node, or a
+    /// NodeRun started before the tier was frozen: those read back with their
+    /// [`NodeState::harness`] alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent: Option<NodeAgent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cost: Option<NodeCost>,

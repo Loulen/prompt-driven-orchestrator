@@ -5,6 +5,7 @@
 //! ROUTER TRAP: a NEW top-level path prefix also needs its entry in the vite dev
 //! proxy whitelist (`frontend/vite.config.ts`).
 
+mod agent_default;
 mod agent_profiles;
 mod appearance;
 mod harnesses;
@@ -23,7 +24,8 @@ use crate::application::SettingsError;
 use crate::Settings;
 
 /// The routes of the settings context, with their state, and the caller's
-/// Apparence (`/actors/me/appearance`). The staging profiles
+/// Apparence (`/actors/me/appearance`) and Défaut
+/// (`/actors/me/agent-default`). The staging profiles
 /// (`/settings/sandbox-profiles*`), the skills (`/settings/skills*`) and the
 /// price sync sit under `/settings` too, as a routing decision only: they are
 /// the sandbox, skill and stats contexts' routes.
@@ -55,6 +57,11 @@ pub fn router(settings: Arc<Settings>) -> Router {
         .route(
             "/actors/me/appearance",
             get(appearance::get).put(appearance::put),
+        )
+        // The caller's Défaut d'un Acteur (CORE-381), beside its Apparence.
+        .route(
+            "/actors/me/agent-default",
+            get(agent_default::get).put(agent_default::put),
         )
         .with_state(settings)
 }

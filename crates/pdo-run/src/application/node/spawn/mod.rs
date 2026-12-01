@@ -145,6 +145,11 @@ struct Plan {
     run_sandboxed: bool,
     wt: worktree::Worktree,
     resolved_harness: Option<pdo_harness::agent_choice::ResolvedCombo>,
+    /// CORE-381: the tier that supplied `resolved_harness`, and how.
+    agent_source: Option<(
+        pdo_harness::agent_choice::Tier,
+        pdo_harness::agent_choice::Via,
+    )>,
     resolved_skills: Option<pdo_skill::domain::selection::ResolvedSkills>,
     skipped_skills: Vec<pdo_skill::domain::delivery::SkippedSkill>,
     resolved_model: Option<String>,
@@ -205,7 +210,9 @@ pub async fn spawn_node(
 
     let foreach_context = warnings::find_collection_context(spawn_ctx, &node.id, iter);
 
-    let resolved_harness = resolve::harness(deps, spawn_ctx, node, &loaded).await;
+    let resolved = resolve::harness(deps, spawn_ctx, node, &loaded).await;
+    let agent_source = resolved.as_ref().map(|r| (r.tier, r.via.clone()));
+    let resolved_harness = resolved.map(|r| r.combo);
     let resolved_skills = resolve::skills(deps, spawn_ctx, node, &loaded).await;
     let (harness_descriptor, set_env) = match harness::prepare(
         deps,
@@ -307,6 +314,7 @@ pub async fn spawn_node(
         run_sandboxed,
         wt,
         resolved_harness,
+        agent_source,
         resolved_skills,
         skipped_skills,
         resolved_model,

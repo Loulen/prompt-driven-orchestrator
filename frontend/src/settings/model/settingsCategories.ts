@@ -27,6 +27,7 @@ export type SettingsSectionId =
   | "version-update"
   | "tutorials"
   | "stats-absorptions"
+  | "my-default"
   | "harness-models"
   | "agent-profiles"
   | "pipeline-manager"
@@ -66,6 +67,12 @@ export interface SettingsSection {
    * Rendered as the `Your account, saved at once` icon next to the title.
    */
   account?: boolean;
+  /**
+   * CORE-381: the section holds the Actor's own choice (its Défaut d'un Acteur), kept by
+   * the daemon for the Actor and written at once, out of the instance form. Rendered as
+   * the `Yours` chip next to the title.
+   */
+  yours?: boolean;
   /**
    * The section saves nothing: its rows are gestures (a button that opens a window), never
    * greyed by the instance form's lock. No badge.
@@ -171,6 +178,12 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
     id: "agents",
     label: "Agents",
     sections: [
+      {
+        // CORE-381: the Défaut d'un Acteur, first: the choice that is the caller's own.
+        id: "my-default",
+        label: "My default",
+        yours: true,
+      },
       {
         id: "harness-models",
         label: "Harness & models",

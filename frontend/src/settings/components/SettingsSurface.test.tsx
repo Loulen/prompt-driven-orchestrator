@@ -3096,12 +3096,13 @@ describe("SettingsSurface — Agents and Sandbox & worktrees as inline sections 
       .map((b) => b.textContent?.replace("Unsaved changes", "").trim() ?? "");
   }
 
-  it("Agents lists Harness & models, Agent profiles, Pipeline Manager, Skills and mounts the profiles panel inline", async () => {
+  it("Agents lists My default, Harness & models, Agent profiles, Pipeline Manager, Skills and mounts the profiles panel inline", async () => {
     render(<SettingsSurface open onClose={() => {}} />);
     await screen.findByTestId("setting-session-cap");
     fireEvent.click(screen.getByTestId("settings-category-agents"));
     const page = screen.getByTestId("settings-page-agents");
     expect(sectionLabels(page)).toEqual([
+      "My default",
       "Harness & models",
       "Agent profiles",
       "Pipeline Manager",

@@ -1202,3 +1202,24 @@
     font-size: var(--fs-xs);
   }
 }
+
+@layer components {
+  /* Settings › Agents › My default (CORE-381). */
+  .set-mydef__applies {
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+  }
+  .set-mydef__chain {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-2);
+  }
+  .set-mydef__you {
+    border-color: var(--primary);
+    color: var(--text);
+  }
+  /* A deleted profile: only `deleted`, in amber, its detail on hover. */
+  .set-mydef--deleted .d-sel__val {
+    color: var(--color-st-await);
+  }
+}

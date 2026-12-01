@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use pdo_harness::registry::HarnessDescriptor;
+use pdo_kernel::Actor;
 
 use crate::application::ports::BoxFuture;
 use crate::domain::hosted::HostedRecord;
@@ -36,11 +37,31 @@ pub trait HostedPlaces: Send + Sync {
     fn project_repo<'a>(&'a self, project: &'a str) -> BoxFuture<'a, Option<PathBuf>>;
 }
 
+/// What an agent session runs on: its harness, and the model and effort
+/// that go with it.
+#[derive(Debug, Clone)]
+pub struct HostedAgent {
+    pub harness: HarnessDescriptor,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 /// The harness an agent session runs on.
 pub trait HostedHarness: Send + Sync {
     /// The harness `name`, or the instance's default one for `None`; `None`
     /// for a name the daemon does not know.
     fn resolve<'a>(&'a self, name: Option<&'a str>) -> BoxFuture<'a, Option<HarnessDescriptor>>;
+
+    /// CORE-381: the agent of a session whose extension names neither a
+    /// harness, a model nor an effort, resolved by the chain of the agentic
+    /// profiles: the Projet it works in, then the Défaut of `actor` (who opens
+    /// or relaunches it), then the instance — harness, model and effort from
+    /// the first explicit tier. `None` when the harness it names is unknown.
+    fn resolve_chain<'a>(
+        &'a self,
+        project: Option<&'a str>,
+        actor: &'a Actor,
+    ) -> BoxFuture<'a, Option<HostedAgent>>;
 
     /// Whether the conversation `id` an agent of `harness` started in `cwd`
     /// was written, as far as the core sees: `Some(false)` when the harness

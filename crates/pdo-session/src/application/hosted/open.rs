@@ -49,8 +49,11 @@ impl Hosted {
             .in_projects(open.project.iter().cloned());
         authorize(self.host.as_ref(), actor, &operation).map_err(HostedRefusal::refused)?;
         let cwd = self.folder(&open.folder, open.project.as_deref()).await?;
-        let harness = match open.kind {
-            HostedKind::Agent => Some(self.harness(open.config.harness.as_deref()).await?),
+        let agent = match open.kind {
+            HostedKind::Agent => Some(
+                self.agent(&open.config, open.project.as_deref(), actor)
+                    .await?,
+            ),
             _ => None,
         };
 
@@ -59,11 +62,11 @@ impl Hosted {
         let now = pdo_kernel::clock::now_iso();
         let mut record = HostedRecord::opening(&id, extension, &open, &cwd, &now);
         record.opened_by(actor, &now);
-        record.conversation_id = harness
+        record.conversation_id = agent
             .as_ref()
-            .filter(|h| h.pins_session_id())
+            .filter(|a| a.harness.pins_session_id())
             .map(|_| uuid::Uuid::new_v4().to_string());
-        record.harness = harness.as_ref().map(|h| h.name.clone());
+        record.harness = agent.as_ref().map(|a| a.harness.name.clone());
         self.registry
             .insert(record.clone())
             .map_err(|e| HostedRefusal::new(409, e))?;
@@ -82,8 +85,8 @@ impl Hosted {
             );
             tokio::task::spawn_blocking(move || {
                 let contribution = hosted.contribution(&record, &session_ref, &actor, &cwd);
-                let agent = harness.as_ref().map(|harness| Agent {
-                    harness,
+                let agent = agent.as_ref().map(|agent| Agent {
+                    agent,
                     resume: false,
                 });
                 hosted.launch(&record, &contribution, agent)
@@ -195,6 +198,36 @@ impl Hosted {
         })
     }
 
+    /// What an agent session configured with `config`, in `project`, runs
+    /// on when `actor` opens or relaunches it. An extension that names a
+    /// harness, a model or an effort keeps today's rule: its harness (else
+    /// the instance's) with its model and effort. One that names none takes
+    /// the chain of the agentic profiles (CORE-381: Projet, Défaut of
+    /// `actor`, instance), whose first explicit tier supplies the three at
+    /// once — never mixed with the extension's.
+    pub(super) async fn agent(
+        &self,
+        config: &pdo_extension_api::HostedConfig,
+        project: Option<&str>,
+        actor: &Actor,
+    ) -> Result<super::HostedAgent, HostedRefusal> {
+        let given = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
+        if given(&config.harness) || given(&config.model) || given(&config.effort) {
+            let named = config.harness.as_deref().filter(|n| !n.trim().is_empty());
+            return Ok(super::HostedAgent {
+                harness: self.harness(named).await?,
+                model: config.model.clone(),
+                effort: config.effort.clone(),
+            });
+        }
+        self.harnesses
+            .resolve_chain(project, actor)
+            .await
+            .ok_or_else(|| {
+                HostedRefusal::new(400, "the harness the agent chain resolves to is unknown")
+            })
+    }
+
     /// What the extensions add to the launch of `record` started by `actor`
     /// in the folder `cwd`: asked once per launch, blocking (the extensions'
     /// hooks). `cwd` is the folder this launch resolved, never the recorded
@@ -244,16 +277,16 @@ impl Hosted {
         };
         let tail = match (agent, resumed) {
             (Some(agent), Some(session_id)) => HostedTail::Resume {
-                harness: agent.harness,
-                model: config.model.as_deref(),
-                effort: config.effort.as_deref(),
+                harness: &agent.agent.harness,
+                model: agent.agent.model.as_deref(),
+                effort: agent.agent.effort.as_deref(),
                 session_id,
             },
             (Some(agent), None) => HostedTail::Agent {
-                harness: agent.harness,
+                harness: &agent.agent.harness,
                 primer: primer.as_deref(),
-                model: config.model.as_deref(),
-                effort: config.effort.as_deref(),
+                model: agent.agent.model.as_deref(),
+                effort: agent.agent.effort.as_deref(),
                 session_id: record.conversation_id.as_deref(),
             },
             (None, _) => HostedTail::Shell,
@@ -273,10 +306,10 @@ impl Hosted {
     }
 }
 
-/// The agent a Session hébergée launches: on `harness`, resuming the
-/// conversation of its record or starting it.
+/// The agent a Session hébergée launches: on its harness, model and effort,
+/// resuming the conversation of its record or starting it.
 pub(super) struct Agent<'a> {
-    pub(super) harness: &'a pdo_harness::registry::HarnessDescriptor,
+    pub(super) agent: &'a super::HostedAgent,
     pub(super) resume: bool,
 }
 

@@ -1,0 +1,188 @@
+/**
+ * CORE-381: New Run's « Agent » stays « Inherit » and shows what the Run inherits below
+ * its own tier: the Projet's profile, then the caller's default (« cheap (your
+ * default) »), then the instance — never copied into the Run tier.
+ */
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import NewRunModal from "./NewRunModal";
+import { useRunCreationRightsStore } from "../store/runCreationRightsStore";
+import { UNKNOWN_RIGHTS } from "../model/runCreationRights";
+import { useRecentReposStore } from "../../stores/recentReposStore";
+import { useEditStore } from "../../pipeline/store/editStore";
+import type { Project } from "../../workspace/model/project";
+import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
+import { legacyScope } from "../../test/legacy";
+
+vi.mock("../../skill/api/bank", () => ({
+  fetchSkillBank: vi.fn().mockResolvedValue({ skills: [], folders: [], root_path: "" }),
+}));
+vi.mock("../../settings/api/settings", () => ({
+  fetchAgentProfiles: vi.fn().mockResolvedValue({
+    profiles: [
+      { id: "default", name: "Default", harness: "claude", created_at: "", updated_at: "" },
+      { id: "cheap", name: "cheap", harness: "claude", model: "claude-haiku-5-5", effort: "high", created_at: "", updated_at: "" },
+      { id: "all", name: "all_purpose", harness: "claude", model: "opus", effort: "medium", created_at: "", updated_at: "" },
+    ],
+  }),
+  fetchPipelines: vi.fn().mockResolvedValue([]),
+  fetchSettings: vi.fn().mockResolvedValue({
+    session_cap: { effective: 20, source: "default", stored: null, env: null, default: 20 },
+    reaper_ttl_secs: { effective: 3600, source: "default", stored: null, env: null, default: 3600 },
+    guard_timeout_secs: { effective: 60, source: "default", stored: null, env: null, default: 60 },
+    max_attachments_mb: { effective: 50, source: "default", stored: null, env: null, default: 50 },
+    public_url: { effective: "http://localhost:5272", source: "default", stored: null, env: null, default: "http://localhost:5272" },
+    default_model: { effective: null, source: "default", stored: null, env: null, default: null },
+    default_harness: { effective: null, source: "default", stored: null, env: null, default: null },
+    default_harness_model: { effective: {}, stored: {} },
+    default_sandbox: { effective: "off", source: "default", stored: null, env: null, default: "off", reason: null },
+    sandbox_docker: { available: true, reason: null, checked_at: "2026-07-01T10:00:00.000Z" },
+    sandbox_profiles: [{ name: "full", virtual: true }],
+    home: "/home/bob",
+    autocomplete_turn_end: { effective: false, source: "default", stored: null, env: null, default: false },
+    default_auto_name: { effective: true, source: "default", stored: null, env: null, default: true },
+    update_check: { effective: true, source: "default", stored: null, env: null, default: true },
+    price_table: { manual_path: "/p/models.yaml", fetched_path: "/p/fetched.json", source: null, fetched_at: null, fetched_rows: 0, manual_keys: [], reason: null },
+    updated_at: "2026-07-01T10:00:00.000Z",
+  }),
+  createRun: vi.fn().mockResolvedValue({ run_id: "run-1" }),
+}));
+vi.mock("../../settings/api/agentProfiles", async () => await import("../../settings/api/settings"));
+vi.mock("../api/createRun", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ...(await import("../../settings/api/settings")),
+}));
+vi.mock("../../pipeline/api/pipelines", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ...(await import("../../settings/api/settings")),
+}));
+vi.mock("../../workspace/api/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../workspace/api/projects")>()),
+  fetchProjects: vi.fn(),
+}));
+vi.mock("../../workspace/api/provisioning", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../workspace/api/provisioning")>()),
+  previewProvisioning: vi.fn().mockResolvedValue({ entries: [], rules: [], conflicts: [] }),
+}));
+vi.mock("../../workspace/api/repos", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../workspace/api/repos")>()),
+  validateRepo: vi.fn().mockResolvedValue({ valid: true }),
+  listBranches: vi.fn().mockResolvedValue({ branches: [{ upstream: null, ahead: null, behind: null, last_commit_at: null, last_commit_subject: null, head: true, name: "main", kind: "local" }], last_fetch_at: null, fetch_error: null }),
+  fetchRemotes: vi.fn().mockResolvedValue({ branches: [{ upstream: null, ahead: null, behind: null, last_commit_at: null, last_commit_subject: null, head: true, name: "main", kind: "local" }], last_fetch_at: null, fetch_error: null }),
+  fetchRecentRepos: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("../../shared/authorization/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../shared/authorization/api")>()),
+  askAuthorization: vi.fn(async (questions: unknown[]) => questions.map(() => ({ decision: "allow" }))),
+}));
+
+vi.mock("../../settings/api/agentDefault", () => ({
+  fetchAgentDefault: vi.fn(),
+  saveAgentDefault: vi.fn(),
+}));
+
+vi.mock("../../workspace/api/envVars", () => ({
+  fetchInstanceEnv: vi.fn(),
+  fetchProjectEnv: vi.fn(),
+  saveInstanceEnv: vi.fn(),
+  saveProjectEnv: vi.fn(),
+}));
+
+const { createRun } = await import("../api/createRun");
+const { fetchPipelines } = await import("../../pipeline/api/pipelines");
+const { fetchProjects } = await import("../../workspace/api/projects");
+const { fetchInstanceEnv, fetchProjectEnv } = await import("../../workspace/api/envVars");
+const { fetchAgentDefault } = await import("../../settings/api/agentDefault");
+
+const ALPHA = {
+  id: "p-alpha",
+  name: "Alpha",
+  members: ["/home/bob/code/alpha"],
+  primary_repo: "/home/bob/code/alpha",
+  attributes: {},
+} as unknown as Project;
+
+const pipeline: PipelineListEntry = {
+  id: "pipe",
+  name: "Pipe",
+  scope: legacyScope("repo"),
+  path: "/p/pipe.yaml",
+  node_count: 1,
+  modified: null,
+  variables: {},
+  prompt_required: false,
+  validation: { kind: "all" },
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  useRunCreationRightsStore.setState({ rights: UNKNOWN_RIGHTS, projects: [ALPHA] });
+  useRecentReposStore.setState({ recentRepos: [] });
+  useEditStore.setState({ openTabs: [], activeTabId: null, pipelines: [] });
+  vi.mocked(fetchProjects).mockResolvedValue([ALPHA]);
+  vi.mocked(fetchPipelines).mockResolvedValue([pipeline]);
+  vi.mocked(fetchAgentDefault).mockResolvedValue({ profile_id: "cheap" });
+  vi.mocked(fetchInstanceEnv).mockResolvedValue([
+    { name: "RUSTC_WRAPPER", value: "sccache", secret: false },
+    { name: "CARGO_TARGET_DIR", value: "/tmp/target", secret: false },
+  ]);
+  vi.mocked(fetchProjectEnv).mockResolvedValue([
+    { name: "CARGO_TARGET_DIR", value: "{run_dir}/target", secret: false },
+    { name: "GITHUB_TOKEN", value: null, secret: true },
+  ]);
+});
+
+async function openReady() {
+  render(<NewRunModal open={true} onClose={() => {}} onCreated={() => {}} openIntent={{ kind: "run" }} />);
+  await waitFor(() => expect(screen.getByTestId("project-combobox")).toHaveTextContent("Alpha"));
+  await waitFor(() => expect(screen.getByTestId("pipeline-select")).toHaveTextContent("Pipe"));
+}
+
+const launch = () => screen.getByRole("button", { name: /^run/i });
+
+describe("New Run › Agent (CORE-381)", () => {
+  it("inherits the caller's default when the Projet names no profile, and launches Inherit", async () => {
+    await openReady();
+    const field = screen.getByTestId("run-agent-control");
+    await waitFor(() => expect(field).toHaveTextContent("cheap (your default)"));
+    expect(field).toHaveTextContent("Inherit");
+    expect(field).toHaveAttribute("data-choice", "inherit");
+    expect(screen.getByTestId("run-agent-inherited")).toHaveTextContent(
+      "Inherits cheap from your default; the Project sets none. Choose a profile to override it for this Run only.",
+    );
+    expect(screen.getByTestId("new-run-summary")).toHaveTextContent("cheap");
+    await waitFor(() => expect(launch()).toBeEnabled());
+    await userEvent.click(launch());
+    await waitFor(() => expect(createRun).toHaveBeenCalled());
+    const body = vi.mocked(createRun).mock.calls[0][0] as { agent_choice?: { mode: string } };
+    expect(body.agent_choice?.mode ?? "inherit").toBe("inherit");
+  });
+
+  it("names the Projet's profile when it sets one: it wins over the default", async () => {
+    vi.mocked(fetchProjects).mockResolvedValue([{ ...ALPHA, agent_choice: { mode: "profile", profile_id: "all" } } as Project]);
+    useRunCreationRightsStore.setState({
+      rights: UNKNOWN_RIGHTS,
+      projects: [{ ...ALPHA, agent_choice: { mode: "profile", profile_id: "all" } } as Project],
+    });
+    await openReady();
+    await waitFor(() => expect(screen.getByTestId("run-agent-control")).toHaveTextContent("all_purpose (project)"));
+    expect(screen.getByTestId("run-agent-inherited")).toHaveTextContent("Inherits all_purpose from the Project Alpha");
+  });
+
+  it("warns in amber when the default's profile was deleted, the instance applying", async () => {
+    vi.mocked(fetchAgentDefault).mockResolvedValue({ profile_id: "gone" });
+    await openReady();
+    const line = await screen.findByTestId("run-agent-inherited");
+    expect(line).toHaveTextContent("Your default profile was deleted: the instance applies");
+    expect(line).toHaveClass("ln-note--await");
+  });
+
+  it("says nothing more than before without a default", async () => {
+    vi.mocked(fetchAgentDefault).mockResolvedValue({ profile_id: null });
+    await openReady();
+    await waitFor(() => expect(screen.getByTestId("run-agent-control")).toHaveTextContent("claude"));
+    expect(screen.queryByTestId("run-agent-inherited")).toBeNull();
+  });
+});

@@ -1,4 +1,5 @@
 import { useContext, type ReactNode } from "react";
+import { UserRound } from "lucide-react";
 import type { SettingsSection } from "../../model/settingsCategories";
 import { ScopeIcon } from "./fields";
 import { holdsInstanceFields, InstanceLockContext, SectionLockContext } from "./lock";
@@ -16,7 +17,7 @@ export default function Section({
   children,
 }: {
   /** A core section, or an extension's (keyed by its contribution). */
-  section: Pick<SettingsSection, "label" | "readOnly" | "ownPersistence" | "deviceLocal" | "account" | "gesture"> & { id: string };
+  section: Pick<SettingsSection, "label" | "readOnly" | "ownPersistence" | "deviceLocal" | "account" | "gesture" | "yours"> & { id: string };
   /** After the title (who added an extension's section). */
   badge?: ReactNode;
   /** Icon buttons at the right of the title bar. */
@@ -46,6 +47,16 @@ export default function Section({
         <h3 className="set-sec__title">{section.label}</h3>
         {scope && <ScopeIcon scope={scope} testId={`settings-section-${section.id}-scope`} />}
         {section.readOnly && <span className="d-chip">read-only</span>}
+        {section.yours && (
+          <span
+            className="d-chip"
+            title="Your own choice, kept for you on the daemon and saved at once"
+            data-testid={`settings-section-${section.id}-yours`}
+          >
+            <UserRound size={11} strokeWidth={1.75} aria-hidden />
+            <span className="d-chip__t">Yours</span>
+          </span>
+        )}
         {badge}
         {page.dirty.has(section.id) && (
           <span className="set-dirty" role="img" title="Unsaved changes" aria-label="Unsaved changes" />

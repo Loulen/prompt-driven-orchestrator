@@ -8,7 +8,7 @@ use pdo_harness::agent_choice::ResolvedCombo;
 use pdo_run::adapters::env::{resolve_instance_auto_fail, resolve_manager_enabled};
 use pdo_run::application::ports::{InstanceDefaults, InstanceSettings};
 
-use crate::application::ports::{AgentProfileStore, InstanceConfigStore};
+use crate::application::ports::{ActorDefaultStore, AgentProfileStore, InstanceConfigStore};
 
 type RunFuture<'a, T> = pdo_run::application::ports::BoxFuture<'a, T>;
 
@@ -17,6 +17,8 @@ type RunFuture<'a, T> = pdo_run::application::ports::BoxFuture<'a, T>;
 pub struct RunInstanceSettings {
     pub config: Arc<dyn InstanceConfigStore>,
     pub profiles: Arc<dyn AgentProfileStore>,
+    /// The Défaut of each Actor (CORE-381).
+    pub actor_defaults: Arc<dyn ActorDefaultStore>,
 }
 
 impl InstanceSettings for RunInstanceSettings {
@@ -57,6 +59,10 @@ impl InstanceSettings for RunInstanceSettings {
                 .map(|found| found.map(|profile| profile.combo()))
                 .map_err(|e| e.to_string())
         })
+    }
+
+    fn actor_default<'a>(&'a self, actor: &'a pdo_kernel::Actor) -> RunFuture<'a, Option<String>> {
+        Box::pin(async move { self.actor_defaults.get(actor).await.ok().flatten() })
     }
 }
 

@@ -1,6 +1,7 @@
 //! The settings context's tables: `instance_config`, the singleton row of the
 //! stored tier, `agent_profiles`, seeded with the reserved `Default`, and
-//! `actor_appearances`, one Apparence per Actor.
+//! `actor_appearances`, one Apparence per Actor, and `actor_agent_defaults`,
+//! one Défaut per Actor.
 //! Idempotent: safe on every boot. Future knobs are added by an idempotent,
 //! PRAGMA-guarded `ALTER TABLE … ADD COLUMN`, never a migration runner.
 
@@ -64,7 +65,22 @@ const ADDED_COLUMNS: &[(&str, &str)] = &[
 pub async fn init(db: &SqlitePool) -> Result<(), sqlx::Error> {
     init_instance_config(db).await?;
     init_agent_profiles(db).await?;
-    init_actor_appearances(db).await
+    init_actor_appearances(db).await?;
+    init_actor_agent_defaults(db).await
+}
+
+/// One row per Actor that chose its Défaut (CORE-381); none is seeded.
+async fn init_actor_agent_defaults(db: &SqlitePool) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS actor_agent_defaults (
+            actor      TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )",
+    )
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// One row per Actor that wrote its Apparence; none is seeded.

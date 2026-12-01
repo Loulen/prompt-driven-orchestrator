@@ -1,12 +1,12 @@
 /**
- * Settings › Agents: the instance tier of the agent choice and the default harness and
+ * Settings › Agents: the caller's own default (CORE-381), the instance tier of the agent choice and the default harness and
  * models (instance form), the agentic profiles (their own persistence), the manager's
  * auto-start and pin, the instance tier of the skills selection and the way into the bank.
  */
 
 import { Library } from "lucide-react";
 import AgentControl from "../AgentControl";
-import { inheritedFloor } from "../../model/agentProfiles";
+import { inheritedFloor, instanceFloor } from "../../model/agentProfiles";
 import HarnessSelect from "../../../harness/components/HarnessSelect";
 import ModelPicker from "../../../harness/components/ModelPicker";
 import { findHarnessOption, type HarnessCatalog } from "../../../harness/model/catalog";
@@ -22,6 +22,7 @@ import {
   modelSourceNote,
 } from "../../model/sourceNotes";
 import AgentProfilesPanel from "../AgentProfilesPanel";
+import MyDefaultSection from "./MyDefaultSection";
 import { SettingRow, SwitchRow } from "./fields";
 import type { FormSectionProps } from "./GeneralSections";
 import Section from "./Section";
@@ -64,10 +65,17 @@ export default function AgentsSections({
 
   return (
     <>
-      <Section section={sections[0]}>
+      {/* CORE-381: the Défaut d'un Acteur, the caller's own, saved at the change. */}
+      <MyDefaultSection
+        section={sections[0]}
+        profiles={agentProfiles}
+        inherited={inheritedFloor(agentProfiles, instanceFloor(settings))}
+      />
+
+      <Section section={sections[1]}>
         <SettingRow
-          label="Agent"
-          help="The instance tier: a profile, a custom combination; a node, a Run or a Project choose before it"
+          label="Instance default"
+          help="The instance tier: a profile, a custom combination; a node, a Run, a Project or a person's own default choose before it"
           dirty={dirty.has("agent-choice")}
           testId="setting-row-agent-choice"
         >
@@ -151,13 +159,13 @@ export default function AgentsSections({
       {/* Inline, list-first (#691): its own REST resource, its own buttons. */}
       <AgentProfilesPanel
         key={agentProfiles[0]?.id ?? "loading"}
-        section={sections[1]}
+        section={sections[2]}
         profiles={agentProfiles}
         refused={agentProfilesRefused}
         onChanged={onProfilesChanged}
       />
 
-      <Section section={sections[2]}>
+      <Section section={sections[3]}>
         {/* Manager on demand: the auto-start flag (off by default — a Run starts
             managerless) and the profile pin, both part of the instance form (Save). A
             manual start from the Manager tab is ALWAYS available. */}
@@ -209,7 +217,7 @@ export default function AgentsSections({
       </Section>
 
       <Section
-        section={sections[3]}
+        section={sections[4]}
         tools={
           <>
             <span className="set-faint text-xs" data-testid="setting-skills-count">

@@ -29,7 +29,8 @@ pub use gestures::{HostedZoomError, FORGET, TYPE, ZOOM};
 pub use lifecycle::TERMINATE;
 pub use open::OPEN;
 pub use ports::{
-    AdmissionSlot, HostedHarness, HostedPlaces, HostedStore, NotAdmitted, SessionAdmission,
+    AdmissionSlot, HostedAgent, HostedHarness, HostedPlaces, HostedStore, NotAdmitted,
+    SessionAdmission,
 };
 pub(crate) use projects::WithHosted;
 pub use registry::HostedRegistry;

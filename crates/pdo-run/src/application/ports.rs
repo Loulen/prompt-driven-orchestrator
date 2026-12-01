@@ -256,6 +256,9 @@ pub trait InstanceSettings: Send + Sync {
         &'a self,
         name: &'a str,
     ) -> BoxFuture<'a, Result<Option<ResolvedCombo>, String>>;
+    /// CORE-381: the profile id `actor` chose as its Défaut, read live; `None`
+    /// when it chose none or the store cannot be read.
+    fn actor_default<'a>(&'a self, actor: &'a Actor) -> BoxFuture<'a, Option<String>>;
 }
 
 /// The page mounts a Run's agents published (the platform context), which an

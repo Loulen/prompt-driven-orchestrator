@@ -4,6 +4,7 @@
 //! free functions stay public for the readers of another tier (who names a
 //! skill or a staging profile, the sweep's TTLs in the composition root).
 
+pub mod agent_defaults;
 pub mod agent_profiles;
 pub mod appearances;
 pub mod instance_config;
@@ -18,7 +19,8 @@ use sqlx::SqlitePool;
 pub use schema::init;
 
 use crate::application::ports::{
-    AgentProfileStore, AppearanceStore, BoxFuture, InstanceConfigStore, StorageError, Stored,
+    ActorDefaultStore, AgentProfileStore, AppearanceStore, BoxFuture, InstanceConfigStore,
+    StorageError, Stored,
 };
 use crate::domain::agent_profile::{AgentProfile, ProfileDraft};
 use crate::domain::appearance::AppearanceDocument;
@@ -133,5 +135,35 @@ impl AppearanceStore for SqliteAppearances {
         document: &'a AppearanceDocument,
     ) -> BoxFuture<'a, Stored<()>> {
         Box::pin(async move { stored(appearances::put(&self.db, actor, document).await) })
+    }
+}
+
+/// The Défaut of each Actor, in `pdo.db`.
+#[derive(Clone)]
+pub struct SqliteActorDefaults {
+    db: SqlitePool,
+}
+
+impl SqliteActorDefaults {
+    pub fn new(db: SqlitePool) -> Self {
+        Self { db }
+    }
+}
+
+impl ActorDefaultStore for SqliteActorDefaults {
+    fn get<'a>(&'a self, actor: &'a Actor) -> BoxFuture<'a, Stored<Option<String>>> {
+        Box::pin(async move { stored(agent_defaults::get(&self.db, actor).await) })
+    }
+
+    fn put<'a>(
+        &'a self,
+        actor: &'a Actor,
+        profile_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Stored<()>> {
+        Box::pin(async move { stored(agent_defaults::put(&self.db, actor, profile_id).await) })
+    }
+
+    fn naming<'a>(&'a self, profile_id: &'a str) -> BoxFuture<'a, Stored<usize>> {
+        Box::pin(async move { stored(agent_defaults::naming(&self.db, profile_id).await) })
     }
 }

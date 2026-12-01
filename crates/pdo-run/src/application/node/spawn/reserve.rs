@@ -34,6 +34,7 @@ pub(super) async fn reserve(
         run_sandboxed,
         wt,
         resolved_harness,
+        agent_source,
         resolved_skills,
         skipped_skills,
         resolved_model,
@@ -286,6 +287,18 @@ pub(super) async fn reserve(
                 // resume path re-poses what was launched, never what the YAML or a
                 // tier says now (ADR-0007). `null` for a `script` node (no agent).
                 "harness": resolved_harness.as_ref().map(|r| r.harness.as_str()),
+                // CORE-381: the tier of the chain that supplied it, and the
+                // profile it named, FROZEN with it: the inspector reads where
+                // the combination came from, and a later change of a Défaut
+                // or a profile never rewrites it.
+                "agent_tier": agent_source.as_ref().map(|(tier, _)| tier),
+                "agent_profile_id": agent_source.as_ref().and_then(|(_, via)| match via {
+                    pdo_harness::agent_choice::Via::Profile { profile_id } => Some(profile_id),
+                    _ => None,
+                }),
+                "agent_custom": agent_source
+                    .as_ref()
+                    .is_some_and(|(_, via)| *via == pdo_harness::agent_choice::Via::Custom),
                 // #669/ADR-0062: the skills actifs this session receives, FROZEN
                 // with their origin tier (ids + current bank names), and the ids the
                 // bank no longer had — the node runs without those, and the Run view

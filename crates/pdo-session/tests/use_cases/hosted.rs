@@ -1496,3 +1496,55 @@ async fn the_detail_reads_and_drives_a_session_by_its_id_with_the_extensions_ges
         "a refused terminate leaves it running"
     );
 }
+
+#[tokio::test]
+async fn an_agent_named_no_harness_runs_on_the_chain_of_who_opens_and_relaunches_it() {
+    // CORE-381: the Projet it works in, then the Défaut of the Actor who opens
+    // it, then the instance — model and effort included.
+    let w = World::new();
+    *w.harnesses.chain.lock().unwrap() = (Some("claude-haiku-5-5".into()), Some("high".into()));
+    let folder = tempfile::tempdir().unwrap();
+    let open = in_folder(OpenSession::agent("chained"), folder.path()).in_project("p1");
+
+    let session = w.hosted.open(EXT, &alice(), open).await.unwrap();
+
+    let (_, script) = w.script_of(&session.id);
+    assert!(script.contains("claude-haiku-5-5"), "{script}");
+    assert!(script.contains("high"), "{script}");
+    assert_eq!(
+        w.harnesses.chain_asked.lock().unwrap().clone(),
+        vec![(Some("p1".to_string()), alice())]
+    );
+
+    // Relaunched by Bob: his chain, read again.
+    *w.harnesses.chain.lock().unwrap() = (Some("opus".into()), None);
+    w.hosted.terminate(EXT, &alice(), "chained").await.unwrap();
+    w.hosted.relaunch(EXT, &bob(), "chained").await.unwrap();
+    let script = w.last_script_of(&session.id);
+    assert!(script.contains("opus"), "{script}");
+    assert_eq!(
+        w.harnesses.chain_asked.lock().unwrap().last().cloned(),
+        Some((Some("p1".to_string()), bob()))
+    );
+}
+
+#[tokio::test]
+async fn an_extension_naming_its_agent_keeps_it_whole_and_the_chain_is_not_asked() {
+    let w = World::new();
+    *w.harnesses.chain.lock().unwrap() = (Some("chain-model".into()), Some("low".into()));
+    let folder = tempfile::tempdir().unwrap();
+    let named = in_folder(OpenSession::agent("named"), folder.path())
+        .with_config(HostedConfig::default().on_harness("claude"));
+    let session = w.hosted.open(EXT, &alice(), named).await.unwrap();
+    let (_, script) = w.script_of(&session.id);
+    assert!(!script.contains("chain-model"), "{script}");
+
+    // A model without a harness: today's rule, never mixed with the chain's.
+    let modelled = in_folder(OpenSession::agent("modelled"), folder.path())
+        .with_config(HostedConfig::default().with_model("own-model"));
+    let session = w.hosted.open(EXT, &alice(), modelled).await.unwrap();
+    let (_, script) = w.script_of(&session.id);
+    assert!(script.contains("own-model"), "{script}");
+    assert!(!script.contains("chain-model"), "{script}");
+    assert!(w.harnesses.chain_asked.lock().unwrap().is_empty());
+}

@@ -16,6 +16,27 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Your default agent profile: Settings › Agents opens on a new "My default" section (chip
+  "Yours"), where you choose one of the instance's named profiles, or "None · inherit the
+  instance". It applies to your Runs when neither the Run nor its Project names a profile, to the
+  Runs of the Triggers you edited last, and to the hosted sessions you open: the chain is now
+  Instance < You < Project < Run < Node, the first tier that names a profile supplying harness,
+  model and effort. It follows you from one device to another, and a change reaches the nodes
+  started after it, never a started one. A deleted profile reads `deleted` in the selector and
+  the next tier applies. The instance's own row is renamed "Instance default".
+- New Run: the Agent field stays "Inherit" and says what it inherits ("cheap (your default)",
+  "all_purpose (project)"), with a line under it and the whole chain in its tooltip; your default
+  deleted, the line turns amber and the instance applies. The footer names the profile.
+- Inspector › Config: an Agent section shows the profile a node was launched on, the tier that
+  supplied it (`Actor` for your default) and the resolved harness · model · effort. Runs started
+  before read back with their harness alone.
+- Hosted sessions an extension opens without naming a harness now resolve by the full chain
+  (Project, the default of who opens or relaunches them, the instance), model and effort
+  included; a model or an effort the extension gives still applies.
+- New seams: `GET`/`PUT /actors/me/agent-default` (`{ profile_id }`, an unknown profile refused
+  with a 400, only a person keeps one); the `NodeStarted` payload's `agent_tier` and
+  `agent_profile_id`, and `NodeState.agent` (`{ tier, profile_id, model, effort }`); the tier
+  `actor` of the agentic-profile chain.
 - Declared environment variables: name = value pairs posed in the environment of a Run's
   sessions, agents and scripts alike, on four layers merged by name at each session's launch:
   the instance (Settings › General › Environment variables) < the Project (Edit project ›

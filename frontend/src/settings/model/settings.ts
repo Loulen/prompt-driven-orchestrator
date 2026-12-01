@@ -278,4 +278,6 @@ export interface AgentProfileReferents {
   runs: { run_id: string; name?: string | null }[];
   projects: { id: string; name: string }[];
   triggers: { id: string; name: string; pipeline_id: string }[];
+  /** CORE-381: how many people chose it as their default (absent from an older daemon). */
+  actor_defaults?: number;
 }

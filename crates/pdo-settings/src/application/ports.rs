@@ -80,6 +80,20 @@ pub trait AppearanceStore: Send + Sync {
     ) -> BoxFuture<'a, Stored<()>>;
 }
 
+/// The Défaut d'un Acteur: the id of one named profile per Actor.
+pub trait ActorDefaultStore: Send + Sync {
+    /// The id `actor` chose; `None` while it chose none.
+    fn get<'a>(&'a self, actor: &'a Actor) -> BoxFuture<'a, Stored<Option<String>>>;
+    /// Replace `actor`'s choice; `None` removes it.
+    fn put<'a>(
+        &'a self,
+        actor: &'a Actor,
+        profile_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Stored<()>>;
+    /// How many Actors chose the profile `profile_id`.
+    fn naming<'a>(&'a self, profile_id: &'a str) -> BoxFuture<'a, Stored<usize>>;
+}
+
 /// A part of the settings page a context discloses: its instance defaults
 /// over the stored tier, or the facts it shows beside them. Each key belongs to
 /// one section.

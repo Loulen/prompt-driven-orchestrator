@@ -244,8 +244,18 @@ reference stays live until the node starts, which then freezes its values for th
 The **Default** profile is the instance floor (initially `claude`). Before a profile is deleted, PDO
 lists everything that still references it.
 
+Each person also picks **their default** (Settings › Agents › My default): one of the named
+profiles, kept for them by the daemon. The chain is Instance < You < Project < Run < Node, and the
+first tier that names a profile supplies harness, model and effort: your default applies to your
+Runs when neither the Run nor its Project names a profile, to the Runs of the Triggers you edited
+last, and to the hosted sessions you open. New Run stays on **Inherit** and says what it inherits
+("cheap (your default)"); the inspector's Config tab names the tier a node was launched from
+(`Actor` for your default). A deleted profile reads `deleted` and the next tier applies. The API:
+`GET` and `PUT /actors/me/agent-default` (`{ "profile_id": "…" | null }`).
+
 Decisions: [ADR-0046](adr/0046-le-harnais-est-un-axe-a-quatre-tiers-modele-et-effort-sont-conditionnes-par-lui.md),
-[ADR-0057](adr/0057-les-profils-agentiques-restent-des-references-vivantes-jusqu-au-spawn.md).
+[ADR-0057](adr/0057-les-profils-agentiques-restent-des-references-vivantes-jusqu-au-spawn.md),
+[the default of an Actor](adr/draft-le-defaut-d-un-acteur.md).
 
 ## Skill bank
 

@@ -31,6 +31,8 @@ export default function AgentControl({
   label = "Agent",
   showLabel = true,
   testId = "agent-control",
+  inheritedSummary,
+  inheritedTitle,
 }: {
   choice?: AgentChoice | null;
   onChange: (choice: AgentChoice) => void;
@@ -42,6 +44,11 @@ export default function AgentControl({
   /** The caps label above the control; off in a label-left form row. */
   showLabel?: boolean;
   testId?: string;
+  /** CORE-381: what « Inherit » says it inherits (« cheap (your default) »), in place
+   *  of the inherited combination, on the trigger and the Inherit row. */
+  inheritedSummary?: string;
+  /** CORE-381: the trigger's tooltip while it inherits: the whole chain. */
+  inheritedTitle?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [customPane, setCustomPane] = useState(false);
@@ -65,7 +72,12 @@ export default function AgentControl({
   // (`[]` included), missing key on the harness's global efforts; authoritative
   // ⇒ a stored effort outside the offer warns instead of silently persisting.
   const effort = effortOffer(harnessOption, custom.model);
-  const summary = broken ? `missing · ${combinationLabel(resolved.combination)}` : combinationLabel(resolved.combination);
+  const inheriting = !broken && (!choice || choice.mode === "inherit");
+  const summary = broken
+    ? `missing · ${combinationLabel(resolved.combination)}`
+    : inheriting && inheritedSummary
+      ? inheritedSummary
+      : combinationLabel(resolved.combination);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -93,7 +105,13 @@ export default function AgentControl({
         aria-label={showLabel ? undefined : label}
         aria-expanded={open}
         aria-invalid={broken || undefined}
-        title={broken ? `${modeLabel}: missing, resolution continues at the next tier` : `${modeLabel} · ${summary}`}
+        title={
+          broken
+            ? `${modeLabel}: missing, resolution continues at the next tier`
+            : inheriting && inheritedTitle
+              ? inheritedTitle
+              : `${modeLabel} · ${summary}`
+        }
         onClick={() => (open ? close() : setOpen(true))}
         className="d-sel ln-agent__field"
       >
@@ -169,7 +187,7 @@ export default function AgentControl({
                   testId={`${testId}-choice-inherit`}
                   lead={<HarnessLogo harness={inherited.harness} size={13} />}
                   name="Inherit"
-                  summary={combinationLabel(inherited)}
+                  summary={inheritedSummary ?? combinationLabel(inherited)}
                   selected={!choice || choice.mode === "inherit"}
                   onClick={() => {
                     onChange({ mode: "inherit" });

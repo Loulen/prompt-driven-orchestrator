@@ -166,6 +166,7 @@ async fn agent_profile_referents_name_every_tier_that_points_at_it() {
             "triggers": [],
             "pipelines": [],
             "runs": [],
+            "actor_defaults": 0,
         })
     );
 

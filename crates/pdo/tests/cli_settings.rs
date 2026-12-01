@@ -332,6 +332,25 @@ async fn provisioning_appearance_telemetry_and_update_are_read_and_written() {
     .await;
     assert_eq!(refused.code, Some(1), "{}", refused.stderr);
 
+    // CORE-381: your default agent profile, shown, set to a profile id, refused
+    // for an unknown one, and cleared.
+    assert_eq!(
+        pdo(&daemon, &["settings", "my-default"]).await.ok(),
+        "none (the instance applies)\n"
+    );
+    assert_eq!(
+        pdo(&daemon, &["settings", "my-default", "--profile", "default"])
+            .await
+            .ok(),
+        "default\n"
+    );
+    let unknown = pdo(&daemon, &["settings", "my-default", "--profile", "nope"]).await;
+    assert_eq!(unknown.code, Some(1), "{}", unknown.stderr);
+    let cleared = pdo(&daemon, &["settings", "my-default", "--none", "--json"])
+        .await
+        .json();
+    assert_eq!(cleared, serde_json::json!({ "profile_id": null }));
+
     let telemetry = pdo(&daemon, &["settings", "telemetry"]).await;
     assert!(
         telemetry.ok().starts_with("not exporting"),

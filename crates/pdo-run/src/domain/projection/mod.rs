@@ -614,6 +614,48 @@ mod tests {
     }
 
     #[test]
+    fn node_started_freezes_the_tier_of_the_agent_and_an_old_event_reads_back() {
+        // CORE-381: the tier that supplied the combination (and its profile)
+        // is frozen beside it; a `NodeStarted` from before carries none and
+        // reads back with its harness alone.
+        let events = vec![
+            make_event_with_payload(
+                EventKind::RunStarted,
+                None,
+                serde_json::json!({ "pipeline_name": "p" }),
+            ),
+            make_event_with_payload(
+                EventKind::NodeStarted,
+                Some("impl"),
+                serde_json::json!({
+                    "harness": "claude", "model": "claude-haiku-5-5", "effort": "high",
+                    "agent_tier": "actor", "agent_profile_id": "cheap",
+                }),
+            ),
+            make_event_with_payload(
+                EventKind::NodeStarted,
+                Some("old"),
+                serde_json::json!({ "harness": "claude", "model": "opus" }),
+            ),
+        ];
+        let state = project(&events).unwrap();
+        assert_eq!(
+            state.nodes["impl"].agent,
+            Some(NodeAgent {
+                tier: pdo_harness::agent_choice::Tier::Actor,
+                profile_id: Some("cheap".into()),
+                custom: false,
+                model: Some("claude-haiku-5-5".into()),
+                effort: Some("high".into()),
+            })
+        );
+        assert_eq!(state.nodes["old"].agent, None);
+        assert_eq!(state.nodes["old"].harness.as_deref(), Some("claude"));
+        let wire = serde_json::to_value(&state.nodes["impl"]).unwrap();
+        assert_eq!(wire["agent"]["tier"], "actor");
+    }
+
+    #[test]
     fn node_started_freezes_the_harness_onto_the_node_state() {
         // #616/ADR-0046: the Run view shows, per node, the harness its session was
         // frozen on — read from the `NodeStarted` payload into `NodeState::harness`.
@@ -650,6 +692,7 @@ mod tests {
             missing_skills: Vec::new(),
             skipped_skills: Vec::new(),
             declared_env: Vec::new(),
+            agent: None,
             skills: None,
             harness: None,
             isolated_worktree: None,
@@ -3925,6 +3968,7 @@ mod tests {
             missing_skills: Vec::new(),
             skipped_skills: Vec::new(),
             declared_env: Vec::new(),
+            agent: None,
             skills: None,
             harness: None,
             isolated_worktree: None,

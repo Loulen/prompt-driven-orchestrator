@@ -20,7 +20,7 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
   const {
     mode, attachments, closeWarning, attachmentsOverLimit, selectedPipeline, harness,
     instanceDefaultHarness, targetRepo, sourceBranch, resolvedCron, remoteUrl, cloneReused,
-    secondaryRepos,
+    secondaryRepos, agentChoice, agentProfiles, inheritedAgent,
   } = form;
   if (closeWarning && attachments.length > 0) {
     return (
@@ -54,7 +54,16 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
     mode === "run"
       ? [
           selectedPipeline ? `${selectedPipeline.node_count} node${selectedPipeline.node_count === 1 ? "" : "s"}` : null,
-          harness || instanceDefaultHarness || "claude",
+          // CORE-381: the profile the Run launches on when one is named (its own, or
+          // the one it inherits from its Projet or the caller's default).
+          (agentChoice?.mode === "profile"
+            ? agentProfiles.find((profile) => profile.id === agentChoice.profile_id)?.name
+            : (!agentChoice || agentChoice.mode === "inherit") && inheritedAgent.tier !== "instance"
+              ? inheritedAgent.profileName
+              : undefined) ||
+            harness ||
+            instanceDefaultHarness ||
+            "claude",
           targetRepo.trim() ? `${baseName(targetRepo.trim())}@${sourceBranch || "HEAD"}${moreRepos(secondaryRepos)}` : null,
         ]
           .filter(Boolean)

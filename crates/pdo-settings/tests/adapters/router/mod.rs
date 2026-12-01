@@ -100,6 +100,9 @@ pub(super) async fn test_state() -> TestState {
         config: Arc::new(SqliteInstanceConfig::new(db.clone())),
         profiles: Arc::new(SqliteAgentProfiles::new(db.clone())),
         appearances: Arc::new(SqliteAppearances::new(db.clone())),
+        actor_defaults: Arc::new(pdo_settings::adapters::sqlite::SqliteActorDefaults::new(
+            db.clone(),
+        )),
         sections: vec![
             Arc::new(RunDefaults),
             Arc::new(SessionDefaults),

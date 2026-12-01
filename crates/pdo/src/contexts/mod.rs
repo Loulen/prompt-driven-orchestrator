@@ -35,8 +35,10 @@ use pdo_session::adapters::tmux::TmuxCli;
 use pdo_session::application::ports::Tmux;
 use pdo_session::Session;
 use pdo_settings::adapters::contexts::ProjectTiers;
-use pdo_settings::adapters::sqlite::{SqliteAgentProfiles, SqliteInstanceConfig};
-use pdo_settings::application::ports::{AgentProfileStore, InstanceConfigStore};
+use pdo_settings::adapters::sqlite::{
+    SqliteActorDefaults, SqliteAgentProfiles, SqliteInstanceConfig,
+};
+use pdo_settings::application::ports::{ActorDefaultStore, AgentProfileStore, InstanceConfigStore};
 use tokio::sync::broadcast;
 
 use crate::ports::Late;
@@ -135,6 +137,7 @@ pub(crate) fn wire_over(
     let stored = StoredSettings {
         config: Arc::new(SqliteInstanceConfig::new(r.db.clone())),
         profiles: Arc::new(SqliteAgentProfiles::new(r.db.clone())),
+        actor_defaults: Arc::new(SqliteActorDefaults::new(r.db.clone())),
     };
     let late_runs = Late::new();
     let late_platform = Late::new();
@@ -251,6 +254,8 @@ fn ws_origin(port: u16, extra: Vec<String>) -> pdo_pipeline::adapters::http::dra
 struct StoredSettings {
     config: Arc<dyn InstanceConfigStore>,
     profiles: Arc<dyn AgentProfileStore>,
+    /// The Défaut of each Actor (CORE-381), which a spawn reads.
+    actor_defaults: Arc<dyn ActorDefaultStore>,
 }
 
 /// The contexts of a unit test: wired as the daemon wires them, over an

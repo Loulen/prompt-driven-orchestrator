@@ -84,3 +84,70 @@ export function resolveAgentChoice(
     ? { combination: profile, profile }
     : { combination: inherited, brokenId: choice.profile_id };
 }
+
+/** The tiers New Run inherits from, coarsest last (CORE-381). */
+export type InheritedTier = "project" | "actor" | "instance";
+
+/** What « Inherit » falls to for a Run, below its own tier: the Projet's
+ *  choice (or its legacy harness), then the Défaut of the Actor, then the
+ *  instance — as the daemon resolves it. `profileName` names the profile the
+ *  winning tier points at; `actorDeleted` says the Défaut names a profile
+ *  deleted since (the resolution went on to the next tier). */
+export interface InheritedChain {
+  combination: AgentCombination;
+  tier: InheritedTier;
+  profileName?: string;
+  actorDeleted: boolean;
+}
+
+export interface ProjectTier {
+  choice?: AgentChoice | null;
+  harness?: string | null;
+}
+
+export function inheritedChain(
+  profiles: AgentProfile[],
+  instance: InstanceFloor = {},
+  project: ProjectTier | null = null,
+  actorDefault: string | null = null,
+): InheritedChain {
+  const named = (id: string) => profiles.find((candidate) => candidate.id === id);
+  const of = (profile: AgentProfile): AgentCombination => ({
+    harness: profile.harness,
+    model: profile.model ?? null,
+    effort: profile.effort ?? null,
+  });
+  const actorProfile = actorDefault ? named(actorDefault) : undefined;
+  // Deleted only once the profiles are read: an empty list is « not yet ».
+  const actorDeleted = actorDefault !== null && profiles.length > 0 && !actorProfile;
+  const choice = project?.choice;
+  if (choice?.mode === "custom" && choice.harness.trim()) {
+    return {
+      combination: { harness: choice.harness, model: choice.model ?? null, effort: choice.effort ?? null },
+      tier: "project",
+      actorDeleted,
+    };
+  }
+  if (choice?.mode === "profile") {
+    const profile = named(choice.profile_id);
+    if (profile) return { combination: of(profile), tier: "project", profileName: profile.name, actorDeleted };
+  }
+  if (project?.harness) {
+    return {
+      combination: { harness: project.harness, model: instance.defaultModels?.[project.harness] || null, effort: null },
+      tier: "project",
+      actorDeleted,
+    };
+  }
+  if (actorProfile) return { combination: of(actorProfile), tier: "actor", profileName: actorProfile.name, actorDeleted };
+  const instanceProfile = instance.choice?.mode === "profile" ? named(instance.choice.profile_id) : undefined;
+  return {
+    combination: inheritedFloor(profiles, instance),
+    tier: "instance",
+    profileName: instanceProfile?.name,
+    actorDeleted,
+  };
+}
+
+/** The chain's tiers, coarsest first, as the precedence chips read. */
+export const PRECEDENCE = ["Instance", "You", "Project", "Run", "Node"] as const;

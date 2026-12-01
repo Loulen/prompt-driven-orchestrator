@@ -10,6 +10,7 @@ use super::absorptions::list::ListAbsorptions;
 use super::absorptions::record_rename::RecordRename;
 use super::absorptions::uncombine::UncombineMember;
 use super::absorptions::AbsorptionWrites;
+use super::history::ReadHistory;
 use super::performance::ReadPerformance;
 use super::ports::{
     AbsorptionStore, Announcements, AuditJournal, PriceFiles, PriceSource, Projects, RunEvents,
@@ -52,6 +53,7 @@ pub struct Stats {
     read_overview: ReadOverview,
     read_cost: ReadCost,
     read_performance: ReadPerformance,
+    read_history: ReadHistory,
     list_absorptions: ListAbsorptions,
     combine: CombineAbsorption,
     uncombine: UncombineMember,
@@ -81,6 +83,13 @@ impl Stats {
                 ports.extensions.clone(),
             ),
             read_performance: ReadPerformance::new(
+                ports.events.clone(),
+                ports.absorptions.clone(),
+                ports.run_files.clone(),
+                ports.transcripts.clone(),
+                ports.extensions.clone(),
+            ),
+            read_history: ReadHistory::new(
                 ports.events.clone(),
                 ports.absorptions.clone(),
                 ports.run_files,
@@ -131,6 +140,11 @@ impl Stats {
 
     pub fn read_performance(&self) -> &ReadPerformance {
         &self.read_performance
+    }
+
+    /// The history of the Runs the extensions read (MT-3).
+    pub fn read_history(&self) -> &ReadHistory {
+        &self.read_history
     }
 
     pub fn list_absorptions(&self) -> &ListAbsorptions {

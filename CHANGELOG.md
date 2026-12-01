@@ -14,6 +14,56 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.101.0
+
+- Extension API 0.41: the history of the Runs (`Host::runs`, `Host::run_events`,
+  `Host::run_steering`), `StatsTabContext::path`, `NodeConfigContext::skills`, the deep links `pipelineLink`
+  and `usePipelineKnown`, and the Verdict de passage (`scenario_verdict_recorded`), each below.
+- Extension API: `NodeConfigContext` gains `skills`, the skills of the node's Node tier (id and
+  name, `[]` when none; never the instance, Projet or Run tiers), following the inspector's edits
+  without a reload. On a node of a Run, `readOnly` is true and `skills` lists the ones frozen at
+  spawn once its NodeRun spawned; "Edit for this run" now hands `readOnly: true` too (it was
+  `false`). The read-only Config of a Run's node now shows the extensions'
+  `node/config` sections too.
+- Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
+  address bar, a markdown link or an extension; the open page and Stats close. Followed from a
+  screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
+  Trust" from the Trust tab of Stats; from a Run's view, that Run selected again, as with the
+  browser's Back). A name the library does not hold shows the warning toast
+  "Pipeline not found" and the screen stays.
+- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.41), the name
+  percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
+- Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
+  back to 30 days, from the address bar, a markdown link or an extension. A link toward an
+  extension without a Stats tab shows the deep links' error toast. The pages' links do not change.
+- Extension API: `StatsTabContext` gains `path`, the `<path>` of the deep link that opened the tab,
+  absent when Stats opened otherwise.
+- Extensions: the `Host` reads the history of the Runs, derived at each read from the
+  event log and the transcripts. `Host::runs(actor, RunPeriod)` lists the Runs started in a period
+  that the Actor may read, each under its Pipeline after absorption, with the key it was launched
+  with, its Pipeline version, its state before any archive, its parent Run and its Projet
+  (`HistoricRun`). `Host::run_events(actor, run_id)` answers a Run's events in the frozen shape of
+  `/ws` (`RunEvent`, the Actor of a gesture in `payload.actor`). `Host::run_steering(actor,
+  run_id)` answers the steering messages of each agent attempt (`NodeSteering`), read as Stats ›
+  Performance reads them, "unreadable" with its reason rather than `0` for a harness without a
+  steering source. A Run unknown or unreadable by the Actor is `404`; the `NeutralHost` answers
+  `503`.
+- Pipelines: the frontmatter key `scenario_verdict` is reserved for the verdict of a tester node,
+  the Verdict de passage of a Passage of scenarios (`pass` / `fail`). Declared otherwise than
+  `type: enum, allowed: [pass, fail]`, saving or importing the Pipeline is refused, with a message
+  that names the key. The preamble of a node whose output declares it says the rule: `fail` when a
+  step failed or a finding is blocking, `pass` otherwise. It routes like any frontmatter field.
+- Runs: at the completion of such a node (`pdo complete`, end of turn, Approve), the Run's log gains
+  one `scenario_verdict_recorded` event per output port carrying `pass` or `fail` (payload `node`,
+  `iter`, `port`, `verdict`), in `pdo run events`, `/ws` and `GET /runs/{id}/events`; none without
+  a readable value. A Passage a Retry invalidates stays in the log.
+- Extension API: `Host::run_events` carries the new event kind; `RunEvent::scenario_verdict()`
+  reads it as a `ScenarioVerdict` (`node_id`, `iter`, `port`, `PassageVerdict::Pass` / `Fail`), and
+  `SCENARIO_VERDICT_RECORDED` names its kind.
+- Stats › Performance: the steering messages of a claude node follow the origin of its turns. The end
+  of a background task (`task-notification`) no longer counts as a human message, and a message
+  typed while the agent works (queued) now counts.
+
 ## 2.100.0
 
 - Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,

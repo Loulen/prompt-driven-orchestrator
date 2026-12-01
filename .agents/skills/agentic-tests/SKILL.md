@@ -90,3 +90,9 @@ For each journey: `✅ / ❌ <id or ticket> — <title>`, the failing steps, the
 - [blocking] …
 - [non-blocking] …
 ```
+
+**Verdict de passage.** When the node you run in declares the reserved frontmatter key
+`scenario_verdict` on its output (PDO: `type: enum, allowed: [pass, fail]`), set it from the gate
+rule: `fail` as soon as a step failed or a finding is blocking, `pass` otherwise. PDO records it in
+the Run's log at the completion. The verdict sums up the findings and never replaces them: the
+report still lists every finding.

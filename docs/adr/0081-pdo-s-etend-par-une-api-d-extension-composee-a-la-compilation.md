@@ -240,6 +240,14 @@ des *contribution points* de VS Code : peu de types de contribution, beaucoup d'
   commentaires de Review, `SKILL.md`, notes de version), écrits en lien ou en texte brut. Un lien
   vers une extension absente, non chargée ou sans Page à cet emplacement affiche un toast
   d'erreur, jamais une page blanche.
+- **Lien profond vers un Pipeline** (MT-15) : `#/pipelines/<nom>`, le nom percent-encodé en un
+  seul segment, est un lien du core comme `#/runs/<id>` : le shell le suit, ferme la Page et les
+  surfaces ouvertes, ouvre la template du Pipeline (id de la bibliothèque, sinon nom) et Pipeline
+  info, puis le lien quitte la barre d'adresse ; suivi depuis l'app, l'éditeur offre « Back to
+  <écran> » (retour à l'entrée précédente, qui remontre le Run ou la template d'où le lien a été
+  suivi). Un nom inconnu affiche un toast d'avertissement
+  « Pipeline not found » et l'écran courant reste. L'UI d'une extension l'écrit avec
+  `pipelineLink(name)` de `@pdo/extension-ui` (0.41) ; cliquable dans tout rendu markdown du core.
 - **Rétrocompatibilité** : `Slot` et `UiSlot` restent acceptés ; le daemon convertit chaque slot
   0.1 vers son emplacement (`UiSlot::contribution`) et le front ne connaît plus que le
   catalogue. Les composants 0.1 reçoivent toujours leurs props (`entity`, `filter`,
@@ -881,6 +889,79 @@ superposition sous la pastille, hors mise en page (elle chevauche arêtes et nœ
 onglets dans l'inspecteur de Start et End pour y accueillir `node/detail` (un second mécanisme
 pour un panneau qui n'a que des sections) ; quatre emplacements `run/start` et `run/end` (le même
 contexte, filtrable par `when`).
+
+## Amendement MT-3 : l'historique des Runs lu par une extension
+
+Une extension qui construit une vue historique (le Relevé de confiance de l'extension `trust`,
+story MT-1) n'avait que deux voies : accumuler le flux `on_event` dans sa propre base, ce qui perd
+tout ce qui précède son installation, les événements perdus quand le bus déborde, et le pilotage,
+qui vient des transcripts ; ou appeler les routes HTTP du core, hors semver. Le `Host` reçoit trois
+lectures génériques, sans compteur métier : le calcul reste à l'extension.
+
+- **`Host::runs(actor, RunPeriod)`** : les Runs démarrés dans `[from, to)` que l'Acteur peut lire
+  (`run` × `read`, dans le Projet du lancement), du plus ancien au plus récent. Chaque
+  `HistoricRun` porte le Pipeline **après absorption** (ADR-0077, comme Stats) et la clé du
+  lancement, la version de Pipeline (ADR-0088), l'état **avant archivage** (un Run archivé garde
+  l'état où il s'est terminé, et le dit), le Run parent et le Projet. Les Runs enfants sont listés,
+  chacun pour son propre Pipeline.
+- **`Host::run_events(actor, run_id)`** : les événements d'un Run au format gelé de `/ws`
+  (`RunEvent`), `kind` en nom de fil, jamais l'enum `EventKind` du core ; l'Acteur d'un geste est
+  dans `payload.actor`.
+- **`Host::run_steering(actor, run_id)`** : les Messages de pilotage de chaque tentative d'un Node
+  agent (`NodeSteering`), dérivés des transcripts comme Stats › Performance (#790). Un harnais sans
+  source, ou un transcript illisible, répond « illisible » avec sa raison, jamais `0` : la
+  couverture se compte harnais par harnais.
+- **Calculé à la lecture** (esprit de l'ADR-0029) : rien n'est stocké ni gardé en mémoire ; le coût
+  croît avec la période. Un Run inconnu et un Run illisible pour l'Acteur reçoivent la même réponse
+  (`404`). Le daemon branche ces lectures sur le contexte stats, qui détient déjà les absorptions,
+  le journal et les transcripts.
+- **Version** : mineure, par ajout (trois méthodes de `Host` au défaut neutre `503`, cinq types) ;
+  le numéro est posé à la fusion vers `main` (ADR-0095). Une extension antérieure compile et tourne
+  sans changement.
+
+Écartés : des compteurs métier dans le core (Runs pilotés, Complétions forcées), qui auraient figé
+dans l'API une définition propre à une extension ; une accumulation `on_event` par l'extension
+(historique incomplet, pilotage invisible) ; l'exposition de l'enum `EventKind`, qui aurait lié
+chaque ajout d'événement du core à une rupture de l'API.
+
+## Amendement MT-19 : le Verdict de passage, clé réservée enregistrée à la complétion
+
+Sans ce texte, un agent suivrait le précédent de MT-12 (une méthode du Host qui relit l'état à la
+lecture) et relirait les frontmatters des artefacts, ou, en lisant `docs/agents/run-scenario.md`
+(« plus de verdict PASS/FAIL, des findings »), renoncerait au verdict et compterait les findings
+dans du markdown libre. Dans le premier cas, le verdict disparaît avec le worktree nettoyé ou le Run
+archivé, et chaque Pipeline nomme son champ à sa façon (`Verdict: Pass | Fail |
+minor_changes_left` dans implement-loop). Dans le second, aucun chiffre ne sort d'un texte libre.
+Le Relevé de confiance de l'extension `trust` (story MT-7) a besoin d'un verdict par Passage.
+
+- **Clé réservée** : le core réserve la clé de frontmatter `scenario_verdict`. La seule
+  déclaration admise est `type: enum, allowed: [pass, fail]` (dans un ordre ou l'autre), sur un
+  port ou un Artefact live ; toute autre est refusée par le parse du Pipeline, donc à
+  l'enregistrement, à l'import et à chaque lecture, avec un message qui nomme la clé, le Node et
+  le port. Pour le routage (`when: scenario_verdict eq fail`) et la validation de sortie
+  (ADR-0035, boucle de correction comprise), elle reste un champ ordinaire.
+- **Événement à la complétion** : quand un Node se complète (`pdo complete`, hook de fin de tour,
+  balayage, liaison des enfants, Approve), le core ajoute au journal, juste après l'événement de
+  complétion, un `scenario_verdict_recorded` (payload `node`, `iter`, `port`, `verdict`) par port
+  de sortie qui déclare la clé et dont l'artefact porte `pass` ou `fail`. Pas de valeur lisible,
+  pas d'événement ; une clé non déclarée n'est jamais lue. L'écriture est au mieux : le Node est
+  déjà complet, un verdict qui ne s'écrit pas est journalisé, jamais un refus. L'événement ne
+  projette rien.
+- **Un Passage est un fait** : un Retry qui invalide ensuite le Node ne retire pas son verdict du
+  journal. Pas de reprise des Runs antérieurs.
+- **Lecture** : aucune nouvelle méthode du `Host` ; `Host::run_events` (amendement MT-3) porte
+  l'événement au format gelé de `/ws`. L'API ajoute `SCENARIO_VERDICT_RECORDED`,
+  `RunEvent::scenario_verdict()`, `ScenarioVerdict` et `PassageVerdict` pour le lire sans type
+  interne du core.
+- **Le verdict résume les findings** et ne les remplace pas : le préambule d'un Node qui déclare la
+  clé donne la règle (`fail` dès qu'une étape a échoué ou qu'un finding est bloquant, la règle de la
+  gate FP), et la doc agentic-tests du core comme `docs/agents/run-scenario.md` le disent.
+- **Version** : mineure, par ajout (un type d'événement, un accesseur, deux types) ; le numéro est
+  posé à la fusion vers `main` (ADR-0095).
+
+Écartés : une commande `pdo scenario record` appelée par l'agent (rien dans le graphe ne garantit
+l'appel) ; une méthode du Host qui relit les artefacts (illisible après nettoyage, champ non
+normalisé) ; un enum libre que chaque Pipeline déclarerait à sa façon (aucun chiffre comparable).
 
 ## Amendement IIP-11 : une Page d'extension garde sa fermeture
 

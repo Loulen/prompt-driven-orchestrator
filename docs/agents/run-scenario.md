@@ -15,6 +15,12 @@ generic concept and format are elsewhere:
 > There is no per-scenario PASS/FAIL JSON verdict anymore. A run produces **findings** (blocking or
 > not); the agent qualifies severity, and a blocking finding fails the gate (see `SCENARIO-FORMAT.md`
 > and `git-flow`).
+>
+> One verdict remains, for the whole run (MT-19): the **Verdict de passage**. A tester node whose
+> output declares the reserved frontmatter key `scenario_verdict` (`type: enum, allowed: [pass,
+> fail]`, the only declaration PDO accepts) writes `fail` as soon as a step failed or a finding is
+> blocking, `pass` otherwise, and PDO records it in the Run's log (`scenario_verdict_recorded`). It
+> **sums up the findings and never replaces them**: the report still lists each one.
 
 ## 1. Start a demo daemon
 
@@ -153,6 +159,10 @@ per line, screenshot/snapshot refs), then a consolidated **Findings** section:
 
 Rules: a single failed assertion ⇒ the journey fails (don't half-pass); raise **all** findings,
 blocking or not, qualifying severity.
+
+When your node declares `scenario_verdict`, its value follows from this report: `fail` if a journey
+failed or a finding is blocking, `pass` otherwise. Check that PDO recorded it with
+`pdo run events <run_id>` (one `scenario_verdict_recorded` per Passage).
 
 ## 5. Cleanup
 

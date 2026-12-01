@@ -97,6 +97,7 @@ vi.mock("./StatsCharts", async (importOriginal) => {
 });
 
 import StatsModal from "./StatsModal";
+import { usePipelineLinkReturn } from "../../shared/extensions/pipelineLinkReturn";
 import type { PerformanceBand } from "../model/statsFilters";
 import type { StatsCost } from "../../shared/generated/StatsCost";
 import type { StatsOverview } from "../../shared/generated/StatsOverview";
@@ -931,6 +932,56 @@ describe("StatsModal — the `stats/tab` location (extensions' tabs)", () => {
     await user.click(screen.getByTestId("stats-tab-runs"));
     expect(await screen.findByTestId("stats-charts-stub", {}, CHARTS_CHUNK)).toBeInTheDocument();
     expect(screen.queryByTestId("flow")).not.toBeInTheDocument();
+  });
+
+  it("opened by a deep link, lands on the extension's tab with its path and the default period", async () => {
+    serveTabs(
+      {
+        Flow: ({ context }: StatsTabProps) => (
+          <p data-testid="flow">{`${context.period.preset} path=${context.path ?? "(absent)"}`}</p>
+        ),
+      },
+      [tab("flow", "Flow", "Flow")],
+    );
+    const user = userEvent.setup();
+    render(<StatsModal open onClose={() => {}} initialExtensionTab={{ key: "demo:flow", path: "foo/bar" }} />);
+    expect(await screen.findByTestId("flow")).toHaveTextContent("30d path=foo/bar");
+    expect(screen.getByTestId("stats-tab-demo:flow")).toHaveAttribute("aria-selected", "true");
+    // The period changes, the path stays: it belongs to the tab until the person leaves it.
+    await user.click(screen.getByTestId("stats-period-90d"));
+    expect(screen.getByTestId("flow")).toHaveTextContent("90d path=foo/bar");
+    await user.click(screen.getByTestId("stats-tab-runs"));
+    await user.click(screen.getByTestId("stats-tab-demo:flow"));
+    expect(screen.getByTestId("flow")).toHaveTextContent("90d path=(absent)");
+  });
+
+  it("names the tab on show as the screen a Pipeline link returns to (MT-15), until it closes", async () => {
+    serveTabs({ Flow: () => <p data-testid="flow">flow</p> }, [tab("flow", "Flow", "Flow")]);
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <StatsModal open onClose={() => {}} initialExtensionTab={{ key: "demo:flow", path: "" }} />,
+    );
+    await screen.findByTestId("flow");
+    expect(usePipelineLinkReturn.getState().screen).toBe("Flow");
+    await user.click(screen.getByTestId("stats-tab-runs"));
+    expect(usePipelineLinkReturn.getState().screen).toBe("Runs");
+    rerender(<StatsModal open={false} onClose={() => {}} />);
+    expect(usePipelineLinkReturn.getState().screen).toBeNull();
+  });
+
+  it("hands no path to a tab opened from the rail", async () => {
+    serveTabs(
+      {
+        Flow: ({ context }: StatsTabProps) => (
+          <p data-testid="flow">{"path" in context ? `path=${context.path}` : "no path"}</p>
+        ),
+      },
+      [tab("flow", "Flow", "Flow")],
+    );
+    const user = userEvent.setup();
+    render(<StatsModal open onClose={() => {}} />);
+    await user.click(await screen.findByTestId("stats-tab-demo:flow"));
+    expect(screen.getByTestId("flow")).toHaveTextContent("no path");
   });
 
   it("keeps a tab that throws to its own content", async () => {

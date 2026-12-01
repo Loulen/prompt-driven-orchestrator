@@ -370,10 +370,14 @@ impl RunFiles for Files {
     }
 }
 
-/// No transcript anywhere; the sources are listable unless `unreadable`.
+/// No transcript but the main sessions of `sessions` (by session id, with
+/// the working directory they were looked for in); the sources are listable
+/// unless `unreadable`.
 #[derive(Default)]
 pub struct Transcripts {
     pub unreadable: bool,
+    pub sessions: BTreeMap<String, String>,
+    pub looked_in: Mutex<Vec<PathBuf>>,
 }
 
 impl SessionTranscripts for Transcripts {
@@ -385,8 +389,18 @@ impl SessionTranscripts for Transcripts {
         }
     }
 
-    fn main_session(&self, _: &str, _: &Path, _: &Path, _: Option<&str>) -> Option<String> {
-        None
+    fn main_session(
+        &self,
+        _: &str,
+        _: &Path,
+        working_dir: &Path,
+        session_id: Option<&str>,
+    ) -> Option<String> {
+        self.looked_in
+            .lock()
+            .unwrap()
+            .push(working_dir.to_path_buf());
+        self.sessions.get(session_id?).cloned()
     }
 
     fn subagents(&self, _: &str, _: &Path, _: &Path, _: &str) -> Vec<(String, String)> {
@@ -497,6 +511,7 @@ impl Announcements for Announced {
 /// Every fake of one context, and the context over them.
 pub struct World {
     pub stats: Arc<Stats>,
+    pub transcripts: Arc<Transcripts>,
     pub host: Arc<Host>,
     pub store: Arc<Store>,
     pub events: Arc<Events>,
@@ -534,6 +549,7 @@ impl Default for Build {
 impl Build {
     pub fn world(self) -> World {
         let events = Arc::new(self.events);
+        let transcripts = Arc::new(self.transcripts);
         let files = Arc::new(Files::default());
         let audit = Arc::new(Audit::default());
         let announced = Arc::new(Announced::default());
@@ -544,7 +560,7 @@ impl Build {
                 projects: Arc::new(NoProjects),
                 absorptions: self.store.clone(),
                 run_files: files.clone(),
-                transcripts: Arc::new(self.transcripts),
+                transcripts: transcripts.clone(),
                 price_files: self.prices.clone(),
                 price_source: self.source.clone(),
                 audit: audit.clone(),
@@ -558,6 +574,7 @@ impl Build {
             },
         );
         World {
+            transcripts,
             stats,
             host: self.host,
             store: self.store,

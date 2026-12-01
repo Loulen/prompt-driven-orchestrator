@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isLeaving, requestLeave } from "../shared/extensions/closeGuard";
 import { closePage, leaveSettingsPage, usePages, type OpenPage } from "../shared/extensions/deepLink";
 import type { SettingsPosition, StatsOpenIntent } from "../settings/components/SettingsSurface";
+import { usePipelineLink } from "./usePipelineLink";
+import { useStatsTabLink } from "./useStatsTabLink";
 
 /** Whether `page` is a page of the top bar (`topbar/start`, `topbar/end`): a surface of its own. */
 function isTopbarPage(page: OpenPage | null): boolean {
@@ -118,6 +120,8 @@ export function useSurfaces() {
     },
     [leaveSettings],
   );
+  // `#/ext/<extension>/stats/tab/<path>`: Stats on the extension's tab, with the path.
+  useStatsTabLink(openStats);
   /** Settings' icon: opens Settings, or, open, asks it to close. */
   const toggleSettings = useCallback(() => {
     if (settingsOpen) leaveSettings(() => {});
@@ -141,6 +145,8 @@ export function useSurfaces() {
     },
     [leaveSettings],
   );
+  // `#/pipelines/<name>` (MT-15): every surface gives way to the Pipeline's template.
+  usePipelineLink(closeSurfaces);
   // A page of `settings/page` opened by its deep link (or by `openPage`): the
   // Settings surface shows it, so it opens; the surface picks the page itself.
   // A page of the top bar replaces Settings (through its guard: kept, the page closes)

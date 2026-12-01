@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use pdo_extension_api::{Extension, Manifest};
 
-use super::{HostedSessions, NodeWrites, PublicUrls, RunCreator, RunViews};
+use super::{HostedSessions, NodeWrites, PublicUrls, RunCreator, RunHistory, RunViews};
 use crate::attributes::AttributeStore;
 use crate::delivery::Delivery;
 use crate::event_bus::EventBus;
@@ -33,6 +33,10 @@ pub(super) struct Registry {
     /// What shows a Run to `Host::presences` and `Host::run_cost` (API
     /// 0.12), once the daemon wired its contexts.
     pub(super) run_views: OnceLock<Arc<dyn RunViews>>,
+    /// What reads the history of the Runs for `Host::runs`,
+    /// `Host::run_events` and `Host::run_steering` (MT-3), once the daemon
+    /// wired its contexts.
+    pub(super) run_history: OnceLock<Arc<dyn RunHistory>>,
     /// What holds the Sessions hébergées for `Host::open_session` and the
     /// other gestures of API 0.19, once the daemon wired its contexts.
     pub(super) hosted: OnceLock<Arc<dyn HostedSessions>>,

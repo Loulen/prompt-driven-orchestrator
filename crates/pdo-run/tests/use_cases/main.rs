@@ -17,6 +17,7 @@ mod read_access;
 mod read_run;
 mod run_projects;
 mod run_summary;
+mod scenario_verdict;
 mod scheduler;
 mod start_to_end;
 mod surfaces;

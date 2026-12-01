@@ -116,6 +116,10 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             // a trace, never a transition.
             EventKind::NodeTakenOver | EventKind::NodeTyped => {}
 
+            // MT-19: a Verdict de passage is read by the extensions, never a
+            // transition of the node it follows.
+            EventKind::ScenarioVerdictRecorded => {}
+
             // Informational only (manager on demand): the manager's existence is
             // an observed tmux fact, never projected — see the variants' docs.
             EventKind::ManagerStarted | EventKind::ManagerStopped => {}

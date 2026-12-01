@@ -18,7 +18,7 @@ use crate::domain::performance::acc::{
     PipelineAcc,
 };
 use crate::domain::performance::model_axis::{wire_model_axis, ModelAxisModelAcc};
-use crate::domain::performance::node_defs::node_defs_from_payload;
+use crate::domain::performance::node_defs::{node_defs_from_payload, NodeStartFields};
 use crate::domain::performance::waits::{declared_waits, duration_millis};
 use crate::domain::performance::{PerformanceAggregate, PerformanceEntity, StatsPerformance};
 
@@ -101,47 +101,21 @@ pub fn fold_performance(
                         continue;
                     };
                     let event_payload = event.payload.as_ref();
-                    let node_type = event_payload
-                        .and_then(|p| p.get("node_type"))
-                        .and_then(|v| v.as_str())
-                        .or_else(|| node_defs.get(&node_id).map(|d| d.node_type.as_str()))
-                        .unwrap_or("")
-                        .to_string();
-                    // #653/ADR-0060: the FROZEN isolation of this attempt, else
-                    // the snapshot's. This decides which directory its sessions
-                    // live in, which the type used to imply.
-                    let isolated = event_payload
-                        .and_then(|p| p.get("isolated_worktree"))
-                        .and_then(serde_json::Value::as_bool)
-                        .or_else(|| node_defs.get(&node_id).map(|d| d.isolated))
-                        .unwrap_or(false);
-                    // #810/ADR-0007: the genre this attempt was launched with.
-                    // `interactive` has been frozen since #588; `orchestrator`
-                    // since #810 — an older payload falls back to the Run's
-                    // pipeline snapshot, which has carried it since #723, so
-                    // history stays classified.
+                    // #653/#810/ADR-0007: the FROZEN fields of this attempt, the
+                    // Run's pipeline snapshot standing in for an older payload,
+                    // read as the history of the Runs reads them.
+                    let NodeStartFields {
+                        node_type,
+                        isolated,
+                        interactive,
+                        orchestrator,
+                        harness,
+                        session_id,
+                    } = NodeStartFields::read(event_payload, node_defs.get(&node_id));
                     let kind = NodeKind {
-                        interactive: event_payload
-                            .and_then(|p| p.get("interactive"))
-                            .and_then(serde_json::Value::as_bool)
-                            .unwrap_or(false),
-                        orchestrator: event_payload
-                            .and_then(|p| p.get("orchestrator"))
-                            .and_then(serde_json::Value::as_bool)
-                            .or_else(|| node_defs.get(&node_id).map(|d| d.orchestrator))
-                            .unwrap_or(false),
+                        interactive,
+                        orchestrator,
                     };
-                    let harness = event_payload
-                        .and_then(|p| p.get("harness"))
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(pdo_harness::registry::CLAUDE)
-                        .to_string();
-                    let session_id = event_payload
-                        .and_then(|p| p.get("session_id"))
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string);
                     // The requested model × effort, frozen at spawn (ADR-0046) —
                     // the « By model » axis's fallback when the source is mute
                     // (ADR-0065 §1). Same payload fields the cost fold reads.

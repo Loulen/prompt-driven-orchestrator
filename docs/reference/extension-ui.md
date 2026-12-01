@@ -233,14 +233,24 @@ selected Run, or when its repository belongs to no Projet.
 
   ```ts
   interface StatsPeriod { preset: "7d" | "30d" | "90d" | "all"; from: string; to: string; bucket: "day" | "week" | "month" }
-  interface StatsTabContext extends LocationContext { period: StatsPeriod; refresh: number }
+  interface StatsTabContext extends LocationContext { period: StatsPeriod; refresh: number; path?: string }
   interface StatsTabProps { extension: ExtensionRef; context: StatsTabContext }
   ```
 
   `period` is the window the header shows (ISO instants, `to` excluded, whole UTC days) and the
   bucket the core's charts fold by; `refresh` grows by one at each click on Refresh: a tab reloads
   what it shows when it changes. Like every Stats setting, the period is back to 30 days at each
-  open.
+  open. `path` (since 0.41) is the `<path>` of the deep link that opened Stats on the tab (`""` for
+  a link without one); it is absent when Stats opened otherwise (its icon, the palette, a click on
+  the tab), and once the person moved to another tab.
+- **Deep link** (since 0.41): `#/ext/<extension>/stats/tab/<path>` opens Stats on its defaults
+  (30 days) on the extension's **first** tab, in declaration order, whatever its `when`, and hands
+  it `<path>`. Stats replaces the full-window surface on screen (an extension's page, Settings
+  through its draft guard), and the link leaves the address bar, as a Run's does: Stats keeps
+  nothing in the URL. A link toward an extension that is not installed, whose interface is not
+  loaded, or that has no tab there shows the error toast of the deep links and opens nothing. Follow
+  it as any deep link: `CommandHost.open`, `window.location.hash`, a markdown link; encode the path
+  (`encodeURI`), the core decodes it.
 - **Since**: 0.9.
 
 ### `runs/filter`
@@ -386,8 +396,27 @@ unchanged.
 - **Accepts**: section.
 - **Renders**: the inspector of a node of the pipeline editor, after Outputs.
 - **Context**: `NodeConfigContext` = `LocationContext` + `entity` (`{ kind: "node", id, name?,
-  attributes: {} }`) + `pipeline` (`{ id, name }`) + `readOnly` (the canvas shows a Run). No
-  `form`: the inspector saves as it edits, and so does a section, the way its extension decides.
+  attributes: {} }`) + `pipeline` (`{ id, name }`) + `readOnly` (the canvas shows a Run) +
+  `skills` (since 0.41). No `form`: the inspector saves as it edits, and so does a section, the way
+  its extension decides.
+
+  ```ts
+  interface NodeConfigSkill { id: string; name: string }
+  interface NodeConfigContext extends LocationContext {
+    entity: EntityContext;
+    pipeline: { id: string; name: string };
+    readOnly: boolean;
+    skills: NodeConfigSkill[];
+  }
+  ```
+
+  `skills` lists the skills of the node's **Node tier** (id and name, in the order of its
+  selection), `[]` when it selects none; the instance, Projet and Run tiers are never in it. On a
+  template, they are the node's skills as edited: the section re-renders when the inspector adds or
+  removes one. On a node of a Run (`readOnly` true, in the read-only Config as in « Edit for this
+  run »), they are the skills its NodeRun was frozen with at spawn, under their name at spawn, once
+  it spawned; the node's own before. An extension recognises a node by them (a skill it delivers in
+  the Bank, say), the graph staying the only source.
 
 ### `pipeline/config`
 
@@ -966,6 +995,8 @@ is never opened by a link) and hands `<path>` to it as `context.path`.
   the link loads the app on the page.
 - A link toward an extension that is not installed, whose interface is not loaded, or that has no
   page at that location shows an error toast and opens nothing.
+- `#/ext/<extension>/stats/tab/<path>` is not a page's link: it opens Stats on the extension's tab
+  (since 0.41, [`stats/tab`](#statstab)).
 
 - The **External source** of a Run an extension created (its Provenance,
   [extension-api.md](extension-api.md#the-provenance-of-a-run-an-extension-creates)) is a deep link
@@ -992,6 +1023,30 @@ click on its row would; the link then leaves the address bar.
 - Since 0.23 `@pdo/extension-ui` writes these links: `runLink(runId)` and `nodeLink(runId, nodeId,
   iter?)`, each segment percent-encoded, as the daemon's `run_link` and `node_link` write them.
   Prefix one with `location.origin` to copy it (`copyToClipboard`).
+
+### Toward a Pipeline
+
+`#/pipelines/<name>` is the core's deep link toward a Pipeline of the library (since 0.41). Following
+it closes the open extension page, Stats and the Settings (through their draft guard), and any
+artifact viewer, opens the Pipeline's template (its latest version) and shows Pipeline info; the
+link then leaves the address bar.
+
+- `<name>` is one segment, percent-encoded (spaces, `/`, accents): the Pipeline's id in the
+  library, else its name. `pipelineLink(name)` of `@pdo/extension-ui` writes it.
+- It works however it is followed: a click on an `<a href={pipelineLink(name)}>` (a real link:
+  Ctrl/⌘-click and the middle button open a new tab), `CommandHost.open`, `window.location.hash`, a
+  markdown link whose target is the link, or the address bar on load.
+- Followed from a screen of the app, « Back to <screen> » leads the editor's toolbar over the template while
+  it is the active tab: it goes back one entry in the history, as the browser's Back does. The screen
+  is the Stats tab on show (« Back to Trust »), else « Back »; back on an entry without a link of
+  its own, the core shows again the Run or the template that was on show when the link was
+  followed. To come back to a precise place, rewrite the current entry
+  before following the link (`history.replaceState`, with a `#/ext/<extension>/stats/tab/<path>`
+  say): « Back » then follows that link.
+- A name the library does not hold (deleted, renamed) shows the warning toast « Pipeline not
+  found »; the screen on show and its deep link stay as they were. `usePipelineKnown(name)` says
+  beforehand whether the library holds it (`false`: deleted or renamed; `null`: the library is not
+  read, the Review page say): show such a name as text rather than as a link.
 
 ## Opening New Run prefilled
 
@@ -1040,7 +1095,7 @@ The test extension demonstrates it on its page at the path `new-run`
 interface CommandContext extends LocationContext { extension: ExtensionRef; contribution: string }
 interface CommandHost {
   notify(message: string, kind?: "info" | "error"): void; // a toast
-  open(link: string): void;                               // follow a deep link: #/ext/… or #/runs/<id>
+  open(link: string): void;                               // follow a deep link: #/ext/…, #/runs/<id> or #/pipelines/<name>
   openNewRun(prefill?: Omit<NewRunPrefill, "extension">): boolean; // 0.22, its `data` for this command's extension
 }
 type CommandFunction = (context: CommandContext, host: CommandHost) => unknown;
@@ -1167,6 +1222,7 @@ tabs.map((tab) => <button key={tab.key} onClick={() => select(tab.key)}>{tab.lab
 | `copyToClipboard(text)` | Put `text` on the clipboard from a user gesture, as every Copy button of the core does: the Clipboard API, or outside a secure context (an instance served over plain http) `execCommand("copy")` on a hidden textarea. Resolves to whether the text was written, never rejects. Since 0.11 |
 | `openNewRun(prefill?)` | Open the core's New Run form, prefilled; `false` where none can open. Since 0.22 ([Opening New Run prefilled](#opening-new-run-prefilled)) |
 | `runLink(runId)`, `nodeLink(runId, nodeId, iter?)` | The deep link toward a Run, or a Node at an iteration, as the daemon writes it. Since 0.23 ([Toward a Run](#toward-a-run)) |
+| `pipelineLink(name)`, `usePipelineKnown(name)` | The deep link toward a Pipeline of the library, `#/pipelines/<name>`, and whether the library holds it. Since 0.41 ([Toward a Pipeline](#toward-a-pipeline)) |
 | `Button`, `IconButton`, `Select`, `Menu`, `Modal`, `toast`… | The primitives of the design system, since 0.17 ([The design system](#the-design-system)) |
 | `SessionTerminal`, `TerminalZoom`, `useTerminalZoom(session)` | The core's session terminal and the Zoom du terminal, since 0.19 ([The session terminal](#the-session-terminal)) |
 | `SessionHeader`, `SessionActions`, `SessionWaiting`, `SessionTabs`, `LiveArtifacts`, `SessionInfo`, `SessionConfig`, `SessionEvents`, `useHostedSession(session)` | The bricks of a Session hébergée's detail and its live state, since 0.19 ([The detail of a Session hébergée](#the-detail-of-a-session-hébergée)) |

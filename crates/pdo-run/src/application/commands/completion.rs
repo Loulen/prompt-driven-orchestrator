@@ -136,6 +136,17 @@ pub(super) async fn mark_node_done(
             .into_response();
     }
 
+    // MT-19: an Approve records the Verdicts de passage its outputs carry.
+    crate::application::complete_node::record_scenario_verdicts(
+        &state,
+        &pipeline_path,
+        &artifacts_dir,
+        &run_id,
+        &node_id,
+        iter,
+    )
+    .await;
+
     let cmd_event = event::Event {
         id: None,
         run_id: run_id.clone(),

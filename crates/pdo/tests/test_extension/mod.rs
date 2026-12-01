@@ -58,7 +58,8 @@
 //!   the same function; the one of `run/item/menu` only while the row's Run is
 //!   not archived, and that menu also offers [`FAIL`], a command that throws.
 //!   Since #31, one element at each other location: a tab (`EntityTab`), a
-//!   section (`EntitySection`, which records its host's Save in `/sections`), a
+//!   section (`EntitySection`, which records its host's Save in `/sections`;
+//!   at `node/config`, the skills of the node's Node tier it is handed, 0.41), a
 //!   decoration (`EntityBadge`, in a button that counts its clicks on a
 //!   Trigger's row, `TriggerMark`; plus one that throws, `Exploding`, on the
 //!   status bar) and a list filter (`StartedByFilter`) wherever the catalogue accepts
@@ -66,11 +67,14 @@
 //!   hidden by default: its switch of Settings › Appearance is off until the
 //!   user shows it.
 //! - **`cli`** / **`run_cli`**: `pdo ext test echo|cat|exit|panic` (see
-//!   [`TestExtension::run_cli`]); each call is recorded ([`Control::cli_calls`]).
+//!   [`TestExtension::run_cli`]), and `pdo ext test history …`, the history
+//!   of the Runs read through the Host (`history.rs`, MT-3); each call is
+//!   recorded ([`Control::cli_calls`]).
 //! - `topbar/account` (0.8): `AccountMenu`, an avatar opening a menu that
 //!   names the signed-in Actor through `useCurrentActor` of `@pdo/extension-ui`.
 //! - `stats/tab` (0.9): `StatsTab`, which shows the period and the Refresh
-//!   count it is handed, and `Exploding`, a tab that throws; `settings/page`
+//!   count it is handed, and the path of its deep link (0.41,
+//!   `#/ext/test/stats/tab/<path>`), and `Exploding`, a tab that throws; `settings/page`
 //!   (0.9): `SettingsPage`, which shows its deep link's path.
 //! - `runs/empty` (0.11): `RunsEmptyNote`, a line saying why the Runs list is
 //!   empty, and a Copy button through `copyToClipboard` of `@pdo/extension-ui`.
@@ -179,6 +183,7 @@ pub mod banner;
 pub mod bug_reports;
 pub mod creation;
 pub mod gate;
+pub mod history;
 pub mod hosted;
 pub mod interop;
 pub mod launch;
@@ -1113,7 +1118,8 @@ impl Extension for TestExtension {
     /// `echo <words…>` writes the words; `cat` its standard input; `exit
     /// <code>` exits with it; each writes the Actor on stderr.
     /// `public-url` writes the instance's Public URL (API 0.40). `panic`
-    /// panics; anything else exits `2`.
+    /// panics; `history …` reads the history of the Runs through the Host
+    /// (`history.rs`); anything else exits `2`.
     fn run_cli(&self, invocation: &CliInvocation) -> CliOutput {
         self.control
             .cli_calls
@@ -1133,6 +1139,13 @@ impl Extension for TestExtension {
             },
             ["public-url"] => public_url::cli(&self.control.creation),
             ["panic"] => panic!("the test extension panics in run_cli"),
+            ["history", read @ ..] => match history::Read::parse(read) {
+                Some(read) => read.cli(&self.control.creation, &invocation.actor),
+                None => CliOutput::failure(
+                    2,
+                    "history runs <from> <to> | events <run> | steering <run>\n",
+                ),
+            },
             _ => CliOutput::failure(2, "unknown command\n"),
         }
     }

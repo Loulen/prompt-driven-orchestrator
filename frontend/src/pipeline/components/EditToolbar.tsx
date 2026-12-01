@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Bot,
   FilePlus,
   Info,
@@ -14,7 +15,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { IconButton, Tooltip } from "../../shared/ui/kit";
+import { Button, IconButton, Tooltip } from "../../shared/ui/kit";
+import { usePipelineLinkBack } from "../../shared/extensions/pipelineLinkReturn";
 import { ReviewIcon } from "../../shared/ui/brand/AccentIcons";
 import type { PendingTone } from "../../review/model/commentStatus";
 import type { RunState } from "../../shared/generated/RunState";
@@ -117,8 +119,18 @@ export default function EditToolbar({ onAddNode, onAddNote, onAddNodeFromYaml, l
   const leadingGroup = !readOnly || runEdit != null || finishedRun;
   const sep = <span className="cv-tb__sep" aria-hidden />;
 
+  const linkBack = usePipelineLinkBack();
   return (
     <div className="cv-tb" role="toolbar" aria-label="Canvas tools" data-testid="edit-toolbar">
+      {/* MT-15: over a template a Pipeline link opened, the way back leads the bar. */}
+      {linkBack && (
+        <>
+          <Button tone="ghost" size="sm" icon={ArrowLeft} onClick={linkBack.back} data-testid="pipeline-link-back">
+            {linkBack.label}
+          </Button>
+          {sep}
+        </>
+      )}
       {/* ADR-0085: the « Edit » control of a Run leads the bar. */}
       {runEdit && (
         <>

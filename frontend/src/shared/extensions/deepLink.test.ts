@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { formatDeepLink, formatNodeLink, formatRunLink, isDeepLink, isRunLink, parseDeepLink, parseRunLink, parseRunTarget } from "./deepLink";
+import {
+  formatDeepLink,
+  formatNodeLink,
+  formatPipelineLink,
+  formatRunLink,
+  formatStatsTabLink,
+  isDeepLink,
+  isPipelineLink,
+  isRunLink,
+  parseDeepLink,
+  parsePipelineLink,
+  parseRunLink,
+  parseRunTarget,
+  parseStatsTabLink,
+} from "./deepLink";
 import { extensionUiModule } from "./uiModule";
 
 describe("a deep link", () => {
@@ -34,6 +48,30 @@ describe("a deep link", () => {
     expect(isDeepLink(link)).toBe(true);
     expect(isDeepLink("/#/ext/demo/topbar/end")).toBe(true);
     expect(isDeepLink("https://example.com/#/ext/demo")).toBe(false);
+  });
+});
+
+describe("a link toward an extension's Stats tab", () => {
+  it("names the extension and the path handed to its tab", () => {
+    expect(parseStatsTabLink("#/ext/trust/stats/tab/foo/bar")).toEqual({ extension: "trust", path: "foo/bar" });
+    expect(parseStatsTabLink("http://localhost:6280/#/ext/trust/stats/tab")).toEqual({ extension: "trust", path: "" });
+    expect(parseStatsTabLink("/#/ext/trust/stats/tab/")).toEqual({ extension: "trust", path: "" });
+  });
+
+  it("is no link toward a page, and a page's link is no Stats tab", () => {
+    expect(parseDeepLink("#/ext/trust/stats/tab/foo")?.location).toBeNull();
+    expect(parseStatsTabLink("#/ext/demo/topbar/end/stats/tab")).toBeNull();
+    expect(parseStatsTabLink("#/ext/trust/stats/tabs/foo")).toBeNull();
+    expect(parseStatsTabLink("#/ext/trust")).toBeNull();
+    expect(parseStatsTabLink("#/runs/r1")).toBeNull();
+  });
+
+  it("round-trips through its written form, and is followed as a deep link", () => {
+    const link = formatStatsTabLink("trust", "/delivery pipeline");
+    expect(link).toBe("#/ext/trust/stats/tab/delivery%20pipeline");
+    expect(parseStatsTabLink(link)).toEqual({ extension: "trust", path: "delivery pipeline" });
+    expect(formatStatsTabLink("trust")).toBe("#/ext/trust/stats/tab");
+    expect(isDeepLink(link)).toBe(true);
   });
 });
 
@@ -88,6 +126,36 @@ describe("a link toward a Run", () => {
     expect(isRunLink("#/ext/demo")).toBe(false);
     expect(isDeepLink("#/runs/r1")).toBe(false);
     expect(parseDeepLink("#/runs/r1")).toBeNull();
+  });
+});
+
+describe("a link toward a Pipeline", () => {
+  it("names the Pipeline, however it is written", () => {
+    expect(parsePipelineLink("#/pipelines/delivery")).toBe("delivery");
+    expect(parsePipelineLink("http://localhost:5272/#/pipelines/delivery/")).toBe("delivery");
+    expect(parsePipelineLink("/#/pipelines/delivery")).toBe("delivery");
+    expect(parsePipelineLink("#/pipelines/")).toBeNull();
+    expect(parsePipelineLink("#/pipelines/a/b")).toBeNull();
+    expect(parsePipelineLink("#/pipelines/%E0%A4%A")).toBeNull();
+    expect(parsePipelineLink("#/runs/r1")).toBeNull();
+  });
+
+  it("percent-encodes the name: spaces, slashes and accents round-trip", () => {
+    expect(formatPipelineLink("delivery")).toBe("#/pipelines/delivery");
+    expect(formatPipelineLink("plan & ship")).toBe("#/pipelines/plan%20%26%20ship");
+    expect(formatPipelineLink("team/déploiement")).toBe("#/pipelines/team%2Fd%C3%A9ploiement");
+    for (const name of ["plan & ship", "team/déploiement", "100% sûr", "a#b?c"]) {
+      expect(parsePipelineLink(formatPipelineLink(name))).toBe(name);
+    }
+  });
+
+  it("is a link of its own, handed to the extensions by the shared module", () => {
+    expect(isPipelineLink("#/pipelines/delivery")).toBe(true);
+    expect(isPipelineLink("/#/pipelines/delivery")).toBe(true);
+    expect(isPipelineLink("#/runs/r1")).toBe(false);
+    expect(isDeepLink("#/pipelines/delivery")).toBe(false);
+    expect(isRunLink("#/pipelines/delivery")).toBe(false);
+    expect(extensionUiModule.pipelineLink).toBe(formatPipelineLink);
   });
 });
 

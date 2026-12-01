@@ -13,7 +13,9 @@
 //! observe who starts a session, takes control of its terminal and when it
 //! ends ([`SessionEvent`]), suspend a Trigger, see a Run as people do: who
 //! has it open ([`Presence`]), what it cost ([`RunCost`]) and how it and its
-//! Nodes are named ([`RunNames`]), and have the core
+//! Nodes are named ([`RunNames`]), read the history of the Runs (the Runs of
+//! a period, [`HistoricRun`], their events, [`RunEvent`], and their Messages
+//! de pilotage, [`NodeSteering`]), and have the core
 //! hold agents and shells outside any Run ([`HostedSession`]), answer a Node
 //! that waits for a person on behalf of an Actor ([`NodeWrite`]) and lead a
 //! person to a Node ([`node_link`]), and offer Destinations de bug report
@@ -63,11 +65,14 @@ mod hosted;
 mod hosted_event;
 mod launch;
 mod manifest;
+mod neutral_host;
 mod node_write;
 mod operation;
 mod public_url;
 mod run_creation;
+mod run_history;
 mod run_view;
+mod scenario_verdict;
 mod session;
 mod skill;
 mod ui;
@@ -85,7 +90,7 @@ pub use event::{OperationApplied, OPERATION_APPLIED};
 pub use extension::{Extension, RequestParts};
 pub use extension_event::{ExtensionEvent, EXTENSION_EVENT};
 pub use git_operation::{GitEnv, GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
-pub use host::{Host, NeutralHost};
+pub use host::Host;
 pub use hosted::{
     EndReason, HostedConfig, HostedFolder, HostedGesture, HostedKind, HostedRefusal, HostedSession,
     HostedState, LiveArtifact, OpenSession, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM,
@@ -97,6 +102,7 @@ pub use hosted_event::{
 };
 pub use launch::{NodeEnv, NodeKind, NodeLaunch, TriggerProvenance, TriggerRef};
 pub use manifest::Manifest;
+pub use neutral_host::NeutralHost;
 pub use node_write::{
     node_link, run_link, NodeNotWritten, NodeWrite, NodeWriting, NodeWritten, NODE_NOT_WAITING,
     NODE_NOT_WAITING_MESSAGE, NODE_WRITE_FAILED, NODE_WRITE_INVALID, NODE_WRITE_MAX_BYTES,
@@ -105,10 +111,15 @@ pub use node_write::{
 pub use operation::{Operation, ResourceKind, Verb};
 pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
+pub use run_history::{
+    HistoricRun, HistoryRead, HistoryUnread, NodeSteering, RunEvent, RunEventsRead, RunPeriod,
+    RunSteeringRead, RunsRead,
+};
 pub use run_view::{
     Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
+pub use scenario_verdict::{PassageVerdict, ScenarioVerdict, SCENARIO_VERDICT_RECORDED};
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
     SESSION_STARTED, SESSION_TAKEN_OVER,
@@ -159,5 +170,10 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`;
 /// 0.38 only added `Host::run_worktree` and `RunWorktree`; 0.40 only added
 /// `Host::public_url`, `PublicUrlRead` and `DEFAULT_PUBLIC_URL`, and,
-/// on the wire, `UiContribution::hidden_by_default`).
+/// on the wire, `UiContribution::hidden_by_default`; 0.41 only added the
+/// history of the Runs (`Host::runs`, `Host::run_events`, `Host::run_steering`
+/// and their types), `StatsTabContext::path`, the skills of the `node/config`
+/// context, the `scenario_verdict_recorded`
+/// event with `RunEvent::scenario_verdict()`, `ScenarioVerdict` and
+/// `PassageVerdict`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

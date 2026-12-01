@@ -53,6 +53,55 @@ pub fn node_defs_from_payload(payload: &Value) -> BTreeMap<String, NodeDefSnapsh
     defs
 }
 
+/// What one `NodeStarted` froze of its attempt, the Run's snapshot standing
+/// in for a field an older payload lacks: the one reading Stats › Performance
+/// and the history of the Runs (MT-3) share, so both classify an attempt alike.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeStartFields {
+    pub node_type: String,
+    /// #653/ADR-0060: where its sessions live.
+    pub isolated: bool,
+    /// #588: frozen on every `NodeStarted` since; `false` before.
+    pub interactive: bool,
+    /// #810, the snapshot's (#723) before.
+    pub orchestrator: bool,
+    /// `claude` when none is frozen.
+    pub harness: String,
+    pub session_id: Option<String>,
+}
+
+impl NodeStartFields {
+    pub fn read(frozen: Option<&Value>, def: Option<&NodeDefSnapshot>) -> Self {
+        let field = |key: &str| frozen.and_then(|p| p.get(key));
+        let text = |key: &str| {
+            field(key)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        Self {
+            node_type: field("node_type")
+                .and_then(Value::as_str)
+                .or_else(|| def.map(|d| d.node_type.as_str()))
+                .unwrap_or("")
+                .to_string(),
+            isolated: field("isolated_worktree")
+                .and_then(Value::as_bool)
+                .or_else(|| def.map(|d| d.isolated))
+                .unwrap_or(false),
+            interactive: field("interactive")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            orchestrator: field("orchestrator")
+                .and_then(Value::as_bool)
+                .or_else(|| def.map(|d| d.orchestrator))
+                .unwrap_or(false),
+            harness: text("harness").unwrap_or_else(|| pdo_harness::registry::CLAUDE.to_string()),
+            session_id: text("session_id"),
+        }
+    }
+}
+
 pub fn looks_like_opaque_id(stem: &str) -> bool {
     let is_uuid = stem.len() == 36
         && stem.as_bytes().iter().enumerate().all(|(i, b)| match i {

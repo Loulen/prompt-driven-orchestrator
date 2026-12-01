@@ -46,7 +46,10 @@
 //!   an action whose `when` never holds. The page, at `screens/alpha` and
 //!   `screens/beta`, sets the title and the icon of the shell's header per
 //!   route; `screens/beta` shows a read-only Banner with a lock (0.20); its
-//!   body shows a text kept in a yjs document, the front's own yjs (0.20). At
+//!   body shows a text kept in a yjs document, the front's own yjs (0.20), and
+//!   a « Modified » switch that poses the page's close guard (0.39,
+//!   `shell.setCloseGuard`): ✕, Escape or another surface then opens the
+//!   page's own confirmation, « Close the test page without saving? ». At
 //!   the path `new-run` (0.22), it opens the core's New Run through `openNewRun`
 //!   of `@pdo/extension-ui`, prefilled with its fields (Projet, repositories,
 //!   name, prompt, and `cle`, the data of its `run/new` section, which starts

@@ -10,6 +10,7 @@ import {
   Banner,
   Button,
   Chip,
+  ConfirmDialog,
   copyToClipboard,
   EmptyState,
   IconButton,
@@ -24,6 +25,7 @@ import {
   SessionTabs,
   SessionTerminal,
   SessionWaiting,
+  Switch,
   TerminalZoom,
   toast,
   useActorDisplays,
@@ -201,12 +203,41 @@ export function TestPage({ context, navigate, shell }) {
   React.useEffect(() => {
     if (screen) shell?.setTitle?.(screen.title, screen.icon);
   }, [shell, screen]);
+  const guard = useModifiedGuard(shell);
+  let body;
   if (path === "hosted" || path.startsWith("hosted/")) {
-    return h(HostedSessionDemo, { agent: path === "hosted/agent" });
-  }
-  if (screen) return h(TestScreen, { path, navigate });
-  if (path === "new-run") return h(NewRunDemo);
-  return h(TestPageBody, { context, navigate, path });
+    body = h(HostedSessionDemo, { agent: path === "hosted/agent" });
+  } else if (screen) body = h(TestScreen, { path, navigate });
+  else if (path === "new-run") body = h(NewRunDemo);
+  else body = h(TestPageBody, { context, navigate, path, guard });
+  return h(React.Fragment, null, body, guard.dialog);
+}
+
+// The page's close guard (IIP-11): « Modified », the page guards its close
+// behind its own confirmation, which resolves the guard with the answer.
+function useModifiedGuard(shell) {
+  const [modified, setModified] = React.useState(false);
+  const [asking, setAsking] = React.useState(null);
+  React.useEffect(() => {
+    if (!shell?.setCloseGuard) return;
+    shell.setCloseGuard(modified ? () => new Promise((resolve) => setAsking({ resolve })) : null);
+  }, [shell, modified]);
+  const answer = (closes) => {
+    asking?.resolve(closes);
+    setAsking(null);
+  };
+  const dialog =
+    asking &&
+    h(ConfirmDialog, {
+      title: "Close the test page without saving?",
+      consequence: "Your changes are lost",
+      actionLabel: "Close without saving",
+      cancelLabel: "Keep editing",
+      danger: true,
+      onClose: () => answer(false),
+      onConfirm: () => answer(true),
+    });
+  return { modified, setModified, dialog };
 }
 
 // Two routes of the test page, each a screen of its own (API 0.20): its title
@@ -264,7 +295,7 @@ function useYjsText() {
   }, []);
 }
 
-function TestPageBody({ context, navigate, path }) {
+function TestPageBody({ context, navigate, path, guard }) {
   const run = context?.run ?? null;
   const project = context?.project ?? null;
   const stream = useProbedStream();
@@ -272,6 +303,12 @@ function TestPageBody({ context, navigate, path }) {
   return h(
     "div",
     { style: { ...box, padding: "20px 28px" }, "data-testid": "test-extension-page" },
+    h(
+      "div",
+      { "data-testid": "test-page-modified", style: { display: "flex", gap: "8px", alignItems: "center" } },
+      h(Switch, { label: "Modified", checked: guard.modified, onChange: guard.setModified }),
+      h("span", null, guard.modified ? "Modified: closing asks first" : "Not modified"),
+    ),
     h("p", { "data-testid": "test-page-yjs" }, `Yjs: ${yjs}`),
     h("p", { "data-testid": "test-page-run" }, run ? `Run ${run.id} (${run.status})` : "No Run selected"),
     h("p", { "data-testid": "test-page-project" }, project ? `Project ${project.name}` : "No Project"),

@@ -28,7 +28,7 @@ export function useSettingsExtensionPages({
   open: boolean;
   category: string;
   setCategory: (id: string) => void;
-  /** What the page's `shell.close()` does: the surface's guarded close. */
+  /** What the page's `shell.close()` does: the surface's close (the page's guard is not asked). */
   requestClose: () => void;
 }) {
   const pages = useSettingsPages();
@@ -57,7 +57,7 @@ export function useSettingsExtensionPages({
   // What a page may do with the Settings header; the same object for the page's
   // lifetime, so it can sit in an effect's dependencies. The header keeps the
   // Settings' title: `setTitle` changes nothing there.
-  const shell = useMemo<PageShell>(
+  const shell = useMemo<Omit<PageShell, "setCloseGuard">>(
     () => ({ setBreadcrumb, setActions, setTitle: () => {}, close: () => requestCloseRef.current() }),
     [],
   );

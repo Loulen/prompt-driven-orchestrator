@@ -64,6 +64,7 @@ export default function AwaitingBanner({
   let title: string;
   let text: string | undefined;
   let quote = false;
+  let wrapText = false;
   let actions: React.ReactNode = null;
   // What to do, in the tooltip: the banner itself says the fact only.
   let hint: string | null = null;
@@ -114,6 +115,8 @@ export default function AwaitingBanner({
     // terminal below.
     title = awaiting?.dialog?.title ?? "Awaiting you";
     text = awaiting?.message ?? undefined;
+    // What to answer is read whole, never cut by a narrow panel.
+    wrapText = true;
     hint = replyHint(terminalLive, terminalSpectating, awaiting?.dialog?.hint ?? "Answer in the terminal to resume.");
   } else {
     // `declared` — with or without a message.
@@ -128,6 +131,7 @@ export default function AwaitingBanner({
       title={title}
       text={text}
       quote={quote}
+      wrapText={wrapText}
       aside={waitingLabel && <span data-testid="awaiting-banner-since">{waitingLabel}</span>}
       actions={actions}
       testId="awaiting-banner"

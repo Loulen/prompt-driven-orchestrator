@@ -5,6 +5,12 @@
 //!
 //! One declaration per Tentative: once answered, a dialog still printed on the
 //! screen (a terminal that does not redraw) declares nothing again.
+//!
+//! An answer may exit the harness (Claude Code's « 2 »): its session ends on
+//! the dialog, and the node fails ([`exited_on_dialog`]), never interrupted as
+//! a session that died under its work.
+
+use std::time::{Duration, SystemTime};
 
 use pdo_harness::probes::HarnessDialog;
 
@@ -26,6 +32,108 @@ pub fn awaiting_payload(dialog: &HarnessDialog) -> serde_json::Value {
             "summary": dialog.summary,
         },
     })
+}
+
+/// The machine slug of a node whose harness exited on its dialog's answer.
+pub const REASON_DIALOG_EXIT: &str = "harness_dialog_exit";
+
+/// How long after the wait on its dialog lifted the end of a session is still
+/// its harness exiting on the answer: the answer takes the dialog off the
+/// screen (the watch lifts the wait) a moment before the harness exits.
+pub const EXIT_ON_ANSWER: Duration = Duration::from_secs(10);
+
+/// The dialog (its one-clause summary) the harness of `(node_id, iter)` exited
+/// on, its session ended at `ended_at`: the Tentative still waits on it, or
+/// its wait lifted less than [`EXIT_ON_ANSWER`] before. `None`: the session
+/// died under its work, an incident.
+pub fn exited_on_dialog(
+    events: &[Event],
+    node_id: &str,
+    iter: i64,
+    ended_at: SystemTime,
+) -> Option<String> {
+    enum Wait {
+        None,
+        Open(String),
+        Lifted(String, Option<SystemTime>),
+    }
+    let wait = events
+        .iter()
+        .filter(|e| e.node_id.as_deref() == Some(node_id) && e.iter.unwrap_or(1) == iter)
+        .fold(Wait::None, |wait, e| match (&e.kind, wait) {
+            (EventKind::NodeStarted, _) => Wait::None,
+            (EventKind::NodeAwaitingUser, _) => dialog_summary(e).map_or(Wait::None, Wait::Open),
+            (EventKind::NodeResumed, Wait::Open(summary)) => Wait::Lifted(summary, at(&e.ts)),
+            (_, wait) => wait,
+        });
+    match wait {
+        Wait::Open(summary) => Some(summary),
+        Wait::Lifted(summary, Some(lifted))
+            if ended_at
+                .duration_since(lifted)
+                .map_or(true, |d| d <= EXIT_ON_ANSWER) =>
+        {
+            Some(summary)
+        }
+        _ => None,
+    }
+}
+
+/// The summary of the dialog a `NodeAwaitingUser` declared a wait on, if its
+/// cause is a harness's dialog.
+fn dialog_summary(e: &Event) -> Option<String> {
+    let payload = e.payload.as_ref()?;
+    if payload.get("cause").and_then(|c| c.as_str()) != Some(AWAITING_CAUSE_HARNESS_DIALOG) {
+        return None;
+    }
+    Some(
+        payload
+            .pointer("/dialog/summary")
+            .and_then(|s| s.as_str())
+            .unwrap_or("its harness asked a question at start")
+            .to_string(),
+    )
+}
+
+fn at(ts: &str) -> Option<SystemTime> {
+    chrono::DateTime::parse_from_rfc3339(ts)
+        .ok()
+        .map(|t| t.with_timezone(&chrono::Utc).into())
+}
+
+/// The events of `(node_id, iter)` of `run_id`, its harness exited on the
+/// dialog `summary` says: the node fails, saying what was asked and how to be
+/// asked again; the Run parks on its user with the same words, as every
+/// runtime give-up does (ADR-0049).
+pub fn dialog_exit_events(run_id: &str, node_id: &str, iter: i64, summary: &str) -> [Event; 2] {
+    let told = format!("{summary}, and the answer exited it · restart the node to be asked again");
+    let event = |kind, node: Option<&str>, payload| Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind,
+        node_id: node.map(String::from),
+        iter: node.map(|_| iter),
+        payload: Some(payload),
+    };
+    [
+        event(
+            EventKind::NodeFailed,
+            Some(node_id),
+            serde_json::json!({
+                "reason": format!("{REASON_DIALOG_EXIT}: {told}"),
+                "reason_code": REASON_DIALOG_EXIT,
+            }),
+        ),
+        event(
+            EventKind::RunInterrupted,
+            None,
+            crate::domain::projection::interrupt_payload(
+                REASON_DIALOG_EXIT,
+                format!("{REASON_DIALOG_EXIT}: {node_id}: {told}"),
+            ),
+        ),
+    ]
 }
 
 /// What a watched Tentative's node is, as far as its dialog cares.
@@ -265,6 +373,84 @@ mod tests {
         assert_eq!(
             next_step(&DialogFacts::AwaitingOther, None, false),
             DialogStep::Done
+        );
+    }
+
+    fn at_secs(ts: &str) -> SystemTime {
+        at(ts).unwrap()
+    }
+
+    fn resumed_at(ts: &str) -> Event {
+        let mut e = event(
+            EventKind::NodeResumed,
+            Some(serde_json::json!({ "source": SOURCE_DIALOG_ANSWERED })),
+        );
+        e.ts = ts.into();
+        e
+    }
+
+    #[test]
+    fn a_session_ending_on_its_dialog_exited_on_it() {
+        let summary = "Claude Code asks to trust your organization's managed settings";
+        let end = at_secs("2026-12-01T00:00:30Z");
+        // Still waiting: the answer exited the harness.
+        let events = log(vec![declared()]);
+        assert_eq!(
+            exited_on_dialog(&events, "n", 1, end).as_deref(),
+            Some(summary)
+        );
+        // The dialog left the screen just before the harness exited.
+        let events = log(vec![declared(), resumed_at("2026-12-01T00:00:25Z")]);
+        assert_eq!(
+            exited_on_dialog(&events, "n", 1, end).as_deref(),
+            Some(summary)
+        );
+    }
+
+    #[test]
+    fn a_session_dying_under_its_work_did_not_exit_on_a_dialog() {
+        let end = at_secs("2026-12-01T00:10:00Z");
+        // Answered long before: the harness worked, then died.
+        let events = log(vec![declared(), resumed_at("2026-12-01T00:00:25Z")]);
+        assert_eq!(exited_on_dialog(&events, "n", 1, end), None);
+        // No dialog at all, or another cause of wait.
+        assert_eq!(exited_on_dialog(&log(vec![]), "n", 1, end), None);
+        let question = event(
+            EventKind::NodeAwaitingUser,
+            Some(serde_json::json!({ "cause": "declared", "message": "Colour?" })),
+        );
+        assert_eq!(exited_on_dialog(&log(vec![question]), "n", 1, end), None);
+        // A dialog of an older Tentative says nothing of the restarted one.
+        let events = log(vec![declared(), started(2)]);
+        assert_eq!(exited_on_dialog(&events, "n", 1, end), None);
+    }
+
+    #[test]
+    fn the_exit_on_a_dialog_fails_the_node_and_parks_the_run_saying_what_was_asked() {
+        let summary = "Claude Code asks to trust your organization's managed settings";
+        let mut events = log(vec![declared()]);
+        events.extend(dialog_exit_events("r", "n", 1, summary));
+        let run = project(&events).unwrap();
+        let node = &run.nodes["n"];
+        assert_eq!(node.status, NodeStatus::Failed);
+        assert_eq!(
+            node.failure_reason.as_deref(),
+            Some(
+                "harness_dialog_exit: Claude Code asks to trust your organization's managed \
+                 settings, and the answer exited it · restart the node to be asked again"
+            )
+        );
+        assert_eq!(run.status, crate::domain::state::RunStatus::AwaitingUser);
+        assert_eq!(
+            run.awaiting_reason_code.as_deref(),
+            Some(REASON_DIALOG_EXIT)
+        );
+        assert_eq!(
+            run.awaiting_reason.as_deref(),
+            Some(
+                "harness_dialog_exit: n: Claude Code asks to trust your organization's managed \
+                 settings, and the answer exited it · restart the node to be asked again"
+            )
         );
     }
 

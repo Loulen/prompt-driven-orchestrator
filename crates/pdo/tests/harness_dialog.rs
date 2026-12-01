@@ -3,7 +3,8 @@
 //! within seconds with the cause `harness_dialog` and the banner's words; the
 //! answer takes the dialog off the screen, the node resumes and completes. On
 //! the embedded Runner and on a Runner an extension provides; a node without
-//! a dialog is not affected.
+//! a dialog is not affected. The answer that exits the harness (« 2 ») fails
+//! the node and parks the Run, saying what was asked.
 
 use std::path::Path;
 use std::time::Duration;
@@ -28,6 +29,57 @@ fn dialog_agent(answer: &Path) -> String {
          pdo complete; exec sleep 600",
         answer = answer.display()
     )
+}
+
+/// The agent of [`dialog_agent`], whose answer `2` exits it at once, as
+/// Claude Code exits on « No, exit Claude Code ».
+fn exiting_dialog_agent(answer: &Path) -> String {
+    format!(
+        "printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\
+         \\n 1. Yes, I trust these settings\\n 2. No, exit Claude Code\\n'; \
+         while [ ! -f {answer} ]; do sleep 0.2; done; exit 1",
+        answer = answer.display()
+    )
+}
+
+/// Past the liveness sweep's 30 s: the embedded Runner's death is the sweep's.
+const PAST_THE_SWEEP: Duration = Duration::from_secs(50);
+
+async fn fails_once_the_answer_exits_the_harness(daemon: &TestDaemon, answer: &Path) {
+    let run_id = create_run(daemon).await;
+    wait_for(daemon, &run_id, "w awaiting", WITHIN_SECONDS, |r| {
+        r["nodes"]["w"]["awaiting"]["cause"] == "harness_dialog"
+    })
+    .await;
+    std::fs::write(answer, "2").unwrap();
+    let run = wait_for(daemon, &run_id, "w failed", PAST_THE_SWEEP, |r| {
+        r["nodes"]["w"]["status"] == "failed" || r["nodes"]["w"]["status"] == "interrupted"
+    })
+    .await;
+    assert_eq!(run["nodes"]["w"]["status"], "failed", "{run:#}");
+    let reason = run["nodes"]["w"]["failure_reason"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        reason.starts_with(
+            "harness_dialog_exit: Claude Code asks to trust your organization's managed settings"
+        ),
+        "{run:#}"
+    );
+    assert!(!reason.contains("logged in"), "{reason}");
+    // A runtime give-up parks the Run on its user (ADR-0049), saying why.
+    assert_eq!(run["status"], "awaiting_user", "{run:#}");
+    assert_eq!(
+        run["awaiting_reason_code"], "harness_dialog_exit",
+        "{run:#}"
+    );
+    assert!(
+        run["awaiting_reason"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("harness_dialog_exit: w: Claude Code asks"),
+        "{run:#}"
+    );
 }
 
 async fn awaits_on_the_dialog_then_resumes_once_answered(daemon: &TestDaemon, answer: &Path) {
@@ -99,6 +151,28 @@ async fn a_node_blocked_on_its_harness_dialog_awaits_you_then_resumes_on_a_provi
     let answer = answers.path().join("answer");
     let f = agent_fixture(&dialog_agent(&answer)).await;
     awaits_on_the_dialog_then_resumes_once_answered(&f.daemon, &answer).await;
+}
+
+#[tokio::test]
+async fn the_answer_exiting_the_harness_fails_the_node_on_the_embedded_runner() {
+    let answers = tempfile::tempdir().unwrap();
+    let answer = answers.path().join("answer");
+    ensure_pdo_on_path();
+    let daemon = TestDaemon::spawn_with_override(
+        seed(AGENT_YAML, vec![("w", "do it".to_string())]),
+        Some(exiting_dialog_agent(&answer)),
+    )
+    .await
+    .unwrap();
+    fails_once_the_answer_exits_the_harness(&daemon, &answer).await;
+}
+
+#[tokio::test]
+async fn the_answer_exiting_the_harness_fails_the_node_on_a_provided_runner() {
+    let answers = tempfile::tempdir().unwrap();
+    let answer = answers.path().join("answer");
+    let f = agent_fixture(&exiting_dialog_agent(&answer)).await;
+    fails_once_the_answer_exits_the_harness(&f.daemon, &answer).await;
 }
 
 #[tokio::test]

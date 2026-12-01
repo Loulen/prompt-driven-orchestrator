@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use super::detector::*;
 use crate::domain::event::{self, EventKind};
+use crate::domain::harness_dialog::{dialog_exit_events, exited_on_dialog};
 
 /// Injected I/O for [`assess_node`]. The impure sweep layer ([`crate::lib`])
 /// implements this against tmux + the filesystem for one running node; unit
@@ -271,10 +272,22 @@ pub fn assess_node(
                 .transcript_tail()
                 .and_then(|tail| pdo_harness::probes::hard_error(harness, &tail.text));
         }
-        attach_diagnostics(&mut events, &diag);
         let closed_at = probes.session_closed_at();
-        if let Some(lived) = lifetime(prior_events, node_id, iter, closed_at, now) {
-            tell_early_death(&mut events, lived);
+        // CORE-400: the answer to its harness's dialog exited it (« 2 »): the
+        // node fails and the Run parks, saying so — no incident, no
+        // early-death hint.
+        if let Some(summary) =
+            exited_on_dialog(prior_events, node_id, iter, closed_at.unwrap_or(now))
+        {
+            let [failed, parked] = dialog_exit_events(run_id, node_id, iter, &summary);
+            events = vec![failed];
+            attach_diagnostics(&mut events, &diag);
+            events.push(parked);
+        } else {
+            attach_diagnostics(&mut events, &diag);
+            if let Some(lived) = lifetime(prior_events, node_id, iter, closed_at, now) {
+                tell_early_death(&mut events, lived);
+            }
         }
         return Assessment {
             detection,

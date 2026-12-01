@@ -4,7 +4,7 @@ import { toneColor, type StatusTone } from "../../../shared/ui/kit/tones";
 
 /**
  * One banner of the node panel: a tinted line with the status icon, a short
- * fact, the detail truncated (whole in the tooltip) and its actions at the
+ * fact, the detail truncated (whole in the tooltip; wrapped with `wrapText`) and its actions at the
  * right; `children` — a list of violations, of missing outputs — under it.
  */
 export default function NodeBanner({
@@ -12,6 +12,7 @@ export default function NodeBanner({
   title,
   text,
   quote = false,
+  wrapText = false,
   aside,
   actions,
   testId,
@@ -24,6 +25,9 @@ export default function NodeBanner({
   text?: ReactNode;
   /** The detail is the agent's own words: drawn in the main ink. */
   quote?: boolean;
+  /** The detail is an instruction to read whole: it wraps instead of being
+   *  truncated (CORE-400, a harness's dialog says what to answer). */
+  wrapText?: boolean;
   /** A small mono figure before the actions (how long it has waited). */
   aside?: ReactNode;
   actions?: ReactNode;
@@ -51,7 +55,7 @@ export default function NodeBanner({
         {text != null && text !== "" && <span className="sr-only"> — </span>}
         {text != null && text !== "" && (
           <span
-            className={`d-banner__text${quote ? " ri-banner__quote" : ""}`}
+            className={`d-banner__text${quote ? " ri-banner__quote" : ""}${wrapText ? " ri-banner__text--wrap" : ""}`}
             title={tooltip}
             data-testid={testId ? `${testId}-message` : undefined}
           >

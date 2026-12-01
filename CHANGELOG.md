@@ -78,8 +78,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   provided one (cause `harness_dialog`). The first dialog recognized is Claude Code's trust of an
   organization's managed settings: the node's banner reads "Claude Code is asking you · Trust your
   organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal", the Run's Info tab
-  "Awaiting you" with the node's name. Answering in the node's terminal resumes it; 2 exits the
-  harness and the node then fails. PDO never answers in your place. Waiting alerts and Stats ›
+  "Awaiting you" with the node's name; the banner wraps so what to answer stays readable. Answering
+  in the node's terminal resumes it; 2 exits the harness and the node then fails (reason
+  `harness_dialog_exit`, the Run waits for you with the same words, never as a session that died).
+  PDO never answers in your place. Waiting alerts and Stats ›
   Performance count it as a wait.
 
 ## 2.100.0

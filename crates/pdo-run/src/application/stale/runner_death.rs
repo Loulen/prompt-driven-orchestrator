@@ -1,7 +1,10 @@
 //! A session death a Runner told (`SessionEnded`, CORE-399): the same verdict
 //! as the liveness sweep's (ADR-0032, ADR-0049: the node `Interrupted`, its
 //! session reaped, its slot freed), with the cause the Runner read (exit
-//! status, last lines), and without waiting for the next sweep.
+//! status, last lines), and without waiting for the next sweep. A harness that
+//! exited on the answer to its dialog fails its node instead (CORE-400).
+
+use std::time::SystemTime;
 
 use pdo_runner::AttemptKey;
 use tracing::{info, warn};
@@ -14,6 +17,7 @@ use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::scheduler::stall::reconcile_run_level_stall;
 use crate::domain::attempt::current_attempt;
 use crate::domain::event::{Event, EventKind};
+use crate::domain::harness_dialog::{dialog_exit_events, exited_on_dialog};
 use crate::domain::{projection, state};
 use crate::Runs;
 
@@ -78,13 +82,29 @@ pub async fn end_dead_session(runs: &Runs, key: &AttemptKey, reason: &str) -> De
     }
     // `append_event` re-validates against the state as it is now: a node that
     // settled meanwhile never receives it (a refusal, not a failure).
-    if let Err(e) = append_event(runs, &death_event(key, reason)).await {
+    // CORE-400: the answer to its harness's dialog exited it: the node fails
+    // and the Run parks, saying so.
+    let (event, parked) = match exited_on_dialog(&events, &key.node_id, key.iter, SystemTime::now())
+    {
+        Some(summary) => {
+            let [failed, parked] =
+                dialog_exit_events(&key.run_id, &key.node_id, key.iter, &summary);
+            (failed, Some(parked))
+        }
+        None => (death_event(key, reason), None),
+    };
+    if let Err(e) = append_event(runs, &event).await {
         warn!("{key}: the session death was not recorded: {e}");
         return if still_applies(runs, key).await {
             DeathApplied::Failed
         } else {
             DeathApplied::Moot
         };
+    }
+    if let Some(parked) = parked {
+        if let Err(e) = append_event(runs, &parked).await {
+            warn!("{key}: the Run was not parked on the harness's exit: {e}");
+        }
     }
     info!("{key}: session died on its Runner — {reason}");
     let repo_root = effective_repo_root(runs, &run);

@@ -149,6 +149,8 @@
 .ri-banner { border-bottom: 1px solid var(--line-soft); }
 .ri-banner .d-banner { padding-right: var(--g-2); }
 .ri-banner__quote { color: var(--text); }
+/* An instruction read whole (CORE-400): wraps under its own start, never cut. */
+.ri-banner .d-banner__text.ri-banner__text--wrap { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .ri-banner__since { flex: none; font-family: var(--font-code); font-size: var(--fs-2xs); color: var(--text-3); }
 .ri-banner__list {
   margin: 0;

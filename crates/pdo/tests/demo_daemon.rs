@@ -37,6 +37,9 @@
 //! - `PDO_DEMO_B_PANELS`: how many sections B contributes to `a/panneau`, `1`
 //!   by default (`POST /ext/b/panels {"count": n}` switches it while the
 //!   daemon runs). Its ids are the interop peers': not with `PDO_TEST_INTEROP`.
+//! - `PDO_PUBLIC_URL`: the environment tier of the Public URL, read as by
+//!   `pdo daemon` (`pdo ext test public-url` answers it while no setting is
+//!   stored).
 //!
 //! - `PDO_TEST_NODE_ENV`: the variables the test extension adds to every Node
 //!   (API 0.8), `NAME=value` pairs separated by commas (`FIXTURE_HELLO=monde`);

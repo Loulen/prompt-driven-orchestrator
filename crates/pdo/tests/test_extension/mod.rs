@@ -152,6 +152,9 @@
 //!   board », the board alone for the Actor `guest`; each report kept and
 //!   answered `BUG-<n>`, readable at `/ext/test/bug-reports/<n>`; `PUT
 //!   /ext/test/bug-reports/refusal` has it refuse them.
+//! - **`Host::public_url`** (API 0.40, `public_url.rs`): `GET
+//!   /ext/test/public-url` and `pdo ext test public-url` answer the
+//!   instance's Public URL, read again at each call.
 //! - [`SecondTestExtension`] (`test2`): a second extension with a section at
 //!   `project/edit`, a tab at `session/detail` and a global action of
 //!   `palette` ranked 1, so two extensions share a location, and its group
@@ -181,6 +184,7 @@ pub mod messages;
 pub mod node_write;
 pub mod palette;
 pub mod projets;
+pub mod public_url;
 mod routes;
 pub mod run_view;
 pub mod sessions;
@@ -1099,7 +1103,8 @@ impl Extension for TestExtension {
     }
 
     /// `echo <words…>` writes the words; `cat` its standard input; `exit
-    /// <code>` exits with it; each writes the Actor on stderr. `panic`
+    /// <code>` exits with it; each writes the Actor on stderr.
+    /// `public-url` writes the instance's Public URL (API 0.40). `panic`
     /// panics; anything else exits `2`.
     fn run_cli(&self, invocation: &CliInvocation) -> CliOutput {
         self.control
@@ -1118,6 +1123,7 @@ impl Extension for TestExtension {
                 Ok(code) => CliOutput::failure(code, actor),
                 Err(_) => CliOutput::failure(2, format!("`{code}` is not an exit code\n")),
             },
+            ["public-url"] => public_url::cli(&self.control.creation),
             ["panic"] => panic!("the test extension panics in run_cli"),
             _ => CliOutput::failure(2, "unknown command\n"),
         }

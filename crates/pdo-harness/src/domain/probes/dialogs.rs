@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn the_dialog_quoted_on_one_line_is_no_dialog() {
-        // The ticket as `pdo ext pm tache show` prints it, or source code.
+        // The ticket text as a tracker prints it, or source code.
         let ticket = "Premier dialogue reconnu : « Only accept if you trust your organization's IT \
                       administration… 1. Yes, I trust these settings / 2. No, exit Claude Code ».\n";
         assert!(shown_dialog(CLAUDE_DIALOGS, ticket).is_none());

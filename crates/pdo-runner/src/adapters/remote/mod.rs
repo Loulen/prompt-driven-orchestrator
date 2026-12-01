@@ -16,7 +16,7 @@ mod port;
 mod provided;
 mod runs;
 mod workspaces;
-pub(crate) use port::ALREADY_LAUNCHED;
+pub(crate) use port::{ALREADY_LAUNCHED, HARNESS_MISSING};
 mod tmux;
 
 use std::collections::HashMap;

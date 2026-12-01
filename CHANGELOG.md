@@ -54,6 +54,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   last pushed commit: the Runner resets its clone to the commit the daemon reset its mirror to
   (`PrepareRun::reset_to` on the runner contract): a commit it never pushed, and the files the
   node left untracked, are dropped.
+- A node whose session dies on a provided Runner (its agent exits, crashes or is killed) is
+  interrupted within seconds, as on the embedded Runner, instead of staying "running": its cause
+  gives the exit code (or the signal) and the last ~20 lines of its terminal, read on the Runner
+  (`session_died`). A session that ends after its `pdo complete` is no death.
+- A node whose harness is not installed on its provided Runner is interrupted at its launch with
+  "harness `<name>` not found on Runner <runner>" (`harness_binary_missing`). The daemon's own
+  `PATH` no longer decides for a Run that runs elsewhere.
 ## 2.100.0
 
 - Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,

@@ -1,5 +1,6 @@
 //! What the daemon knows of a Runner's sessions between two heartbeats: the
-//! probes the Runner sends, and how old they are. A Runner whose heartbeat is
+//! probes the Runner sends, and how old they are. A death the Runner reports
+//! after a session's launch is kept, however soon it came. A Runner whose heartbeat is
 //! late is never read as one whose sessions died: its probes answer
 //! « unknown », and the liveness sweep finds no death there.
 
@@ -15,9 +16,9 @@ pub struct ProbeCache {
     timeout: Duration,
     last_beat: Option<Instant>,
     sessions: HashMap<String, SessionProbe>,
-    /// When the daemon launched each session: a report the Runner built
-    /// before that launch says nothing of it.
-    launched_at: HashMap<String, Instant>,
+    /// When the daemon launched each session (and the wall clock then): a
+    /// report the Runner built before that launch says nothing of it.
+    launched_at: HashMap<String, (Instant, u64)>,
 }
 
 impl ProbeCache {
@@ -41,32 +42,44 @@ impl ProbeCache {
         self.beat(now);
         // A session launched within the last timeout may postdate the report.
         let timeout = self.timeout;
-        let recent: Vec<String> = self
+        let recent: HashMap<String, u64> = self
             .launched_at
             .iter()
-            .filter(|(_, at)| now.saturating_duration_since(**at) <= timeout)
-            .map(|(name, _)| name.clone())
+            .filter(|(_, (at, _))| now.saturating_duration_since(*at) <= timeout)
+            .map(|(name, (_, wall))| (name.clone(), *wall))
             .collect();
+        // Its death counts when it closed after the launch: the Runner
+        // reports a dead session once, so a death dropped here is lost. A
+        // death without its closing time is taken as is. tmux writes that
+        // time in whole seconds: a death within the second of the launch is
+        // dropped, as the kill of a restart that relaunched within it (the
+        // Runner tells such a death itself, `SessionEnded`).
         let reported: HashMap<String, SessionProbe> = probes
             .into_iter()
-            .filter(|p| p.alive || !recent.contains(&p.session))
+            .filter(|p| match recent.get(&p.session) {
+                Some(launched_ms) if !p.alive => {
+                    p.closed_ms.is_none_or(|closed| closed >= *launched_ms)
+                }
+                _ => true,
+            })
             .map(|p| (p.session.clone(), p))
             .collect();
         for (name, probe) in self.sessions.iter_mut() {
-            if !reported.contains_key(name) && probe.alive && !recent.contains(name) {
+            if !reported.contains_key(name) && probe.alive && !recent.contains_key(name) {
                 probe.alive = false;
                 probe.closed_ms.get_or_insert_with(epoch_ms_now);
             }
         }
         self.sessions.extend(reported);
         self.launched_at
-            .retain(|_, at| now.saturating_duration_since(*at) <= timeout);
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) <= timeout);
     }
 
     /// The daemon launched `session` on the Runner: alive until a report says
     /// otherwise.
     pub fn launched(&mut self, session: &str) {
-        self.launched_at.insert(session.to_string(), Instant::now());
+        self.launched_at
+            .insert(session.to_string(), (Instant::now(), epoch_ms_now()));
         self.sessions.insert(
             session.to_string(),
             SessionProbe {
@@ -179,10 +192,40 @@ mod tests {
         let mut cache = ProbeCache::new(Duration::from_secs(10));
         let now = Instant::now();
         cache.launched("s");
-        cache.report(vec![probe("s", false)], now);
+        // The death of the session of the same name before this launch.
+        let mut before = probe("s", false);
+        before.closed_ms = Some(epoch_ms_now() - 60_000);
+        cache.report(vec![before], now);
         assert_eq!(cache.alive("s", now), Some(true));
         cache.report(vec![], now);
         assert_eq!(cache.alive("s", now), Some(true));
+    }
+
+    #[test]
+    fn a_death_after_the_launch_counts_even_within_the_timeout_and_stays() {
+        let mut cache = ProbeCache::new(Duration::from_secs(30));
+        let t0 = Instant::now();
+        cache.beat(t0);
+        cache.launched("s");
+        // It died a second after its launch: the Runner reports it once.
+        let mut dead = probe("s", false);
+        dead.closed_ms = Some(epoch_ms_now() + 1_000);
+        cache.report(vec![dead], t0 + Duration::from_secs(5));
+        assert_eq!(cache.alive("s", t0 + Duration::from_secs(5)), Some(false));
+        // Then it no longer lists it: still dead.
+        cache.report(vec![], t0 + Duration::from_secs(10));
+        cache.report(vec![], t0 + Duration::from_secs(40));
+        assert_eq!(cache.alive("s", t0 + Duration::from_secs(40)), Some(false));
+        assert!(cache.closed_at("s").is_some());
+    }
+
+    #[test]
+    fn a_death_without_its_closing_time_counts_within_the_timeout() {
+        let mut cache = ProbeCache::new(Duration::from_secs(30));
+        let t0 = Instant::now();
+        cache.launched("s");
+        cache.report(vec![probe("s", false)], t0);
+        assert_eq!(cache.alive("s", t0), Some(false));
     }
 
     #[test]

@@ -235,6 +235,33 @@ disque remet son clone à ce commit (`reset --hard`, puis `clean` hors `.pdo`), 
 n'avait pas poussé disparaît, comme les fichiers non suivis laissés par le nœud : le Runner et le daemon repartent du même état. Champ optionnel : un pair qui l'ignore
 garde l'ancien comportement, sans changer de protocole.
 
+## Amendement CORE-399 : la mort d'une session sur un Runner fourni
+
+**22. Le Runner dit la mort d'une session de nœud, avec sa cause.** Les sessions de `pdo runner`
+gardent leur pane après la sortie de leur processus (`remain-on-exit`, armé sur son socket dans la
+même commande tmux que la session ; jamais sur celui du daemon, ADR-0032), et leur shell inscrit le
+code de sortie du script dans une option du serveur (tmux peut fermer un pane avant de connaître le
+statut de son processus). À chaque battement, un
+pane mort est lu (code de sortie ou signal, ~20 dernières lignes sans échappements), sa session
+fermée, et la session qui porte une Tentative émet `SessionEnded` (fiable, avant la sonde). Une
+session est suivie une fois lancée, jamais avant ; elle ne l'est plus quand le daemon la tue, la
+récolte ou libère sa Tentative, ni quand son agent a demandé à compléter (un script qui sort après
+`pdo complete` ne meurt pas). Le daemon l'applique comme le balayage de vivacité (ADR-0049) :
+`NodeInterrupted { reason_code: "session_died" }` avec la cause du Runner, session récoltée,
+nœuds en attente relancés, une fois par Tentative (une copie, une tentative plus ancienne ou un
+nœud déjà réglé ne change rien ; une mort dite pendant l'application de sa complétion attend).
+
+**23. Le harnais est vérifié sur le Runner.** `Runner::harness_binary_available` prend le Run :
+le registre le route vers son Runner. Un Runner fourni répond « oui » et `pdo runner` vérifie le
+binaire sur son propre `PATH` au lancement : absent, il refuse (`LaunchError::HarnessMissing`,
+« harness `X` not found on Runner Y ») et le nœud passe `Interrupted` sous le code
+`harness_binary_missing`, comme une image de Sandbox sans le binaire.
+
+**24. Une mort rapportée après le lancement compte.** Le cache des sondes ne jette plus un rapport
+`alive: false` d'une session lancée depuis moins du délai : il le garde quand la session s'est
+fermée après le lancement (heure de fermeture de tmux, à la seconde près) ou qu'il n'en porte pas,
+et la session reste morte quand les rapports suivants ne la listent plus.
+
 ### Conséquences
 
 - Une extension peut exécuter des Runs ailleurs sans toucher au core ; l'utilisateur du core seul

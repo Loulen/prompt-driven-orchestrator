@@ -145,7 +145,10 @@ pub(super) fn resolve_harness(
     };
     // A missing harness binary is a spawn that cannot happen: reject, never a 2xx.
     if let Some(d) = &harness_descriptor {
-        if !params.runner.harness_binary_available(&d.binary) {
+        if !params
+            .runner
+            .harness_binary_available(params.run_id, &d.binary)
+        {
             return Err(format!(
                 "node '{}': harness '{}' binary '{}' not found in PATH {} \
                          (ADR-0055: the user's interactive PATH, not the service's) — \

@@ -75,8 +75,8 @@ impl Runner for RunnerRegistry {
         self.of_run(run_id).prompt_as_sent(run_id, prompt)
     }
 
-    fn harness_binary_available(&self, binary: &str) -> bool {
-        self.embedded.harness_binary_available(binary)
+    fn harness_binary_available(&self, run_id: &str, binary: &str) -> bool {
+        self.of_run(run_id).harness_binary_available(run_id, binary)
     }
 
     fn harness_probe_path(&self) -> String {

@@ -4,3 +4,4 @@
 pub mod contract;
 pub mod guarantees;
 pub mod placement;
+pub mod session_end;

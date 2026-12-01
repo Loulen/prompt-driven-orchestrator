@@ -146,11 +146,16 @@ pub(crate) async fn fixture(scripts: [String; 2], tweak: impl FnOnce(&mut Runner
 /// `tail` there.
 pub(crate) async fn agent_fixture(tail: &str) -> Fixture {
     let tail = tail.to_string();
-    fixture_of(AGENT_YAML, vec![("w", "do it".to_string())], |setup| {
+    agent_fixture_with(|setup| {
         setup.tmux_cmd = Some(tail);
         setup.completion_wait_ms = 1_500;
     })
     .await
+}
+
+/// The one-agent pipeline on the test extension's Runner, set up by `tweak`.
+pub(crate) async fn agent_fixture_with(tweak: impl FnOnce(&mut RunnerSetup)) -> Fixture {
+    fixture_of(AGENT_YAML, vec![("w", "do it".to_string())], tweak).await
 }
 
 async fn fixture_of(

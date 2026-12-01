@@ -60,6 +60,18 @@ impl LaunchFile {
         )
     }
 
+    /// [`Self::command`] whose shell, once `bash` ended, writes its exit
+    /// status in the global user option `option` of the server on `socket`,
+    /// then exits with it.
+    pub(super) fn command_telling_its_exit(&self, socket: &str, option: &str) -> String {
+        format!(
+            "bash {}; code=$?; tmux -L {} set-option -g {} \"$code\" 2>/dev/null; exit $code",
+            sh_single_quote(&self.path.to_string_lossy()),
+            sh_single_quote(socket),
+            sh_single_quote(option),
+        )
+    }
+
     /// Wait until `bash` has read the file and deleted it, up to
     /// [`READ_DEADLINE`]: whether it did. When it did not, the session never
     /// started its script, and the drop deletes the file unread.
@@ -133,6 +145,23 @@ mod tests {
             !launch.command().contains("witness-value"),
             "only the path reaches the argv"
         );
+    }
+
+    #[test]
+    fn a_command_telling_its_exit_keeps_the_scripts_exit_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let launch = LaunchFile::write_in(dir.path(), "echo out; exit 3").unwrap();
+        // No tmux server on this socket: the note fails quietly, the code stays.
+        let out = Command::new("sh")
+            .args([
+                "-c",
+                &launch.command_telling_its_exit("pdo-no-such-socket-399", "@pdo-exit-s"),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3), "{out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "out\n");
+        assert!(out.stderr.is_empty(), "{out:?}");
     }
 
     #[test]

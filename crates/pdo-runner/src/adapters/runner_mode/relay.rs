@@ -73,6 +73,8 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
         .insert(id, tx);
 
     let completion = completion_of(&call.method, &call.path);
+    // The sessions a completion untracked: tracked again if it is refused.
+    let mut untracked: Vec<(String, crate::domain::contract::AttemptKey)> = Vec::new();
     let wait = match &completion {
         Some((run_id, node_id)) => {
             let key = side
@@ -103,6 +105,13 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
                         "{key}: completion asked, relayed with {} file(s)",
                         outputs.len()
                     );
+                    // The session may end once its agent asked to complete
+                    // (a script exits): that end is no death.
+                    untracked = side
+                        .untrack_key(&key)
+                        .into_iter()
+                        .map(|session| (session, key.clone()))
+                        .collect();
                     side.embedded.emit(RunnerEvent::CompletionRequested {
                         key,
                         call: Some(call),
@@ -133,7 +142,16 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
     };
 
     match tokio::time::timeout(wait, rx).await {
-        Ok(Ok(reply)) => response(reply),
+        Ok(Ok(reply)) => {
+            // A refused completion leaves the agent at work: its death is
+            // told again.
+            if !(200..300).contains(&reply.status) {
+                for (session, key) in &untracked {
+                    side.track(session, key);
+                }
+            }
+            response(reply)
+        }
         _ => {
             side.calls
                 .lock()

@@ -12,6 +12,10 @@
 //! free to complete again. A copy resent while the first is being applied is
 //! left for later.
 //!
+//! A provided Runner also tells the death of a Tentative's session
+//! (`SessionEnded`, CORE-399), with its exit status and last lines: the node
+//! is interrupted as the liveness sweep would, at once.
+//!
 //! The embedded Runner answers every command with its reply, which the caller
 //! applies and acknowledges at once; what reaches this loop is a reply the
 //! decision side never acknowledged. Its effect is already in the log (the
@@ -27,6 +31,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::debug;
 
 use crate::application::events::load_events;
+use crate::application::stale::runner_death::{end_dead_session, DeathApplied};
 use crate::domain::event::{Event, EventKind};
 use crate::Runs;
 
@@ -50,6 +55,9 @@ pub async fn consume_runner_events(runs: Arc<Runs>, mut events: UnboundedReceive
 pub async fn rule_on(runs: &Runs, event: &Sequenced) {
     if let RunnerEvent::CompletionRequested { key, .. } = &event.event {
         return rule_on_completion(runs, event, key).await;
+    }
+    if let RunnerEvent::SessionEnded { key, reason } = &event.event {
+        return rule_on_session_end(runs, event, key, reason).await;
     }
     let log = match event.event.key() {
         Some(key) => load_events(runs, &key.run_id).await.unwrap_or_default(),
@@ -77,6 +85,35 @@ pub async fn rule_on(runs: &Runs, event: &Sequenced) {
         .admit(event, || already_applied(&log, &event.event));
     debug!("runner: {} ruled {admission:?}", event.event.kind());
     runs.runner_link().ack(event);
+}
+
+/// The death of a Tentative's session a provided Runner told: the node
+/// interrupted with its cause, once per Tentative. A death told while the
+/// Tentative's completion is applied is left for later: once the completion
+/// settled the node, its copy changes nothing.
+async fn rule_on_session_end(runs: &Runs, event: &Sequenced, key: &AttemptKey, reason: &str) {
+    let completing = runs
+        .completions_in_flight
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(key);
+    if completing {
+        debug!(
+            "runner: the session of {key} ended while its completion is applied — left for later"
+        );
+        return;
+    }
+    let link = runs.runner_link();
+    match link.rule(event, || false) {
+        Admission::Fresh => match end_dead_session(runs, key, reason).await {
+            DeathApplied::Applied | DeathApplied::Moot => link.settled(event),
+            // Neither recorded nor acknowledged: the Runner tells it again.
+            DeathApplied::Failed => {
+                debug!("runner: the session death of {key} could not be applied — left for later")
+            }
+        },
+        Admission::Duplicate | Admission::Stale => link.ack(event),
+    }
 }
 
 /// A completion a provided Runner relayed: applied once per Tentative.

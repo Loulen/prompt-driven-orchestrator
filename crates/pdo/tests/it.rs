@@ -118,6 +118,9 @@ mod provided_runner_sessions;
 #[path = "provided_runner_creation.rs"]
 mod provided_runner_creation;
 
+#[path = "provided_runner_deaths.rs"]
+mod provided_runner_deaths;
+
 #[path = "extension_mutation_routes.rs"]
 mod extension_mutation_routes;
 

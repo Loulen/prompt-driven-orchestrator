@@ -16,6 +16,9 @@ pub enum LaunchError {
     /// The Tentative is already launched (or its session already runs): the
     /// caller is the benign loser of a duplicate, never a failure.
     AlreadyLaunched { reason: String },
+    /// The harness of the agent is not on the Runner: nothing runs, and the
+    /// fix is the Runner's (install it), not a retry.
+    HarnessMissing { reason: String },
     /// The launch failed; nothing runs.
     Failed(anyhow::Error),
 }
@@ -23,7 +26,9 @@ pub enum LaunchError {
 impl std::fmt::Display for LaunchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LaunchError::AlreadyLaunched { reason } => write!(f, "{reason}"),
+            LaunchError::AlreadyLaunched { reason } | LaunchError::HarnessMissing { reason } => {
+                write!(f, "{reason}")
+            }
             LaunchError::Failed(e) => write!(f, "{e}"),
         }
     }
@@ -72,9 +77,12 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
         prompt.to_string()
     }
 
-    /// Whether a harness's binary is on the host's interactive `PATH` (always
-    /// `true` under the per-daemon test seam that replaces the harness tail).
-    fn harness_binary_available(&self, binary: &str) -> bool;
+    /// Whether a harness's binary is on the interactive `PATH` of the host
+    /// that runs `run_id` (always `true` under the per-daemon test seam that
+    /// replaces the harness tail). A Runner that is not the daemon's host
+    /// answers `true` and checks it at the launch
+    /// ([`LaunchError::HarnessMissing`]).
+    fn harness_binary_available(&self, run_id: &str, binary: &str) -> bool;
 
     /// The `PATH` the harness binary probe reads, for a message.
     fn harness_probe_path(&self) -> String;

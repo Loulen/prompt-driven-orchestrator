@@ -6,4 +6,5 @@ mod death_probe;
 pub mod detector;
 mod diagnostics;
 mod restart_race;
+pub mod runner_death;
 pub mod sweep;

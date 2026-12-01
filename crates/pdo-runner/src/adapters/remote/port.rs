@@ -21,6 +21,9 @@ use crate::domain::placement::{run_of_path, Placement};
 /// What a launch on the Runner refused as a duplicate starts with.
 pub(crate) const ALREADY_LAUNCHED: &str = "already_launched: ";
 
+/// What a launch on the Runner refused for want of its harness starts with.
+pub(crate) const HARNESS_MISSING: &str = "harness_missing: ";
+
 impl RemoteRunner {
     /// `text` as the Runner reads it: its paths, its relay of the daemon.
     fn text_to_runner(&self, p: &Placement, text: &str) -> String {
@@ -183,8 +186,13 @@ impl Runner for RemoteRunner {
             }
             Err(e) => {
                 let message = format!("{e:#}");
-                match message.strip_prefix(ALREADY_LAUNCHED) {
-                    Some(reason) => Err(LaunchError::AlreadyLaunched {
+                if let Some(reason) = message.strip_prefix(ALREADY_LAUNCHED) {
+                    return Err(LaunchError::AlreadyLaunched {
+                        reason: reason.to_string(),
+                    });
+                }
+                match message.strip_prefix(HARNESS_MISSING) {
+                    Some(reason) => Err(LaunchError::HarnessMissing {
                         reason: reason.to_string(),
                     }),
                     None => Err(LaunchError::Failed(e)),
@@ -216,8 +224,10 @@ impl Runner for RemoteRunner {
         Ok(())
     }
 
-    fn harness_binary_available(&self, binary: &str) -> bool {
-        self.wiring.local.harness_binary_available(binary)
+    /// The daemon's `PATH` says nothing of the Runner's: the launch checks
+    /// it there ([`HARNESS_MISSING`]).
+    fn harness_binary_available(&self, _run_id: &str, _binary: &str) -> bool {
+        true
     }
 
     fn harness_probe_path(&self) -> String {

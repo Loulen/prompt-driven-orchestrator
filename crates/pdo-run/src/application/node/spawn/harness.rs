@@ -124,7 +124,7 @@ pub(super) async fn prepare(
                     return Err(SpawnOutcome::Failed { reason });
                 }
             }
-        } else if !deps.runner.harness_binary_available(&d.binary) {
+        } else if !deps.runner.harness_binary_available(run_id, &d.binary) {
             return Err(SpawnOutcome::Failed {
                 reason: format!(
                     "node {}: harness '{}' binary '{}' not found in PATH {} \

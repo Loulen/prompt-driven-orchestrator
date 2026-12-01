@@ -11,7 +11,7 @@ use std::path::Path;
 
 use pdo_harness::adapters::binary_path::harness_probe_path;
 
-use crate::application::ports::Tmux;
+use crate::application::ports::{PaneExit, Tmux};
 use crate::domain::names::tmux_socket_name;
 
 /// Build a `Command` for `tmux -L <socket>`. Use this everywhere we shell
@@ -26,6 +26,9 @@ fn tmux(socket: &str) -> std::process::Command {
 #[derive(Debug, Clone)]
 pub struct TmuxCli {
     socket: String,
+    /// Whether a session's pane outlives its process (`remain-on-exit`), so
+    /// that its exit status and its last lines can still be read.
+    keep_dead_panes: bool,
 }
 
 impl TmuxCli {
@@ -38,7 +41,17 @@ impl TmuxCli {
     pub fn on_socket(socket: impl Into<String>) -> Self {
         Self {
             socket: socket.into(),
+            keep_dead_panes: false,
         }
+    }
+
+    /// The same socket, whose sessions keep their pane once their process
+    /// exited ([`Tmux::pane_exit`]): whoever reads the pane closes the
+    /// session. The daemon's socket never does (ADR-0032: the exit of the
+    /// agent is the death of its session).
+    pub fn keeping_dead_panes(mut self) -> Self {
+        self.keep_dead_panes = true;
+        self
     }
 }
 
@@ -59,11 +72,21 @@ impl Tmux for TmuxCli {
         script: &str,
         what: Option<&str>,
     ) -> anyhow::Result<()> {
-        lifecycle::new_session(&self.socket, name, working_dir, script, what)
+        lifecycle::new_session(
+            &self.socket,
+            name,
+            working_dir,
+            script,
+            what,
+            self.keep_dead_panes,
+        )
     }
 
     fn kill(&self, name: &str) {
-        lifecycle::kill(&self.socket, name)
+        lifecycle::kill(&self.socket, name);
+        if self.keep_dead_panes {
+            lifecycle::forget_exit(&self.socket, name);
+        }
     }
 
     fn session_exists(&self, name: &str) -> bool {
@@ -76,6 +99,10 @@ impl Tmux for TmuxCli {
 
     fn last_output_at(&self, name: &str) -> Option<std::time::SystemTime> {
         lifecycle::last_output_at(&self.socket, name)
+    }
+
+    fn pane_exit(&self, name: &str) -> Option<PaneExit> {
+        lifecycle::pane_exit(&self.socket, name)
     }
 
     fn server_alive(&self) -> Option<bool> {

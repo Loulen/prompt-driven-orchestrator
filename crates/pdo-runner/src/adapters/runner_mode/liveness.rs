@@ -1,0 +1,187 @@
+//! What the Runner tells of its sessions: the heartbeat with their probes,
+//! the death of a session that runs a Tentative (`SessionEnded`, with its
+//! exit status and last lines), and the harness a launch needs, checked on
+//! the Runner's own `PATH` (CORE-399).
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use pdo_session::application::ports::PaneExit;
+use tracing::info;
+
+use super::RunnerSide;
+use crate::domain::contract::{AttemptKey, NodeCommand, NodeTail, RunnerEvent, SessionProbe};
+use crate::domain::guarantees::to_epoch_ms;
+use crate::domain::session_end::session_end_reason;
+
+/// How long a dead pane whose exit status tmux does not know yet is kept for
+/// it to come.
+const STATUS_GRACE: Duration = Duration::from_secs(3);
+
+impl RunnerSide {
+    /// The heartbeat and the probes of every session launched here. A
+    /// session found dead is closed (its pane read first, when tmux kept it)
+    /// and, when it carried a Tentative, its death is told with a reliable
+    /// `SessionEnded` before its probe: the decision side interrupts the node with
+    /// its exit status and its last lines.
+    pub(super) fn beat(&self) {
+        let sessions: Vec<String> = self
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect();
+        // The Tentative each session ran when this beat looked: a session
+        // the daemon killed, or relaunched under the same name, meanwhile is
+        // neither told dead nor dropped from the probes.
+        let tracked: HashMap<String, AttemptKey> = self
+            .tentatives
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut ended: Vec<(String, Option<PaneExit>, Option<String>)> = Vec::new();
+        for session in &sessions {
+            if let Some(exit) = self.pane_exit(session) {
+                let pane = self.tmux.capture(session);
+                self.tmux.kill(session);
+                ended.push((session.clone(), Some(exit), pane));
+            }
+        }
+        // A session whose status is not known yet keeps its pane until the
+        // next beat: it is no death yet, and its probe says it lives.
+        let probes: Vec<SessionProbe> = sessions
+            .iter()
+            .map(|session| SessionProbe {
+                session: session.clone(),
+                alive: self.tmux.session_exists(session),
+                last_output_ms: self.tmux.last_output_at(session).map(to_epoch_ms),
+                closed_ms: self.tmux.session_closed_at(session).map(to_epoch_ms),
+            })
+            .collect();
+        // A session reported dead once is no longer probed.
+        let dead: Vec<String> = probes
+            .iter()
+            .filter(|p| !p.alive)
+            .map(|p| p.session.clone())
+            .collect();
+        for session in &dead {
+            if !ended.iter().any(|(s, _, _)| s == session) {
+                ended.push((session.clone(), None, None));
+            }
+        }
+        for (session, exit, pane) in ended {
+            let key = tracked.get(&session).and_then(|seen| {
+                let mut tentatives = self.tentatives.lock().unwrap_or_else(|e| e.into_inner());
+                (tentatives.get(&session) == Some(seen))
+                    .then(|| tentatives.remove(&session))
+                    .flatten()
+            });
+            if let Some(key) = key {
+                let reason =
+                    session_end_reason(&session, &self.options.name, exit, pane.as_deref());
+                info!("{key}: {reason}");
+                self.embedded
+                    .emit(RunnerEvent::SessionEnded { key, reason });
+            }
+        }
+        self.embedded.emit(RunnerEvent::Heartbeat);
+        self.embedded
+            .emit(RunnerEvent::SessionsProbe { sessions: probes });
+        let tentatives = self.tentatives.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = self.exits_pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        for session in dead {
+            // Relaunched since this beat looked: the new session is probed.
+            if tentatives
+                .get(&session)
+                .is_some_and(|now| tracked.get(&session) != Some(now))
+            {
+                continue;
+            }
+            pending.remove(&session);
+            sessions.remove(&session);
+        }
+    }
+
+    /// How `session`'s process ended, if its pane is dead and its status
+    /// known. tmux may mark the pane dead (its terminal closed) before it
+    /// reaps the process and learns its status: an unknown status is waited
+    /// for over the next beats, up to [`STATUS_GRACE`], then told unknown.
+    fn pane_exit(&self, session: &str) -> Option<PaneExit> {
+        let exit = self.tmux.pane_exit(session)?;
+        let mut pending = self.exits_pending.lock().unwrap_or_else(|e| e.into_inner());
+        if exit == PaneExit::Unknown {
+            let since = *pending
+                .entry(session.to_string())
+                .or_insert_with(Instant::now);
+            if since.elapsed() < STATUS_GRACE {
+                return None;
+            }
+        }
+        pending.remove(session);
+        Some(exit)
+    }
+
+    /// `session` runs Tentative `key`: its death is a `SessionEnded`.
+    pub(crate) fn track(&self, session: &str, key: &AttemptKey) {
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session.to_string());
+        self.tentatives
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session.to_string(), key.clone());
+    }
+
+    /// The end of `session` is no longer a death: the daemon ends it, or its
+    /// Tentative asked to complete.
+    pub(crate) fn untrack(&self, session: &str) {
+        self.tentatives
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(session);
+    }
+
+    /// [`Self::untrack`] the sessions of Tentative `key`: which they were.
+    pub(crate) fn untrack_key(&self, key: &AttemptKey) -> Vec<String> {
+        let mut tentatives = self.tentatives.lock().unwrap_or_else(|e| e.into_inner());
+        let sessions: Vec<String> = tentatives
+            .iter()
+            .filter(|(_, k)| *k == key)
+            .map(|(s, _)| s.clone())
+            .collect();
+        for session in &sessions {
+            tentatives.remove(session);
+        }
+        sessions
+    }
+}
+
+/// Why the agent of `command` cannot start on this Runner: its harness's
+/// binary is not on the Runner's `PATH` (the one a session runs with). `None`
+/// for a script, a sandboxed agent, or when a test seam replaces the harness
+/// tail.
+pub(super) fn harness_missing(side: &RunnerSide, command: &NodeCommand) -> Option<String> {
+    let NodeTail::Agent { harness, .. } = &command.tail else {
+        return None;
+    };
+    // A sandboxed agent runs in its image, whose binaries the host's PATH
+    // says nothing of: the daemon checks the image.
+    if command.sandbox.is_some() {
+        return None;
+    }
+    if side.options.tmux_cmd_override.is_some()
+        || pdo_harness::adapters::binary_path::binary_available(&harness.binary)
+    {
+        return None;
+    }
+    Some(format!(
+        "harness `{}` not found on Runner {}: its binary `{}` is not on the PATH {}",
+        harness.name,
+        side.options.name,
+        harness.binary,
+        pdo_harness::adapters::binary_path::harness_probe_path()
+    ))
+}

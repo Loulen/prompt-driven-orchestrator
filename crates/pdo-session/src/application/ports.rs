@@ -23,6 +23,17 @@ use crate::domain::reaper::{NodeRunInfo, SweepTtls};
 /// `Arc<dyn …>` (ADR-0079, D23).
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// How the process of a dead pane ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneExit {
+    /// It exited with this code.
+    Code(i32),
+    /// A signal killed it.
+    Signal(i32),
+    /// tmux did not say.
+    Unknown,
+}
+
 /// tmux, bound to the daemon's private socket (`tmux -L pdo-<port>`).
 ///
 /// Implemented by `adapters::tmux::TmuxCli`; a use case test injects an
@@ -65,6 +76,13 @@ pub trait Tmux: Send + Sync {
     /// to the second): the moment an agent last answered. `None` for a session
     /// gone, or tmux unreachable.
     fn last_output_at(&self, _name: &str) -> Option<std::time::SystemTime> {
+        None
+    }
+
+    /// How the session's process ended, when tmux keeps its pane after the
+    /// exit (a socket armed with `remain-on-exit`): `None` while the process
+    /// runs, for a session gone, or on a socket that keeps no dead pane.
+    fn pane_exit(&self, _name: &str) -> Option<PaneExit> {
         None
     }
 

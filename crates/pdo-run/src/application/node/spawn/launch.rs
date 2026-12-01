@@ -137,6 +137,23 @@ pub(super) async fn launch(
                 warn!("Run {run_id}: {reason}");
                 return Err(SpawnOutcome::Refused { reason });
             }
+            // The Runner has no binary for the harness: the fix is the
+            // Runner's, said under its own code, as a sandbox image without it.
+            LaunchError::HarnessMissing { reason } => {
+                let reason = format!("node {}: {reason}", node.id);
+                interrupt_spawn_after_start_with_code(
+                    deps,
+                    spawn_ctx.repo_root,
+                    run_id,
+                    &node.id,
+                    iter,
+                    orphan_to_reap.as_ref(),
+                    HARNESS_BINARY_MISSING_CODE,
+                    &reason,
+                )
+                .await;
+                return Err(SpawnOutcome::Failed { reason });
+            }
             LaunchError::Failed(e) => e,
         };
         // #508: the tmux spawn itself failed *after* `NodeStarted` is durable. It

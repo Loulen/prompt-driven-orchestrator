@@ -58,6 +58,9 @@ describe("the status bar's disk indicator", () => {
     expect(panel).toHaveTextContent("Disk of the runs · /home");
     expect(panel).toHaveTextContent("measured 2 min ago");
     expect(within(panel).getByRole("meter")).toHaveAttribute("aria-valuenow", "94");
+    // The track shows the whole 100 %: it must not take the panel's own surface.
+    expect(within(panel).getByRole("meter")).toHaveClass("bg-line-strong");
+    expect(within(panel).getByRole("meter")).not.toHaveClass("bg-surface-2");
     expect(panel).toHaveTextContent("18 GB free of 300 GB · 94 % used · critical at 90 %");
     const row = within(panel).getByTestId("disk-indicator-run-20261201-155306-a41c2e7");
     expect(row).toHaveTextContent("acogni-driver a41c2e7");

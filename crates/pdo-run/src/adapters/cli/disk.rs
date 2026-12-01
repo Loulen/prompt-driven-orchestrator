@@ -76,9 +76,21 @@ pub(crate) fn render_disk(health: &DiskHealth) -> String {
         Some(at) if runs.is_empty() => out.push_str(&format!("Runs measured at {at}: none\n")),
         Some(at) => {
             out.push_str(&format!("Runs measured at {at} (largest first):\n"));
+            // Pad the variable-width columns to their widest value, so the
+            // repository column lines up whatever the pipeline names.
+            let id_w = runs
+                .iter()
+                .map(|r| r.run_id.chars().count())
+                .max()
+                .unwrap_or(0);
+            let pipe_w = runs
+                .iter()
+                .map(|r| r.pipeline_name.chars().count())
+                .max()
+                .unwrap_or(0);
             for r in runs {
                 out.push_str(&format!(
-                    "  {:>9}  caches {:>9}  {:<13}  {}  {}  {}\n",
+                    "  {:>9}  caches {:>9}  {:<13}  {:<id_w$}  {:<pipe_w$}  {}\n",
                     human_bytes(r.footprint_bytes),
                     human_bytes(r.build_cache_bytes),
                     reap_status_label(&r.status),
@@ -141,6 +153,24 @@ mod tests {
         assert!(lines[2].contains("completed"), "{}", lines[2]);
         assert!(lines[2].contains("20261201-1-abc  auto-implement-loop  /repos/acogni-driver"));
         assert_eq!(lines.len(), 3);
+    }
+
+    #[test]
+    fn the_repository_column_lines_up_whatever_the_pipeline_names() {
+        let mut health = full();
+        let mut short = health.runs.as_ref().unwrap()[0].clone();
+        short.run_id = "20261201-2-def".into();
+        short.pipeline_name = "fp-live".into();
+        short.effective_repo = "/repos/other".into();
+        health.runs.as_mut().unwrap().push(short);
+        let text = render_disk(&health);
+        let lines: Vec<&str> = text.lines().collect();
+        let col = |line: &str, needle: &str| line.find(needle).unwrap();
+        assert_eq!(
+            col(lines[2], "/repos/acogni-driver"),
+            col(lines[3], "/repos/other"),
+            "{text}"
+        );
     }
 
     #[test]

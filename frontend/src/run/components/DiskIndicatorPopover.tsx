@@ -36,7 +36,7 @@ export default function DiskIndicatorPopover({
         )}
       </div>
       <div
-        className="h-1 w-full overflow-hidden rounded-full bg-surface-2"
+        className="h-1 w-full overflow-hidden rounded-full bg-line-strong"
         role="meter"
         aria-label="Disk used"
         aria-valuemin={0}

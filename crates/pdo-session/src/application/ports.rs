@@ -35,6 +35,13 @@ pub trait Tmux: Send + Sync {
     /// the harness preflight resolved the binary on (#661, ADR-0055).
     fn session_path(&self) -> String;
 
+    /// Whether a new session inherits `name` from the environment tmux hands
+    /// it (the daemon's own, which started the server), set even to the empty
+    /// string. What the core exports never overwrites such a choice.
+    fn inherits_var(&self, name: &str) -> bool {
+        std::env::var_os(name).is_some()
+    }
+
     /// A new session running the bash `script`, then mouse mode on. The script
     /// never reaches an argv (it may export secrets): the adapter hands it to
     /// `bash` through a private file. `what` names the session kind in the

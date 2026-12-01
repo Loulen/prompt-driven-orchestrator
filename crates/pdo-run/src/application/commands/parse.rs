@@ -154,6 +154,8 @@ pub(super) enum RunCommand {
         name: String,
     },
     CleanupRun,
+    /// The Purge des caches of a Run that is not running.
+    PurgeCaches,
     RetryAll,
 }
 
@@ -235,6 +237,7 @@ impl RunCommand {
             RunCommand::InjectArtifact { .. } => "inject_artifact",
             RunCommand::RenameRun { .. } => "rename_run",
             RunCommand::CleanupRun => "cleanup_run",
+            RunCommand::PurgeCaches => "purge_caches",
             RunCommand::RetryAll => "retry_all",
         }
     }
@@ -374,6 +377,7 @@ pub(super) fn parse_run_command(req: RunCommandRequest) -> Result<RunCommand, Co
             name: req.name.unwrap_or_default(),
         }),
         "cleanup_run" => Ok(RunCommand::CleanupRun),
+        "purge_caches" => Ok(RunCommand::PurgeCaches),
         "retry_all" => Ok(RunCommand::RetryAll),
         other => Err(CommandParseError(format!("unknown command: {other}"))),
     }

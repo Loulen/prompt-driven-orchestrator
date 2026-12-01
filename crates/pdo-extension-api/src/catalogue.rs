@@ -145,6 +145,7 @@ fn core_entry(
                 "inject_artifact",
                 "rename_run",
                 "cleanup_run",
+                "purge_caches",
                 "retry_all",
             ],
         ),

@@ -205,6 +205,9 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         // Archiving a Run and retrying it whole answer as the Run's surfaces
         // do: their answers are forwarded verbatim.
         RunCommand::CleanupRun => crate::application::archive::cleanup_run(&state, &run_id).await,
+        RunCommand::PurgeCaches => {
+            crate::application::purge_caches::purge_caches(&state, &run_id).await
+        }
         RunCommand::RetryAll => crate::application::retry_all::retry_all_run(&state, &run_id).await,
     }
 }
@@ -402,8 +405,8 @@ mod tests {
     }
 
     #[test]
-    fn parse_accepts_the_fifteen_kinds() {
-        let cases: [(serde_json::Value, RunCommand); 16] = [
+    fn parse_accepts_every_kind() {
+        let cases: [(serde_json::Value, RunCommand); 17] = [
             (
                 serde_json::json!({ "kind": "mark_node_done", "node_id": "n1", "iter": 3 }),
                 RunCommand::MarkNodeDone {
@@ -495,6 +498,10 @@ mod tests {
             (
                 serde_json::json!({ "kind": "cleanup_run" }),
                 RunCommand::CleanupRun,
+            ),
+            (
+                serde_json::json!({ "kind": "purge_caches" }),
+                RunCommand::PurgeCaches,
             ),
             (
                 serde_json::json!({ "kind": "retry_all" }),
@@ -679,6 +686,7 @@ mod tests {
             "inject_artifact",
             "rename_run",
             "cleanup_run",
+            "purge_caches",
             "retry_all",
         ] {
             let cmd = parse(serde_json::json!({

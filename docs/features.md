@@ -291,7 +291,8 @@ the tool lifts the wait. Answered here or at the terminal, the card then reads t
 question no wait of PDO holds sends you to the terminal. The Transcript tab below keeps its own
 order and the detail of every call. Right of the tabs, the session's tools (Import, Copy, Expand, Detach to
 OS terminal) act on the tab on screen: under the Conversation, Copy takes the text selected in the
-thread and Expand lifts the Conversation, its reply box with it, over the app. Under the
+thread and Expand lifts the Conversation, its reply box with it, over the app; Detach to OS
+terminal is the Terminal's only. Under the
 Conversation (not the Terminal, where you type in the
 terminal itself), a **reply box** sends the agent a
 message (Ctrl+Enter), pasted and submitted into its session: it answers a wait, or is queued while

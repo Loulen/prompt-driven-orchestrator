@@ -11,8 +11,6 @@ import {
 } from "../../../shared/ui/resizable";
 import TmuxTerminal from "../../../session/components/TmuxTerminal";
 import SessionTools from "../../../session/components/SessionTools";
-import { attachSession } from "../../../session/api/sessions";
-import { REAPED_STATUSES } from "../../../session/model/terminalPane";
 import { useThreadCopy } from "./conversation/useThreadCopy";
 import { terminalPlaceholder } from "../../model/nodeStatus";
 import { importBlockedReason, SEND_NEEDS_CONTROL } from "../../model/nodeImport";
@@ -230,8 +228,8 @@ export default function TerminalSection({
   );
 
   // CORE-354: the Conversation's tools, the same buttons as the terminal's,
-  // acting on the thread: its selection, its full screen.
-  const sessionLive = showTerminal && !isArchived && !REAPED_STATUSES.has(selectedIterStatus);
+  // acting on the thread: its selection, its full screen. No OS terminal here:
+  // it opens the agent's TUI on the daemon's machine, a gesture of the Terminal.
   const conversationTools = conversation ? (
     <SessionTools
       onImport={isArchived ? undefined : () => setImportFiles([])}
@@ -243,13 +241,6 @@ export default function TerminalSection({
       expanded={conversationExpanded}
       onExpand={toggleExpanded}
       expandLabels={CONVERSATION_EXPAND_LABELS}
-      onDetach={
-        sessionLive
-          ? () => {
-              attachSession(sessionName).catch((e: unknown) => console.error("Failed to detach terminal:", e));
-            }
-          : undefined
-      }
     />
   ) : null;
   // The tabs' row: the tabs, then the tools of the tab on screen.

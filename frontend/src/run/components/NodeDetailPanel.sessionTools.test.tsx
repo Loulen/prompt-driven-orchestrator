@@ -1,8 +1,8 @@
 /**
- * CORE-354 (review): the session's tools — import, copy, full screen, the OS
- * terminal — sit right of the `Conversation | Terminal` tabs and act on the
- * tab on screen: the terminal's under the Terminal, the thread's under the
- * Conversation.
+ * CORE-354 (review): the session's tools sit right of the `Conversation |
+ * Terminal` tabs and act on the tab on screen: the terminal's under the
+ * Terminal (import, copy, full screen, OS terminal), the thread's under the
+ * Conversation (import, copy, full screen).
  */
 import { createPortal } from "react-dom";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -53,11 +53,6 @@ vi.mock("../../session/components/TmuxTerminal", () => ({
     </div>
   ),
 }));
-const attachSession = vi.fn().mockResolvedValue(undefined);
-vi.mock("../../session/api/sessions", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  attachSession: (...args: unknown[]) => attachSession(...args),
-}));
 const copyToClipboard = vi.fn().mockResolvedValue(true);
 vi.mock("../../shared/lib/clipboard", () => ({
   copyToClipboard: (...args: unknown[]) => copyToClipboard(...args),
@@ -107,7 +102,6 @@ beforeEach(() => {
   resetAppearance();
   resetUnreadable();
   saveAppearance.mockReset().mockImplementation(async (document: unknown) => ({ appearance: document }));
-  attachSession.mockClear();
   copyToClipboard.mockClear();
   const entries = THREAD;
   fetchTranscriptPage.mockReset().mockImplementation(async () => ({
@@ -127,15 +121,17 @@ afterEach(() => {
 const tools = () => within(screen.getByTestId("session-tools"));
 
 describe("the session's tools beside the tabs", () => {
-  it("sit in the tabs' row under the Conversation: import, copy, full screen, OS terminal", async () => {
+  it("sit in the tabs' row under the Conversation: import, copy, full screen — no OS terminal", async () => {
     render(<NodeDetailPanel node={node()} runId="r1" />);
     await screen.findByTestId("conversation-message-agent");
     const row = screen.getByTestId("session-head");
     expect(within(row).getByTestId("session-view-switch")).toBeInTheDocument();
     expect(within(row).getByTestId("session-tools")).toBeInTheDocument();
-    for (const id of ["term-import", "term-copy", "term-expand", "term-detach"]) {
+    for (const id of ["term-import", "term-copy", "term-expand"]) {
       expect(tools().getByTestId(id)).toBeInTheDocument();
     }
+    // The OS terminal opens the agent's TUI on the daemon's machine: the Terminal's gesture only.
+    expect(tools().queryByTestId("term-detach")).toBeNull();
     // Nothing selected in the thread: nothing to copy.
     expect(tools().getByTestId("term-copy")).toBeDisabled();
   });
@@ -177,19 +173,6 @@ describe("the session's tools beside the tabs", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("conversation-fullsize")).toBeNull();
     expect(screen.getByTestId("session-zone")).toBeInTheDocument();
-  });
-
-  it("opens the session in the OS terminal from the Conversation", async () => {
-    render(<NodeDetailPanel node={node()} runId="r1" />);
-    await screen.findByTestId("conversation-message-agent");
-    fireEvent.click(tools().getByTestId("term-detach"));
-    await waitFor(() => expect(attachSession).toHaveBeenCalledWith("pdo-r1-worker-iter-1"));
-  });
-
-  it("offers no OS terminal once the session has ended", async () => {
-    render(<NodeDetailPanel node={node({ status: "completed", completed_at: "2026-01-01T00:10:00Z" })} runId="r1" />);
-    await screen.findByTestId("conversation-message-agent");
-    expect(tools().queryByTestId("term-detach")).toBeNull();
   });
 
   it("hands the terminal's own tools to the same row under the Terminal", async () => {

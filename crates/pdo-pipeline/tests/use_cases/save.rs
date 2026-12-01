@@ -177,3 +177,51 @@ async fn only_a_save_that_changes_the_name_moves_a_mixed_case_stem() {
     assert_eq!(saved.id, "other-name");
     assert_eq!(world.registry.ids(), ["other-name"]);
 }
+
+/// `pipeline_with_worker`, its `out` port declaring `scenario_verdict` as
+/// `declaration` (MT-19).
+fn with_scenario_verdict(name: &str, declaration: &str) -> String {
+    pipeline_with_worker(name).replace(
+        "      - name: out\n",
+        &format!(
+            "      - name: out\n        frontmatter:\n          scenario_verdict: {declaration}\n"
+        ),
+    )
+}
+
+#[tokio::test]
+async fn a_save_refuses_a_scenario_verdict_declared_otherwise_than_pass_fail_and_names_the_key() {
+    let world = World::new();
+    world
+        .registry
+        .put("tester", &pipeline_with_worker("tester"));
+    let refused = world
+        .pipelines
+        .save(
+            &operator(),
+            "tester",
+            &with_scenario_verdict("tester", "{ type: enum, allowed: [pass, fail, maybe] }"),
+            &HashMap::new(),
+        )
+        .await;
+    let Err(PipelineError::Invalid(refusal)) = refused else {
+        panic!("admitted: {refused:?}");
+    };
+    assert!(
+        refusal.to_string().contains("'scenario_verdict'"),
+        "{refusal}"
+    );
+    assert_eq!(
+        world.registry.get("tester").unwrap().yaml,
+        pipeline_with_worker("tester"),
+        "nothing written"
+    );
+
+    let admitted = with_scenario_verdict("tester", "{ type: enum, allowed: [pass, fail] }");
+    world
+        .pipelines
+        .save(&operator(), "tester", &admitted, &HashMap::new())
+        .await
+        .unwrap();
+    assert_eq!(world.registry.get("tester").unwrap().yaml, admitted);
+}

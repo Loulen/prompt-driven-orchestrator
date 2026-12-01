@@ -211,6 +211,11 @@ mod extension_run_view;
 #[path = "extension_run_history.rs"]
 mod extension_run_history;
 
+// MT-19: the Verdict de passage a tester node records, read through the
+// core's events and an extension's Host.
+#[path = "extension_scenario_verdict.rs"]
+mod extension_scenario_verdict;
+
 // API 0.34: the Projet a Run was launched in, as an extension reads it.
 #[path = "extension_run_project.rs"]
 mod extension_run_project;

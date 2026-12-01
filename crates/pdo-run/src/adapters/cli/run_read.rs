@@ -16,7 +16,7 @@ use super::run_render::{
 pub enum RunRead {
     /// The Run's event log, one line per event: when, kind, node, iteration,
     /// and who made it (its display name, else its id; empty when no Actor
-    /// did).
+    /// did); a Verdict de passage adds its verdict and port (`fail (report)`).
     Events {
         run_id: String,
         #[arg(long)]

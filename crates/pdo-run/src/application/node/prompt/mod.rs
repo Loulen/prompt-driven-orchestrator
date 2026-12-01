@@ -1676,6 +1676,44 @@ mod tests {
         );
     }
 
+    /// MT-19: an output that declares `scenario_verdict` carries the rule of
+    /// the Verdict de passage; one that does not, never.
+    #[test]
+    fn an_output_declaring_the_scenario_verdict_carries_its_rule() {
+        let mut pipeline = sample_pipeline();
+        let ctx_preamble = |pipeline: &PipelineDef| {
+            let node = pipeline.nodes.iter().find(|n| n.id == "planner").unwrap();
+            let vars = HashMap::new();
+            build_preamble(&sample_ctx(pipeline, node, &vars))
+        };
+        assert!(!ctx_preamble(&pipeline).contains("Verdict de passage"));
+
+        let planner = pipeline
+            .nodes
+            .iter_mut()
+            .find(|n| n.id == "planner")
+            .unwrap();
+        planner.outputs[0].frontmatter = Some(
+            [(
+                "scenario_verdict".into(),
+                pdo_pipeline::domain::pipeline::FrontmatterFieldDecl {
+                    field_type: "enum".into(),
+                    allowed: Some(vec!["pass".into(), "fail".into()]),
+                },
+            )]
+            .into_iter()
+            .collect(),
+        );
+        let preamble = ctx_preamble(&pipeline);
+        assert!(
+            preamble.contains(preamble::SCENARIO_VERDICT_RULE),
+            "{preamble}"
+        );
+        assert!(
+            preamble.contains("`fail` when a step of the scenario failed or a finding is blocking")
+        );
+    }
+
     /// `sample_pipeline` plus a declared markdown live artifact `progress` on
     /// `planner` (ADR-0089), with an expected content and a frontmatter schema.
     fn pipeline_with_live_artifact() -> PipelineDef {

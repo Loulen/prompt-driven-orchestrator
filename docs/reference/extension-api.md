@@ -929,6 +929,26 @@ history (the `NeutralHost`, a daemon that starts or stops).
   cannot be read makes its attempts unreadable one by one, where Stats › Performance fails its
   whole read.
 
+**The Verdict de passage** (MT-19). A Node whose output port declares the reserved frontmatter key
+`scenario_verdict` (`type: enum, allowed: [pass, fail]`, the only declaration the core accepts)
+adds to the Run's log, at its completion, one `scenario_verdict_recorded` per such port carrying
+`pass` or `fail`, right after its `node_completed` / `node_auto_completed`, whatever completed it
+(the agent, the end of its turn, an Approve). A port without a readable value records nothing. The
+event follows the frozen shape, its payload names the Passage:
+
+```json
+{ "id": 42, "run_id": "20261201-100000-a1b2c3d", "ts": "2026-12-01T10:05:00Z",
+  "kind": "scenario_verdict_recorded", "node_id": "tester", "iter": 2,
+  "payload": { "node": "tester", "iter": 2, "port": "report", "verdict": "fail" } }
+```
+
+The payload also names the Actor of the gesture that completed the Node (`payload.actor`), as for
+every gesture; a completion nobody made (the end of a turn) has none.
+`RunEvent::scenario_verdict()` reads it as a `ScenarioVerdict { node_id, iter, port, verdict }`
+(`PassageVerdict::Pass` / `Fail`), `None` for another kind; `SCENARIO_VERDICT_RECORDED` is its
+kind. Each iteration of the Node is a Passage: a Run that loops records one verdict per Passage, and
+a Passage a Retry invalidates later stays in the log. A Run from before this event has none.
+
 The test extension of the core reads them at `GET /ext/test/history/runs?from=&to=`,
 `/ext/test/history/runs/<id>/events` and `/ext/test/history/runs/<id>/steering`, and on its
 command line (`pdo ext test history runs <from> <to>`, `history events <id>`, `history steering

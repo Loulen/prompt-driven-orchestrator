@@ -24,6 +24,7 @@ Two levels:
 | primary surface | how a real user reaches the system (UI, CLI, warehouse…) — driven first |
 | drive-by | a feature validated while crossing the surface during an HP |
 | finding | a signal raised at the end of a run, blocking or not |
+| Verdict de passage | `pass` / `fail` summing up one run of the scenarios: `fail` when a step failed or a finding is blocking; recorded by PDO from the `scenario_verdict` key of a tester node's output, never in place of the findings |
 
 Journeys strictly use the **domain terms** (see `CONTEXT.md` at the root).
 

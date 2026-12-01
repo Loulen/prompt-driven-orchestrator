@@ -5,9 +5,11 @@
 //! - [`outcome`]: what an attempt to complete answers (a completion, a
 //!   no-op, a refusal) and where it came from.
 //! - [`delivery`]: delivering a node's work into the Run's branch.
+//! - [`scenario_verdict`]: the Verdicts de passage a completion records.
 
 mod delivery;
 mod outcome;
+mod scenario_verdict;
 
 use std::sync::Arc;
 
@@ -17,6 +19,7 @@ use tracing::info;
 
 pub use delivery::{deliver_node_run, secondary_repos_dirtied_refusal};
 pub use outcome::*;
+pub use scenario_verdict::{record_scenario_verdicts, scenario_verdict_events};
 
 use crate::application::events::append_event;
 use crate::application::events::load_events;
@@ -272,6 +275,17 @@ pub async fn complete_node_iteration(
             error: e.to_string(),
         });
     }
+    // MT-19: the Verdicts de passage follow the completion they belong to,
+    // before the tail advances the Run.
+    record_scenario_verdicts(
+        state,
+        &pipeline_path,
+        &artifacts_dir,
+        &run_id,
+        &node_id,
+        iter,
+    )
+    .await;
 
     // The pane is frozen before the answer: a script's shell exits right after it.
     freeze_node_pane(state, &repo_root, &run_id, &node_id, iter);

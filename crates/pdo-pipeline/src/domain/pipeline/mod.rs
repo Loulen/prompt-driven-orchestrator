@@ -14,6 +14,7 @@ mod normalize;
 mod parse;
 mod prompts;
 mod references;
+mod scenario_verdict;
 mod start;
 
 pub use definition::{
@@ -37,6 +38,9 @@ pub use normalize::{
 pub use parse::parse_pipeline;
 pub use prompts::{canonical_prompt_path, split_live_prompts};
 pub use references::{dangling_edge_references, resolve_switch_upstream_schema};
+pub use scenario_verdict::{
+    declares_scenario_verdict, scenario_verdict_of, SCENARIO_VERDICT, SCENARIO_VERDICT_VALUES,
+};
 pub use start::{start_leads_nowhere, START_LEADS_NOWHERE};
 
 #[cfg(test)]

@@ -39,6 +39,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Performance reads them, "unreadable" with its reason rather than `0` for a harness without a
   steering source. A Run unknown or unreadable by the Actor is `404`; the `NeutralHost` answers
   `503`.
+- Pipelines: the frontmatter key `scenario_verdict` is reserved for the verdict of a tester node,
+  the Verdict de passage of a Passage of scenarios (`pass` / `fail`). Declared otherwise than
+  `type: enum, allowed: [pass, fail]`, saving or importing the Pipeline is refused, with a message
+  that names the key. The preamble of a node whose output declares it says the rule: `fail` when a
+  step failed or a finding is blocking, `pass` otherwise. It routes like any frontmatter field.
+- Runs: at the completion of such a node (`pdo complete`, end of turn, Approve), the Run's log gains
+  one `scenario_verdict_recorded` event per output port carrying `pass` or `fail` (payload `node`,
+  `iter`, `port`, `verdict`), in `pdo run events`, `/ws` and `GET /runs/{id}/events`; none without
+  a readable value. A Passage a Retry invalidates stays in the log.
+- Extension API: `Host::run_events` carries the new event kind; `RunEvent::scenario_verdict()`
+  reads it as a `ScenarioVerdict` (`node_id`, `iter`, `port`, `PassageVerdict::Pass` / `Fail`), and
+  `SCENARIO_VERDICT_RECORDED` names its kind.
 - Stats › Performance: the steering messages of a claude node follow the origin of its turns. The end
   of a background task (`task-notification`) no longer counts as a human message, and a message
   typed while the agent works (queued) now counts.

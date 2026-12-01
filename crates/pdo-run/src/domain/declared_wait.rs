@@ -9,7 +9,9 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::domain::event::{Event, EventKind};
-use crate::domain::state::{AWAITING_CAUSE_COMPLETION_NOT_RELEASED, AWAITING_CAUSE_DECLARED};
+use crate::domain::state::{
+    AWAITING_CAUSE_COMPLETION_NOT_RELEASED, AWAITING_CAUSE_DECLARED, AWAITING_CAUSE_HARNESS_DIALOG,
+};
 
 /// The cause a `NodeAwaitingUser` carries. `declared_wait` writes `cause`; the
 /// orchestrator binding's marker writes `reason` (ADR-0064) — read both keys.
@@ -25,9 +27,12 @@ pub fn awaiting_cause(payload: Option<&Value>) -> Option<&str> {
 /// Does this cause open a declared wait? `children_pending` does not: an
 /// orchestrator parked on `pdo run wait` is working, not waiting on a human
 /// (CONTEXT.md § Durée active). Nor does `child_awaiting`, which is derived at
-/// read and never written to the log.
+/// read and never written to the log. A harness's dialog at start does
+/// (CORE-400): the node waits on a person's answer.
 pub fn opens_declared_wait(cause: &str) -> bool {
-    cause == AWAITING_CAUSE_DECLARED || cause == AWAITING_CAUSE_COMPLETION_NOT_RELEASED
+    cause == AWAITING_CAUSE_DECLARED
+        || cause == AWAITING_CAUSE_COMPLETION_NOT_RELEASED
+        || cause == AWAITING_CAUSE_HARNESS_DIALOG
 }
 
 fn wait_millis(opened_at: &str, closed_at: &str) -> Option<f64> {

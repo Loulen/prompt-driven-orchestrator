@@ -10,6 +10,9 @@
 //! - a refused `pdo complete` on an unreleased interactive node → the daemon
 //!   declares the wait for the agent, cause `completion_not_released`.
 //! - the orchestrator binding marker (ADR-0064) keeps its own `children_pending`.
+//! - the watch of the harness dialogs (CORE-400) → cause `harness_dialog`: the
+//!   harness blocks on a dialog at start; the dialog leaving the screen lifts it
+//!   too.
 //! - **Out**: an Enter key that crossed the UI's PTY bridge after at least one
 //!   typed byte since the declaration ([`classify_input`]) appends `NodeResumed`;
 //!   the completion release (ADR-0068) keeps its own event. Arrow keys, scroll,
@@ -23,6 +26,10 @@ pub const CAUSE_DECLARED: &str = "declared";
 
 /// The daemon declared it on a refused unreleased completion (ADR-0068).
 pub const CAUSE_COMPLETION_NOT_RELEASED: &str = "completion_not_released";
+
+/// The daemon declared it on its harness's blocking dialog (CORE-400): the
+/// answer typed in the terminal lifts it, as the dialog leaving the screen does.
+pub const CAUSE_HARNESS_DIALOG: &str = "harness_dialog";
 
 /// `--message` is capped so the banner never grows past one line (design
 /// decision, 2026-09-12). Both the CLI and the daemon truncate — the daemon
@@ -237,16 +244,18 @@ pub fn plan_declaration(
 }
 
 /// Whether a keystroke may lift the wait `(node, iter)` shows: the node awaits
-/// on its latest iteration, on a declared or refused-completion cause (a marker
-/// with no cause counts as declared). Never a `children_pending` marker (the
+/// on its latest iteration, on a declared, refused-completion or harness-dialog
+/// cause (a marker with no cause counts as declared). Never a `children_pending` marker (the
 /// orchestrator gave its turn back, ADR-0064).
 pub fn liftable(node: &NodeWaitFacts, iter: i64) -> bool {
     if node.iter != iter || !node.awaiting {
         return false;
     }
-    node.marker
-        .as_ref()
-        .is_none_or(|a| a.cause == CAUSE_DECLARED || a.cause == CAUSE_COMPLETION_NOT_RELEASED)
+    node.marker.as_ref().is_none_or(|a| {
+        a.cause == CAUSE_DECLARED
+            || a.cause == CAUSE_COMPLETION_NOT_RELEASED
+            || a.cause == CAUSE_HARNESS_DIALOG
+    })
 }
 
 /// The `source` of the `NodeResumed` the harness's hook writes once the user
@@ -674,6 +683,10 @@ mod tests {
             &started(1, marker(CAUSE_COMPLETION_NOT_RELEASED)),
             1
         ));
+        assert!(
+            liftable(&started(1, marker(CAUSE_HARNESS_DIALOG)), 1),
+            "the answer typed to a harness's dialog (CORE-400)"
+        );
         assert!(!liftable(&started(1, marker("children_pending")), 1));
         assert!(
             !liftable(&started(2, marker(CAUSE_DECLARED)), 1),
@@ -702,6 +715,10 @@ mod tests {
             1
         ));
         assert!(!answer_liftable(&started(1, marker("children_pending")), 1));
+        assert!(!answer_liftable(
+            &started(1, marker(CAUSE_HARNESS_DIALOG)),
+            1
+        ));
         assert!(!answer_liftable(&started(2, marker(CAUSE_DECLARED)), 1));
         assert!(!answer_liftable(&started(1, None), 1), "a running node");
     }

@@ -44,6 +44,10 @@ impl HarnessProbes for ClaudeProbes {
     fn question_tool(&self) -> Option<QuestionTool> {
         Some(CLAUDE_QUESTION_TOOL)
     }
+    /// The managed settings of an organization (CORE-400).
+    fn blocking_dialogs(&self) -> &'static [HarnessDialog] {
+        CLAUDE_DIALOGS
+    }
     /// `claude` is the only harness with a confirmed nested-subagent convention
     /// today (#585): `<project_root>/<encoded_cwd>/<session_id>/subagents/`.
     fn subagent_layout(&self) -> Option<SubagentLayout> {

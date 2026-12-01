@@ -121,6 +121,11 @@ mod provided_runner_creation;
 #[path = "provided_runner_deaths.rs"]
 mod provided_runner_deaths;
 
+// A harness blocked on a dialog at start awaits the user, on every Runner
+// (CORE-400).
+#[path = "harness_dialog.rs"]
+mod harness_dialog;
+
 #[path = "extension_mutation_routes.rs"]
 mod extension_mutation_routes;
 

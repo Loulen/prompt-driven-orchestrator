@@ -234,6 +234,17 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
                     .unwrap_or_else(|| projects_root.clone());
             let node_store_root: &Path = stores.root_for(&node_harness, &claude_root);
 
+            // CORE-400: what the dialog watch forgot in a restart of the daemon.
+            crate::application::harness_dialog::rewatch(
+                state.dialog_watch(),
+                &events,
+                &run_state,
+                crate::domain::attempt::current_key(&events, run_id, node_id, *iter),
+                &session_name,
+                &node_harness,
+                now,
+            );
+
             let probes = SweepNodeProbes {
                 sessions: runner,
                 session_name: &session_name,

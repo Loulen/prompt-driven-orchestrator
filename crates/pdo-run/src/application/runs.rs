@@ -173,6 +173,8 @@ pub struct Runs {
         std::sync::Mutex<std::collections::HashMap<ConnectionId, Arc<tokio::sync::Notify>>>,
     /// How the event stream pings its connections (a test shortens it).
     pub(crate) stream_liveness: std::sync::RwLock<StreamLiveness>,
+    /// The Tentatives watched for their harness's dialog (CORE-400).
+    dialog_watch: crate::application::harness_dialog::DialogWatch,
 }
 
 impl Runs {
@@ -247,6 +249,7 @@ impl Runs {
             next_connection: AtomicU64::new(1),
             stream_ends: Default::default(),
             stream_liveness: Default::default(),
+            dialog_watch: Default::default(),
             options,
         })
     }
@@ -294,6 +297,11 @@ impl Runs {
     /// container of a Run goes through it (CORE-387).
     pub fn runner(&self) -> &dyn Runner {
         self.runner.runner().as_ref()
+    }
+
+    /// The Tentatives watched for their harness's dialog (CORE-400).
+    pub fn dialog_watch(&self) -> &crate::application::harness_dialog::DialogWatch {
+        &self.dialog_watch
     }
 
     /// The link with the Runner: the ruling on what it reports.

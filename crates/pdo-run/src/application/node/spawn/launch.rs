@@ -181,6 +181,13 @@ pub(super) async fn launch(
         return Err(SpawnOutcome::Failed { reason });
     }
 
+    // CORE-400: a harness that may block on a dialog at start is watched for it.
+    if let (false, Some(r)) = (is_script, &resolved_harness) {
+        deps.runs
+            .dialog_watch()
+            .watch(command.key.clone(), &session_name, &r.harness);
+    }
+
     // #588 / ADR-0069: NO `NodeAwaitingUser` at spawn, interactive or not. A
     // fresh node has the colour of a working node; the wait is declared by its
     Ok(())

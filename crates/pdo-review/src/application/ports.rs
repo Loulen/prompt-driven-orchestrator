@@ -33,7 +33,7 @@ pub struct SecondaryRepo {
     pub pin: RepoPin,
     /// The secondary's repository on the host.
     pub repo: PathBuf,
-    /// Its snapshot (`.pdo/runs/<id>/repos/<alias>/`) while it exists: the
+    /// Its snapshot (`<run dir>/repos/<alias>/`) while it exists: the
     /// working tree the agent writes in.
     pub snapshot: Option<PathBuf>,
 }

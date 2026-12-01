@@ -213,6 +213,11 @@ async fn a_new_run_lives_under_the_runs_root_and_is_cleaned_there() {
     cleanup(&daemon, &run_id).await;
     assert!(!run_dir.exists(), "its folder is gone");
     assert!(
+        !root.path().join(repo_name(&daemon)).exists(),
+        "the repository's folder under the root too, its last Run gone"
+    );
+    assert!(root.path().is_dir(), "the root itself stays");
+    assert!(
         branches(daemon.repo_root(), &run_id).is_empty(),
         "its branches too"
     );

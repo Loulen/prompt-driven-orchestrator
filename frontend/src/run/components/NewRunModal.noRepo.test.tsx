@@ -145,6 +145,8 @@ describe("New Run without repository (CORE-383)", () => {
     fireEvent.blur(screen.getByTestId("target-repo-input"));
     expect(screen.getByTestId("repo-no-repo-icon")).toBeInTheDocument();
     expect(screen.getByTestId("target-repo-none")).toHaveTextContent("No repository");
+    // Only the label shows: no placeholder under it.
+    expect(screen.getByTestId("target-repo-input")).not.toHaveAttribute("placeholder");
     expect(screen.queryByLabelText("Source branch")).toBeNull();
     expect(screen.queryByTestId("add-secondary-repo")).toBeNull();
     expect(screen.queryByTestId("project-repos")).toBeNull();

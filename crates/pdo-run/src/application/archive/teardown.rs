@@ -123,7 +123,20 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
     }
 
     remove_run_dir(&run_dir, run_id);
+    if run_state.place.run_dir.is_some() {
+        // CORE-383: a Run on a repository under the Racine des Runs lives in
+        // `<root>/<repository>/<id>/`; its repository's folder goes with its last Run.
+        prune_empty_parent(&run_dir);
+    }
     append_archived(state, run_id).await
+}
+
+/// Remove the folder holding `run_dir` if nothing else is left in it.
+/// `remove_dir` refuses a non-empty folder: another Run's folder stays.
+fn prune_empty_parent(run_dir: &std::path::Path) {
+    if let Some(parent) = run_dir.parent() {
+        let _ = std::fs::remove_dir(parent);
+    }
 }
 
 /// Remove the run dir. When it IS the durable store (a Run sans dépôt with no

@@ -47,7 +47,8 @@ export function useSourceDrift(run: RunState | null) {
   const [answer, setAnswer] = useState<Answer>(NOTHING);
   const [fetchingRun, setFetchingRun] = useState<string | null>(null);
 
-  const runId = run?.run_id ?? null;
+  // CORE-383: a Run without repository has no source to drift from: never asked.
+  const runId = run && !run.no_repo ? run.run_id : null;
   const repo = run?.target_repo ?? null;
 
   useEffect(() => {

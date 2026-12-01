@@ -205,7 +205,8 @@ export default function RepoCombobox({
               ref={inputRef}
               id={id}
               className={showPath || showNoRepo ? "ln-field__input text-transparent" : "ln-field__input"}
-              placeholder={searchOnly ? "Search your Projects' repositories" : "Path or URL"}
+              // « No repository » shown over the field: no placeholder under it.
+              placeholder={showNoRepo ? undefined : searchOnly ? "Search your Projects' repositories" : "Path or URL"}
               aria-label={ariaLabel}
               aria-invalid={invalid || undefined}
               aria-expanded={showList}

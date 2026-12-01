@@ -307,4 +307,14 @@ describe("RepositoriesSection — source drift on the primary (#803)", () => {
     // measurement is impossible.
     expect(screen.getByTestId("primary-repo-cut")).toBeInTheDocument();
   });
+
+  // CORE-383: a Run without repository has no source to drift from: the daemon is
+  // never asked (it would answer 409 run_without_repository).
+  it("never asks the drift of a Run without repository", async () => {
+    const run = { ...makeRun("completed"), no_repo: true } as RunState;
+    render(<RepositoriesSection run={run} onEdited={() => {}} />);
+
+    await waitFor(() => expect(screen.queryByTestId("primary-repo-drift")).toBeNull());
+    expect(fetchSourceDriftMock).not.toHaveBeenCalled();
+  });
 });

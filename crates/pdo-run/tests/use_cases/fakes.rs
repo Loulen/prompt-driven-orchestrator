@@ -8,7 +8,7 @@ use pdo_extension_api::{Authorization, RequestParts};
 use pdo_harness::agent_choice::ResolvedCombo;
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_kernel::{Actor, Operation, ResourceKind};
+use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use pdo_pipeline::domain::pipeline::parse_pipeline;
 use pdo_run::application::ports::*;
 use pdo_run::domain::event::{edge_info_from_pipeline, node_def_from_pipeline, Event, EventKind};
@@ -672,12 +672,14 @@ impl pdo_pipeline::application::ports::SkillBank for NoBank {
 /// An extension host that records every Operation it is asked about, and
 /// refuses them all once told to; or only the reads in the Projets
 /// `refuse_reads_in`; or reading the disk (`repository` × `read` in no
-/// Projet) when `refuse_disk`.
+/// Projet) when `refuse_disk`; or updating the instance settings (the
+/// administrator's Operation) when `refuse_admin`.
 #[derive(Default)]
 pub struct Host {
     pub refuse: Mutex<bool>,
     pub refuse_reads_in: Mutex<Vec<String>>,
     pub refuse_disk: Mutex<bool>,
+    pub refuse_admin: Mutex<bool>,
     pub asked: Mutex<Vec<(Actor, Operation)>>,
 }
 
@@ -704,6 +706,11 @@ impl ExtensionHost for Host {
             && operation.is_outside_projects()
         {
             Authorization::deny("the test host refuses reading the disk")
+        } else if *self.refuse_admin.lock().unwrap()
+            && operation.resource == ResourceKind::InstanceSettings
+            && operation.verb == Verb::Update
+        {
+            Authorization::deny("the test host refuses administering")
         } else if *self.refuse.lock().unwrap() {
             Authorization::deny("the test host refuses everything")
         } else {

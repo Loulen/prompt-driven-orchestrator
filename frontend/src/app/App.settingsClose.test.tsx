@@ -599,6 +599,40 @@ describe("App — the surfaces under the top bar (CORE-183)", () => {
 });
 
 // ---------------------------------------------------------------------------
+// CORE-396 — a Run link followed while Settings is open (the disk banner's
+// Runs show on every screen) leaves Settings, so the Run is on screen.
+// ---------------------------------------------------------------------------
+
+describe("App — a Run link leaves Settings (CORE-396)", () => {
+  beforeEach(() => {
+    localStorage.setItem("pdo.tour.offered", "1");
+  });
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("closes Settings when a Run link is followed", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSettings(user);
+
+    window.location.hash = "#/runs/20261201-1-abc";
+    await expectClosed();
+  }, 20_000);
+
+  it("keeps a dirty Settings when its guard says keep", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSettings(user);
+    fireEvent.change(await screen.findByTestId("setting-session-cap"), { target: { value: "12" } });
+
+    window.location.hash = "#/runs/20261201-1-abc";
+    await user.click(await screen.findByTestId("settings-confirm-keep"));
+    expect(screen.getByTestId("settings-surface")).toBeInTheDocument();
+  }, 20_000);
+});
+
+// ---------------------------------------------------------------------------
 // « What's new » and « Update » from Settings › Version & update: Settings
 // closes first, and the modal is the one thing on screen over the app.
 // ---------------------------------------------------------------------------

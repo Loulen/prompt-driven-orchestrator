@@ -2323,6 +2323,7 @@ dependencies = [
  "percent-encoding",
  "pretty_assertions",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "serde_yaml",

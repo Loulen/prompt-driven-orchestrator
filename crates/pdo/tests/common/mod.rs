@@ -878,6 +878,14 @@ impl TestDaemon {
         }
     }
 
+    /// Measure the Runs' footprints on the disk synchronously (the Santé du
+    /// disque's 5 min loop, CORE-396).
+    pub async fn measure_disk_tick(&self) {
+        if let Some(handle) = self.handle.as_ref() {
+            handle.measure_disk_tick().await;
+        }
+    }
+
     /// Run the boot-recovery reconciliation pass synchronously (test seam, #213).
     pub async fn run_boot_recovery_tick(&self) {
         if let Some(handle) = self.handle.as_ref() {

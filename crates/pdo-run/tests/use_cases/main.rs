@@ -5,6 +5,7 @@
 
 mod append_event;
 mod commands;
+mod disk_health;
 mod fakes;
 mod gestures;
 mod on_demand;

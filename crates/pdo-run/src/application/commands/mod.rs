@@ -187,11 +187,13 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         RunCommand::KillNode { node_id, iter } => {
             nodes::kill_node(state, run_id, node_id, iter).await
         }
+        // Boxed: their futures are the largest of the dispatch, which a debug
+        // build polls on a small stack.
         RunCommand::RestartNode { node_id, iter } => {
-            restart::restart_node(state, run_id, node_id, iter).await
+            Box::pin(restart::restart_node(state, run_id, node_id, iter)).await
         }
         RunCommand::RecoverNode { node_id, iter } => {
-            recover::recover_node(state, run_id, node_id, iter).await
+            Box::pin(recover::recover_node(state, run_id, node_id, iter)).await
         }
         RunCommand::StartNode { node_id, overrides } => {
             nodes::start_node(state, run_id, node_id, overrides).await

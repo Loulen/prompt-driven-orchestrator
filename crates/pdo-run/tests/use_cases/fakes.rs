@@ -760,7 +760,7 @@ pub fn world_over(store: Store) -> World {
             bus: bus.clone(),
             live_facts: disk.clone(),
             managers: managers.clone(),
-            runner: pdo_runner::adapters::embedded::testing::link_over(
+            runners: pdo_runner::adapters::embedded::testing::registry_over(
                 tmux.clone(),
                 pdo_runner::adapters::embedded::EmbeddedOptions {
                     daemon_port: 6172,

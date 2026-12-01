@@ -915,6 +915,66 @@ bug_report_refused`, `502 bug_report_not_sent` with the extension's reason) and 
 /bug-report/last` (`{destination}`), with their commands `pdo bug-report destinations | send |
 last`. The daemon remembers each Actor's last destination, which the window starts on.
 
+## Runners (0.38)
+
+An extension can run Runs somewhere other than inside the daemon: on another machine, in a
+container, in a Pod. The core implements both ends of the runner contract, the daemon's and the
+`pdo runner` mode of the binary; the extension provides what lies between them and decides where
+each Run goes. Without a provider, every Run runs on the Runner embedded in the daemon, as before.
+
+- **`Extension::runner_provider`** answers a `RunnerProvider`, asked once when the daemon wires its
+  contexts; the first registered extension that provides one answers for all.
+  - `assign(&AssignmentRequest) -> Assignment`: where a Run runs, `Embedded` or
+    `Runner(RunnerId)`. The request carries the Run, its Projet, who starts it, whether it is
+    sandboxed and, on a relaunch, the Runner that was lost (`relaunch_of`). Asked once per Run,
+    after its target and sandbox are frozen and before anything of it exists, and once per
+    relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
+    `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
+  - `open_link(&RunnerId, inbound) -> Box<dyn FrameLink>`: a link to that Runner, at its first
+    command and again after the link closed. Frames from the Runner go to `inbound`
+    (`FrameSink::frame`), and `FrameSink::closed` says the link is gone.
+- **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
+  the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
+  its extensions; with none answering, it refuses to start. Only `manifest` is called there
+  besides. The core reads `--root <dir>` (where Runs are cloned, `~/.pdo/runner` by default),
+  `--name <name>` and `--reconnect-ms <ms>`; every argument reaches the extension. When the link
+  closes (`FrameSink::closed`), `runner_transport` is asked again until a link opens or
+  `--reconnect-ms` runs out (10 minutes by default); the sessions keep running meanwhile, and are
+  ended when the process stops. Hand the frames you receive from a thread of your own.
+- **What a Runner sends is not trusted with the daemon's disk.** The daemon writes the files a
+  Runner ships only under the Run's artifacts and its transcripts, never through a symbolic link.
+- **`RunnerFrame { protocol, body }`** is what travels. The extension carries it as it is (one
+  JSON line per frame, for instance) and never reads `body`: both ends are the core's, and the
+  core resends what must arrive (a node end, a completion) until the other end acknowledges it.
+  `FrameLink::send` must not block for long; answer `Err(LinkDown)` when the link is down.
+- **`Host::runner_lost(&RunnerId, detail)`**: the Runner is gone (its machine, its process). Every
+  live node of the Runs on it is interrupted with the reason code `runner_lost`, and each of its
+  Runs records the loss (`run_assigned` with `lost`); nothing is relaunched by itself, and the next
+  launch of a node of such a Run moves it first. Relaunching one asks for a new Affectation (`relaunch_of` set), resets the
+  daemon's copy of the Run to the last commit the lost Runner pushed, and starts the node again
+  on the new Runner, or on the embedded one.
+
+What a Run on a provided Runner does differently:
+
+- **Its branch is pushed.** The daemon pushes `pdo/run-<id>` to the `origin` of the Run's
+  repository; the Runner clones it (and the secondary repositories at their pins) under its root
+  and pushes again after every node. The credentials are those `git_env` gives the Run's creator
+  (`clone` for the clones, `fetch` for the push and the fetch), and travel to the Runner.
+- **The daemon keeps a mirror.** Its own worktree of the Run, moved to the pushed branch after each
+  node: the review, the diffs and the reads work as for any Run. The outputs and the `claude`
+  transcript of a node come back with its end, so validation, the inspector and the cost read the
+  daemon's disk as before.
+- **The agent's API is relayed.** `pdo runner` serves the daemon's API on its loopback and hands
+  it to the sessions as `PDO_DAEMON_URL`; each call goes through the link and is answered by the
+  daemon's router (identification, admission and authorization unchanged), exit codes included.
+  A `pdo complete` asked while the link is down is answered `202` after a while and applied once
+  the link is back.
+- **The terminal is relayed.** The browser's terminal of such a session is attached on the Runner
+  and piped through the link; the pilot and the spectators are still decided by the daemon.
+
+Sessions outside a Run (a Session hébergée, the library assistant, the support agent) always run
+in the daemon.
+
 ## The credentials of a git operation of the daemon
 
 The daemon reaches a remote itself for four gestures, each for an Actor. `git_env` receives a

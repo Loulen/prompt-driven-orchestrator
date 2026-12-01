@@ -39,7 +39,7 @@ pub fn spawn(
 ) -> Result<()> {
     let prompt_dir = working_dir.join(".pdo").join("prompts");
     std::fs::create_dir_all(&prompt_dir)?;
-    let prompt_path = prompt_dir.join(format!("{node_id}-iter-{iter}.md"));
+    let prompt_path = prompt_dir.join(crate::domain::names::prompt_file_name(node_id, iter));
     std::fs::write(&prompt_path, prompt)?;
 
     // #433 / ADR-0043: when turn-end auto-completion is enabled, drop a settings

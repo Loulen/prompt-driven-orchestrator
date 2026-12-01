@@ -1,0 +1,107 @@
+//! Where a Run runs (CORE-388): a Runner declared lost interrupts the live
+//! nodes of the Runs on it and of no other; the Affectation is read back
+//! from the journal; a Run without one is on the embedded Runner.
+
+use pdo_extension_api::RunnerId;
+use pdo_run::application::affectation::{runner_lost_since_assignment, RUNNER_LOST};
+use pdo_run::domain::event::EventKind;
+use pdo_run::domain::state::NodeStatus;
+
+use crate::fakes::*;
+
+/// A Run of the relay pipeline whose `worker` is live.
+async fn live_worker(w: &World, run_id: &str) {
+    seed_relay(w, run_id).await;
+    w.runs
+        .append_event()
+        .execute(&event(run_id, EventKind::NodeStarted, Some("worker")))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_lost_runner_interrupts_the_live_nodes_of_its_runs_and_of_no_other() {
+    // (and records the loss in the journal of each of its Runs)
+    let w = world();
+    live_worker(&w, "on-r1").await;
+    live_worker(&w, "embedded").await;
+    let r1 = RunnerId::new("r1");
+    w.runs.runners().record("on-r1", Some(r1.clone()));
+
+    w.runs.runner_lost(&r1, "its machine is gone").await;
+
+    let lost = state(&w, "on-r1");
+    let worker = &lost.nodes["worker"];
+    assert_eq!(worker.status, NodeStatus::Interrupted);
+    let reason = worker.failure_reason.clone().unwrap_or_default();
+    assert!(
+        reason.starts_with("runner_lost: the Runner r1 was declared lost"),
+        "{reason}"
+    );
+    assert!(reason.contains("its machine is gone"), "{reason}");
+    assert_eq!(lost.awaiting_reason_code.as_deref(), Some(RUNNER_LOST));
+    assert_eq!(
+        state(&w, "embedded").nodes["worker"].status,
+        NodeStatus::Running,
+        "a Run on another Runner is untouched"
+    );
+    let events: Vec<_> = w.store.events.lock().unwrap().clone();
+    let log: Vec<_> = events.into_iter().filter(|e| e.run_id == "on-r1").collect();
+    assert_eq!(
+        runner_lost_since_assignment(&log).as_deref(),
+        Some("r1"),
+        "the loss is in the journal: the next launch moves the Run"
+    );
+    assert!(!kinds(&w, "embedded").contains(&EventKind::RunAssigned));
+}
+
+#[tokio::test]
+async fn a_run_assigned_to_a_provided_runner_reads_so_and_a_journal_without_reads_embedded() {
+    let w = world();
+    seed_relay(&w, "assigned").await;
+    let mut assigned = event("assigned", EventKind::RunAssigned, None);
+    assigned.payload = Some(serde_json::json!({
+        "runner": "r1",
+        "workspace_root": "/runner/assigned",
+    }));
+    w.runs.append_event().execute(&assigned).await.unwrap();
+    let state_of = state(&w, "assigned");
+    assert_eq!(state_of.affectation.runner.as_deref(), Some("r1"));
+    assert_eq!(
+        state_of.affectation.runner_workspace.as_deref(),
+        Some("/runner/assigned")
+    );
+
+    seed_relay(&w, "old").await;
+    assert_eq!(state(&w, "old").affectation.runner, None);
+
+    // A relaunch elsewhere: the last Affectation wins.
+    let mut moved = event("assigned", EventKind::RunAssigned, None);
+    moved.payload = Some(serde_json::json!({ "runner": null, "relaunch_of": "r1" }));
+    w.runs.append_event().execute(&moved).await.unwrap();
+    assert_eq!(state(&w, "assigned").affectation.runner, None);
+}
+
+#[tokio::test]
+async fn a_run_lost_between_two_nodes_is_marked_lost_too() {
+    let w = world();
+    seed_relay(&w, "idle").await;
+    let r1 = RunnerId::new("r1");
+    w.runs.runners().record("idle", Some(r1.clone()));
+    w.runs.runner_lost(&r1, "gone").await;
+    let events: Vec<_> = w.store.events.lock().unwrap().clone();
+    let log: Vec<_> = events.into_iter().filter(|e| e.run_id == "idle").collect();
+    assert_eq!(runner_lost_since_assignment(&log).as_deref(), Some("r1"));
+    assert_eq!(state(&w, "idle").affectation.runner.as_deref(), Some("r1"));
+}
+
+#[tokio::test]
+async fn without_a_provider_no_affectation_is_asked_nor_loaded_and_a_relaunch_moves_nothing() {
+    let w = world();
+    live_worker(&w, "plain").await;
+    assert!(!w.runs.runners().has_provider());
+    w.runs.load_assignments().await.unwrap();
+    assert_eq!(w.runs.runners().runner_of("plain"), None);
+    assert_eq!(w.runs.relaunch_elsewhere("plain", None).await, Ok(()));
+    assert!(!kinds(&w, "plain").contains(&EventKind::RunAssigned));
+}

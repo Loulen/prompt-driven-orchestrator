@@ -219,6 +219,10 @@ pub async fn spawn_node(
         Ok(prepared) => prepared,
         Err(outcome) => return outcome,
     };
+    // CORE-388: a Run whose Runner was lost moves to a new Affectation
+    // before anything of this node is made; failing that, the launch below
+    // fails on the lost Runner and says so.
+    Box::pin(deps.runs.move_off_a_lost_runner(run_id)).await;
     let wt = match worktree::prepare(deps, spawn_ctx, node, iter, &loaded).await {
         Ok(wt) => wt,
         Err(outcome) => return outcome,

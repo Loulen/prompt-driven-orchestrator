@@ -31,6 +31,10 @@ pub struct DeliverRequest {
     pub spawn_base: Option<String>,
     /// Who signs the delivery commit.
     pub identity: CommitIdentity,
+    /// The harness conversation the Tentative pinned, if any: a Runner that
+    /// does not share the daemon's disk ships its transcript with the Fin de
+    /// nœud.
+    pub session_id: Option<String>,
 }
 
 /// What the decision side asks of a Runner's workspaces.

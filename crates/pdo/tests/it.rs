@@ -106,6 +106,13 @@ mod extension_authorization;
 #[path = "main_with.rs"]
 mod main_with;
 
+// A Run on a Runner an extension provides, in another process (CORE-388).
+#[path = "provided_runner.rs"]
+mod provided_runner;
+
+#[path = "provided_runner_sessions.rs"]
+mod provided_runner_sessions;
+
 #[path = "extension_mutation_routes.rs"]
 mod extension_mutation_routes;
 

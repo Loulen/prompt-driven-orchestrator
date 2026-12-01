@@ -11,6 +11,9 @@ import type { NodeGestureRefusals } from "./types";
 // The prefix the daemon puts on a merge-back conflict's interruption reason
 // (`merge_conflict: <detail>`, #601).
 const MERGE_CONFLICT_PREFIX = "merge_conflict: ";
+// The prefix of a lost Runner's interruption reason (`runner_lost: <detail>`,
+// CORE-388).
+const RUNNER_LOST_PREFIX = "runner_lost: ";
 
 /**
  * The Interrupted banner's fact and detail. A merge-back conflict is not a dead session:
@@ -21,6 +24,19 @@ function interruptedBanner(reason: string | null | undefined): { title: string; 
   if (reason?.startsWith(MERGE_CONFLICT_PREFIX)) {
     const detail = reason.slice(MERGE_CONFLICT_PREFIX.length);
     return { title: "Merge-back conflict", text: `${detail} · work kept in the node's worktree` };
+  }
+  // A lost Runner took its unpushed work with it: the relaunch starts from the
+  // last commit it pushed, so « work presumed intact » would be false.
+  if (reason?.startsWith(RUNNER_LOST_PREFIX)) {
+    return {
+      title: "Runner lost",
+      text: "unpushed work lost · Reopen restarts from the last pushed commit",
+      children: (
+        <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
+          <li>{reason.slice(RUNNER_LOST_PREFIX.length)}</li>
+        </ul>
+      ),
+    };
   }
   // The reason goes under the line, whole (FP of CORE-227): on the line, the
   // early-death hint (« it ended within N s of its start; check that its

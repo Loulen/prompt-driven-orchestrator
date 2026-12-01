@@ -2,7 +2,7 @@
 //! browser connection — may it attach or only watch, how, who pilots, and what
 //! its keystrokes do to a declared wait.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use pdo_kernel::authorization::{authorize, authorize_read, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
@@ -12,7 +12,9 @@ use tracing::warn;
 
 use crate::application::declared_wait::LiftWait;
 use crate::application::ignore_size::follow_ignore_size;
-use crate::application::ports::{projects_of_session, NoRunProjects, RunProjects, Tmux};
+use crate::application::ports::{
+    projects_of_session, NoRunProjects, RemoteTerminal, RemoteTerminals, RunProjects, Tmux,
+};
 use crate::application::session_ledger::SessionLedger;
 use crate::application::shared_terminal::SharedTerminalRegistry;
 use crate::domain::shared_terminal::ConnId;
@@ -33,6 +35,9 @@ pub struct Terminals {
     host: Arc<dyn ExtensionHost>,
     projects: Arc<dyn RunProjects>,
     ledger: Arc<SessionLedger>,
+    /// Where the terminals of the sessions running elsewhere open, once the
+    /// runner context plugged it (CORE-388).
+    remote: OnceLock<Arc<dyn RemoteTerminals>>,
 }
 
 impl Terminals {
@@ -44,7 +49,22 @@ impl Terminals {
             lift,
             host,
             projects: Arc::new(NoRunProjects),
+            remote: OnceLock::new(),
         }
+    }
+
+    /// Plug where the terminals of the sessions running elsewhere open
+    /// (CORE-388). Once; a second call is ignored.
+    pub fn route_remote(&self, remote: Arc<dyn RemoteTerminals>) {
+        if self.remote.set(remote).is_err() {
+            warn!("the remote terminals were plugged twice; the second is ignored");
+        }
+    }
+
+    /// The terminal of `session` when it runs elsewhere, `None` when it runs
+    /// on this daemon's tmux.
+    pub fn open_remote(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal> {
+        self.remote.get()?.open(session, cols, rows)
     }
 
     /// The same use case, announcing who takes control of a terminal in

@@ -1,0 +1,341 @@
+//! The Runners of the test extension (API 0.38): the core's fixture for the
+//! seam « an extension provides Runners ».
+//!
+//! - **`runner_provider`**: once a test enabled it ([`Runners::enable`]), every
+//!   Run is assigned to the Runner [`RUNNER`] (a relaunch to the Runner the
+//!   test says, [`RunnerSetup::relaunch_to`]); otherwise to the embedded one.
+//!   Every request is recorded ([`Runners::requests`]).
+//! - **`open_link`**: spawns that Runner — `pdo runner` in a **child process**
+//!   (this test binary, re-run on [`runner_child`] alone, which calls
+//!   `pdo::main_from(["pdo", "runner", …])` with the test extension) — and
+//!   links it over a local TCP socket, one JSON [`RunnerFrame`] per line. The
+//!   link can be cut and restored without closing ([`Runners::cut`]): frames
+//!   are dropped both ways meanwhile.
+//! - When the child exits (killed by [`Runners::kill`], or on its own), the
+//!   link closes and the provider declares the Runner lost through its
+//!   `Host::runner_lost`.
+//! - **`runner_transport`** (in the child): connects to the address
+//!   `--connect` names.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use pdo::extension_api::{
+    Assignment, AssignmentRequest, FrameLink, FrameSink, Host, LinkDown, RunnerFrame, RunnerId,
+    RunnerModeArgs, RunnerProvider,
+};
+
+use super::{Refusal, TestExtension};
+
+/// The name of the test extension's Runner.
+pub const RUNNER: &str = "test-runner";
+
+/// The command line of the child, after `pdo runner`, split on `\x1f`.
+const ARGS_ENV: &str = "PDO_TEST_RUNNER_ARGS";
+
+/// How a test sets the provider up.
+#[derive(Debug, Clone)]
+pub struct RunnerSetup {
+    /// Where the Runner clones its Runs.
+    pub root: PathBuf,
+    /// Its `$HOME` (where a harness writes its transcripts).
+    pub home: PathBuf,
+    /// The tail of its node sessions (`--tmux-cmd`), as the daemon's.
+    pub tmux_cmd: Option<String>,
+    /// Where a relaunch after a loss goes: `None` for the embedded Runner.
+    pub relaunch_to: Option<String>,
+    /// How long an agent's `pdo complete` waits for the daemon on the Runner.
+    pub completion_wait_ms: u64,
+}
+
+impl RunnerSetup {
+    pub fn under(dir: &std::path::Path) -> Self {
+        Self {
+            root: dir.join("runner-root"),
+            home: dir.join("runner-home"),
+            tmux_cmd: None,
+            relaunch_to: None,
+            completion_wait_ms: 120_000,
+        }
+    }
+}
+
+struct Spawned {
+    child: Arc<Mutex<Child>>,
+    cut: Arc<AtomicBool>,
+}
+
+/// The provider's state, shared with the test.
+#[derive(Clone, Default)]
+pub struct Runners {
+    setup: Arc<Mutex<Option<RunnerSetup>>>,
+    requests: Arc<Mutex<Vec<AssignmentRequest>>>,
+    spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
+    host: Arc<Mutex<Option<Arc<dyn Host>>>>,
+}
+
+impl Runners {
+    /// Assign every Run to [`RUNNER`], started as `setup` says.
+    pub fn enable(&self, setup: RunnerSetup) {
+        *self.setup.lock().unwrap() = Some(setup);
+    }
+
+    /// Every Affectation the core asked, in order.
+    pub fn requests(&self) -> Vec<AssignmentRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    /// Drop every frame both ways (`true`) or carry them again (`false`).
+    pub fn cut(&self, runner: &str, cut: bool) {
+        if let Some(spawned) = self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
+            spawned.cut.store(cut, Ordering::SeqCst);
+        }
+    }
+
+    /// Kill the Runner's process, as a machine going away.
+    pub fn kill(&self, runner: &str) {
+        if let Some(spawned) = self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
+            let _ = spawned.child.lock().unwrap().kill();
+        }
+    }
+
+    pub(super) fn keep_host(&self, host: Arc<dyn Host>) {
+        *self.host.lock().unwrap() = Some(host);
+    }
+
+    /// The provider, once a test enabled it.
+    pub(super) fn provider(&self) -> Option<Arc<dyn RunnerProvider>> {
+        Some(Arc::new(Provider(self.clone())))
+    }
+
+    /// Kill every Runner this provider started.
+    pub fn stop_all(&self) {
+        for spawned in self.spawned.lock().unwrap().values() {
+            let _ = spawned.child.lock().unwrap().kill();
+        }
+    }
+}
+
+struct Provider(Runners);
+
+impl RunnerProvider for Provider {
+    fn assign(&self, request: &AssignmentRequest) -> Assignment {
+        self.0.requests.lock().unwrap().push(request.clone());
+        let setup = self.0.setup.lock().unwrap().clone();
+        match setup {
+            None => Assignment::Embedded,
+            Some(setup) if request.relaunch_of.is_some() => match setup.relaunch_to {
+                Some(runner) => Assignment::Runner(RunnerId::new(runner)),
+                None => Assignment::Embedded,
+            },
+            Some(_) => Assignment::Runner(RunnerId::new(RUNNER)),
+        }
+    }
+
+    fn open_link(
+        &self,
+        runner: &RunnerId,
+        inbound: Arc<dyn FrameSink>,
+    ) -> Result<Box<dyn FrameLink>, String> {
+        let setup = self
+            .0
+            .setup
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or("the test extension provides no Runner")?;
+        // A Runner whose process still runs is linked again; else started.
+        let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+        let addr = listener.local_addr().map_err(|e| e.to_string())?;
+        let mut args = vec![
+            "--connect".to_string(),
+            addr.to_string(),
+            "--root".to_string(),
+            setup
+                .root
+                .join(runner.as_str())
+                .to_string_lossy()
+                .to_string(),
+            "--name".to_string(),
+            runner.to_string(),
+            "--heartbeat-ms".to_string(),
+            "200".to_string(),
+            "--resend-ms".to_string(),
+            "500".to_string(),
+            "--reconnect-ms".to_string(),
+            "1000".to_string(),
+            "--completion-wait-ms".to_string(),
+            setup.completion_wait_ms.to_string(),
+        ];
+        if let Some(tail) = &setup.tmux_cmd {
+            args.push("--tmux-cmd".to_string());
+            args.push(tail.clone());
+        }
+        std::fs::create_dir_all(&setup.home).map_err(|e| e.to_string())?;
+        // The Runner's machine has its git identity, as a developer's has: a
+        // HOME that has one (the demo daemon's) keeps it.
+        let gitconfig = setup.home.join(".gitconfig");
+        if !gitconfig.exists() {
+            std::fs::write(
+                gitconfig,
+                "[user]\n\temail = runner@example.com\n\tname = Runner\n[commit]\n\tgpgsign = false\n",
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+        cmd.args([
+            "--exact",
+            "test_extension::runners::runner_child",
+            "--ignored",
+            "--nocapture",
+        ]);
+        for (key, _) in std::env::vars_os() {
+            if key.to_string_lossy().starts_with("PDO_") {
+                cmd.env_remove(key);
+            }
+        }
+        cmd.env(ARGS_ENV, args.join("\x1f"))
+            .env("HOME", &setup.home)
+            .env("RUST_LOG", "info")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit());
+        let child = cmd.spawn().map_err(|e| e.to_string())?;
+        let child = Arc::new(Mutex::new(child));
+
+        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        let stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if std::time::Instant::now() > deadline {
+                        let _ = child.lock().unwrap().kill();
+                        return Err("the Runner process never connected".into());
+                    }
+                    if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
+                        return Err("the Runner process exited before connecting".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        };
+        stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+        let cut = Arc::new(AtomicBool::new(false));
+        let link = TcpLink::over(stream, inbound.clone(), cut.clone())?;
+
+        // The process gone: the link closes, the Runner is declared lost.
+        let (watched, host, name) = (child.clone(), self.0.host.clone(), runner.clone());
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let exited = !matches!(watched.lock().unwrap().try_wait(), Ok(None));
+            if exited {
+                inbound.closed("the Runner process exited");
+                if let Some(host) = host.lock().unwrap().clone() {
+                    host.runner_lost(&name, "its process exited");
+                }
+                return;
+            }
+        });
+        self.0
+            .spawned
+            .lock()
+            .unwrap()
+            .insert(runner.clone(), Spawned { child, cut });
+        Ok(Box::new(link))
+    }
+}
+
+/// One end of a link over a TCP socket: one JSON frame per line.
+struct TcpLink {
+    writer: Mutex<TcpStream>,
+    cut: Arc<AtomicBool>,
+}
+
+impl TcpLink {
+    fn over(
+        stream: TcpStream,
+        inbound: Arc<dyn FrameSink>,
+        cut: Arc<AtomicBool>,
+    ) -> Result<Self, String> {
+        let reader = stream.try_clone().map_err(|e| e.to_string())?;
+        let cut_in = cut.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(reader).lines() {
+                let Ok(line) = line else { break };
+                if cut_in.load(Ordering::SeqCst) {
+                    continue;
+                }
+                if let Ok(frame) = serde_json::from_str::<RunnerFrame>(&line) {
+                    inbound.frame(frame);
+                }
+            }
+            inbound.closed("the socket closed");
+        });
+        Ok(Self {
+            writer: Mutex::new(stream),
+            cut,
+        })
+    }
+}
+
+impl FrameLink for TcpLink {
+    fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
+        if self.cut.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let mut line = serde_json::to_string(&frame).map_err(|e| LinkDown(e.to_string()))?;
+        line.push('\n');
+        self.writer
+            .lock()
+            .unwrap()
+            .write_all(line.as_bytes())
+            .map_err(|e| LinkDown(e.to_string()))
+    }
+
+    fn close(&self) {
+        let _ = self
+            .writer
+            .lock()
+            .unwrap()
+            .shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// The test extension's outbound link in the `pdo runner` process.
+pub(super) fn transport(
+    args: &RunnerModeArgs,
+    inbound: Arc<dyn FrameSink>,
+) -> Option<Box<dyn FrameLink>> {
+    let addr = args.value("connect")?;
+    let stream = TcpStream::connect(addr).ok()?;
+    TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)))
+        .ok()
+        .map(|link| Box::new(link) as Box<dyn FrameLink>)
+}
+
+/// The child's side: `pdo runner` with the test extension. A no-op when run
+/// without a Runner to be (`--ignored`).
+#[test]
+#[ignore = "the Runner process of the tests of the provided Runners"]
+fn runner_child() {
+    let Ok(args) = std::env::var(ARGS_ENV) else {
+        return;
+    };
+    let args = ["pdo", "runner"]
+        .into_iter()
+        .map(String::from)
+        .chain(args.split('\x1f').map(String::from));
+    let code = pdo::main_from(args, || TestExtension::new(Refusal::Nothing).0.boxed());
+    let code = (0..=u8::MAX)
+        .find(|n| std::process::ExitCode::from(*n) == code)
+        .expect("an exit code is a u8");
+    std::process::exit(i32::from(code));
+}

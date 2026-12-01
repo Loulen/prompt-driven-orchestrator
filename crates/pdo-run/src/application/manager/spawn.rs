@@ -34,6 +34,8 @@ pub async fn spawn_manager_session(
     started_by: Option<Actor>,
     first_message: Option<&str>,
 ) {
+    // CORE-388: off a lost Runner before the manager is launched there.
+    Box::pin(state.move_off_a_lost_runner(run_id)).await;
     // The URL must be reachable from the side this manager runs on. A sandboxed
     // manager execs into the Run's container, where `localhost` is the container, so a
     // host URL makes every `curl` of its own preamble hit nothing and the manager

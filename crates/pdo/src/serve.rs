@@ -330,6 +330,14 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
         started.serve_node_writes(Arc::new(ExtensionNodeWrites(
             contexts.session.write_to_node().clone(),
         )));
+        // API 0.38: its `Host::runner_lost` interrupts the nodes of the Runs on
+        // that Runner.
+        let runs = crate::ports::Late::new();
+        runs.set(&contexts.run);
+        started.serve_runner_losses(Arc::new(crate::ports::runners::RunsRunnerLosses {
+            runs,
+            runtime: tokio::runtime::Handle::try_current().ok(),
+        }));
         contexts
     })
 }

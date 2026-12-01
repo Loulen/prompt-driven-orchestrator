@@ -6,7 +6,9 @@
 mod launch_registry;
 mod ledger;
 mod outbox;
+mod probe_cache;
 
 pub use launch_registry::{Claim, LaunchRegistry};
 pub use ledger::{Admission, DeliveryLedger};
 pub use outbox::Outbox;
+pub use probe_cache::{from_epoch_ms, to_epoch_ms, ProbeCache};

@@ -733,6 +733,7 @@ checksum = "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
+ "zlib-rs",
 ]
 
 [[package]]
@@ -2346,11 +2347,16 @@ name = "pdo-runner"
 version = "2.97.0"
 dependencies = [
  "anyhow",
+ "axum",
+ "base64",
+ "flate2",
+ "pdo-extension-api",
  "pdo-harness",
  "pdo-kernel",
  "pdo-sandbox",
  "pdo-session",
  "pdo-workspace",
+ "portable-pty",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -4976,6 +4982,12 @@ dependencies = [
  "thiserror 2.0.18",
  "zopfli",
 ]
+
+[[package]]
+name = "zlib-rs"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
 
 [[package]]
 name = "zmij"

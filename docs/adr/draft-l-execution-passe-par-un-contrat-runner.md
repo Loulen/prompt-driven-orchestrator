@@ -128,3 +128,96 @@ session, hors contrat.
   transcript ; la ré-exportation des messages du contrat par l'API d'extension ; le mode d'espace
   de travail cloné ; les formes d'événements de la vivacité (`TurnEnded`, `SessionEnded`,
   `SessionState`) qu'un Runner distant enverra là où le Runner embarqué répond aux sondes.
+
+## Amendement CORE-388 : l'exécution hébergeable hors du daemon
+
+La tranche 2 fait passer le contrat une frontière de processus. Vocabulaire : CONTEXT.md, termes
+*Fournisseur de Runners*, *Runner fourni*, *Affectation*, *Espace de travail cloné*.
+
+**11. Une extension fournit des Runners ; elle transporte des trames opaques.** L'API
+d'extension (0.38) gagne `Extension::runner_provider` (un `RunnerProvider` : `assign` répond
+l'Affectation d'un Run, `open_link` ouvre un lien vers un Runner nommé), `Extension::
+runner_transport` (le lien sortant du processus `pdo runner`) et `Host::runner_lost`. Ce qui
+voyage est un `RunnerFrame { protocol, body }` que l'extension ne lit jamais : les deux bouts
+sont le core (le `RemoteRunner` du daemon, le mode `pdo runner`). `pdo-extension-api` ne dépend
+donc d'aucun crate du core (règle `tidy`). Le premier fournisseur enregistré répond pour tous ;
+une panique vaut `Embedded`.
+
+**12. Protocole 2 : seules des opérations grossières traversent le lien.** `domain/contract/wire.rs`
+porte les trames (`ToRunner`, `FromRunner`) et les requêtes : préparation d'un Run, lancement,
+reprise, sous-worktree, provisionnement, livraison, geste de session, inventaire, terminal. Les
+lectures (diff, refs, fichiers suivis, review) ne voyagent pas : le daemon les fait sur son
+**miroir**. Les sondes de vivacité répondent depuis un cache que le battement du Runner nourrit
+(`SessionsProbe`) ; sans battement au-delà du délai, une session est « inconnue », jamais morte,
+et le balayage ne déclare aucune `session_died` sur un lien coupé. Un pair qui ne parle que le
+protocole 1 est refusé à l'ouverture, les deux listes nommées.
+
+**13. Un registre route chaque opération vers le Runner de son Run.** `RunnerRegistry` implémente
+le port `Runner` : une Tentative par sa clé, une session par son nom, un worktree par son chemin
+(`…/.pdo/runs/<id>/…`). La décision garde un seul port, un seul lien et un seul registre de
+livraison ; l'acquittement d'un événement retourne au Runner qui l'a émis (`Runner::ack_event`).
+Les ~70 appels de `Runs::runner()` ne changent pas. Le contexte session reçoit un tmux routé par
+session (`RoutedTmux`) et un port `RemoteTerminals` pour le pont PTY : le message à un agent, le
+texte d'un terminal, la levée d'une attente et le pont fonctionnent tels quels sur un Runner fourni ;
+les rôles pilote et spectateur restent décidés par le daemon.
+
+**14. L'Affectation est demandée à la création, inscrite, relue.** Après le gel de la cible et
+de la Sandbox, avant toute mécanique, `start_run` demande l'Affectation. Un Run en Sandbox, ou
+dont le dépôt n'a pas d'`origin`, reste embarqué (un Runner fourni n'implémente pas `Sandboxes`).
+Une fois le clone fait, `RunAssigned { runner, workspace_root }` est ajouté ; sans fournisseur,
+rien n'est ajouté et le journal reste celui d'avant. La boot recovery relit le dernier
+`RunAssigned` ; un journal qui n'en a pas est embarqué. Un Run garde son Runner pour tous ses
+NodeRuns et son Pipeline Manager.
+
+**15. L'espace de travail est cloné ; le daemon garde un miroir.** Le daemon coupe son worktree du
+Run comme avant, pousse `pdo/run-<id>` vers l'`origin` (identifiants de `git_env` pour le créateur
+du Run), et le Runner le clone sous sa racine avec la même disposition relative au dépôt. Chaque
+chemin de la Commande de nœud, du prompt et de l'environnement est réécrit vers cette racine à
+l'envoi (`domain/placement.rs`) : le prompt est vrai sur le disque du Runner. Avant chaque
+lancement, le daemon envoie ce qu'il a écrit (artefacts du Run, `_input`, skills livrés, fichiers
+provisionnés hors git). La livraison se fait chez le Runner, qui pousse ; la Fin de nœud rapporte
+les outputs de l'itération et le transcript compressé de `claude`, que le daemon écrit dans le
+miroir avant de l'avancer sur la branche poussée. Validation, inspecteur, coût et review lisent le
+disque du daemon comme avant. Le transcript d'un autre harnais n'est pas rapporté : son coût reste
+à zéro pour un Run sur un Runner fourni.
+
+**16. L'API de l'agent et le terminal sont relayés.** `pdo runner` sert l'API du daemon sur sa
+boucle locale (`PDO_DAEMON_URL` de ses sessions) ; chaque appel devient un `AgentCall` que le daemon
+rejoue sur son propre routeur (identification, admission, autorisation inchangées) et dont la
+réponse revient telle quelle, codes de sortie compris. Un `pdo complete` devient un
+`CompletionRequested` fiable, avec les outputs : renvoyé jusqu'à acquittement, statué sans être
+inscrit, inscrit seulement une fois accordé (une complétion refusée laisse la Tentative libre de
+recompléter), une copie pendant son application laissée pour plus tard. Faute de réponse dans le
+délai, l'agent reçoit `202` « accepted, applied when the link is back ».
+
+**17. Runner perdu.** Sur `Host::runner_lost`, chaque Tentative vivante des Runs de ce Runner reçoit
+`NodeInterrupted { reason_code: "runner_lost" }`, et chacun de ses Runs, même sans nœud vivant (un
+Run entre deux nœuds), reçoit un `RunAssigned { lost }` qui inscrit la perte au journal ; le Runner
+ne prend plus de commande. Le lancement suivant d'un nœud ou du Pipeline Manager d'un tel Run le
+déplace d'abord (nouvelle Affectation), y compris après un redémarrage du daemon. Rien n'est
+relancé seul (ADR-0049). `recover_node`, `restart_node` et la relance d'un nœud de ce Run
+demandent une nouvelle Affectation (`relaunch_of`), ramènent le miroir au dernier commit poussé,
+clonent le Run sur le nouveau Runner (ou gardent le miroir comme worktree du Runner embarqué),
+inscrivent `RunAssigned`, puis redémarrent le nœud : jamais de reattach, la conversation est restée
+sur la machine perdue. Le travail non poussé de ce nœud est perdu.
+
+**18. Le processus `pdo runner` survit à une coupure ; il ne fait pas confiance au daemon, ni
+l'inverse.** Quand son lien se ferme, il redemande un lien à ses extensions pendant `--reconnect-ms`
+(10 min par défaut), ses sessions, ses clones et sa boîte d'envoi intacts, puis renvoie ce qui n'est
+pas acquitté ; faute de lien, il termine ses sessions avant de s'arrêter. Le daemon n'écrit ce
+qu'un Runner lui envoie que sous les artefacts du Run (`.pdo/runs/<id>/worktree/.pdo/artifacts`) et
+sous le dossier de ses transcripts, jamais au travers d'un lien symbolique, et ignore les liens
+envoyés. Une copie de Fin de nœud renvoyée par le minuteur du Runner avant que le nœud soit réglé
+n'est ni inscrite ni acquittée : la livraison l'applique. L'URL du daemon dans un prompt ou un
+environnement est réécrite vers le relais du Runner.
+
+### Conséquences
+
+- Une extension peut exécuter des Runs ailleurs sans toucher au core ; l'utilisateur du core seul
+  ne voit rien (pas de fournisseur, pas de push, pas d'événement nouveau).
+- Pour un Runner fourni, la branche du Run est **poussée** après chaque nœud, et les identifiants
+  git voyagent jusqu'au Runner.
+- Le relais du terminal ne fait pas suivre `ignore-size` côté Runner : un spectateur ne pèse pas
+  sur la taille par le daemon, mais le client `tmux attach` du Runner ne la bascule pas.
+- Hors périmètre (story CORE-386) : gestion de plusieurs Runners (inscription, liste, jetons),
+  Sandbox sur un Runner fourni, politique automatique d'Affectation.

@@ -314,7 +314,7 @@ pub async fn build_with(
     let tmux: Arc<dyn Tmux> = b
         .tmux
         .unwrap_or_else(|| Arc::new(pdo_session::adapters::tmux::TmuxCli::for_daemon(port)));
-    let link = pdo_runner::adapters::embedded::testing::link_over(
+    let runners = pdo_runner::adapters::embedded::testing::registry_over(
         tmux.clone(),
         pdo_runner::adapters::embedded::EmbeddedOptions {
             daemon_port: port,
@@ -326,7 +326,7 @@ pub async fn build_with(
         },
     );
     let live_facts: Arc<dyn LiveFacts> = if b.on_disk {
-        Arc::new(DiskLiveFacts::new(root.clone(), link.runner().clone()))
+        Arc::new(DiskLiveFacts::new(root.clone(), runners.clone()))
     } else {
         Arc::new(NoLiveFacts)
     };
@@ -336,14 +336,14 @@ pub async fn build_with(
             store: Arc::new(SqliteEventStore::new(db.clone())),
             bus: Arc::new(BroadcastEventBus::from_sender(bus_tx.clone())),
             live_facts,
-            managers: Arc::new(RunnerManagerSessions(link.runner().clone())),
+            managers: Arc::new(RunnerManagerSessions(runners.clone())),
             sessions: Arc::new(
                 pdo_session::application::session_ledger::SessionLedger::new(
                     tmux.clone(),
                     Arc::new(NoExtensions),
                 ),
             ),
-            runner: link,
+            runners,
             waits: Arc::new(NoWaits),
             projects: Arc::new(NoProjects),
             skills: Arc::new(NoSkills),

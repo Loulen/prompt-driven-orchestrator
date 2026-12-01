@@ -1,5 +1,12 @@
-//! The adapters of the runner context: the in-memory transport and the
-//! embedded Runner.
+//! The adapters of the runner context: the in-memory transport, the
+//! embedded Runner, the daemon's end of a Runner an extension provides
+//! ([`remote`]), the `pdo runner` mode that executes Runs in another process
+//! ([`runner_mode`]), and the files and git they exchange ([`files`]).
 
 pub mod embedded;
+pub mod files;
 pub mod in_memory_transport;
+pub mod remote;
+pub mod routed_tmux;
+pub mod runner_mode;
+pub mod worktree_wire;

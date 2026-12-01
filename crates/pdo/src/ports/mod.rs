@@ -15,6 +15,7 @@ pub(crate) mod pipeline_projects;
 pub(crate) mod platform_runs;
 pub(crate) mod project_events;
 pub(crate) mod run_pages;
+pub(crate) mod runners;
 pub(crate) mod session;
 pub(crate) mod source_pipelines;
 pub(crate) mod telemetry_runs;

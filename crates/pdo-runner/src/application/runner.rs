@@ -38,6 +38,13 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
     /// The decision side applied event `seq`: never send it again.
     fn ack(&self, seq: EventSeq);
 
+    /// The decision side applied `event`: never send it again. A Runner that
+    /// routes to several (one per Run) acknowledges it on the Runner that sent
+    /// it; any other acknowledges its number.
+    fn ack_event(&self, event: &Sequenced) {
+        self.ack(event.seq);
+    }
+
     /// Send every reliable event not yet acknowledged again.
     fn resend_unacknowledged(&self);
 
@@ -57,6 +64,13 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
     /// Re-enter a Tentative's session on its pinned conversation. Keeps the
     /// attempt.
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()>;
+
+    /// `prompt` as the session of a Run reads it: a Runner that does not share
+    /// the daemon's disk names its own paths there. What the journal records
+    /// of a launch (its preview), so it shows what the agent received.
+    fn prompt_as_sent(&self, _run_id: &str, prompt: &str) -> String {
+        prompt.to_string()
+    }
 
     /// Whether a harness's binary is on the host's interactive `PATH` (always
     /// `true` under the per-daemon test seam that replaces the harness tail).

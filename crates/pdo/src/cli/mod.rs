@@ -179,6 +179,18 @@ pub enum Commands {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Execute the Runs a daemon assigns to this process (API 0.38): the
+    /// Runner a distribution's extension provides, in a process of its own.
+    /// It reaches the daemon through the link its extensions' `runner_transport`
+    /// opens, and refuses to start without one. `--root <dir>` (where the Runs
+    /// are cloned, `~/.pdo/runner` by default) and `--name <name>` are read by
+    /// the core; every argument goes to the extensions too.
+    #[command(hide = true)]
+    Runner {
+        /// The arguments of the Runner and of its extensions, verbatim.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// A Run's Review: read and answer the review comments a human left on its
     /// diff, read the diff, write and send a comment,
     /// resolve or reopen one. The Run id comes from `PDO_RUN_ID` (`--run`

@@ -15,6 +15,7 @@ use pdo_workspace::domain::worktree_layout::{
 };
 
 use super::*;
+use crate::application::node::launch::find_launch_session_id;
 use crate::application::node::reap::short;
 use crate::domain::{completion_refusal, event, merge_action, state};
 use crate::Runs;
@@ -149,8 +150,7 @@ pub async fn deliver_node_run(
     // its delivery, as it signs the commits the node made itself.
     let identity = merge_action::frozen_git_identity(events, node_id, iter);
 
-    // A Tentative the log already settled is never delivered again: deduplicate
-    // before the merge, not after it (CORE-387).
+    // A settled Tentative is never delivered again (CORE-387).
     if crate::domain::attempt::settled_in_log(events, node_id, iter) {
         return Ok(None);
     }
@@ -166,6 +166,7 @@ pub async fn deliver_node_run(
             sub_branch: sub_branch.clone(),
             spawn_base: spawn_base.clone(),
             identity,
+            session_id: find_launch_session_id(events, node_id, iter),
         })
         .await;
 

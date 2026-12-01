@@ -142,9 +142,12 @@ pub(crate) fn wire_over(
     let skills = skill::skills(&r.db, &r.repo_root, host.clone());
     let workspace = workspace::workspace(&r, &late_pipelines, &stored, &skills, host.clone());
     let sandbox = sandbox::router(&r, host.clone());
+    // CORE-388: the session context drives a session of a Run on a provided
+    // Runner on that Runner; the embedded Runner keeps the daemon's socket.
+    let routed_tmux = pdo_runner::adapters::routed_tmux::RoutedTmux::new(tmux);
     let session = session::session(
         &r,
-        tmux,
+        routed_tmux.clone(),
         &late_runs,
         &late_platform,
         &late_pipelines,
@@ -160,6 +163,7 @@ pub(crate) fn wire_over(
         platform: &late_platform,
         pipelines: &late_pipelines,
         host: host.clone(),
+        tmux: &routed_tmux,
     });
     let review = review::review(&run, &stored, host.clone());
     let platform = platform::platform(&r, &run, &stored, host.clone());

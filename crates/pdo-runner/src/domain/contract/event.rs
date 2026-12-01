@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::wire::{AgentCall, FileBlob, SessionProbe};
 use super::AttemptKey;
 
 /// A Runner's own counter of the events it emits, from 1. The decision side
@@ -92,6 +93,15 @@ pub struct NodeEnded {
     /// Where the Tentative's transcripts are (paths the Runner can read).
     #[serde(default)]
     pub transcript_refs: Vec<String>,
+    /// The outputs themselves (relative to the Run's worktree), from a Runner
+    /// that does not share the daemon's disk.
+    #[serde(default)]
+    pub files: Vec<FileBlob>,
+    /// The Tentative's transcripts, compressed (relative to the harness's
+    /// conversation directory), from a Runner that does not share the
+    /// daemon's disk.
+    #[serde(default)]
+    pub transcripts: Vec<FileBlob>,
 }
 
 /// One event of a Runner.
@@ -110,8 +120,16 @@ pub enum RunnerEvent {
     TurnEnded { key: AttemptKey },
     /// The session died without a node end.
     SessionEnded { key: AttemptKey, reason: String },
-    /// The agent asked to complete.
-    CompletionRequested { key: AttemptKey },
+    /// The agent asked to complete: the call it made and the outputs it
+    /// wrote, from a Runner that does not share the daemon's disk. Reliable:
+    /// a completion asked while the link was down is applied once it is back.
+    CompletionRequested {
+        key: AttemptKey,
+        #[serde(default)]
+        call: Option<AgentCall>,
+        #[serde(default)]
+        files: Vec<FileBlob>,
+    },
     /// The Fin de nœud.
     NodeEnded(NodeEnded),
     /// What the Runner found live when the link opened.
@@ -131,6 +149,8 @@ pub enum RunnerEvent {
     },
     /// The Runner is alive.
     Heartbeat,
+    /// The probes of the Runner's sessions, sent with its heartbeat.
+    SessionsProbe { sessions: Vec<SessionProbe> },
 }
 
 impl RunnerEvent {
@@ -147,7 +167,8 @@ impl RunnerEvent {
             RunnerEvent::TerminalOutput { .. }
             | RunnerEvent::TokenUsage { .. }
             | RunnerEvent::SessionState { .. }
-            | RunnerEvent::Heartbeat => DeliveryClass::BestEffort,
+            | RunnerEvent::Heartbeat
+            | RunnerEvent::SessionsProbe { .. } => DeliveryClass::BestEffort,
         }
     }
 
@@ -158,12 +179,14 @@ impl RunnerEvent {
             | RunnerEvent::LaunchFailed { key, .. }
             | RunnerEvent::TurnEnded { key }
             | RunnerEvent::SessionEnded { key, .. }
-            | RunnerEvent::CompletionRequested { key }
+            | RunnerEvent::CompletionRequested { key, .. }
             | RunnerEvent::TerminalOutput { key, .. }
             | RunnerEvent::TokenUsage { key, .. }
             | RunnerEvent::SessionState { key, .. } => Some(key),
             RunnerEvent::NodeEnded(ended) => Some(&ended.key),
-            RunnerEvent::Inventory { .. } | RunnerEvent::Heartbeat => None,
+            RunnerEvent::Inventory { .. }
+            | RunnerEvent::Heartbeat
+            | RunnerEvent::SessionsProbe { .. } => None,
         }
     }
 
@@ -181,6 +204,7 @@ impl RunnerEvent {
             RunnerEvent::TokenUsage { .. } => "token_usage",
             RunnerEvent::SessionState { .. } => "session_state",
             RunnerEvent::Heartbeat => "heartbeat",
+            RunnerEvent::SessionsProbe { .. } => "sessions_probe",
         }
     }
 }
@@ -215,7 +239,11 @@ mod tests {
                 key: key(),
                 reason: "session_died".into(),
             },
-            RunnerEvent::CompletionRequested { key: key() },
+            RunnerEvent::CompletionRequested {
+                key: key(),
+                call: None,
+                files: vec![],
+            },
             RunnerEvent::NodeEnded(NodeEnded {
                 key: key(),
                 outcome: NodeOutcome::Completed,
@@ -226,6 +254,8 @@ mod tests {
                 outputs: vec!["out/output.md".into()],
                 commit: Some("b".into()),
                 transcript_refs: vec![],
+                files: vec![],
+                transcripts: vec![],
             }),
             RunnerEvent::Inventory {
                 live: vec![LiveAttempt {
@@ -247,6 +277,14 @@ mod tests {
                 gauge: SessionGauge::BlockedOnLimit,
             },
             RunnerEvent::Heartbeat,
+            RunnerEvent::SessionsProbe {
+                sessions: vec![SessionProbe {
+                    session: "pdo-r-n-iter-1".into(),
+                    alive: true,
+                    last_output_ms: Some(1),
+                    closed_ms: None,
+                }],
+            },
         ]
     }
 
@@ -285,6 +323,7 @@ mod tests {
                 ("token_usage", BestEffort),
                 ("session_state", BestEffort),
                 ("heartbeat", BestEffort),
+                ("sessions_probe", BestEffort),
             ]
         );
     }

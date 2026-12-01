@@ -143,6 +143,18 @@ impl Runs {
             );
         }
 
+        // CORE-388: a Run whose Runner was lost moves to the Runner of a new
+        // Affectation before its retry starts anything.
+        if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id, Some(actor))).await {
+            let refusal = retry_verdict::RetryRefusal::RetryRejected {
+                message,
+                session_killed: false,
+            };
+            return crate::adapters::http::verdicts::retry_response(
+                &retry_verdict::RetryVerdict::Refused(refusal),
+            );
+        }
+
         let repo_root = effective_repo_root(state, &run_state);
         let pipeline_path = {
             let run_scoped = run_scoped_pipeline_path(&repo_root, &run_id);

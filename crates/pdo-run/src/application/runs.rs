@@ -10,7 +10,7 @@ use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation};
-use pdo_runner::application::{Runner, RunnerLink};
+use pdo_runner::application::{Runner, RunnerLink, RunnerRegistry};
 use pdo_sandbox::application::ports::SandboxProfileRepository;
 use pdo_session::application::session_ledger::SessionLedger;
 
@@ -37,9 +37,10 @@ pub struct RunsPorts {
     /// What a Run's detail reads from disk (`adapters::disk_live_facts`).
     pub live_facts: Arc<dyn LiveFacts>,
     pub managers: Arc<dyn ManagerSessions>,
-    /// The link with the Runner that executes the Runs (CORE-387): the run
-    /// context reaches tmux, git and Docker only through it.
-    pub runner: Arc<RunnerLink>,
+    /// The Runners that execute the Runs (CORE-387, CORE-388): the embedded
+    /// one and those an extension provides, each Run on one of them. The run
+    /// context reaches tmux, git and Docker only through them, over one link.
+    pub runners: Arc<RunnerRegistry>,
     /// The live sessions as the extensions are told about them (the session
     /// context's ledger, CORE-61): a Run announces each session it starts.
     pub sessions: Arc<SessionLedger>,
@@ -102,6 +103,11 @@ pub struct Runs {
     /// [`AppendEvent`], which records it.
     pub(crate) run_projects: Arc<RunProjects>,
     pub(crate) runner: Arc<RunnerLink>,
+    pub(crate) runners: Arc<RunnerRegistry>,
+    /// The completions a provided Runner relayed that are being applied: a
+    /// copy resent meanwhile waits for the first to settle (CORE-388).
+    pub(crate) completions_in_flight:
+        std::sync::Mutex<std::collections::HashSet<pdo_runner::AttemptKey>>,
     sessions: Arc<SessionLedger>,
     pub(crate) waits: Arc<dyn DeclaredWaits>,
     pub(crate) projects: Arc<dyn Projects>,
@@ -172,7 +178,7 @@ impl Runs {
             bus,
             live_facts,
             managers,
-            runner,
+            runners,
             sessions,
             waits,
             projects,
@@ -202,7 +208,12 @@ impl Runs {
             live_facts,
             store,
             bus,
-            runner,
+            runner: Arc::new(
+                RunnerLink::open(runners.clone())
+                    .expect("the embedded Runner speaks this build's protocol"),
+            ),
+            runners,
+            completions_in_flight: Default::default(),
             sessions,
             waits,
             projects,
@@ -279,6 +290,11 @@ impl Runs {
     /// The link with the Runner: the ruling on what it reports.
     pub fn runner_link(&self) -> &RunnerLink {
         &self.runner
+    }
+
+    /// The Runners and the Affectation of every Run (CORE-388).
+    pub fn runners(&self) -> &Arc<RunnerRegistry> {
+        &self.runners
     }
 
     /// The live sessions, as the extensions are told about them: every session

@@ -1,6 +1,7 @@
 //! The `run` context: the event log over SQLite, the kernel's bus, what a
-//! Run's detail reads from disk, the embedded Runner (tmux, git, Docker behind
-//! the runner contract, over the in-memory transport), the declared wait of the
+//! Run's detail reads from disk, the Runners (the embedded one — tmux, git,
+//! Docker behind the runner contract, over the in-memory transport — and
+//! those an extension provides, over the frames it carries), the declared wait of the
 //! session context, the Projets of the workspace, the skills and their bank, the
 //! staging profiles over SQLite, the pipeline watcher and the daemon's own
 //! writes, the instance settings and the agentic profiles of the settings
@@ -22,7 +23,10 @@ use pdo_run::application::runner_events::consume_runner_events;
 use pdo_run::{Runs, RunsOptions, RunsPorts};
 use pdo_runner::adapters::embedded::{EmbeddedOptions, EmbeddedRunner};
 use pdo_runner::adapters::in_memory_transport::in_memory_transport;
-use pdo_runner::{Runner, RunnerLink};
+use pdo_runner::adapters::remote::{RemoteTimeouts, RemoteWiring};
+use pdo_runner::adapters::routed_tmux::RoutedTmux;
+use pdo_runner::application::{RunnerConnector, RunnerRegistry};
+use pdo_runner::Runner;
 use pdo_sandbox::adapters::sqlite_profiles::SqliteProfiles;
 use pdo_session::Session;
 use pdo_settings::adapters::contexts::RunInstanceSettings;
@@ -33,6 +37,7 @@ use pdo_workspace::application::Workspace;
 
 use super::{ContextResources, StoredSettings};
 use crate::ports::run_pages::PlatformPages;
+use crate::ports::runners::{ExtensionGit, LoopbackApi};
 use crate::ports::source_pipelines::RegistryPipelines;
 use crate::ports::Late;
 
@@ -46,6 +51,9 @@ pub(super) struct RunWiring<'a> {
     pub platform: &'a Late<Platform>,
     pub pipelines: &'a Late<Pipelines>,
     pub host: Arc<dyn ExtensionHost>,
+    /// The session context's tmux, routed by session once the Runners are
+    /// known; its own socket is the embedded Runner's.
+    pub tmux: &'a Arc<RoutedTmux>,
 }
 
 pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
@@ -54,7 +62,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
     // in-memory transport. The link opens on the protocol both sides speak.
     let (sink, runner_events) = in_memory_transport();
     let runner: Arc<dyn Runner> = EmbeddedRunner::new(
-        w.session.tmux().clone(),
+        w.tmux.local().clone(),
         Arc::new(SqliteProfiles::new(r.db.clone())),
         Arc::new(sink),
         EmbeddedOptions {
@@ -64,16 +72,34 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             sandbox_home_override: r.sandbox_home_override.clone(),
         },
     );
-    let link = Arc::new(
-        RunnerLink::open(runner.clone()).expect("the embedded Runner speaks this build's protocol"),
-    );
+    // CORE-388: the Runners an extension provides, reached over the frames it
+    // carries. Outside a runtime (a synchronous test of the wiring) none is.
+    let (remote_tx, remote_events) = tokio::sync::mpsc::unbounded_channel();
+    let provider = w.host.runner_provider();
+    let runtime = tokio::runtime::Handle::try_current().ok();
+    let connector: Option<Arc<dyn RunnerConnector>> = match (&provider, &runtime) {
+        (Some(provider), Some(runtime)) => Some(Arc::new(RemoteWiring {
+            local: runner.clone(),
+            provider: provider.clone(),
+            api: Arc::new(LoopbackApi::on_port(r.port)),
+            git: Arc::new(ExtensionGit(w.host.clone())),
+            events: remote_tx,
+            runtime: runtime.clone(),
+            timeouts: RemoteTimeouts::default(),
+            daemon_port: r.port,
+        })),
+        _ => None,
+    };
+    let runners = RunnerRegistry::new(runner, provider, connector);
+    w.tmux.route(&runners);
+    w.session.terminals().route_remote(runners.clone());
     let runs = Runs::new(
         RunsPorts {
             store: Arc::new(SqliteEventStore::new(r.db.clone())),
             bus: r.bus.clone(),
-            live_facts: Arc::new(DiskLiveFacts::new(r.repo_root.clone(), runner.clone())),
-            managers: Arc::new(RunnerManagerSessions(runner)),
-            runner: link,
+            live_facts: Arc::new(DiskLiveFacts::new(r.repo_root.clone(), runners.clone())),
+            managers: Arc::new(RunnerManagerSessions(runners.clone())),
+            runners,
             sessions: w.session.ledger().clone(),
             waits: Arc::new(SessionWaits(w.session.clone())),
             projects: Arc::new(WorkspaceProjects(w.workspace.clone())),
@@ -104,8 +130,9 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
     );
     // What the Runner sends without being asked, ruled then acknowledged. Outside
     // a runtime (a synchronous test of the wiring) nothing is sent yet.
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+    if let Some(handle) = runtime {
         handle.spawn(consume_runner_events(runs.clone(), runner_events));
+        handle.spawn(consume_runner_events(runs.clone(), remote_events));
     }
     runs
 }

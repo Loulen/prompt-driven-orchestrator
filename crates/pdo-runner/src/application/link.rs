@@ -93,7 +93,7 @@ impl RunnerLink {
     /// sends it again.
     pub fn ack(&self, event: &Sequenced) {
         if event.event.class() == DeliveryClass::Reliable {
-            self.runner.ack(event.seq);
+            self.runner.ack_event(event);
         }
     }
 

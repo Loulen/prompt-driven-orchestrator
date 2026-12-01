@@ -8,8 +8,10 @@
 //! speak it ([`negotiate`]).
 
 mod attempt;
+mod codec;
 mod command;
 mod event;
+pub mod wire;
 
 pub use attempt::AttemptKey;
 pub use command::{NodeCommand, NodeTail, ResumeCommand, SandboxSpec};
@@ -17,11 +19,18 @@ pub use event::{
     Delivery, DeliveryClass, EventSeq, LiveAttempt, NodeEnded, NodeOutcome, RunnerEvent, Sequenced,
     SessionGauge,
 };
+pub use wire::{
+    AgentCall, AgentReply, FileBlob, FromRunner, PrepareRun, Reply, RunPrepared, RunnerRequest,
+    SessionOp, SessionProbe, ToRunner, WireDeliver,
+};
 
 use serde::{Deserialize, Serialize};
 
-/// The version of the runner contract this build speaks.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// The version of the runner contract this build speaks. Version 2 (CORE-388)
+/// carries the contract across a process boundary ([`wire`]): new requests and
+/// events, the outputs and transcripts on the Fin de nœud. A peer speaking 1
+/// only is refused at the opening.
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,12 +107,20 @@ mod tests {
 
     #[test]
     fn a_runner_speaking_only_a_newer_version_is_refused_with_both_lists() {
-        let err = negotiate(&Hello::current(), &[2]).unwrap_err();
+        let err = negotiate(&Hello::current(), &[3]).unwrap_err();
         assert_eq!(err.offered, vec![PROTOCOL_VERSION]);
-        assert_eq!(err.spoken, vec![2]);
+        assert_eq!(err.spoken, vec![3]);
         assert!(err
             .to_string()
             .contains("no common runner protocol version"));
+    }
+
+    #[test]
+    fn a_runner_speaking_version_one_only_is_refused_by_this_build() {
+        let err = negotiate(&Hello::current(), &[1]).unwrap_err();
+        assert_eq!(err.offered, vec![2]);
+        assert_eq!(err.spoken, vec![1]);
+        assert!(err.to_string().contains("[2]") && err.to_string().contains("[1]"));
     }
 
     #[test]

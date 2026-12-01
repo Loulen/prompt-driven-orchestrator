@@ -227,7 +227,13 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         node_id: Some(params.node_id.to_string()),
         iter: Some(params.iter),
         payload: Some(serde_json::json!({
-            "prompt_preview": full_prompt.chars().take(500).collect::<String>(),
+            // CORE-388: as the session reads it (a provided Runner's paths).
+            "prompt_preview": params
+                .runner
+                .prompt_as_sent(params.run_id, &full_prompt)
+                .chars()
+                .take(500)
+                .collect::<String>(),
             "node_type": node_type_str(&node.node_type),
             "interactive": node.interactive,
             // #810/ADR-0007: FREEZE the « Orchestrator » toggle beside

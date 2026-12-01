@@ -75,6 +75,7 @@ beforeEach(() => {
   closeSurfaces = vi.fn<(then?: () => void) => void>((then) => then?.());
   useEditStore.setState({
     activeTabId: null,
+    openTabs: [],
     openPipeline: async (id: string) => {
       opened.push(id);
       useEditStore.setState({ activeTabId: id });
@@ -155,6 +156,65 @@ describe("#/pipelines/<name>", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     expect(screen.queryByTestId("pipeline-link-back")).toBeNull();
+  });
+
+  it("followed from a Run's view, « Back » selects that Run again through its deep link", async () => {
+    const run = { id: "__run__r-1", runId: "r-1" } as unknown as ReturnType<typeof useEditStore.getState>["openTabs"][number];
+    act(() => useEditStore.setState({ openTabs: [run], activeTabId: "__run__r-1" }));
+    const followed: string[] = [];
+    const onHash = () => followed.push(window.location.hash);
+    window.addEventListener("hashchange", onHash);
+    render(<Shell />);
+    // A markdown link of the Run's output: the Run's entry holds no link.
+    await navigate("#/pipelines/delivery");
+    const back = await screen.findByRole("button", { name: "Back" });
+    vi.spyOn(window.history, "back").mockImplementation(() => {
+      window.history.replaceState(null, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await act(async () => fireEvent.click(back));
+    expect(screen.queryByTestId("pipeline-link-back")).toBeNull();
+    expect(followed).toContain("#/runs/r-1");
+    window.removeEventListener("hashchange", onHash);
+    vi.mocked(window.history.back).mockRestore();
+  });
+
+  it("followed from another template, the browser's Back shows that template again", async () => {
+    const other = { id: "other" } as unknown as ReturnType<typeof useEditStore.getState>["openTabs"][number];
+    act(() => useEditStore.setState({ openTabs: [other], activeTabId: "other" }));
+    const setActiveTab = vi.fn((id: string) => useEditStore.setState({ activeTabId: id }));
+    useEditStore.setState({ setActiveTab });
+    render(<Shell />);
+    await navigate("#/pipelines/delivery");
+    await screen.findByTestId("pipeline-link-back");
+    await act(async () => {
+      window.history.replaceState(null, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(setActiveTab).toHaveBeenCalledWith("other");
+    expect(screen.queryByTestId("pipeline-link-back")).toBeNull();
+  });
+
+  it("leaves the screen alone when the entry reached holds a link of its own, or the template is no longer on show", async () => {
+    const other = { id: "other" } as unknown as ReturnType<typeof useEditStore.getState>["openTabs"][number];
+    act(() => useEditStore.setState({ openTabs: [other], activeTabId: "other" }));
+    const setActiveTab = vi.fn();
+    useEditStore.setState({ setActiveTab });
+    render(<Shell />);
+    await navigate("#/pipelines/delivery");
+    await screen.findByTestId("pipeline-link-back");
+    await act(async () => {
+      window.history.replaceState(null, "", "#/ext/trust/stats/tab/delivery");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await navigate("#/pipelines/delivery");
+    await screen.findByTestId("pipeline-link-back");
+    act(() => useEditStore.setState({ activeTabId: "third" }));
+    await act(async () => {
+      window.history.replaceState(null, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(setActiveTab).not.toHaveBeenCalled();
   });
 
   it("is clickable in a markdown render of the core", async () => {

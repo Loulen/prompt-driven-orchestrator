@@ -965,8 +965,10 @@ link then leaves the address bar.
   Ctrl/⌘-click and the middle button open a new tab), `CommandHost.open`, `window.location.hash`, a
   markdown link whose target is the link, or the address bar on load.
 - Followed from a screen of the app, « Back to <screen> » leads the editor's toolbar over the template while
-  it is the active tab: it goes back one entry in the history. The screen is the Stats tab on show
-  (« Back to Trust »), else « Back ». To come back to a precise place, rewrite the current entry
+  it is the active tab: it goes back one entry in the history, as the browser's Back does. The screen
+  is the Stats tab on show (« Back to Trust »), else « Back »; back on an entry without a link of
+  its own, the core shows again the Run or the template that was on show when the link was
+  followed. To come back to a precise place, rewrite the current entry
   before following the link (`history.replaceState`, with a `#/ext/<extension>/stats/tab/<path>`
   say): « Back » then follows that link.
 - A name the library does not hold (deleted, renamed) shows the warning toast « Pipeline not

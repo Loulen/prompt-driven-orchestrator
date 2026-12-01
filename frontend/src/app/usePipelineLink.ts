@@ -6,7 +6,7 @@ import type { PipelineListEntry } from "../shared/generated/PipelineListEntry";
 import { findPipeline } from "../shared/extensions/pipelineKnown";
 import { dismissTransientOverlays } from "../lib/overlays";
 import { formatDeepLink, parsePipelineLink, usePages } from "../shared/extensions/deepLink";
-import { forgetPipelineReturn, usePipelineLinkReturn } from "../shared/extensions/pipelineLinkReturn";
+import { restorePipelineReturn, usePipelineLinkReturn } from "../shared/extensions/pipelineLinkReturn";
 import { showToast } from "../shared/ui/toast";
 
 /**
@@ -37,12 +37,14 @@ export function usePipelineLink(closeSurfaces: (then?: () => void) => void): voi
       loaded = true;
       const name = parsePipelineLink(window.location.hash);
       if (name === null) {
-        // « Back » (or any other link) left the Pipeline: its way back is gone.
-        if (fromApp) forgetPipelineReturn();
+        // « Back » (or any other link) left the Pipeline: its way back is
+        // gone, the screen it was followed from shows again.
+        if (fromApp) restorePipelineReturn();
         return;
       }
       const attempt = ++latest;
       const screen = usePipelineLinkReturn.getState().screen;
+      const from = useEditStore.getState().activeTabId;
       let found: PipelineListEntry | null = null;
       let failure: { title: string; message: string } | null = null;
       try {
@@ -71,7 +73,7 @@ export function usePipelineLink(closeSurfaces: (then?: () => void) => void): voi
           .openPipeline(pipeline.id)
           .then(() => {
             requestInfoTab("info");
-            usePipelineLinkReturn.setState({ back: fromApp ? { tabId: pipeline.id, label: screen } : null });
+            usePipelineLinkReturn.setState({ back: fromApp ? { tabId: pipeline.id, label: screen, from } : null });
           });
       });
     };

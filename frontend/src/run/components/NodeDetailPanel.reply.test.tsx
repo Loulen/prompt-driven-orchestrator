@@ -1,6 +1,7 @@
 /**
- * CORE-365: the Réponse from a node's panel. Under both the Conversation and
- * the Terminal, on the current iteration while it lives: Ctrl/⌘+Enter (or
+ * CORE-365: the Réponse from a node's panel. Under the Conversation (never
+ * under the Terminal, where one types in the terminal itself), on the current
+ * iteration while it lives: Ctrl/⌘+Enter (or
  * Send) pastes and submits the message into the agent's session; the box
  * turns to « Answer » while the agent waits; a spectator's reply says the
  * terminal stays with its pilot; a refusal reads in the daemon's words.
@@ -159,10 +160,12 @@ describe("the Réponse from a node's panel (CORE-365)", () => {
     );
   });
 
-  it("stays under the Terminal tab too", () => {
+  it("is not shown under the Terminal tab, and comes back with the Conversation", () => {
     render(<NodeDetailPanel node={node()} runId="r1" />);
     fireEvent.click(screen.getByTestId("session-tab-terminal"));
     expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
+    expect(screen.queryByTestId("reply-box")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("session-tab-conversation"));
     expect(screen.getByTestId("reply-box")).toBeInTheDocument();
   });
 

@@ -17,8 +17,9 @@ import SessionViewSwitch from "./SessionViewSwitch";
  * node stays where it was (same node, iteration and status): once the wait
  * that asked for it ends, the panel is back on the Actor's choice. Gives the tabs, the
  * thread when the Conversation is on screen (`null`: the terminal), and the Réponse
- * box under both (CORE-365) while the node's current iteration lives (`null` otherwise),
- * with the answers its wait proposes (CORE-367).
+ * box under it (CORE-365) while the node's current iteration lives (`null` otherwise,
+ * and under the Terminal, where one types in the terminal itself), with the answers
+ * its wait proposes (CORE-367).
  */
 export function useSessionView({
   runId,
@@ -70,7 +71,7 @@ export function useSessionView({
             onOpenTerminal={openTerminal}
           />
         ) : null,
-      reply: replyOffered({ node, iter, live, isScript }) ? (
+      reply: mode === "conversation" && replyOffered({ node, iter, live, isScript }) ? (
         <ReplyBox
           key={`${runId}/${node.node_id}/${iter}`}
           runId={runId}

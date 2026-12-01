@@ -94,6 +94,8 @@ interface Props {
  * delegated to `onEscape` (drawer first, then confirmation, then close — the host decides).
  * It listens on `window`, so a layer inside (an extension page's own dialog) that handles
  * Escape on `document` or on its elements, and calls `preventDefault()`, keeps the shell open.
+ * The Escape the shell handles is itself `preventDefault()`ed, so a dialog its host opens on
+ * that keystroke stays up.
  */
 export default function FullWindowShell({
   title,
@@ -128,6 +130,10 @@ export default function FullWindowShell({
       ) {
         return;
       }
+      // Consumed: the host may open a modal <dialog> on this Escape (a close guard asking
+      // its confirmation, IIP-14), and an Escape left uncancelled would then send that
+      // dialog its `cancel` and dismiss it in the same keystroke.
+      event.preventDefault();
       (onEscape ?? onClose)();
     };
     window.addEventListener("keydown", onKey);

@@ -2,10 +2,12 @@
 //! [`Presence`]s) and what it cost ([`RunCost`], its tree of child Runs
 //! included), read through the
 //! [`Host`](crate::Host) or announced on the bus. And how people name it and
-//! its Nodes (API 0.37, [`RunNames`]).
+//! its Nodes (API 0.37, [`RunNames`]). And where its files are: the worktree
+//! of its primary repository (API 0.38, [`RunWorktree`]).
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
@@ -201,6 +203,34 @@ impl RunNames {
     }
 }
 
+/// Where the files of a Run are (API 0.38), the answer of
+/// [`Host::run_worktree`](crate::Host::run_worktree): the worktree of its
+/// primary repository, the one its Nodes write into, and the Run's branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct RunWorktree {
+    /// The worktree's folder, absolute: where it is, or was.
+    pub path: PathBuf,
+    /// The Run's branch, the one its worktree has checked out
+    /// (`pdo/run-<id>`).
+    pub branch: String,
+    /// Whether the worktree is on disk: `false` once the Run is archived (its
+    /// worktree deleted), or when the folder is gone. Read nothing from
+    /// `path` then.
+    pub present: bool,
+}
+
+impl RunWorktree {
+    /// The worktree `path` of the branch `branch`, present or not.
+    pub fn new(path: impl Into<PathBuf>, branch: impl Into<String>, present: bool) -> Self {
+        Self {
+            path: path.into(),
+            branch: branch.into(),
+            present,
+        }
+    }
+}
+
 /// The answer of [`Host::run_cost`](crate::Host::run_cost): the Run's cost,
 /// or `None` for a Run the daemon does not know. Await it from a route or a
 /// task; from a thread, drive it with `tokio::runtime::Handle::block_on`.
@@ -237,6 +267,21 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<RunNames>(serde_json::json!({ "name": "p" })).unwrap(),
             RunNames::new("p")
+        );
+    }
+
+    #[test]
+    fn a_run_worktree_carries_its_path_its_branch_and_its_presence() {
+        let worktree = RunWorktree::new("/repo/.pdo/runs/r1/worktree", "pdo/run-r1", true);
+        let json = serde_json::json!({
+            "path": "/repo/.pdo/runs/r1/worktree",
+            "branch": "pdo/run-r1",
+            "present": true,
+        });
+        assert_eq!(serde_json::to_value(&worktree).unwrap(), json);
+        assert_eq!(
+            serde_json::from_value::<RunWorktree>(json).unwrap(),
+            worktree
         );
     }
 

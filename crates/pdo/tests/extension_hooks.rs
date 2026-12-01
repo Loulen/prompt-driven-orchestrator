@@ -625,6 +625,7 @@ async fn ext_lists_each_extension_and_its_ui_contributions() {
         triple("pipeline/config", "section", "pipeline-section"),
         triple("run/info", "section", "run-section"),
         triple("run/item", "decoration", "run-badge"),
+        triple("run/item", "decoration", "run-quiet"),
         triple("trigger/item", "decoration", "trigger-badge"),
         triple("pipeline/item", "decoration", "pipeline-badge"),
         triple("port/item", "decoration", "port-badge"),
@@ -698,6 +699,9 @@ async fn ext_lists_each_extension_and_its_ui_contributions() {
     let inbox = contribution("inbox");
     assert_eq!(inbox["counter"], "/ext/test/inbox");
     assert!(inbox.get("rank").is_none());
+    // 0.40: a mark of a Run's row hidden by default, beside one shown.
+    assert_eq!(contribution("run-quiet")["hidden_by_default"], true);
+    assert!(contribution("run-badge").get("hidden_by_default").is_none());
     assert_eq!(
         daemon.get_json("/ext/test/inbox").await,
         json!({ "count": test_extension::palette::START, "accent": true, "detail": "3 unread" })

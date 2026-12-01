@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import type { Node } from "@xyflow/react";
 import { useAppearance } from "../../hooks/useAppearance";
-import { isVisible } from "../../lib/appearance";
+import { useElementShown } from "../../hooks/useElementMarks";
 import { compactCanvas } from "../model/compactCanvas";
 import { markerGrownCanvas } from "../model/markerCanvas";
 import { useDecoratedMarkers, type MarkerOfRun } from "../../shared/extensions/markerContext";
@@ -34,8 +34,9 @@ export function useCanvasCompaction(
   shiftRef?: React.RefObject<CanvasShift>,
 ) {
   const appearance = useAppearance();
+  const elementShown = useElementShown();
   const runCanvas = isRunTabLocked(tab);
-  const size = runCanvas ? runCardSize((id) => isVisible(appearance, id), appearance.compactNodes) : null;
+  const size = runCanvas ? runCardSize(elementShown, appearance.compactNodes) : null;
   // As two numbers, so an Apparence change that keeps the size lays out nothing again.
   const width = size?.width ?? 0;
   const height = size?.height ?? 0;

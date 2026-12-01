@@ -6,6 +6,7 @@
 pub mod cli;
 pub mod detached_executor;
 pub mod env;
+pub mod extension_public_url;
 pub mod fs_update_journal;
 pub mod github_releases;
 pub mod host_installation;

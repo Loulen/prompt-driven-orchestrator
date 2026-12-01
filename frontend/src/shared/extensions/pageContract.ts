@@ -6,7 +6,10 @@
 
 import type { ReactNode } from "react";
 import type { Icon } from "../ui/kit/tones";
+import type { CloseGuard } from "./closeGuard";
 import type { ContributionProps, LocationContext } from "./contract";
+
+export type { CloseGuard } from "./closeGuard";
 
 /** A page (`topbar/start`, `topbar/end`, `settings/page`): the path of its deep link. */
 export interface PageContext extends LocationContext {
@@ -35,8 +38,23 @@ export interface PageShell {
   setTitle(title: string | null, icon?: PageIcon): void;
   /** Right-aligned header content, before ✕. */
   setActions(node: ReactNode): void;
-  /** Close the page (as ✕ and Escape do). */
+  /**
+   * Close the page at once: the page decided, its close guard is not asked.
+   */
   close(): void;
+  /**
+   * Pose the page's close guard (Garde de fermeture, ADR-0081 amendment
+   * IIP-11), or remove it with `null`. The core asks it, and waits for its
+   * answer, before any gesture of the user that leaves the page: ✕, Escape, a
+   * second click on its top-bar entry, opening Settings, Stats or another page;
+   * in the Settings, leaving them or another rail entry. `true` lets the
+   * gesture go on, `false` keeps the page open: the page shows its own
+   * confirmation, the core none. A guard that throws or rejects lets the page
+   * close (the error goes to the console); a gesture made while it waits is
+   * ignored. It falls when the page unmounts. The browser's Back is not
+   * guarded.
+   */
+  setCloseGuard(guard: CloseGuard | null): void;
 }
 
 export interface PageProps extends ContributionProps<PageContext> {

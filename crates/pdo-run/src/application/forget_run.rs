@@ -53,6 +53,7 @@ impl Runs {
         }
         state.run_names.remove(run_id);
         state.run_projects.forget(run_id);
+        state.run_worktrees.remove(run_id);
 
         // A forgotten run has nothing left to recover: reap its manager/shell sessions so
         // they can't keep POSTing commands.

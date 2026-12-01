@@ -46,6 +46,47 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `RUSTC_WRAPPER` itself (even empty), a Node's session gets `RUSTC_WRAPPER=sccache`, so a Run
   rebuilds its dependencies from the shared cache. Not in a sandboxed Run, whose container has its
   own `PATH`.
+## 2.100.0
+
+- Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,
+  `run/info`, `marker/item`, `trigger/item`, `pipeline/item`) may declare itself hidden by default,
+  `UiContribution::hidden_by_default()` (`hidden_by_default: true` on the wire, absent when false).
+  Settings › Appearance shows its switch off by default, like the core's elements hidden by default;
+  showing it is a deviation ("changed", "Default: Hidden"), and "Reset to defaults" hides it
+  again. A row of the lists and a card of the Run canvas count it in their height only once shown.
+  Ignored at any other location, `statusbar` included. The existing contributions stay shown by
+  default; the Apparence document and the daemon do not change.
+- Test extension: a second `run/item` mark, `QuietBadge` ("Quiet"), declared hidden by default.
+- Extensions (API 0.40): `Host::public_url()` answers the instance's Public URL (an origin with its
+  scheme, without a trailing `/`), resolved as for the agents: the stored setting, else
+  `PDO_PUBLIC_URL`, else the machine's address. Read again at each call, so a changed setting is
+  answered without a restart. The `NeutralHost` answers `DEFAULT_PUBLIC_URL`
+  (`http://localhost:5272`). An extension writes absolute links into the app with it.
+
+## 2.99.0
+
+- Extensions (API 0.39): a page may guard its close, `shell.setCloseGuard(guard | null)`, with
+  `guard: () => boolean | Promise<boolean>`. The core asks it, and waits for it, before any
+  gesture of the user that leaves the page: on a page of the top bar, ✕, Escape, a second click on
+  its entry, opening Settings, Stats or another page, going back to the Workbench; on a page of
+  the Settings, leaving them or another rail entry. `true` lets the gesture go on, `false` keeps
+  the page open; the page shows its own confirmation. `shell.close()` does not ask it, a guard that
+  throws or rejects lets the page close, a gesture made while it waits is ignored, and the
+  browser's Back is not guarded. The shell of a full-window surface consumes the Escape it
+  handles (`preventDefault()`), so a confirmation the guard opens on Escape stays up. The type `CloseGuard` and the interface `PageShell` are in
+  `pdo-extension-ui.d.ts`.
+- Test extension: its page has a "Modified" switch that guards the page's close behind its own
+  confirmation.
+
+## 2.98.0
+
+- Extensions (API 0.38): `Host::run_worktree(run_id)` answers where the files of a Run are
+  (`RunWorktree { path, branch, present }`: the worktree of its primary repository, the Run's
+  branch, and whether the worktree is on disk), synchronously and from memory, so an extension may
+  call it from its `authorize`. An archived Run answers its worktree absent; an unknown or
+  forgotten Run, `None`.
+- Run toolbar: the extensions' `run/toolbar` actions now open the group of Review and Pipeline
+  info, with no separator of their own, right before Review.
 
 ## 2.97.0
 

@@ -1,15 +1,9 @@
-use serde::Serialize;
-
 use crate::{
-    Actor, ActorDisplay, Attributes, Authorization, EntityRef, HostedConfig, HostedGesture,
-    HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting,
-    OpenSession, OperationApplied, Presence, Resource, RunCostRead, RunCreation, RunNames,
-    RunNotCreated,
+    Actor, ActorDisplay, Attributes, Authorization, EntityRef, ExtensionEvent, HostedConfig,
+    HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite,
+    NodeWriting, OpenSession, OperationApplied, Presence, PublicUrlRead, Resource, RunCostRead,
+    RunCreation, RunNames, RunNotCreated, RunWorktree, DEFAULT_PUBLIC_URL,
 };
-
-/// The `type` of an event an extension publishes, on `/ws` and in the other
-/// extensions' `on_event`.
-pub const EXTENSION_EVENT: &str = "extension_event";
 
 /// What the core offers an extension for its **own** mutations (ADR-0081,
 /// amendment #34), so that two extensions installed together interoperate
@@ -156,6 +150,39 @@ pub trait Host: Send + Sync {
     /// it (`run` × `read`) is the caller's job.
     fn run_names(&self, _run_id: &str) -> Option<RunNames> {
         None
+    }
+
+    /// Where the files of the Run `run_id` are (API 0.38): the worktree of
+    /// its primary repository (the one its Nodes write into), the Run's
+    /// branch, and whether the worktree is on disk. `None` for a Run the core
+    /// does not know, a forgotten Run, and by default. An archived Run
+    /// answers its worktree **absent** (`present: false`): it was deleted.
+    /// Secondary repositories are not part of it.
+    ///
+    /// Synchronous and quick, from memory and one look at the disk: an
+    /// extension may call it from its own `authorize`, to refuse a gesture on
+    /// an archived Run. It asks no Actor: whether the Actor may read the Run
+    /// (`run` × `read`) is the caller's job.
+    fn run_worktree(&self, _run_id: &str) -> Option<RunWorktree> {
+        None
+    }
+
+    /// The instance's Public URL (API 0.40): the address at which people
+    /// open this PDO, to write absolute links into the app
+    /// (`format!("{url}/{}", run_link(id))`, see [`run_link`](crate::run_link)).
+    /// An origin with its scheme,
+    /// `http(s)://host[:port]`, without a trailing `/`.
+    ///
+    /// The core resolves it as everywhere else: the stored setting, else the
+    /// environment variable `PDO_PUBLIC_URL`, else the address of the machine
+    /// where the daemon listens. Read again at each call: a setting changed
+    /// is answered at the next one, without a restart, so do not keep it.
+    /// Await it from a route or a task, not from a hook. While the daemon
+    /// starts (before it wired its contexts) or stops, the stored setting is
+    /// not read: `PDO_PUBLIC_URL`, else [`DEFAULT_PUBLIC_URL`]. By default
+    /// (and with the [`NeutralHost`]), [`DEFAULT_PUBLIC_URL`].
+    fn public_url(&self) -> PublicUrlRead {
+        Box::pin(std::future::ready(DEFAULT_PUBLIC_URL.to_string()))
     }
 
     /// Have the core open the Session hébergée `open` on behalf of `actor`
@@ -341,96 +368,10 @@ impl Host for NeutralHost {
     }
 }
 
-/// An event an extension publishes about its own entities: a name it
-/// chooses (`note_changed`) and a payload it owns, optionally guarded by the
-/// read that protects it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[non_exhaustive]
-pub struct ExtensionEvent {
-    pub name: String,
-    pub payload: serde_json::Value,
-    /// The read (an [`Operation`](crate::Operation) with the verb `read`:
-    /// Ressource, target, Projets) a `/ws` connection's Actor must be allowed
-    /// to run to receive the event (API 0.11). `None` (the default): every
-    /// connection receives it. Never part of the envelope.
-    #[serde(skip)]
-    pub guard: Option<crate::Operation>,
-}
-
-impl ExtensionEvent {
-    pub fn new(name: impl Into<String>, payload: serde_json::Value) -> Self {
-        Self {
-            name: name.into(),
-            payload,
-            guard: None,
-        }
-    }
-
-    /// The event, guarded by `read` (API 0.11): the core asks each `/ws`
-    /// connection's Actor for that read before sending it (the decision kept
-    /// a few seconds), and sends it without the guard. The read of the entity
-    /// the event is about: `Operation::new(kind, Verb::Read).on(id)
-    /// .in_projects(projects)`. A guard that is no read refuses every
-    /// connection. Without an extension that restricts the reads, every
-    /// connection receives it. The other extensions' `on_event` receive it
-    /// as before, whatever the guard.
-    pub fn guarded_by(mut self, read: crate::Operation) -> Self {
-        self.guard = Some(read);
-        self
-    }
-
-    /// The event as `/ws` and `on_event` carry it, published by the extension
-    /// `extension`: `{"type": "extension_event", "extension": <id>, "name":
-    /// <name>, "payload": <payload>}`. The envelope is the core's, frozen like
-    /// the rest of `/ws`; the payload is the extension's.
-    pub fn to_event(&self, extension: &str) -> serde_json::Value {
-        serde_json::json!({
-            "type": EXTENSION_EVENT,
-            "extension": extension,
-            "name": self.name,
-            "payload": self.payload,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Operation, ResourceKind, Verb};
-
-    #[test]
-    fn an_event_is_wrapped_in_the_envelope_of_ws() {
-        let event = ExtensionEvent::new("note_changed", serde_json::json!({ "id": "note-12" }));
-        assert_eq!(
-            event.to_event("test"),
-            serde_json::json!({
-                "type": "extension_event",
-                "extension": "test",
-                "name": "note_changed",
-                "payload": { "id": "note-12" },
-            })
-        );
-    }
-
-    #[test]
-    fn a_guard_never_enters_the_envelope() {
-        let read = Operation::new(ResourceKind::extension("test", "note"), Verb::Read)
-            .on("note-12")
-            .in_projects(["p2"]);
-        let event = ExtensionEvent::new("note_changed", serde_json::json!({ "id": "note-12" }))
-            .guarded_by(read.clone());
-        assert_eq!(event.guard, Some(read));
-        assert_eq!(
-            event.to_event("test"),
-            ExtensionEvent::new("note_changed", serde_json::json!({ "id": "note-12" }))
-                .to_event("test")
-        );
-        assert_eq!(
-            ExtensionEvent::new("x", serde_json::Value::Null).guard,
-            None,
-            "unguarded by default"
-        );
-    }
 
     #[test]
     fn the_neutral_host_allows_everything_and_stamps_nothing() {
@@ -450,6 +391,7 @@ mod tests {
         assert_eq!(host.catalogue(), crate::core_resources());
         assert_eq!(host.project_name("prj-1"), None);
         assert_eq!(host.run_project("r1"), None);
+        assert_eq!(host.run_worktree("r1"), None);
         host.triggers_changed();
     }
 
@@ -472,6 +414,26 @@ mod tests {
         Older.triggers_changed();
         assert!(Older.presences("r1").is_empty());
         assert_eq!(Older.run_project("r1"), None);
+        assert_eq!(Older.run_worktree("r1"), None);
+    }
+
+    /// API 0.40 is additive: a host written before it answers the documented
+    /// default, as the [`NeutralHost`] does.
+    #[tokio::test]
+    async fn a_host_that_knows_no_public_url_answers_the_default() {
+        struct Older;
+        impl Host for Older {
+            fn authorize(&self, _actor: &Actor, _operation: &crate::Operation) -> Authorization {
+                Authorization::Allow
+            }
+            fn publish(&self, _event: ExtensionEvent) {}
+            fn applied(&self, _applied: OperationApplied) {}
+            fn on_create(&self, _actor: &Actor, _entity: &EntityRef) -> Attributes {
+                Attributes::new()
+            }
+        }
+        assert_eq!(Older.public_url().await, "http://localhost:5272");
+        assert_eq!(NeutralHost.public_url().await, DEFAULT_PUBLIC_URL);
     }
 
     #[tokio::test]

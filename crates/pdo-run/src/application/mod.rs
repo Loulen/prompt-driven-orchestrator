@@ -30,7 +30,8 @@
 //!   des caches ([`purge_caches`]), which a terminal transition triggers too.
 //! - Who has a Run open in a browser ([`presence`], API 0.12): what each
 //!   connection of the event stream shows, announced on the bus.
-//! - The Projet of each Run, in memory ([`run_projects`], API 0.36).
+//! - The Projet of each Run, in memory ([`run_projects`], API 0.36), and its
+//!   worktree ([`run_worktrees`], API 0.38).
 //! - The daemon's own transitions: [`boot_recovery`], the [`stale`] sweep,
 //!   the sandbox preparation ([`sandbox_prep`]), an edit of a run-scoped
 //!   pipeline on disk ([`pipeline_modified`]).
@@ -75,6 +76,7 @@ pub mod run_id;
 pub mod run_pipeline;
 pub mod run_projects;
 pub mod run_summary;
+pub mod run_worktrees;
 pub mod runs;
 pub mod sandbox;
 pub mod sandbox_prep;

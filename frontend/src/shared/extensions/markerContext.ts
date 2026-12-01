@@ -11,8 +11,9 @@
 
 import { useMemo } from "react";
 import { useAppearance } from "../../hooks/useAppearance";
-import { contributionElementId, isVisible, type Appearance } from "../../lib/appearance";
+import { contributionElementId, isVisible, type Appearance, type ElementDeviations } from "../../lib/appearance";
 import { elementsAt } from "./catalogue";
+import { useElementDefaults } from "./hideableContributions";
 import { useBaseContext, type BaseContext } from "./context";
 import type { MarkerContext, MarkerEntity } from "./contract";
 import { useExtensions, type LoadedExtension } from "./store";
@@ -45,21 +46,23 @@ export function useMarkerExtra({ run, node, name, type, reached }: MarkerOfRun):
 
 /**
  * Whether the marker carries a `marker/item` row: one contribution whose
- * `when` holds on its context and that the Apparence shows (Run canvas). The
- * component may still render nothing: the row stays reserved.
+ * `when` holds on its context and that the Apparence shows (Run canvas),
+ * against the effective `defaults`. The component may still render nothing:
+ * the row stays reserved.
  */
 export function isMarkerDecorated(
   extensions: LoadedExtension[],
   base: BaseContext,
   appearance: Appearance,
   marker: MarkerOfRun,
+  defaults: ElementDeviations,
 ): boolean {
   const context = { ...base, location: "marker/item", ...markerExtra(marker) };
   return elementsAt(extensions, "marker/item").some(
     (element) =>
       element.Component !== null &&
       evaluateWhen(element.contribution.when, context) &&
-      isVisible(appearance, contributionElementId("run.canvas", element.key)),
+      isVisible(appearance, contributionElementId("run.canvas", element.key), defaults),
   );
 }
 
@@ -71,12 +74,13 @@ export function useDecoratedMarkers(markers: readonly MarkerOfRun[]): string {
   const extensions = useExtensions();
   const base = useBaseContext();
   const appearance = useAppearance();
+  const defaults = useElementDefaults();
   return useMemo(
     () =>
       markers
-        .filter((marker) => isMarkerDecorated(extensions, base, appearance, marker))
+        .filter((marker) => isMarkerDecorated(extensions, base, appearance, marker, defaults))
         .map((marker) => marker.node)
         .join("\n"),
-    [extensions, base, appearance, markers],
+    [extensions, base, appearance, markers, defaults],
   );
 }

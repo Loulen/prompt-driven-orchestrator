@@ -59,7 +59,9 @@
 //!   decoration (`EntityBadge`, in a button that counts its clicks on a
 //!   Trigger's row, `TriggerMark`; plus one that throws, `Exploding`, on the
 //!   status bar) and a list filter (`StartedByFilter`) wherever the catalogue accepts
-//!   one.
+//!   one. A Run's row carries a second mark (0.38), `QuietBadge`, declared
+//!   hidden by default: its switch of Settings › Appearance is off until the
+//!   user shows it.
 //! - **`cli`** / **`run_cli`**: `pdo ext test echo|cat|exit|panic` (see
 //!   [`TestExtension::run_cli`]); each call is recorded ([`Control::cli_calls`]).
 //! - `topbar/account` (0.8): `AccountMenu`, an avatar opening a menu that
@@ -903,6 +905,12 @@ impl Extension for TestExtension {
                 "Test",
                 "EntityBadge",
             ))
+            // 0.38: a second mark of a Run's row, hidden until the user
+            // shows it in Settings › Appearance.
+            .contribute(
+                UiContribution::decoration(UiLocation::RunItem, "run-quiet", "Quiet", "QuietBadge")
+                    .hidden_by_default(),
+            )
             // A button around the badge: a gesture on the row, which its
             // hover bar never covers.
             .contribute(UiContribution::decoration(

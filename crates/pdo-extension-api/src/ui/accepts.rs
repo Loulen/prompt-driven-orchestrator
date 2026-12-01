@@ -63,6 +63,24 @@ impl UiLocation {
         }
     }
 
+    /// Whether this location is **masquable** (an Élément masquable, CONTEXT.md):
+    /// each contribution there is a switch of Settings › Appearance, and may
+    /// declare its default hidden ([`UiContribution::hidden_by_default`](super::UiContribution::hidden_by_default),
+    /// 0.38). The marks of the Runs, Triggers and Pipelines lists, their
+    /// people, the sections of a Run's Info tab and the marks of a Run's
+    /// Start and End markers; never the status bar nor a hosted location.
+    pub fn is_hideable(self) -> bool {
+        matches!(
+            self,
+            UiLocation::RunItem
+                | UiLocation::RunItemPeople
+                | UiLocation::RunInfo
+                | UiLocation::MarkerItem
+                | UiLocation::TriggerItem
+                | UiLocation::PipelineItem
+        )
+    }
+
     /// Whether this location is one of the Action locations (amendment #30): a
     /// bar or a menu that accepts actions, and only actions except for
     /// `review/file`, which also takes Decorations (amendment #31), and

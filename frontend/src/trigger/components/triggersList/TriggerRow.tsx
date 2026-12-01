@@ -18,9 +18,7 @@ import { NOT_SCHEDULED_HINT, fireRefusalOf, lastOutcomeTooltip, outcomeTone, ove
 import SuspendedPill from "./SuspendedPill";
 import { suspensionTooltip } from "../../model/suspension";
 import { copyToClipboard } from "../../../shared/lib/clipboard";
-import { useAppearancePreview, useElementMarks } from "../../../hooks/useElementMarks";
-import { useAppearance } from "../../../hooks/useAppearance";
-import { isVisible } from "../../../lib/appearance";
+import { useAppearancePreview, useElementMarks, useElementShown } from "../../../hooks/useElementMarks";
 import { hasSecondLine, isSecondLineElement, TRIGGER_ROW } from "../../model/triggerRowElements";
 import type { TriggerRefusals } from "../../store/useTriggerRefusals";
 
@@ -108,8 +106,8 @@ export default function TriggerRow({
   const preview = useAppearancePreview();
   const marksOf = useElementMarks();
   // From what the Apparence shows alone: a preview's ghost never keeps a line.
-  const appearance = useAppearance();
-  const secondLine = hasSecondLine((id) => isVisible(appearance, id));
+  const shown = useElementShown();
+  const secondLine = hasSecondLine(shown);
   const pointed = preview?.pointed ?? null;
   // A preview points to an element of a hidden second line this row can draw.
   const ghostLine =

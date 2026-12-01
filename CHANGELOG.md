@@ -14,6 +14,18 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Extension API 0.38: a contribution at a masquable location (`run/item`, `run/item/people`,
+  `run/info`, `marker/item`, `trigger/item`, `pipeline/item`) may declare itself hidden by default,
+  `UiContribution::hidden_by_default()` (`hidden_by_default: true` on the wire, absent when false).
+  Settings › Appearance shows its switch off by default, like the core's elements hidden by default;
+  showing it is a deviation ("changed", "Default: Hidden"), and "Reset to defaults" hides it
+  again. A row of the lists and a card of the Run canvas count it in their height only once shown.
+  Ignored at any other location, `statusbar` included. The existing contributions stay shown by
+  default; the Apparence document and the daemon do not change.
+- Test extension: a second `run/item` mark, `QuietBadge` ("Quiet"), declared hidden by default.
+
 ## 2.97.0
 
 - Native questions: under a harness that declares a native question tool (today Claude Code,

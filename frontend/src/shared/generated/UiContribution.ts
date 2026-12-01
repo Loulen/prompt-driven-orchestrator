@@ -50,7 +50,15 @@ counter?: string,
  * order. An extension's group takes the lowest rank of its `palette`
  * contributions.
  */
-rank?: number, } & ({ "type": "page", component: string, 
+rank?: number, 
+/**
+ * Whether the contribution is hidden until the user shows it (0.38; a
+ * contribution at a masquable location, [`UiLocation::is_hideable`]):
+ * its switch of Settings › Appearance is off by default, showing it is a
+ * deviation from that default, and « Reset to defaults » hides it again.
+ * Absent from the wire when false: shown by default.
+ */
+hidden_by_default?: boolean, } & ({ "type": "page", component: string, 
 /**
  * An SVG the extension serves (an absolute path, usually under
  * `/ext/<id>/`), drawn in the colour of the text around it. Without

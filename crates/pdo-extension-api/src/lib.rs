@@ -152,5 +152,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// 0.30 only added `SessionKind::SupportAgent`; 0.34 only added
 /// `SessionLaunch::working_dir`; 0.35 only added
 /// `HostedRefusal::denied`; 0.36 only added
-/// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`).
+/// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`;
+/// 0.38 only added, on the wire, `UiContribution::hidden_by_default`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

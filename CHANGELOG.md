@@ -21,6 +21,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `Puzzle` icon and the contribution's label, handed the template as `entity` (`kind: "pipeline"`,
   its id, name and attributes). Pipeline info of a Run never shows them. Without a contribution,
   nothing changes.
+## 2.98.0
+
+- Extensions (API 0.38): `Host::run_worktree(run_id)` answers where the files of a Run are
+  (`RunWorktree { path, branch, present }`: the worktree of its primary repository, the Run's
+  branch, and whether the worktree is on disk), synchronously and from memory, so an extension may
+  call it from its `authorize`. An archived Run answers its worktree absent; an unknown or
+  forgotten Run, `None`.
+- Run toolbar: the extensions' `run/toolbar` actions now open the group of Review and Pipeline
+  info, with no separator of their own, right before Review.
 
 ## 2.97.0
 

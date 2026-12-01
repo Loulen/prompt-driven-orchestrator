@@ -656,8 +656,10 @@ interface ReviewFileContext extends ReviewContext { entity: FileEntity; file: { 
 ### `run/toolbar`
 
 - **Accepts**: action.
-- **Renders**: an icon button per action in the toolbar of a Run's canvas, after its finished-run
-  group and before Review and Pipeline info. Not on a pipeline template's canvas.
+- **Renders**: an icon button per action in the toolbar of a Run's canvas, at the head of the
+  group of Review and Pipeline info: after the separator that follows the view group (Fit, Zoom in,
+  Zoom out), right before Review, with no separator of its own. Not on a pipeline template's
+  canvas.
 - **Context**: `LocationContext`, whose `run` is the Run on the canvas.
 
 ### `canvas/node/menu`

@@ -218,7 +218,7 @@ async fn the_names_are_loaded_from_the_summaries_at_boot() {
         .get_mut("r1")
         .unwrap()
         .name = Some("Relu".into());
-    w.runs.load_run_names().await.unwrap();
+    w.runs.load_run_books().await.unwrap();
     assert_eq!(
         w.runs.run_names("r1"),
         Some(RunNames::new("Relu").with_node("worker", "Assistant"))

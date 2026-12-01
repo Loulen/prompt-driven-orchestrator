@@ -75,6 +75,16 @@ pub enum EventKind {
     /// Payload: `before` / `after`, the two Run-branch tips, projected onto
     /// [`NodeState::delivery`]. Wire form: `"node_delivered"`.
     NodeDelivered,
+    /// A Verdict de passage (MT-19, amendment of ADR-0081): the completion of
+    /// a Node whose output port declares the reserved frontmatter key
+    /// `scenario_verdict` read `pass` or `fail` on it. One event per such
+    /// port, appended right after the terminal completion event, whatever
+    /// completed the node (`pdo complete`, the Stop hook, an Approve); none
+    /// when the port carries no readable value. Payload: `node`, `iter`,
+    /// `port`, `verdict` (`pass` / `fail`). Informational: projects nothing,
+    /// and a Retry that invalidates the Passage leaves it in the log. Wire
+    /// form: `"scenario_verdict_recorded"`.
+    ScenarioVerdictRecorded,
     MergeConflictDetected,
     /// A merge-back conflicted and was resolved **in the node's favour** instead of
     /// failing the Run (#503, ADR-0036): the node's branch had stopped being a

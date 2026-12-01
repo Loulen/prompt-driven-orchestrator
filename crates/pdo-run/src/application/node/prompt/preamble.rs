@@ -1,7 +1,9 @@
 //! The preamble every agent node reads before its role prompt: who it is, what
 //! it reads and writes, where it edits, how it completes.
 
-use pdo_pipeline::domain::pipeline::{NodeType, PortType, IMAGE_EXTENSIONS};
+use pdo_pipeline::domain::pipeline::{
+    declares_scenario_verdict, NodeType, PortType, IMAGE_EXTENSIONS,
+};
 
 use super::inputs::{resolve_input_paths, resolve_output_paths};
 use super::sections::*;
@@ -211,7 +213,18 @@ fn push_output_entry(preamble: &mut String, ctx: &AugmentContext<'_>, output: &O
              read the whole folder.\n",
         );
     }
+    if port.is_some_and(declares_scenario_verdict) {
+        preamble.push_str(SCENARIO_VERDICT_RULE);
+    }
 }
+
+/// The rule of the Verdict de passage (MT-19), under an output that declares
+/// `scenario_verdict`: PDO records it in the Run's log at the completion.
+pub(super) const SCENARIO_VERDICT_RULE: &str =
+    "  `scenario_verdict` is your Verdict de passage, which PDO records in the Run's \
+     log when you complete: `fail` when a step of the scenario failed or a finding is \
+     blocking, `pass` otherwise. It sums up your findings and never replaces them: \
+     report them in the body.\n";
 
 /// The node's live artifacts (ADR-0089): the `live/` folder of its iteration,
 /// the ones it declares, and whether it may publish others. Absent when the node

@@ -70,6 +70,7 @@ mod operation;
 mod run_creation;
 mod run_history;
 mod run_view;
+mod scenario_verdict;
 mod session;
 mod skill;
 mod ui;
@@ -114,6 +115,7 @@ pub use run_view::{
     Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, PRESENCE_ARRIVED,
     PRESENCE_LEFT,
 };
+pub use scenario_verdict::{PassageVerdict, ScenarioVerdict, SCENARIO_VERDICT_RECORDED};
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
     SESSION_STARTED, SESSION_TAKEN_OVER,

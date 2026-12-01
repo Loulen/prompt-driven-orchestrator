@@ -274,6 +274,12 @@ Types supportés v1 : `enum` (avec `allowed`), `int`, `string`, `bool`, `list` (
 
 **Pas de typage côté input** — l'agent fait du best-effort sur ce qu'il reçoit. Asymétrie volontaire : l'output est un contrat de production mécaniquement vérifiable ; l'input est un contexte que l'agent interprète.
 
+### Verdict de passage (clé réservée)
+
+**Passage de scénarios** *(terme, MT-19)* : exécution d'un Node qui joue un ou plusieurs scénarios agentiques (Feature Path, Happy Path) et dont une sortie déclare la clé réservée `scenario_verdict` ; une itération du Node est un Passage. _Éviter_ : test, campagne, run de tests (un Run est un Run de Pipeline).
+
+**Verdict de passage** *(terme, MT-19, amendement de l'ADR-0081)* : `pass` ou `fail` d'un Passage de scénarios : `fail` dès qu'une étape d'un scénario a échoué ou qu'un finding est bloquant, la règle de la gate d'auto-merge des FP. Il résume les findings et ne les remplace pas. La clé de frontmatter `scenario_verdict` est **réservée** : un Pipeline qui la déclare autrement que `type: enum, allowed: [pass, fail]` (sur un port ou un Artefact live) est refusé à l'enregistrement et à l'import, avec un message qui nomme la clé. Pour le routage et la validation de sortie, elle reste un champ ordinaire. À la complétion du Node, quelle qu'en soit la source (`pdo complete`, hook de fin de tour, Approve), le core ajoute au journal du Run un `scenario_verdict_recorded` (`node`, `iter`, `port`, `verdict`) par port de sortie qui la déclare et porte `pass` ou `fail` ; aucun sans valeur lisible. Un Passage invalidé ensuite par un Retry reste au journal. Les extensions le lisent par `Host::run_events`. _Éviter_ : PASS/FAIL par scénario, verdict de Run, `Verdict` (champ libre d'un Pipeline).
+
 ### Artefact live
 
 **Artefact live** *(terme, ADR-0089)* : fichier qu'un Node produit **pendant** le Run pour que les humains suivent son travail, hors de ses outputs. Un Node peut en **déclarer** (nom, type, contenu attendu, schéma de frontmatter), annoncés par le préambule pour guider le modèle mais **jamais exigés**, et peut être autorisé à en publier d'autres de lui-même. `pdo complete` ne les vérifie jamais ; aucune edge ne les porte ; aucun routage ne lit leur frontmatter, affiché tel quel dans la vue du Run. Un contenu utile à l'aval passe par un output. _Éviter_ : « output intermédiaire », « artefact intermédiaire », « running artifact » ; ne pas confondre avec l'**output partiel** d'une tentative `Interrupted` (ADR-0049).

@@ -129,3 +129,36 @@ fn the_sidecar_carries_the_referenced_skills_the_bank_holds() {
         .unwrap()
         .is_none());
 }
+
+#[tokio::test]
+async fn an_import_refuses_a_scenario_verdict_declared_otherwise_than_pass_fail() {
+    let source = World::new();
+    source.registry.put(
+        "tester",
+        &pipeline_with_worker("tester").replace(
+            "      - name: out\n",
+            "      - name: out\n        frontmatter:\n          scenario_verdict: { type: enum, allowed: [pass, fail] }\n",
+        ),
+    );
+    let document = source.pipelines.export_document("tester").unwrap();
+    assert!(document.contains("- fail\n"), "{document}");
+    let tampered = document.replacen("- fail\n", "- fail\n          - maybe\n", 1);
+
+    let world = World::new();
+    let refused = world
+        .pipelines
+        .import_document(&operator(), &tampered, &[])
+        .await;
+    let Err(PipelineError::BadRequest(refusal)) = refused else {
+        panic!("admitted: {:?}", refused.map(|i| i.id));
+    };
+    assert!(refusal.contains("'scenario_verdict'"), "{refusal}");
+    assert!(world.registry.ids().is_empty());
+
+    world
+        .pipelines
+        .import_document(&operator(), &document, &[])
+        .await
+        .unwrap();
+    assert_eq!(world.registry.ids(), ["tester"]);
+}

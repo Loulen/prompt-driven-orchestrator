@@ -922,3 +922,42 @@ lectures génériques, sans compteur métier : le calcul reste à l'extension.
 dans l'API une définition propre à une extension ; une accumulation `on_event` par l'extension
 (historique incomplet, pilotage invisible) ; l'exposition de l'enum `EventKind`, qui aurait lié
 chaque ajout d'événement du core à une rupture de l'API.
+
+## Amendement MT-19 : le Verdict de passage, clé réservée enregistrée à la complétion
+
+Sans ce texte, un agent suivrait le précédent de MT-12 (une méthode du Host qui relit l'état à la
+lecture) et relirait les frontmatters des artefacts, ou, en lisant `docs/agents/run-scenario.md`
+(« plus de verdict PASS/FAIL, des findings »), renoncerait au verdict et compterait les findings
+dans du markdown libre. Dans le premier cas, le verdict disparaît avec le worktree nettoyé ou le Run
+archivé, et chaque Pipeline nomme son champ à sa façon (`Verdict: Pass | Fail |
+minor_changes_left` dans implement-loop). Dans le second, aucun chiffre ne sort d'un texte libre.
+Le Relevé de confiance de l'extension `trust` (story MT-7) a besoin d'un verdict par Passage.
+
+- **Clé réservée** : le core réserve la clé de frontmatter `scenario_verdict`. La seule
+  déclaration admise est `type: enum, allowed: [pass, fail]` (dans un ordre ou l'autre), sur un
+  port ou un Artefact live ; toute autre est refusée par le parse du Pipeline, donc à
+  l'enregistrement, à l'import et à chaque lecture, avec un message qui nomme la clé, le Node et
+  le port. Pour le routage (`when: scenario_verdict eq fail`) et la validation de sortie
+  (ADR-0035, boucle de correction comprise), elle reste un champ ordinaire.
+- **Événement à la complétion** : quand un Node se complète (`pdo complete`, hook de fin de tour,
+  balayage, liaison des enfants, Approve), le core ajoute au journal, juste après l'événement de
+  complétion, un `scenario_verdict_recorded` (payload `node`, `iter`, `port`, `verdict`) par port
+  de sortie qui déclare la clé et dont l'artefact porte `pass` ou `fail`. Pas de valeur lisible,
+  pas d'événement ; une clé non déclarée n'est jamais lue. L'écriture est au mieux : le Node est
+  déjà complet, un verdict qui ne s'écrit pas est journalisé, jamais un refus. L'événement ne
+  projette rien.
+- **Un Passage est un fait** : un Retry qui invalide ensuite le Node ne retire pas son verdict du
+  journal. Pas de reprise des Runs antérieurs.
+- **Lecture** : aucune nouvelle méthode du `Host` ; `Host::run_events` (amendement MT-3) porte
+  l'événement au format gelé de `/ws`. L'API ajoute `SCENARIO_VERDICT_RECORDED`,
+  `RunEvent::scenario_verdict()`, `ScenarioVerdict` et `PassageVerdict` pour le lire sans type
+  interne du core.
+- **Le verdict résume les findings** et ne les remplace pas : le préambule d'un Node qui déclare la
+  clé donne la règle (`fail` dès qu'une étape a échoué ou qu'un finding est bloquant, la règle de la
+  gate FP), et la doc agentic-tests du core comme `docs/agents/run-scenario.md` le disent.
+- **Version** : mineure, par ajout (un type d'événement, un accesseur, deux types) ; le numéro est
+  posé à la fusion vers `main` (ADR-0095).
+
+Écartés : une commande `pdo scenario record` appelée par l'agent (rien dans le graphe ne garantit
+l'appel) ; une méthode du Host qui relit les artefacts (illisible après nettoyage, champ non
+normalisé) ; un enum libre que chaque Pipeline déclarerait à sa façon (aucun chiffre comparable).

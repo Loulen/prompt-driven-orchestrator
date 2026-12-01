@@ -7,6 +7,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
+use crate::domain::event::EventKind;
+
 fn text(v: &Value, key: &str) -> String {
     match &v[key] {
         Value::String(s) => s.clone(),
@@ -43,19 +45,34 @@ pub(super) fn node_lines(run: &Value) -> String {
     out
 }
 
-/// A Run's event log: `ts  kind  node  iter`.
+/// Whether `event` is a Verdict de passage, by the wire name of its kind.
+fn is_scenario_verdict(event: &Value) -> bool {
+    serde_json::to_value(EventKind::ScenarioVerdictRecorded).is_ok_and(|kind| event["kind"] == kind)
+}
+
+/// A Run's event log: `ts  kind  node  iter  actor`, and for a Verdict de
+/// passage (MT-19) its verdict and port, `fail (report)`.
 pub(super) fn event_lines(events: &Value, names: &ActorNames) -> String {
     items(events)
         .iter()
         .map(|e| {
-            format!(
-                "{}\t{}\t{}\t{}\t{}\n",
+            let mut line = format!(
+                "{}\t{}\t{}\t{}\t{}",
                 text(e, "ts"),
                 text(e, "kind"),
                 text(e, "node_id"),
                 text(e, "iter"),
                 actor_label(&e["payload"]["actor"], names)
-            )
+            );
+            if is_scenario_verdict(e) {
+                line.push_str(&format!(
+                    "\t{} ({})",
+                    text(&e["payload"], "verdict"),
+                    text(&e["payload"], "port")
+                ));
+            }
+            line.push('\n');
+            line
         })
         .collect()
 }
@@ -247,6 +264,18 @@ mod tests {
         assert_eq!(
             event_lines(&events, &ActorNames::new()),
             "t0\trun_started\t\t\t\nt1\tnode_started\ta\t1\t\n"
+        );
+    }
+
+    #[test]
+    fn a_verdict_de_passage_shows_its_verdict_and_port() {
+        let events = json!([
+            { "ts": "t0", "kind": "scenario_verdict_recorded", "node_id": "tester", "iter": 2,
+              "payload": { "node": "tester", "iter": 2, "port": "report", "verdict": "fail" } }
+        ]);
+        assert_eq!(
+            event_lines(&events, &ActorNames::new()),
+            "t0\tscenario_verdict_recorded\ttester\t2\t\tfail (report)\n"
         );
     }
 

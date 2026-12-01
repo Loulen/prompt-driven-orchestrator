@@ -10,6 +10,7 @@ use super::references::{
     dangling_edge_references, live_artifact_names, live_artifacts_on_edges,
     validate_region_cost_caps, validate_switch_when_clauses,
 };
+use super::scenario_verdict::reserved_scenario_verdict;
 use super::start::start_leads_nowhere;
 
 /// Top-level YAML keys accepted by the unknown-field lint.
@@ -219,6 +220,7 @@ pub fn parse_pipeline(yaml: &str) -> Result<ParseResult, ParseError> {
     validate_region_cost_caps(&pipeline)?;
     live_artifact_names(&pipeline)?;
     live_artifacts_on_edges(&pipeline)?;
+    reserved_scenario_verdict(&pipeline)?;
 
     // Auto-materialize bounded regions here, at the model boundary rather than in
     // the editor's `addEdge` (ADR-0011 clause (b)): every reader funnels through

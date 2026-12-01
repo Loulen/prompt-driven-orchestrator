@@ -89,6 +89,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   info, with no separator of their own, right before Review.
 ## Unreleased
 
+- Node panel: the session's tools (Import, Copy, Expand, Detach to OS terminal) sit right of the
+  `Conversation | Terminal` tabs and act on the tab on screen. Under the Terminal they are the
+  terminal's, moved out of its bar (an enlarged terminal keeps them in its own bar). Under the
+  Conversation, Import opens the same import, Copy copies the text selected in the thread, Expand
+  lifts the Conversation and its reply box over the app (Esc closes it), and Detach opens the
+  session in the OS terminal while it lives.
 - Node panel, Conversation: the answers an agent proposes with `pdo wait-user --option "<choice>"`
   (repeatable) show as buttons above the reply box. One click sends the choice to the agent as your
   reply and lifts the wait; with `--multi`, check several, then "Send N selected" sends them

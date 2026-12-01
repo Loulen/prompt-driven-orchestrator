@@ -289,7 +289,10 @@ chips (one, or several for a multiple choice) and « Other, or add a note… » 
 « Submit answers » has PDO pick them in the dialog with the keys you would press, and the hook after
 the tool lifts the wait. Answered here or at the terminal, the card then reads the answers; a
 question no wait of PDO holds sends you to the terminal. The Transcript tab below keeps its own
-order and the detail of every call. Under the Conversation (not the Terminal, where you type in the
+order and the detail of every call. Right of the tabs, the session's tools (Import, Copy, Expand, Detach to
+OS terminal) act on the tab on screen: under the Conversation, Copy takes the text selected in the
+thread and Expand lifts the Conversation, its reply box with it, over the app. Under the
+Conversation (not the Terminal, where you type in the
 terminal itself), a **reply box** sends the agent a
 message (Ctrl+Enter), pasted and submitted into its session: it answers a wait, or is queued while
 the agent works; either way it shows in the thread as typed, line breaks kept. A spectator of the

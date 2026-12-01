@@ -7,12 +7,16 @@ import type { GesturePopover } from "./EnlargedTerminalBar";
  * exits, the keyboard it keeps from the app, the focus it gives the agent, and
  * the verdict popover of its gestures. `collapse` (a stable callback) brings
  * the terminal back to the split view. While `keyboardSuspended` (a modal over
- * the overlay, the import), the keyboard is the modal's.
+ * the overlay, the import), the keyboard is the modal's. With `fieldsKeepKeys`
+ * (the enlarged Conversation, CORE-354), a keystroke aimed at a text field
+ * inside the frame (the reply box) is the field's; Escape still closes. Any
+ * other keystroke stops before React's handlers, a frame's own included.
  */
 export function useEnlargedTerminal(
   expanded: boolean,
   collapse: () => void,
   keyboardSuspended = false,
+  fieldsKeepKeys = false,
 ) {
   const frameRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -48,6 +52,12 @@ export function useEnlargedTerminal(
     const onKey = (e: KeyboardEvent) => {
       const active = document.activeElement;
       if (active && active.classList.contains("xterm-helper-textarea")) return;
+      const inField =
+        fieldsKeepKeys &&
+        e.target instanceof HTMLElement &&
+        frameRef.current?.contains(e.target) === true &&
+        e.target.matches("textarea, input, [contenteditable]");
+      if (inField && e.key !== "Escape") return;
       e.stopImmediatePropagation();
       if (e.key === "Escape") {
         e.preventDefault();
@@ -56,7 +66,7 @@ export function useEnlargedTerminal(
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [expanded, collapse, keyboardSuspended]);
+  }, [expanded, collapse, keyboardSuspended, fieldsKeepKeys]);
 
   // The gesture popover closes on any press outside it.
   useEffect(() => {

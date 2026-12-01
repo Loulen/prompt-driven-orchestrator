@@ -52,6 +52,9 @@ interface Props {
   /** CORE-124: what the font is multiplied by (the Zoom du terminal of a
    *  Session hébergée, times its host's zoom); `1` by default. */
   fontScale?: number;
+  /** CORE-354: where the toolbar's tools go instead of its bar (the row of the
+   *  node panel's tabs); see `TerminalToolbar`. */
+  toolsTarget?: HTMLElement | null;
 }
 
 /** A session's inline terminal (ADR-0005): the live PTY, or its frozen pane. */
@@ -69,6 +72,7 @@ export default function TmuxTerminal({
   onImportFiles,
   importDisabledReason,
   fontScale = 1,
+  toolsTarget,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { mode, frozen, reprobe } = usePaneMode(session, status, paneSource);
@@ -201,6 +205,7 @@ export default function TmuxTerminal({
         end={toolbarEnd}
         onImport={onImportFiles && !readOnly ? () => onImportFiles([]) : undefined}
         importDisabledReason={importDisabledReason}
+        toolsTarget={toolsTarget}
       />
 
       {/* Terminal container. #867: the read-only hint is always mounted and

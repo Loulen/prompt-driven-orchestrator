@@ -624,6 +624,16 @@ button.ri-port__name:hover { text-decoration: underline; }
   border-bottom: 1px solid var(--line);
   background: var(--surface-1);
 }
+/* The tabs' row: the tabs, then the tools of the tab on screen (CORE-354). */
+.ri-session__head {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.ri-session__head > .ri-session-tabs { flex: 1; min-width: 0; border-bottom: 0; }
+.ri-session__tools { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px; }
 .ri-session { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .ri-session__body { flex: 1; min-height: 0; overflow: hidden; }
 /* The thread: chronological, anchored at the bottom. */

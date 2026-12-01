@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.98.0
 
 - Extensions (API 0.38): `Host::run_worktree(run_id)` answers where the files of a Run are
   (`RunWorktree { path, branch, present }`: the worktree of its primary repository, the Run's

@@ -9,6 +9,7 @@
 
 import { create } from "zustand";
 import type { UiLocation } from "../generated/UiLocation";
+import { requestLeave } from "./closeGuard";
 
 /**
  * The locations whose elements are pages, hence reachable by deep link. A
@@ -172,10 +173,15 @@ export function isPageOpen(open: OpenPage | null, location: PageLocation, key: s
   return open?.location === location && open.key === key;
 }
 
-/** A page's entry in the top bar (CORE-183): opens its page, or closes it when it is on screen. */
+/**
+ * A page's entry in the top bar (CORE-183): opens its page, or closes it when it is on screen.
+ * Either leaves the page of the top bar on screen, through its close guard (IIP-11).
+ */
 export function togglePage(page: OpenPage): void {
-  if (isPageOpen(usePages.getState().open, page.location, page.key)) closePage();
-  else openPage(page);
+  requestLeave("topbar", () => {
+    if (isPageOpen(usePages.getState().open, page.location, page.key)) closePage();
+    else openPage(page);
+  });
 }
 
 /** Close the open page if it is one of the Settings (`settings/page`), and leave its deep link. */

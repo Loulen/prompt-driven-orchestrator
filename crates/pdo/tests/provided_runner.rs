@@ -1,4 +1,4 @@
-//! A Run on a Runner an extension provides (CORE-388, API 0.38): the test
+//! A Run on a Runner an extension provides (CORE-388, API 0.41): the test
 //! extension's Runner is `pdo runner` in another process, linked over a local
 //! socket, which clones the Run from a bare remote and pushes after every
 //! node.

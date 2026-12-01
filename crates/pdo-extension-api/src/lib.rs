@@ -58,6 +58,7 @@ mod display;
 mod entity;
 mod event;
 mod extension;
+mod extension_event;
 mod git_operation;
 mod host;
 mod hosted;
@@ -66,6 +67,7 @@ mod launch;
 mod manifest;
 mod node_write;
 mod operation;
+mod public_url;
 mod run_creation;
 mod run_view;
 mod runner;
@@ -84,8 +86,9 @@ pub use display::ActorDisplay;
 pub use entity::{Attributes, EntityRef};
 pub use event::{OperationApplied, OPERATION_APPLIED};
 pub use extension::{Extension, RequestParts};
+pub use extension_event::{ExtensionEvent, EXTENSION_EVENT};
 pub use git_operation::{GitEnv, GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
-pub use host::{ExtensionEvent, Host, NeutralHost, EXTENSION_EVENT};
+pub use host::{Host, NeutralHost};
 pub use hosted::{
     EndReason, HostedConfig, HostedFolder, HostedGesture, HostedKind, HostedRefusal, HostedSession,
     HostedState, LiveArtifact, OpenSession, DEFAULT_TERMINAL_ZOOM, MAX_TERMINAL_ZOOM,
@@ -103,10 +106,11 @@ pub use node_write::{
     NODE_WRITE_REFUSED, NODE_WRITE_UNAVAILABLE,
 };
 pub use operation::{Operation, ResourceKind, Verb};
+pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
 pub use run_view::{
-    Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, PRESENCE_ARRIVED,
-    PRESENCE_LEFT,
+    Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
+    PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
 pub use runner::{
     Assignment, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame, RunnerId,
@@ -159,7 +163,10 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// 0.30 only added `SessionKind::SupportAgent`; 0.34 only added
 /// `SessionLaunch::working_dir`; 0.35 only added
 /// `HostedRefusal::denied`; 0.36 only added
-/// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`; 0.38 only added the
+/// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`;
+/// 0.38 only added `Host::run_worktree` and `RunWorktree`; 0.40 only added
+/// `Host::public_url`, `PublicUrlRead` and `DEFAULT_PUBLIC_URL`, and,
+/// on the wire, `UiContribution::hidden_by_default`; 0.41 only added the
 /// Runners an extension provides: `Extension::runner_provider`,
 /// `Extension::runner_transport`, `Host::runner_lost` and the types of
 /// the [`RunnerProvider`] seam).

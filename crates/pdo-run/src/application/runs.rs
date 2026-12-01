@@ -26,6 +26,7 @@ use super::read_run::ReadRun;
 use crate::domain::presence::ConnectionId;
 use crate::domain::run_names::RunNameBook;
 use crate::domain::run_projects::RunProjects;
+use crate::domain::run_worktrees::RunWorktreeBook;
 use crate::domain::stream_liveness::StreamLiveness;
 
 /// Every port the context needs, as the composition root plugs them in.
@@ -161,6 +162,9 @@ pub struct Runs {
     /// How people name each live Run and its Nodes (API 0.37), kept by
     /// [`AppendEvent`] from the Résumés.
     pub(crate) run_names: Arc<RunNameBook>,
+    /// The repository of each Run and whether it is archived (API 0.38),
+    /// kept by [`AppendEvent`] from the Résumés.
+    pub(crate) run_worktrees: Arc<RunWorktreeBook>,
     /// The id of the next connection of the event stream.
     pub(crate) next_connection: AtomicU64,
     /// What ends each open connection of the event stream when a newer
@@ -195,14 +199,17 @@ impl Runs {
         } = ports;
         let run_names = Arc::new(RunNameBook::default());
         let run_projects = Arc::new(RunProjects::default());
+        let run_worktrees = Arc::new(RunWorktreeBook::default());
         Arc::new(Self {
             append_event: AppendEvent::new(
                 store.clone(),
                 bus.clone(),
                 run_names.clone(),
                 run_projects.clone(),
+                run_worktrees.clone(),
             ),
             run_names,
+            run_worktrees,
             run_projects,
             read_run: ReadRun::new(store.clone(), live_facts.clone(), managers),
             live_facts,
@@ -269,11 +276,13 @@ impl Runs {
         self.run_names.get(run_id)
     }
 
-    /// Fill the names of the Runs from their Résumés: at boot, once the
-    /// Résumés are current and before any append.
-    pub async fn load_run_names(&self) -> anyhow::Result<()> {
+    /// Fill the names (API 0.37) and the worktrees (API 0.38) of the Runs
+    /// from their Résumés, read once: at boot, once the Résumés are current
+    /// and before any append.
+    pub async fn load_run_books(&self) -> anyhow::Result<()> {
         let summaries = self.store.summaries().await?;
         self.run_names.replace(&summaries);
+        self.run_worktrees.replace(&summaries);
         Ok(())
     }
 

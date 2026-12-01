@@ -37,6 +37,9 @@
 //! - `PDO_DEMO_B_PANELS`: how many sections B contributes to `a/panneau`, `1`
 //!   by default (`POST /ext/b/panels {"count": n}` switches it while the
 //!   daemon runs). Its ids are the interop peers': not with `PDO_TEST_INTEROP`.
+//! - `PDO_PUBLIC_URL`: the environment tier of the Public URL, read as by
+//!   `pdo daemon` (`pdo ext test public-url` answers it while no setting is
+//!   stored).
 //!
 //! - `PDO_TEST_NODE_ENV`: the variables the test extension adds to every Node
 //!   (API 0.8), `NAME=value` pairs separated by commas (`FIXTURE_HELLO=monde`);
@@ -45,7 +48,7 @@
 //!   preamble (`Ligne de fixture`); none by default (`PUT /ext/test/launch
 //!   {"preamble": …}`).
 //! - `PDO_DEMO_RUNNER`: a directory; set, the test extension provides its
-//!   Runner `test-runner` (API 0.38, `test_extension/runners.rs`) and every
+//!   Runner `test-runner` (API 0.41, `test_extension/runners.rs`) and every
 //!   Run whose repository has an `origin` is assigned to it: `pdo runner` in
 //!   a child process, cloning under `<dir>/runner-root`, with the demo
 //!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to

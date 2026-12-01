@@ -15,9 +15,7 @@ import { ChildPills, ExternalSourceChip, NodePips, RunFigures, RunStatusMark, Tr
 import { shownNodes } from "../../model/runRowNodes";
 import type { RunGesture } from "../../model/runGestures";
 import { hasSecondLine, isSecondLineElement, RUN_ROW, RUN_ROW_LOCATIONS } from "../../model/runRowElements";
-import { useAppearancePreview, useElementMarks } from "../../../hooks/useElementMarks";
-import { useAppearance } from "../../../hooks/useAppearance";
-import { isVisible } from "../../../lib/appearance";
+import { useAppearancePreview, useElementMarks, useElementShown } from "../../../hooks/useElementMarks";
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
 
 const RUN_STATUS_WORD: Record<RunListEntry["status"] | "stalled", string> = {
@@ -109,9 +107,9 @@ export default function RunRow({
   const marksOf = useElementMarks();
   const contributions = useHideableContributions("runs.list", RUN_ROW_LOCATIONS);
   // From what the Apparence shows alone: a preview's ghost never keeps a line.
-  const appearance = useAppearance();
+  const shown = useElementShown();
   const contributionIds = contributions.map((c) => c.id);
-  const secondLine = hasSecondLine((id) => isVisible(appearance, id), contributionIds);
+  const secondLine = hasSecondLine(shown, contributionIds);
   // A root whose parent sits in the other section (active / archived) links to it.
   const linkedParent = node.sectionParentLink ? runById.get(node.sectionParentLink) : undefined;
   // A preview points to an element of a hidden second line that this row can

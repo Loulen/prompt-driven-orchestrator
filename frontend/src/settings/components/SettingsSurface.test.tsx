@@ -156,6 +156,8 @@ vi.mock("../api/appearance", () => ({
 import SettingsSurface from "./SettingsSurface";
 import type { ExtensionEntry } from "../../shared/generated/ExtensionEntry";
 import type { UiContribution } from "../../shared/generated/UiContribution";
+import { useEffect } from "react";
+import { resetCloseGuards, type CloseGuard } from "../../shared/extensions/closeGuard";
 import type { PageProps } from "../../shared/extensions/contract";
 import { openPage, resetPages, usePages } from "../../shared/extensions/deepLink";
 import { hostReactMajor } from "../../shared/extensions/shared";
@@ -4126,5 +4128,98 @@ describe("SettingsSurface — the `settings/page` location (extensions' pages)",
     await user.click(screen.getByTestId("settings-category-general"));
     expect(screen.getByTestId("settings-surface")).toBeInTheDocument();
     vi.restoreAllMocks();
+  });
+
+  describe("the page's close guard (IIP-11)", () => {
+    /** What the guarded page's guard answers, set by each test. */
+    let guard: CloseGuard | null = null;
+    const guarded = { ...page, id: "guarded", label: "Guarded", component: "Guarded" } as UiContribution;
+    const guardedBundle: BundleModule = {
+      ...bundle,
+      Guarded: ({ shell }: PageProps) => {
+        useEffect(() => {
+          shell.setCloseGuard(guard);
+        }, [shell]);
+        return (
+          <button type="button" data-testid="guarded" onClick={() => shell.close()}>
+            close myself
+          </button>
+        );
+      },
+    };
+    async function onGuarded(props: Partial<Parameters<typeof SettingsSurface>[0]> = {}) {
+      serve(guardedBundle, [page, guarded]);
+      openPage({ key: "demo:guarded", extension: "demo", location: "settings/page", path: "" });
+      const onClose = vi.fn();
+      const view = render(<SettingsSurface open onClose={onClose} {...props} />);
+      await screen.findByTestId("guarded");
+      return { onClose, view };
+    }
+    afterEach(() => {
+      guard = null;
+      resetCloseGuards();
+    });
+
+    it("asks the guard on ✕: false keeps Settings, true closes them", async () => {
+      let answer = false;
+      const spy = vi.fn(() => answer);
+      guard = spy;
+      const { onClose } = await onGuarded();
+      fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByTestId("guarded")).toBeInTheDocument();
+      answer = true;
+      fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks the guard before another rail entry, and switches once it answers true", async () => {
+      let answer!: (value: boolean) => void;
+      const spy = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+      guard = spy;
+      await onGuarded();
+      fireEvent.click(screen.getByTestId("settings-category-demo:prefs"));
+      expect(screen.getByTestId("guarded")).toBeInTheDocument();
+      await act(async () => answer(true));
+      expect(await screen.findByTestId("prefs")).toBeInTheDocument();
+      expect(screen.queryByTestId("guarded")).not.toBeInTheDocument();
+      // The guard fell with its page: closing now asks nothing.
+      fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the page on a close asked from outside, and says the close was cancelled", async () => {
+      guard = () => false;
+      const onCloseCancelled = vi.fn();
+      const { onClose, view } = await onGuarded({ closeRequest: 0, onCloseCancelled });
+      view.rerender(<SettingsSurface open onClose={onClose} closeRequest={1} onCloseCancelled={onCloseCancelled} />);
+      expect(onCloseCancelled).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByTestId("guarded")).toBeInTheDocument();
+    });
+
+    it("asks the guard on Escape, and closes when the guard throws, its error in the console", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const spy = vi.fn((): boolean => {
+        throw new Error("boom");
+      });
+      guard = spy;
+      const { onClose } = await onGuarded();
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(error).toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it("closes without asking on the page's own `shell.close()`", async () => {
+      const spy = vi.fn(() => false);
+      guard = spy;
+      const { onClose } = await onGuarded();
+      fireEvent.click(screen.getByTestId("guarded"));
+      expect(spy).not.toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -1,7 +1,8 @@
 import { useContext } from "react";
 import { updateAppearance, useAppearance } from "../../../hooks/useAppearance";
-import { ELEMENT_DEFAULTS, isChanged, isVisible, withElement } from "../../../lib/appearance";
+import { isChanged, isVisible, withElement } from "../../../lib/appearance";
 import type { RowElement } from "../../../lib/appearance";
+import { useElementDefaults } from "../../../shared/extensions/hideableContributions";
 import { Switch } from "../../../shared/ui/kit";
 import { SettingRow } from "./fields";
 import { HeadlessBlockContext, searching, SearchContext, SectionMatchContext } from "./search";
@@ -46,7 +47,8 @@ export function ElementSwitch({
   const { id, label } = element;
   const block = useContext(HeadlessBlockContext);
   const name = block ? `${block} · ${label}` : label;
-  const shownByDefault = ELEMENT_DEFAULTS[id] ?? true;
+  const defaults = useElementDefaults();
+  const shownByDefault = defaults[id] ?? true;
   const point = (on: boolean) => onPoint(on && !disabled ? id : null);
   return (
     <div
@@ -67,9 +69,9 @@ export function ElementSwitch({
       >
         <Switch
           label={name}
-          checked={isVisible(appearance, id)}
+          checked={isVisible(appearance, id, defaults)}
           disabled={disabled}
-          onChange={(on) => updateAppearance((current) => withElement(current, id, on))}
+          onChange={(on) => updateAppearance((current) => withElement(current, id, on, defaults))}
         />
       </SettingRow>
     </div>

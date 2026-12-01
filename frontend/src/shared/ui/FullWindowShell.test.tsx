@@ -85,6 +85,20 @@ describe("FullWindowShell — secondary panel frame (#944)", () => {
     expect(onEscape).toHaveBeenCalledTimes(1);
   });
 
+  it("consumes the Escape it handles, so a dialog the host opens on it is not cancelled by the same key (IIP-14)", () => {
+    renderShell(null);
+    // fireEvent returns false when a listener called preventDefault().
+    expect(fireEvent.keyDown(window, { key: "Escape", cancelable: true })).toBe(false);
+  });
+
+  it("leaves alone an Escape a layer inside already took", () => {
+    const { onEscape } = renderShell(null);
+    const event = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    event.preventDefault();
+    window.dispatchEvent(event);
+    expect(onEscape).not.toHaveBeenCalled();
+  });
+
   describe("focus return", () => {
     function Harness() {
       const [open, setOpen] = useState(false);

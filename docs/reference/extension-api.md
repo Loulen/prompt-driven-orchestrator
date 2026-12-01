@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041)). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks
@@ -343,6 +343,29 @@ core's mechanisms (amendment #34):
   a Run, before the event is announced. It asks no Actor: hiding a Run's name from who may not
   read it (`run` × `read`) is the extension's job. A command line (`pdo ext <id> …`) names the Runs
   so, without the core's HTTP.
+- `run_worktree(run_id)` (0.38): where the files of the Run are, `RunWorktree { path, branch,
+  present }`: `path` the absolute folder of the worktree of its primary repository (the one its
+  Nodes write into, `<target repo>/.pdo/runs/<id>/worktree`), `branch` the Run's branch
+  (`pdo/run-<id>`), `present` whether that worktree is on disk. A live Run, or a finished one not
+  archived, answers it present; an archived Run answers it absent (`present: false`: the archive
+  deleted it, read nothing from `path`); `None` for a Run the core does not know and a forgotten
+  one. Secondary repositories are not part of it. Synchronous and quick, from memory (loaded from
+  the Résumés de Run before the core serves, kept at each start, renaming and archiving of a Run,
+  before the event is announced) and one look for the worktree's `.git` on disk: an extension may
+  call it from its own `authorize`, to refuse a gesture on an archived Run. `present` is also
+  `false` in the instant between a Run's start and the creation of its worktree, and when the
+  folder is gone from disk. It asks no Actor: whether the Actor
+  may read the Run (`run` × `read`) is the extension's job. An extension that shows or edits a
+  Run's files finds them so, without knowing the core's layout.
+- `public_url()` (0.40): the instance's Public URL, the address at which people open this PDO,
+  to write absolute links into the app (`format!("{url}/{}", run_link(id))`). An origin with its
+  scheme, `http(s)://host[:port]`, without a trailing `/`. The core resolves it as for the agents
+  and the pages: the stored setting (`public_url`, Settings or `pdo settings set`), else
+  `PDO_PUBLIC_URL`, else the address of the machine where the daemon listens. Read again at each
+  call: a changed setting is answered at the next one, without a restart, so do not keep it. Await
+  it from a route or a task; from `run_cli`, drive it with `tokio::runtime::Handle::block_on`. By
+  default and with the `NeutralHost`, `DEFAULT_PUBLIC_URL` (`http://localhost:5272`). The core's
+  test extension answers it at `GET /ext/test/public-url` and `pdo ext test public-url`.
 - `triggers_changed()` (0.11): the suspensions of the Triggers changed for a cause outside a
   Trigger's mutation, one the extension holds itself. The core announces
   `{"type": "trigger_updated"}`, without `trigger_id`, and the list of the Triggers reads them all
@@ -915,7 +938,7 @@ bug_report_refused`, `502 bug_report_not_sent` with the extension's reason) and 
 /bug-report/last` (`{destination}`), with their commands `pdo bug-report destinations | send |
 last`. The daemon remembers each Actor's last destination, which the window starts on.
 
-## Runners (0.38)
+## Runners (0.41)
 
 An extension can run Runs somewhere other than inside the daemon: on another machine, in a
 container, in a Pod. The core implements both ends of the runner contract, the daemon's and the

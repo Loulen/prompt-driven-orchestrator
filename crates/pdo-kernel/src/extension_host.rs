@@ -4,7 +4,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use pdo_extension_api::{
     ActorDisplay, Admission, Attributes, Authorization, BugReport, BugReportSent, EntityRef,
@@ -31,6 +31,8 @@ mod launch;
 mod neutral;
 mod node_write;
 mod port;
+mod public_url;
+mod registry;
 mod relay;
 mod run_view;
 mod runners;
@@ -47,6 +49,8 @@ pub use node_write::NodeWrites;
 /// What a network git operation is, as the extensions see it.
 pub use pdo_extension_api::{GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
 pub use port::ExtensionHost;
+pub use public_url::{unplugged_public_url, PublicUrls};
+use registry::{Registered, Registry};
 pub use run_view::RunViews;
 pub use runners::RunnerLosses;
 pub use skills::ProvidedSkills;
@@ -60,39 +64,6 @@ pub struct HostServices {
     /// The folder holding one data folder per extension
     /// (`~/.pdo/extensions`).
     pub data_root: PathBuf,
-}
-
-/// One registered extension.
-struct Registered {
-    manifest: Manifest,
-    extension: Arc<dyn Extension>,
-    delivery: Delivery,
-}
-
-/// The registered extensions and the services the daemon plugs in.
-#[derive(Default)]
-struct Registry {
-    registered: Vec<Registered>,
-    attributes: OnceLock<Arc<dyn AttributeStore>>,
-    bus: OnceLock<Arc<dyn EventBus>>,
-    /// What creates a Run for [`Host::create_run`], once the daemon wired
-    /// its contexts.
-    runs: OnceLock<Arc<dyn RunCreator>>,
-    /// The names of the Projets for [`Host::project_name`] (API 0.11), once
-    /// the daemon plugged its table.
-    project_names: OnceLock<Arc<ProjectNames>>,
-    /// What shows a Run to [`Host::presences`] and [`Host::run_cost`] (API
-    /// 0.12), once the daemon wired its contexts.
-    run_views: OnceLock<Arc<dyn RunViews>>,
-    /// What holds the Sessions hébergées for [`Host::open_session`] and the
-    /// other gestures of API 0.19, once the daemon wired its contexts.
-    hosted: OnceLock<Arc<dyn HostedSessions>>,
-    /// What writes into the sessions of the Nodes for
-    /// [`Host::write_to_node`] (API 0.23), once the daemon wired its contexts.
-    node_writes: OnceLock<Arc<dyn NodeWrites>>,
-    /// What learns that a provided Runner is lost, for
-    /// [`Host::runner_lost`] (API 0.38), once the daemon wired its contexts.
-    runner_losses: OnceLock<Arc<dyn RunnerLosses>>,
 }
 
 /// The host of the extensions registered at startup, in registration order.

@@ -1,4 +1,4 @@
-//! The Runners an extension provides (API 0.38): the provider the core asks
+//! The Runners an extension provides (API 0.41): the provider the core asks
 //! for the Affectation of every Run, and the port through which an
 //! extension's [`Host::runner_lost`](pdo_extension_api::Host::runner_lost)
 //! reaches the Runs.

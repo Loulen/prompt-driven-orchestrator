@@ -179,7 +179,7 @@ pub enum Commands {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Execute the Runs a daemon assigns to this process (API 0.38): the
+    /// Execute the Runs a daemon assigns to this process (API 0.41): the
     /// Runner a distribution's extension provides, in a process of its own.
     /// It reaches the daemon through the link its extensions' `runner_transport`
     /// opens, and refuses to start without one. `--root <dir>` (where the Runs

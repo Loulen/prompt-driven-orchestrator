@@ -135,7 +135,7 @@ La tranche 2 fait passer le contrat une frontière de processus. Vocabulaire : C
 *Fournisseur de Runners*, *Runner fourni*, *Affectation*, *Espace de travail cloné*.
 
 **11. Une extension fournit des Runners ; elle transporte des trames opaques.** L'API
-d'extension (0.38) gagne `Extension::runner_provider` (un `RunnerProvider` : `assign` répond
+d'extension (0.41) gagne `Extension::runner_provider` (un `RunnerProvider` : `assign` répond
 l'Affectation d'un Run, `open_link` ouvre un lien vers un Runner nommé), `Extension::
 runner_transport` (le lien sortant du processus `pdo runner`) et `Host::runner_lost`. Ce qui
 voyage est un `RunnerFrame { protocol, body }` que l'extension ne lit jamais : les deux bouts

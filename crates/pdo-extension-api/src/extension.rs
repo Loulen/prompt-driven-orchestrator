@@ -377,7 +377,7 @@ pub trait Extension: Send + Sync + 'static {
     /// keep it quick. A panic is ignored.
     fn guard_ended(&self, _end: &GuardEnd) {}
 
-    /// The Runners this extension provides (API 0.38, [`RunnerProvider`]):
+    /// The Runners this extension provides (API 0.41, [`RunnerProvider`]):
     /// the first registered extension providing some answers every Run's
     /// Affectation. None by default: the embedded Runner. Called once, after
     /// [`Self::start`].
@@ -385,7 +385,7 @@ pub trait Extension: Send + Sync + 'static {
         None
     }
 
-    /// In a `pdo runner` process only (API 0.38): the outbound link to the
+    /// In a `pdo runner` process only (API 0.41): the outbound link to the
     /// daemon, frames from it to `inbound`; the first `Some` carries it.
     /// Nothing else but [`Self::manifest`] is called there. None by default.
     fn runner_transport(

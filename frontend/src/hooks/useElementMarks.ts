@@ -7,7 +7,8 @@
  * ghost where it sits if it is hidden; a sample preview draws no extension mark.
  */
 import { createContext, useCallback, useContext } from "react";
-import { isVisible, type Appearance } from "../lib/appearance";
+import { isVisible, type Appearance, type ElementDeviations } from "../lib/appearance";
+import { useElementDefaults } from "../shared/extensions/hideableContributions";
 import { useAppearance } from "./useAppearance";
 
 export interface AppearancePreview {
@@ -30,15 +31,16 @@ export type ElementMarks = {
 const SHOWN: ElementMarks = {};
 
 /**
- * The marks of the element `id`, or `null` when it is not rendered: hidden,
- * and not the element a preview points to.
+ * The marks of the element `id`, or `null` when it is not rendered: hidden
+ * (against the effective `defaults`), and not the element a preview points to.
  */
 export function elementMarks(
   appearance: Appearance,
   preview: AppearancePreview | null,
   id: string,
+  defaults: ElementDeviations,
 ): ElementMarks | null {
-  const visible = isVisible(appearance, id);
+  const visible = isVisible(appearance, id, defaults);
   if (!preview) return visible ? SHOWN : null;
   const pointed = preview.pointed === id;
   if (!visible && !pointed) return null;
@@ -53,7 +55,18 @@ export function elementMarks(
 export function useElementMarks(): (id: string) => ElementMarks | null {
   const appearance = useAppearance();
   const preview = useContext(AppearancePreviewContext);
-  return useCallback((id: string) => elementMarks(appearance, preview, id), [appearance, preview]);
+  const defaults = useElementDefaults();
+  return useCallback((id: string) => elementMarks(appearance, preview, id, defaults), [appearance, preview, defaults]);
+}
+
+/**
+ * Whether an element shows on the live Apparence and the effective defaults,
+ * a preview's ghost aside: what sets a row's lines and a card's height.
+ */
+export function useElementShown(): (id: string) => boolean {
+  const appearance = useAppearance();
+  const defaults = useElementDefaults();
+  return useCallback((id: string) => isVisible(appearance, id, defaults), [appearance, defaults]);
 }
 
 /** The enclosing preview of Settings › Appearance, `null` in a real surface. */

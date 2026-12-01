@@ -1,4 +1,4 @@
-//! The Runners of the test extension (API 0.38): the core's fixture for the
+//! The Runners of the test extension (API 0.41): the core's fixture for the
 //! seam « an extension provides Runners ».
 //!
 //! - **`runner_provider`**: once a test enabled it ([`Runners::enable`]), every

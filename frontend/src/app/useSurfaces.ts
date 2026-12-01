@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isLeaving, requestLeave } from "../shared/extensions/closeGuard";
 import { closePage, leaveSettingsPage, usePages, type OpenPage } from "../shared/extensions/deepLink";
 import type { SettingsPosition, StatsOpenIntent } from "../settings/components/SettingsSurface";
 
@@ -7,9 +8,15 @@ function isTopbarPage(page: OpenPage | null): boolean {
   return page?.location === "topbar/start" || page?.location === "topbar/end";
 }
 
-/** Close the page of the top bar on screen, if one is. */
-function leaveTopbarPage(): void {
-  if (isTopbarPage(usePages.getState().open)) closePage();
+/**
+ * Close the page of the top bar on screen, if one is, then `then`: through the page's close
+ * guard (IIP-11), so `then` waits for its answer and never runs when the page stays.
+ */
+function leaveTopbarPage(then: () => void): void {
+  requestLeave("topbar", () => {
+    if (isTopbarPage(usePages.getState().open)) closePage();
+    then();
+  });
 }
 
 /**
@@ -48,6 +55,12 @@ export function useSurfaces() {
       then();
       return;
     }
+    // The close guard of the Settings' extension page waits for an answer (IIP-11): this
+    // gesture is ignored, and what it already did is undone.
+    if (isLeaving("settings")) {
+      cancel?.();
+      return;
+    }
     pending.current = { then, cancel };
     setSettingsCloseRequest((n) => n + 1);
   }, []);
@@ -66,14 +79,24 @@ export function useSurfaces() {
   }, []);
   const openSettings = useCallback(
     (position?: SettingsPosition) => {
-      if (position) {
-        // A position names a category of the core: it leaves an extension's page.
-        leaveSettingsPage();
-        setSettingsEntry((entry) => ({ key: entry.key + 1, position }));
-      }
-      leaveTopbarPage();
-      setStatsOpen(false);
-      setSettingsOpen(true);
+      // From a page of the top bar, through its guard: Settings opens once the page is gone.
+      leaveTopbarPage(() => {
+        const show = () => {
+          setStatsOpen(false);
+          setSettingsOpen(true);
+        };
+        if (!position) {
+          show();
+          return;
+        }
+        // A position names a category of the core: it leaves an extension's page of the
+        // Settings on screen, through its guard.
+        requestLeave("settings", () => {
+          leaveSettingsPage();
+          setSettingsEntry((entry) => ({ key: entry.key + 1, position }));
+          show();
+        });
+      });
     },
     [setSettingsOpen],
   );
@@ -85,10 +108,12 @@ export function useSurfaces() {
         // every open: the intent of a programmatic entry (Settings › Diagnostics →
         // Cost › Pricing details) belongs to the open that carries it and must not
         // survive into the next bare one. The `key` bump covers the case where Stats
-        // is already on screen, which no remount would otherwise reach.
-        setStatsEntry((entry) => ({ key: entry.key + 1, intent }));
-        leaveTopbarPage();
-        setStatsOpen(true);
+        // is already on screen, which no remount would otherwise reach. From a page of
+        // the top bar, through its guard as well.
+        leaveTopbarPage(() => {
+          setStatsEntry((entry) => ({ key: entry.key + 1, intent }));
+          setStatsOpen(true);
+        });
       });
     },
     [leaveSettings],
@@ -103,12 +128,16 @@ export function useSurfaces() {
     if (statsOpen) setStatsOpen(false);
     else openStats();
   }, [statsOpen, openStats]);
-  /** Back to the Workbench: every surface closes (Settings through its guard), then `then`. */
+  /**
+   * Back to the Workbench: every surface closes (a page of the top bar and Settings through
+   * their guards), then `then`.
+   */
   const closeSurfaces = useCallback(
     (then?: () => void) => {
-      leaveTopbarPage();
-      setStatsOpen(false);
-      leaveSettings(() => then?.());
+      leaveTopbarPage(() => {
+        setStatsOpen(false);
+        leaveSettings(() => then?.());
+      });
     },
     [leaveSettings],
   );

@@ -27,8 +27,10 @@
  * `<surface>.ext.<extension>:<contribution>` for an extension's contribution.
  * A deviation on an element no surface knows (an extension removed) is kept
  * as it is, never dropped. {@link ELEMENT_DEFAULTS} holds the core's defaults
- * per surface; an element it does not name (every extension contribution) is
- * shown by default.
+ * per surface; an element it does not name (an extension contribution) is
+ * shown by default, unless its extension declares it hidden by default (API
+ * 0.40): {@link effectiveDefaults} adds those. Every reader of a default reads
+ * the effective ones (`useElementDefaults`).
  */
 
 import type { AppearanceDocument } from "../shared/generated/AppearanceDocument";
@@ -144,6 +146,18 @@ export const ELEMENT_DEFAULTS: ElementDeviations = {
 };
 
 /**
+ * The defaults the interface reads (the effective defaults): the core's, plus
+ * « hidden » for each element of `hiddenByDefault`, the contributions their
+ * extension declares hidden by default. Such a default is a default like the
+ * core's: showing the element is a deviation, « Reset to defaults » hides it.
+ */
+export function effectiveDefaults(hiddenByDefault: Iterable<string>): ElementDeviations {
+  const defaults: Record<string, boolean> = { ...ELEMENT_DEFAULTS };
+  for (const id of hiddenByDefault) defaults[id] = false;
+  return defaults;
+}
+
+/**
  * The surface whose rendering of a generic UI location filters the hidden
  * contributions: each contribution there is an Élément masquable of it.
  */
@@ -193,9 +207,9 @@ export function toDocument(appearance: Appearance): AppearanceDocument {
 
 /**
  * Whether the element `id` shows: its deviation, else its default in
- * `defaults`, else shown (an extension's contribution is shown by default).
+ * `defaults` (the effective ones on screen), else shown.
  */
-export function isVisible(appearance: Appearance, id: string, defaults: ElementDeviations = ELEMENT_DEFAULTS): boolean {
+export function isVisible(appearance: Appearance, id: string, defaults: ElementDeviations): boolean {
   return appearance.elements[id] ?? defaults[id] ?? true;
 }
 
@@ -207,7 +221,7 @@ export function withElement(
   appearance: Appearance,
   id: string,
   visible: boolean,
-  defaults: ElementDeviations = ELEMENT_DEFAULTS,
+  defaults: ElementDeviations,
 ): Appearance {
   const elements = { ...appearance.elements };
   if (visible === (defaults[id] ?? true)) delete elements[id];

@@ -1,4 +1,4 @@
-//! Runners an extension provides (API 0.38): the seam through which the core
+//! Runners an extension provides (API 0.41): the seam through which the core
 //! runs a Run somewhere other than inside the daemon.
 //!
 //! The decision side of a Run (its scheduler, its event log) stays in the

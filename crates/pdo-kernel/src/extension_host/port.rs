@@ -133,7 +133,7 @@ pub trait ExtensionHost: Send + Sync {
     /// to it ([`GuardEnd`]). Nothing by default.
     fn guard_ended(&self, _end: &GuardEnd) {}
 
-    /// The Runner provider of the extensions (API 0.38), the first one that
+    /// The Runner provider of the extensions (API 0.41), the first one that
     /// has one; `None`: every Run runs on the embedded Runner.
     fn runner_provider(&self) -> Option<Arc<dyn pdo_extension_api::RunnerProvider>> {
         None

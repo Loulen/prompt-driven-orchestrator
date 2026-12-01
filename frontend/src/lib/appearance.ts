@@ -241,14 +241,17 @@ export function withElement(
   return { ...appearance, elements };
 }
 
+/** No contribution declares the node panel's mode: its default is the Conversation. */
+const NODE_PANEL_DEFAULTS: ElementDeviations = {};
+
 /** The node panel's mode the Actor chose (Conversation by default). */
 export function nodePanelMode(appearance: Appearance): NodePanelMode {
-  return isVisible(appearance, NODE_PANEL_CONVERSATION) ? "conversation" : "terminal";
+  return isVisible(appearance, NODE_PANEL_CONVERSATION, NODE_PANEL_DEFAULTS) ? "conversation" : "terminal";
 }
 
 /** Choose the node panel's mode. */
 export function withNodePanelMode(appearance: Appearance, mode: NodePanelMode): Appearance {
-  return withElement(appearance, NODE_PANEL_CONVERSATION, mode === "conversation");
+  return withElement(appearance, NODE_PANEL_CONVERSATION, mode === "conversation", NODE_PANEL_DEFAULTS);
 }
 
 /** Whether the element `id` differs from its default: the user touched it. */

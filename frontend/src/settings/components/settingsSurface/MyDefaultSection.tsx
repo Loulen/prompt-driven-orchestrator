@@ -59,7 +59,7 @@ export default function MyDefaultSection({
         keywords="my default agent profile harness model effort"
         testId="setting-row-my-default"
       >
-        <span className={cx("set-ctl-w", deleted && "set-mydef--deleted")} data-testid="my-default">
+        <span className={cx("set-ctl-w set-mydef__pick", deleted && "set-mydef--deleted")} data-testid="my-default">
           <Select
             value={value}
             // A refusal is toasted by the request; the selector keeps the stored value.

@@ -32,7 +32,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   before read back with their harness alone.
 - Hosted sessions an extension opens without naming a harness now resolve by the full chain
   (Project, the default of who opens or relaunches them, the instance), model and effort
-  included; a model or an effort the extension gives still applies.
+  included; a model or an effort the extension gives still applies. Their "Configuration" panel
+  says so ("Inherit · cheap (your default)", "all_purpose (project)"), their header shows the
+  harness the chain gives.
 - New seams: `GET`/`PUT /actors/me/agent-default` (`{ profile_id }`, an unknown profile refused
   with a 400, only a person keeps one); the `NodeStarted` payload's `agent_tier` and
   `agent_profile_id`, and `NodeState.agent` (`{ tier, profile_id, model, effort }`); the tier

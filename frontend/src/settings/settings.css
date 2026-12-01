@@ -1214,8 +1214,20 @@
     align-items: center;
     gap: var(--g-2);
   }
+  /* The profile's name stays whole; its summary gives way first. */
+  .set-mydef__pick .d-sel__val {
+    flex: 0 1 auto;
+  }
+  .set-mydef__pick .d-sel__meta {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .set-mydef__you {
-    border-color: var(--primary);
+    border: 1px solid var(--primary);
     color: var(--text);
   }
   /* A deleted profile: only `deleted`, in amber, its detail on hover. */

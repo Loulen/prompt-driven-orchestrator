@@ -11,6 +11,7 @@ use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind};
 use pdo_pipeline::domain::pipeline::parse_pipeline;
 use pdo_run::application::ports::*;
+use pdo_run::domain::build_cache::PurgeReport;
 use pdo_run::domain::event::{edge_info_from_pipeline, node_def_from_pipeline, Event, EventKind};
 use pdo_run::domain::projection::project;
 use pdo_run::domain::run_summary::{summarize, RunSummary};
@@ -572,6 +573,25 @@ impl RunDirWatch for Watcher {
     }
 }
 
+/// The Runner's Purge des caches, in memory: every Run directory it was asked
+/// to purge, each answered by the same report (2 caches, 3 000 bytes).
+#[derive(Default)]
+pub struct Caches(pub Mutex<Vec<PathBuf>>);
+
+impl BuildCaches for Caches {
+    fn purge(&self, run_dir: &Path) -> PurgeReport {
+        self.0.lock().unwrap().push(run_dir.to_path_buf());
+        PurgeReport {
+            bytes_freed: 3000,
+            purged: vec![
+                run_dir.join("worktree/target"),
+                run_dir.join("repos/web/target"),
+            ],
+            errors: Vec::new(),
+        }
+    }
+}
+
 /// A shared pipeline in memory: its YAML and its prompts by node.
 pub type SharedPipeline = (String, HashMap<String, String>);
 
@@ -730,6 +750,7 @@ pub struct World {
     pub shared: Arc<Shared>,
     pub triggers: Arc<Triggers>,
     pub host: Arc<Host>,
+    pub caches: Arc<Caches>,
     /// The daemon's repo root, a fresh directory.
     pub repo: tempfile::TempDir,
 }
@@ -753,6 +774,7 @@ pub fn world_over(store: Store) -> World {
     let shared = Arc::new(Shared::default());
     let triggers = Arc::new(Triggers::default());
     let host = Arc::new(Host::default());
+    let caches = Arc::new(Caches::default());
     let repo = tempfile::tempdir().unwrap();
     let runs = Runs::new(
         RunsPorts {
@@ -779,6 +801,7 @@ pub fn world_over(store: Store) -> World {
             source_pipelines: shared.clone(),
             pipeline_triggers: triggers.clone(),
             extensions: host.clone(),
+            build_caches: caches.clone(),
         },
         RunsOptions {
             daemon_port: 6172,
@@ -805,6 +828,7 @@ pub fn world_over(store: Store) -> World {
         shared,
         triggers,
         host,
+        caches,
         repo,
     }
 }

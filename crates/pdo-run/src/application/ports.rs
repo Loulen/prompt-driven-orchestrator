@@ -14,6 +14,7 @@ use pdo_skill::domain::selection::{ActiveSkill, SkillRef};
 use pdo_workspace::domain::project::Project;
 use pdo_workspace::domain::provisioning::{ProvisioningRules, ScopedRules};
 
+use crate::domain::build_cache::PurgeReport;
 use crate::domain::event::Event;
 use crate::domain::run_summary::RunSummary;
 use crate::domain::state::{CostStat, LoopCost, RunState};
@@ -270,6 +271,18 @@ pub trait RunPages: Send + Sync {
 /// edit of the run-scoped pipeline on disk is announced (the pipeline context).
 pub trait RunDirWatch: Send + Sync {
     fn watch(&self, run_dir: &Path);
+}
+
+/// The *Purge des caches*, an execution operation (ADR draft « le runtime purge
+/// les caches de build d'un Run terminé »): the embedded Runner removes every
+/// *Cache de build* under a Run's directory on the daemon's disk; a provided
+/// Runner will do it on its own workspace. Blocking: callers run it off the
+/// async workers.
+pub trait BuildCaches: Send + Sync {
+    /// Remove the caches under `run_dir` (worktree, sub-worktrees, secondary
+    /// snapshots), never following a symbolic link. A missing `run_dir` purges
+    /// nothing; a directory it cannot remove is reported, not fatal.
+    fn purge(&self, run_dir: &Path) -> PurgeReport;
 }
 
 /// The skill context, as a node's spawn reads and delivers it.

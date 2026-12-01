@@ -1,7 +1,7 @@
 //! Layer 3a — the gestures of `pdo run` and `pdo node` through the real
 //! binary, against a real daemon: a Run cancelled then retried, paused and
 //! resumed, renamed, a node stopped or killed then retried, skipped, a Run archived then
-//! forgotten; the reads (show, events, refs, costs, an injected artifact, the
+//! forgotten, its build caches purged; the reads (show, events, refs, costs, an injected artifact, the
 //! Run's pipeline). `4` for a Run the daemon does not know, `1` for a refusal.
 
 use crate::cli_operator::pdo;
@@ -24,6 +24,11 @@ async fn a_run_is_cancelled_then_retried_by_the_cli() {
         "{}",
         shown.stdout
     );
+
+    // A running Run keeps its build caches: the purge is refused.
+    let purge = pdo(&daemon, &["run", "purge-caches", &run_id]).await;
+    assert_eq!(purge.code, Some(1), "{}", purge.stdout);
+    assert!(purge.stderr.contains("running"), "{}", purge.stderr);
 
     let cancelled = pdo(&daemon, &["run", "cancel", &run_id]).await;
     assert_eq!(cancelled.ok(), format!("{run_id} cancelled\n"));
@@ -164,6 +169,12 @@ async fn a_skipped_node_ends_the_run_which_is_archived_then_forgotten() {
     assert!(pipeline.ok().contains("name: solo"), "{}", pipeline.stdout);
     let health = pdo(&daemon, &["run", "stale-health"]).await;
     assert!(health.ok().starts_with("last tick "), "{}", health.stdout);
+
+    let purged = pdo(&daemon, &["run", "purge-caches", &run_id]).await;
+    assert_eq!(
+        purged.ok(),
+        format!("{run_id}: 0 B freed in 0 build cache(s)\n")
+    );
 
     let archived = pdo(&daemon, &["run", "archive", &run_id]).await;
     assert_eq!(archived.ok(), format!("{run_id} archived\n"));

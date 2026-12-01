@@ -14,6 +14,23 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Disk: at the end of every Run (completed, failed, halted, skipped), the daemon purges its build
+  caches, every directory of its worktree, sub-worktrees and secondary repositories tagged by a
+  valid `CACHEDIR.TAG` (Cargo's `target/`, for one). The branch, the worktree, the outputs and the
+  transcripts stay; the bytes freed go to the daemon's log, and a failed purge never holds the end
+  of the Run. A `CACHEDIR.TAG` without the norm's signature purges nothing, and the purge follows no
+  symbolic link.
+- New command `purge_caches` (`POST /runs/{id}/commands`) and `pdo run purge-caches <run-id>`:
+  the same purge on demand for a Run that is not running (awaiting you, paused, or finished and not
+  archived); it answers the bytes freed and the directories purged. A running Run is refused (409).
+  Extensions: a new verb `purge_caches` on the Runs.
+- Node sessions: when `sccache` is on the session's `PATH` and the daemon does not set
+  `RUSTC_WRAPPER` itself (even empty), a Node's session gets `RUSTC_WRAPPER=sccache`, so a Run
+  rebuilds its dependencies from the shared cache. Not in a sandboxed Run, whose container has its
+  own `PATH`.
+
 ## 2.97.0
 
 - Native questions: under a harness that declares a native question tool (today Claude Code,

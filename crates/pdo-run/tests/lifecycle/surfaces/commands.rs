@@ -67,7 +67,7 @@ async fn every_kind_status_and_content_type_on_an_unstarted_run() {
     let state = test_state_with_dir(tmp.path()).await;
 
     // (body, status, content-type, body, does it leave events behind?)
-    let matrix: [(&str, StatusCode, &str, &str, bool); 15] = [
+    let matrix: [(&str, StatusCode, &str, &str, bool); 16] = [
         (
             r#"{"kind":"mark_node_done","node_id":"n1"}"#,
             StatusCode::OK,
@@ -169,6 +169,13 @@ async fn every_kind_status_and_content_type_on_an_unstarted_run() {
             false,
         ),
         (
+            r#"{"kind":"purge_caches"}"#,
+            StatusCode::NOT_FOUND,
+            JSON_CT,
+            r#"{"error":"run not found"}"#,
+            false,
+        ),
+        (
             r#"{"kind":"retry_all"}"#,
             StatusCode::NOT_FOUND,
             JSON_CT,
@@ -225,6 +232,7 @@ async fn every_kind_is_410_on_a_forgotten_run() {
     for req_body in [
         r#"{"kind":"extend_cycle","node_id":"n1","additional_iter":1}"#,
         r#"{"kind":"cleanup_run"}"#,
+        r#"{"kind":"purge_caches"}"#,
         r#"{"kind":"inject_artifact","path":"a/b.md","content":"x"}"#,
         r#"{"kind":"rename_run","name":"nn"}"#,
         // No `node_id` — the 400 for a missing field must NOT outrank 410.

@@ -8,6 +8,7 @@
 //! - What a Run allows: [`transition_guard`], [`admission`] (the session cap),
 //!   [`completion_refusal`], [`retry_verdict`], [`restart_verdict`],
 //!   [`reap_policy`], [`auto_fail`], [`child_awaiting`].
+//! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
 //! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084), and
 //!   [`run_root`]: the Run at the top of a chain of parents.
@@ -21,6 +22,7 @@
 pub mod admission;
 pub mod auto_fail;
 pub mod blackboard;
+pub mod build_cache;
 pub mod child_awaiting;
 pub mod completion_refusal;
 pub mod condition;

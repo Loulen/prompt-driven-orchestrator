@@ -1,7 +1,8 @@
 //! What a tmux session runs: the launch selector ([`SessionTail`]), the
-//! sandbox wrap, and the pure builders of the script handed to
-//! `tmux new-session` (ADR-0009 layer 1: no tmux, no filesystem, no clock).
+//! sandbox wrap, the build-cache variables ([`build_cache_env`]), and the
+//! pure builders of the script handed to `tmux new-session` (ADR-0009 layer 1: no tmux, no filesystem, no clock).
 
+mod build_cache;
 mod hosted;
 mod quote;
 mod script;
@@ -9,6 +10,7 @@ mod support;
 mod tails;
 mod wrap;
 
+pub use build_cache::{build_cache_env, RUSTC_WRAPPER, SCCACHE};
 pub use hosted::{build_hosted_script, HostedTail};
 pub use quote::{sh_quote_arg, sh_single_quote};
 pub use script::{

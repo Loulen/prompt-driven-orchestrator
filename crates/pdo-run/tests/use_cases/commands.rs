@@ -1,6 +1,6 @@
 //! `RunCommand`: the Pipeline Manager's commands — the forgotten-run gate, the
 //! parse, the Autorisation d'opération on what the command targets, then the
-//! command; the archive and `retry_all` it triggers.
+//! command; the archive, `retry_all` and the Purge des caches it triggers.
 
 use axum::body::to_bytes;
 use axum::response::Response;
@@ -159,4 +159,89 @@ async fn mark_node_done_reaps_the_nodes_session() {
         "the marked-done node's session is reaped"
     );
     assert!(!w.tmux.live.lock().unwrap().contains(&session));
+}
+
+async fn append(w: &World, kind: EventKind) {
+    w.runs
+        .append_event()
+        .execute(&event("r1", kind, None))
+        .await
+        .unwrap();
+}
+
+/// The Purge des caches on demand: refused while the Run builds, run by the
+/// Runner on the Run's directory otherwise, and the Run stays where it was.
+#[tokio::test]
+async fn purge_caches_refuses_a_running_run_and_purges_one_that_waits_or_paused() {
+    let w = world();
+    seed_relay(&w, "r1").await;
+    let run_dir = w.repo.path().join(".pdo/runs/r1");
+
+    let (status, body) = command(&w, serde_json::json!({ "kind": "purge_caches" })).await;
+    assert_eq!(status, 409, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("running"),
+        "{body}"
+    );
+    assert!(w.caches.0.lock().unwrap().is_empty(), "nothing purged");
+
+    append(&w, EventKind::RunInterrupted).await;
+    let (status, body) = command(&w, serde_json::json!({ "kind": "purge_caches" })).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["bytes_freed"], 3000);
+    assert_eq!(body["purged"].as_array().unwrap().len(), 2);
+    assert_eq!(*w.caches.0.lock().unwrap(), vec![run_dir.clone()]);
+    let after = kinds(&w, "r1");
+    assert_eq!(
+        after.last(),
+        Some(&EventKind::RunInterrupted),
+        "the Run still waits"
+    );
+
+    let w = world();
+    seed_relay(&w, "r1").await;
+    append(&w, EventKind::RunPaused).await;
+    let (status, body) = command(&w, serde_json::json!({ "kind": "purge_caches" })).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+#[tokio::test]
+async fn purge_caches_refuses_an_archived_run() {
+    let w = world();
+    seed_relay(&w, "r1").await;
+    append(&w, EventKind::RunCompleted).await;
+    append(&w, EventKind::RunArchived).await;
+
+    let (status, body) = command(&w, serde_json::json!({ "kind": "purge_caches" })).await;
+
+    assert_eq!(status, 409, "{body}");
+    assert!(w.caches.0.lock().unwrap().is_empty());
+}
+
+/// The runtime's own purge: every terminal transition hands the Run's directory
+/// to the Runner, detached from the transition.
+#[tokio::test]
+async fn every_terminal_transition_purges_the_runs_caches() {
+    for kind in [
+        EventKind::RunCompleted,
+        EventKind::RunFailed,
+        EventKind::RunHalted,
+        EventKind::RunSkipped,
+    ] {
+        let w = world();
+        seed_relay(&w, "r1").await;
+
+        pdo_run::application::events::append_event(&w.runs, &event("r1", kind.clone(), None))
+            .await
+            .unwrap();
+
+        let run_dir = w.repo.path().join(".pdo/runs/r1");
+        for _ in 0..200 {
+            if !w.caches.0.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(*w.caches.0.lock().unwrap(), vec![run_dir], "{kind:?}");
+    }
 }

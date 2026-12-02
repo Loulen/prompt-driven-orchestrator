@@ -29,7 +29,7 @@ const TELEMETRY_SESSIONS_PERIOD: Duration = Duration::from_secs(10);
 pub(super) struct Loops {
     _reaper: Option<JoinHandle<()>>,
     _stale: Option<JoinHandle<()>>,
-    _dialogs: Option<JoinHandle<()>>,
+    _dialogs: JoinHandle<()>,
     _trigger: Option<JoinHandle<()>>,
     _run_modified: Option<JoinHandle<()>>,
     _sessions: JoinHandle<()>,
@@ -40,7 +40,9 @@ pub(super) struct Loops {
 
 impl Loops {
     /// A nested daemon runs none of the cleanup loops (the reaper, the stale
-    /// detection), nor the Triggers' heartbeat.
+    /// detection), nor the Triggers' heartbeat; it runs the observations (the
+    /// harness dialogs, the end of the sessions, the Sessions hébergées, the
+    /// Agents de support's idle watch).
     pub(super) fn start(
         run: &Arc<Runs>,
         session: &Arc<Session>,
@@ -51,8 +53,10 @@ impl Loops {
         Self {
             _reaper: (!nested).then(|| reaper(session.clone())),
             _stale: (!nested).then(|| stale_detection(run.clone())),
-            // CORE-400: the harness dialogs of the starting nodes.
-            _dialogs: (!nested).then(|| dialog_watch(run.clone())),
+            // CORE-400: the harness dialogs of the starting nodes. An
+            // observation, not a cleanup: it only reads the Attempts this
+            // daemon launched, so a nested daemon runs it too (CORE-406).
+            _dialogs: dialog_watch(run.clone()),
             // The Triggers' heartbeat (#927): fires due Triggers on a ~30s tick.
             _trigger: (!nested && config.run_trigger_scheduler_loop)
                 .then(|| pdo_trigger::adapters::heartbeat::spawn(triggers.clone())),

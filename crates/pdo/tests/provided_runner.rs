@@ -145,11 +145,26 @@ pub(crate) async fn fixture(scripts: [String; 2], tweak: impl FnOnce(&mut Runner
 /// The one-agent pipeline on the test extension's Runner, whose sessions run
 /// `tail` there.
 pub(crate) async fn agent_fixture(tail: &str) -> Fixture {
+    agent_fixture_in(false, tail).await
+}
+
+/// [`agent_fixture`] on a nested daemon (`PDO_DAEMON_NO_CLEANUP=1`), the
+/// throwaway daemon of an agentic test.
+pub(crate) async fn nested_agent_fixture(tail: &str) -> Fixture {
+    agent_fixture_in(true, tail).await
+}
+
+async fn agent_fixture_in(nested_daemon: bool, tail: &str) -> Fixture {
     let tail = tail.to_string();
-    agent_fixture_with(|setup| {
-        setup.tmux_cmd = Some(tail);
-        setup.completion_wait_ms = 1_500;
-    })
+    fixture_in(
+        nested_daemon,
+        AGENT_YAML,
+        vec![("w", "do it".to_string())],
+        |setup| {
+            setup.tmux_cmd = Some(tail);
+            setup.completion_wait_ms = 1_500;
+        },
+    )
     .await
 }
 
@@ -163,11 +178,24 @@ async fn fixture_of(
     prompts: Vec<(&'static str, String)>,
     tweak: impl FnOnce(&mut RunnerSetup),
 ) -> Fixture {
+    fixture_in(false, yaml, prompts, tweak).await
+}
+
+async fn fixture_in(
+    nested_daemon: bool,
+    yaml: &'static str,
+    prompts: Vec<(&'static str, String)>,
+    tweak: impl FnOnce(&mut RunnerSetup),
+) -> Fixture {
     ensure_pdo_on_path();
     let (extension, control) = TestExtension::new(Refusal::Nothing);
-    let daemon = TestDaemon::spawn_with_extensions(seed(yaml, prompts), extension.boxed())
-        .await
-        .unwrap();
+    let (seeded, extensions) = (seed(yaml, prompts), extension.boxed());
+    let daemon = if nested_daemon {
+        TestDaemon::spawn_nested_with_extensions(seeded, extensions).await
+    } else {
+        TestDaemon::spawn_with_extensions(seeded, extensions).await
+    }
+    .unwrap();
     let mut setup = RunnerSetup::under(daemon.repo_root());
     tweak(&mut setup);
     control.runners.enable(setup);

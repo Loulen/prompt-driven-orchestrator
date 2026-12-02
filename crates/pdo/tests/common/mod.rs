@@ -216,6 +216,30 @@ impl TestDaemon {
     where
         F: FnOnce(&Path) -> Result<()>,
     {
+        Self::spawn_with_extensions_in(setup, extensions, false).await
+    }
+
+    /// [`TestDaemon::spawn_with_extensions`] in **nested (no-cleanup) mode**,
+    /// as a daemon launched with `PDO_DAEMON_NO_CLEANUP=1` (see
+    /// [`TestDaemon::spawn_nested`]).
+    pub async fn spawn_nested_with_extensions<F>(
+        setup: F,
+        extensions: Vec<Box<dyn pdo::extension_api::Extension>>,
+    ) -> Result<Self>
+    where
+        F: FnOnce(&Path) -> Result<()>,
+    {
+        Self::spawn_with_extensions_in(setup, extensions, true).await
+    }
+
+    async fn spawn_with_extensions_in<F>(
+        setup: F,
+        extensions: Vec<Box<dyn pdo::extension_api::Extension>>,
+        nested_daemon: bool,
+    ) -> Result<Self>
+    where
+        F: FnOnce(&Path) -> Result<()>,
+    {
         let tempdir = tempfile::tempdir()?;
         setup(tempdir.path())?;
         let mut config = DaemonConfig {
@@ -223,6 +247,7 @@ impl TestDaemon {
             // The extensions' data folders (`~/.pdo/extensions/<id>/`) stay in
             // the tempdir, never the real `$HOME`.
             sandbox_home_override: Some(tempdir.path().join("home")),
+            nested_daemon,
             ..DaemonConfig::default()
         };
         pdo::compose(&mut config, extensions, None)?;

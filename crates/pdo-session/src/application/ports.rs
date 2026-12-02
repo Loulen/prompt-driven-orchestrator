@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use pdo_harness::registry::HarnessDescriptor;
-use pdo_kernel::Actor;
 
 use crate::domain::declared_wait::WaitFacts;
 use crate::domain::launch::ContainerExec;

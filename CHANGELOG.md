@@ -28,7 +28,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   "all_purpose (project)"), with a line under it and the whole chain in its tooltip, your default
   named there even when the Project wins; your default deleted, the line turns amber and the
   instance applies. The footer names the profile. The support agent's window opens on your
-  default when you have no last choice.
+  default when you have no last choice, and its footer says what Enter opens (the last choice,
+  your default agent, or the agent shown).
 - Inspector › Config: an Agent section shows the profile a node was launched on, the tier that
   supplied it (`Actor` for your default) and the resolved harness · model · effort. Runs started
   before read back with their harness alone.

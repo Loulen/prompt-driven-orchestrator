@@ -9,6 +9,7 @@ import {
   countdown,
   hasNewAnswer,
   idleDelay,
+  enterNote,
   initialChoice,
   installedCatalog,
   isRunnable,
@@ -56,6 +57,17 @@ describe("support agent choices", () => {
     const custom = { mode: "custom", harness: "pi" } as const;
     expect(initialChoice(custom, profiles, catalog, "deep")).toEqual(custom);
     expect(initialChoice(null, profiles, catalog, "gpt")).toEqual({ mode: "profile", profile_id: "default" });
+  });
+
+  it("names what Enter opens: the last choice, the Défaut of the Actor, or the agent shown (CORE-381 FP)", () => {
+    const deep = { mode: "profile", profile_id: "deep" } as const;
+    expect(enterNote(deep, profiles, catalog, null, false)).toBe("Enter: open with the last choice");
+    expect(enterNote(null, profiles, catalog, "deep", false)).toBe("Enter: open with your default agent");
+    // A Défaut that cannot run here, or none: the window opens on another agent.
+    expect(enterNote(null, profiles, catalog, "gpt", false)).toBe("Enter: open with the agent shown");
+    expect(enterNote(null, profiles, catalog, null, false)).toBe("Enter: open with the agent shown");
+    // Once the operator picks, Enter opens their pick.
+    expect(enterNote(deep, profiles, catalog, "deep", true)).toBe("Enter: open with the agent shown");
   });
 
   it("names a choice and reads its combination", () => {

@@ -54,6 +54,22 @@ export function initialChoice(
   return harness ? { mode: "custom", harness: harness.name, model: null, effort: null } : null;
 }
 
+/** The window's footer: what Enter opens — the last choice, the Défaut of the
+ *  Actor (CORE-381), or, once the operator has picked or when neither runs
+ *  here, the agent shown. Read against the same rule as `initialChoice`. */
+export function enterNote(
+  last: AgentChoice | null | undefined,
+  profiles: AgentProfile[],
+  catalog: HarnessCatalog,
+  myDefault: string | null,
+  picked: boolean,
+): string {
+  if (!picked && last && isRunnable(last, profiles, catalog)) return "Enter: open with the last choice";
+  const defaultRuns = myDefault !== null && runnableProfiles(profiles, catalog).some((p) => p.id === myDefault);
+  if (!picked && defaultRuns) return "Enter: open with your default agent";
+  return "Enter: open with the agent shown";
+}
+
 /** The combination `choice` runs, for the custom pane to open on. */
 export function choiceCombination(choice: AgentChoice | null, profiles: AgentProfile[]): AgentCombination {
   if (choice?.mode === "custom") return { harness: choice.harness, model: choice.model ?? null, effort: choice.effort ?? null };

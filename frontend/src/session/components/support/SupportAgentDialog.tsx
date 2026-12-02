@@ -11,6 +11,7 @@ import { useSupportAgent } from "../../store/supportAgentStore";
 import {
   choiceCombination,
   choiceLabel,
+  enterNote,
   initialChoice,
   installedCatalog,
   runnableProfiles,
@@ -66,7 +67,11 @@ export default function SupportAgentDialog({ question: initialQuestion }: { ques
       onClose={hide}
       onSubmit={submit}
       data-testid="support-agent-dialog"
-      footerNote={status?.alive ? undefined : "Enter: open with the last choice"}
+      footerNote={
+        status?.alive || !loaded
+          ? undefined
+          : enterNote(status?.last_choice, allProfiles, fullCatalog, myDefault, picked !== null)
+      }
       actions={
         <>
           <Button onClick={hide}>Cancel</Button>

@@ -1,4 +1,4 @@
-import { Archive } from "lucide-react";
+import { Archive, FolderX } from "lucide-react";
 import { filePath } from "../../run/model/runRefs";
 import ReviewFileCard from "./ReviewFileCard";
 import ReviewSendBar from "./ReviewSendBar";
@@ -78,6 +78,13 @@ export default function ReviewDiffBody({
           icon={<Archive size={22} className="text-text-3" />}
           title="Diff not preserved for archived runs"
           hint="The run branch was deleted at cleanup."
+        />
+      ) : current.kind === "no_repo" ? (
+        <EmptyState
+          testId="review-no-repo"
+          icon={<FolderX size={22} className="text-text-3" />}
+          title="This Run has no repository"
+          hint="It worked in a scratch folder: no branch, no diff to review. Its artifacts are on the Run."
         />
       ) : sameRef ? (
         <EmptyState

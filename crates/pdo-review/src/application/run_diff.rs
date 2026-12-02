@@ -10,6 +10,9 @@ impl Review {
     /// were.
     pub async fn run_diff(&self, run_id: &str) -> Outcome<String> {
         let run = match self.runs.load(run_id).await {
+            Ok(Some(run)) if run.state.place.no_repo => {
+                return Err(Failure::Text(409, super::review::no_repo(run_id)))
+            }
             Ok(Some(run)) => run,
             Ok(None) => return Err(Failure::Text(404, "run not found".into())),
             Err(e) => return Err(Failure::Text(500, format!("error: {e}"))),

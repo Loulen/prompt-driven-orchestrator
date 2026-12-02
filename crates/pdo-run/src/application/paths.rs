@@ -157,6 +157,18 @@ pub fn effective_repo_of(state: &Runs, target_repo: Option<&str>) -> PathBuf {
         .unwrap_or_else(|| state.repo_root.clone())
 }
 
+/// The `effective_repo` a Run's surfaces show (the Runs list, the disk
+/// health, the reapable Runs): its repository, or `""` for a Run sans dépôt
+/// (CORE-383), never the daemon's root it does not live in.
+pub fn effective_repo_shown(state: &Runs, no_repo: bool, target_repo: Option<&str>) -> String {
+    if no_repo {
+        return String::new();
+    }
+    effective_repo_of(state, target_repo)
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// The Run's own copy of its pipeline, in its run dir.
 pub fn run_scoped_pipeline_path(run_dir: &Path) -> PathBuf {
     run_dir.join("pipeline.yaml")

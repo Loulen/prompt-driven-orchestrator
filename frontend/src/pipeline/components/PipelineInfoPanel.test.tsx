@@ -152,6 +152,18 @@ describe("PipelineInfoPanel — Affectation (CORE-388)", () => {
   });
 });
 
+describe("PipelineInfoPanel — Run sans dépôt (CORE-383)", () => {
+  it("says the Run has no repository in its Repo row", () => {
+    renderPanel(makeRun({ no_repo: true, target_repo: undefined }));
+    expect(screen.getByTestId("run-no-repo")).toHaveTextContent("no repository");
+  });
+
+  it("has no such row for a Run on a repository", () => {
+    renderPanel(makeRun({ target_repo: "/code/app" }));
+    expect(screen.queryByTestId("run-no-repo")).not.toBeInTheDocument();
+  });
+});
+
 describe("PipelineInfoPanel — sandbox surface (#410)", () => {
   it("shows the sandbox badge for a sandboxed run (minimal)", () => {
     renderPanel(makeRun({ sandbox: "minimal" }));

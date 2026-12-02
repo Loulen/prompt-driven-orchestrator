@@ -96,12 +96,21 @@ pub(crate) fn render_disk(health: &DiskHealth) -> String {
                     reap_status_label(&r.status),
                     r.run_id,
                     r.pipeline_name,
-                    r.effective_repo,
+                    repo_label(&r.effective_repo),
                 ));
             }
         }
     }
     out
+}
+
+/// The repository column: a Run sans dépôt (CORE-383) says it has none.
+fn repo_label(effective_repo: &str) -> &str {
+    if effective_repo.is_empty() {
+        "(no repository)"
+    } else {
+        effective_repo
+    }
 }
 
 #[cfg(test)]
@@ -153,6 +162,20 @@ mod tests {
         assert!(lines[2].contains("completed"), "{}", lines[2]);
         assert!(lines[2].contains("20261201-1-abc  auto-implement-loop  /repos/acogni-driver"));
         assert_eq!(lines.len(), 3);
+    }
+
+    #[test]
+    fn a_run_without_repository_says_so_in_the_repository_column() {
+        let mut health = full();
+        health.runs.as_mut().unwrap()[0].effective_repo = String::new();
+        let text = render_disk(&health);
+        assert!(
+            text.lines()
+                .nth(2)
+                .unwrap()
+                .ends_with("auto-implement-loop  (no repository)"),
+            "{text}"
+        );
     }
 
     #[test]

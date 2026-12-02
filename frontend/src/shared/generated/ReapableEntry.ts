@@ -28,7 +28,8 @@ age_secs?: number,
  */
 worktree_present: boolean, 
 /**
- * Resolved target repo the worktree lives under (`effective_repo_root`).
+ * Resolved target repo the worktree lives under (`effective_repo_root`);
+ * `""` for a Run sans dépôt (CORE-383).
  */
 effective_repo: string, 
 /**

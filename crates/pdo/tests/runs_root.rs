@@ -291,6 +291,13 @@ async fn a_run_without_repository_works_in_work_and_ends_with_its_artifacts() {
         })
         .unwrap_or_else(|| panic!("run listed: {list}"));
     assert_eq!(listed["effective_repo"], "", "{listed}");
+    // Nor on the reapable Runs: no repository, never the daemon's cwd.
+    let reapable = daemon.get_json("/runs/reapable").await;
+    let entry = reapable
+        .as_array()
+        .and_then(|runs| runs.iter().find(|r| r["run_id"] == run_id.as_str()))
+        .unwrap_or_else(|| panic!("run reapable: {reapable}"));
+    assert_eq!(entry["effective_repo"], "", "{entry}");
 
     // No refs, no diff, no Review.
     let (status, body) = send(

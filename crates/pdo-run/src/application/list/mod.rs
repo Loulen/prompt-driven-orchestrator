@@ -18,7 +18,7 @@ use pdo_kernel::{Actor, ResourceKind};
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::application::paths::effective_repo_of;
+use crate::application::paths::{effective_repo_of, effective_repo_shown};
 use crate::domain::child_awaiting;
 use crate::domain::provenance::RunProvenance;
 use crate::domain::run_activity::ActivitySpan;
@@ -232,13 +232,8 @@ impl Runs {
         let runs: Vec<RunListEntry> = page
             .map(|summary| {
                 // CORE-383: a Run sans dépôt is grouped under no repository.
-                let effective_repo = if summary.no_repo {
-                    String::new()
-                } else {
-                    effective_repo_of(self, summary.target_repo.as_deref())
-                        .to_string_lossy()
-                        .into_owned()
-                };
+                let effective_repo =
+                    effective_repo_shown(self, summary.no_repo, summary.target_repo.as_deref());
                 let attributes = attributed.of(&summary.run_id);
                 let root_run_id = roots
                     .remove(&summary.run_id)

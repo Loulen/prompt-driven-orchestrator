@@ -10,7 +10,7 @@ use tracing::warn;
 
 use super::{DiskFilesystem, DiskHealth, RunFootprint};
 use crate::adapters::disk_probe::{probe_filesystem, FsUsage};
-use crate::application::paths::effective_repo_of;
+use crate::application::paths::{effective_repo_of, effective_repo_shown};
 use crate::domain::disk_health::{one_decimal, sort_heaviest_first, DiskLevel, DiskThresholds};
 use crate::domain::run_summary::RunSummary;
 use crate::domain::state::RunStatus;
@@ -73,12 +73,13 @@ impl Runs {
                 if !readable.keeps(&summary).await {
                     continue;
                 }
-                let repo = effective_repo_of(self, summary.target_repo.as_deref());
+                let effective_repo =
+                    effective_repo_shown(self, summary.no_repo, summary.target_repo.as_deref());
                 runs.push(RunFootprint {
                     run_id: summary.run_id,
                     pipeline_name: summary.pipeline_name,
                     status: summary.status,
-                    effective_repo: repo.to_string_lossy().into_owned(),
+                    effective_repo,
                     footprint_bytes: footprint.footprint_bytes,
                     build_cache_bytes: footprint.build_cache_bytes,
                 });

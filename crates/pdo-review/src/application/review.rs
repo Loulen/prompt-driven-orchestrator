@@ -63,9 +63,13 @@ impl Review {
         authorize(self.extensions.as_ref(), actor, &operation)
     }
 
-    /// The Run, or the JSON `500` / `404` a Run's surfaces answer.
+    /// The Run, or the JSON `500` / `404` / `409` a Run's surfaces answer.
     pub(crate) async fn run(&self, run_id: &str) -> Outcome<ReviewedRun> {
         match self.runs.load(run_id).await {
+            Ok(Some(run)) if run.state.place.no_repo => Err(Failure::Json(
+                409,
+                serde_json::json!({ "error": "run_without_repository", "message": no_repo(run_id) }),
+            )),
             Ok(Some(run)) => Ok(run),
             Ok(None) => Err(Failure::error(404, "run not found")),
             Err(e) => Err(Failure::error(500, format!("error: {e}"))),
@@ -76,6 +80,13 @@ impl Review {
     pub(crate) async fn agent_can_resolve(&self) -> bool {
         self.settings.agent_can_resolve().await
     }
+}
+
+/// CORE-383: a Run sans dépôt exists but has no branch, no diff, nothing to
+/// review: said as such, never as an unknown Run — `409
+/// run_without_repository`, as its refs answer.
+pub(crate) fn no_repo(run_id: &str) -> String {
+    format!("run {run_id} has no repository: it worked in a scratch folder, there is no branch or diff to review")
 }
 
 /// A sent comment by id, or the `404` the three verbs share.

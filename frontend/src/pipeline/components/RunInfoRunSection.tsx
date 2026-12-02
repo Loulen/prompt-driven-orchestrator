@@ -84,7 +84,12 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
       mono: true,
       tip: run.harness,
     })),
-    ...row(RUN_INFO.repo, run.target_repo, () => ({ k: "Repo", v: run.target_repo, mono: true })),
+    // CORE-383: a Run sans dépôt says it has none, rather than no row at all.
+    ...row(RUN_INFO.repo, run.target_repo || run.no_repo, () =>
+      run.no_repo
+        ? { k: "Repo", v: <span data-testid="run-no-repo">no repository</span>, tip: "No repository: its nodes work in a scratch folder" }
+        : { k: "Repo", v: run.target_repo, mono: true },
+    ),
     // Sandbox (#410): any sandboxed Run (full/minimal); an `off`/host Run has no row.
     ...row(RUN_INFO.sandbox, run.sandbox && run.sandbox !== "off", () => ({
       k: "Sandbox",

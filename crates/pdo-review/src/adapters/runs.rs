@@ -25,24 +25,22 @@ impl ReviewRuns for ContextRuns {
             let events = load_events(&self.0, run_id)
                 .await
                 .map_err(|e| e.to_string())?;
-            // CORE-383: a Run sans dépôt has nothing to review (no branch, no
-            // diff): to the Review it is no Run.
-            Ok(project(&events)
-                .filter(|state| !state.place.no_repo)
-                .map(|state| ReviewedRun {
-                    repo: effective_repo_root(&self.0, &state),
-                    worktree: run_worktree_dir(&self.0, &state),
-                    secondaries: reviewed_secondaries(&self.0, &state)
-                        .into_iter()
-                        .map(|s| SecondaryRepo {
-                            pin: s.pin,
-                            repo: s.repo,
-                            snapshot: s.snapshot,
-                        })
-                        .collect(),
-                    events,
-                    state,
-                }))
+            // CORE-383: a Run sans dépôt is loaded as it is; the use cases
+            // refuse it by name (`Review::run`), never as an unknown Run.
+            Ok(project(&events).map(|state| ReviewedRun {
+                repo: effective_repo_root(&self.0, &state),
+                worktree: run_worktree_dir(&self.0, &state),
+                secondaries: reviewed_secondaries(&self.0, &state)
+                    .into_iter()
+                    .map(|s| SecondaryRepo {
+                        pin: s.pin,
+                        repo: s.repo,
+                        snapshot: s.snapshot,
+                    })
+                    .collect(),
+                events,
+                state,
+            }))
         })
     }
 

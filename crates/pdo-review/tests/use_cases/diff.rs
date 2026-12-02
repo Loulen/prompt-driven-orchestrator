@@ -36,6 +36,31 @@ async fn an_unknown_run_is_a_plain_404_on_the_raw_diff_and_a_json_one_on_the_str
     }
 }
 
+/// CORE-383: a Run sans dépôt exists; the Review says it has no repository
+/// rather than « run not found », on every surface.
+#[tokio::test]
+async fn a_run_without_repository_is_named_as_such_never_an_unknown_run() {
+    let w = World::new();
+    w.no_repo_run("r0").await;
+    match w.review.run_diff("r0").await {
+        Err(Failure::Text(409, body)) => assert!(body.contains("has no repository"), "{body}"),
+        other => panic!("{other:?}"),
+    }
+    match w.review.structured_diff("r0", None, None, None).await {
+        Err(Failure::Json(409, body)) => {
+            assert_eq!(body["error"], "run_without_repository");
+            let message = body["message"].as_str().unwrap();
+            assert!(message.contains("has no repository"), "{message}");
+        }
+        other => panic!("{other:?}"),
+    }
+    match w.review.review_repos("r0").await {
+        Err(Failure::Json(409, body)) => assert_eq!(body["error"], "run_without_repository"),
+        other => panic!("{other:?}"),
+    }
+    assert!(w.git.calls.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn the_default_pair_is_fork_to_tip_three_dot_and_an_explicit_one_two_dot() {
     let w = World::new();

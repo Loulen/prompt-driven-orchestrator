@@ -15,6 +15,8 @@ import type { MappingMap } from "../model/entries";
  */
 export type Load =
   | { kind: "none" }
+  /** CORE-383: a Run sans dépôt, nothing to load. */
+  | { kind: "no_repo" }
   | { kind: "ready"; key: string; diff: StructuredDiff }
   | { kind: "error"; key: string; message: string; status?: number };
 
@@ -49,12 +51,14 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
   const pathOrderRef = useRef<string[]>([]);
 
   const isArchived = run?.status === "archived";
+  // CORE-383: a Run sans dépôt has no branch: nothing to fetch, the page says so.
+  const noRepo = run?.no_repo === true;
   const sameRef = pair.from === pair.to;
   const { from: pairFrom, to: pairTo } = pair;
   const loadKey = `${repo ?? ""}|${pairFrom}|${pairTo}|${reloadTick}`;
   const { from: defaultFrom, to: defaultTo } = defaults;
   useEffect(() => {
-    if (isArchived || sameRef || !refsSettled) return;
+    if (isArchived || noRepo || sameRef || !refsSettled) return;
     let stale = false;
     const key = `${repo ?? ""}|${pairFrom}|${pairTo}|${reloadTick}`;
     // The daemon's own default source is the fork point: the remote branche
@@ -78,11 +82,16 @@ export function useReviewDiff({ runId, run, runRef, sigAtLoad, pair, defaults, r
     return () => {
       stale = true;
     };
-  }, [runId, repo, pairFrom, pairTo, reloadTick, isArchived, sameRef, refsSettled, defaultFrom, defaultTo, runRef, sigAtLoad]);
-  /** What the current key has: the loaded diff, an error, or nothing yet. */
+  }, [runId, repo, pairFrom, pairTo, reloadTick, isArchived, noRepo, sameRef, refsSettled, defaultFrom, defaultTo, runRef, sigAtLoad]);
+  /** What the current key has: the loaded diff, an error, or nothing yet; a Run sans dépôt, none ever. */
   const current = useMemo<Load>(
-    () => (load.kind !== "none" && load.key === loadKey ? load : { kind: "none" }),
-    [load, loadKey],
+    () =>
+      noRepo
+        ? { kind: "no_repo" }
+        : (load.kind === "ready" || load.kind === "error") && load.key === loadKey
+          ? load
+          : { kind: "none" },
+    [load, loadKey, noRepo],
   );
 
   const commentIdsSig = (run?.review_comments ?? []).map((c) => c.id).join(",");

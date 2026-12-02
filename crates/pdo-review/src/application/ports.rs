@@ -41,7 +41,10 @@ pub struct SecondaryRepo {
 /// The run context, as the review reads and writes it.
 pub trait ReviewRuns: Send + Sync {
     /// The Run's log and its projection. `Err` (the message) when the log
-    /// cannot be read, `Ok(None)` when it holds no started Run.
+    /// cannot be read, `Ok(None)` when it holds no started Run. A Run sans
+    /// dépôt (`state.place.no_repo`, CORE-383) is loaded too: its `repo` is
+    /// no repository of its own, never to hand to git — a use case refuses it
+    /// first (`Review::run`, `409 run_without_repository`).
     fn load<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Result<Option<ReviewedRun>, String>>;
 
     /// Append one review event to the Run's log (guarded, stored, published).

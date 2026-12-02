@@ -25,8 +25,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   started after it, never a started one. A deleted profile reads `deleted` in the selector and
   the next tier applies. The instance's own row is renamed "Instance default".
 - New Run: the Agent field stays "Inherit" and says what it inherits ("cheap (your default)",
-  "all_purpose (project)"), with a line under it and the whole chain in its tooltip; your default
-  deleted, the line turns amber and the instance applies. The footer names the profile.
+  "all_purpose (project)"), with a line under it and the whole chain in its tooltip, your default
+  named there even when the Project wins; your default deleted, the line turns amber and the
+  instance applies. The footer names the profile. The support agent's window opens on your
+  default when you have no last choice.
 - Inspector › Config: an Agent section shows the profile a node was launched on, the tier that
   supplied it (`Actor` for your default) and the resolved harness · model · effort. Runs started
   before read back with their harness alone.
@@ -56,9 +58,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   repository. It is launched in a Project, mandatory (400 without one), and names no repository
   nor branch (400 otherwise). A creation that names no repository and does not ask for
   `no_repo` is still refused, as before.
-  Its run state carries `no_repo: true`; its Diff and Review tabs are absent, and its refs and
-  diff answer `409 run_without_repository`. It is never offered to a Runner an extension
-  provides: it runs on the embedded one.
+  Its run state carries `no_repo: true`; its Diff and Review tabs are absent, and its refs, diff
+  and Review routes answer `409 run_without_repository` (`pdo review diff|repos` say it has no
+  repository; its Review page, reached by its address, says so too). Its Info panel reads "Repo:
+  no repository"; the disk health and the reapable Runs name no repository for it
+  (`effective_repo` empty, "(no repository)" in `pdo disk`), never the daemon's folder. It is
+  never offered to a Runner an extension provides: it runs on the embedded one.
 - Declared environment variables: name = value pairs posed in the environment of a Run's
   sessions, agents and scripts alike, on four layers merged by name at each session's launch:
   the instance (Settings › General › Environment variables) < the Project (Edit project ›
@@ -70,7 +75,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   A value marked secret (the eye) is stored and given to the sessions, never read back: the API,
   the CLI and the UI mask it. Values reach the session by its launch file, never a command line.
   A change only reaches the sessions launched after it; the inspector's Config tab
-  shows, under Environment, what a node received at spawn, with its layer.
+  shows, under Environment, what a node received at spawn, with its layer, a long value wrapped
+  whole. An inherited variable redefined in Edit project keeps its `+`, which goes to the
+  redefinition.
 - New seams: `GET`/`PUT /settings/env` and `/projects/{id}/env` (`[{ name, value, secret }]`, the
   whole layer replaced; a secret sent with a `null` value keeps the one stored), `pdo settings env`
   and `pdo project env <id>` (`--file` replaces), `POST /runs`' `env`, the node's `env` key, and
@@ -132,11 +139,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   "cut as they are"; each row shows its tip's subject and age. Without a remote: a disk, the local branch and an amber `local` chip, the
   reason on hover.
 - Settings › Projects: a Source branch column, "remote default" unless a branch is fixed for the
-  repository by exception (`develop`); the Runs' own `pdo/run-…` branches are not offered.
+  repository by exception (`develop`); the Runs' own `pdo/run-…` branches are not offered. A
+  repository without a remote reads its local HEAD instead (`main · local`).
 - Review: the source side opens on `origin/<source branch>` as it is at the moment of the Review,
   compared like a pull request (from the merge base); the fork point and the local branch stay in
-  the list, under one Other group; the reset button names the refs as the pickers do (`origin/main →
-  Working tree`). A Run without a tracking branch opens on its fork point as before.
+  the list, under one Other group, which opens on a line saying what the remote source is; the
+  reset button names the refs as the pickers do (`origin/main → Working tree`), behind an arrow
+  that says it goes back. A Run without a tracking branch opens on its fork point as before. The
+  details of the Branch field, the Review's ref pickers and the Agent field's chain show in the
+  design system's tooltip instead of the browser's (kit: `TextTooltip`, one fact per line).
 - New seams: `PATCH /projects/{id}/members` also takes `source_branch` (a branch, or `null` back to
   the remote's default; `role` becomes optional, a body naming neither is a 400), and
   `pdo project member branch <id> <path> [<branch>|--clear]`; the Project's wire form gains

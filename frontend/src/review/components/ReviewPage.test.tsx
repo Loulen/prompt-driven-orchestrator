@@ -287,6 +287,8 @@ describe("ReviewPage (#749)", () => {
     await waitFor(() => expect(mockedDiff).toHaveBeenCalledWith(RUN_ID, { from: "fork", to: "tip" }));
     expect(window.location.search).toBe("?from=fork&to=tip");
     expect(screen.getByTestId("review-reset")).toHaveTextContent("Fork point → Working tree");
+    // An action named as one, not read as the pair on display (CORE-380 FP).
+    expect(screen.getByTestId("review-reset")).toHaveAccessibleName("Back to the default pair · Fork point → Working tree");
     fireEvent.click(screen.getByTestId("review-reset"));
     await waitFor(() => expect(window.location.search).toBe(""));
     expect(screen.getByTestId("review-to")).toHaveTextContent("Working tree");
@@ -320,6 +322,12 @@ describe("ReviewPage (#749)", () => {
       "review-ref-option-tip",
     ]);
     expect(within(pop).getAllByText("Other")).toHaveLength(1);
+    // The remote source said at the top of the list, never as a native title (CORE-380 FP).
+    expect(screen.getByTestId("review-ref-note-from")).toHaveTextContent(
+      "origin/main at the time of the Review · default reference",
+    );
+    expect(screen.getByTestId("review-ref-note-from")).toHaveTextContent("The fork point stays in this list");
+    expect(screen.getByTestId("review-from")).not.toHaveAttribute("title");
     // The fork point is named alone: its SHA is on the right, short.
     expect(screen.getByTestId("review-ref-option-fork")).not.toHaveTextContent("aaaaaaaaaaaaaaaaaaaa");
   });
@@ -501,6 +509,15 @@ describe("ReviewPage (#749)", () => {
     expect(screen.getByText("Diff not preserved for archived runs")).toBeInTheDocument();
     expect(screen.getByTestId("review-from")).toBeDisabled();
     expect(screen.getByTestId("review-to")).toBeDisabled();
+  });
+
+  it("says a Run sans dépôt has nothing to review, without asking for a diff (CORE-383)", async () => {
+    mockedRun.mockResolvedValue(makeRun({ no_repo: true }));
+    mockedDiff.mockClear();
+    render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(screen.getByTestId("review-no-repo")).toHaveTextContent("This Run has no repository"));
+    expect(screen.queryByTestId("review-error")).toBeNull();
+    expect(mockedDiff).not.toHaveBeenCalled();
   });
 
   it("renders binary and pure-rename bodies as words, not tables", async () => {

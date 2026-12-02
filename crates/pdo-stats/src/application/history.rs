@@ -14,7 +14,7 @@ use pdo_kernel::Actor;
 use pdo_run::application::ports::EventWindow;
 use pdo_run::application::read_access::read_run;
 use pdo_run::domain::event::Event;
-use pdo_workspace::domain::worktree_layout::{sub_worktree_path, worktree_dir_for_run};
+use pdo_workspace::domain::worktree_layout::node_tree_in;
 
 use super::absorptions::load_resolver;
 use super::performance::sessions::{main_session_steering, source_root};
@@ -107,12 +107,12 @@ impl ReadHistory {
         let events = self.readable_events(actor, run_id).await?;
         let payload = started_payload(&events);
         let roots = self.files.roots(run_id, &payload);
+        let no_repo = pdo_run::application::paths::no_repo_of_started(&payload);
         let attempts = agent_attempts(&payload, &events);
         let transcripts = self.transcripts.clone();
-        let run_id = run_id.to_string();
         // The transcripts are read from disk, uncached: off the async workers.
         tokio::task::spawn_blocking(move || {
-            steering_of(transcripts.as_ref(), &roots, &run_id, attempts)
+            steering_of(transcripts.as_ref(), &roots, no_repo, attempts)
         })
         .await
         .map_err(|error| HistoryUnread::failed(error.to_string()))
@@ -143,18 +143,22 @@ impl ReadHistory {
 fn steering_of(
     transcripts: &dyn SessionTranscripts,
     roots: &RunFilesRoots,
-    run_id: &str,
+    no_repo: bool,
     attempts: Vec<AgentAttempt>,
 ) -> Vec<NodeSteering> {
     attempts
         .into_iter()
         .map(|attempt| {
             let root = source_root(&attempt.harness, &roots.claude_root, &roots.stores);
-            let working_dir = if attempt.isolated {
-                sub_worktree_path(&roots.repo_root, run_id, &attempt.node_id, attempt.iter)
-            } else {
-                worktree_dir_for_run(&roots.repo_root, run_id)
-            };
+            // Where Stats › Performance reads it: the frozen run dir (the
+            // Racine des Runs), the `work/` of a Run sans dépôt.
+            let working_dir = node_tree_in(
+                &roots.run_dir,
+                no_repo,
+                attempt.isolated,
+                &attempt.node_id,
+                attempt.iter,
+            );
             let (messages, reason) = main_session_steering(
                 transcripts,
                 &attempt.harness,

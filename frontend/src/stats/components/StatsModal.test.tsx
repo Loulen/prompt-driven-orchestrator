@@ -955,17 +955,30 @@ describe("StatsModal — the `stats/tab` location (extensions' tabs)", () => {
     expect(screen.getByTestId("flow")).toHaveTextContent("90d path=(absent)");
   });
 
-  it("names the tab on show as the screen a Pipeline link returns to, until it closes", async () => {
+  it("names an extension's tab, with its deep link, as the screen a Pipeline link returns to, until it closes", async () => {
     serveTabs({ Flow: () => <p data-testid="flow">flow</p> }, [tab("flow", "Flow", "Flow")]);
     const user = userEvent.setup();
     const { rerender } = render(
-      <StatsModal open onClose={() => {}} initialExtensionTab={{ key: "demo:flow", path: "" }} />,
+      <StatsModal open onClose={() => {}} initialExtensionTab={{ key: "demo:flow", path: "a b/c" }} />,
     );
     await screen.findByTestId("flow");
-    expect(usePipelineLinkReturn.getState().screen).toBe("Flow");
+    expect(usePipelineLinkReturn.getState().screen).toEqual({ label: "Flow", link: "#/ext/demo/stats/tab/a%20b/c" });
+    // A core tab has no deep link to come back through: no screen declared.
     await user.click(screen.getByTestId("stats-tab-runs"));
-    expect(usePipelineLinkReturn.getState().screen).toBe("Runs");
+    expect(usePipelineLinkReturn.getState().screen).toBeNull();
+    await user.click(screen.getByTestId("stats-tab-demo:flow"));
+    expect(usePipelineLinkReturn.getState().screen).toEqual({ label: "Flow", link: "#/ext/demo/stats/tab" });
     rerender(<StatsModal open={false} onClose={() => {}} />);
+    expect(usePipelineLinkReturn.getState().screen).toBeNull();
+  });
+
+  it("declares no screen on an extension's tab its deep link does not name (not its first)", async () => {
+    serveTabs(
+      { Flow: () => <p data-testid="flow">flow</p>, Load: () => <p data-testid="load">load</p> },
+      [tab("flow", "Flow", "Flow"), tab("load", "Load", "Load")],
+    );
+    render(<StatsModal open onClose={() => {}} initialExtensionTab={{ key: "demo:load", path: "" }} />);
+    await screen.findByTestId("load");
     expect(usePipelineLinkReturn.getState().screen).toBeNull();
   });
 

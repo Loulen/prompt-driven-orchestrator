@@ -244,8 +244,9 @@ des *contribution points* de VS Code : peu de types de contribution, beaucoup d'
   seul segment, est un lien du core comme `#/runs/<id>` : le shell le suit, ferme la Page et les
   surfaces ouvertes, ouvre la template du Pipeline (id de la bibliothèque, sinon nom) et Pipeline
   info, puis le lien quitte la barre d'adresse ; suivi depuis l'app, l'éditeur offre « Back to
-  <écran> » (retour à l'entrée précédente, qui remontre le Run ou la template d'où le lien a été
-  suivi). Un nom inconnu affiche un toast d'avertissement
+  <écran> » (retour à l'entrée précédente, qui remontre l'onglet Stats d'une extension par son
+  lien profond, sinon le Run ou la template d'où le lien a été suivi ; « Back » seul quand
+  l'écran n'a pas de lien qui le remontre, un onglet Stats du core par exemple). Un nom inconnu affiche un toast d'avertissement
   « Pipeline not found » et l'écran courant reste. L'UI d'une extension l'écrit avec
   `pipelineLink(name)` de `@pdo/extension-ui` (0.42) ; cliquable dans tout rendu markdown du core.
 - **Rétrocompatibilité** : `Slot` et `UiSlot` restent acceptés ; le daemon convertit chaque slot

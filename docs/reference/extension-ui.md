@@ -1043,9 +1043,10 @@ link then leaves the address bar.
   markdown link whose target is the link, or the address bar on load.
 - Followed from a screen of the app, « Back to <screen> » leads the editor's toolbar over the template while
   it is the active tab: it goes back one entry in the history, as the browser's Back does. The screen
-  is the Stats tab on show (« Back to Panel »), else « Back »; back on an entry without a link of
-  its own, the core shows again the Run or the template that was on show when the link was
-  followed. To come back to a precise place, rewrite the current entry
+  is an extension's Stats tab on show, the first of its extension, the one its deep link names
+  (« Back to Panel »), else « Back ». Back on an entry without a link of its own, the core shows
+  again what was on show when the link was followed: that Stats tab, through its deep link and the
+  path it was handed; else the Run or the template. To come back to a precise place, rewrite the current entry
   before following the link (`history.replaceState`, with a `#/ext/<extension>/stats/tab/<path>`
   say): « Back » then follows that link.
 - A name the library does not hold (deleted, renamed) shows the warning toast « Pipeline not

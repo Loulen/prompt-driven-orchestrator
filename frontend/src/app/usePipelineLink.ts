@@ -73,7 +73,9 @@ export function usePipelineLink(closeSurfaces: (then?: () => void) => void): voi
           .openPipeline(pipeline.id)
           .then(() => {
             requestInfoTab("info");
-            usePipelineLinkReturn.setState({ back: fromApp ? { tabId: pipeline.id, label: screen, from } : null });
+            usePipelineLinkReturn.setState({
+              back: fromApp ? { tabId: pipeline.id, label: screen?.label ?? null, link: screen?.link ?? null, from } : null,
+            });
           });
       });
     };

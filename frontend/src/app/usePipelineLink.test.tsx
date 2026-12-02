@@ -124,7 +124,7 @@ describe("#/pipelines/<name>", () => {
   });
 
   it("followed from an extension's Stats tab offers « Back to Panel », which goes back one entry", async () => {
-    const leave = noteScreen("Panel");
+    const leave = noteScreen("Panel", "#/ext/demo/stats/tab");
     render(<Shell />);
     // The extension's tab rewrites its entry, then the link pushes the Pipeline's.
     window.history.replaceState(null, "", "#/ext/demo/stats/tab/delivery");
@@ -139,7 +139,28 @@ describe("#/pipelines/<name>", () => {
     historyBack.mockRestore();
   });
 
-  it("offers « Back » from a screen without a label, and only over the template it opened", async () => {
+  it("back on the Stats entry, which holds no link, shows the tab again through its deep link", async () => {
+    const leave = noteScreen("Panel", "#/ext/demo/stats/tab/a%20b");
+    const followed: string[] = [];
+    const onHash = () => followed.push(window.location.hash);
+    window.addEventListener("hashchange", onHash);
+    render(<Shell />);
+    // Stats keeps nothing in the URL: its entry holds no link.
+    await navigate("#/pipelines/delivery");
+    leave();
+    const back = await screen.findByRole("button", { name: "Back to Panel" });
+    vi.spyOn(window.history, "back").mockImplementation(() => {
+      window.history.replaceState(null, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await act(async () => fireEvent.click(back));
+    expect(followed.at(-1)).toBe("#/ext/demo/stats/tab/a%20b");
+    expect(screen.queryByTestId("pipeline-link-back")).toBeNull();
+    window.removeEventListener("hashchange", onHash);
+    vi.mocked(window.history.back).mockRestore();
+  });
+
+  it("offers « Back » from a screen that declared none, and only over the template it opened", async () => {
     render(<Shell />);
     await navigate("#/pipelines/delivery");
     expect(await screen.findByRole("button", { name: "Back" })).toBeInTheDocument();

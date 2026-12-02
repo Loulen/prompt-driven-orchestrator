@@ -94,6 +94,9 @@ mod tests {
             assert_eq!(validate_skill_md(skill.content).unwrap().name, skill.id);
         }
         assert!(INTERACTIVE_SKILL_MD.contains("pdo wait-user --message"));
+        // CORE-367: proposed answers, single and multiple.
+        assert!(INTERACTIVE_SKILL_MD.contains("--option"));
+        assert!(INTERACTIVE_SKILL_MD.contains("--multi"));
         assert!(INTERACTIVE_SKILL_MD.contains("Auto-approve when ready"));
         assert!(!INTERACTIVE_SKILL_MD.contains("Mark ready for completion"));
         // v2: the banner is a notification; the full question or result is
@@ -114,7 +117,7 @@ mod tests {
         // v5 (CORE-350): with the native question tool PDO frames, the
         // harness's hooks declare the wait — no `pdo wait-user` before the
         // dialog; otherwise declare, then ask; a question in text is declared.
-        assert!(INTERACTIVE_SKILL_MD.contains("skill_version: 5"));
+        assert!(INTERACTIVE_SKILL_MD.contains("skill_version: 6"));
         assert!(INTERACTIVE_SKILL_MD.contains("## Let PDO know you wait, then ask"));
         assert!(!INTERACTIVE_SKILL_MD.contains("## Declare your wait, then ask"));
         assert!(INTERACTIVE_SKILL_MD.contains("native question tool is framed by PDO"));

@@ -61,6 +61,8 @@ export const TUTORIAL_ENTRY = `${testId("repo-browse-entry")}[data-entry-name="$
 /** The Run inspector — the pane the node's terminal, guard and outputs live in. */
 export const INSPECTOR_RUN = testId("inspector-pane-run");
 export const TERMINAL = testId("tmux-terminal");
+/** The session zone's Terminal tab: a node's panel opens on its Conversation (CORE-363). */
+export const TERMINAL_TAB = testId("session-tab-terminal");
 /** The node's terminal lifted over the whole app (#44). */
 export const ENLARGED_TERMINAL = testId("terminal-fullsize");
 /** The enlarged terminal's own « Collapse terminal » button, top right of its bar. */

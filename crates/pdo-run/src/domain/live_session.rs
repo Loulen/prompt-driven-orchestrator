@@ -5,6 +5,7 @@
 use pdo_session::domain::declared_wait::{
     AwaitingMarker, IterationFacts, NodeWaitFacts, WaitFacts,
 };
+use pdo_session::domain::proposed_answers::ProposedAnswers;
 
 use crate::domain::state::{NodeStatus, RunState};
 
@@ -23,6 +24,10 @@ pub fn wait_facts(run: &RunState, node_id: &str) -> WaitFacts {
             marker: node.awaiting.as_ref().map(|a| AwaitingMarker {
                 cause: a.cause.clone(),
                 message: a.message.clone(),
+                proposed: ProposedAnswers {
+                    options: a.options.clone(),
+                    multi: a.multi,
+                },
             }),
             iterations: node
                 .iterations
@@ -30,6 +35,7 @@ pub fn wait_facts(run: &RunState, node_id: &str) -> WaitFacts {
                 .map(|a| IterationFacts {
                     iter: a.iter,
                     holds_session: a.status.holds_session(),
+                    interactive: a.interactive,
                 })
                 .collect(),
         }),

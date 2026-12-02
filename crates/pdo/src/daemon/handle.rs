@@ -44,6 +44,15 @@ impl DaemonHandle {
         pdo_run::application::harness_dialog::watch_dialogs(&self.run).await;
     }
 
+    /// Measure the Runs' footprints on the disk synchronously, instead of
+    /// racing the 5 min background loop (the Santé du disque). A measure
+    /// already running (the boot one) is waited out, then this one runs.
+    pub async fn measure_disk_tick(&self) {
+        while !self.run.measure_disk_footprints().await {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
     /// Run the boot-recovery reconciliation pass synchronously. The daemon runs
     /// this once at startup; the seam lets integration tests drive it
     /// deterministically (orphaned Running node -> Failed at boot).

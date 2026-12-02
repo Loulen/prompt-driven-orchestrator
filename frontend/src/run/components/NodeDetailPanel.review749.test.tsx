@@ -1,5 +1,7 @@
 import { render, screen } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { pinTerminalPanel } from "../../test/appearance";
+import { resetAppearance } from "../../hooks/useAppearance";
 
 // #749: the node panel's shortcut to the Review page. There is no "node diff"
 // surface (ADR-0067 §1): the panel only opens the Review with this node's
@@ -69,6 +71,13 @@ function makeNode(overrides?: Partial<NodeState>): NodeState {
     ...overrides,
   };
 }
+
+// CORE-363: these tests are about the terminal: the panel opens on it.
+beforeEach(pinTerminalPanel);
+afterEach(() => {
+  localStorage.clear();
+  resetAppearance();
+});
 
 describe("NodeDetailPanel — Review shortcut (#749)", () => {
   it("offers « Review this node's delivery » for a delivered node, linking to its before → after", () => {

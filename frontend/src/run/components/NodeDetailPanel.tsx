@@ -30,6 +30,7 @@ import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
 import { useFocusTab } from "../store/runSearchStore";
 import { useOrchestrationFocusTab } from "../store/orchestrationFocus";
 import { useSelectedIter } from "../store/useSelectedIter";
+import { useSessionView } from "./nodeDetail/conversation/useSessionView";
 
 /** A node's detail, its own for each Run: two Runs of one pipeline share their
  *  node ids, and what the panel seeds at mount (its folded terminal, the chosen
@@ -54,6 +55,7 @@ function NodeDetailPanelOfRun({
   initialDetailTab = "io",
   isOnDemand = false,
   runTreeCost = null,
+  isScript = false,
 }: Props) {
   const [modal, setModal] = useState<ModalState | null>(null);
   // #588: whether the inline terminal has a live PTY socket (the banner's hint
@@ -168,6 +170,10 @@ function NodeDetailPanelOfRun({
   // `running` (a derived child wait, FP #793 finding 1).
   const nodeAwaitsOnLatestIter =
     selectedIter === node.iter && node.status === "awaiting_user" && node.awaiting != null;
+  const iterLive = !isArchived && (selectedIterStatus === "running" || selectedIterStatus === "awaiting_user");
+  // CORE-363: the Conversation or the Terminal; under the Conversation no terminal reports.
+  // CORE-365: the Réponse under both, on the current iteration while it lives.
+  const session = useSessionView({ runId, node, isScript, iter: selectedIter, live: iterLive });
   const awaitsApproval =
     nodeAwaitsOnLatestIter && node.awaiting?.cause === "completion_not_released";
 
@@ -266,8 +272,8 @@ function NodeDetailPanelOfRun({
           selectedIterStatus={selectedIterStatus}
           completionReleased={completionReleased}
           nodeAwaitsOnLatestIter={nodeAwaitsOnLatestIter}
-          terminalLive={terminalLive}
-          terminalSpectating={terminalSpectating}
+          terminalLive={session.mode === "terminal" ? terminalLive : null}
+          terminalSpectating={session.mode === "terminal" && terminalSpectating}
           onShowApprove={awaitsApproval && markCompletable ? showApprove : undefined}
           onOpenChildRun={onOpenChildRun}
           onOpenOrchestration={showOrchestration ? focusOrchestration : undefined}
@@ -294,6 +300,7 @@ function NodeDetailPanelOfRun({
         setTerminalLive={setTerminalLive}
         setTerminalSpectating={setTerminalSpectating}
         terminalSpectating={terminalSpectating}
+        {...session.zone}
         // #44, CORE-212: the enlarged terminal carries the panel's Approve ▾, in the normal size.
         completion={{
           show: approveShown(node, selectedIter, effectiveRunStatus),
@@ -338,10 +345,7 @@ function NodeDetailPanelOfRun({
             }
             selectedIter={selectedIter}
             onSelectIter={setSelectedIter}
-            iterLive={
-              !isArchived &&
-              (selectedIterStatus === "running" || selectedIterStatus === "awaiting_user")
-            }
+            iterLive={iterLive}
             barEnd={
               <ApproveButton
                 ref={approveRef}

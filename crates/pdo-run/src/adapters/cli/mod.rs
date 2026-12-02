@@ -3,14 +3,18 @@
 //! carries the session headers, so `identify` names the caller as the node's
 //! Agent (`Actor::Agent`). `pdo run create` creates a Run (a child of the
 //! node's Run when called from a session, ADR-0064), `pdo run status` reads one
-//! Run in a line, `pdo reap` reclaims the disk of old terminal Runs. The
+//! Run in a line, `pdo reap` reclaims the disk of old terminal Runs, `pdo disk`
+//! reads the Santé du disque. The
 //! operator's gestures on a Run (`pdo run cancel|retry|reopen|archive|…`,
 //! [`RunGesture`]) and on a node (`pdo node`, [`NodeAction`]) are thin clients
 //! of the shared one (`pdo_platform::adapters::cli::daemon`).
 
 mod complete;
+mod disk;
 mod node;
+mod node_answer;
 mod node_read;
+mod node_session;
 mod reap;
 mod run_action;
 mod run_create;
@@ -29,6 +33,7 @@ use anyhow::{Context, Result};
 use pdo_kernel::actor::{SESSION_NODE_HEADER, SESSION_RUN_HEADER};
 
 pub use complete::run_complete;
+pub use disk::run_disk;
 pub use node::{run_node, NodeAction};
 pub use reap::run_reap;
 pub use run_action::RunAction;
@@ -38,7 +43,8 @@ pub use run_list::run_run_list;
 pub use run_read::{run_run_read, RunRead};
 pub use run_status::{run_run_status, RunStatusLine, EXIT_RUN_NOT_FOUND};
 pub use wait::{
-    hook_banner_from_stdin, run_run_wait, run_wait_user, run_wait_user_lift, EXIT_WAIT_TIMEOUT,
+    hook_banner_from_stdin, run_run_wait, run_wait_user, run_wait_user_lift,
+    run_wait_user_turn_ended, EXIT_WAIT_TIMEOUT,
 };
 
 pub fn cli_daemon_url() -> String {

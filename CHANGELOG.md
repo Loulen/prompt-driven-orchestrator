@@ -118,6 +118,105 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - An open node panel follows the iteration a Retry starts: its banner and its terminal are the new
   iteration's, even when the panel was opened by a link or showed an older iteration.
 
+## 2.102.0
+
+- Node panel: the session's tools (Import, Copy, Expand, Detach to OS terminal) sit right of the
+  `Terminal | Conversation` tabs and act on the tab on screen. Under the Terminal they are the
+  terminal's, moved out of its bar (an enlarged terminal keeps them in its own bar). Under the
+  Conversation, Import opens the same import, Copy copies the text selected in the thread, and Expand
+  lifts the Conversation and its reply box over the app (Esc closes it); Detach to OS terminal
+  stays a gesture of the Terminal.
+- Node panel, Conversation: the answers an agent proposes with `pdo wait-user --option "<choice>"`
+  (repeatable) show as buttons above the reply box. One click sends the choice to the agent as your
+  reply and lifts the wait; with `--multi`, check several, then "Send N selected" sends them
+  together, joined by a comma. The reply box stays free for any other answer.
+- `pdo wait-user --option <choice>` (repeatable, at most 8, 80 characters each) and `--multi`; the
+  route `POST /runs/{run_id}/nodes/{node_id}/wait-user` takes `options` and `multi`, refused
+  `400 multi_without_options` for `multi` with no option. The node's `awaiting` carries `options`
+  and `multi` while the wait lasts. The `pdo-interactive` skill (version 6) teaches them.
+- Node panel, Conversation: a native question of the agent (Claude Code's `AskUserQuestion`) shows
+  as a card, "Your input needed": each question with its options as chips (one, or several for a
+  multiple choice) and "Other, or add a note…" for your own answer, then one "Submit answers",
+  greyed until each question has an answer. PDO picks the answers in the agent's dialog with the
+  keys a person would press; the dialog stays usable in the terminal. Answered here or at the
+  terminal, the card reads "✓" and the answers; a question no wait of PDO holds says "answer it
+  there" with "Open the terminal". A spectator answers without taking control.
+- New route `POST /runs/{run_id}/nodes/{node_id}/native-question/answer` and command
+  `pdo node answer <run> <node> --pick Q=OPTION --other Q=TEXT`, authorized as `node` ×
+  `send_text`; refusals `no_pending_question`, `already_answered`, `not_held`,
+  `no_native_question`, `invalid_answer`. The transcript page's tool entry carries `question` (the
+  questions, and the answers once given).
+- Reply from a node's panel: under the Conversation of an agent node (not under its Terminal, where
+  you type in the terminal itself), a reply box sends the agent a message (Ctrl/⌘+Enter, or Send), pasted and submitted into its session as
+  your turn. While the agent waits for you it turns orange ("Answer the agent…") and the reply
+  lifts the wait; while it works the message is queued, and shows in the thread all the same (Claude
+  Code's queued message is read), its line breaks kept. A spectator of the terminal replies too,
+  without taking control. The box shows on the node's current iteration while its
+  session lives; a refusal reads under it. New route `POST /runs/{run_id}/nodes/{node_id}/reply`
+  (`node` × `send_text`, `node_resumed` source `reply`) and command `pdo node reply`.
+- Turn end of an interactive node: under a harness that signals its turn end (today Claude Code,
+  through its `Stop` hook), an interactive node whose agent ends its turn turns "Awaiting you", and
+  its Run with it, even when the agent asked its question in prose without `pdo wait-user`. The
+  banner reads "The agent finished its turn and waits for you"; the waiting alerts (notification
+  and chime) ring for it. A wait already declared (`pdo wait-user`, a native question, a refused
+  completion) is never replaced, its message and cause kept; a non-interactive node never waits on
+  its turn end. The typed answer, the completion release and every other lift of a declared wait
+  lift it, and Stats › Performance counts it as waiting time. New wait cause in the event log,
+  `turn_ended`.
+- The `--settings` file of a `claude` node now always carries a `Stop` hook, which runs
+  `pdo wait-user --turn-ended` (a mode out of the help, for the hook only), after
+  `pdo complete --auto` when turn-end auto-completion is on. New route
+  `POST /runs/{run_id}/nodes/{node_id}/wait-user/turn-ended`.
+- Node panel: the panel of an agent node gains `Terminal | Conversation` tabs at the head of the
+  session zone, icons only, each named in its tooltip. It opens on the Terminal by default; the **Conversation** is one click away, on its
+  tab or in Settings › Appearance › Node panel. The thread is the iteration's transcript,
+  chronological and anchored at the bottom, followed live without moving a reader who scrolled up:
+  the agent's messages on the left, a person's on the right, the prompt PDO gave folded on a dotted
+  line, consecutive tool calls folded into one row named after its first call (spinning on the step
+  in progress), PDO's `[pdo-runtime]` lines centred, as are the turns the harness writes itself (a
+  background task that finished, an interruption). The Terminal tab is the layout of before; the
+  I/O, Transcript and Orchestration tabs and Approve ▾ do not move. The tab chosen is part of the
+  Actor's Appearance, so another browser opens on it too; Settings › Appearance gains a "Node
+  panel" block, its "Opens on" row beside a preview of the panel in that mode. A script node, or a
+  harness whose transcript PDO does not read, opens on its terminal, the Conversation tab greyed
+  with the reason. A node waiting on a dialog only its terminal shows offers "Open the terminal",
+  which switches that panel, until that wait ends, without changing the choice; a thread still
+  empty points at the terminal too, where a first-launch dialog may hold the agent.
+- Stats › Performance: the notice Claude Code writes into a session when a background task ends no
+  longer counts as a steering message.
+
+## 2.101.0
+
+- Disk health: when the filesystem that holds the Runs is 90 % full or more, a banner "Disk almost
+  full" shows under the top bar on every screen. An administrator reads the free space, the mount
+  and the % used, and the 3 largest Runs, each opening its Run; someone else is told that Runs may
+  fail to build and to contact an administrator, with no figure. The banner cannot be dismissed: it
+  leaves when the level drops, and a toast says "Disk back under 90 %". From 80 %, the status bar
+  shows administrators the drive and its % (amber, then red at 90 %), whose detail lists the largest
+  Runs with their build caches.
+- New route `GET /disk/health` and its command `pdo disk [--json]`: each filesystem holding Runs
+  (`mount`, `total_bytes`, `available_bytes`, `used_pct`, `level`), the global `level`, the
+  `thresholds`, and the footprint of each non-archived Run, live ones included (`run_id`,
+  `pipeline_name`, `status`, `effective_repo`, `footprint_bytes`, `build_cache_bytes`), largest
+  first, with `measured_at`. The free space is read at each request; the footprints come from a
+  measure the daemon runs at boot then every 5 minutes, never during a request. A build cache is a
+  directory holding a valid `CACHEDIR.TAG`. Someone who may not update the instance settings gets
+  `level`, `thresholds` and `measured_at` only. The thresholds (80 / 90 by default) are set by
+  `PDO_DISK_WARN_PCT` and `PDO_DISK_CRITICAL_PCT` on the daemon.
+- Disk: at the end of every Run (completed, failed, halted, skipped), the daemon purges its build
+  caches, every directory of its worktree, sub-worktrees and secondary repositories tagged by a
+  valid `CACHEDIR.TAG` (Cargo's `target/`, for one). The branch, the worktree, the outputs and the
+  transcripts stay; the bytes freed go to the daemon's log, and a failed purge never holds the end
+  of the Run. A `CACHEDIR.TAG` without the norm's signature purges nothing, and the purge follows no
+  symbolic link.
+- New command `purge_caches` (`POST /runs/{id}/commands`) and `pdo run purge-caches <run-id>`:
+  the same purge on demand for a Run that is not running (awaiting you, paused, or finished and not
+  archived); it answers the bytes freed and the directories purged. A running Run is refused (409).
+  Extensions: a new verb `purge_caches` on the Runs.
+- Node sessions: when `sccache` is on the session's `PATH` and the daemon does not set
+  `RUSTC_WRAPPER` itself (even empty), a Node's session gets `RUSTC_WRAPPER=sccache`, so a Run
+  rebuilds its dependencies from the shared cache. Not in a sandboxed Run, whose container has its
+  own `PATH`.
 ## 2.100.0
 
 - Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,

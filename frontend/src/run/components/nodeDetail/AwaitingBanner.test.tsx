@@ -94,3 +94,14 @@ describe("AwaitingBanner on harness_dialog (CORE-400)", () => {
     );
   });
 });
+
+describe("AwaitingBanner on turn_ended", () => {
+  it("says the agent finished its turn, with no detail text and where to answer in the tooltip", () => {
+    render(<AwaitingBanner awaiting={{ cause: "turn_ended", since: "2026-11-30T10:00:00Z" }} terminalLive />);
+    const banner = screen.getByTestId("awaiting-banner");
+    expect(banner).toHaveAttribute("data-cause", "turn_ended");
+    expect(screen.getByTestId("awaiting-banner-title")).toHaveTextContent("The agent finished its turn and waits for you");
+    expect(screen.queryByTestId("awaiting-banner-message")).toBeNull();
+    expect(screen.getByTestId("awaiting-banner-hint")).toHaveTextContent("Read its message above the reply box and answer there.");
+  });
+});

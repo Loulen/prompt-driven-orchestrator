@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as os from "node:os";
 import { fileURLToPath } from "node:url";
 import { expectNonZeroBBox } from "./assertions";
-import { runBody } from "./helpers";
+import { runBody, showTerminalTab } from "./helpers";
 
 // Layer 3b — mermaid rendering in MarkdownArtifactModal (#240, ADR-0013).
 // jsdom can't execute mermaid (no SVG getBBox), so this is the meaningful
@@ -178,6 +178,7 @@ async function openNode(page: Page) {
   const node = page.getByText("diagrammer", { exact: true }).first();
   await expect(node).toBeVisible({ timeout: 3_000 });
   await node.click();
+  await showTerminalTab(page);
 
   // Opening a live run auto-selects the running node with its terminal expanded
   // fullscreen (App.tsx initialTerminalExpanded), which hides the Inputs/Outputs

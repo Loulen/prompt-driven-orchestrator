@@ -155,12 +155,29 @@ pub(super) fn node_awaiting_user(state: &mut RunState, event: &Event) {
             let dialog = payload
                 .and_then(|p| p.get("dialog"))
                 .and_then(|d| serde_json::from_value::<AwaitingDialog>(d.clone()).ok());
+            // CORE-367: the answers the wait proposes, gone with the wait.
+            let options: Vec<String> = payload
+                .and_then(|p| p.get("options"))
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|o| o.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let multi = !options.is_empty()
+                && payload
+                    .and_then(|p| p.get("multi"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
             node.awaiting = Some(AwaitingInfo {
                 cause,
                 message,
                 since: event.ts.clone(),
                 child_run_id: None,
                 dialog,
+                options,
+                multi,
             });
         }
     }

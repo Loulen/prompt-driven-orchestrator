@@ -235,6 +235,15 @@ pub enum SessionOp {
     },
     /// Press Enter; answered with a bool.
     PressEnter,
+    /// Press the key of this tmux name, one an answer to a question presses;
+    /// answered with a bool (`false` for any other key).
+    SendKey {
+        key: String,
+    },
+    /// Type `text` literally, without Enter; answered with a bool.
+    TypeText {
+        text: String,
+    },
     /// Kill a Tentative's session and give its iteration's launch claims
     /// back (the daemon froze its pane first).
     ReapNode {

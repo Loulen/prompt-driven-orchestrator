@@ -2,11 +2,12 @@ use super::*;
 use crate::domain::probes;
 use crate::domain::registry::{CLAUDE, COPILOT, OPENCODE, PI};
 
-const CLAUDE_FIXTURE: &str = include_str!("../../../tests/fixtures/transcript/claude.jsonl");
+pub(super) const CLAUDE_FIXTURE: &str =
+    include_str!("../../../tests/fixtures/transcript/claude.jsonl");
 const COPILOT_FIXTURE: &str = include_str!("../../../tests/fixtures/transcript/copilot.jsonl");
 const PI_FIXTURE: &str = include_str!("../../../tests/fixtures/transcript/pi.jsonl");
 
-fn index(harness: &str, text: &str) -> TranscriptIndex {
+pub(super) fn index(harness: &str, text: &str) -> TranscriptIndex {
     let mut index = TranscriptIndex::new();
     index.feed(text.as_bytes(), |line| {
         probes::transcript_records(harness, line)
@@ -33,7 +34,7 @@ fn shape(page: &TranscriptPage) -> Vec<String> {
         .collect()
 }
 
-fn whole(harness: &str, text: &str) -> TranscriptPage {
+pub(super) fn whole(harness: &str, text: &str) -> TranscriptPage {
     index(harness, text).page(Some(harness.to_string()), 0, 1000)
 }
 
@@ -124,6 +125,32 @@ fn claude_drops_sidechain_meta_and_replayed_lines() {
         .filter(|e| matches!(e, TranscriptEntry::Message { text, .. } if text.contains("asks for a debounce")))
         .count();
     assert_eq!(replies, 1, "a replayed line (same uuid) is indexed once");
+}
+
+#[test]
+fn claude_reads_a_message_a_person_queued_during_a_turn() {
+    // Claude Code keeps a message typed while it works as a `queued_command`
+    // attachment, not a user turn (CORE-365): the Reply shows in the thread.
+    let queued = |extra: &str, origin: &str, mode: &str| {
+        format!(
+            r#"{{"type":"attachment","uuid":"q-{mode}-{origin}","timestamp":"2026-11-30T10:00:00Z"{extra},"attachment":{{"type":"queued_command","prompt":"Answer in English.\nPlease.","commandMode":"{mode}","origin":{{"kind":"{origin}"}}}}}}"#
+        )
+    };
+    let human = queued("", "human", "prompt");
+    let text = [
+        human.as_str(),
+        &queued("", "coordinator", "prompt"),
+        &queued("", "human", "task-notification"),
+        &queued(r#","isSidechain":true"#, "human", "prompt"),
+        &human,
+    ]
+    .join("\n");
+    let page = whole(CLAUDE, &text);
+    assert_eq!(shape(&page), vec!["P:Answer in English.\nPlease."]);
+    let TranscriptEntry::Message { at, .. } = &page.entries[0] else {
+        panic!("a message");
+    };
+    assert_eq!(at.as_deref(), Some("2026-11-30T10:00:00Z"));
 }
 
 #[test]

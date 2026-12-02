@@ -205,10 +205,16 @@ Two flags of a node, apart from its type (`agent`, `script`): **Interactive** (a
 Turn **Interactive** on and a human talks to the node. When its agent needs you (a question, a
 choice, a review), it declares the wait with `pdo wait-user --message "<question>"`: the node and its
 run turn **awaiting you**, with the question on the banner. You reply in the node's terminal, and
-your Enter lifts the wait. PDO never infers a wait from a silence. Under a harness with a native
+your Enter lifts the wait. With `--option "<choice>"` (repeatable, `--multi` for several), the agent
+proposes its answers: they show as buttons above the node panel's reply box, and a click sends the
+choice as your reply. PDO never infers a wait from a silence. Under a harness with a native
 question tool (Claude Code's pick-list dialog), the dialog itself declares the wait, its first
 question on the banner, and your choice with the arrows and Enter lifts it; Esc keeps the wait.
-The node's completion is guarded until you release it (« Auto-approve when ready », in the menu of
+Under a harness that signals its turn end (Claude Code), an agent that ends its turn hands the node
+back to you as well: the node turns awaiting you with « The agent finished its turn and waits for
+you » on the banner, even when it asked in prose and forgot `pdo wait-user`. That turn end never
+replaces a wait already declared, and a node that is not interactive never waits on it. The node's
+completion is guarded until you release it (« Auto-approve when ready », in the menu of
 **Approve ▾**) or approve it (**Approve**, greyed while a declared output is missing).
 
 Any node can launch runs itself: `pdo run create` starts a child pipeline (the same one, or
@@ -224,7 +230,8 @@ start.
 Decisions: [ADR-0064](adr/0064-la-provenance-parent-enfant-est-mecanique-et-la-liaison-orchestrateur-est-forte.md),
 [ADR-0068](adr/0068-la-liberation-de-la-completion-est-une-garde-du-daemon-pas-un-message-dans-le-pane.md),
 [ADR-0069](adr/0069-l-attente-utilisateur-est-declaree-par-l-agent-et-le-suivi-des-enfants-est-un-pull-bloquant.md),
-[the native question tool](adr/0110-l-outil-de-question-natif-declare-et-leve-l-attente-par-les-hooks-du-harnais.md).
+[the native question tool](adr/0110-l-outil-de-question-natif-declare-et-leve-l-attente-par-les-hooks-du-harnais.md),
+[the turn end](adr/0113-la-fin-de-tour-d-un-noeud-interactif-declare-l-attente.md).
 Commands: [`pdo wait-user`, `pdo run create`, `pdo run wait`](reference/cli.md#cli-commands).
 
 ## Agent profiles
@@ -270,6 +277,27 @@ Decisions: [ADR-0036](adr/0036-merge-back-resolved-in-the-node-favour.md),
 
 Every node runs in a tmux session you can watch from the web terminal, type into, or take over. An
 interactive node waits for you, and an agent can declare that it waits on you with `pdo wait-user`.
+An agent node's panel opens on its **Terminal** by default; the **Conversation** tab, beside it,
+shows the agent's transcript read as a thread, newest at the bottom and followed live, the prompt
+PDO gave folded at the top, the tool calls folded into one line each (« ✓ Bash · cat out.md +3 »),
+PDO's own lines centred. The tab you pick is remembered for your account, on every browser
+(Settings › Appearance › Node panel). A script node, or a harness whose transcript PDO does not
+read, shows its terminal, the Conversation tab greyed with why. When the agent waits on a dialog
+only its terminal shows, the thread offers « Open the terminal ». A **native question** of the
+agent (Claude Code's `AskUserQuestion` dialog) shows as a card: each question with its options as
+chips (one, or several for a multiple choice) and « Other, or add a note… » for your own answer;
+« Submit answers » has PDO pick them in the dialog with the keys you would press, and the hook after
+the tool lifts the wait. Answered here or at the terminal, the card then reads the answers; a
+question no wait of PDO holds sends you to the terminal. The Transcript tab below keeps its own
+order and the detail of every call. Right of the tabs, the session's tools (Import, Copy, Expand, Detach to
+OS terminal) act on the tab on screen: under the Conversation, Copy takes the text selected in the
+thread and Expand lifts the Conversation, its reply box with it, over the app; Detach to OS
+terminal is the Terminal's only. Under the
+Conversation (not the Terminal, where you type in the
+terminal itself), a **reply box** sends the agent a
+message (Ctrl+Enter), pasted and submitted into its session: it answers a wait, or is queued while
+the agent works; either way it shows in the thread as typed, line breaks kept. A spectator of the
+terminal replies too, without taking control.
 A shell can be opened in any run's worktree. Drop a file on a running node's terminal to import it into the Run. Copy and paste, import: [terminal.md](reference/terminal.md).
 
 Decisions: [ADR-0005](adr/0005-inline-xterm-over-os-spawn.md),

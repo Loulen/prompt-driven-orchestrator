@@ -73,3 +73,25 @@ describe("TerminalToolbar's pilot / spectator chip", () => {
     expect(screen.queryByText(/^(pilot|spectator)$/)).toBeNull();
   });
 });
+
+describe("TerminalToolbar's tools in another row (CORE-354)", () => {
+  it("hands import, copy, full screen and the OS terminal to the slot it is given", () => {
+    const slot = document.createElement("div");
+    document.body.appendChild(slot);
+    renderBar({ toolsTarget: slot, onImport: vi.fn(), onExpand: vi.fn(), onDetach: vi.fn() });
+    const bar = screen.getByTestId("term-toolbar");
+    for (const id of ["term-import", "term-copy", "term-expand", "term-detach"]) {
+      expect(within(slot).getByTestId(id)).toBeInTheDocument();
+      expect(within(bar).queryByTestId(id)).toBeNull();
+    }
+    // The bar keeps the session and its connection.
+    expect(within(bar).getByTestId("term-mode")).toHaveTextContent("attached · live");
+    slot.remove();
+  });
+
+  it("holds them back while the slot is not laid out yet", () => {
+    renderBar({ toolsTarget: null, onExpand: vi.fn() });
+    expect(screen.queryByTestId("term-copy")).toBeNull();
+    expect(screen.queryByTestId("term-expand")).toBeNull();
+  });
+});

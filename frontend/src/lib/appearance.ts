@@ -95,8 +95,20 @@ export interface ElementGroup {
   elements: readonly RowElement[];
 }
 
+/**
+ * The mode of a node's panel (CONTEXT.md « Mode Conversation »): the
+ * Conversation (the Transcript read as a thread, the terminal hidden) or the
+ * Terminal (the historical layout). The Actor's choice rides in the document
+ * as the element below — shown: Conversation; hidden: Terminal, the default —
+ * so the daemon keeps it with no change (ADR-0096, point 2).
+ */
+export type NodePanelMode = "conversation" | "terminal";
+
+/** The element that carries the {@link NodePanelMode}: shown is Conversation. */
+export const NODE_PANEL_CONVERSATION = "run.node.conversation";
+
 /** A surface whose Éléments masquables Settings › Appearance lists. */
-export type Surface = "runs.list" | "run.canvas" | "run.info" | "triggers.list" | "pipelines.list";
+export type Surface = "runs.list" | "run.canvas" | "run.info" | "run.node" | "triggers.list" | "pipelines.list";
 
 /**
  * The core's default of each of its Éléments masquables (the « less loaded »
@@ -143,6 +155,7 @@ export const ELEMENT_DEFAULTS: ElementDeviations = {
   "pipelines.list.draft": true,
   "pipelines.list.modified": true,
   "pipelines.list.validation": true,
+  [NODE_PANEL_CONVERSATION]: false,
 };
 
 /**
@@ -227,6 +240,16 @@ export function withElement(
   if (visible === (defaults[id] ?? true)) delete elements[id];
   else elements[id] = visible;
   return { ...appearance, elements };
+}
+
+/** The node panel's mode the Actor chose (the Terminal by default, `ELEMENT_DEFAULTS`). */
+export function nodePanelMode(appearance: Appearance): NodePanelMode {
+  return isVisible(appearance, NODE_PANEL_CONVERSATION, ELEMENT_DEFAULTS) ? "conversation" : "terminal";
+}
+
+/** Choose the node panel's mode. */
+export function withNodePanelMode(appearance: Appearance, mode: NodePanelMode): Appearance {
+  return withElement(appearance, NODE_PANEL_CONVERSATION, mode === "conversation", ELEMENT_DEFAULTS);
 }
 
 /** Whether the element `id` differs from its default: the user touched it. */

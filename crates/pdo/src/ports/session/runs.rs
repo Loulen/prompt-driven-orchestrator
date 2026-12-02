@@ -1,8 +1,8 @@
 //! The Run facts of the declared wait, of a node's pane, and of the run shell.
 
 use pdo_session::application::ports::{
-    BoxFuture, NodePanes, NodeWaits, RunLookup, RunProjects, RunShells, ShellTarget,
-    TerminalGesture,
+    BoxFuture, NodePanes, NodeQuestions, NodeWaits, QuestionLookup, RunLookup, RunProjects,
+    RunShells, ShellTarget, TerminalGesture,
 };
 use pdo_session::domain::declared_wait::WaitFacts;
 use pdo_session::domain::launch::ContainerExec;
@@ -74,6 +74,26 @@ impl NodeWaits for RunSide {
             TerminalGesture::Typed => EventKind::NodeTyped,
         };
         Box::pin(self.record(run_id, node_id, iter, kind, payload))
+    }
+}
+
+impl NodeQuestions for RunSide {
+    fn last_question<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+    ) -> BoxFuture<'a, Result<QuestionLookup, String>> {
+        Box::pin(async move {
+            let runs = self.runs.get()?;
+            let found =
+                pdo_run::application::node::transcript::last_question(&runs, run_id, node_id, iter)
+                    .await?;
+            Ok(match found {
+                None => QuestionLookup::NoTranscript,
+                Some((harness, last)) => QuestionLookup::Read { harness, last },
+            })
+        })
     }
 }
 

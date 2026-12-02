@@ -1,4 +1,4 @@
-import { useCallback, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { ChevronDown, Lock } from "lucide-react";
 import { nodeStatusTone } from "../../../shared/ui/kit/statusMeta";
 import { toneColor } from "../../../shared/ui/kit/tones";
@@ -10,6 +10,8 @@ import {
   ResizableHandle,
 } from "../../../shared/ui/resizable";
 import TmuxTerminal from "../../../session/components/TmuxTerminal";
+import SessionTools from "../../../session/components/SessionTools";
+import { useThreadCopy } from "./conversation/useThreadCopy";
 import { terminalPlaceholder } from "../../model/nodeStatus";
 import { importBlockedReason, SEND_NEEDS_CONTROL } from "../../model/nodeImport";
 import ImportFilesModal from "./ImportFilesModal";
@@ -26,6 +28,8 @@ const OVERLAY_SHADOW = "0 30px 80px var(--shadow)";
 const OVERLAY_BACKDROP = { background: "var(--dim)", backdropFilter: "blur(4px)" } as const;
 /** #44: the light halo an awaiting frame adds, at 18% of the status colour. */
 const AWAIT_HALO = "0 0 0 3px color-mix(in srgb, var(--color-st-await) 18%, transparent)";
+/** The full screen of the Conversation, named on its button (CORE-354). */
+const CONVERSATION_EXPAND_LABELS = { expand: "Expand conversation", collapse: "Collapse conversation" };
 
 /**
  * The terminal inset and the details pane below it, laid out per `terminalView`
@@ -48,6 +52,9 @@ export default function TerminalSection({
   terminalSpectating = false,
   detailsPane,
   completion,
+  sessionTabs,
+  conversation = null,
+  reply = null,
 }: {
   node: NodeState;
   nodeName?: string | null;
@@ -66,13 +73,33 @@ export default function TerminalSection({
   terminalSpectating?: boolean;
   detailsPane: ReactNode;
   completion: TerminalCompletion;
+  /** The `Terminal | Conversation` tabs at the head of the session zone (CORE-363). */
+  sessionTabs?: ReactNode;
+  /** The Mode Conversation's thread: shown in the terminal's place, which is
+   *  then not mounted. `null`: the terminal, laid out per `terminalView`. */
+  conversation?: ReactNode;
+  /** The Réponse box at the foot of the session zone, under the Conversation
+   *  (CORE-365); `null` when the iteration on screen does not take one. */
+  reply?: ReactNode;
 }) {
   // #44: the « Terminal agrandi ». The terminal's own wrapper switches to
   // `position: fixed` (same element, same React parent, no portal), so the
   // xterm instance and its WebSocket survive the round trip; the existing
   // ResizeObserver resizes the grid both ways.
-  const expanded = terminalView === "expanded";
+  // The Conversation hides the terminal: it is the Conversation that enlarges
+  // then (CORE-354), the session zone lifted over the app, its reply box with it.
+  const expanded = terminalView === "expanded" && !conversation;
+  const conversationExpanded = terminalView === "expanded" && !!conversation;
   const collapse = useCallback(() => setTerminalView("split"), [setTerminalView]);
+  const toggleExpanded = useCallback(
+    () => setTerminalView((v) => (v === "expanded" ? "split" : "expanded")),
+    [setTerminalView],
+  );
+  // CORE-354: the session's tools sit right of the tabs, in this slot: the
+  // terminal hands its own to it, the Conversation renders its own there.
+  const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const threadCopy = useThreadCopy(threadRef);
   // « Fichier importé en cours de Run »: the files dropped on the terminal (or
   // `[]` from its Import button) while the import modal is open.
   const [importFiles, setImportFiles] = useState<File[] | null>(null);
@@ -91,13 +118,39 @@ export default function TerminalSection({
     onBackdropPointerDown,
     onBackdropPointerUp,
   } = useEnlargedTerminal(expanded, collapse, importFiles !== null);
+  const {
+    frameRef: sessionZoneRef,
+    onFramePointerDownCapture: onZonePointerDownCapture,
+    onBackdropPointerDown: onZoneBackdropPointerDown,
+    onBackdropPointerUp: onZoneBackdropPointerUp,
+  } = useEnlargedTerminal(conversationExpanded, collapse, importFiles !== null, true);
   const closeImport = useCallback(() => {
     setImportFiles(null);
-    // Back to the agent's input, where a sent text waits for Enter.
-    frameRef.current
-      ?.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea")
-      ?.focus();
-  }, [frameRef]);
+    // Back to the agent's input, where a sent text waits for Enter; under the
+    // Conversation, to its reply box, else to the Import button.
+    const xtermInput = frameRef.current?.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    const zone = sessionZoneRef.current;
+    const fallback =
+      zone?.querySelector<HTMLTextAreaElement>('[data-testid="reply-input"]') ??
+      zone?.querySelector<HTMLElement>('[data-testid="term-import"]');
+    (xtermInput ?? fallback)?.focus();
+  }, [frameRef, sessionZoneRef]);
+
+  // The import window: the terminal's frame holds it (the enlarged terminal's
+  // keyboard is the window's while open), the session zone under the
+  // Conversation.
+  const importModal = importFiles !== null && (
+        <ImportFilesModal
+          runId={runId}
+          nodeId={node.node_id}
+          iter={node.iter}
+          session={sessionName}
+          initialFiles={importFiles}
+          blockedReason={importReason}
+          sendBlockedReason={terminalSpectating ? SEND_NEEDS_CONTROL : null}
+          onClose={closeImport}
+        />
+      );
 
   // One element in both modes (only its classes change), so the terminal under
   // it is never remounted. Fixed positioning needs no ancestor with a
@@ -132,9 +185,8 @@ export default function TerminalSection({
         <TmuxTerminal
           session={sessionName}
           expanded={expanded}
-          onExpand={() =>
-            setTerminalView((v) => (v === "expanded" ? "split" : "expanded"))
-          }
+          onExpand={toggleExpanded}
+          toolsTarget={sessionTabs && !expanded ? toolsSlot : undefined}
           toolbarIdentity={
             expanded ? (
               <EnlargedTerminalIdentity node={node} nodeName={nodeName} iter={selectedIter} />
@@ -171,20 +223,38 @@ export default function TerminalSection({
           popoverRef={popoverRef}
         />
       )}
-      {importFiles !== null && (
-        <ImportFilesModal
-          runId={runId}
-          nodeId={node.node_id}
-          iter={node.iter}
-          session={sessionName}
-          initialFiles={importFiles}
-          blockedReason={importReason}
-          sendBlockedReason={terminalSpectating ? SEND_NEEDS_CONTROL : null}
-          onClose={closeImport}
-        />
-      )}
+      {!conversation && importModal}
     </div>
   );
+
+  // CORE-354: the Conversation's tools, the same buttons as the terminal's,
+  // acting on the thread: its selection, its full screen. No OS terminal here:
+  // it opens the agent's TUI on the daemon's machine, a gesture of the Terminal.
+  const conversationTools = conversation ? (
+    <SessionTools
+      onImport={isArchived ? undefined : () => setImportFiles([])}
+      importDisabledReason={importReason}
+      hasSelection={threadCopy.hasSelection}
+      copyFeedback={threadCopy.copyFeedback}
+      onCopy={threadCopy.copy}
+      copyKbd="Ctrl+C"
+      expanded={conversationExpanded}
+      onExpand={toggleExpanded}
+      expandLabels={CONVERSATION_EXPAND_LABELS}
+    />
+  ) : null;
+  // The tabs' row: the tabs, then the tools of the tab on screen.
+  const sessionHead = (withTools: boolean) =>
+    sessionTabs ? (
+      <div className="ri-session__head" data-testid="session-head">
+        {sessionTabs}
+        {withTools && (
+          <span className="ri-session__tools" ref={setToolsSlot} data-testid="session-tools">
+            {conversationTools}
+          </span>
+        )}
+      </div>
+    ) : null;
 
   // #44: the dimmed backdrop, a sibling under the frame. Not interactive beyond
   // closing: press and release must both land on it.
@@ -196,6 +266,14 @@ export default function TerminalSection({
       onPointerDown={onBackdropPointerDown}
       onPointerUp={onBackdropPointerUp}
     />
+  ) : conversationExpanded ? (
+    <div
+      className="fixed inset-0 z-40"
+      style={OVERLAY_BACKDROP}
+      data-testid="terminal-overlay-backdrop"
+      onPointerDown={onZoneBackdropPointerDown}
+      onPointerUp={onZoneBackdropPointerUp}
+    />
   ) : null;
 
   // Minimized view (#346): the session has ended, so prioritise the
@@ -206,12 +284,13 @@ export default function TerminalSection({
   // prompt); for a settled session the WS points at a dead session, so
   // NOT mounting it is harmless and avoids a pointless attach. Isolating
   // `minimized` leaves the live path (split / expanded) fully intact.
-  if (terminalView === "minimized") {
+  if (terminalView === "minimized" && !conversation) {
     return (
       <div
         className="flex min-h-0 flex-1 flex-col"
         data-testid="terminal-minimized"
       >
+        {sessionHead(false)}
         <button
           type="button"
           onClick={() => setTerminalView("split")}
@@ -244,11 +323,32 @@ export default function TerminalSection({
       className="min-h-0 flex-1"
       // The overlay lives inside this group: without this, a drag across the
       // hidden separator would resize the split underneath.
-      disabled={expanded}
+      disabled={expanded || conversationExpanded}
     >
       <ResizablePanel id="terminal" defaultSize={45} minSize="100px">
         {backdrop}
-        {terminalPane}
+        <div
+          ref={sessionZoneRef}
+          className={
+            conversationExpanded
+              ? "ri-session fixed inset-4 z-[41] overflow-hidden rounded border bg-surface-1"
+              : "ri-session"
+          }
+          // `height: auto`: the inset sizes the frame, not `.ri-session`'s 100%.
+          style={conversationExpanded ? { boxShadow: OVERLAY_SHADOW, height: "auto" } : undefined}
+          data-testid={conversationExpanded ? "conversation-fullsize" : "session-zone"}
+          role={conversationExpanded ? "dialog" : undefined}
+          aria-modal={conversationExpanded ? true : undefined}
+          aria-label={conversationExpanded ? `Conversation of ${nodeName ?? node.node_id}` : undefined}
+          onPointerDownCapture={onZonePointerDownCapture}
+        >
+          {sessionHead(true)}
+          <div className="ri-session__body" ref={threadRef}>
+            {conversation ?? terminalPane}
+          </div>
+          {reply}
+          {conversation && importModal}
+        </div>
       </ResizablePanel>
       <ResizableHandle />
       <ResizablePanel id="details" defaultSize={55} minSize="100px">

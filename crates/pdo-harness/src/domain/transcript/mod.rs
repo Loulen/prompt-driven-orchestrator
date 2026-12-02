@@ -27,6 +27,7 @@ mod copilot;
 mod diff;
 mod index;
 mod pi;
+mod question;
 mod search;
 
 use serde::Serialize;
@@ -38,6 +39,7 @@ pub(crate) use copilot::records as copilot_records;
 pub use diff::{diff_of, diff_stat, DiffLine, DiffOp, DiffStat};
 pub use index::{tool_detail, ToolSpans, TranscriptIndex};
 pub(crate) use pi::records as pi_records;
+pub use question::{LastQuestion, NativeQuestion, QuestionItem, QuestionOption};
 pub use search::{
     snippet, IndexSearch, Needle, Snippet, TranscriptHit, SNIPPET_AFTER, SNIPPET_BEFORE,
 };
@@ -76,6 +78,18 @@ pub enum TranscriptRecord {
         call_id: String,
         output: String,
         is_error: bool,
+    },
+    /// The tool call `call_id` is the harness's native question tool: the
+    /// questions it put to the user (CORE-366).
+    Question {
+        call_id: String,
+        questions: Vec<QuestionItem>,
+    },
+    /// What the user answered to the native question `call_id`, keyed by
+    /// question text.
+    QuestionAnswers {
+        call_id: String,
+        answers: Vec<(String, String)>,
     },
 }
 
@@ -125,6 +139,11 @@ pub enum TranscriptEntry {
         #[ts(optional)]
         #[serde(skip_serializing_if = "Option::is_none")]
         diff: Option<DiffStat>,
+        /// The call is the harness's native question tool: its questions,
+        /// and the answers once given (CORE-366).
+        #[ts(optional)]
+        #[serde(skip_serializing_if = "Option::is_none")]
+        question: Option<NativeQuestion>,
         #[ts(optional)]
         #[serde(skip_serializing_if = "Option::is_none")]
         at: Option<String>,
@@ -266,5 +285,7 @@ pub(crate) fn str_field(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
+#[cfg(test)]
+mod question_tests;
 #[cfg(test)]
 mod tests;

@@ -10,7 +10,8 @@
  *
  * Alert on a **live** transition to a human wait:
  * - `node_awaiting_user` of cause `declared` (the agent ran `pdo wait-user`),
- *   `harness_dialog` (the harness asks at start, CORE-400) or
+ *   `harness_dialog` (the harness asks at start, CORE-400),
+ *   `turn_ended` (the harness signalled the turn end of an interactive node) or
  *   `completion_not_released` (the daemon refused an unreleased completion);
  * - an incident park: `node_interrupted` or `run_interrupted`.
  *
@@ -35,7 +36,7 @@ export const SOUND_THROTTLE_MS = 10_000;
 export type AlertPermission = "default" | "granted" | "denied" | "insecure" | "unavailable";
 
 /** Why the node or the Run waits: one notification text and one chime each. */
-export type WaitingReason = "question" | "declared" | "completion" | "incident";
+export type WaitingReason = "question" | "declared" | "turn" | "completion" | "incident";
 
 /** A live transition to a human wait, read off one `/ws` event. */
 export interface WaitingTransition {
@@ -89,6 +90,7 @@ export function waitingTransitionOf(msg: WsMessage): WaitingTransition | null {
       const message = payloadString(payload, "message");
       return { ...base, reason: message ? "question" : "declared", message };
     }
+    if (cause === "turn_ended") return { ...base, reason: "turn", message: null };
     if (cause === "completion_not_released") return { ...base, reason: "completion", message: null };
     // `children_pending`, `child_awaiting`, any later cause: no human wait.
     return null;
@@ -221,6 +223,10 @@ export function buildNotificationSpec(transition: WaitingTransition, labels: Wai
     case "declared":
       title = `${node} is waiting for you`;
       body = `${run} · Waiting for your answer`;
+      break;
+    case "turn":
+      title = `${node} is waiting for you`;
+      body = `${run} · The agent finished its turn`;
       break;
     case "completion":
       title = `${node} is done, waiting for your go`;

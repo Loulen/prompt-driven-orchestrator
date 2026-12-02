@@ -19,8 +19,8 @@ use pdo_pipeline::adapters::self_writes::SelfWrites;
 use pdo_pipeline::application::ports::SkillBank;
 
 use super::ports::{
-    DeclaredWaits, EventStore, InstanceSettings, LiveFacts, ManagerSessions, NodeSkills,
-    PipelineTriggers, Projects, RunDirWatch, RunPages, SourcePipelines,
+    BuildCaches, DeclaredWaits, EventStore, InstanceSettings, LiveFacts, ManagerSessions,
+    NodeSkills, PipelineTriggers, Projects, RunDirWatch, RunPages, SourcePipelines,
 };
 use super::read_run::ReadRun;
 use crate::domain::presence::ConnectionId;
@@ -73,6 +73,8 @@ pub struct RunsPorts {
     pub pipeline_triggers: Arc<dyn PipelineTriggers>,
     /// Asked before every gesture of an actor, never before a transition.
     pub extensions: Arc<dyn ExtensionHost>,
+    /// The Runner's Purge des caches (the embedded one: `adapters::fs_build_caches`).
+    pub build_caches: Arc<dyn BuildCaches>,
 }
 
 /// The daemon's knobs the context reads.
@@ -123,6 +125,7 @@ pub struct Runs {
     pub(crate) source_pipelines: Arc<dyn SourcePipelines>,
     pub(crate) pipeline_triggers: Arc<dyn PipelineTriggers>,
     extensions: Arc<dyn ExtensionHost>,
+    pub(crate) build_caches: Arc<dyn BuildCaches>,
     pub(crate) repo_root: PathBuf,
     pub(crate) port: u16,
     /// Serializes admission so the slot check is atomic check-and-reserve. A
@@ -175,6 +178,9 @@ pub struct Runs {
     pub(crate) stream_liveness: std::sync::RwLock<StreamLiveness>,
     /// The Tentatives watched for their harness's dialog (CORE-400).
     dialog_watch: crate::application::harness_dialog::DialogWatch,
+    /// The last measurement of the Runs' footprints on the disk, and the
+    /// loop's early wake (the *Santé du disque*).
+    pub(crate) disk: super::disk_health::measure::DiskMeasures,
 }
 
 impl Runs {
@@ -198,6 +204,7 @@ impl Runs {
             source_pipelines,
             pipeline_triggers,
             extensions,
+            build_caches,
         } = ports;
         let run_names = Arc::new(RunNameBook::default());
         let run_projects = Arc::new(RunProjects::default());
@@ -236,6 +243,7 @@ impl Runs {
             source_pipelines,
             pipeline_triggers,
             extensions,
+            build_caches,
             repo_root: options.repo_root.clone(),
             port: options.daemon_port,
             admission_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -250,6 +258,7 @@ impl Runs {
             stream_ends: Default::default(),
             stream_liveness: Default::default(),
             dialog_watch: Default::default(),
+            disk: Default::default(),
             options,
         })
     }

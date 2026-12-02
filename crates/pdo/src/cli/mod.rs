@@ -75,12 +75,22 @@ pub enum Commands {
     /// its run turn `awaiting_user`, the message is shown on the run's banner.
     /// Accepted on any node with a live session; refused (exit 3) on a `script`
     /// node or without a live session; a repeat is a no-op. The wait lifts when
-    /// the user answers in the PDO terminal (Enter) or releases completion.
+    /// the user answers in the PDO terminal (Enter), from the node's panel, or
+    /// releases completion.
     WaitUser {
         /// The question you are waiting on, shown verbatim on the banner
         /// (capped at 100 characters).
         #[arg(long)]
         message: Option<String>,
+        /// A proposed answer, repeatable: the node's panel shows each as a
+        /// button; one click sends it to you as the user's message (at most 8,
+        /// each capped at 80 characters).
+        #[arg(long, value_name = "CHOICE", conflicts_with_all = ["hook", "lift", "turn_ended"])]
+        option: Vec<String>,
+        /// The user may pick several `--option`s: they reach you together, one
+        /// message, joined by « , ». Refused (exit 3) without an `--option`.
+        #[arg(long, conflicts_with_all = ["hook", "lift", "turn_ended"])]
+        multi: bool,
         /// Run by the harness's hook before its native question tool: the
         /// banner is read off the hook's JSON input on stdin (CORE-349). Not
         /// for agents.
@@ -91,6 +101,11 @@ pub enum Commands {
         /// for agents.
         #[arg(long, hide = true, conflicts_with_all = ["message", "hook"])]
         lift: bool,
+        /// Run by the harness's hook on a turn end: an interactive node now
+        /// waits on its user, unless it already waits (CORE-364). Not for
+        /// agents.
+        #[arg(long, hide = true, conflicts_with_all = ["message", "hook", "lift"])]
+        turn_ended: bool,
     },
     /// Graceful no-op: there is legitimately nothing to do, so end the run as
     /// `skipped` instead of `failed`. Use when the input/pool is empty, NOT for
@@ -141,6 +156,15 @@ pub enum Commands {
         /// because a failed janitor Run leaks its own worktree.
         #[arg(long, default_value_t = 40)]
         budget_secs: u64,
+    },
+    /// Show the disk health of the Runs (`GET /disk/health`): each filesystem
+    /// that holds Runs (free space, % used, level ok/warn/critical) and the
+    /// footprint of each non-archived Run, largest first, with its build
+    /// caches. Read-only; exits 0 whatever the level.
+    Disk {
+        /// Print the JSON of `GET /disk/health` (`pdo disk --json | jq .level`).
+        #[arg(long)]
+        json: bool,
     },
     /// Manage the persistent OS service unit for the daemon.
     ///
@@ -449,6 +473,14 @@ mod tests {
     #[test]
     fn cli_fail_requires_reason() {
         assert!(Cli::try_parse_from(["pdo", "fail"]).is_err());
+    }
+
+    #[test]
+    fn cli_parses_disk() {
+        let cli = Cli::try_parse_from(["pdo", "disk"]).unwrap();
+        assert!(matches!(cli.command, Commands::Disk { json: false }));
+        let cli = Cli::try_parse_from(["pdo", "disk", "--json"]).unwrap();
+        assert!(matches!(cli.command, Commands::Disk { json: true }));
     }
 
     #[test]

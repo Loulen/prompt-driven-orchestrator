@@ -20,6 +20,9 @@ function replyHint(terminalLive: boolean, terminalSpectating: boolean, live: str
  * - `declared` (A1/A2): « Question » and the agent's message verbatim; the
  *   Enter hint (the frozen-pane hint when no live socket, A4; « take control
  *   to reply » for a spectator, #870);
+ * - `turn_ended` (CORE-364): the harness signalled the turn end of an
+ *   interactive node — « The agent finished its turn and waits for you », no
+ *   detail text;
  * - `completion_not_released` (A3): « Done, awaiting approval » and Show
  *   Approve, which brings Approve ▾ to the screen and rings it;
  * - `child_awaiting` (C): « A child run is waiting for you » and Open, NO
@@ -81,6 +84,9 @@ export default function AwaitingBanner({
       : terminalSpectating
         ? "Another browser has control: take control to reply in the terminal."
         : "Not done yet? Reply in the terminal and press Enter: the agent keeps working.";
+  } else if (cause === "turn_ended") {
+    title = "The agent finished its turn and waits for you";
+    hint = "Read its message above the reply box and answer there.";
   } else if (cause === "child_awaiting") {
     title = "A child run is waiting for you";
     text = awaiting?.message ?? "answer it there";

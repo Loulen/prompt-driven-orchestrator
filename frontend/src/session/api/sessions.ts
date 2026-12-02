@@ -1,9 +1,12 @@
 // The session context's routes: the status bar's gauges, a node's pane, the
 // OS terminal pop-outs, the run shell, a text written into a node's input and
-// the Zoom du terminal. The terminal itself is the
+// the Zoom du terminal, the answer to a native question. The terminal itself is the
 // `WS /sessions/<session>/pty` bridge (see `components/TmuxTerminal`).
 
 import type { DaemonStatus } from "../../platform/model/daemon";
+import type { NativeAnswerRequest } from "../../shared/generated/NativeAnswerRequest";
+import type { NativeAnswerResponse } from "../../shared/generated/NativeAnswerResponse";
+import type { ReplyResponse } from "../../shared/generated/ReplyResponse";
 import type { TerminalTextResponse } from "../../shared/generated/TerminalTextResponse";
 import type { TerminalZoomResponse } from "../../shared/generated/TerminalZoomResponse";
 import { request } from "../../shared/http/client";
@@ -85,6 +88,34 @@ export function sendTextToNodeTerminal(
     "POST",
     `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/terminal-text`,
     { body: { iter, text, poste: posteId() }, label: "Sending to terminal" },
+  );
+}
+
+/** Answer the native question waiting in a node's session (CORE-366): the
+ *  daemon types the keys that pick the options in its dialog. A refusal
+ *  (`409 already_answered`, `not_held`…) is the caller's to say. */
+export function answerNativeQuestion(
+  runId: string,
+  nodeId: string,
+  body: NativeAnswerRequest,
+): Promise<NativeAnswerResponse> {
+  return request<NativeAnswerResponse>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/native-question/answer`,
+    { body, label: "Answering the question" },
+  );
+}
+
+/** The Réponse (CORE-365): `text` pasted **and submitted** into the session of
+ *  a node's iteration, as the user's message — during a wait (which it lifts)
+ *  or the agent's turn (queued). A spectator may send it: it takes no control,
+ *  and the answer says whether another poste keeps the terminal. A refusal
+ *  (`4xx`) is the caller's to say, at the gesture. */
+export function replyToNode(runId: string, nodeId: string, iter: number, text: string): Promise<ReplyResponse> {
+  return request<ReplyResponse>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/reply`,
+    { body: { iter, text, poste: posteId() }, label: "Sending the reply", quietOn: [400, 403, 404, 409] },
   );
 }
 

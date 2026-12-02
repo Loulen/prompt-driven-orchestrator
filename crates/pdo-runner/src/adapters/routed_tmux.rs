@@ -115,6 +115,10 @@ impl Tmux for RoutedTmux {
         self.of(name).press_enter(name)
     }
 
+    fn send_keystroke(&self, name: &str, key: &pdo_harness::probes::Keystroke) -> bool {
+        self.of(name).send_keystroke(name, key)
+    }
+
     fn attach_argv(&self, name: &str, ignore_size: bool) -> Vec<String> {
         self.of(name).attach_argv(name, ignore_size)
     }

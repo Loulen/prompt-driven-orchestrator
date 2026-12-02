@@ -130,7 +130,8 @@ pub struct NodeState {
 #[ts(export)]
 pub struct AwaitingInfo {
     /// `declared` (`pdo wait-user`), `completion_not_released` (a refused
-    /// `pdo complete` on an unreleased interactive node), `children_pending`
+    /// `pdo complete` on an unreleased interactive node), `turn_ended` (the
+    /// harness signalled the turn end of an interactive node), `children_pending`
     /// (the orchestrator binding marker, ADR-0064), `child_awaiting` (derived
     /// on read from an awaiting child run, never written to this run's log) or
     /// `harness_dialog` (the harness blocks on a dialog at start, CORE-400).
@@ -148,6 +149,15 @@ pub struct AwaitingInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub child_run_id: Option<String>,
+    /// The answers the agent proposes with a `declared` wait (`pdo wait-user
+    /// --option`, CORE-367): chips above the Réponse box. Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub options: Vec<String>,
+    /// The user may pick several [`Self::options`], sent together (`--multi`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub multi: bool,
     /// The harness's dialog the node is blocked on, for the `harness_dialog`
     /// cause only (CORE-400): its banner's title and tooltip; `message` is its
     /// text.
@@ -174,6 +184,8 @@ pub struct AwaitingDialog {
 /// Cause slugs of [`AwaitingInfo`].
 pub const AWAITING_CAUSE_DECLARED: &str = "declared";
 pub const AWAITING_CAUSE_COMPLETION_NOT_RELEASED: &str = "completion_not_released";
+/// The harness signalled the turn end of an interactive node (CORE-364).
+pub const AWAITING_CAUSE_TURN_ENDED: &str = "turn_ended";
 pub const AWAITING_CAUSE_CHILD_AWAITING: &str = "child_awaiting";
 /// The node's harness shows a dialog only a person may answer (CORE-400).
 pub const AWAITING_CAUSE_HARNESS_DIALOG: &str = "harness_dialog";

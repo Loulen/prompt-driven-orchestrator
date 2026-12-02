@@ -1,0 +1,68 @@
+/**
+ * A native question in the Mode Conversation (CONTEXT.md « Question native »,
+ * CORE-366): where its card stands, and what a person's picks send. Pure: no
+ * store, no request.
+ */
+
+import type { NativeAnswer } from "../../shared/generated/NativeAnswer";
+import type { NativeQuestionItem } from "../../shared/generated/NativeQuestionItem";
+import type { NodeState } from "../../shared/generated/NodeState";
+import type { TranscriptToolStatus } from "../../shared/generated/TranscriptToolStatus";
+
+/**
+ * What a question card shows:
+ * - `open`: the dialog waits and PDO's hook holds the wait — the card answers it;
+ * - `terminal`: the dialog waits but no wait of PDO holds it — answer it in the terminal;
+ * - `answered`: the answers, read-only (given here or at the terminal);
+ * - `closed`: the dialog closed without an answer (cancelled, or the session ended).
+ */
+export type QuestionCardState = "open" | "terminal" | "answered" | "closed";
+
+export function questionCardState(
+  call: { status: TranscriptToolStatus; answered: boolean },
+  node: Pick<NodeState, "status" | "iter" | "awaiting"> | undefined,
+  selectedIter: number,
+  live: boolean,
+): QuestionCardState {
+  if (call.answered) return "answered";
+  if (call.status !== "pending" || !live || !node || node.iter !== selectedIter) return "closed";
+  const held = node.status === "awaiting_user" && (node.awaiting?.cause ?? "declared") === "declared";
+  return held ? "open" : "terminal";
+}
+
+/** A person's picks on one question: the options checked, the text of « Other ». */
+export interface QuestionPick {
+  choices: number[];
+  other: string;
+}
+
+export const NO_PICK: QuestionPick = { choices: [], other: "" };
+
+/**
+ * `pick` after a click on option `option` of `question`: a single choice
+ * takes it alone (and drops the text, one answer only), a multiple choice
+ * toggles it.
+ */
+export function clickOption(question: NativeQuestionItem, pick: QuestionPick, option: number): QuestionPick {
+  if (!question.multi_select) return { choices: [option], other: "" };
+  const choices = pick.choices.includes(option)
+    ? pick.choices.filter((c) => c !== option)
+    : [...pick.choices, option].sort((a, b) => a - b);
+  return { ...pick, choices };
+}
+
+/** `pick` once « Other » reads `text`: on a single choice, the text replaces the option. */
+export function typeOther(question: NativeQuestionItem, pick: QuestionPick, text: string): QuestionPick {
+  if (!question.multi_select && text.trim() !== "") return { choices: [], other: text };
+  return { ...pick, other: text };
+}
+
+/** What « Submit answers » sends, or `null` while a question has no answer. */
+export function nativeAnswers(questions: readonly NativeQuestionItem[], picks: readonly QuestionPick[]): NativeAnswer[] | null {
+  const answers = questions.map((_, i) => {
+    const pick = picks[i] ?? NO_PICK;
+    const other = pick.other.trim();
+    return other ? { choices: pick.choices, other } : { choices: pick.choices };
+  });
+  return answers.every((a) => a.choices.length > 0 || a.other) ? answers : null;
+}

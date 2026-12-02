@@ -271,6 +271,13 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
             Reply::ok(tmux.paste_without_enter(session, &text))
         }
         SessionOp::PressEnter => Reply::ok(tmux.press_enter(session)),
+        SessionOp::SendKey { key } => Reply::ok(
+            pdo_harness::probes::Keystroke::named(&key)
+                .is_some_and(|key| tmux.send_keystroke(session, &key)),
+        ),
+        SessionOp::TypeText { text } => {
+            Reply::ok(tmux.send_keystroke(session, &pdo_harness::probes::Keystroke::Text(text)))
+        }
         SessionOp::ReapNode {
             run_id,
             node_id,

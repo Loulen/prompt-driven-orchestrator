@@ -156,6 +156,17 @@ impl Tmux for RemoteTmux {
         self.flag(name, SessionOp::PressEnter)
     }
 
+    fn send_keystroke(&self, name: &str, key: &pdo_harness::probes::Keystroke) -> bool {
+        use pdo_harness::probes::Keystroke;
+        let op = match key {
+            Keystroke::Key(key) => SessionOp::SendKey {
+                key: key.to_string(),
+            },
+            Keystroke::Text(text) => SessionOp::TypeText { text: text.clone() },
+        };
+        self.flag(name, op)
+    }
+
     /// Never run: the PTY bridge opens such a session's terminal through its
     /// Runner. An attach of it here would say so.
     fn attach_argv(&self, name: &str, _ignore_size: bool) -> Vec<String> {

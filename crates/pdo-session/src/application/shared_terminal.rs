@@ -297,6 +297,19 @@ impl SharedTerminalRegistry {
         presence.latest_driving(&poste).map(|c| c.actor.clone())
     }
 
+    /// Whether a poste other than `poste` drives `session` (its pilot, or the
+    /// one poste of a solo terminal): a text sent from `poste` reaches a pane
+    /// someone else has the hand on. `false` while no one drives it; a request
+    /// from no poste (`None`) sees any driver as someone else.
+    pub fn driven_elsewhere(&self, session: &str, poste: Option<&str>) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .sessions
+            .get(session)
+            .and_then(|presence| presence.driver())
+            .is_some_and(|driver| Some(driver.as_str()) != poste)
+    }
+
     /// The pilot of `session` when `poste` watches it as a spectator; `None`
     /// when `poste` pilots it, is alone on it, or does not show it.
     pub fn spectated_pilot(&self, session: &str, poste: &str) -> Option<Pilot> {
@@ -445,6 +458,22 @@ mod tests {
         assert_eq!(reg.driver("s"), Some(named("alice")));
         reg.leave("s", alice.m.id);
         assert_eq!(reg.driver("s"), None);
+    }
+
+    #[test]
+    fn a_terminal_is_driven_elsewhere_when_another_poste_has_the_hand() {
+        let reg = SharedTerminalRegistry::default();
+        assert!(!reg.driven_elsewhere("s", Some("A")), "nobody shows it");
+        assert!(!reg.driven_elsewhere("s", None));
+        let _alice = join_as(&reg, "A", named("alice"));
+        assert!(!reg.driven_elsewhere("s", Some("A")), "solo: A drives");
+        assert!(reg.driven_elsewhere("s", Some("B")), "B does not show it");
+        assert!(reg.driven_elsewhere("s", None), "a request from no poste");
+        let bob = join_as(&reg, "B", named("bob"));
+        assert!(reg.driven_elsewhere("s", Some("B")), "B spectates");
+        assert!(reg.take_control("s", bob.m.id));
+        assert!(!reg.driven_elsewhere("s", Some("B")));
+        assert!(reg.driven_elsewhere("s", Some("A")));
     }
 
     #[test]

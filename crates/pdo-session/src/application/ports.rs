@@ -46,6 +46,13 @@ pub trait Tmux: Send + Sync {
     /// the harness preflight resolved the binary on (#661, ADR-0055).
     fn session_path(&self) -> String;
 
+    /// Whether a new session inherits `name` from the environment tmux hands
+    /// it (the daemon's own, which started the server), set even to the empty
+    /// string. What the core exports never overwrites such a choice.
+    fn inherits_var(&self, name: &str) -> bool {
+        std::env::var_os(name).is_some()
+    }
+
     /// A new session running the bash `script`, then mouse mode on. The script
     /// never reaches an argv (it may export secrets): the adapter hands it to
     /// `bash` through a private file. `what` names the session kind in the
@@ -114,6 +121,11 @@ pub trait Tmux: Send + Sync {
     /// Press Enter in the session, as a person submitting what its input
     /// holds. `false` when tmux refused it.
     fn press_enter(&self, name: &str) -> bool;
+
+    /// Press one key, or type one text literally, in the session — a person's
+    /// keystroke in a TUI dialog (CORE-366: the answer to a native question).
+    /// `false` when tmux refused it.
+    fn send_keystroke(&self, name: &str, key: &pdo_harness::probes::Keystroke) -> bool;
 
     /// The argv that attaches a client to the session from a terminal: the PTY
     /// bridge runs it, `ignore_size` for a spectator (#867, ADR-0075).
@@ -367,6 +379,30 @@ pub trait RunProjects: Send + Sync {
     fn projects_of_hosted(&self, _session: &str) -> Vec<String> {
         Vec::new()
     }
+}
+
+/// What a node iteration's transcript says of its latest native question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuestionLookup {
+    /// PDO reads no transcript for it (no agent, a harness with no reader).
+    NoTranscript,
+    /// Read with the `harness` that wrote it; `last` is `None` when no native
+    /// question was ever asked.
+    Read {
+        harness: String,
+        last: Option<pdo_harness::transcript::LastQuestion>,
+    },
+}
+
+/// The native questions of a node's transcript (CORE-366), implemented by
+/// the `run` side, which locates the transcript.
+pub trait NodeQuestions: Send + Sync {
+    fn last_question<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+    ) -> BoxFuture<'a, Result<QuestionLookup, String>>;
 }
 
 /// No Run is in any Projet: a use case's Projets until it is given its own.

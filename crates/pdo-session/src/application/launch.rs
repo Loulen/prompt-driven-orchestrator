@@ -9,7 +9,8 @@ use tracing::info;
 use crate::application::ports::Tmux;
 use crate::domain::launch::LIBASSIST_HOOK_SETTINGS_JSON;
 use crate::domain::launch::{
-    build_resume_script_with, build_tmux_script, build_tmux_script_with, SandboxWrap, SessionTail,
+    build_cache_env, build_resume_script_with, build_tmux_script, build_tmux_script_with,
+    SandboxWrap, SessionTail, RUSTC_WRAPPER, SCCACHE,
 };
 use crate::domain::libassist::LIBASSIST_ENV_ID;
 
@@ -82,6 +83,7 @@ pub fn spawn(
     // the pure builder — the goldens stay hermetic, the live session inherits the
     // very PATH the preflight resolved the harness on.
     let session_path = tmux.session_path();
+    let node_env = node_env(tmux, &session_path, sandbox.is_some(), extension_env);
     let script = build_tmux_script_with(
         run_id,
         node_id,
@@ -93,12 +95,44 @@ pub fn spawn(
         tail,
         sandbox,
         settings_path.as_deref(),
-        extension_env,
+        &node_env,
     );
     tmux.new_session(session_name, working_dir, &script, None)?;
 
     info!("Spawned tmux session: {session_name}");
     Ok(())
+}
+
+/// What a Node's session exports on top of the core's variables: the
+/// build-cache variables ([`build_cache_env`], an execution operation of the
+/// embedded Runner), then the extensions' (`extension_env`). Exported after,
+/// an extension's `RUSTC_WRAPPER` wins over the one the core would set.
+fn node_env(
+    tmux: &dyn Tmux,
+    session_path: &str,
+    sandboxed: bool,
+    extension_env: &[(String, String)],
+) -> Vec<(String, String)> {
+    let mut env = build_cache_env(
+        sandboxed,
+        tmux.inherits_var(RUSTC_WRAPPER),
+        sccache_on(session_path),
+    );
+    env.extend_from_slice(extension_env);
+    env
+}
+
+/// Whether sccache is on the `PATH` the session runs with: `session_path`, or
+/// when it is empty (the session then keeps the one tmux hands it) the
+/// daemon's own.
+fn sccache_on(session_path: &str) -> bool {
+    let inherited = std::env::var("PATH").unwrap_or_default();
+    let path = if session_path.is_empty() {
+        inherited.as_str()
+    } else {
+        session_path
+    };
+    !path.is_empty() && pdo_harness::adapters::binary_path::path_contains_binary(path, SCCACHE)
 }
 
 /// Write the `{settings}` file `harness` takes for `(node, iter)` beside its
@@ -287,6 +321,7 @@ pub fn resume(
     // interactive PATH the preflight resolves on, so a resurrected node does not hit
     // the `command not found` a bare service PATH would produce.
     let session_path = tmux.session_path();
+    let node_env = node_env(tmux, &session_path, sandbox.is_some(), extension_env);
     let script = build_resume_script_with(
         run_id,
         node_id,
@@ -299,7 +334,7 @@ pub fn resume(
         tmux_cmd_override,
         sandbox,
         settings_path.as_deref(),
-        extension_env,
+        &node_env,
     );
     tmux.new_session(session_name, working_dir, &script, Some("resume"))?;
 
@@ -316,9 +351,13 @@ mod tests {
     use crate::domain::names::node_session_name;
 
     /// A tmux that records the sessions it is asked to create and runs nothing.
+    /// Its sessions run on `path` (`/usr/bin:/bin` when unset) and inherit the
+    /// variables of `inherited`, whatever the test process carries.
     #[derive(Default)]
     struct Recorder {
         created: Mutex<Vec<(String, String)>>,
+        path: Option<String>,
+        inherited: HashSet<String>,
     }
 
     impl Tmux for Recorder {
@@ -326,7 +365,10 @@ mod tests {
             "pdo-test"
         }
         fn session_path(&self) -> String {
-            "/usr/bin:/bin".into()
+            self.path.clone().unwrap_or_else(|| "/usr/bin:/bin".into())
+        }
+        fn inherits_var(&self, name: &str) -> bool {
+            self.inherited.contains(name)
         }
         fn new_session(
             &self,
@@ -365,6 +407,10 @@ mod tests {
         fn press_enter(&self, _name: &str) -> bool {
             false
         }
+
+        fn send_keystroke(&self, _name: &str, _key: &pdo_harness::probes::Keystroke) -> bool {
+            true
+        }
         fn attach_argv(&self, _name: &str, _ignore_size: bool) -> Vec<String> {
             Vec::new()
         }
@@ -374,6 +420,108 @@ mod tests {
         fn set_client_ignore_size(&self, _client_pid: u32, _ignore_size: bool) -> bool {
             false
         }
+    }
+
+    /// A directory holding an executable `sccache` that does nothing.
+    fn fake_sccache_dir() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("sccache");
+        std::fs::write(&bin, "#!/bin/sh\nexit 0\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        dir
+    }
+
+    /// The script a `script` node's session runs, its catalogue holding
+    /// `PDO_OUTPUT_OUT`, on `tmux`.
+    fn spawn_script(tmux: &Recorder, sandbox: Option<&SandboxWrap<'_>>) -> String {
+        let wd = tempfile::tempdir().unwrap();
+        let env = vec![("PDO_OUTPUT_OUT".to_string(), "/a/out.md".to_string())];
+        spawn(
+            tmux,
+            &node_session_name("run-sc", "s", 1),
+            "env > \"$PDO_OUTPUT_OUT\"",
+            wd.path(),
+            "run-sc",
+            "s",
+            1,
+            6172,
+            None,
+            SessionTail::Script {
+                timeout_secs: 60,
+                env: &env,
+            },
+            sandbox,
+            false,
+            &[],
+        )
+        .unwrap();
+        let script = tmux.created.lock().unwrap()[0].1.clone();
+        assert!(script.contains("export PDO_OUTPUT_OUT="), "{script}");
+        script
+    }
+
+    #[test]
+    fn a_node_session_wraps_rustc_with_sccache_found_on_its_path() {
+        let bin = fake_sccache_dir();
+        let tmux = Recorder {
+            path: Some(format!("{}:/usr/bin:/bin", bin.path().display())),
+            ..Recorder::default()
+        };
+
+        let script = spawn_script(&tmux, None);
+
+        assert!(
+            script.contains("export RUSTC_WRAPPER='sccache'"),
+            "{script}"
+        );
+    }
+
+    #[test]
+    fn no_sccache_or_an_inherited_wrapper_exports_no_rustc_wrapper() {
+        let without = Recorder {
+            path: Some("/nonexistent-pdo-bin".into()),
+            ..Recorder::default()
+        };
+        assert!(!spawn_script(&without, None).contains("RUSTC_WRAPPER"));
+
+        // Inherited (even empty, the daemon's own choice): kept as it is.
+        let bin = fake_sccache_dir();
+        let inherited = Recorder {
+            path: Some(bin.path().display().to_string()),
+            inherited: HashSet::from(["RUSTC_WRAPPER".to_string()]),
+            ..Recorder::default()
+        };
+        assert!(!spawn_script(&inherited, None).contains("RUSTC_WRAPPER"));
+    }
+
+    #[test]
+    fn a_sandboxed_node_session_exports_no_rustc_wrapper() {
+        struct Exec;
+        impl crate::domain::launch::ContainerExec for Exec {
+            fn exec_argv(&self, names: &[String]) -> Vec<String> {
+                let mut argv = vec!["docker".to_string(), "exec".to_string()];
+                for name in names {
+                    argv.extend(["-e".to_string(), name.clone()]);
+                }
+                argv.push("pdo-sbx-run-sc".to_string());
+                argv
+            }
+        }
+        let bin = fake_sccache_dir();
+        let tmux = Recorder {
+            path: Some(bin.path().display().to_string()),
+            ..Recorder::default()
+        };
+        let wrap = SandboxWrap {
+            exec: &Exec,
+            set_env: &[],
+        };
+
+        assert!(!spawn_script(&tmux, Some(&wrap)).contains("RUSTC_WRAPPER"));
     }
 
     #[test]
@@ -527,7 +675,8 @@ mod tests {
     #[test]
     fn a_claude_node_gets_the_question_hooks_with_and_without_turn_end() {
         // CORE-349: the native question tool's hooks are armed on every claude
-        // node; the `Stop` hook joins them only with turn-end auto-completion.
+        // node; CORE-364: so is the `Stop` hook, which declares the turn end's
+        // wait, after `pdo complete --auto` with turn-end auto-completion.
         let claude = pdo_harness::registry::claude();
         let off = spawned_hooks(&claude, false).expect("a settings file without the setting");
         assert_eq!(
@@ -538,9 +687,15 @@ mod tests {
             off["PostToolUse"][0]["hooks"][0]["command"],
             pdo_harness::probes::QUESTION_LIFT_COMMAND
         );
-        assert!(off.get("Stop").is_none());
+        assert_eq!(
+            off["Stop"][0]["hooks"][0]["command"],
+            pdo_harness::probes::TURN_END_WAIT_COMMAND
+        );
         let on = spawned_hooks(&claude, true).unwrap();
-        assert!(on["Stop"].is_array());
+        assert_eq!(
+            on["Stop"][0]["hooks"][0]["command"],
+            pdo_harness::probes::TURN_END_COMPLETE_THEN_WAIT_COMMAND
+        );
         assert_eq!(on["PreToolUse"][0]["matcher"], "AskUserQuestion");
         assert_eq!(on["PostToolUse"][0]["matcher"], "AskUserQuestion");
     }

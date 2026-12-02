@@ -356,6 +356,7 @@ pub async fn build_with(
             source_pipelines: Arc::new(NoSourcePipelines),
             pipeline_triggers: Arc::new(NoTriggers),
             extensions: Arc::new(NoExtensions),
+            build_caches: Arc::new(pdo_run::adapters::fs_build_caches::FsBuildCaches),
         },
         RunsOptions {
             daemon_port: port,

@@ -26,7 +26,8 @@
 //!   ([`refs`]). Each read asks the authorization too ([`read_access`],
 //!   CORE-5): a list keeps the Runs the actor may read.
 //! - What a command triggers once it was authorized: the archive of a Run and
-//!   its descendants ([`archive`]), `retry_all` ([`retry_all`]).
+//!   its descendants ([`archive`]), `retry_all` ([`retry_all`]), the Purge
+//!   des caches ([`purge_caches`]), which a terminal transition triggers too.
 //! - Who has a Run open in a browser ([`presence`], API 0.12): what each
 //!   connection of the event stream shows, announced on the bus.
 //! - The Projet of each Run, in memory ([`run_projects`], API 0.36), and its
@@ -46,6 +47,7 @@ pub mod children_wait;
 pub mod commands;
 pub mod complete_node;
 pub mod create_run;
+pub mod disk_health;
 pub mod edit_repos;
 pub mod events;
 pub mod fail_node;
@@ -64,6 +66,7 @@ pub mod pipeline_modified;
 pub mod ports;
 pub mod presence;
 pub mod projections;
+pub mod purge_caches;
 pub mod read_access;
 pub mod read_run;
 pub mod refs;

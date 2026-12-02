@@ -13,6 +13,12 @@ import { hostReactMajor } from "../shared/extensions/shared";
 import { resetExtensions, setBundleLoader } from "../shared/extensions/store";
 import { Banner, Button } from "../shared/ui/kit";
 import TopBar from "./TopBar";
+import type { DiskHealth } from "../shared/generated/DiskHealth";
+import { refreshDiskHealth, resetDiskHealth } from "../run/store/diskHealth";
+
+const diskAnswer = vi.fn<() => Promise<DiskHealth>>();
+vi.mock("../run/api/diskHealth", () => ({ fetchDiskHealth: () => diskAnswer() }));
+const OK_DISK: DiskHealth = { level: "ok", thresholds: { warn_pct: 80, critical_pct: 90 }, measured_at: null };
 
 function entry(id: string, contributions: unknown[]): ExtensionEntry {
   return {
@@ -46,6 +52,7 @@ const at = (id: string, component: string) => ({ location: "app/banner", id, lab
 const acted: string[] = [];
 
 beforeEach(() => {
+  diskAnswer.mockResolvedValue(OK_DISK);
   resetExtensions();
   acted.length = 0;
   setBundleLoader(async () => ({
@@ -70,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  resetDiskHealth();
   resetExtensions();
   document.documentElement.style.removeProperty(APP_BANNER_HEIGHT_VAR);
 });
@@ -138,5 +146,33 @@ describe("the app/banner location", () => {
     expect(document.documentElement.style.getPropertyValue(APP_BANNER_HEIGHT_VAR)).toBe("0px");
     unmount();
     expect(document.documentElement.style.getPropertyValue(APP_BANNER_HEIGHT_VAR)).toBe("");
+  });
+
+  it("draws the core's disk banner first, in the same zone as an extension's, and covers both in its height", async () => {
+    diskAnswer.mockResolvedValue({ level: "critical", thresholds: { warn_pct: 80, critical_pct: 90 }, measured_at: null });
+    serve([entry("a", [at("notice", "Notice")])]);
+    renderBar();
+    await screen.findByTestId("extension-app-banner-a:notice");
+    await act(async () => {
+      await refreshDiskHealth();
+    });
+    const zone = screen.getByTestId("extension-app-banner");
+    const core = within(zone).getByTestId("app-banner-core");
+    expect(core).toHaveClass("sh-appbanner__item");
+    expect(zone.firstElementChild).toBe(core);
+    expect(within(core).getByRole("alert")).toHaveTextContent("Disk almost full");
+    expect(document.documentElement.style.getPropertyValue(APP_BANNER_HEIGHT_VAR)).toBe("0px");
+  });
+
+  it("shows the disk banner alone, without an extension, and leaves when the level drops", async () => {
+    diskAnswer.mockResolvedValue({ level: "critical", thresholds: { warn_pct: 80, critical_pct: 90 }, measured_at: null });
+    serve([entry("a", [])]);
+    renderBar();
+    expect(await screen.findByTestId("disk-health-member-banner")).toBeInTheDocument();
+    diskAnswer.mockResolvedValue(OK_DISK);
+    await act(async () => {
+      await refreshDiskHealth();
+    });
+    expect(screen.queryByTestId("extension-app-banner")).toBeNull();
   });
 });

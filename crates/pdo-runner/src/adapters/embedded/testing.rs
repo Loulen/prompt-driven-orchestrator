@@ -62,6 +62,9 @@ impl Tmux for FakeTmux {
     fn press_enter(&self, _: &str) -> bool {
         true
     }
+    fn send_keystroke(&self, _: &str, _: &pdo_harness::probes::Keystroke) -> bool {
+        true
+    }
     fn attach_argv(&self, name: &str, _: bool) -> Vec<String> {
         vec!["tmux".into(), "attach".into(), "-t".into(), name.into()]
     }

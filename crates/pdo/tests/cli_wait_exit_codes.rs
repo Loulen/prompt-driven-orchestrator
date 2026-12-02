@@ -185,6 +185,34 @@ async fn the_hooks_of_the_native_question_tool_declare_then_lift_the_wait() {
     assert_eq!(events.as_array().unwrap().len(), n);
 }
 
+/// CORE-364: the `Stop` hook's turn end declares the `turn_ended` wait of the
+/// interactive node, never over a wait already shown; the typed answer path
+/// stays the lift.
+#[tokio::test]
+async fn the_turn_end_hook_declares_the_wait_of_an_interactive_node_once() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(&daemon, PARENT, None).await;
+    wait_node_status(&daemon, &run_id, "worker", "running").await;
+
+    let (code, stderr) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--turn-ended"], "{}").await;
+    assert_eq!(code, Some(0), "stderr=\n{stderr}");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["status"], "awaiting_user");
+    assert_eq!(run["nodes"]["worker"]["status"], "awaiting_user");
+    assert_eq!(run["nodes"]["worker"]["awaiting"]["cause"], "turn_ended");
+
+    // A second turn end: exit 0, nothing written.
+    let n = get_json(&daemon, &format!("/runs/{run_id}/events"))
+        .await
+        .as_array()
+        .unwrap()
+        .len();
+    let (code, _) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--turn-ended"], "{}").await;
+    assert_eq!(code, Some(0));
+    let events = get_json(&daemon, &format!("/runs/{run_id}/events")).await;
+    assert_eq!(events.as_array().unwrap().len(), n);
+}
+
 /// An unreadable hook input still declares the wait, without a message.
 #[tokio::test]
 async fn an_unreadable_hook_input_declares_the_wait_without_a_message() {
@@ -210,4 +238,5 @@ fn the_hook_modes_are_out_of_the_help() {
     assert!(help.contains("--message"), "{help}");
     assert!(!help.contains("--lift"), "{help}");
     assert!(!help.contains("--hook"), "{help}");
+    assert!(!help.contains("--turn-ended"), "{help}");
 }

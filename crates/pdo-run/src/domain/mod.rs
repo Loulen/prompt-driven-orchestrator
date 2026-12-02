@@ -8,6 +8,7 @@
 //! - What a Run allows: [`transition_guard`], [`admission`] (the session cap),
 //!   [`completion_refusal`], [`retry_verdict`], [`restart_verdict`],
 //!   [`reap_policy`], [`auto_fail`], [`child_awaiting`].
+//! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
 //! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084), and
 //!   [`run_root`]: the Run at the top of a chain of parents.
@@ -20,15 +21,19 @@
 //! - [`provenance`]: where a Run an extension created comes from.
 //! - What a Run costs: [`prices`] (the price table's tiers) and [`run_cost`]
 //!   (the contributions and a transcript's usage).
+//! - The disk of the Runs: [`disk_health`] (the *Santé du disque*'s levels and
+//!   thresholds) and [`build_cache`] (what a *Cache de build* is).
 
 pub mod admission;
 pub mod attempt;
 pub mod auto_fail;
 pub mod blackboard;
+pub mod build_cache;
 pub mod child_awaiting;
 pub mod completion_refusal;
 pub mod condition;
 pub mod declared_wait;
+pub mod disk_health;
 pub mod edge_router;
 pub mod event;
 pub mod graph_resolver;

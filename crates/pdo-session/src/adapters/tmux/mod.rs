@@ -152,6 +152,10 @@ impl Tmux for TmuxCli {
         text::press_enter(&self.socket, name)
     }
 
+    fn send_keystroke(&self, name: &str, key: &pdo_harness::probes::Keystroke) -> bool {
+        text::send_keystroke(&self.socket, name, key)
+    }
+
     fn attach_argv(&self, name: &str, ignore_size: bool) -> Vec<String> {
         clients::attach_argv(&self.socket, name, ignore_size)
     }

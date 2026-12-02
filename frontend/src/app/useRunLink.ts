@@ -75,6 +75,25 @@ export function useRunLink(
   }, []);
 }
 
+/**
+ * The Run selection of a followed link that first leaves Settings or Stats
+ * (through Settings' guard), as the palette does: a link clicked on one of
+ * them (the disk banner's Runs, a markdown link) would otherwise open its Run
+ * hidden behind it (CORE-396). Kept by the guard, the Run is not selected.
+ */
+export function useSelectLeavingSurfaces(
+  closeSurfaces: (then?: () => void) => void,
+  select: (runId: string) => void | Promise<void>,
+): (runId: string) => Promise<void> {
+  return useCallback(
+    (runId: string) =>
+      new Promise<void>((resolve) =>
+        closeSurfaces(() => void Promise.resolve(select(runId)).then(() => resolve())),
+      ),
+    [closeSurfaces, select],
+  );
+}
+
 /** Whether `run` holds the node `nodeId`: started, or defined by its pipeline. */
 function runHoldsNode(run: RunState, nodeId: string): boolean {
   return nodeId in (run.nodes ?? {}) || (run.node_defs ?? []).some((def) => def.id === nodeId);

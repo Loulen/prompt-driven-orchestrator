@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
-import { cleanupRuns, runMultipart } from "./helpers";
+import { cleanupRuns, runMultipart, showTerminalTab } from "./helpers";
 
 // Layer 3b — xterm.js wheel-scroll regression (refs #73, ADR 0005).
 //
@@ -122,6 +122,7 @@ test("wheel inside alt-screen xterm does not leak arrow-key bytes to the PTY", a
   const workerNode = page.getByText("scroller", { exact: true }).first();
   await expect(workerNode).toBeVisible({ timeout: 3_000 });
   await workerNode.click();
+  await showTerminalTab(page);
 
   const terminal = page.getByTestId("tmux-terminal");
   await expect(terminal).toBeVisible({ timeout: 5_000 });

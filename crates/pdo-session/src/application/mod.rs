@@ -3,18 +3,21 @@
 //! d'opération; the internal transitions (the orphan sweep, the daemon's own
 //! declared wait on a refused completion) never do.
 
+pub mod answer_question;
 pub mod assistant;
 pub mod attach;
 pub mod declared_wait;
 pub mod hosted;
 pub mod ignore_size;
 pub mod launch;
+pub mod lift_wait;
 pub mod messages;
 pub mod native_answer;
 pub mod open_shell;
 pub mod ports;
 pub mod read_pane;
 pub mod reap;
+pub mod reply;
 pub mod session_ledger;
 pub mod shared_terminal;
 pub mod status;

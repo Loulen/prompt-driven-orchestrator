@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { pinTerminalPanel } from "../../test/appearance";
+import { resetAppearance } from "../../hooks/useAppearance";
 
 // « Fichier importé en cours de Run »: the node panel opens the import modal
 // from its terminal (a drop, or the Import button) and says when the node on
@@ -113,6 +115,13 @@ function runningNode(overrides?: Partial<NodeState>): NodeState {
     ...overrides,
   };
 }
+
+// CORE-363: these tests are about the terminal: the panel opens on it.
+beforeEach(pinTerminalPanel);
+afterEach(() => {
+  localStorage.clear();
+  resetAppearance();
+});
 
 describe("NodeDetailPanel — file import", () => {
   it("a drop on the terminal opens the import modal with the files, for the current iteration", () => {

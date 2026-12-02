@@ -106,8 +106,10 @@ fn union_paths(first: &str, second: &str) -> String {
     joined.join(":")
 }
 
-/// Whether `binary` resolves in `path`. Pure — the testable core of the probe.
-fn path_contains_binary(path: &str, binary: &str) -> bool {
+/// Whether `binary` is a file in one of the directories of `path` (it stats
+/// them, never runs the binary): the testable core of the probe, and what a
+/// session launch asks of its own `PATH`.
+pub fn path_contains_binary(path: &str, binary: &str) -> bool {
     std::env::split_paths(path).any(|dir| dir.join(binary).is_file())
 }
 

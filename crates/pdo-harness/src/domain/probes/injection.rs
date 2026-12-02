@@ -113,7 +113,11 @@ pub struct SessionSettings {
 ///   only into a hole that takes the claude-format file
 ///   ([`settings_hole_takes_claude_file`]): its hooks are claude settings.
 ///
-/// With both, the claude file carries the `Stop` hook beside the question hooks.
+/// The claude file of a harness with the question tool (`claude`) always
+/// carries a `Stop` hook beside the question hooks: its turn end declares the
+/// `turn_ended` wait of an interactive node (CORE-364), after
+/// `pdo complete --auto` when the setting is on. A data-declared harness keeps
+/// the bare auto-completion hook: no turn-end wait.
 pub fn session_settings(harness: &str, autocomplete_turn_end: bool) -> Option<SessionSettings> {
     let turn_end = autocomplete_turn_end
         .then(|| turn_end_injection(harness))
@@ -127,6 +131,7 @@ pub fn session_settings(harness: &str, autocomplete_turn_end: bool) -> Option<Se
         }),
         // The question hooks are claude settings, so only a claude-file hole gets
         // here, and its turn-end injection, when on, is claude's `Stop` hook.
+        // The `Stop` hook is there either way: it declares the turn end's wait.
         (t, Some(tool)) => Some(SessionSettings {
             suffix: CLAUDE_TURN_END_INJECTION.suffix,
             body: question_settings_json(tool, t == Some(CLAUDE_TURN_END_INJECTION)),
@@ -178,13 +183,20 @@ mod tests {
     fn a_claude_node_carries_the_question_hooks_with_and_without_turn_end() {
         let off = session_settings(CLAUDE, false).expect("claude always gets its file");
         assert_eq!(off.suffix, ".settings.json");
-        assert!(hooks(&off).get("Stop").is_none());
+        assert_eq!(
+            hooks(&off)["Stop"][0]["hooks"][0]["command"],
+            TURN_END_WAIT_COMMAND,
+            "the turn end declares the wait even without auto-completion"
+        );
         assert!(hooks(&off)["PreToolUse"].is_array());
         assert!(hooks(&off)["PostToolUse"].is_array());
 
         let on = session_settings(CLAUDE, true).unwrap();
         assert_eq!(on.suffix, ".settings.json");
-        assert!(hooks(&on)["Stop"].is_array());
+        assert_eq!(
+            hooks(&on)["Stop"][0]["hooks"][0]["command"],
+            TURN_END_COMPLETE_THEN_WAIT_COMMAND
+        );
         assert!(hooks(&on)["PreToolUse"].is_array());
         assert!(hooks(&on)["PostToolUse"].is_array());
     }

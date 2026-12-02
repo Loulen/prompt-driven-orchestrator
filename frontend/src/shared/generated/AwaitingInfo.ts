@@ -7,7 +7,8 @@ import type { AwaitingDialog } from "./AwaitingDialog";
 export type AwaitingInfo = { 
 /**
  * `declared` (`pdo wait-user`), `completion_not_released` (a refused
- * `pdo complete` on an unreleased interactive node), `children_pending`
+ * `pdo complete` on an unreleased interactive node), `turn_ended` (the
+ * harness signalled the turn end of an interactive node), `children_pending`
  * (the orchestrator binding marker, ADR-0064), `child_awaiting` (derived
  * on read from an awaiting child run, never written to this run's log) or
  * `harness_dialog` (the harness blocks on a dialog at start, CORE-400).
@@ -28,6 +29,15 @@ since: string,
  * The awaiting child run, for the `child_awaiting` overlay only.
  */
 child_run_id?: string, 
+/**
+ * The answers the agent proposes with a `declared` wait (`pdo wait-user
+ * --option`, CORE-367): chips above the Réponse box. Absent when none.
+ */
+options?: Array<string>, 
+/**
+ * The user may pick several [`Self::options`], sent together (`--multi`).
+ */
+multi?: boolean, 
 /**
  * The harness's dialog the node is blocked on, for the `harness_dialog`
  * cause only (CORE-400): its banner's title and tooltip; `message` is its

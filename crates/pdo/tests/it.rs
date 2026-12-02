@@ -46,6 +46,8 @@ mod cli_review;
 
 #[path = "cli_run_status.rs"]
 mod cli_run_status;
+#[path = "disk_health.rs"]
+mod disk_health;
 
 #[path = "cli_session.rs"]
 mod cli_session;
@@ -389,6 +391,9 @@ mod node_done_detach;
 
 #[path = "node_import.rs"]
 mod node_import;
+
+#[path = "node_reply.rs"]
+mod node_reply;
 
 #[path = "node_io.rs"]
 mod node_io;

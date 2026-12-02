@@ -204,6 +204,24 @@ pub(super) fn retry_preview_line(node_id: &str, preview: &Value) -> String {
     )
 }
 
+/// What a `purge_caches` freed, then one line per directory it could not
+/// remove.
+pub(super) fn purged_line(run_id: &str, report: &Value) -> String {
+    let bytes = report["bytes_freed"].as_u64().unwrap_or(0);
+    let mut line = format!(
+        "{run_id}: {} freed in {} build cache(s)",
+        super::reap::human_bytes(bytes),
+        items(&report["purged"]).len()
+    );
+    for error in items(&report["errors"]) {
+        line.push_str(&format!(
+            "\n  not purged: {}",
+            error.as_str().unwrap_or_default()
+        ));
+    }
+    line
+}
+
 /// `bytes` into `output`, else onto stdout as they are.
 pub(super) fn write_bytes(bytes: &[u8], output: Option<&Path>) -> Result<()> {
     match output {
@@ -222,6 +240,26 @@ pub(super) fn write_bytes(bytes: &[u8], output: Option<&Path>) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_purge_says_what_it_freed_and_what_it_could_not_remove() {
+        let report = json!({
+            "bytes_freed": 3 * 1024 * 1024,
+            "purged": ["/r/worktree/target", "/r/repos/web/target"],
+            "errors": ["/r/worktree/locked: Permission denied"]
+        });
+        assert_eq!(
+            purged_line("r1", &report),
+            "r1: 3.0 MB freed in 2 build cache(s)\n  not purged: /r/worktree/locked: Permission denied"
+        );
+        assert_eq!(
+            purged_line(
+                "r1",
+                &json!({ "bytes_freed": 0, "purged": [], "errors": [] })
+            ),
+            "r1: 0 B freed in 0 build cache(s)"
+        );
+    }
 
     #[test]
     fn a_run_shows_its_nodes_sorted() {

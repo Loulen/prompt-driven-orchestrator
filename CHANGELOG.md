@@ -14,6 +14,50 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
+  back to 30 days, from the address bar, a markdown link or an extension. A link toward an
+  extension without a Stats tab shows the deep links' error toast. The pages' links do not change.
+- Extension API: `StatsTabContext` gains `path`, the `<path>` of the deep link that opened the tab,
+  absent when Stats opened otherwise.
+- Extensions: the `Host` reads the history of the Runs, derived at each read from the
+  event log and the transcripts. `Host::runs(actor, RunPeriod)` lists the Runs started in a period
+  that the Actor may read, each under its Pipeline after absorption, with the key it was launched
+  with, its Pipeline version, its state before any archive, its parent Run and its Projet
+  (`HistoricRun`); a malformed or inverted period is refused with `400`. `Host::run_events(actor, run_id)` answers a Run's events in the frozen shape of
+  `/ws` (`RunEvent`, the Actor of a gesture in `payload.actor`). `Host::run_steering(actor,
+  run_id)` answers the steering messages of each agent attempt (`NodeSteering`), read as Stats ›
+  Performance reads them, "unreadable" with its reason rather than `0` for a harness without a
+  steering source. A Run unknown or unreadable by the Actor is `404`; the `NeutralHost` answers
+  `503`.
+- Stats › Performance: the steering messages of a claude node follow the origin of its turns: a
+  turn another session or a resume wrote is no human message, and a message typed while the agent
+  works (queued) now counts.
+- Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
+  address bar, a markdown link or an extension; the open page and Stats close. Followed from a
+  screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
+  <tab>" from an extension's tab of Stats, reopened through its deep link; "Back" alone from a
+  core tab of Stats; from a Run's view, that Run selected again, as with the
+  browser's Back). A name the library does not hold shows the warning toast
+  "Pipeline not found" and the screen stays.
+- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.42), the name
+  percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
+- Extension API: `NodeConfigContext` gains `skills`, the skills of the node's Node tier (id and
+  name, `[]` when none; never the instance, Projet or Run tiers), following the inspector's edits
+  without a reload. On a node of a Run, `readOnly` is true and `skills` lists the ones frozen at
+  spawn once its NodeRun spawned; "Edit for this run" now hands `readOnly: true` too (it was
+  `false`). The read-only Config of a Run's node now shows the extensions'
+  `node/config` sections too.
+- Extension API: `Host::run_merge_state` reads a Run's merge state in git: for each repository
+  where the Run has commits since its fork point, whether its source branch holds them (by
+  ancestry, or by patch equivalence after a squash or a rebase) and the commit date of the commit
+  that integrated them; "no deliverable" for a Run without commit, "unreadable" (never "not
+  merged") where git cannot tell, and whether the Run is archived. Computed at each read, nothing
+  stored.
+- Archiving a Run now keeps, in its `run_archived` event, the head it had in each repository
+  (`payload.heads`), so its merge state stays readable once its branch is cleaned.
+
 ## 2.105.0
 
 - Your default agent profile: Settings › Agents opens on a new "My default" section (chip
@@ -392,61 +436,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   empty points at the terminal too, where a first-launch dialog may hold the agent.
 - Stats › Performance: the notice Claude Code writes into a session when a background task ends no
   longer counts as a steering message.
-## Unreleased
-
-- Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
-  back to 30 days, from the address bar, a markdown link or an extension. A link toward an
-  extension without a Stats tab shows the deep links' error toast. The pages' links do not change.
-- Extension API: `StatsTabContext` gains `path`, the `<path>` of the deep link that opened the tab,
-  absent when Stats opened otherwise.
-- Extensions: the `Host` reads the history of the Runs, derived at each read from the
-  event log and the transcripts. `Host::runs(actor, RunPeriod)` lists the Runs started in a period
-  that the Actor may read, each under its Pipeline after absorption, with the key it was launched
-  with, its Pipeline version, its state before any archive, its parent Run and its Projet
-  (`HistoricRun`); a malformed or inverted period is refused with `400`. `Host::run_events(actor, run_id)` answers a Run's events in the frozen shape of
-  `/ws` (`RunEvent`, the Actor of a gesture in `payload.actor`). `Host::run_steering(actor,
-  run_id)` answers the steering messages of each agent attempt (`NodeSteering`), read as Stats ›
-  Performance reads them, "unreadable" with its reason rather than `0` for a harness without a
-  steering source. A Run unknown or unreadable by the Actor is `404`; the `NeutralHost` answers
-  `503`.
-- Stats › Performance: the steering messages of a claude node follow the origin of its turns. The end
-  of a background task (`task-notification`) no longer counts as a human message, and a message
-  typed while the agent works (queued) now counts.
-- Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
-  address bar, a markdown link or an extension; the open page and Stats close. Followed from a
-  screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
-  <tab>" from an extension's tab of Stats, reopened through its deep link; "Back" alone from a
-  core tab of Stats; from a Run's view, that Run selected again, as with the
-  browser's Back). A name the library does not hold shows the warning toast
-  "Pipeline not found" and the screen stays.
-- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.42), the name
-  percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
-- Extension API: `NodeConfigContext` gains `skills`, the skills of the node's Node tier (id and
-  name, `[]` when none; never the instance, Projet or Run tiers), following the inspector's edits
-  without a reload. On a node of a Run, `readOnly` is true and `skills` lists the ones frozen at
-  spawn once its NodeRun spawned; "Edit for this run" now hands `readOnly: true` too (it was
-  `false`). The read-only Config of a Run's node now shows the extensions'
-  `node/config` sections too.
-- Pipelines: the frontmatter key `scenario_verdict` is reserved for the verdict of a tester node,
-  the Verdict de passage of a Passage of scenarios (`pass` / `fail`). Declared otherwise than
-  `type: enum, allowed: [pass, fail]`, saving or importing the Pipeline is refused, with a message
-  that names the key. The preamble of a node whose output declares it says the rule: `fail` when a
-  step failed or a finding is blocking, `pass` otherwise. It routes like any frontmatter field.
-- Runs: at the completion of such a node (`pdo complete`, end of turn, Approve), the Run's log gains
-  one `scenario_verdict_recorded` event per output port carrying `pass` or `fail` (payload `node`,
-  `iter`, `port`, `verdict`), in `pdo run events`, `/ws` and `GET /runs/{id}/events`; none without
-  a readable value. A Passage a Retry invalidates stays in the log.
-- Extension API: `Host::run_events` carries the new event kind; `RunEvent::scenario_verdict()`
-  reads it as a `ScenarioVerdict` (`node_id`, `iter`, `port`, `PassageVerdict::Pass` / `Fail`), and
-  `SCENARIO_VERDICT_RECORDED` names its kind.
-- Extension API: `Host::run_merge_state` reads a Run's merge state in git: for each repository
-  where the Run has commits since its fork point, whether its source branch holds them (by
-  ancestry, or by patch equivalence after a squash or a rebase) and the commit date of the commit
-  that integrated them; "no deliverable" for a Run without commit, "unreadable" (never "not
-  merged") where git cannot tell, and whether the Run is archived. Computed at each read, nothing
-  stored.
-- Archiving a Run now keeps, in its `run_archived` event, the head it had in each repository
-  (`payload.heads`), so its merge state stays readable once its branch is cleaned.
 
 ## 2.101.0
 
@@ -480,6 +469,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `RUSTC_WRAPPER` itself (even empty), a Node's session gets `RUSTC_WRAPPER=sccache`, so a Run
   rebuilds its dependencies from the shared cache. Not in a sandboxed Run, whose container has its
   own `PATH`.
+
 ## 2.100.0
 
 - Extension API 0.40: a contribution at a masquable location (`run/item`, `run/item/people`,

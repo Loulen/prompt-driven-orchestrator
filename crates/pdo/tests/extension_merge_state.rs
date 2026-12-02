@@ -24,7 +24,7 @@ use crate::common::flow::{
 use crate::common::TestDaemon;
 use crate::test_extension::{Refusal, TestExtension};
 
-async fn daemon() -> TestDaemon {
+pub(crate) async fn daemon() -> TestDaemon {
     let (ext, _control) = TestExtension::new(Refusal::Nothing);
     TestDaemon::spawn_with_extensions(
         |repo| {
@@ -38,7 +38,7 @@ async fn daemon() -> TestDaemon {
 }
 
 /// The État de fusion the test extension reads for `run_id`.
-async fn merge(daemon: &TestDaemon, run_id: &str) -> Value {
+pub(crate) async fn merge(daemon: &TestDaemon, run_id: &str) -> Value {
     daemon
         .get_json(&format!("/ext/test/runs/{run_id}/merge"))
         .await["merge"]
@@ -46,7 +46,7 @@ async fn merge(daemon: &TestDaemon, run_id: &str) -> Value {
 }
 
 /// `git` in `dir` at the commit date `date`.
-fn git_at(dir: &Path, date: &str, args: &[&str]) -> String {
+pub(crate) fn git_at(dir: &Path, date: &str, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .args(args)
         .env("GIT_COMMITTER_DATE", date)
@@ -63,7 +63,7 @@ fn git_at(dir: &Path, date: &str, args: &[&str]) -> String {
 }
 
 /// `POST /runs` for `solo` with `body` merged in; answers the run id.
-async fn launch(daemon: &TestDaemon, body: Value) -> String {
+pub(crate) async fn launch(daemon: &TestDaemon, body: Value) -> String {
     let mut request = json!({
         "pipeline": "solo",
         "input": "go",
@@ -83,7 +83,7 @@ async fn launch(daemon: &TestDaemon, body: Value) -> String {
 
 /// Complete the worker of `run_id`, PDO committing what it left, and wait for
 /// the Run to complete.
-async fn finish(daemon: &TestDaemon, run_id: &str) {
+pub(crate) async fn finish(daemon: &TestDaemon, run_id: &str) {
     let (status, body) = complete_node(daemon, run_id, "worker").await;
     assert_eq!(status, 200, "{body}");
     wait_run_status(daemon, run_id, "completed").await;
@@ -97,7 +97,7 @@ async fn run_writing(daemon: &TestDaemon, file: &str) -> String {
     run_id
 }
 
-async fn archive(daemon: &TestDaemon, run_id: &str) {
+pub(crate) async fn archive(daemon: &TestDaemon, run_id: &str) {
     let (status, body) = post_json(
         daemon,
         &format!("/runs/{run_id}/commands"),
@@ -108,7 +108,7 @@ async fn archive(daemon: &TestDaemon, run_id: &str) {
     wait_run_status(daemon, run_id, "archived").await;
 }
 
-fn branch(run_id: &str) -> String {
+pub(crate) fn branch(run_id: &str) -> String {
     format!("pdo/run-{run_id}")
 }
 

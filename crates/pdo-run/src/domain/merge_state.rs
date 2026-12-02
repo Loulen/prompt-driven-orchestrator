@@ -20,7 +20,7 @@ pub enum LiveHead {
     /// The Run's branch in its primary repository (`pdo/run-<id>`).
     Branch(String),
     /// The detached snapshot of a secondary repository, by its alias under
-    /// `.pdo/runs/<id>/repos/`.
+    /// `<run dir>/repos/`.
     Snapshot(String),
 }
 
@@ -42,8 +42,13 @@ pub struct MergeSubject {
 
 /// The repositories of `run` whose Fusion is read, the primary
 /// (`primary_repo`, its effective root) first, then each writable secondary.
-/// A read-only secondary takes no commit (ADR-0047): it is left out.
+/// A read-only secondary takes no commit (ADR-0047): it is left out. A Run
+/// sans dépôt (CORE-383) has no git at all: none, its État de fusion is
+/// « no deliverable », never « unreadable » (its run dir is no repository).
 pub fn merge_subjects(run: &RunState, events: &[Event], primary_repo: &str) -> Vec<MergeSubject> {
+    if run.place.no_repo {
+        return Vec::new();
+    }
     let archived = archived_heads(events);
     let primary = MergeSubject {
         repo: primary_repo.to_string(),
@@ -182,6 +187,18 @@ mod tests {
                 live: LiveHead::Snapshot("lib".into()),
                 last_known_head: Some("l9".into()),
             }
+        );
+    }
+
+    #[test]
+    fn a_run_without_repository_has_no_repository_to_read() {
+        let mut run = run();
+        run.place.no_repo = true;
+        run.fork_sha = None;
+        assert_eq!(
+            merge_subjects(&run, &[event(EventKind::RunArchived, None)], "/runs/r1"),
+            [],
+            "no git: nothing to read, never its run dir"
         );
     }
 }

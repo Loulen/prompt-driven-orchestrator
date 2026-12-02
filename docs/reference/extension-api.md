@@ -377,7 +377,8 @@ core's mechanisms (amendment #34):
   has commits since its fork point (the primary first, then each writable secondary; a read-only
   one takes no commit and is left out). A repository is `merged` when its source branch (the one
   the Run forked from, as the local repository has it: a merge done on a forge counts once that
-  branch is updated locally; the repository's checked-out branch for a Run that named none) holds
+  branch is updated locally, a remote source branch (`origin/main`) once it is fetched; the
+  repository's checked-out branch for a Run that named none) holds
   the work: by ancestry (a merge commit, a fast-forward), else by patch equivalence (`git patch-id
   --stable`: a squash commit carrying the whole work, or after a rebase an equivalent commit for
   each of the Run's). `merged_at`, the **Date de fusion**, is the commit date (RFC 3339, UTC) of
@@ -385,14 +386,19 @@ core's mechanisms (amendment #34):
   a rebase), or the Run's head after a fast-forward. A repository is `unreadable`, with its
   `reason`, when git cannot tell (the repository gone, its source branch or the Run's head not
   found): never read it as `not_merged`. The Run's `status` takes its repositories together:
-  `no_deliverable` without any (a grilling, a spec), `not_merged` as soon as one is, else
+  `no_deliverable` without any (a grilling, a spec, a Run sans dépôt, which has no git at all),
+  `not_merged` as soon as one is, else
   `unreadable` as soon as one is, else `merged` at the latest of their dates. `archived` says the
   Run is rangé: archived, its worktree and branch cleaned. Its Fusion stays readable: the archive
   keeps the head the Run had in each repository (`RunArchived`'s `payload.heads`), and the head
   of a Run archived before that is its last delivery's. Its commits stay readable while git keeps
   them: once collected (a Run never merged, or squashed, cleaned weeks ago), the repository is
   `unreadable`; so is a secondary repository whose head is lost (its snapshot gone before an
-  archive kept it), since PDO does not deliver secondaries. `None` for a Run the core does not know (or forgot). Costly (a few `git`
+  archive kept it), since PDO does not deliver secondaries. The Run's branch is read in its
+  repository and its snapshots in the run dir it froze (under the Racine des Runs, if any); a Run
+  on a provided Runner is read in the daemon's mirror, which follows the branch the Runner pushes
+  (its secondaries' commits do not come back to the daemon: read at their pin). The archive reads
+  the heads before the Runner removes the Run's workspace. `None` for a Run the core does not know (or forgot). Costly (a few `git`
   processes per repository, the patches of what the source gained since the fork): await it from
   a route or a task, never from a hook. It asks no Actor: hiding a Run from who may not read it
   (`run` × `read`) is the extension's job. Read-only, it changes nothing (ADR-0012).

@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use pdo_workspace::adapters::git::integration::integration;
 use pdo_workspace::adapters::git::revisions::{rev_parse, run_git};
 use pdo_workspace::domain::integration::Integration;
-use pdo_workspace::domain::worktree_layout::secondary_snapshot_path;
+use pdo_workspace::domain::worktree_layout::secondary_snapshot_in;
 
-use crate::application::paths::effective_repo_root;
+use crate::application::paths::{effective_repo_root, run_dir};
 use crate::domain::merge_state::{merge_subjects, LiveHead, MergeSubject};
 use crate::domain::projection::project;
 use crate::domain::state::RunStatus;
@@ -43,13 +43,15 @@ impl Runs {
         let events = self.store().events(run_id).await.ok()?;
         let run = project(&events)?;
         let primary = effective_repo_root(self, &run);
+        // Its snapshots are in the run dir it froze (the Racine des Runs; a
+        // Run on a provided Runner keeps it in its repository, by its mirror).
+        let run_dir = run_dir(self, &run);
         let subjects = merge_subjects(&run, &events, &primary.to_string_lossy());
         let archived = run.status == RunStatus::Archived;
-        let run_id = run_id.to_string();
         let repos = tokio::task::spawn_blocking(move || {
             subjects
                 .into_iter()
-                .filter_map(|subject| repo_merge(&primary, &run_id, archived, subject))
+                .filter_map(|subject| repo_merge(&run_dir, archived, subject))
                 .collect()
         })
         .await
@@ -61,8 +63,7 @@ impl Runs {
 /// The Fusion in `subject`'s repository; `None` when the Run has no commit
 /// there.
 fn repo_merge(
-    primary: &Path,
-    run_id: &str,
+    run_dir: &Path,
     archived: bool,
     subject: MergeSubject,
 ) -> Option<RepoMerge> {
@@ -72,7 +73,7 @@ fn repo_merge(
         .clone()
         .unwrap_or_else(|| current_branch(&repo));
     let read = || -> Result<Integration, String> {
-        let head = head_of(primary, &repo, run_id, archived, &subject)?;
+        let head = head_of(run_dir, &repo, archived, &subject)?;
         let fork = match &subject.fork {
             Some(fork) => fork.clone(),
             // A Run older than its frozen fork point: where its work left
@@ -100,9 +101,8 @@ fn repo_merge(
 /// (PDO delivers the primary only): without its snapshot or a head kept at
 /// the archive, its head is unknown, never « no commit ».
 fn head_of(
-    primary: &Path,
+    run_dir: &Path,
     repo: &Path,
-    run_id: &str,
     archived: bool,
     subject: &MergeSubject,
 ) -> Result<String, String> {
@@ -112,7 +112,7 @@ fn head_of(
         match &subject.live {
             LiveHead::Branch(branch) => rev_parse(repo, &format!("refs/heads/{branch}")),
             LiveHead::Snapshot(alias) => {
-                let snapshot = secondary_snapshot_path(primary, run_id, alias);
+                let snapshot = secondary_snapshot_in(run_dir, alias);
                 snapshot
                     .is_dir()
                     .then(|| rev_parse(&snapshot, "HEAD"))

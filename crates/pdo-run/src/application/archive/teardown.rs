@@ -16,7 +16,6 @@ use crate::domain::merge_state::ARCHIVED_HEADS;
 use crate::domain::run_refs::tip_branch;
 use crate::domain::state::RunState;
 use crate::Runs;
-use pdo_workspace::adapters::git::revisions::rev_parse;
 use pdo_workspace::domain::worktree_layout::secondary_snapshot_in;
 
 /// Tear ONE run down and mark it `Archived`: kill its tmux sessions, merge and
@@ -86,7 +85,7 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
     // its workspace (a provided Runner forgets the Run) and before its branch
     // and its snapshots go: `RunArchived` keeps them, so its État de fusion
     // stays readable once they are cleaned.
-    let heads = heads_before_teardown(&repo_root, &run_dir, run_state);
+    let heads = heads_before_teardown(runner, &repo_root, &run_dir, run_state);
 
     // Its worktrees — the sub-worktrees (nodes/) before the main one.
     runner.remove_run_workspace(&repo_root, &run_dir, run_id);
@@ -220,12 +219,14 @@ async fn append_archived(
 /// writable secondary (its snapshot in `run_dir`, the frozen one, wherever the
 /// Racine des Runs put it), by repository, those that resolve.
 pub(crate) fn heads_before_teardown(
+    git: &dyn pdo_runner::application::Runner,
     repo_root: &std::path::Path,
     run_dir: &std::path::Path,
     run_state: &RunState,
 ) -> serde_json::Map<String, serde_json::Value> {
     let run_id = run_state.run_id.as_str();
-    let primary = rev_parse(repo_root, &format!("refs/heads/{}", tip_branch(run_id)))
+    let primary = git
+        .rev_parse(repo_root, &format!("refs/heads/{}", tip_branch(run_id)))
         .map(|sha| (repo_root.to_string_lossy().into_owned(), sha));
     let secondaries = run_state
         .target_repos
@@ -234,7 +235,7 @@ pub(crate) fn heads_before_teardown(
         .filter_map(|pin| {
             let snapshot = secondary_snapshot_in(run_dir, &pin.alias);
             snapshot.is_dir().then_some(())?;
-            Some((pin.repo.clone(), rev_parse(&snapshot, "HEAD")?))
+            Some((pin.repo.clone(), git.rev_parse(&snapshot, "HEAD")?))
         });
     primary
         .into_iter()

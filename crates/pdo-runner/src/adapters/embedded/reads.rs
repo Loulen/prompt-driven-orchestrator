@@ -3,10 +3,10 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use pdo_workspace::adapters::git::{repository, revisions, worktrees};
+use pdo_workspace::adapters::git::{integration, repository, revisions, worktrees};
 
 use super::EmbeddedRunner;
-use crate::application::reads::{GitError, Reads};
+use crate::application::reads::{GitError, Integration, Reads};
 
 /// The Run's plumbing, never part of a diff a person reads.
 const EXCLUDE_PDO: &str = ":(exclude).pdo/";
@@ -113,5 +113,30 @@ impl Reads for EmbeddedRunner {
 
     fn validate_source_branch(&self, repo: &Path, branch: &str) -> Result<(), String> {
         repository::validate_source_branch(repo, branch)
+    }
+
+    fn integration(
+        &self,
+        repo: &Path,
+        fork: &str,
+        head: &str,
+        source: &str,
+    ) -> Result<Integration, String> {
+        integration::integration(repo, fork, head, source)
+    }
+
+    fn merge_base(&self, repo: &Path, a: &str, b: &str) -> Option<String> {
+        if !revisions::is_safe_ref(a) || !revisions::is_safe_ref(b) {
+            return None;
+        }
+        let out = revisions::run_git(repo, &["merge-base", a, b]).ok()?;
+        let sha = String::from_utf8_lossy(&out).trim().to_string();
+        (!sha.is_empty()).then_some(sha)
+    }
+
+    fn current_branch(&self, repo: &Path) -> Option<String> {
+        let out = revisions::run_git(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).ok()?;
+        let branch = String::from_utf8_lossy(&out).trim().to_string();
+        (!branch.is_empty()).then_some(branch)
     }
 }

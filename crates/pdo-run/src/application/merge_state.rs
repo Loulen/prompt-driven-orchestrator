@@ -5,8 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use pdo_workspace::adapters::git::integration::integration;
-use pdo_workspace::adapters::git::revisions::{rev_parse, run_git};
+use pdo_runner::application::Runner;
 use pdo_workspace::domain::integration::Integration;
 use pdo_workspace::domain::worktree_layout::secondary_snapshot_in;
 
@@ -48,10 +47,13 @@ impl Runs {
         let run_dir = run_dir(self, &run);
         let subjects = merge_subjects(&run, &events, &primary.to_string_lossy());
         let archived = run.status == RunStatus::Archived;
+        // git is the Runner's (CORE-387): its reads, the daemon's mirror for a
+        // Run on a provided Runner.
+        let runner = self.runner.runner().clone();
         let repos = tokio::task::spawn_blocking(move || {
             subjects
                 .into_iter()
-                .filter_map(|subject| repo_merge(&run_dir, archived, subject))
+                .filter_map(|subject| repo_merge(runner.as_ref(), &run_dir, archived, subject))
                 .collect()
         })
         .await
@@ -63,6 +65,7 @@ impl Runs {
 /// The Fusion in `subject`'s repository; `None` when the Run has no commit
 /// there.
 fn repo_merge(
+    git: &dyn Runner,
     run_dir: &Path,
     archived: bool,
     subject: MergeSubject,
@@ -71,21 +74,23 @@ fn repo_merge(
     let source_branch = subject
         .source_branch
         .clone()
-        .unwrap_or_else(|| current_branch(&repo));
+        // A Run that named none: the branch its repository has checked out,
+        // `HEAD` when it is detached or unreadable.
+        .unwrap_or_else(|| {
+            git.current_branch(&repo)
+                .unwrap_or_else(|| "HEAD".to_string())
+        });
     let read = || -> Result<Integration, String> {
-        let head = head_of(run_dir, &repo, archived, &subject)?;
+        let head = head_of(git, run_dir, &repo, archived, &subject)?;
         let fork = match &subject.fork {
             Some(fork) => fork.clone(),
             // A Run older than its frozen fork point: where its work left
             // the source.
-            None => String::from_utf8_lossy(
-                &run_git(&repo, &["merge-base", &head, &source_branch])
-                    .map_err(|_| "the Run's fork point is unknown".to_string())?,
-            )
-            .trim()
-            .to_string(),
+            None => git
+                .merge_base(&repo, &head, &source_branch)
+                .ok_or_else(|| "the Run's fork point is unknown".to_string())?,
         };
-        integration(&repo, &fork, &head, &source_branch)
+        git.integration(&repo, &fork, &head, &source_branch)
     };
     let integration = read();
     (integration != Ok(Integration::NoCommits)).then_some(RepoMerge {
@@ -101,6 +106,7 @@ fn repo_merge(
 /// (PDO delivers the primary only): without its snapshot or a head kept at
 /// the archive, its head is unknown, never « no commit ».
 fn head_of(
+    git: &dyn Runner,
     run_dir: &Path,
     repo: &Path,
     archived: bool,
@@ -110,12 +116,12 @@ fn head_of(
         None
     } else {
         match &subject.live {
-            LiveHead::Branch(branch) => rev_parse(repo, &format!("refs/heads/{branch}")),
+            LiveHead::Branch(branch) => git.rev_parse(repo, &format!("refs/heads/{branch}")),
             LiveHead::Snapshot(alias) => {
                 let snapshot = secondary_snapshot_in(run_dir, alias);
                 snapshot
                     .is_dir()
-                    .then(|| rev_parse(&snapshot, "HEAD"))
+                    .then(|| git.rev_parse(&snapshot, "HEAD"))
                     .flatten()
             }
         }
@@ -127,14 +133,4 @@ fn head_of(
     live.or_else(|| subject.last_known_head.clone())
         .or(fork)
         .ok_or_else(|| "the Run's head is unknown".to_string())
-}
-
-/// The branch `repo` has checked out, for a Run that named no source branch;
-/// `HEAD` when it is detached or unreadable.
-fn current_branch(repo: &Path) -> String {
-    run_git(repo, &["symbolic-ref", "--short", "-q", "HEAD"])
-        .ok()
-        .map(|out| String::from_utf8_lossy(&out).trim().to_string())
-        .filter(|branch| !branch.is_empty())
-        .unwrap_or_else(|| "HEAD".to_string())
 }

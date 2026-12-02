@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+pub use pdo_workspace::domain::integration::Integration;
+
 /// Why a git read failed.
 pub use pdo_workspace::adapters::git::revisions::GitError;
 
@@ -60,6 +62,24 @@ pub trait Reads: Send + Sync {
 
     /// `branch` exists in `repo`, local or remote-tracking.
     fn validate_source_branch(&self, repo: &Path, branch: &str) -> Result<(), String>;
+
+    /// What became of `fork..head` in `source`, inside `repo` (the État de
+    /// fusion of a Run there): by ancestry, else by patch equivalence. `Err`
+    /// names why git cannot tell, never « not integrated » for want of an
+    /// answer.
+    fn integration(
+        &self,
+        repo: &Path,
+        fork: &str,
+        head: &str,
+        source: &str,
+    ) -> Result<Integration, String>;
+
+    /// The best common ancestor of `a` and `b` in `repo`.
+    fn merge_base(&self, repo: &Path, a: &str, b: &str) -> Option<String>;
+
+    /// The branch `repo` has checked out; `None` when detached or unreadable.
+    fn current_branch(&self, repo: &Path) -> Option<String>;
 }
 
 /// A ref is safe to hand git: not an option, no whitespace.

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::anyhow;
 
 use super::RemoteRunner;
-use crate::application::reads::{GitError, Reads};
+use crate::application::reads::{GitError, Integration, Reads};
 use crate::application::sandboxes::{
     HarnessStores, SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
 };
@@ -137,5 +137,23 @@ impl Reads for RemoteRunner {
 
     fn validate_source_branch(&self, repo: &Path, branch: &str) -> Result<(), String> {
         self.wiring.local.validate_source_branch(repo, branch)
+    }
+
+    fn integration(
+        &self,
+        repo: &Path,
+        fork: &str,
+        head: &str,
+        source: &str,
+    ) -> Result<Integration, String> {
+        self.wiring.local.integration(repo, fork, head, source)
+    }
+
+    fn merge_base(&self, repo: &Path, a: &str, b: &str) -> Option<String> {
+        self.wiring.local.merge_base(repo, a, b)
+    }
+
+    fn current_branch(&self, repo: &Path) -> Option<String> {
+        self.wiring.local.current_branch(repo)
     }
 }

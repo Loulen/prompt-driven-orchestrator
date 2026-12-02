@@ -20,7 +20,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   back to 30 days, from the address bar, a markdown link or an extension. A link toward an
   extension without a Stats tab shows the deep links' error toast. The pages' links do not change.
   The address then gives way, in place, to the one of the screen under Stats (the open page, else
-  the selected Run or Pipeline).
+  the selected Run, its node's link kept, or Pipeline). Followed on a Run, Stats stays open over it.
 - Extension API: `StatsTabContext` gains `path`, the `<path>` of the deep link that opened the tab,
   absent when Stats opened otherwise.
 - Extensions: the `Host` reads the history of the Runs, derived at each read from the
@@ -39,9 +39,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
   address bar, a markdown link or an extension; the open page and Stats close. Followed from a
   screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
-  <tab>" from an extension's tab of Stats, reopened through its deep link; "Back" alone from a
-  core tab of Stats; from a Run's view, that Run selected again, as with the
-  browser's Back). Once the Pipeline opens, its own address `#/pipelines/<scope>/<id>` takes the
+  <tab>" from an extension's tab of Stats, reopened through its deep link over the Run or the home
+  it was open on; "Back" alone from a core tab of Stats; from a Run's view, that Run selected
+  again, as with the browser's Back). Once the Pipeline opens, its own address `#/pipelines/<scope>/<id>` takes the
   link's place, in the same history entry. A name the library does not hold shows the warning
   toast "Pipeline not found" and the screen stays, its address too.
 - Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.45), the name

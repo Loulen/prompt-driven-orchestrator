@@ -10,7 +10,7 @@ import { setSignInReturnLink } from "../shared/http/signIn";
 import { addressOf, isBareAddress, selectedRunOf, selectionOf, type Selection } from "./selection";
 import type { OpenRunOptions } from "./useRunNavigation";
 import { useLinkedNodeSelection, useRunLink, useSelectLeavingSurfaces } from "./useRunLink";
-import { usePipelineLink } from "./usePipelineLink";
+import { usePendingScreen, usePipelineLink } from "./usePipelineLink";
 import { useStatsTabLink } from "./useStatsTabLink";
 import type { StatsOpenIntent } from "../settings/components/SettingsSurface";
 import { useAddressFollowsSelection, useSelectionLinks, writeAddress } from "./useSelectionAddress";
@@ -147,6 +147,8 @@ export function useShellSelection({
   // `#/ext/<extension>/stats/tab/<path>`: Stats on the extension's tab, with
   // the path, over the Sélection, whose address takes the link's place.
   useStatsTabLink(openStats, currentAddress);
+  // « Back to <tab> » from a Pipeline a link opened: Stats again, over the Sélection reached.
+  usePendingScreen(address);
   useAddressFollowsSelection(address, pageOwnsAddress);
 
   return { selected, handleHome };

@@ -6,6 +6,7 @@ import { useActivePage, useMountedPages } from "../platform/store/mountedPages";
 import type { PageMount } from "../shared/generated/PageMount";
 import { usePages } from "../shared/extensions/deepLink";
 import { toast } from "../shared/ui/toast";
+import { listenToAddress } from "./addressListener";
 
 /**
  * The mounted page in the app shell: the page tab shown in the center (another
@@ -65,12 +66,10 @@ export function usePageLink(): void {
       window.history.replaceState(window.history.state, "", `${pathname}${search}`);
     };
     void follow();
-    window.addEventListener("hashchange", follow);
-    window.addEventListener("popstate", follow);
+    const stop = listenToAddress(follow);
     return () => {
       latest = -1;
-      window.removeEventListener("hashchange", follow);
-      window.removeEventListener("popstate", follow);
+      stop();
     };
   }, []);
 }

@@ -7,8 +7,11 @@ import { findPipeline } from "../shared/extensions/pipelineKnown";
 import { dismissTransientOverlays } from "../lib/overlays";
 import { formatDeepLink, formatPipelineLink, parsePipelineNameLink, usePages } from "../shared/extensions/deepLink";
 import { writeAddress } from "./useSelectionAddress";
-import { restorePipelineReturn, usePipelineLinkReturn } from "../shared/extensions/pipelineLinkReturn";
+import { addressShows, addressUnder } from "./selection";
+import { takeFollowedFrom } from "../shared/extensions/linkFollowed";
+import { restorePipelineReturn, showPendingScreen, usePipelineLinkReturn } from "../shared/extensions/pipelineLinkReturn";
 import { showToast } from "../shared/ui/toast";
+import { listenToAddress } from "./addressListener";
 
 /**
  * Follow the deep links toward a Pipeline of the library by its name
@@ -55,6 +58,9 @@ export function usePipelineLink(
       const attempt = ++latest;
       const screen = usePipelineLinkReturn.getState().screen;
       const from = useEditStore.getState().activeTabId;
+      // The entry the link was followed from: « Back » shows its screen again there only.
+      const followedFrom = takeFollowedFrom();
+      const at = followedFrom ?? addressRef.current();
       let found: PipelineListEntry | null = null;
       let failure: { title: string; message: string } | null = null;
       try {
@@ -71,7 +77,7 @@ export function usePipelineLink(
       // says it, ADR « l'adresse suit la Sélection »), so « Back » returns to
       // the entry it was followed from; unknown, the screen that stays (its
       // page's link, else its Sélection's address).
-      const stays = open ? formatDeepLink(open.extension, open.location, open.path) : addressRef.current();
+      const stays = open ? formatDeepLink(open.extension, open.location, open.path) : addressUnder(followedFrom, addressRef.current());
       const address = found && failure === null ? formatPipelineLink(found.scope, found.id) : stays;
       // Before closing the page: its close then finds no link to leave.
       writeAddress(address, "replace");
@@ -89,18 +95,28 @@ export function usePipelineLink(
           .then(() => {
             requestInfoTab("info");
             usePipelineLinkReturn.setState({
-              back: fromApp ? { tabId: pipeline.id, label: screen?.label ?? null, link: screen?.link ?? null, from } : null,
+              back: fromApp ? { tabId: pipeline.id, label: screen?.label ?? null, link: screen?.link ?? null, from, at } : null,
             });
           });
       });
     };
     void follow();
-    window.addEventListener("hashchange", follow);
-    window.addEventListener("popstate", follow);
+    const stop = listenToAddress(follow);
     return () => {
       latest = -1;
-      window.removeEventListener("hashchange", follow);
-      window.removeEventListener("popstate", follow);
+      stop();
     };
   }, []);
+}
+
+/**
+ * Show again the screen « Back » left a Pipeline for (Stats on an extension's
+ * tab, `restorePipelineReturn`), once the entry reached shows its Sélection
+ * `address`: selected first, the screen then opens over it.
+ */
+export function usePendingScreen(address: string): void {
+  const pending = usePipelineLinkReturn((s) => s.pending);
+  useEffect(() => {
+    if (pending) showPendingScreen(address, addressShows);
+  }, [pending, address]);
 }

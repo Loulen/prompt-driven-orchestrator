@@ -10,6 +10,7 @@
 import { create } from "zustand";
 import type { UiLocation } from "../generated/UiLocation";
 import { requestLeave } from "./closeGuard";
+import { noteFollowed } from "./linkFollowed";
 
 /**
  * The locations whose elements are pages, hence reachable by deep link. A
@@ -369,6 +370,8 @@ export function followDeepLink(href: string): void {
   if (at < 0) return;
   const hash = href.slice(at);
   if (hostsMounted > 0) {
+    // Before the move: the browser may tell the links about it at once.
+    noteFollowed(hash);
     if (window.location.hash === hash) window.dispatchEvent(new HashChangeEvent("hashchange"));
     else window.location.hash = hash;
   } else {

@@ -1,11 +1,14 @@
 import { useEffect, useRef } from "react";
 import { dismissTransientOverlays } from "../lib/overlays";
 import { formatDeepLink, parseStatsTabLink, usePages } from "../shared/extensions/deepLink";
+import { takeFollowedFrom } from "../shared/extensions/linkFollowed";
+import { addressUnder } from "./selection";
 import { resolveStatsTabLink } from "../shared/extensions/resolveDeepLink";
 import { useExtensions, useExtensionsLoaded } from "../shared/extensions/store";
 import type { StatsOpenIntent } from "../settings/components/SettingsSurface";
 import { toast } from "../shared/ui/toast";
 import { writeAddress } from "./useSelectionAddress";
+import { listenToAddress } from "./addressListener";
 
 /**
  * Follow the deep links toward an extension's Stats tab
@@ -17,7 +20,8 @@ import { writeAddress } from "./useSelectionAddress";
  * extension absent, not loaded, or without a tab) says so in the error toast
  * of the deep links and opens nothing. Either way the link leaves the address
  * bar in place for the address of the screen under Stats (the open page's
- * link, else the Sélection's, `currentAddress`): Stats keeps nothing in the URL.
+ * link, else the Sélection's, `currentAddress`, as the address it was followed
+ * from said it: a node's link stays): Stats keeps nothing in the URL.
  */
 export function useStatsTabLink(
   openStats: (intent: StatsOpenIntent) => void,
@@ -47,7 +51,7 @@ export function useStatsTabLink(
       // Without a page, the Sélection's address (ADR « l'adresse suit la
       // Sélection »): Stats opens over it and keeps nothing in the URL.
       const open = usePages.getState().open;
-      const back = open ? formatDeepLink(open.extension, open.location, open.path) : addressRef.current();
+      const back = open ? formatDeepLink(open.extension, open.location, open.path) : addressUnder(takeFollowedFrom(), addressRef.current());
       writeAddress(back, "replace");
       if ("error" in resolved) {
         toast(resolved.error, "error");
@@ -58,11 +62,7 @@ export function useStatsTabLink(
     };
     // A link on load waits for the extensions: this effect runs again once they are.
     follow();
-    window.addEventListener("hashchange", follow);
-    window.addEventListener("popstate", follow);
-    return () => {
-      window.removeEventListener("hashchange", follow);
-      window.removeEventListener("popstate", follow);
-    };
+    return listenToAddress(follow);
   }, [loaded]);
 }
+

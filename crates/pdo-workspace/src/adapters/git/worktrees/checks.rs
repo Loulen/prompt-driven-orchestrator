@@ -44,13 +44,15 @@ pub fn create_worktree(
 ) -> Result<()> {
     std::fs::create_dir_all(worktree_dir.parent().unwrap_or(std::path::Path::new(".")))?;
 
-    let output = std::process::Command::new("git")
-        .args(["worktree", "add", "-b", branch_name])
-        .arg(worktree_dir)
-        .arg(source_ref)
-        .current_dir(repo_root)
-        .output()
-        .context("failed to run git worktree add")?;
+    let output = super::admin_lock::adding_a_worktree(repo_root, || {
+        std::process::Command::new("git")
+            .args(["worktree", "add", "-b", branch_name])
+            .arg(worktree_dir)
+            .arg(source_ref)
+            .current_dir(repo_root)
+            .output()
+    })
+    .context("failed to run git worktree add")?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -77,13 +79,15 @@ pub fn create_worktree(
 pub fn create_secondary_snapshot(secondary_repo: &Path, dest_dir: &Path, sha: &str) -> Result<()> {
     std::fs::create_dir_all(dest_dir.parent().unwrap_or(std::path::Path::new(".")))?;
 
-    let output = std::process::Command::new("git")
-        .args(["worktree", "add", "--detach"])
-        .arg(dest_dir)
-        .arg(sha)
-        .current_dir(secondary_repo)
-        .output()
-        .context("failed to run git worktree add --detach for a secondary snapshot")?;
+    let output = super::admin_lock::adding_a_worktree(secondary_repo, || {
+        std::process::Command::new("git")
+            .args(["worktree", "add", "--detach"])
+            .arg(dest_dir)
+            .arg(sha)
+            .current_dir(secondary_repo)
+            .output()
+    })
+    .context("failed to run git worktree add --detach for a secondary snapshot")?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);

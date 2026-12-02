@@ -1,10 +1,73 @@
 import { describe, expect, it } from "vitest";
 import type { NodeState } from "../../shared/generated/NodeState";
-import { terminalPlaceholder } from "./nodeStatus";
+import {
+  abnormalSessionEnd,
+  callFailureTitle,
+  deliveryFailureOf,
+  exitedCleanly,
+  PUSH_FAILED_CAUSE,
+  terminalPlaceholder,
+  verdictHeadline,
+} from "./nodeStatus";
 
 describe("terminalPlaceholder", () => {
   it("says in English that a pending node has not started yet", () => {
     const node = { node_id: "asker", status: "pending", iter: 1 } as NodeState;
     expect(terminalPlaceholder(node)).toBe("Not started yet");
+  });
+});
+
+// CORE-405: a push the remote refused is no unreachable daemon.
+describe("verdictHeadline of a call that produced no verdict", () => {
+  it("names a failed push, then a failed delivery, and only then an unreachable daemon", () => {
+    expect(verdictHeadline({ kind: "error", message: "rejected", failure: "push" })).toBe(
+      "Push to origin failed — rejected",
+    );
+    expect(verdictHeadline({ kind: "error", message: "commit failed", failure: "delivery" })).toBe(
+      "Delivery failed — commit failed",
+    );
+    expect(verdictHeadline({ kind: "error", message: "Failed to fetch" })).toBe(
+      "Could not reach the daemon — Failed to fetch",
+    );
+    expect(callFailureTitle(undefined)).toBe("Could not reach the daemon");
+  });
+
+  it("reads a delivery's cause as a push when it says so", () => {
+    expect(deliveryFailureOf(`could not deliver w iter-1: ${PUSH_FAILED_CAUSE}: git push failed`)).toBe("push");
+    expect(deliveryFailureOf("could not deliver w iter-1: git add -A failed")).toBe("delivery");
+  });
+});
+
+// CORE-405: « work presumed intact » only when nothing says otherwise.
+describe("abnormalSessionEnd", () => {
+  it("names how a session told dead by its Runner ended, when that puts its work in doubt", () => {
+    expect(abnormalSessionEnd("session_died: the session s ended with exit code 3 on Runner r1")).toBe(
+      "exit code 3",
+    );
+    expect(abnormalSessionEnd("session_died: the session s was killed by signal 9 on Runner r1")).toBe(
+      "killed by signal 9",
+    );
+    expect(abnormalSessionEnd("session_died: the session s ended, its exit status unknown on Runner r1")).toBe(
+      "exit status unknown",
+    );
+    expect(
+      abnormalSessionEnd("session_died: the session s closed before its exit status could be read on Runner r1"),
+    ).toBe("exit status not read");
+  });
+
+  it("says nothing of a clean exit, a session found gone, or no reason", () => {
+    expect(abnormalSessionEnd("session_died: the session s ended with exit code 0 on Runner r1")).toBeNull();
+    expect(abnormalSessionEnd("session_died: tmux session pdo-r-n-iter-1 no longer exists")).toBeNull();
+    expect(abnormalSessionEnd(null)).toBeNull();
+  });
+});
+
+describe("exitedCleanly", () => {
+  it("establishes the work intact only for a harness that exited with code 0", () => {
+    expect(exitedCleanly("session_died: the session s ended with exit code 0 on Runner r1")).toBe(true);
+    expect(exitedCleanly("session_died: the session s ended with exit code 01 on Runner r1")).toBe(false);
+    expect(exitedCleanly("session_died: the session s ended with exit code 3 on Runner r1")).toBe(false);
+    expect(exitedCleanly("session_died: tmux session pdo-r-n-iter-1 no longer exists")).toBe(false);
+    expect(exitedCleanly(null)).toBe(false);
   });
 });

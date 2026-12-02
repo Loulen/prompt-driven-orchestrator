@@ -3,12 +3,13 @@
 //! within seconds with the session's exit code and its last lines; a harness
 //! absent from the Runner refuses the launch naming the harness and the
 //! Runner; a session that ends after its `pdo complete` is no death, one
-//! that ends after a refused completion is.
+//! that ends after a refused completion is. Every cause names the Runner as
+//! its provider does (CORE-405).
 
 use std::time::Duration;
 
 use crate::provided_runner::{agent_fixture, agent_fixture_with, create_run, events, wait_for};
-use crate::test_extension::runners::RUNNER;
+use crate::test_extension::runners::RUNNER_NAME;
 
 /// How long a death may take to show: under the liveness sweep's 30 s.
 const UNDER_THE_SWEEP: Duration = Duration::from_secs(25);
@@ -31,7 +32,10 @@ async fn an_agent_exiting_on_the_runner_interrupts_its_node_with_its_exit_code_a
     let reason = reason_of(&run);
     assert!(reason.starts_with("session_died: "), "{run:#}");
     assert!(reason.contains("exit code 3"), "{reason}");
-    assert!(reason.contains(&format!("on Runner {RUNNER}")), "{reason}");
+    assert!(
+        reason.contains(&format!("on Runner {RUNNER_NAME}")),
+        "{reason}"
+    );
     assert!(
         reason.contains("first line\nError: the harness gave up"),
         "{reason}"
@@ -65,7 +69,9 @@ async fn a_harness_absent_from_the_runner_refuses_the_launch_naming_both() {
     .await;
     let reason = reason_of(&run);
     assert!(
-        reason.contains(&format!("harness `claude` not found on Runner {RUNNER}")),
+        reason.contains(&format!(
+            "harness `claude` not found on Runner {RUNNER_NAME}"
+        )),
         "{run:#}"
     );
     assert_eq!(

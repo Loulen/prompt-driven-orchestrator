@@ -3,8 +3,9 @@
 //! - a provider whose link writes from a task of the daemon's tokio runtime
 //!   (its `send` only wakes that task) gets its frames while a Run is
 //!   created, on a multi-thread runtime;
-//! - a clone the Runner refuses refuses the Run with the cause git gave, and
-//!   the provider is told to forget its Affectation;
+//! - a clone the Runner refuses refuses the Run (`502`) with the cause git
+//!   gave, naming the Runner; the provider is told to forget its Affectation
+//!   and the branch pushed for it is deleted from the remote;
 //! - a node relaunched on the same Runner, come back with its disk, starts
 //!   again from the last pushed commit, not from what it committed unpushed.
 
@@ -16,7 +17,7 @@ use crate::common::flow::git;
 use crate::provided_runner::{
     create_run, events, fixture, remote_branch, script, wait_for, wait_node, worktree, PIPELINE,
 };
-use crate::test_extension::runners::RUNNER;
+use crate::test_extension::runners::{RUNNER, RUNNER_NAME};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_link_written_from_a_task_of_the_daemons_runtime_carries_the_creation_of_a_run() {
@@ -48,6 +49,22 @@ async fn a_clone_the_runner_refuses_refuses_the_run_with_its_cause_and_forgets_i
         .unwrap();
     })
     .await;
+    // The remote logs every ref it receives: the Run's branch was pushed.
+    let received = f.daemon.repo_root().join("remote.git/received.log");
+    let hook = f.daemon.repo_root().join("remote.git/hooks/post-receive");
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/usr/bin/env bash\nwhile read -r old new ref; do echo \"$ref\" >> '{}'; done\n",
+            received.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let resp = reqwest::Client::new()
         .post(format!("{}/runs", f.daemon.url()))
         .json(&json!({
@@ -60,19 +77,36 @@ async fn a_clone_the_runner_refuses_refuses_the_run_with_its_cause_and_forgets_i
         .unwrap();
     let status = resp.status();
     let body: Value = resp.json().await.unwrap();
-    assert!(!status.is_success(), "{status}: {body}");
+    // The Runner refused, the daemon did not break (CORE-405).
+    assert_eq!(status, 502, "{body}");
     let error = body["error"].as_str().unwrap_or_default();
     assert!(
-        error.contains("could not take the Run") && error.contains("transport 'file' not allowed"),
-        "the refusal carries git's cause: {error}"
+        error.contains(&format!(
+            "the Runner `{RUNNER_NAME}` could not take the Run"
+        )) && error.contains("transport 'file' not allowed"),
+        "the refusal names the Runner and carries git's cause: {error}"
     );
 
     let asked = f.control.runners.requests();
     assert_eq!(asked.len(), 1, "{asked:?}");
+    let run_id = asked[0].run_id.clone();
     assert_eq!(
         f.control.runners.forgotten(),
-        vec![asked[0].run_id.clone()],
+        vec![run_id.clone()],
         "the provider frees the Run's place"
+    );
+    // The branch pushed for the Runner is gone with the Run (CORE-405).
+    let branch = format!("refs/heads/pdo/run-{run_id}");
+    let log = std::fs::read_to_string(&received).unwrap_or_default();
+    assert_eq!(
+        log.lines().filter(|l| *l == branch).count(),
+        2,
+        "pushed, then deleted: {log}"
+    );
+    assert_eq!(
+        remote_branch(f.daemon.repo_root(), &run_id),
+        None,
+        "no branch of a Run that does not exist stays on the remote"
     );
 }
 

@@ -490,6 +490,42 @@ async fn pdo_complete_exits_1_when_the_daemon_is_unreachable() {
     );
 }
 
+/// Exit `4` on the one `5xx` that is a ruling (CORE-405): `500 delivery_failed`
+/// answers after the daemon interrupted the node and parked its Run. Read as a
+/// breakdown (`1`), a script's tail ran `pdo fail`, which buried the refused
+/// push under a « pdo complete refused » failure. A one-shot server stands in
+/// for the daemon: a real refused push races the reap of the session.
+#[tokio::test]
+async fn pdo_complete_exits_4_on_a_delivery_failure() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 8192];
+        let _ = stream.read(&mut buf);
+        let body = serde_json::json!({
+            "error": "delivery_failed",
+            "recoverable": false,
+            "message": "failed to deliver solo's work: push of the Run's branch to its remote \
+                        failed: remote: updates refused",
+        })
+        .to_string();
+        let _ = write!(
+            stream,
+            "HTTP/1.1 500 Internal Server Error\r\ncontent-type: application/json\r\n\
+             content-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    let (code, stderr) = run_pdo_complete(&url, "r1").await;
+    server.join().unwrap();
+    assert_eq!(code, Some(4), "stderr=\n{stderr}");
+    assert!(stderr.contains("now INTERRUPTED"), "{stderr}");
+    assert!(stderr.contains("remote: updates refused"), "{stderr}");
+    assert!(stderr.contains("Do NOT run `pdo fail`"), "{stderr}");
+}
+
 /// Three lines that kill the laziest possible implementation: returning the HTTP
 /// status as the process exit code. `409 % 256 == 153`, and a `u8` exit code cannot
 /// express `409` at all — so a status passthrough would collide with nothing

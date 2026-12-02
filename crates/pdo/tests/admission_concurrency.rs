@@ -81,7 +81,7 @@ fn git_init_with_commit(repo: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn create_run(daemon_url: String, target_repo: String) -> Option<String> {
+async fn create_run(daemon_url: String, target_repo: String) -> Result<String, String> {
     // #470: the target repo is required at the create boundary (ADR-0033).
     let body = serde_json::json!({
         "pipeline": PIPELINE_NAME,
@@ -93,9 +93,16 @@ async fn create_run(daemon_url: String, target_repo: String) -> Option<String> {
         .json(&body)
         .send()
         .await
-        .ok()?;
-    let json: serde_json::Value = resp.json().await.ok()?;
-    json["run_id"].as_str().map(String::from)
+        .map_err(|e| format!("POST /runs: {e}"))?;
+    let status = resp.status();
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("POST /runs ({status}): {e}"))?;
+    json["run_id"]
+        .as_str()
+        .map(String::from)
+        .ok_or_else(|| format!("POST /runs ({status}): {json}"))
 }
 
 /// Count nodes currently projected as `running` across all runs (each holds a
@@ -138,12 +145,18 @@ async fn concurrent_spawns_never_exceed_the_cap() {
         handles.push(tokio::spawn(async move { create_run(url, repo).await }));
     }
     let mut run_ids = Vec::with_capacity(RUNS);
+    let mut refused = Vec::new();
     for h in handles {
-        if let Ok(Some(id)) = h.await {
-            run_ids.push(id);
+        match h.await {
+            Ok(Ok(id)) => run_ids.push(id),
+            Ok(Err(why)) => refused.push(why),
+            Err(e) => refused.push(e.to_string()),
         }
     }
-    assert_eq!(run_ids.len(), RUNS, "all runs should be created");
+    assert!(
+        refused.is_empty(),
+        "all runs should be created: {refused:#?}"
+    );
 
     // Sample the live-session count repeatedly while the system settles. The
     // invariant must hold at every observation: never more than CAP running.

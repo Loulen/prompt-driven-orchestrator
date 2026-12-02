@@ -17,7 +17,7 @@ impl RemoteRunner {
         let message: FromRunner = match from_frame(frame) {
             Ok(m) => m,
             Err(e) => {
-                warn!("runner `{}`: {e}", self.id);
+                warn!("runner `{}`: {e}", self.name);
                 return;
             }
         };
@@ -43,7 +43,7 @@ impl RemoteRunner {
                 let tx = self.state().streams.get(&stream).cloned();
                 if let Some(tx) = tx {
                     if tx.try_send(bytes).is_err() {
-                        debug!("runner `{}`: terminal stream {stream} lagging", self.id);
+                        debug!("runner `{}`: terminal stream {stream} lagging", self.name);
                     }
                 }
             }
@@ -53,7 +53,14 @@ impl RemoteRunner {
         }
     }
 
-    fn on_event(&self, event: Sequenced) {
+    fn on_event(&self, mut event: Sequenced) {
+        // Its causes name the Runner as its provider does, not as it named
+        // itself (CORE-405).
+        if let RunnerEvent::SessionEnded { reason, .. } | RunnerEvent::LaunchFailed { reason, .. } =
+            &mut event.event
+        {
+            *reason = self.as_shown(reason);
+        }
         match &event.event {
             RunnerEvent::Heartbeat => self.state().probes.beat(Instant::now()),
             RunnerEvent::SessionsProbe { sessions } => {
@@ -62,12 +69,12 @@ impl RemoteRunner {
             RunnerEvent::TerminalOutput { .. }
             | RunnerEvent::TokenUsage { .. }
             | RunnerEvent::SessionState { .. } => {
-                debug!("runner `{}`: {}", self.id, event.event.kind());
+                debug!("runner `{}`: {}", self.name, event.event.kind());
             }
             _ if event.event.key().is_some() => {
                 let _ = self.wiring.events.send(event);
             }
-            _ => debug!("runner `{}`: {} ignored", self.id, event.event.kind()),
+            _ => debug!("runner `{}`: {} ignored", self.name, event.event.kind()),
         }
     }
 
@@ -83,7 +90,7 @@ impl RemoteRunner {
             state.streams.clear();
             std::mem::take(&mut state.pending)
         };
-        warn!("runner link to `{}` closed: {detail}", self.id);
+        warn!("runner link to `{}` closed: {detail}", self.name);
         for (_, pending) in pending {
             pending.answer(Reply::err(format!(
                 "the link to the Runner closed: {detail}"

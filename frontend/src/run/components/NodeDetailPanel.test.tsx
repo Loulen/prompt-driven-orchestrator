@@ -1417,8 +1417,49 @@ describe("NodeDetailPanel", () => {
           <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
         </>,
       );
-      expect(screen.getByTestId("interrupted-banner-message")).toHaveTextContent("work presumed intact");
+      // Nothing establishes its work intact (CORE-405): no such promise.
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent("presumed intact");
       expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent(reason);
+    });
+
+    // CORE-405: a session killed (kill -9), or exited in error, does not
+    // promise its work intact; it says how it ended, its cause under the line.
+    it("says how a session killed on its Runner ended instead of presuming its work intact", () => {
+      const reason = "session_died: the session pdo-r-w-iter-1 was killed by signal 9 on Runner docker-1";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Session died");
+      const message = screen.getByTestId("interrupted-banner-message");
+      expect(message).toHaveTextContent("killed by signal 9");
+      expect(message).not.toHaveTextContent("presumed intact");
+      expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent(reason);
+    });
+
+    it("presumes the work intact only after a harness that exited cleanly", () => {
+      const reason = "session_died: the session pdo-r-w-iter-1 ended with exit code 0 on Runner docker-1";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-message")).toHaveTextContent("work presumed intact");
+    });
+
+    it("titles a delivery whose push the remote refused as a push, with git's cause", () => {
+      const reason =
+        "delivery_failed: could not deliver w iter-1: push of the Run's branch to its remote failed: git push failed: remote rejected";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Push to origin failed");
+      expect(screen.getByTestId("interrupted-banner-message")).not.toHaveTextContent("presumed intact");
+      expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent("remote rejected");
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
     });
 
     it("names a merge-back conflict instead of a dead session (ADR-0082)", () => {

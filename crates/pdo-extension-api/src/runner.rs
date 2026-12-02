@@ -174,6 +174,13 @@ pub trait RunnerProvider: Send + Sync {
     /// quick: it is on the creation's path. A panic is [`Assignment::Embedded`].
     fn assign(&self, request: &AssignmentRequest) -> Assignment;
 
+    /// How people read `runner`: the name the core shows wherever it names
+    /// it (the Run's Info, a refused creation, a node's cause). Asked with
+    /// each Affectation to `runner` and recorded with it. Its id by default.
+    fn runner_name(&self, runner: &RunnerId) -> String {
+        runner.to_string()
+    }
+
     /// Open a link to `runner`: frames for the Runner go through the returned
     /// [`FrameLink`], frames from it to `inbound`. Called at the first command
     /// for a Run assigned to `runner` and again after the link closed. `Err`
@@ -250,6 +257,27 @@ mod tests {
         assert_eq!(args.value("root"), Some("/r"));
         assert_eq!(args.value("name"), Some("r1"));
         assert_eq!(args.value("absent"), None);
+    }
+
+    #[test]
+    fn a_provider_naming_nothing_shows_the_runners_id() {
+        struct Unnamed;
+        impl RunnerProvider for Unnamed {
+            fn assign(&self, _request: &AssignmentRequest) -> Assignment {
+                Assignment::Embedded
+            }
+            fn open_link(
+                &self,
+                _runner: &RunnerId,
+                _inbound: Arc<dyn FrameSink>,
+            ) -> Result<Box<dyn FrameLink>, String> {
+                Err("none".into())
+            }
+        }
+        assert_eq!(
+            Unnamed.runner_name(&RunnerId::new("8f1c-uuid")),
+            "8f1c-uuid"
+        );
     }
 
     #[test]

@@ -31,6 +31,8 @@ pub const RUNNER_LOST: &str = "runner_lost";
 /// What the creation of a Run decided about its Runner.
 pub(crate) struct Assigned {
     pub runner: Option<RunnerId>,
+    /// How its provider names that Runner to people.
+    pub name: Option<String>,
 }
 
 /// Ask the provider (if any) where the new Run `run_id` runs. Before any of
@@ -44,7 +46,10 @@ pub(crate) fn assign_new_run(
     sandboxed: bool,
 ) -> Assigned {
     if !runs.runners().has_provider() {
-        return Assigned { runner: None };
+        return Assigned {
+            runner: None,
+            name: None,
+        };
     }
     let request = AssignmentRequest::new(run_id)
         .in_project(project.map(String::from))
@@ -53,6 +58,7 @@ pub(crate) fn assign_new_run(
     let affectation = runs.runners().assign(&request, repo);
     Assigned {
         runner: affectation.runner,
+        name: affectation.name,
     }
 }
 
@@ -81,6 +87,7 @@ pub(crate) async fn record_assignment(
         iter: None,
         payload: Some(serde_json::json!({
             "runner": assigned.runner.as_ref().map(RunnerId::as_str),
+            "runner_name": assigned.name,
             "workspace_root": workspace_root,
             "relaunch_of": relaunch_of.map(RunnerId::as_str),
         })),
@@ -90,10 +97,23 @@ pub(crate) async fn record_assignment(
     }
 }
 
-/// The Run creation failed after its Affectation: forget it, and tell the
-/// provider that assigned it ([`RunnerProvider::forget`](pdo_extension_api::RunnerProvider::forget)).
-pub(crate) fn forget_assignment(runs: &Runs, run_id: &str) {
-    runs.runners().forget(run_id);
+/// The Run creation (from the repository `repo`) failed after its
+/// Affectation: the branch pushed for its Runner is deleted from the remote,
+/// the Affectation forgotten, and the provider that assigned it told
+/// ([`RunnerProvider::forget`](pdo_extension_api::RunnerProvider::forget)).
+pub(crate) async fn forget_assignment(runs: &Runs, run_id: &str, repo: &Path) {
+    if !runs.runners().has_provider() {
+        return;
+    }
+    let (runners, run, repo) = (
+        runs.runners().clone(),
+        run_id.to_string(),
+        repo.to_path_buf(),
+    );
+    if let Err(e) = tokio::task::spawn_blocking(move || runners.abandon_creation(&run, &repo)).await
+    {
+        warn!("run {run_id}: its Affectation was not forgotten: {e}");
+    }
 }
 
 impl Runs {
@@ -150,17 +170,23 @@ impl Runs {
     pub async fn runner_lost(self: &Arc<Self>, runner: &RunnerId, detail: &str) {
         let run_ids = self.runners().runs_on(runner);
         self.runners().mark_lost(runner, detail);
-        warn!(
-            "Runner `{runner}` declared lost ({detail}): {} Run(s) on it",
-            run_ids.len()
-        );
+        let name = self.runners().name_of(runner);
+        let mut runs = Vec::with_capacity(run_ids.len());
         for run_id in run_ids {
             let Ok(events) = load_events(self, &run_id).await else {
                 continue;
             };
-            let Some(state) = projection::project(&events) else {
-                continue;
-            };
+            if let Some(state) = projection::project(&events) {
+                runs.push((run_id, state));
+            }
+        }
+        // A Run that ended keeps its Affectation (its next relaunch moves it),
+        // but nothing of it was running there.
+        warn!(
+            "Runner `{name}` declared lost ({detail}): {} Run(s) on it",
+            active_runs(runs.iter().map(|(_, state)| &state.status))
+        );
+        for (run_id, state) in runs {
             let live: Vec<(String, i64)> = state
                 .nodes
                 .iter()
@@ -178,7 +204,7 @@ impl Runs {
                     payload: Some(interrupt_payload(
                         RUNNER_LOST,
                         format!(
-                            "{RUNNER_LOST}: the Runner {runner} was declared lost by its \
+                            "{RUNNER_LOST}: the Runner {name} was declared lost by its \
                              provider ({detail}); relaunch the node to start it again from \
                              the last commit that Runner pushed"
                         ),
@@ -200,6 +226,7 @@ impl Runs {
                 iter: None,
                 payload: Some(serde_json::json!({
                     "runner": runner.as_str(),
+                    "runner_name": name,
                     "workspace_root": state.affectation.runner_workspace,
                     "lost": detail,
                 })),
@@ -254,7 +281,8 @@ impl Runs {
             .sandboxed(!state.sandbox.is_off())
             .relaunching(Some(lost_id.clone()));
         let affectation = runners.assign(&request, &repo);
-        if let Some(new) = &affectation.runner {
+        if let Some(new_id) = &affectation.runner {
+            let new = runners.name_of(new_id);
             // A Runner that cannot take the Run: its Affectation is forgotten
             // (its provider told), the Run stays on the lost one, and the
             // next relaunch asks again.
@@ -264,7 +292,7 @@ impl Runs {
                 why
             };
             let provided = runners
-                .fresh(new)
+                .fresh(new_id)
                 .ok_or_else(|| forget(format!("the Runner `{new}` cannot be reached")))?;
             let secondaries: Vec<(PathBuf, PathBuf, String)> = state
                 .target_repos
@@ -290,7 +318,7 @@ impl Runs {
             affectation
                 .runner
                 .as_ref()
-                .map(|r| format!("Runner `{r}`"))
+                .map(|r| format!("Runner `{}`", runners.name_of(r)))
                 .unwrap_or_else(|| "the embedded Runner".into())
         );
         record_assignment(
@@ -298,12 +326,18 @@ impl Runs {
             run_id,
             &Assigned {
                 runner: affectation.runner,
+                name: affectation.name,
             },
             Some(&lost_id),
         )
         .await;
         Ok(())
     }
+}
+
+/// How many of `runs` are still active (live): neither ended nor archived.
+fn active_runs<'a>(runs: impl Iterator<Item = &'a crate::domain::state::RunStatus>) -> usize {
+    runs.filter(|status| status.is_live()).count()
 }
 
 /// The Runner a Run was on when it was declared lost (or one of its nodes
@@ -399,6 +433,19 @@ mod tests {
             None
         );
         assert!(iteration_lost_its_runner(&[lost], "n", 1));
+    }
+
+    #[test]
+    fn a_lost_runner_counts_only_the_runs_still_active_on_it() {
+        use crate::domain::state::RunStatus;
+        let runs = [
+            RunStatus::Completed,
+            RunStatus::Running,
+            RunStatus::Failed,
+            RunStatus::AwaitingUser,
+            RunStatus::Archived,
+        ];
+        assert_eq!(active_runs(runs.iter()), 2);
     }
 
     #[test]

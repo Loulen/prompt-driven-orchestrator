@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 
 use crate::common::flow::git;
 use crate::common::{ensure_pdo_on_path, TestDaemon};
-use crate::test_extension::runners::{RunnerSetup, RUNNER};
+use crate::test_extension::runners::{RunnerSetup, RUNNER, RUNNER_NAME};
 use crate::test_extension::{Control, Refusal, TestExtension};
 
 pub(crate) const PIPELINE: &str = "two-on-runner";
@@ -316,6 +316,10 @@ async fn a_two_node_run_on_a_provided_runner_is_cloned_pushed_mirrored_and_compl
     .await;
     assert_eq!(run["status"], "completed", "{run:#}");
     assert_eq!(run["runner"], RUNNER, "the Run says where it ran: {run:#}");
+    assert_eq!(
+        run["runner_name"], RUNNER_NAME,
+        "and names it as its provider does: {run:#}"
+    );
 
     // Assigned, once, to the provided Runner, cloned under its root.
     let assigned: Vec<Value> = events(&f.daemon, &run_id)
@@ -325,6 +329,7 @@ async fn a_two_node_run_on_a_provided_runner_is_cloned_pushed_mirrored_and_compl
         .collect();
     assert_eq!(assigned.len(), 1, "{assigned:#?}");
     assert_eq!(assigned[0]["payload"]["runner"], RUNNER);
+    assert_eq!(assigned[0]["payload"]["runner_name"], RUNNER_NAME);
     let workspace = assigned[0]["payload"]["workspace_root"].as_str().unwrap();
     assert!(
         workspace.contains("runner-root"),

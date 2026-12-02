@@ -11,6 +11,7 @@
 //! outbox and sent again until the daemon applied it. A terminal opened in
 //! the browser is attached here and piped through the link ([`terminal`]).
 
+mod clone;
 mod deliver;
 mod handle;
 mod link;

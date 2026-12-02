@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::anyhow;
 use pdo_extension_api::{Actor, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::{RemoteRunner, RunOnRunner};
 use crate::adapters::files;
@@ -44,6 +44,18 @@ impl ProvidedRunner for RemoteRunner {
 
     fn drop_affectation(&self, run_id: &str) {
         self.state().runs.remove(run_id);
+    }
+
+    fn unpush_run(&self, run_id: &str, daemon_root: &Path) {
+        let Some(url) = self.run_url(run_id) else {
+            return;
+        };
+        let branch = format!("pdo/run-{run_id}");
+        let env = self.git_env(run_id, &url, false);
+        match files::delete_remote_branch(daemon_root, &url, &branch, &env) {
+            Ok(()) => info!("run {run_id}: not created; its branch {branch} deleted from {url}"),
+            Err(e) => warn!("run {run_id}: not created; its branch {branch} left on {url}: {e:#}"),
+        }
     }
 
     fn restore(&self, run_id: &str, daemon_root: &Path, workspace_root: &Path) {
@@ -160,7 +172,7 @@ impl ProvidedRunner for RemoteRunner {
         for (_, pending) in pending {
             pending.answer(crate::domain::contract::Reply::err(format!(
                 "the Runner `{}` was declared lost: {detail}",
-                self.id
+                self.name
             )));
         }
     }

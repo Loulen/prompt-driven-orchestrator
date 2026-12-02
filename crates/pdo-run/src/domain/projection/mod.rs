@@ -2853,6 +2853,31 @@ mod tests {
     }
 
     #[test]
+    fn run_assigned_projects_the_runners_name_and_an_older_journal_reads_none() {
+        let started = make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({ "pipeline_name": "p", "input": "i" }),
+        );
+        let named = make_event_with_payload(
+            EventKind::RunAssigned,
+            None,
+            serde_json::json!({ "runner": "8f1c", "runner_name": "docker-1" }),
+        );
+        let state = project(&[started.clone(), named]).unwrap();
+        assert_eq!(state.affectation.runner.as_deref(), Some("8f1c"));
+        assert_eq!(state.affectation.runner_name.as_deref(), Some("docker-1"));
+
+        let older = make_event_with_payload(
+            EventKind::RunAssigned,
+            None,
+            serde_json::json!({ "runner": "8f1c" }),
+        );
+        let state = project(&[started, older]).unwrap();
+        assert_eq!(state.affectation.runner_name, None);
+    }
+
+    #[test]
     fn run_started_without_name_has_none() {
         let events = vec![make_event_with_payload(
             EventKind::RunStarted,

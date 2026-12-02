@@ -1,5 +1,5 @@
 import type { MarkVerdict, ReleaseVerdict } from "../../store/useNodeRun";
-import { verdictHeadline, verdictTone } from "../../model/nodeStatus";
+import { callFailureTitle, verdictHeadline, verdictTone } from "../../model/nodeStatus";
 import type { StatusTone } from "../../../shared/ui/kit/tones";
 import NodeBanner from "./NodeBanner";
 
@@ -83,7 +83,7 @@ export function ReleaseCompletionVerdict({
       : verdict.kind === "pending"
         ? { title: "Arming auto-approve…", text: undefined }
         : verdict.kind === "error"
-          ? { title: "Could not reach the daemon", text: verdict.message }
+          ? { title: callFailureTitle(verdict.failure), text: verdict.message }
           : { title: "Auto-approve refused", text: verdict.message };
   const next =
     verdict.kind === "released"

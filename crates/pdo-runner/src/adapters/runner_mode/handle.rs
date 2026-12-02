@@ -1,9 +1,7 @@
 //! What the Runner does with each message of the daemon.
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Context};
 use tracing::info;
 
 use super::{ClonedRun, RunnerSide};
@@ -73,7 +71,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             dest,
             sha,
             git_env,
-        } => Reply::from_result(clone_secondary(&url, &dest, &sha, &git_env)),
+        } => Reply::from_result(super::clone::clone_secondary(&url, &dest, &sha, &git_env)),
         RunnerRequest::RemoveSecondarySnapshot { dest } => {
             let _ = std::fs::remove_dir_all(&dest);
             Reply::ok(())
@@ -233,7 +231,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
 
 /// Clone the Run ([`clone_run`]) and hold it.
 fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Result<RunPrepared> {
-    let workspace_root = clone_run(&side.options.root, &prepare)?;
+    let workspace_root = super::clone::clone_run(&side.options.root, &prepare)?;
     side.runs.lock().unwrap_or_else(|e| e.into_inner()).insert(
         prepare.run_id.clone(),
         ClonedRun {
@@ -249,107 +247,6 @@ fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Result<RunPrep
         workspace_root.display()
     );
     Ok(RunPrepared { workspace_root })
-}
-
-/// Clone the Run under `root`: the branch the daemon pushed, checked out as
-/// the Run's worktree at the same place relative to the clone as the daemon's
-/// is to its repository. An existing clone (a relaunch on the same Runner) is
-/// moved to the pushed branch instead, and reset to the commit the daemon
-/// names ([`PrepareRun::reset_to`]): what it committed but never pushed, and
-/// the untracked files it left, are dropped. Where the Run is cloned.
-pub(super) fn clone_run(root: &Path, prepare: &PrepareRun) -> anyhow::Result<PathBuf> {
-    let workspace_root = root.join(&prepare.run_id);
-    let worktree = pdo_workspace::domain::worktree_layout::worktree_dir_for_run(
-        &workspace_root,
-        &prepare.run_id,
-    );
-    if worktree.join(".git").exists() {
-        files::follow_branch(
-            &worktree,
-            &prepare.clone_url,
-            &prepare.branch,
-            &prepare.git_env,
-        )?;
-        if let Some(head) = &prepare.reset_to {
-            files::git(&worktree, &["reset", "--hard", "--quiet", head], &[])
-                .context("reset the Run's clone to the last pushed commit")?;
-            // What the node left untracked goes too; `.pdo` (its artifacts)
-            // and what the repository ignores stay.
-            files::git(&worktree, &["clean", "-fdq", "-e", ".pdo"], &[])
-                .context("clean the Run's clone")?;
-            info!(
-                "run {}: its clone reset to {head}, the last pushed commit",
-                prepare.run_id
-            );
-        }
-    } else {
-        let _ = std::fs::remove_dir_all(&workspace_root);
-        files::git(
-            root,
-            &[
-                "clone",
-                "--quiet",
-                "--no-checkout",
-                &prepare.clone_url,
-                &workspace_root.to_string_lossy(),
-            ],
-            &prepare.git_env,
-        )
-        .context("clone the Run's repository")?;
-        files::git(
-            &workspace_root,
-            &[
-                "branch",
-                "--quiet",
-                &prepare.branch,
-                &format!("origin/{}", prepare.branch),
-            ],
-            &[],
-        )?;
-        files::git(
-            &workspace_root,
-            &[
-                "worktree",
-                "add",
-                "--quiet",
-                &worktree.to_string_lossy(),
-                &prepare.branch,
-            ],
-            &[],
-        )
-        .context("check the Run's branch out")?;
-    }
-    Ok(workspace_root)
-}
-
-/// A secondary repository, cloned and detached at its pin.
-fn clone_secondary(
-    url: &str,
-    dest: &Path,
-    sha: &str,
-    env: &[(String, String)],
-) -> anyhow::Result<()> {
-    if !dest.join(".git").exists() {
-        let parent = dest
-            .parent()
-            .ok_or_else(|| anyhow!("{} has no parent", dest.display()))?;
-        std::fs::create_dir_all(parent)?;
-        files::git(
-            parent,
-            &[
-                "clone",
-                "--quiet",
-                "--no-checkout",
-                url,
-                &dest.to_string_lossy(),
-            ],
-            env,
-        )
-        .with_context(|| format!("clone the secondary repository {url}"))?;
-    }
-    files::git(dest, &["checkout", "--quiet", "--detach", sha], &[])
-        .with_context(|| format!("check {sha} out in {}", dest.display()))?;
-    Ok(())
 }
 
 fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use axum::http::StatusCode;
+use pdo_runner::application::registry::refused_by_runner;
 use pdo_runner::application::workspaces::Workspaces;
 use pdo_runner::application::Runner;
 use pdo_workspace::domain::provisioning::ProvisioningPlan;
@@ -78,8 +79,15 @@ pub(super) async fn materialize(
     };
     if let Err(e) = created {
         error!("failed to create worktree: {e:#}");
+        // A provided Runner that could not clone the Run answered: the
+        // daemon did not break, the Runner behind it refused (CORE-405).
+        let status = if refused_by_runner(&e) {
+            StatusCode::BAD_GATEWAY
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
         return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
+            status,
             serde_json::json!({ "error": format!("worktree creation failed: {e:#}") }),
         ));
     }

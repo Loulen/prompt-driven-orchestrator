@@ -145,7 +145,7 @@ impl Runner for RemoteRunner {
             Err(e) => {
                 warn!(
                     "inventory of the Runner `{}` failed ({e:#}): every candidate kept",
-                    self.id
+                    self.name
                 );
                 candidates
                     .iter()
@@ -193,7 +193,7 @@ impl Runner for RemoteRunner {
                 }
                 match message.strip_prefix(HARNESS_MISSING) {
                     Some(reason) => Err(LaunchError::HarnessMissing {
-                        reason: reason.to_string(),
+                        reason: self.as_shown(reason),
                     }),
                     None => Err(LaunchError::Failed(e)),
                 }
@@ -331,7 +331,7 @@ impl Sessions for RemoteRunner {
                 iter,
             },
         ) {
-            warn!("reap of {session} on Runner `{}`: {e:#}", self.id);
+            warn!("reap of {session} on Runner `{}`: {e:#}", self.name);
         }
         session
     }

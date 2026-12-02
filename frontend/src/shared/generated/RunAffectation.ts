@@ -11,6 +11,12 @@ export type RunAffectation = {
  */
 runner?: string, 
 /**
+ * How the provider names that Runner to people (API 0.41
+ * `RunnerProvider::runner_name`); absent from a journal written before
+ * it: the Runner reads as its id.
+ */
+runner_name?: string, 
+/**
  * Where that Runner cloned the Run (its workspace root).
  */
 runner_workspace?: string, };

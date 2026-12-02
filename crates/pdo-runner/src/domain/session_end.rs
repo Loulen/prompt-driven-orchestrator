@@ -32,6 +32,23 @@ pub fn session_end_reason(
     reason
 }
 
+/// A cause a Runner wrote naming itself `own` (« … on Runner `own` »), as
+/// people read that Runner: `shown`, the name its provider gives it
+/// (CORE-405). The rest of the cause, its last lines included, is untouched.
+pub fn naming_the_runner(cause: &str, own: &str, shown: &str) -> String {
+    if own == shown {
+        return cause.to_string();
+    }
+    let (head, tail) = cause
+        .split_once('\n')
+        .map_or((cause, None), |(h, t)| (h, Some(t)));
+    let head = head.replace(&format!("on Runner {own}"), &format!("on Runner {shown}"));
+    match tail {
+        Some(tail) => format!("{head}\n{tail}"),
+        None => head,
+    }
+}
+
 /// The last [`LAST_LINES`] lines of a captured pane, without its escapes, its
 /// trailing blank lines nor tmux's own « Pane is dead » line.
 fn last_lines(pane: &str) -> String {
@@ -111,6 +128,29 @@ mod tests {
             "the session pdo-r-n-iter-1 ended with exit code 3 on Runner r1; its last lines:\n\
              starting\nError: boom"
         );
+    }
+
+    #[test]
+    fn a_cause_names_the_runner_as_its_provider_does_and_keeps_its_last_lines() {
+        let cause = session_end_reason(
+            "s",
+            "8f1c",
+            Some(PaneExit::Signal(9)),
+            Some("on Runner 8f1c\n"),
+        );
+        assert_eq!(
+            naming_the_runner(&cause, "8f1c", "docker-1"),
+            "the session s was killed by signal 9 on Runner docker-1; its last lines:\non Runner 8f1c"
+        );
+        assert_eq!(
+            naming_the_runner(
+                "harness `x` not found on Runner 8f1c: its binary",
+                "8f1c",
+                "docker-1"
+            ),
+            "harness `x` not found on Runner docker-1: its binary"
+        );
+        assert_eq!(naming_the_runner("anything", "r", "r"), "anything");
     }
 
     #[test]

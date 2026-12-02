@@ -5,7 +5,13 @@ import NodeBanner from "./NodeBanner";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { NodeStatus } from "../../../shared/generated/NodeStatus";
 import AwaitingBanner from "./AwaitingBanner";
-import { isOutputValidationFailure } from "../../model/nodeStatus";
+import {
+  abnormalSessionEnd,
+  callFailureTitle,
+  exitedCleanly,
+  deliveryFailureOf,
+  isOutputValidationFailure,
+} from "../../model/nodeStatus";
 import type { NodeGestureRefusals } from "./types";
 
 // The prefix the daemon puts on a merge-back conflict's interruption reason
@@ -20,6 +26,8 @@ const HARNESS_MISSING_PREFIX = "harness_binary_missing: ";
 // The prefix of a node whose harness exited on its dialog at start
 // (`harness_dialog_exit: <what it asked>`, CORE-400).
 const HARNESS_DIALOG_EXIT_PREFIX = "harness_dialog_exit: ";
+// The prefix of a node whose delivery failed (`delivery_failed: <detail>`, #654).
+const DELIVERY_FAILED_PREFIX = "delivery_failed: ";
 
 /**
  * The generic Failed banner's detail. The exit on a harness's dialog says what
@@ -73,7 +81,7 @@ function LastLines({ text }: { text: string }) {
  */
 function interruptedBanner(reason: string | null | undefined): {
   title: string;
-  text: string;
+  text?: string;
   tip?: string;
   children?: ReactNode;
 } {
@@ -105,12 +113,25 @@ function interruptedBanner(reason: string | null | undefined): {
       children: reasonDetail(reason.slice(HARNESS_MISSING_PREFIX.length)),
     };
   }
+  // A delivery that failed is no dead session (CORE-405): its push, refused by
+  // the remote, says so; the work stays where the node left it (ADR-0049).
+  if (reason?.startsWith(DELIVERY_FAILED_PREFIX)) {
+    const detail = reason.slice(DELIVERY_FAILED_PREFIX.length);
+    return {
+      title: callFailureTitle(deliveryFailureOf(detail)),
+      text: "work kept where the node left it",
+      children: reasonDetail(detail),
+    };
+  }
   // The reason goes under the line, whole (FP of CORE-227): on the line, the
   // early-death hint (« it ended within N s of its start; check that its
   // harness is logged in… ») was cut before the half that says what to do.
+  // « work presumed intact » only when established (CORE-405): a harness that
+  // exited cleanly. A session killed, or exited in error, says how it ended; a
+  // session found gone says nothing more than its cause.
   return {
     title: "Session died",
-    text: "work presumed intact",
+    text: exitedCleanly(reason) ? "work presumed intact" : (abnormalSessionEnd(reason) ?? undefined),
     children: reason ? reasonDetail(reason) : undefined,
   };
 }

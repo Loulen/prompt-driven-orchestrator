@@ -14,6 +14,12 @@ pub struct RunAffectation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub runner: Option<String>,
+    /// How the provider names that Runner to people (API 0.41
+    /// `RunnerProvider::runner_name`); absent from a journal written before
+    /// it: the Runner reads as its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub runner_name: Option<String>,
     /// Where that Runner cloned the Run (its workspace root).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

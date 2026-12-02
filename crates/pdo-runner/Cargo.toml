@@ -47,3 +47,4 @@ testing = []
 [dev-dependencies]
 pretty_assertions.workspace = true
 tempfile.workspace = true
+tracing-subscriber.workspace = true

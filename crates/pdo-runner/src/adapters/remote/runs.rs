@@ -19,7 +19,7 @@ impl RemoteRunner {
             .ok_or_else(|| {
                 anyhow!(
                     "run {run_id} has no workspace on the Runner `{}` yet",
-                    self.id
+                    self.name
                 )
             })
     }

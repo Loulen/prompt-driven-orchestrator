@@ -953,6 +953,10 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
     `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
+  - `runner_name(&RunnerId) -> String` (default: the id): how people read that Runner. Asked
+    with each Affectation to it and recorded with it (`run_assigned`, `runner_name`); the core
+    shows it wherever it names the Runner: the Run's Info tab, a refused creation, a node's cause.
+    A provider that does not implement it shows the id, as before.
   - `open_link(&RunnerId, inbound) -> Box<dyn FrameLink>`: a link to that Runner, at its first
     command and again after the link closed. Frames from the Runner go to `inbound`
     (`FrameSink::frame`), and `FrameSink::closed` says the link is gone.

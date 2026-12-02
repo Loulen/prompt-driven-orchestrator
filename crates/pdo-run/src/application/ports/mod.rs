@@ -11,9 +11,10 @@ use pdo_kernel::authorization::Denied;
 use pdo_kernel::Actor;
 use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::{ActiveSkill, SkillRef};
-use pdo_workspace::domain::declared_env::{DeclaredVar, EnvOwner};
-use pdo_workspace::domain::project::Project;
-use pdo_workspace::domain::provisioning::{ProvisioningRules, ScopedRules};
+
+mod projects;
+
+pub use projects::Projects;
 
 use crate::domain::build_cache::PurgeReport;
 use crate::domain::event::Event;
@@ -309,40 +310,6 @@ pub trait NodeSkills: Send + Sync {
     /// Take back what a delivery wrote for `run_id` in `repo_root` (its
     /// exclusions, its snapshot).
     fn withdraw(&self, repo_root: &Path, run_id: &str) -> anyhow::Result<()>;
-}
-
-/// The Projets a Run is launched in (the workspace context, ADR-0087).
-pub trait Projects: Send + Sync {
-    /// The Projet `id`; `None` when there is none.
-    fn project<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Project>, String>>;
-    /// The Projets holding the repository `path` (any of its spellings,
-    /// `/repo/` and `/repo/.` standing for `/repo`), in the order it joined
-    /// them; none when it is no member.
-    fn holding<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<Vec<Project>, String>>;
-    /// The provisioning rules a Run launched in `project` freezes: the
-    /// instance's, the Projet's, then `run`'s own (ADR-0063).
-    fn provisioning_rules<'a>(
-        &'a self,
-        project: Option<&'a str>,
-        run: ProvisioningRules,
-    ) -> BoxFuture<'a, Result<Vec<ScopedRules>, String>>;
-    /// The declared variables `owner` stores (the instance, a Projet, a Run),
-    /// the secrets' values included: read fresh at each session's launch
-    /// (CORE-382). None by default.
-    fn declared_env<'a>(
-        &'a self,
-        _owner: &'a EnvOwner,
-    ) -> BoxFuture<'a, Result<Vec<DeclaredVar>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-    /// Store the Run layer `vars` of the Run `run_id`, at its creation.
-    fn save_run_env<'a>(
-        &'a self,
-        _run_id: &'a str,
-        _vars: Vec<DeclaredVar>,
-    ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async { Ok(()) })
-    }
 }
 
 /// The declared wait of the session context, as a completion declares it for

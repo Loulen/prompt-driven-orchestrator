@@ -78,6 +78,26 @@ impl Projects for WorkspaceProjects {
         })
     }
 
+    fn default_source_after_fetch<'a>(
+        &'a self,
+        actor: &'a pdo_kernel::Actor,
+        path: &'a str,
+        fixed: Option<&'a str>,
+        project: Option<&'a str>,
+    ) -> BoxFuture<
+        'a,
+        Option<(
+            pdo_workspace::domain::default_source::DefaultSource,
+            Option<pdo_workspace::domain::branches::FetchError>,
+        )>,
+    > {
+        Box::pin(async move {
+            self.0
+                .default_source_after_fetch(actor, path, fixed, project)
+                .await
+        })
+    }
+
     fn save_run_env<'a>(
         &'a self,
         run_id: &'a str,

@@ -11,12 +11,7 @@
 //! pre-cut fetch, and a Run created from a node session keeps its fetch-free
 //! cut (ADR-0070, *Conséquences*): neither passes here.
 
-use pdo_kernel::extension_host::GitOperationKind;
 use pdo_kernel::Actor;
-use pdo_workspace::adapters::git::default_source::default_source;
-use pdo_workspace::adapters::git::repository::validate_target_repo;
-use pdo_workspace::adapters::git::GitCli;
-use pdo_workspace::application::fetch_for;
 use pdo_workspace::domain::branches::{FetchError, FetchErrorKind};
 use pdo_workspace::domain::default_source::{DefaultSource, DefaultSourceKind};
 use pdo_workspace::domain::project::Project;
@@ -115,8 +110,9 @@ impl Runs {
         }
     }
 
-    /// Fetch `path` for `actor`, then read its default branche source.
-    /// `None` when `path` is not a repository.
+    /// Fetch `path` for `actor`, then read its default branche source (the
+    /// workspace context's git, CORE-387). `None` when `path` is not a
+    /// repository.
     async fn default_after_fetch(
         &self,
         actor: &Actor,
@@ -124,18 +120,10 @@ impl Runs {
         project: Option<&Project>,
         project_id: Option<&str>,
     ) -> Option<(DefaultSource, Option<FetchError>)> {
-        let repo = validate_target_repo(path).ok()?;
-        let error = fetch_for(
-            &GitCli,
-            self.extensions(),
-            &repo,
-            actor,
-            GitOperationKind::Fetch,
-            project_id,
-        )
-        .await;
         let fixed = project.and_then(|p| p.source_branch_of(path));
-        Some((default_source(&repo, fixed), error))
+        self.projects
+            .default_source_after_fetch(actor, path, fixed, project_id)
+            .await
     }
 }
 

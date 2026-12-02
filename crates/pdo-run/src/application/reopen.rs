@@ -46,7 +46,8 @@ pub fn preview_reopen(events: &[event::Event], run_state: state::RunState) -> st
     projection::project(&with_reopen).unwrap_or(run_state)
 }
 
-fn needs_reopen(run_state: &state::RunState) -> bool {
+/// Does a targeted command on this Run embed a re-open (ADR-0049)?
+pub fn needs_reopen(run_state: &state::RunState) -> bool {
     (run_state.status.is_terminal() && run_state.status != state::RunStatus::Archived)
         || (run_state.status == state::RunStatus::AwaitingUser
             && run_state.awaiting_reason.is_some()

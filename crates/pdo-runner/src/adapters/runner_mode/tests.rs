@@ -138,7 +138,7 @@ fn a_clone_kept_by_the_runner_restarts_from_the_commit_the_daemon_names() {
         identity: Default::default(),
         reset_to: None,
     };
-    let workspace = super::handle::clone_run(&root, &prepare).unwrap();
+    let workspace = super::clone::clone_run(&root, &prepare).unwrap();
     let worktree = pdo_workspace::domain::worktree_layout::worktree_dir_for_run(&workspace, run);
     assert_eq!(git(&worktree, &["rev-parse", "HEAD"]), pushed);
 
@@ -157,7 +157,7 @@ fn a_clone_kept_by_the_runner_restarts_from_the_commit_the_daemon_names() {
         reset_to: Some(pushed.clone()),
         ..prepare
     };
-    super::handle::clone_run(&root, &relaunch).unwrap();
+    super::clone::clone_run(&root, &relaunch).unwrap();
     assert_eq!(
         git(&worktree, &["rev-parse", "HEAD"]),
         pushed,
@@ -171,6 +171,40 @@ fn a_clone_kept_by_the_runner_restarts_from_the_commit_the_daemon_names() {
     assert!(
         worktree.join(".pdo/artifacts/kept.md").exists(),
         "its artifacts stay"
+    );
+}
+
+/// A clone the Runner fails leaves nothing on its disk (CORE-405 FP): the Run
+/// does not exist, so neither does its directory under the Runner's root.
+#[test]
+fn a_clone_that_fails_leaves_no_directory_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, bare, root) = (
+        dir.path().join("repo"),
+        dir.path().join("remote.git"),
+        dir.path().join("root"),
+    );
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    git(dir.path(), &["init", "-q", "--bare", "remote.git"]);
+    git(&repo, &["push", "-q", &bare.to_string_lossy(), "main:main"]);
+    let run = "20261201-000002-abc0002";
+    // The clone works; the Run's branch is not on the remote.
+    let prepare = crate::domain::contract::PrepareRun {
+        run_id: run.into(),
+        clone_url: bare.to_string_lossy().to_string(),
+        branch: format!("pdo/run-{run}"),
+        fork_sha: None,
+        git_env: vec![],
+        identity: Default::default(),
+        reset_to: None,
+    };
+    assert!(super::clone::clone_run(&root, &prepare).is_err());
+    assert!(
+        !root.join(run).exists(),
+        "the failed clone is removed from the Runner's disk"
     );
 }
 

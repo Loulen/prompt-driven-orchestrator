@@ -269,7 +269,11 @@ fn method_at(src: &str, pos: usize, literal: &str) -> Option<String> {
             .flatten()
     })?;
     let tail_start = pos + literal.len();
-    let tail_end = (tail_start + 3000).min(src.len());
+    let mut tail_end = (tail_start + 3000).min(src.len());
+    // A window cut inside a multi-byte character (a « in a comment) would panic.
+    while !src.is_char_boundary(tail_end) {
+        tail_end -= 1;
+    }
     let bytes = src.as_bytes();
     for (at, _) in src[tail_start..tail_end].match_indices(var.as_str()) {
         let abs = tail_start + at;
@@ -335,4 +339,23 @@ pub fn calls_in(
         }
     }
     covered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The window read after a URL literal may end inside a multi-byte
+    /// character (a « in a comment): it is cut at the character before, never
+    /// mid-character, which panicked.
+    #[test]
+    fn a_window_ending_inside_a_multibyte_character_does_not_panic() {
+        let literal = "/runs/x/done";
+        for pad in 0..4 {
+            let head = format!("let url = format!(\"{literal}\");\n");
+            let src = format!("{head}// {}«»«»\n", "a".repeat(2990 + pad));
+            let pos = head.find(literal).unwrap();
+            let _ = method_at(&src, pos, literal);
+        }
+    }
 }

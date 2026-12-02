@@ -25,8 +25,12 @@ pub(super) async fn mark_node_done(
 
     // ADR-0049: completing a node on a terminal (or incident-parked) Run
     // embeds the re-open, so the completion lands on a live Run instead of
-    // the guard's "resume the run first" 409.
-    let run_state = match run_state {
+    // the guard's "resume the run first" 409. The re-open is written only
+    // once the completion is sure to land (CORE-405): the guard, the output
+    // validation and the delivery all read its **preview**, so a refusal —
+    // a push the remote refuses, say — leaves the Run as it was instead of
+    // `running` with no node live.
+    let (run_state, needs_reopen) = match run_state {
         Some(rs) => {
             // A duplicate never re-opens the Run: answer its no-op first.
             if let Some(stop) =
@@ -34,20 +38,12 @@ pub(super) async fn mark_node_done(
             {
                 return stop.into_response();
             }
-            match crate::application::reopen::embed_reopen_for_targeted_command(&state, &run_id, rs)
-                .await
-            {
-                Ok(s) => Some(s),
-                Err(e) => {
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(serde_json::json!({ "error": format!("error: {e}") })),
-                    )
-                        .into_response();
-                }
-            }
+            let needs_reopen =
+                crate::application::reopen::needs_reopen(&rs).then(|| Box::new(rs.clone()));
+            let preview = crate::application::reopen::preview_reopen(&events, rs);
+            (Some(preview), needs_reopen)
         }
-        None => None,
+        None => (None, None),
     };
 
     // Validate against the projected state BEFORE any side effect (output
@@ -118,6 +114,20 @@ pub(super) async fn mark_node_done(
         Ok(ended) => ended,
         Err(refusal) => return crate::adapters::http::verdicts::refusal_response(&refusal),
     };
+
+    if let Some(rs) = needs_reopen {
+        if let Err(e) =
+            crate::application::reopen::embed_reopen_for_targeted_command(&state, &run_id, *rs)
+                .await
+        {
+            crate::application::complete_node::release_delivery(&state, ended.as_ref());
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("error: {e}") })),
+            )
+                .into_response();
+        }
+    }
 
     let event = event::Event {
         id: None,

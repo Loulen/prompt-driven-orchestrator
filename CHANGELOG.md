@@ -90,11 +90,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   implement it shows the id, as before.
 - A Run creation a provided Runner refuses (its clone failed there) answers `502 Bad Gateway`
   instead of `500`, with the same chain of causes, and deletes the `pdo/run-…` branch it had
-  pushed to `origin` for that Runner: no branch stays behind for a Run that does not exist.
+  pushed to `origin` for that Runner: no branch stays behind for a Run that does not exist. Nor
+  does its directory on the Runner's disk.
 - A node whose push its remote refuses at the delivery on a provided Runner is titled "Push to
   origin failed", git's cause kept, instead of "Could not reach the daemon" (at Approve and
   Auto-approve) or "Session died" (on its banner). Any other failed delivery reads "Delivery
-  failed".
+  failed". A script node keeps that title too: `pdo complete` now reads `500 delivery_failed` as
+  the daemon's ruling (exit 4, "the node is now INTERRUPTED"), so the script's wrapper no longer
+  runs `pdo fail` over it.
+- An Approve whose delivery fails (a push the remote refuses) leaves the Run as it was: it no
+  longer reopens it first, which left it "running" with no node live.
+- A provided Runner declared lost is logged once: reading the terminal of one of its sessions no
+  longer repeats it as a warning every two seconds.
 - "Session died · work presumed intact" only when established, after a harness that exited with
   code 0. A session killed, or exited with a non-zero code, reads "Session died · killed by signal
   9" (or "exit code 3"); a session found gone reads "Session died". The cause stays under the

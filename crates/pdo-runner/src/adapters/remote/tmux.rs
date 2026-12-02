@@ -11,7 +11,7 @@ use std::time::{Instant, SystemTime};
 
 use anyhow::bail;
 use pdo_session::application::ports::Tmux;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::RemoteRunner;
 use crate::domain::contract::{RunnerRequest, SessionOp};
@@ -25,6 +25,15 @@ pub struct RemoteTmux {
 impl RemoteTmux {
     fn op(&self, session: &str, op: SessionOp) -> Option<serde_json::Value> {
         let runner = self.runner.upgrade()?;
+        // A lost Runner was logged once, where it was declared lost: a pane read
+        // every two seconds must not repeat it as a WARN per read (CORE-405).
+        if runner.state().lost.is_some() {
+            debug!(
+                "session {session} on Runner `{}`: lost, nothing sent",
+                runner.name
+            );
+            return None;
+        }
         let timeout = runner
             .wiring
             .timeouts

@@ -70,8 +70,9 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
     }
 
     // A 5xx is a breakdown, not a verdict: the daemon could not decide, so nothing
-    // was ruled and `pdo fail` is the right escalation.
-    if status.is_server_error() {
+    // was ruled and `pdo fail` is the right escalation. One 5xx is a ruling all
+    // the same: see [`ruled_despite_server_error`].
+    if status.is_server_error() && !ruled_despite_server_error(&body) {
         return complete_breakdown(&format!("daemon returned {status}: {raw}"));
     }
     let Some(slug) = body.get("error").and_then(|v| v.as_str()) else {
@@ -94,6 +95,19 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
     }
 }
 
+/// The slug of a delivery the daemon gave up on, after recording it.
+const DELIVERY_FAILED: &str = "delivery_failed";
+
+/// A `5xx` whose body says the daemon has **already ruled** (CORE-405):
+/// `delivery_failed` keeps its `500` (an infra give-up, ADR-0049), yet the
+/// daemon recorded `NodeInterrupted` and parked the Run awaiting the user
+/// before answering. Read as a breakdown, it made a script's tail run
+/// `pdo fail`, which buried the « push of the Run's branch … failed » cause
+/// under a « pdo complete refused » failure. Any other `5xx` decided nothing.
+fn ruled_despite_server_error(body: &serde_json::Value) -> bool {
+    body.get("error").and_then(|v| v.as_str()) == Some(DELIVERY_FAILED)
+}
+
 /// What `pdo complete` prints on a refusal (#490, ADR-0035 §4): the headline
 /// says whose turn it is, the middle what is wrong, the tail what to do. Pure,
 /// so the wording an agent acts on is pinned by unit tests.
@@ -110,6 +124,9 @@ fn complete_refusal_text(
 ) -> String {
     if slug == "children_pending" && recoverable.is_some() {
         return children_pending_refusal_text(recoverable == Some(true), body);
+    }
+    if slug == DELIVERY_FAILED {
+        return delivery_failed_refusal_text(body);
     }
     let mut out = String::new();
     match recoverable {
@@ -153,6 +170,20 @@ fn complete_refusal_text(
     out
 }
 
+/// The `delivery_failed` arm of [`complete_refusal_text`]: the node is
+/// INTERRUPTED (never FAILED) and the Run awaits the user; the cause (the git
+/// message of a refused push, say) is printed whole.
+fn delivery_failed_refusal_text(body: &serde_json::Value) -> String {
+    format!(
+        "pdo complete REFUSED and the node is now INTERRUPTED — {}.\n\
+         {}\
+         The run is awaiting the user, who decides what happens to this work.\n\
+         Do NOT run `pdo fail` — the interruption is already recorded. Stop here and report it.",
+        refusal_headline(DELIVERY_FAILED, body),
+        refusal_detail_lines(DELIVERY_FAILED, body),
+    )
+}
+
 /// The `children_pending` arm of [`complete_refusal_text`].
 fn children_pending_refusal_text(still_your_turn: bool, body: &serde_json::Value) -> String {
     let message = body
@@ -179,7 +210,7 @@ fn children_pending_refusal_text(still_your_turn: bool, body: &serde_json::Value
     }
 }
 
-/// The `1` arm of `pdo complete`: transport, missing env, unreadable body, `5xx`.
+/// The `1` arm of `pdo complete`: transport, missing env, unreadable body, a `5xx` other than `delivery_failed`.
 /// The **only** arm where `pdo fail` is the right advice.
 pub fn complete_breakdown(detail: &str) -> std::process::ExitCode {
     eprintln!(
@@ -204,7 +235,7 @@ pub fn refusal_headline(slug: &str, body: &serde_json::Value) -> String {
             "your output frontmatter still did not match after the retry".into()
         }
         "script_validation_failed" => "this script node's declared outputs did not validate".into(),
-        "delivery_failed" => {
+        DELIVERY_FAILED => {
             "PDO could not deliver your work onto the run's branch — it is still on disk, \
              untouched"
                 .into()
@@ -353,6 +384,36 @@ mod tests {
         assert!(text.contains("awaiting the user"), "{text}");
         assert!(text.contains("Do NOT run `pdo fail`"), "{text}");
         assert!(!text.contains("orchestrator"), "{text}");
+    }
+
+    /// A refused push answers `500 delivery_failed`, yet the daemon already
+    /// interrupted the node: `pdo complete` reads it as a ruling (exit 4), so a
+    /// script's tail does not bury the cause under `pdo fail` (CORE-405). Any
+    /// other 5xx stays a breakdown.
+    #[test]
+    fn a_delivery_failure_is_a_ruling_that_keeps_its_cause() {
+        let body = serde_json::json!({
+            "error": "delivery_failed",
+            "recoverable": false,
+            "message": "failed to deliver a's work: push of the Run's branch to its remote \
+                        failed: remote: updates refused",
+        });
+        assert!(ruled_despite_server_error(&body));
+        assert!(!ruled_despite_server_error(
+            &serde_json::json!({ "error": "internal_error", "recoverable": false })
+        ));
+        assert!(!ruled_despite_server_error(&serde_json::Value::Null));
+
+        let text = complete_refusal_text(
+            "delivery_failed",
+            Some(false),
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            &body,
+        );
+        assert!(text.contains("now INTERRUPTED"), "{text}");
+        assert!(!text.contains("FAILED"), "{text}");
+        assert!(text.contains("remote: updates refused"), "{text}");
+        assert!(text.contains("Do NOT run `pdo fail`"), "{text}");
     }
 
     /// The other slugs keep their text.

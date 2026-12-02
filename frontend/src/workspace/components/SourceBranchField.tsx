@@ -17,6 +17,7 @@ import { DefaultSourceChip, DefaultSourceIcon } from "./DefaultSourceMarks";
 import { BranchPicker, KindIcon } from "./BranchPicker";
 import { SyncButton } from "./SyncButton";
 import { relativeShort } from "../../shared/ui/kit/relativeDateFormat";
+import { TextTooltip } from "../../shared/ui/kit";
 
 /**
  * The source-branch control of the launch form (#802, ADR-0070) — a searchable
@@ -223,47 +224,51 @@ export default function SourceBranchField({
       <div className="flex items-center gap-1">
         {/* ── The field: what was chosen, and how old its tip is. No écart. ── */}
         <div className="relative flex-1 min-w-0">
-          <button
-            ref={triggerRef}
-            id={id}
-            type="button"
-            aria-label={ariaLabel}
-            aria-haspopup="listbox"
-            aria-expanded={pickerOpen}
-            disabled={triggerDisabled}
-            onClick={() => (pickerOpen ? closePicker() : openPicker())}
-            onKeyDown={(e) => {
-              if (!pickerOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-                e.preventDefault();
-                openPicker();
-              }
-            }}
-            className="d-sel d-sel--mono ln-branch__field"
-            title={
+          {/* The detail in the design system's bubble, not a native title (CORE-380 FP). */}
+          <TextTooltip
+            text={
               isDefault
                 ? defaultSourceTitle(defaultSource, { fetching, fetchError, lastFetchAt })
                 : value
                   ? `${value}${selectedAge ? ` · ${selectedAge}` : ""}`
                   : undefined
             }
-            data-testid={`${testIdPrefix}-trigger`}
-            data-default={isDefault ? defaultSource.kind : undefined}
           >
-            {isDefault ? (
-              <DefaultSourceIcon source={defaultSource} />
-            ) : (
-              <KindIcon kind={selected?.kind} size={13} />
-            )}
-            <span className="d-sel__val">
-              {value || (triggerDisabled ? "Loading branches…" : "Select a branch")}
-            </span>
-            {isDefault ? (
-              <DefaultSourceChip source={defaultSource} fetching={fetching} testIdPrefix={testIdPrefix} />
-            ) : (
-              selectedAge && <span className="ln-sel__count">{selectedAge}</span>
-            )}
-            <ChevronDown className="d-sel__chev" size={12} strokeWidth={1.5} aria-hidden />
-          </button>
+            <button
+              ref={triggerRef}
+              id={id}
+              type="button"
+              aria-label={ariaLabel}
+              aria-haspopup="listbox"
+              aria-expanded={pickerOpen}
+              disabled={triggerDisabled}
+              onClick={() => (pickerOpen ? closePicker() : openPicker())}
+              onKeyDown={(e) => {
+                if (!pickerOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                  e.preventDefault();
+                  openPicker();
+                }
+              }}
+              className="d-sel d-sel--mono ln-branch__field"
+              data-testid={`${testIdPrefix}-trigger`}
+              data-default={isDefault ? defaultSource.kind : undefined}
+            >
+              {isDefault ? (
+                <DefaultSourceIcon source={defaultSource} />
+              ) : (
+                <KindIcon kind={selected?.kind} size={13} />
+              )}
+              <span className="d-sel__val">
+                {value || (triggerDisabled ? "Loading branches…" : "Select a branch")}
+              </span>
+              {isDefault ? (
+                <DefaultSourceChip source={defaultSource} fetching={fetching} testIdPrefix={testIdPrefix} />
+              ) : (
+                selectedAge && <span className="ln-sel__count">{selectedAge}</span>
+              )}
+              <ChevronDown className="d-sel__chev" size={12} strokeWidth={1.5} aria-hidden />
+            </button>
+          </TextTooltip>
 
           {pickerOpen && (
             <BranchPicker

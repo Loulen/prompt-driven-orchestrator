@@ -7,6 +7,7 @@ import {
   History,
   MessageSquare,
   PanelLeft,
+  RotateCcw,
   Rows3,
   SquareArrowOutUpRight,
   X,
@@ -223,10 +224,12 @@ export default function ReviewTopBar({
             <button
               type="button"
               onClick={() => setPair(defaults)}
-              title="Back to the default pair"
+              aria-label={`Back to the default pair · ${defaultLabel}`}
               data-testid="review-reset"
               className="d-btn d-btn--ghost d-btn--sm font-mono"
             >
+              {/* An action, not the pair on display: the arrow says it goes back (CORE-380 FP). */}
+              <RotateCcw size={12} strokeWidth={1.5} aria-hidden />
               {defaultLabel}
             </button>
           )}

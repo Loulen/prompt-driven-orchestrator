@@ -214,6 +214,14 @@ span.rv-pill {
   font-size: var(--fs-sm);
   white-space: normal;
 }
+/* the remote branche source, said at the top of the list (design CORE-380) */
+.rv-refpop__note {
+  padding: var(--g-2) 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  white-space: pre-line;
+}
 
 /* ------------------------------------------------------------ body */
 .rv-body {

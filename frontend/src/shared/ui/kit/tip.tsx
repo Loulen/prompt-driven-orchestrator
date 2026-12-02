@@ -181,3 +181,24 @@ export function Tooltip({ label, kbd, description, side, delay, disabled, childr
     </TooltipLayer>
   );
 }
+
+export interface TextTooltipProps {
+  /** The detail, one fact per line: the first is the bubble's lead, the rest under it. */
+  text: string | undefined;
+  side?: "bottom" | "top";
+  children: React.ReactElement;
+}
+
+/**
+ * The styled bubble in place of a native `title` that says several lines of
+ * detail (a branch's freshness, a chain of tiers): the first line leads, the
+ * others follow as they are. No text, no bubble.
+ */
+export function TextTooltip({ text, side, children }: TextTooltipProps) {
+  const [lead = "", ...rest] = (text ?? "").split("\n");
+  return (
+    <Tooltip label={lead} description={rest.length > 0 ? rest.join("\n") : undefined} side={side} disabled={!text}>
+      {children}
+    </Tooltip>
+  );
+}

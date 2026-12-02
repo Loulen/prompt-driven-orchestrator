@@ -3,6 +3,7 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import type { RunRefs } from "../../shared/generated/RunRefs";
 import { pairOfDelivery, refById, shortSha } from "../../run/model/runRefs";
 import type { RefPair } from "../../run/model/runRefs";
+import { TextTooltip } from "../../shared/ui/kit";
 
 /** The Run's own refs, offered above the deliveries. */
 const RUN_KINDS = new Set(["upstream", "fork", "source", "tip", "worktree"]);
@@ -82,6 +83,10 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
     [refs],
   );
   const upstream = runRefs.find((r) => r.kind === "upstream");
+  /** What the remote branche source is: on the trigger's bubble, and at the top of the source side's list. */
+  const upstreamNote = upstream
+    ? `${upstream.label} at the time of the Review${refs?.default_from === upstream.id ? " · default reference" : ""}\nThe fork point stays in this list`
+    : null;
 
   const close = () => {
     setOpen(false);
@@ -100,42 +105,46 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
 
   return (
     <div ref={rootRef} className="relative">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => (open ? close() : setOpen(true))}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        data-testid={`review-${side}`}
-        data-ref={value}
-        title={
-          current?.kind === "upstream"
-            ? `${current.label} at the time of the Review${refs?.default_from === current.id ? " · default reference" : ""}\nThe fork point stays in this list`
+      {/* The detail in the design system's bubble, not a native title (CORE-380 FP). */}
+      <TextTooltip
+        text={
+          current?.kind === "upstream" && upstreamNote
+            ? upstreamNote
             : current
               ? `${current.label}${current.sha ? ` · ${current.sha}` : ""}`
               : value
         }
-        className="rv-ref"
       >
-        {isNode && (
-          <span className="uppercase tracking-wider text-text-3 text-2xs">
-            node
-          </span>
-        )}
-        {(isLive || isWorktree) && (
-          <span
-            className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-st-running"
-            aria-hidden
-          />
-        )}
-        <span className="rv-ref__label">{current?.label ?? (refs ? value : "…")}</span>
-        {current && (
-          <span className="rv-ref__sha">
-            {shortSha(current.sha ?? (current.kind === "live" ? current.git_ref : null))}
-          </span>
-        )}
-        <ChevronDown size={12} strokeWidth={1.5} className="rv-ref__chev" />
-      </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => (open ? close() : setOpen(true))}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          data-testid={`review-${side}`}
+          data-ref={value}
+          className="rv-ref"
+        >
+          {isNode && (
+            <span className="uppercase tracking-wider text-text-3 text-2xs">
+              node
+            </span>
+          )}
+          {(isLive || isWorktree) && (
+            <span
+              className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-st-running"
+              aria-hidden
+            />
+          )}
+          <span className="rv-ref__label">{current?.label ?? (refs ? value : "…")}</span>
+          {current && (
+            <span className="rv-ref__sha">
+              {shortSha(current.sha ?? (current.kind === "live" ? current.git_ref : null))}
+            </span>
+          )}
+          <ChevronDown size={12} strokeWidth={1.5} className="rv-ref__chev" />
+        </button>
+      </TextTooltip>
 
       {open && refs && (
         <div
@@ -155,6 +164,11 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
             />
           </div>
 
+          {upstreamNote && side === "from" && (
+            <div className="rv-refpop__note" data-testid={`review-ref-note-${side}`}>
+              {upstreamNote}
+            </div>
+          )}
           <div className="py-1">
             {runRefs
               .filter((r) => matches(`${r.label} ${r.sha ?? ""} ${r.git_ref}`))

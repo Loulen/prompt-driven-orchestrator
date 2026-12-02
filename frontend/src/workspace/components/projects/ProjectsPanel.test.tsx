@@ -416,6 +416,22 @@ describe("ProjectsPanel", () => {
     );
   });
 
+  it("says a repository without a remote starts from its local HEAD, not a remote default (CORE-380 FP)", async () => {
+    api.listBranches.mockResolvedValue({
+      branches: [
+        { name: "main", kind: "local", upstream: null, ahead: null, behind: null, head: true, last_commit_at: null, last_commit_subject: null },
+      ],
+      last_fetch_at: null,
+      fetch_error: null,
+      default_source: { name: "main", kind: "local_head", local: null, ahead_of_local: null, last_commit_at: null, last_commit_subject: null },
+    });
+    renderPanel({ entry: { projectId: "p1" } });
+    const branch = within(row("/home/me/code/shop-api")).getByTestId("project-repo-branch");
+    await waitFor(() => expect(branch).toHaveTextContent("main · local"));
+    expect(branch).not.toHaveTextContent("remote default");
+    expect(branch).toHaveAttribute("title", "No remote: Runs of the Project start from the local HEAD (main)");
+  });
+
   it("deletes the Projet once confirmed", async () => {
     const { onChanged } = renderPanel({ entry: { projectId: "p1" } });
     fireEvent.click(screen.getByTestId("project-delete"));

@@ -318,6 +318,7 @@
   }
   .d-tip__desc {
     color: var(--text-2);
+    white-space: pre-line;
   }
 
   /* ---------------------------------------------------------- relative date */

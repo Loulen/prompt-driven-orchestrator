@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import SourceBranchField from "./SourceBranchField";
 import type { BranchRef } from "../../shared/generated/BranchRef";
 import type { DefaultSource } from "../../shared/generated/DefaultSource";
@@ -12,6 +12,20 @@ import type { DefaultSource } from "../../shared/generated/DefaultSource";
  */
 
 const NOW = Date.parse("2026-11-30T12:00:00Z");
+
+/** The detail the field's bubble says on hover (the design system's tooltip, not a `title`), its lines rejoined. */
+function hoverDetail(el: HTMLElement): string {
+  expect(el).not.toHaveAttribute("title");
+  fireEvent.pointerEnter(el);
+  fireEvent.pointerMove(el);
+  act(() => {
+    vi.advanceTimersByTime(400);
+  });
+  const bubble = screen.getByTestId("tooltip-content");
+  const lines = [...bubble.children].map((line) => line.textContent ?? "");
+  fireEvent.pointerLeave(el);
+  return lines.join("\n");
+}
 
 const branch = (name: string, over: Partial<BranchRef> = {}): BranchRef => ({
   name,
@@ -77,7 +91,7 @@ describe("the default branche source", () => {
     expect(trigger).toHaveTextContent("origin/main");
     expect(screen.getByTestId("branch-default")).toHaveTextContent("default");
     expect(trigger).toHaveAttribute("data-default", "remote");
-    expect(trigger.getAttribute("title")).toBe(
+    expect(hoverDetail(trigger)).toBe(
       "origin/main · default branch of the remote (origin/HEAD)\nFetched just now · 3 commits ahead of your local main",
     );
   });
@@ -108,7 +122,7 @@ describe("the default branche source", () => {
     });
     const trigger = screen.getByTestId("branch-trigger");
     expect(screen.getByTestId("branch-local")).toHaveTextContent("local");
-    expect(trigger.getAttribute("title")).toBe(
+    expect(hoverDetail(trigger)).toBe(
       "main · no remote: the Run starts from the local HEAD of main",
     );
     expect(screen.queryByText(/starts from the local HEAD/)).toBeNull();
@@ -119,7 +133,7 @@ describe("the default branche source", () => {
       value: "origin/develop",
       defaultSource: { name: "origin/develop", kind: "fixed", local: "develop", ahead_of_local: 0, last_commit_at: null, last_commit_subject: null },
     });
-    expect(screen.getByTestId("branch-trigger").getAttribute("title")).toBe(
+    expect(hoverDetail(screen.getByTestId("branch-trigger"))).toBe(
       "origin/develop · source branch fixed for this repository in the Project\nFetched just now · level with your local develop",
     );
   });

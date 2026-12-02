@@ -14,6 +14,68 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Dates: one Date relative across the interface, the exact instant on hover. A Run's row ends on
+  its last activity instead of its duration (`now`, `12m`, `3h`, `yesterday`, `Mon`, `28 Nov`), its
+  tooltip giving the last activity, the start and the end; the Appearance switch "Duration" of the
+  Runs list is now "Last activity". The Run's Info tab says Started, Last activity and Ended
+  (`41 min ago`), each a switch of the Appearance; a node's properties say Started and Ended for the
+  iteration on show. The other dates said "since" (versions, triggers, reviews, skills, live
+  artifacts, branches, update checks, telemetry) read the same way: minutes, hours and days give
+  way to the date after 30 days, and a date under a minute old reads "just now".
+- Archiving a Run no longer blocks: its confirmation closes as the archive is sent, the row waits
+  (dimmed, a spinner for its status, "archiving"), the status bar counts the operation, and the Run
+  moves to Archived. A refusal gives the row back and says the daemon's message in a toast. The
+  other confirmations still wait for their action, locked.
+- New seam (UI API of the extensions, a minor): `ConfirmDialog` of `@pdo/extension-ui` takes
+  `closeOnConfirm`: the dialog closes as the confirmation is given, never busy nor locked; the work
+  goes on in the status bar (`trackOperation`) and its failure is said once, in an error toast.
+- Navigation: one row is highlighted at a time, across the Runs, Triggers and Pipelines lists:
+  the one of the active tab of the canvas (the Selection). Opening a Pipeline after a Run moves
+  the highlight to the Pipeline, and your Presence leaves the Run; a Pipeline opened by a Trigger
+  highlights the Trigger.
+- The address follows the Selection: `#/runs/<id>` stays in the address while the Run is open, and
+  a Pipeline gets `#/pipelines/<scope>/<id>` (the scope tells apart two Pipelines of the same id).
+  Each opening is a browser history entry: "Back" reopens the previous Selection, the bare address
+  is the home, and a shared link opens the same thing. An unknown Pipeline link opens the home with
+  an error.
+- The mark of the brand and a new Home button (at the head of the extensions' icons, tooltip
+  "Home") lead back to the home from anywhere, a full-window extension page or Settings included:
+  the tabs stay open, none is active, nothing is selected.
+- Opening a Run opens its landing node: the node waiting for someone, else a failed one, else a
+  running one; else the Run's panel. Once per opening: a node you click is never replaced by a
+  live update.
+- The Run given to extensions follows the Selection: none while a Pipeline, a Trigger or the home
+  is selected. Leaving a Run that waits for someone for another Run no longer leaves the right
+  panel empty, and the home shows no Save button.
+- Runs list filters: Project, Pipeline and Launched by take several values (a Run passes on any
+  value of an axis, and on every axis), with a summary on the control ("2 pipelines"), "Only" on a
+  row's hover and "All" to clear. The filter is kept by the browser, the Date excepted: a reload
+  or a return from Settings finds it, a value that no longer exists (a deleted Project) is
+  ignored, and the funnel's badge counts the axes in force.
+- Run search: a magnifier in the Runs header (shortcut `/`) unfolds a field that finds a Run by a
+  few letters of its name, its Pipeline or its id, archived Runs included, and underlines the
+  letters found. It narrows the list with the filter; Escape empties it; it is never kept. The
+  command field's fuzzy match also finds the best alignment now (`loop` finds `implement-loop`).
+- Archived Runs load on demand: the list no longer loads them. The Archived section shows their
+  count, loads 50 at its opening, the most recently archived first, then 50 more when you reach
+  its bottom; its rows show when each Run was archived, and the status it ended on (Completed,
+  Failed…). The filter and the search apply to them; a search that finds archived Runs alone opens
+  the section on them, and the section folds again when that search ends.
+- A Run's row keeps its hover actions on its first line: its date stays whole and keeps its
+  tooltip of exact dates within reach. Opening a node's terminal no longer counts as activity of the Run (typing
+  in it still does).
+- **Breaking** (HTTP API): `GET /runs` leaves the archived Runs out. `archived=only` lists them
+  alone, the most recently archived first, and `archived=include` lists every Run (`pdo run list`
+  asks for it). The list also takes `project`, `pipeline` and `launched_by` (repeatable),
+  `date_mode` with `date_from` and `date_to`, `q` (the fuzzy search), `offset` and `limit`, and
+  `project_attr.<key>` beside `attr.<key>`; `X-Total-Count` gives how many Runs the query keeps,
+  every page together. A list entry carries `archived_at`, and `parent_name` and `parent_status` when
+  its parent is readable. Archiving records its date (the Run's end for a Run archived before).
+- `GET /runs/<id>` carries `archived_at` too, for an archived Run. A `GET /runs` entry of an
+  archived Run carries `archived_from`, the status it ended on (absent for a Run archived live).
+
 ## 2.103.0
 
 - The execution of Runs goes through a versioned runner contract (`crates/pdo-runner`): the node
@@ -117,68 +179,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the ended ones.
 - An open node panel follows the iteration a Retry starts: its banner and its terminal are the new
   iteration's, even when the panel was opened by a link or showed an older iteration.
-## Unreleased
-
-- Dates: one Date relative across the interface, the exact instant on hover. A Run's row ends on
-  its last activity instead of its duration (`now`, `12m`, `3h`, `yesterday`, `Mon`, `28 Nov`), its
-  tooltip giving the last activity, the start and the end; the Appearance switch "Duration" of the
-  Runs list is now "Last activity". The Run's Info tab says Started, Last activity and Ended
-  (`41 min ago`), each a switch of the Appearance; a node's properties say Started and Ended for the
-  iteration on show. The other dates said "since" (versions, triggers, reviews, skills, live
-  artifacts, branches, update checks, telemetry) read the same way: minutes, hours and days give
-  way to the date after 30 days, and a date under a minute old reads "just now".
-- Archiving a Run no longer blocks: its confirmation closes as the archive is sent, the row waits
-  (dimmed, a spinner for its status, "archiving"), the status bar counts the operation, and the Run
-  moves to Archived. A refusal gives the row back and says the daemon's message in a toast. The
-  other confirmations still wait for their action, locked.
-- New seam (UI API of the extensions, a minor): `ConfirmDialog` of `@pdo/extension-ui` takes
-  `closeOnConfirm`: the dialog closes as the confirmation is given, never busy nor locked; the work
-  goes on in the status bar (`trackOperation`) and its failure is said once, in an error toast.
-- Navigation: one row is highlighted at a time, across the Runs, Triggers and Pipelines lists:
-  the one of the active tab of the canvas (the Selection). Opening a Pipeline after a Run moves
-  the highlight to the Pipeline, and your Presence leaves the Run; a Pipeline opened by a Trigger
-  highlights the Trigger.
-- The address follows the Selection: `#/runs/<id>` stays in the address while the Run is open, and
-  a Pipeline gets `#/pipelines/<scope>/<id>` (the scope tells apart two Pipelines of the same id).
-  Each opening is a browser history entry: "Back" reopens the previous Selection, the bare address
-  is the home, and a shared link opens the same thing. An unknown Pipeline link opens the home with
-  an error.
-- The mark of the brand and a new Home button (at the head of the extensions' icons, tooltip
-  "Home") lead back to the home from anywhere, a full-window extension page or Settings included:
-  the tabs stay open, none is active, nothing is selected.
-- Opening a Run opens its landing node: the node waiting for someone, else a failed one, else a
-  running one; else the Run's panel. Once per opening: a node you click is never replaced by a
-  live update.
-- The Run given to extensions follows the Selection: none while a Pipeline, a Trigger or the home
-  is selected. Leaving a Run that waits for someone for another Run no longer leaves the right
-  panel empty, and the home shows no Save button.
-- Runs list filters: Project, Pipeline and Launched by take several values (a Run passes on any
-  value of an axis, and on every axis), with a summary on the control ("2 pipelines"), "Only" on a
-  row's hover and "All" to clear. The filter is kept by the browser, the Date excepted: a reload
-  or a return from Settings finds it, a value that no longer exists (a deleted Project) is
-  ignored, and the funnel's badge counts the axes in force.
-- Run search: a magnifier in the Runs header (shortcut `/`) unfolds a field that finds a Run by a
-  few letters of its name, its Pipeline or its id, archived Runs included, and underlines the
-  letters found. It narrows the list with the filter; Escape empties it; it is never kept. The
-  command field's fuzzy match also finds the best alignment now (`loop` finds `implement-loop`).
-- Archived Runs load on demand: the list no longer loads them. The Archived section shows their
-  count, loads 50 at its opening, the most recently archived first, then 50 more when you reach
-  its bottom; its rows show when each Run was archived, and the status it ended on (Completed,
-  Failed…). The filter and the search apply to them; a search that finds archived Runs alone opens
-  the section on them, and the section folds again when that search ends.
-- A Run's row keeps its hover actions on its first line: its date stays whole and keeps its
-  tooltip of exact dates within reach. Opening a node's terminal no longer counts as activity of the Run (typing
-  in it still does).
-- **Breaking** (HTTP API): `GET /runs` leaves the archived Runs out. `archived=only` lists them
-  alone, the most recently archived first, and `archived=include` lists every Run (`pdo run list`
-  asks for it). The list also takes `project`, `pipeline` and `launched_by` (repeatable),
-  `date_mode` with `date_from` and `date_to`, `q` (the fuzzy search), `offset` and `limit`, and
-  `project_attr.<key>` beside `attr.<key>`; `X-Total-Count` gives how many Runs the query keeps,
-  every page together. A list entry carries `archived_at`, and `parent_name` and `parent_status` when
-  its parent is readable. Archiving records its date (the Run's end for a Run archived before).
-- `GET /runs/<id>` carries `archived_at` too, for an archived Run. A `GET /runs` entry of an
-  archived Run carries `archived_from`, the status it ended on (absent for a Run archived live).
-
 ## 2.102.0
 
 - Node panel: the session's tools (Import, Copy, Expand, Detach to OS terminal) sit right of the

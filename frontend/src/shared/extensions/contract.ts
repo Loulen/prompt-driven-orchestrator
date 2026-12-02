@@ -383,8 +383,8 @@ export interface CommandHost {
   /** Tell the operator, in a toast. */
   notify(message: string, kind?: "info" | "error"): void;
   /**
-   * Follow a deep link: an extension's page (`#/ext/<extension>/<location>/<path>`)
-   * or a Run (`#/runs/<run_id>`, which closes the open page and selects it).
+   * Follow a deep link: an extension's page (`#/ext/…/<location>/<path>`), a Run
+   * (`#/runs/<run_id>`, selected) or a Pipeline (`#/pipelines/<name>`, its template).
    */
   open(link: string): void;
   /**

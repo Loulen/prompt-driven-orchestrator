@@ -97,6 +97,7 @@ vi.mock("./StatsCharts", async (importOriginal) => {
 });
 
 import StatsModal from "./StatsModal";
+import { usePipelineLinkReturn } from "../../shared/extensions/pipelineLinkReturn";
 import type { PerformanceBand } from "../model/statsFilters";
 import type { StatsCost } from "../../shared/generated/StatsCost";
 import type { StatsOverview } from "../../shared/generated/StatsOverview";
@@ -952,6 +953,20 @@ describe("StatsModal — the `stats/tab` location (extensions' tabs)", () => {
     await user.click(screen.getByTestId("stats-tab-runs"));
     await user.click(screen.getByTestId("stats-tab-demo:flow"));
     expect(screen.getByTestId("flow")).toHaveTextContent("90d path=(absent)");
+  });
+
+  it("names the tab on show as the screen a Pipeline link returns to, until it closes", async () => {
+    serveTabs({ Flow: () => <p data-testid="flow">flow</p> }, [tab("flow", "Flow", "Flow")]);
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <StatsModal open onClose={() => {}} initialExtensionTab={{ key: "demo:flow", path: "" }} />,
+    );
+    await screen.findByTestId("flow");
+    expect(usePipelineLinkReturn.getState().screen).toBe("Flow");
+    await user.click(screen.getByTestId("stats-tab-runs"));
+    expect(usePipelineLinkReturn.getState().screen).toBe("Runs");
+    rerender(<StatsModal open={false} onClose={() => {}} />);
+    expect(usePipelineLinkReturn.getState().screen).toBeNull();
   });
 
   it("hands no path to a tab opened from the rail", async () => {

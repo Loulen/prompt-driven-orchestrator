@@ -157,6 +157,22 @@ export function runLink(runId: string): string;
  *  with the instance's address (`location.origin`) to copy it. Since 0.23. */
 export function nodeLink(runId: string, nodeId: string, iter?: number | null): string;
 
+/** The deep link toward the Pipeline `name` of the library: `#/pipelines/<name>`,
+ *  the name percent-encoded as one segment (spaces, `/`, accents). Opened in
+ *  PDO (a click on an `<a href>`, `location.hash`, `CommandHost.open`), it
+ *  closes the open page and Stats, opens the Pipeline's template and shows
+ *  Pipeline info, with « Back to … » over the editor; a name the library does
+ *  not hold shows the warning toast « Pipeline not found » and changes nothing.
+ *  `name` is the Pipeline's id in the library, or its name. Since 0.42. */
+export function pipelineLink(name: string): string;
+
+/** Whether the library holds the Pipeline `name` (its id, else its name), as
+ *  the app last read it: `false` for a Pipeline deleted or renamed since,
+ *  `null` while the library is not read (the Review page) or its read was
+ *  refused. Show the name as text, not as a `pipelineLink`, when `false`.
+ *  Since 0.42. */
+export function usePipelineKnown(name: string): boolean | null;
+
 // ---------------------------------------------------------------- pages
 // What a page (`topbar/start`, `topbar/end`, `settings/page`) may do with the
 // shell around it: the `shell` of its props. Types only.
@@ -846,6 +862,8 @@ declare const ExtensionUi: {
   openNewRun: typeof openNewRun;
   runLink: typeof runLink;
   nodeLink: typeof nodeLink;
+  pipelineLink: typeof pipelineLink;
+  usePipelineKnown: typeof usePipelineKnown;
   Avatar: typeof Avatar;
   AvatarStack: typeof AvatarStack;
   personColor: typeof personColor;

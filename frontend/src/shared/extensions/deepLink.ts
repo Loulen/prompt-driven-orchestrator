@@ -32,6 +32,15 @@ export const DEEP_LINK_PREFIX = "#/ext/";
  */
 export const RUN_LINK_PREFIX = "#/runs/";
 
+/**
+ * The core's deep link toward a Pipeline: `#/pipelines/<scope>/<id>` opens it
+ * in its tab, the Sélection's address. The scope is part of the address: a
+ * Pipeline of the library and one of a repo may share an id. The one-segment
+ * `#/pipelines/<name>` names a Pipeline of the library by its id or its name,
+ * as an extension writes it (CONTEXT.md « Lien profond vers un Pipeline »).
+ */
+export const PIPELINE_LINK_PREFIX = "#/pipelines/";
+
 export interface DeepLink {
   extension: string;
   /** `null` when what follows the extension's id names no page location. */
@@ -48,6 +57,47 @@ export function isDeepLink(href: string | null | undefined): href is string {
 /** Whether `href` is a deep link toward a Run (`#/runs/<id>`, `/#/runs/<id>`). */
 export function isRunLink(href: string | null | undefined): href is string {
   return typeof href === "string" && (href.startsWith(RUN_LINK_PREFIX) || href.startsWith(`/${RUN_LINK_PREFIX}`));
+}
+
+/**
+ * Whether `href` is a deep link toward a Pipeline (`#/pipelines/<scope>/<id>`,
+ * `#/pipelines/<name>`, the same behind `/`).
+ */
+export function isPipelineLink(href: string | null | undefined): href is string {
+  return (
+    typeof href === "string" &&
+    (href.startsWith(PIPELINE_LINK_PREFIX) || href.startsWith(`/${PIPELINE_LINK_PREFIX}`))
+  );
+}
+
+/**
+ * The name of the Pipeline of the library `href` (or a hash, or a URL ending
+ * with one) points at with `#/pipelines/<name>`, decoded; `null` if none. The
+ * name is one segment: a `/` in it is encoded (`%2F`); a link of two segments
+ * is the Sélection's (`parsePipelineLink`), not this one.
+ */
+export function parsePipelineNameLink(href: string): string | null {
+  const at = href.indexOf(PIPELINE_LINK_PREFIX);
+  if (at < 0) return null;
+  const segment = href.slice(at + PIPELINE_LINK_PREFIX.length).replace(/\/+$/, "");
+  if (!segment || segment.includes("/")) return null;
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The deep link toward the Pipeline `name` of the library (`#/pipelines/<name>`,
+ * one percent-encoded segment): it closes the open page and the surfaces,
+ * opens the Pipeline's template and shows Pipeline info; the app shell
+ * follows it (`usePipelineLink`) and, once found, writes the Pipeline's
+ * Sélection address (`#/pipelines/<scope>/<id>`) in its place. A Pipeline the
+ * library does not hold says so in a warning toast and changes nothing.
+ */
+export function formatPipelineNameLink(name: string): string {
+  return `${PIPELINE_LINK_PREFIX}${encodeURIComponent(name)}`;
 }
 
 /** The Run, and the node in it (at an iteration), a Run link points at. */
@@ -102,13 +152,6 @@ export function formatNodeLink(runId: string, nodeId: string, iter?: number | nu
   const node = `${formatRunLink(runId)}/nodes/${encodeURIComponent(nodeId)}`;
   return iter == null ? node : `${node}/iter/${iter}`;
 }
-
-/**
- * The core's deep link toward a Pipeline: `#/pipelines/<scope>/<id>` opens it
- * in its tab. The scope is part of the address: a Pipeline of the library and
- * one of a repo may share an id (CONTEXT.md « Lien profond vers un Pipeline »).
- */
-export const PIPELINE_LINK_PREFIX = "#/pipelines/";
 
 /** The Pipeline a link points at: its scope and its id. */
 export interface PipelineTarget {
@@ -275,6 +318,8 @@ export function syncWithAddress(): void {
   // A link toward a Run is the app shell's (`useRunLink`): it closes the page
   // only once the Run is known.
   if (parseRunLink(window.location.hash)) return;
+  // So is a link toward a Pipeline (`useSelectionLinks`, `usePipelineLink`).
+  if (parsePipelineLink(window.location.hash) || parsePipelineNameLink(window.location.hash) !== null) return;
   // So is a link toward a Stats tab (`useStatsTabLink`): Stats opens over the page.
   if (parseStatsTabLink(window.location.hash)) return;
   const link = parseDeepLink(window.location.hash);
@@ -306,9 +351,10 @@ export function registerPageHost(): () => void {
 
 /**
  * Follow the deep link `href` (`#/ext/…`, `#/runs/<id>` or
- * `#/pipelines/<scope>/<id>`): in the app, its page opens, or its Run or its
- * Pipeline is selected; elsewhere (the Review page), the app
- * loads on it.
+ * `#/pipelines/<scope>/<id>` or `#/pipelines/<name>`): in the app, its page
+ * opens, its Run or its Pipeline is selected, or the template of the Pipeline
+ * of the library it names opens; elsewhere (the Review page), the app loads on
+ * it.
  */
 export function followDeepLink(href: string): void {
   const ext = href.indexOf(DEEP_LINK_PREFIX);
@@ -317,7 +363,7 @@ export function followDeepLink(href: string): void {
       ? ext
       : parseRunLink(href)
         ? href.indexOf(RUN_LINK_PREFIX)
-        : parsePipelineLink(href)
+        : parsePipelineLink(href) || parsePipelineNameLink(href) !== null
           ? href.indexOf(PIPELINE_LINK_PREFIX)
           : -1;
   if (at < 0) return;

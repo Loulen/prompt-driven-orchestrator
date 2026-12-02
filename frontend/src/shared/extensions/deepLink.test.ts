@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   formatDeepLink,
   formatNodeLink,
+  formatPipelineNameLink,
   formatRunLink,
   formatStatsTabLink,
   isDeepLink,
+  isPipelineLink,
   isRunLink,
   parseDeepLink,
+  parsePipelineNameLink,
   parseRunLink,
   parseRunTarget,
   parseStatsTabLink,
@@ -123,6 +126,36 @@ describe("a link toward a Run", () => {
     expect(isRunLink("#/ext/demo")).toBe(false);
     expect(isDeepLink("#/runs/r1")).toBe(false);
     expect(parseDeepLink("#/runs/r1")).toBeNull();
+  });
+});
+
+describe("a link toward a Pipeline", () => {
+  it("names the Pipeline, however it is written", () => {
+    expect(parsePipelineNameLink("#/pipelines/delivery")).toBe("delivery");
+    expect(parsePipelineNameLink("http://localhost:5272/#/pipelines/delivery/")).toBe("delivery");
+    expect(parsePipelineNameLink("/#/pipelines/delivery")).toBe("delivery");
+    expect(parsePipelineNameLink("#/pipelines/")).toBeNull();
+    expect(parsePipelineNameLink("#/pipelines/a/b")).toBeNull();
+    expect(parsePipelineNameLink("#/pipelines/%E0%A4%A")).toBeNull();
+    expect(parsePipelineNameLink("#/runs/r1")).toBeNull();
+  });
+
+  it("percent-encodes the name: spaces, slashes and accents round-trip", () => {
+    expect(formatPipelineNameLink("delivery")).toBe("#/pipelines/delivery");
+    expect(formatPipelineNameLink("plan & ship")).toBe("#/pipelines/plan%20%26%20ship");
+    expect(formatPipelineNameLink("team/déploiement")).toBe("#/pipelines/team%2Fd%C3%A9ploiement");
+    for (const name of ["plan & ship", "team/déploiement", "100% sûr", "a#b?c"]) {
+      expect(parsePipelineNameLink(formatPipelineNameLink(name))).toBe(name);
+    }
+  });
+
+  it("is a link of its own, handed to the extensions by the shared module", () => {
+    expect(isPipelineLink("#/pipelines/delivery")).toBe(true);
+    expect(isPipelineLink("/#/pipelines/delivery")).toBe(true);
+    expect(isPipelineLink("#/runs/r1")).toBe(false);
+    expect(isDeepLink("#/pipelines/delivery")).toBe(false);
+    expect(isRunLink("#/pipelines/delivery")).toBe(false);
+    expect(extensionUiModule.pipelineLink).toBe(formatPipelineNameLink);
   });
 });
 

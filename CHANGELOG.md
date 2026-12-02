@@ -412,6 +412,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Stats › Performance: the steering messages of a claude node follow the origin of its turns. The end
   of a background task (`task-notification`) no longer counts as a human message, and a message
   typed while the agent works (queued) now counts.
+- Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
+  address bar, a markdown link or an extension; the open page and Stats close. Followed from a
+  screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
+  <tab>" from an extension's tab of Stats; from a Run's view, that Run selected again, as with the
+  browser's Back). A name the library does not hold shows the warning toast
+  "Pipeline not found" and the screen stays.
+- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.42), the name
+  percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
 
 ## 2.101.0
 

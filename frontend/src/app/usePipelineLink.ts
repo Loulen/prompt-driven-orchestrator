@@ -1,0 +1,89 @@
+import { useEffect, useRef } from "react";
+import { fetchPipelines } from "../pipeline/api/pipelines";
+import { useEditStore } from "../pipeline/store/editStore";
+import { requestInfoTab } from "../pipeline/store/infoRequest";
+import type { PipelineListEntry } from "../shared/generated/PipelineListEntry";
+import { findPipeline } from "../shared/extensions/pipelineKnown";
+import { dismissTransientOverlays } from "../lib/overlays";
+import { formatDeepLink, parsePipelineNameLink, usePages } from "../shared/extensions/deepLink";
+import { restorePipelineReturn, usePipelineLinkReturn } from "../shared/extensions/pipelineLinkReturn";
+import { showToast } from "../shared/ui/toast";
+
+/**
+ * Follow the deep links toward a Pipeline (`#/pipelines/<name>`),
+ * whoever wrote them: the address bar, a markdown link, an extension's
+ * `pipelineLink` in an `<a href>`, `CommandHost.open` or `location.hash`. A
+ * Pipeline the library holds (by id, else by name) closes the surfaces and the
+ * open page (`closeSurfaces`, Settings through its guard), gives way to any
+ * transient overlay, opens its template and shows Pipeline info; followed from
+ * the app, the editor then offers « Back to <screen> ». An unknown one says so
+ * in a warning toast and changes nothing. Either way the link leaves the
+ * address bar, as a Run's does, so « Back » returns to the screen it was
+ * followed from.
+ */
+export function usePipelineLink(closeSurfaces: (then?: () => void) => void): void {
+  const closeRef = useRef(closeSurfaces);
+  useEffect(() => {
+    closeRef.current = closeSurfaces;
+  }, [closeSurfaces]);
+
+  useEffect(() => {
+    // Only the last link followed counts: a late answer for an earlier one is dropped.
+    let latest = 0;
+    // A link on load has no screen of the app behind it: no way back.
+    let loaded = false;
+    const follow = async () => {
+      const fromApp = loaded;
+      loaded = true;
+      const name = parsePipelineNameLink(window.location.hash);
+      if (name === null) {
+        // « Back » (or any other link) left the Pipeline: its way back is
+        // gone, the screen it was followed from shows again.
+        if (fromApp) restorePipelineReturn();
+        return;
+      }
+      const attempt = ++latest;
+      const screen = usePipelineLinkReturn.getState().screen;
+      const from = useEditStore.getState().activeTabId;
+      let found: PipelineListEntry | null = null;
+      let failure: { title: string; message: string } | null = null;
+      try {
+        found = findPipeline(await fetchPipelines(), name);
+        if (!found) failure = { title: "Pipeline not found", message: `“${name}” no longer exists: it was renamed or deleted.` };
+      } catch (cause) {
+        const why = cause instanceof Error ? cause.message : String(cause);
+        failure = { title: "Pipeline can't be opened", message: `“${name}”: ${why}` };
+      }
+      if (attempt !== latest || parsePipelineNameLink(window.location.hash) !== name) return;
+      const open = usePages.getState().open;
+      const { pathname, search } = window.location;
+      const back = failure !== null && open ? formatDeepLink(open.extension, open.location, open.path) : `${pathname}${search}`;
+      // Before closing the page: its close then finds no link to leave.
+      window.history.replaceState(window.history.state, "", back);
+      if (failure !== null || !found) {
+        showToast({ kind: "warning", ...(failure ?? { title: "Pipeline not found", message: `“${name}”` }) });
+        return;
+      }
+      const pipeline = found;
+      usePages.setState({ open: null, requested: null });
+      dismissTransientOverlays();
+      closeRef.current(() => {
+        void useEditStore
+          .getState()
+          .openPipeline(pipeline.id)
+          .then(() => {
+            requestInfoTab("info");
+            usePipelineLinkReturn.setState({ back: fromApp ? { tabId: pipeline.id, label: screen, from } : null });
+          });
+      });
+    };
+    void follow();
+    window.addEventListener("hashchange", follow);
+    window.addEventListener("popstate", follow);
+    return () => {
+      latest = -1;
+      window.removeEventListener("hashchange", follow);
+      window.removeEventListener("popstate", follow);
+    };
+  }, []);
+}

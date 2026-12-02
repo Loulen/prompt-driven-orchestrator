@@ -86,6 +86,36 @@ fn is_synthetic_user_text(text: &str) -> bool {
         || t.starts_with("<task-notification>")
 }
 
+/// Who `claude` says wrote a turn: `origin.kind` of the line (a `user` turn) or
+/// of its attachment (a queued command). Recent `claude` versions tag every
+/// turn: `human` for typed text, `task-notification` for a background task's
+/// end, `peer` / `coordinator` for another session, `auto-continuation` for a
+/// usage-limit resume. `None` on older transcripts, which carry no origin.
+fn claude_origin_kind<'a>(line: &'a Value, attachment: Option<&'a Value>) -> Option<&'a str> {
+    attachment
+        .and_then(|a| a.get("origin"))
+        .or_else(|| line.get("origin"))
+        .and_then(|o| o.get("kind"))
+        .and_then(Value::as_str)
+}
+
+/// The text of a `claude` **queued command**: a message typed while the agent
+/// works is not written as a `user` turn but as `type:"attachment"` with
+/// `attachment.type:"queued_command"`, delivered to the model at its next
+/// step. `None` for any other line. Whether a human typed it is decided by the
+/// caller, from its origin.
+fn claude_queued_command(line: &Value) -> Option<(&Value, String)> {
+    if line.get("type").and_then(Value::as_str) != Some("attachment") {
+        return None;
+    }
+    let attachment = line.get("attachment")?;
+    if attachment.get("type").and_then(Value::as_str) != Some("queued_command") {
+        return None;
+    }
+    let text = attachment.get("prompt").and_then(typed_text)?;
+    Some((attachment, text))
+}
+
 /// Count the steering messages in an ordered list of human turns: drop the
 /// first (the launch prompt), keep the rest minus the runtime-prefixed ones.
 fn count_after_launch(turns: Vec<String>) -> Option<u32> {
@@ -102,24 +132,44 @@ fn count_after_launch(turns: Vec<String>) -> Option<u32> {
 }
 
 /// `claude`: `type:"user"` lines with typed text of the **main** session file,
-/// minus the first, minus `isMeta` (skill loads, caveats), `toolUseResult` /
-/// `tool_result` (tool round-trips), `isCompactSummary` (compaction replays),
-/// sidechain lines (a subagent's turns in a pre-split transcript) and runtime-
-/// prefixed turns. Subagent files are never handed here: they are never steered.
+/// plus the **queued commands** (a message typed while the agent works, logged
+/// as an attachment, see [`claude_queued_command`]), minus the first, minus
+/// `isMeta` (skill loads, caveats), `toolUseResult` / `tool_result` (tool
+/// round-trips), `isCompactSummary` (compaction replays), sidechain lines (a
+/// subagent's turns in a pre-split transcript) and runtime-prefixed turns.
+///
+/// When `claude` tags a turn with its origin, the origin decides: only
+/// `origin.kind == "human"` is typed by a human (a background task's
+/// `<task-notification>`, another session's message are not). Without an
+/// origin (older transcripts) a `user` turn is the human's unless it is one of
+/// the synthetic texts, and a queued command is never counted (it cannot be
+/// told from a task notification). Subagent files are never handed here: they
+/// are never steered.
 pub fn claude_steering_count(text: &str) -> Option<u32> {
     let mut turns = Vec::new();
     for raw in text.lines() {
         let Ok(v) = serde_json::from_str::<Value>(raw) else {
             continue;
         };
-        if v.get("type").and_then(|t| t.as_str()) != Some("user") {
-            continue;
-        }
         let flagged = |key: &str| v.get(key).and_then(Value::as_bool) == Some(true);
         if flagged("isMeta") || flagged("isCompactSummary") || flagged("isSidechain") {
             continue;
         }
+        if let Some((attachment, content)) = claude_queued_command(&v) {
+            if claude_origin_kind(&v, Some(attachment)) == Some("human")
+                && !is_synthetic_user_text(&content)
+            {
+                turns.push(content);
+            }
+            continue;
+        }
+        if v.get("type").and_then(|t| t.as_str()) != Some("user") {
+            continue;
+        }
         if v.get("toolUseResult").is_some() {
+            continue;
+        }
+        if claude_origin_kind(&v, None).is_some_and(|kind| kind != "human") {
             continue;
         }
         let Some(msg) = v.get("message") else {
@@ -253,6 +303,66 @@ mod tests {
             r#"{"type":"user","message":{"role":"user","content":"<task-notification>\n<status>completed</status>\n</task-notification>"}}"#.to_string(),
             r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"typed as a block"}]}}"#.to_string(),
             "not json".to_string(),
+        ]
+        .join("\n");
+        assert_eq!(claude_steering_count(&text), Some(1));
+    }
+
+    /// A background task's end, as `claude` logs it: a `user` turn tagged
+    /// `task-notification` (once counted as steered).
+    fn claude_task_notification_turn() -> String {
+        r#"{"type":"user","message":{"role":"user","content":"<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"},"origin":{"kind":"task-notification","producer":"session-task"}}"#.to_string()
+    }
+
+    fn claude_queued(prompt: &str, origin: &str) -> String {
+        format!(
+            r#"{{"type":"attachment","isSidechain":false,"attachment":{{"type":"queued_command","prompt":{},"commandMode":"prompt","origin":{{"kind":"{origin}"}},"humanTurn":true}}}}"#,
+            Value::from(prompt)
+        )
+    }
+
+    #[test]
+    fn claude_a_task_notification_is_not_a_steering_message() {
+        let text = [
+            claude_user("launch"),
+            claude_task_notification_turn(),
+            // An older transcript: no origin, the text alone tells it.
+            claude_user("<task-notification>\n<task-id>b2</task-id>\n</task-notification>"),
+            // Delivered while the agent works, as a queued command.
+            claude_queued(
+                "<task-notification>\n<task-id>b3</task-id>\n</task-notification>",
+                "task-notification",
+            ),
+        ]
+        .join("\n");
+        assert_eq!(claude_steering_count(&text), Some(0));
+    }
+
+    #[test]
+    fn claude_counts_a_message_typed_while_the_agent_works() {
+        // Typed during a tool call, logged as a
+        // queued command, never as a `user` turn.
+        let text = [
+            claude_user("launch"),
+            r#"{"type":"queue-operation","operation":"enqueue","content":"steered by FP"}"#
+                .to_string(),
+            claude_queued("steered by FP", "human"),
+        ]
+        .join("\n");
+        assert_eq!(claude_steering_count(&text), Some(1));
+    }
+
+    #[test]
+    fn claude_counts_only_the_turns_whose_origin_is_human() {
+        let text = [
+            r#"{"type":"user","message":{"role":"user","content":"launch"},"origin":{"kind":"human"}}"#.to_string(),
+            r#"{"type":"user","message":{"role":"user","content":"typed"},"origin":{"kind":"human"}}"#.to_string(),
+            r#"{"type":"user","message":{"role":"user","content":"Another Claude session sent a message"},"origin":{"kind":"peer"}}"#.to_string(),
+            r#"{"type":"user","message":{"role":"user","content":"The coordinator sent a message"},"origin":{"kind":"coordinator"}}"#.to_string(),
+            claude_queued("<cross-session-message from=\"x\">hi</cross-session-message>", "peer"),
+            claude_queued("[pdo-runtime] your output is missing", "human"),
+            // A queued command without origin cannot be told from a task's.
+            r#"{"type":"attachment","attachment":{"type":"queued_command","prompt":"untagged"}}"#.to_string(),
         ]
         .join("\n");
         assert_eq!(claude_steering_count(&text), Some(1));

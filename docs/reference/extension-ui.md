@@ -1034,7 +1034,8 @@ the Selection: each opening is a history entry, and "Back" reopens the previous 
 `#/pipelines/<name>` is the core's deep link toward a Pipeline of the library (since 0.45). Following
 it closes the open extension page, Stats and the Settings (through their draft guard), and any
 artifact viewer, opens the Pipeline's template (its latest version) and shows Pipeline info; the
-link then leaves the address bar.
+Pipeline's own address, `#/pipelines/<scope>/<id>` (the address follows the Sélection), then takes
+the link's place in the same history entry.
 
 - `<name>` is one segment, percent-encoded (spaces, `/`, accents): the Pipeline's id in the
   library, else its name. `pipelineLink(name)` of `@pdo/extension-ui` writes it.
@@ -1050,7 +1051,10 @@ link then leaves the address bar.
   before following the link (`history.replaceState`, with a `#/ext/<extension>/stats/tab/<path>`
   say): « Back » then follows that link.
 - A name the library does not hold (deleted, renamed) shows the warning toast « Pipeline not
-  found »; the screen on show and its deep link stay as they were. `usePipelineKnown(name)` says
+  found »; the screen on show and its address (an extension page's deep link, else the Sélection's,
+  `#/runs/<run>` say) stay as they were.
+- `#/pipelines/<scope>/<id>`, two segments, is the Sélection's address of a Pipeline: a link
+  toward it opens that Pipeline of that scope. `pipelineLink(name)` never writes it. `usePipelineKnown(name)` says
   beforehand whether the library holds it (`false`: deleted or renamed; `null`: the library is not
   read, the Review page say): show such a name as text rather than as a link.
 

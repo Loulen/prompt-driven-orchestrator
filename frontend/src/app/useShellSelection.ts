@@ -10,6 +10,7 @@ import { setSignInReturnLink } from "../shared/http/signIn";
 import { addressOf, isBareAddress, selectedRunOf, selectionOf, type Selection } from "./selection";
 import type { OpenRunOptions } from "./useRunNavigation";
 import { useLinkedNodeSelection, useRunLink, useSelectLeavingSurfaces } from "./useRunLink";
+import { usePipelineLink } from "./usePipelineLink";
 import { useAddressFollowsSelection, useSelectionLinks, writeAddress } from "./useSelectionAddress";
 
 export interface ShellSelectionSources {
@@ -32,7 +33,7 @@ export interface ShellSelectionSources {
  * The Sélection in the app shell (CONTEXT.md, ADR « l'adresse suit la
  * Sélection »): derived from the active tab of the canvas, it names the one row
  * highlighted, the Run the Presence is on and the address, which follows it.
- * The links (`#/runs/…`, `#/pipelines/<scope>/<id>`, the bare address) open
+ * The links (`#/runs/…`, `#/pipelines/<scope>/<id>`, `#/pipelines/<name>`, the bare address) open
  * their Sélection; the mark of the Marque and Home lead to the home.
  */
 export function useShellSelection({
@@ -134,6 +135,10 @@ export function useShellSelection({
     [loadPipelines, openPipeline, setSelectedTriggerId],
   );
   useSelectionLinks({ openPipeline: openPipelineLink, goHome, address });
+  // `#/pipelines/<name>` (an extension's `pipelineLink`): every surface gives
+  // way to the template of that Pipeline of the library, whose Sélection
+  // address takes the link's place; unknown, the Sélection's stays.
+  usePipelineLink(closeSurfaces, currentAddress);
   useAddressFollowsSelection(address, pageOwnsAddress);
 
   return { selected, handleHome };

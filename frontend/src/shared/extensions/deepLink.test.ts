@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   formatDeepLink,
+  followDeepLink,
   formatNodeLink,
+  formatPipelineLink,
   formatPipelineNameLink,
   formatRunLink,
   formatStatsTabLink,
@@ -9,8 +11,10 @@ import {
   isPipelineLink,
   isRunLink,
   parseDeepLink,
+  parsePipelineLink,
   parsePipelineNameLink,
   parseRunLink,
+  registerPageHost,
   parseRunTarget,
   parseStatsTabLink,
 } from "./deepLink";
@@ -156,6 +160,22 @@ describe("a link toward a Pipeline", () => {
     expect(isDeepLink("#/pipelines/delivery")).toBe(false);
     expect(isRunLink("#/pipelines/delivery")).toBe(false);
     expect(extensionUiModule.pipelineLink).toBe(formatPipelineNameLink);
+  });
+
+  it("by its name is one segment, the Sélection's address two: neither reads the other", () => {
+    expect(parsePipelineLink("#/pipelines/delivery")).toBeNull();
+    expect(parsePipelineNameLink("#/pipelines/instance/delivery")).toBeNull();
+    expect(parsePipelineLink("#/pipelines/instance/delivery")).toEqual({ scope: "instance", id: "delivery" });
+    expect(isPipelineLink(formatPipelineLink("instance", "delivery"))).toBe(true);
+  });
+
+  it("is followed in both shapes", () => {
+    for (const hash of ["#/pipelines/delivery", "#/pipelines/instance/delivery"]) {
+      const unregister = registerPageHost();
+      followDeepLink(`/${hash}`);
+      unregister();
+      expect(window.location.hash).toBe(hash);
+    }
   });
 });
 

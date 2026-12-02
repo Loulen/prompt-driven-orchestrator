@@ -93,13 +93,16 @@ afterEach(() => {
 });
 
 describe("#/pipelines/<name>", () => {
-  it("in the address bar on load opens the template and Pipeline info, then leaves the address bar", async () => {
+  it("in the address bar on load opens the template and Pipeline info, its Sélection address in its place", async () => {
     window.history.replaceState(null, "", "/#/pipelines/delivery");
+    const entries = window.history.length;
     render(<Shell />);
     await waitFor(() => expect(opened).toEqual(["delivery"]));
     await waitFor(() => expect(useInfoRequest.getState().request?.tab).toBe("info"));
     expect(closeSurfaces).toHaveBeenCalledTimes(1);
-    expect(window.location.hash).toBe("");
+    // ADR « l'adresse suit la Sélection »: the scope and id, in place, no entry more.
+    expect(window.location.hash).toBe("#/pipelines/instance/delivery");
+    expect(window.history.length).toBe(entries);
     // No screen of the app behind a link on load: no way back.
     expect(screen.queryByTestId("pipeline-link-back")).toBeNull();
   });
@@ -123,6 +126,19 @@ describe("#/pipelines/<name>", () => {
     expect(window.location.hash).toBe("#/ext/demo/topbar/end");
   });
 
+  it("toward an unknown Pipeline from a selected Run leaves the Run's address, the Sélection's", async () => {
+    window.history.replaceState(null, "", "/#/runs/r1");
+    function OnARun() {
+      usePipelineLink(closeSurfaces, () => "#/runs/r1");
+      return <Toaster />;
+    }
+    render(<OnARun />);
+    await navigate("#/pipelines/ghost");
+    await screen.findByTestId("toast-warning");
+    expect(opened).toEqual([]);
+    expect(window.location.hash).toBe("#/runs/r1");
+  });
+
   it("followed from an extension's Stats tab offers « Back to Panel », which goes back one entry", async () => {
     const leave = noteScreen("Panel", "#/ext/demo/stats/tab");
     render(<Shell />);
@@ -131,7 +147,7 @@ describe("#/pipelines/<name>", () => {
     await navigate("#/pipelines/delivery");
     leave();
     const back = await screen.findByRole("button", { name: "Back to Panel" });
-    expect(window.location.hash).toBe("");
+    expect(window.location.hash).toBe("#/pipelines/instance/delivery");
     const historyBack = vi.spyOn(window.history, "back").mockImplementation(() => {});
     fireEvent.click(back);
     expect(historyBack).toHaveBeenCalledTimes(1);

@@ -5,12 +5,15 @@ import { requestInfoTab } from "../pipeline/store/infoRequest";
 import type { PipelineListEntry } from "../shared/generated/PipelineListEntry";
 import { findPipeline } from "../shared/extensions/pipelineKnown";
 import { dismissTransientOverlays } from "../lib/overlays";
-import { formatDeepLink, parsePipelineNameLink, usePages } from "../shared/extensions/deepLink";
+import { formatDeepLink, formatPipelineLink, parsePipelineNameLink, usePages } from "../shared/extensions/deepLink";
+import { writeAddress } from "./useSelectionAddress";
 import { restorePipelineReturn, usePipelineLinkReturn } from "../shared/extensions/pipelineLinkReturn";
 import { showToast } from "../shared/ui/toast";
 
 /**
- * Follow the deep links toward a Pipeline (`#/pipelines/<name>`),
+ * Follow the deep links toward a Pipeline of the library by its name
+ * (`#/pipelines/<name>`, one segment; `#/pipelines/<scope>/<id>` is the
+ * Sélection's, `useSelectionLinks`),
  * whoever wrote them: the address bar, a markdown link, an extension's
  * `pipelineLink` in an `<a href>`, `CommandHost.open` or `location.hash`. A
  * Pipeline the library holds (by id, else by name) closes the surfaces and the
@@ -18,14 +21,21 @@ import { showToast } from "../shared/ui/toast";
  * transient overlay, opens its template and shows Pipeline info; followed from
  * the app, the editor then offers « Back to <screen> ». An unknown one says so
  * in a warning toast and changes nothing. Either way the link leaves the
- * address bar, as a Run's does, so « Back » returns to the screen it was
- * followed from.
+ * address bar in place: the Pipeline's Sélection address
+ * (`#/pipelines/<scope>/<id>`) takes its place, else the address of the
+ * screen that stays (`currentAddress`), so « Back » returns to the screen it
+ * was followed from.
  */
-export function usePipelineLink(closeSurfaces: (then?: () => void) => void): void {
+export function usePipelineLink(
+  closeSurfaces: (then?: () => void) => void,
+  currentAddress: () => string = () => "",
+): void {
   const closeRef = useRef(closeSurfaces);
+  const addressRef = useRef(currentAddress);
   useEffect(() => {
     closeRef.current = closeSurfaces;
-  }, [closeSurfaces]);
+    addressRef.current = currentAddress;
+  }, [closeSurfaces, currentAddress]);
 
   useEffect(() => {
     // Only the last link followed counts: a late answer for an earlier one is dropped.
@@ -56,10 +66,15 @@ export function usePipelineLink(closeSurfaces: (then?: () => void) => void): voi
       }
       if (attempt !== latest || parsePipelineNameLink(window.location.hash) !== name) return;
       const open = usePages.getState().open;
-      const { pathname, search } = window.location;
-      const back = failure !== null && open ? formatDeepLink(open.extension, open.location, open.path) : `${pathname}${search}`;
+      // The link leaves the address bar in place, no entry of its own: found,
+      // the Pipeline's Sélection address takes its place (the Sélection then
+      // says it, ADR « l'adresse suit la Sélection »), so « Back » returns to
+      // the entry it was followed from; unknown, the screen that stays (its
+      // page's link, else its Sélection's address).
+      const stays = open ? formatDeepLink(open.extension, open.location, open.path) : addressRef.current();
+      const address = found && failure === null ? formatPipelineLink(found.scope, found.id) : stays;
       // Before closing the page: its close then finds no link to leave.
-      window.history.replaceState(window.history.state, "", back);
+      writeAddress(address, "replace");
       if (failure !== null || !found) {
         showToast({ kind: "warning", ...(failure ?? { title: "Pipeline not found", message: `“${name}”` }) });
         return;
@@ -70,7 +85,7 @@ export function usePipelineLink(closeSurfaces: (then?: () => void) => void): voi
       closeRef.current(() => {
         void useEditStore
           .getState()
-          .openPipeline(pipeline.id)
+          .openPipeline(pipeline.id, pipeline.scope)
           .then(() => {
             requestInfoTab("info");
             usePipelineLinkReturn.setState({

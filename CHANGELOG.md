@@ -39,8 +39,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
   <tab>" from an extension's tab of Stats, reopened through its deep link; "Back" alone from a
   core tab of Stats; from a Run's view, that Run selected again, as with the
-  browser's Back). A name the library does not hold shows the warning toast
-  "Pipeline not found" and the screen stays.
+  browser's Back). Once the Pipeline opens, its own address `#/pipelines/<scope>/<id>` takes the
+  link's place, in the same history entry. A name the library does not hold shows the warning
+  toast "Pipeline not found" and the screen stays, its address too.
 - Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.45), the name
   percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
 - Extension API: `NodeConfigContext` gains `skills`, the skills of the node's Node tier (id and
@@ -54,7 +55,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   ancestry, or by patch equivalence after a squash or a rebase) and the commit date of the commit
   that integrated them; "no deliverable" for a Run without commit, "unreadable" (never "not
   merged") where git cannot tell, and whether the Run is archived. Computed at each read, nothing
-  stored.
+  stored. A Run without repository has "no deliverable"; a Run under the Runs root is read in its
+  frozen folder, a Run on a provided Runner in the daemon's mirror.
 - Archiving a Run now keeps, in its `run_archived` event, the head it had in each repository
   (`payload.heads`), so its merge state stays readable once its branch is cleaned.
 

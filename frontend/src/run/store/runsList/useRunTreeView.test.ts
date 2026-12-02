@@ -97,4 +97,29 @@ describe("useRunTreeView", () => {
     expect(result.current.filteredRuns).toHaveLength(2);
     expect(localStorage.getItem("pdo.runs.filter")).not.toContain("retro");
   });
+
+  it("opens Archived when a search finds archived Runs alone, and leaves it be otherwise", async () => {
+    const runs = [{ ...run("a"), name: "Retro week" }];
+    const { result } = renderHook(() => useRunTreeView(runs, null));
+    await waitFor(() => expect(result.current.archivedCount).toBe(2));
+    expect(result.current.archivedOpen).toBe(false);
+
+    // The listed Run matches: Archived stays folded.
+    act(() => result.current.setSearch("retro"));
+    await waitFor(() =>
+      expect(new URLSearchParams(vi.mocked(fetchArchivedRuns).mock.calls.at(-1)![0]).get("q")).toBe("retro"),
+    );
+    expect(result.current.archivedOpen).toBe(false);
+
+    // Only the archived Runs match: the section opens on them.
+    act(() => result.current.setSearch("zbra"));
+    await waitFor(() => expect(result.current.archivedOpen).toBe(true));
+
+    // Folded again by the reader, it stays folded once the folded section's count comes back.
+    const calls = vi.mocked(fetchArchivedRuns).mock.calls.length;
+    act(() => result.current.setArchivedOpen(false));
+    await waitFor(() => expect(vi.mocked(fetchArchivedRuns).mock.calls.length).toBeGreaterThan(calls));
+    await act(async () => {});
+    expect(result.current.archivedOpen).toBe(false);
+  });
 });

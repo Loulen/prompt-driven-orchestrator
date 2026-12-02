@@ -163,7 +163,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   command field's fuzzy match also finds the best alignment now (`loop` finds `implement-loop`).
 - Archived Runs load on demand: the list no longer loads them. The Archived section shows their
   count, loads 50 at its opening, the most recently archived first, then 50 more when you reach
-  its bottom; its rows show when each Run was archived. The filter and the search apply to them.
+  its bottom; its rows show when each Run was archived. The filter and the search apply to them;
+  a search that finds archived Runs alone opens the section on them.
+- A Run's row keeps its hover actions on its first line: its date stays whole and keeps its
+  tooltip of exact dates within reach. Opening a node's terminal no longer counts as activity of the Run (typing
+  in it still does).
 - **Breaking** (HTTP API): `GET /runs` leaves the archived Runs out. `archived=only` lists them
   alone, the most recently archived first, and `archived=include` lists every Run (`pdo run list`
   asks for it). The list also takes `project`, `pipeline` and `launched_by` (repeatable),
@@ -171,6 +175,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `project_attr.<key>` beside `attr.<key>`; `X-Total-Count` gives how many Runs the query keeps,
   every page together. A list entry carries `archived_at`, and `parent_name` and `parent_status` when
   its parent is readable. Archiving records its date (the Run's end for a Run archived before).
+- `GET /runs/<id>` carries `archived_at` too, for an archived Run.
 
 ## 2.102.0
 

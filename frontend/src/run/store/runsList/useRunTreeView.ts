@@ -93,6 +93,15 @@ export function useRunTreeView(
     { filter: runFilter, attributes: attributeFilter, projectAttributes: projectFilter, search },
     archivedOpen,
   );
+  // A search that finds archived Runs alone opens the section on them, once
+  // per such answer: folded by the reader, it stays folded. Force-open only.
+  const onlyArchivedMatch =
+    searching && activeTree.length === 0 && archived.upToDate && (archived.total ?? 0) > 0;
+  const [prevOnlyArchivedMatch, setPrevOnlyArchivedMatch] = useState(onlyArchivedMatch);
+  if (prevOnlyArchivedMatch !== onlyArchivedMatch) {
+    setPrevOnlyArchivedMatch(onlyArchivedMatch);
+    if (onlyArchivedMatch) setArchivedOpen(true);
+  }
   // The daemon filtered them: the section renders them as a tree, in their order.
   const archivedTree = useMemo(
     () => buildRunTree(archived.runs, new Set(runs.map((r) => r.run_id))),

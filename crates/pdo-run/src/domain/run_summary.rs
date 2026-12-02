@@ -26,7 +26,7 @@ use crate::domain::state::{NodeStatus, RunState, RunStatus};
 /// The shape of [`RunSummary`]: the Résumés written under another version
 /// are rebuilt from the event log at boot. Bump it with any change of the
 /// fields or of how they are derived.
-pub const SUMMARY_VERSION: i64 = 8;
+pub const SUMMARY_VERSION: i64 = 9;
 
 /// One Run, as the lists show it and the access checks read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -161,7 +161,7 @@ impl RunSummary {
 }
 
 /// The instant `run` was archived: its last `RunArchived`, while archived.
-fn archived_at(run: &RunState, events: &[Event]) -> Option<String> {
+pub(crate) fn archived_at(run: &RunState, events: &[Event]) -> Option<String> {
     if run.status != RunStatus::Archived {
         return None;
     }

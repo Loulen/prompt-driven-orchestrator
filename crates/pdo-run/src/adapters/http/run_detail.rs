@@ -13,6 +13,7 @@ use pdo_kernel::ResourceKind;
 use serde::Deserialize;
 
 use crate::domain::event::{Event, EventKind};
+use crate::domain::run_summary::archived_at;
 use crate::Runs;
 
 pub(super) async fn detail(State(runs): State<Arc<Runs>>, Path(run_id): Path<String>) -> Response {
@@ -20,8 +21,13 @@ pub(super) async fn detail(State(runs): State<Arc<Runs>>, Path(run_id): Path<Str
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("error: {e}")).into_response(),
         Ok(None) => (StatusCode::NOT_FOUND, "run not found").into_response(),
         Ok(Some(detail)) => {
+            let archived_at = archived_at(&detail.state, &detail.events);
             let mut response = serde_json::to_value(detail.state).expect("RunState serializes");
             inject_frozen_node_provisioning(&mut response, &detail.events);
+            // When it was archived, as the list says it (CORE-377).
+            if let Some(at) = archived_at {
+                response["archived_at"] = serde_json::Value::String(at);
+            }
             response["has_manager"] = serde_json::Value::Bool(detail.has_manager);
             let carried =
                 attributes::of_entity(runs.extensions(), ResourceKind::Run, &run_id).await;

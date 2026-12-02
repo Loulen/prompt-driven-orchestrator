@@ -150,6 +150,12 @@ async fn the_archived_runs_come_the_most_recently_archived_first_by_pages() {
     assert_eq!(list[0]["archived_at"], "2026-11-25T08:00:00Z");
     let live = daemon.get_json("/runs").await;
     assert!(live[0].get("archived_at").is_none(), "{live}");
+
+    // The Run's own detail says it too.
+    let detail = daemon.get_json("/runs/a-new").await;
+    assert_eq!(detail["archived_at"], "2026-11-25T08:00:00Z");
+    let detail = daemon.get_json("/runs/live").await;
+    assert!(detail.get("archived_at").is_none(), "{detail}");
 }
 
 #[tokio::test]

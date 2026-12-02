@@ -26,13 +26,15 @@ pub struct ActivitySpan {
 }
 
 /// Whether `kind` is something happening in the Run. The bookkeeping around
-/// it is not: renaming or archiving it, the daemon noticing a node went quiet
-/// or stuck on a usage limit, a lint of its pipeline.
+/// it is not: renaming or archiving it, someone opening a node's terminal (its
+/// pilot changing; what they type there is activity), the daemon noticing a
+/// node went quiet or stuck on a usage limit, a lint of its pipeline.
 fn is_activity(kind: &EventKind) -> bool {
     !matches!(
         kind,
         EventKind::RunRenamed
             | EventKind::RunArchived
+            | EventKind::NodeTakenOver
             | EventKind::NodeStale
             | EventKind::NodeBlockedOnLimit
             | EventKind::PipelineLint
@@ -142,6 +144,32 @@ mod tests {
         assert_eq!(
             activity_of(&events),
             vec![span("2026-10-12T09:00:00.000Z", "2026-10-12T09:30:00.000Z")]
+        );
+    }
+
+    #[test]
+    fn opening_a_node_s_terminal_is_not_activity_typing_in_it_is() {
+        // Attaching to the terminal changes its pilot: nobody did anything in
+        // the Run yet. A turn of speech typed there is something happening.
+        let events = [
+            at(EventKind::NodeStarted, "2026-10-12T09:00:00Z"),
+            at(EventKind::NodeTakenOver, "2026-10-13T09:00:00Z"),
+        ];
+        assert_eq!(
+            activity_of(&events),
+            vec![span("2026-10-12T09:00:00.000Z", "2026-10-12T09:00:00.000Z")]
+        );
+        let typed = [
+            at(EventKind::NodeStarted, "2026-10-12T09:00:00Z"),
+            at(EventKind::NodeTakenOver, "2026-10-13T09:00:00Z"),
+            at(EventKind::NodeTyped, "2026-10-13T09:01:00Z"),
+        ];
+        assert_eq!(
+            activity_of(&typed),
+            vec![
+                span("2026-10-12T09:00:00.000Z", "2026-10-12T09:00:00.000Z"),
+                span("2026-10-13T09:01:00.000Z", "2026-10-13T09:01:00.000Z"),
+            ]
         );
     }
 

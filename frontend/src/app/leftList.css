@@ -552,6 +552,14 @@
     display: inline-grid;
   }
 
+  /* A Run on two lines: the hover bar (24 px) sits on the first line, over its
+     node pips, so its date at the end of the second line stays whole and its
+     tooltip of exact dates in reach (CORE-378). One line keeps it centred. */
+  .lp-row[data-run-row][data-lines="2"] > .lp-hover {
+    top: 1px;
+    transform: none;
+  }
+
   /* ---------------------------------------------------------------- triggers */
   /* Two lines: the hover bar (24 px) sits on the second line, its top at the
      first line's lower edge, so the first line and the extensions' marks at

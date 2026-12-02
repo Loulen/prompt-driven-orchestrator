@@ -146,6 +146,8 @@ export function useArchivedRuns(query: ArchivedQuery, open: boolean) {
     runs,
     /** How many the filter and the search keep; `null` before the first answer. */
     total,
+    /** `total` answers the query as it stands, the search being typed included. */
+    upToDate: loaded.total !== null && loaded.asked === archivedQueryString(query, { offset: 0, limit: 0 }),
     /** The first page is on its way (the section just opened, the query changed). */
     loading: open && !current && !loaded.failed,
     /** The daemon did not answer the last read. */

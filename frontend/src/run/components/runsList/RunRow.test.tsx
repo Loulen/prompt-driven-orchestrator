@@ -3,6 +3,8 @@
  * and node progress; then pipeline, the extensions' marks, last activity and cost.
  * One hover action for its status, then the « ⋯ » menu.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
@@ -164,6 +166,18 @@ describe("a Run's row", () => {
       expect(within(bar(id)).getAllByRole("button")).toHaveLength(2);
       expect(within(bar(id)).getByTestId("run-row-menu")).toBeInTheDocument();
     }
+  });
+
+  it("keeps its hover bar on its first line, so its date's tooltip stays in reach", () => {
+    // Centred on two lines, the bar covered the upper half of the date.
+    mount([entry({ run_id: "a" })]);
+    expect(row("a")).toHaveAttribute("data-lines", "2");
+    const css = readFileSync(join(import.meta.dirname, "..", "..", "..", "app", "leftList.css"), "utf8");
+    const selector = '.lp-row[data-run-row][data-lines="2"] > .lp-hover {';
+    expect(css).toContain(selector);
+    const rule = css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)));
+    expect(rule).toMatch(/top: 1px;/);
+    expect(rule).toMatch(/transform: none;/);
   });
 });
 

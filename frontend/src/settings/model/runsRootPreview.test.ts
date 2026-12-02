@@ -3,8 +3,8 @@ import { PREVIEW_REPO_PLACEHOLDER, previewRepoName, runsRootPreview } from "./ru
 
 describe("runsRootPreview (CORE-383)", () => {
   it("puts a Run under the root, in its repository's folder, and a Run without repository in work/", () => {
-    expect(runsRootPreview("/mnt/fast/pdo-runs", "acogni-driver")).toEqual({
-      repoRun: "/mnt/fast/pdo-runs/acogni-driver/<run id>/",
+    expect(runsRootPreview("/mnt/fast/pdo-runs", "demo-app")).toEqual({
+      repoRun: "/mnt/fast/pdo-runs/demo-app/<run id>/",
       noRepoRun: "/mnt/fast/pdo-runs/<run id>/work/",
     });
   });
@@ -31,9 +31,9 @@ describe("previewRepoName", () => {
     expect(
       previewRepoName([
         { primary_repo: null, members: ["/code/a"] },
-        { primary_repo: "/code/acogni-driver/", members: ["/code/acogni-driver"] },
+        { primary_repo: "/code/demo-app/", members: ["/code/demo-app"] },
       ]),
-    ).toBe("acogni-driver");
+    ).toBe("demo-app");
     expect(previewRepoName([{ primary_repo: null, members: ["/code/shop"] }])).toBe("shop");
     expect(previewRepoName([])).toBe(PREVIEW_REPO_PLACEHOLDER);
   });

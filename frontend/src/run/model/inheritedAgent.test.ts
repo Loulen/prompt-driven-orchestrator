@@ -5,7 +5,7 @@ const cheap = { harness: "claude", model: "claude-haiku-5-5", effort: "high" };
 
 describe("inheritedAgentText (CORE-381)", () => {
   it("names the Défaut of the Actor, inherited, with its help line", () => {
-    const text = inheritedAgentText({ combination: cheap, tier: "actor", profileName: "cheap", actorDeleted: false }, "Acogni");
+    const text = inheritedAgentText({ combination: cheap, tier: "actor", profileName: "cheap", actorDeleted: false }, "Demo");
     expect(text.summary).toBe("cheap (your default)");
     expect(text.help).toBe(
       "Inherits cheap from your default; the Project sets none. Choose a profile to override it for this Run only.",
@@ -17,10 +17,10 @@ describe("inheritedAgentText (CORE-381)", () => {
   it("names the Projet when it wins", () => {
     const text = inheritedAgentText(
       { combination: cheap, tier: "project", profileName: "all_purpose", actorDeleted: false },
-      "Acogni",
+      "Demo",
     );
     expect(text.summary).toBe("all_purpose (project)");
-    expect(text.help).toContain("from the Project Acogni");
+    expect(text.help).toContain("from the Project Demo");
     expect(text.title).toContain("Project: all_purpose");
     expect(text.title).toContain("You: none");
   });
@@ -28,7 +28,7 @@ describe("inheritedAgentText (CORE-381)", () => {
   it("still names the Défaut of the Actor in the chain when the Projet wins (CORE-381 FP)", () => {
     const text = inheritedAgentText(
       { combination: cheap, tier: "project", profileName: "all_purpose", actorDeleted: false, actorProfileName: "cheap" },
-      "Acogni",
+      "Demo",
     );
     expect(text.title).toContain("You: cheap (the Project wins)");
   });

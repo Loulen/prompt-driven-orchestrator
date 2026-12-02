@@ -106,8 +106,8 @@ vi.mock("../../shared/authorization/api", async (importOriginal) => ({
   askAuthorization: vi.fn(async (q: unknown[]) => q.map(() => ({ decision: "allow" }))),
 }));
 
-const REPO = "/home/bob/code/acogni-driver";
-const PROJECT: Project = { id: "p1", name: "Acogni Driver", members: [REPO], primary_repo: REPO };
+const REPO = "/home/bob/code/demo-app";
+const PROJECT: Project = { id: "p1", name: "Demo App", members: [REPO], primary_repo: REPO };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -153,7 +153,7 @@ describe("New Run without repository (CORE-383)", () => {
     const note = screen.getByTestId("no-repo-note");
     expect(note).toHaveTextContent("No repository. The nodes work in work/ under the Run's folder");
     expect(note).toHaveTextContent("No branch, commit, merge-back, Diff nor Review: only the artifacts remain.");
-    expect(note).toHaveTextContent("The Run stays in Acogni Driver.");
+    expect(note).toHaveTextContent("The Run stays in Demo App.");
     expect(screen.getByTestId("new-run-summary")).toHaveTextContent("no repository");
 
     const launch = screen.getByTestId("launch-button");

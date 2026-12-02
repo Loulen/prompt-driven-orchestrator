@@ -218,7 +218,7 @@ describe("SettingsSurface — Projects (CORE-96)", () => {
         onClose={() => {}}
         initialPosition={{ category: "sandbox", section: "runs-root" }}
         projects={{
-          projects: [{ id: "p1", name: "Acogni", members: ["/code/acogni-driver"], primary_repo: "/code/acogni-driver" }],
+          projects: [{ id: "p1", name: "Demo", members: ["/code/demo-app"], primary_repo: "/code/demo-app" }],
           runs: [],
           onChanged: () => {},
         }}
@@ -227,7 +227,7 @@ describe("SettingsSurface — Projects (CORE-96)", () => {
     const input = await screen.findByTestId("setting-runs-root");
     expect(input).toHaveValue("");
     expect(within(screen.getByTestId("settings-section-body-runs-root")).getByText("Instance")).toBeInTheDocument();
-    expect(screen.getByTestId("runs-root-preview-repo")).toHaveTextContent("acogni-driver/.pdo/runs/<run id>/");
+    expect(screen.getByTestId("runs-root-preview-repo")).toHaveTextContent("demo-app/.pdo/runs/<run id>/");
     expect(screen.getByTestId("runs-root-preview-no-repo")).toHaveTextContent("~/.pdo/runs/<run id>/work/");
     expect(screen.getByTestId("setting-runs-root-preview")).toHaveTextContent(
       "New Runs only: existing Runs keep their folder; .pdo/pipelines/ stays in the repository.",
@@ -238,7 +238,7 @@ describe("SettingsSurface — Projects (CORE-96)", () => {
 
     fireEvent.change(input, { target: { value: "/mnt/fast/pdo-runs/" } });
     expect(screen.queryByTestId("setting-runs-root-invalid")).toBeNull();
-    expect(screen.getByTestId("runs-root-preview-repo")).toHaveTextContent("/mnt/fast/pdo-runs/acogni-driver/<run id>/");
+    expect(screen.getByTestId("runs-root-preview-repo")).toHaveTextContent("/mnt/fast/pdo-runs/demo-app/<run id>/");
     expect(screen.getByTestId("runs-root-preview-no-repo")).toHaveTextContent("/mnt/fast/pdo-runs/<run id>/work/");
     expect(screen.getByTestId("settings-section-runs-root-dirty")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("settings-save"));

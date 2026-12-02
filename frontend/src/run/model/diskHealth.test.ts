@@ -3,7 +3,7 @@ import { repoName } from "./diskHealth";
 
 describe("repoName", () => {
   it("names a repository by the last segment of its path", () => {
-    expect(repoName("/repos/acogni-driver")).toBe("acogni-driver");
+    expect(repoName("/repos/demo-app")).toBe("demo-app");
     expect(repoName("/repos/app/")).toBe("app");
   });
 

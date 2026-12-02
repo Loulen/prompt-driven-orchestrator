@@ -19,6 +19,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
   back to 30 days, from the address bar, a markdown link or an extension. A link toward an
   extension without a Stats tab shows the deep links' error toast. The pages' links do not change.
+  The address then gives way, in place, to the one of the screen under Stats (the open page, else
+  the selected Run or Pipeline).
 - Extension API: `StatsTabContext` gains `path`, the `<path>` of the deep link that opened the tab,
   absent when Stats opened otherwise.
 - Extensions: the `Host` reads the history of the Runs, derived at each read from the

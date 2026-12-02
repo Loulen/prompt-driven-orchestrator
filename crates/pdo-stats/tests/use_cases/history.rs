@@ -233,12 +233,11 @@ async fn the_steering_is_read_per_agent_attempt_and_says_unreadable_rather_than_
         ],
         "the script Node has no session"
     );
-    // An isolated Node's session is looked for in its own sub-worktree.
+    // An isolated Node's session is looked for in its own sub-worktree, in
+    // the run dir the Run froze.
     assert_eq!(
         world.transcripts.looked_in.lock().unwrap().first(),
-        Some(&PathBuf::from(
-            "/nowhere/r1/.pdo/runs/r1/nodes/write/iter-1"
-        ))
+        Some(&PathBuf::from("/nowhere/r1/nodes/write/iter-1"))
     );
     let quiet = world
         .stats

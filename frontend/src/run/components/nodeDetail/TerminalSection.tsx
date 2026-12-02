@@ -73,7 +73,7 @@ export default function TerminalSection({
   terminalSpectating?: boolean;
   detailsPane: ReactNode;
   completion: TerminalCompletion;
-  /** The `Conversation | Terminal` tabs at the head of the session zone (CORE-363). */
+  /** The `Terminal | Conversation` tabs at the head of the session zone (CORE-363). */
   sessionTabs?: ReactNode;
   /** The Mode Conversation's thread: shown in the terminal's place, which is
    *  then not mounted. `null`: the terminal, laid out per `terminalView`. */

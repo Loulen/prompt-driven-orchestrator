@@ -3,7 +3,7 @@ import { Tabs } from "../../../../shared/ui/kit";
 import type { NodePanelMode } from "../../../../lib/appearance";
 
 /**
- * The `Conversation | Terminal` tabs at the head of a node's session zone
+ * The `Terminal | Conversation` tabs at the head of a node's session zone
  * (CONTEXT.md « Mode Conversation »). A refused Conversation stays, greyed,
  * its tooltip saying why (ADR-0099).
  */
@@ -24,6 +24,7 @@ export default function SessionViewSwitch({
         value={mode}
         onChange={onChange}
         items={[
+          { value: "terminal", label: "Terminal", icon: SquareTerminal, testId: "session-tab-terminal" },
           {
             value: "conversation",
             label: "Conversation",
@@ -31,7 +32,6 @@ export default function SessionViewSwitch({
             testId: "session-tab-conversation",
             disabledReason: refusal ?? undefined,
           },
-          { value: "terminal", label: "Terminal", icon: SquareTerminal, testId: "session-tab-terminal" },
         ]}
       />
     </div>

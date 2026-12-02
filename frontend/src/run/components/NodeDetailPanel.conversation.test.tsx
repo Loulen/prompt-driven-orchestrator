@@ -1,7 +1,7 @@
 /**
  * CORE-363: the Mode Conversation of a node's panel. An agent node opens on
  * its Conversation — the Transcript read as a thread, no terminal mounted —
- * under `Conversation | Terminal` tabs; the tab chosen is the Actor's
+ * under `Terminal | Conversation` tabs; the tab chosen is the Actor's
  * Apparence. A script node, or a harness PDO does not read, shows its
  * terminal with the Conversation greyed and saying why. « Open the terminal »
  * switches this panel only.
@@ -168,6 +168,12 @@ describe("the Mode Conversation of a node's panel (CORE-363)", () => {
     ]);
     await user.click(screen.getByText("Instructions PDO gave the agent"));
     expect(screen.getByTestId("conversation-brief-body")).toHaveTextContent("Do the thing.");
+  });
+
+  it("lays out its tabs Terminal first, then Conversation", () => {
+    render(<NodeDetailPanel node={node()} runId="r1" />);
+    const tabs = within(screen.getByTestId("session-view-switch")).getAllByRole("tab");
+    expect(tabs.map((t) => t.getAttribute("data-testid"))).toEqual(["session-tab-terminal", "session-tab-conversation"]);
   });
 
   it("switches to the Terminal and writes the choice to the Actor's Apparence", async () => {

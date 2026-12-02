@@ -90,7 +90,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 ## Unreleased
 
 - Node panel: the session's tools (Import, Copy, Expand, Detach to OS terminal) sit right of the
-  `Conversation | Terminal` tabs and act on the tab on screen. Under the Terminal they are the
+  `Terminal | Conversation` tabs and act on the tab on screen. Under the Terminal they are the
   terminal's, moved out of its bar (an enlarged terminal keeps them in its own bar). Under the
   Conversation, Import opens the same import, Copy copies the text selected in the thread, and Expand
   lifts the Conversation and its reply box over the app (Esc closes it); Detach to OS terminal
@@ -136,7 +136,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `pdo wait-user --turn-ended` (a mode out of the help, for the hook only), after
   `pdo complete --auto` when turn-end auto-completion is on. New route
   `POST /runs/{run_id}/nodes/{node_id}/wait-user/turn-ended`.
-- Node panel: the panel of an agent node gains `Conversation | Terminal` tabs at the head of the
+- Node panel: the panel of an agent node gains `Terminal | Conversation` tabs at the head of the
   session zone. It opens on the Terminal by default; the **Conversation** is one click away, on its
   tab or in Settings › Appearance › Node panel. The thread is the iteration's transcript,
   chronological and anchored at the bottom, followed live without moving a reader who scrolled up:

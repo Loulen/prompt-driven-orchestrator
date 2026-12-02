@@ -615,7 +615,7 @@ button.ri-port__name:hover { text-decoration: underline; }
 .ri-tree-tip { display: grid; gap: 1px; text-align: left; }
 
 /* ------------------------------------------------------------ Mode Conversation (CORE-363) */
-/* The `Conversation | Terminal` tabs at the head of the session zone. */
+/* The `Terminal | Conversation` tabs at the head of the session zone. */
 .ri-session-tabs {
   flex: none;
   display: flex;

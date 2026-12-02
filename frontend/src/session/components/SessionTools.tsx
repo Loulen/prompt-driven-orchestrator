@@ -26,7 +26,7 @@ export interface SessionToolsProps {
 /**
  * The tools of a node's session — import, copy, full screen, the OS terminal —
  * the same buttons wherever they sit: the terminal's bar, or the row of the
- * `Conversation | Terminal` tabs, where they act on the tab on screen
+ * `Terminal | Conversation` tabs, where they act on the tab on screen
  * (CORE-354).
  */
 export default function SessionTools({

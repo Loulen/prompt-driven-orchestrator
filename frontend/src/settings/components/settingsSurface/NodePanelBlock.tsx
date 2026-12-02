@@ -34,8 +34,8 @@ export default function NodePanelBlock() {
           value={mode}
           onChange={setMode}
           items={[
-            { value: "conversation", label: "Conversation", icon: MessagesSquare },
             { value: "terminal", label: "Terminal", icon: SquareTerminal },
+            { value: "conversation", label: "Conversation", icon: MessagesSquare },
           ]}
         />
       </SettingRow>

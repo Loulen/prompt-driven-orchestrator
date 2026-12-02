@@ -112,8 +112,9 @@ describe("VersionsTab — ages", () => {
     await act(async () => {
       vi.advanceTimersByTime(120_000);
     });
-    // The list's clock ticks every 30 s: the age follows at its next tick.
-    await waitFor(() => expect(row.querySelector(".pi-vrow__ago")).toHaveTextContent("2m"));
+    // The list's clock ticks every 30 s inside the act: the age has followed
+    // when it returns (no waitFor, whose real-time budget a loaded run outlasts).
+    expect(row.querySelector(".pi-vrow__ago")).toHaveTextContent("2m");
   });
 });
 

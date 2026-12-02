@@ -14,6 +14,7 @@
 //! - When the child exits (killed by [`Runners::kill`], or on its own), the
 //!   link closes and the provider declares the Runner lost through its
 //!   `Host::runner_lost`.
+//! - **`runner_name`**: [`RUNNER_NAME`] for [`RUNNER`], the id otherwise.
 //! - **`forget`**: recorded ([`Runners::forgotten`]).
 //! - With [`RunnerSetup::writer_task`], the daemon's end of the link writes
 //!   from a task of the daemon's tokio runtime, fed by a channel: its `send`
@@ -37,8 +38,12 @@ use pdo::extension_api::{
 
 use super::{Refusal, TestExtension};
 
-/// The name of the test extension's Runner.
+/// The id of the test extension's Runner.
 pub const RUNNER: &str = "test-runner";
+
+/// How the test extension names [`RUNNER`] to people
+/// (`RunnerProvider::runner_name`); any other Runner keeps its id.
+pub const RUNNER_NAME: &str = "Test Runner";
 
 /// The command line of the child, after `pdo runner`, split on `\x1f`.
 const ARGS_ENV: &str = "PDO_TEST_RUNNER_ARGS";
@@ -272,6 +277,14 @@ impl RunnerProvider for Provider {
             .unwrap()
             .insert(runner.clone(), Spawned { child, cut });
         Ok(link)
+    }
+
+    fn runner_name(&self, runner: &RunnerId) -> String {
+        if runner.as_str() == RUNNER {
+            RUNNER_NAME.to_string()
+        } else {
+            runner.to_string()
+        }
     }
 
     fn forget(&self, run_id: &str) {

@@ -28,13 +28,14 @@ use pdo_extension_api::{Actor, FrameLink, RunnerId, RunnerProvider};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::info;
 
-use crate::application::registry::{ProvidedRunner, RunnerConnector};
+use crate::application::registry::{runner_name, ProvidedRunner, RunnerConnector};
 use crate::application::relay::{AgentApi, NetworkGit};
 use crate::application::Runner;
 use crate::domain::contract::wire::{to_frame, RequestId, StreamId};
 use crate::domain::contract::{Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome};
 use crate::domain::guarantees::ProbeCache;
 use crate::domain::placement::Placement;
+use crate::domain::session_end::naming_the_runner;
 
 pub use tmux::RemoteTmux;
 
@@ -131,11 +132,17 @@ struct State {
     streams: HashMap<StreamId, tokio::sync::mpsc::Sender<Vec<u8>>>,
     next_stream: StreamId,
     lost: Option<String>,
+    /// How the Runner names itself (its `--name`, said at the handshake):
+    /// what its own causes say, rewritten to [`RemoteRunner::name`].
+    own_name: Option<String>,
 }
 
 /// The daemon's end of one provided Runner.
 pub struct RemoteRunner {
     id: RunnerId,
+    /// How its provider names it to people ([`RunnerProvider::runner_name`]):
+    /// what every message of it says.
+    name: String,
     wiring: RemoteWiring,
     state: Mutex<State>,
     /// Serializes the opening of the link.
@@ -146,8 +153,10 @@ pub struct RemoteRunner {
 impl RemoteRunner {
     pub fn new(id: RunnerId, wiring: RemoteWiring) -> Arc<Self> {
         let heartbeat = wiring.timeouts.heartbeat;
+        let name = runner_name(wiring.provider.as_ref(), &id);
         Arc::new_cyclic(|me| Self {
             id,
+            name,
             wiring,
             state: Mutex::new(State {
                 link: None,
@@ -160,10 +169,19 @@ impl RemoteRunner {
                 streams: HashMap::new(),
                 next_stream: 1,
                 lost: None,
+                own_name: None,
             }),
             opening: Mutex::new(()),
             me: me.clone(),
         })
+    }
+
+    /// A cause the Runner wrote, naming it as its provider does (CORE-405).
+    fn as_shown(&self, cause: &str) -> String {
+        match self.state().own_name.clone() {
+            Some(own) => naming_the_runner(cause, &own, &self.name),
+            None => cause.to_string(),
+        }
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -173,7 +191,7 @@ impl RemoteRunner {
     /// The open link, opened (and handshaken) when there is none.
     fn link(&self) -> anyhow::Result<Arc<dyn FrameLink>> {
         if let Some(lost) = &self.state().lost {
-            bail!("the Runner `{}` was declared lost: {lost}", self.id);
+            bail!("the Runner `{}` was declared lost: {lost}", self.name);
         }
         if let Some(link) = self.state().link.clone() {
             return Ok(link);
@@ -195,7 +213,7 @@ impl RemoteRunner {
             self.wiring
                 .provider
                 .open_link(&self.id, inbound)
-                .map_err(|e| anyhow!("cannot reach the Runner `{}`: {e}", self.id))?,
+                .map_err(|e| anyhow!("cannot reach the Runner `{}`: {e}", self.name))?,
         );
         let hello = Hello::current();
         let welcome = self.exchange_on(
@@ -207,31 +225,32 @@ impl RemoteRunner {
             Ok(w) => w,
             Err(e) => {
                 link.close();
-                bail!("the Runner `{}` did not open the link: {e:#}", self.id);
+                bail!("the Runner `{}` did not open the link: {e:#}", self.name);
             }
         };
         if !hello.protocols.contains(&welcome.protocol) {
             link.close();
             bail!(
                 "the Runner `{}` speaks protocol {}, this daemon {:?}",
-                self.id,
+                self.name,
                 welcome.protocol,
                 hello.protocols
             );
         }
         info!(
             "runner link open: `{}` ({}) speaks protocol {}",
-            self.id, welcome.runner, welcome.protocol
+            self.name, welcome.runner, welcome.protocol
         );
         {
             let mut state = self.state();
             if state.closed_generation == generation {
                 bail!(
                     "the link to the Runner `{}` closed while it opened",
-                    self.id
+                    self.name
                 );
             }
             state.link = Some(link.clone());
+            state.own_name = Some(welcome.runner.clone());
             state.probes.beat(Instant::now());
         }
         // What the Runner still holds unacknowledged comes again.
@@ -288,7 +307,7 @@ impl RemoteRunner {
             Ok(reply) => answer(reply),
             Err(_) => bail!(
                 "the Runner `{}` did not answer within {}s",
-                self.id,
+                self.name,
                 timeout.as_secs()
             ),
         }
@@ -326,10 +345,10 @@ impl RemoteRunner {
         self.state().pending.remove(&id);
         match reply {
             Ok(Ok(reply)) => answer(reply),
-            Ok(Err(_)) => bail!("the link to the Runner `{}` closed", self.id),
+            Ok(Err(_)) => bail!("the link to the Runner `{}` closed", self.name),
             Err(_) => bail!(
                 "the Runner `{}` did not answer within {}s",
-                self.id,
+                self.name,
                 timeout.as_secs()
             ),
         }

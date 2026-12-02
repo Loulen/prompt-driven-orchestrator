@@ -8,6 +8,7 @@
 //! The Run context calls these functions until it migrates onto the `Git`
 //! port of this crate.
 
+mod admin_lock;
 mod checks;
 mod classify;
 mod delivery;

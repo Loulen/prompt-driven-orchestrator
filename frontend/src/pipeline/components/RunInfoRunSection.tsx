@@ -97,12 +97,13 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
       tip: `Docker sandbox (${run.sandbox})`,
     })),
     // The Affectation (CORE-388): the Runner an extension provides the Run
-    // runs on; a Run on the embedded Runner has no row.
+    // runs on; a Run on the embedded Runner has no row. Its provider's name for
+    // people (CORE-405), its id in the tip; a journal without a name shows the id.
     ...row(RUN_INFO.runner, run.runner, () => ({
       k: "Runner",
-      v: <span data-testid="run-runner">{run.runner}</span>,
+      v: <span data-testid="run-runner">{run.runner_name ?? run.runner}</span>,
       mono: true,
-      tip: run.runner_workspace ? `${run.runner} · ${run.runner_workspace}` : run.runner!,
+      tip: [run.runner_name, run.runner, run.runner_workspace].filter(Boolean).join(" · "),
     })),
     ...row(RUN_INFO.started, run.started_at, () => ({
       k: "Started",

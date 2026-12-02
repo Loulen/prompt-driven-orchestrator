@@ -217,7 +217,8 @@ test("interrupted node offers Play + Reopen, revives on Reopen, and hides all of
   const banner = page.getByTestId("interrupted-banner");
   await expect(banner).toBeVisible({ timeout: 8_000 });
   await expect(banner).toContainText("Session died");
-  await expect(banner).toContainText("work presumed intact");
+  // A session killed establishes nothing of its work (CORE-405): no promise.
+  await expect(banner).not.toContainText("presumed intact");
   await expect(page.getByTestId("interrupted-reopen-btn")).toBeVisible();
   await expect(page.getByTestId("play-retry-btn")).toBeVisible();
   await expect(page.getByTestId("play-retry-btn")).toHaveAccessibleName("Retry");
@@ -232,7 +233,7 @@ test("interrupted node offers Play + Reopen, revives on Reopen, and hides all of
     "Etape 1 — Node Interrupted : session tmux tuee, detectee par la sweep stale-detector (meme etat NodeInterrupted qu'au redemarrage daemon).",
     "Le volet offre une sortie : banniere Reopen, bouton Play ; terminal minimise (plus de \"can't find session\").",
   ].join("\n"), [
-    { testid: "interrupted-banner", label: "Banniere: Session died - the work is presumed intact" },
+    { testid: "interrupted-banner", label: "Banniere: Session died, sa cause dessous" },
     { testid: "interrupted-reopen-btn", label: "Bouton Reopen (geste retry)" },
     { testid: "play-retry-btn", label: "Bouton Play dans node-controls" },
     { testid: "terminal-minimized", label: "Terminal minimise (session definitivement morte)" },

@@ -122,6 +122,10 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
                     .get("runner")
                     .and_then(|v| v.as_str())
                     .map(String::from);
+                state.affectation.runner_name = payload
+                    .get("runner_name")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
                 state.affectation.runner_workspace = payload
                     .get("workspace_root")
                     .and_then(|v| v.as_str())

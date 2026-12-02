@@ -11,6 +11,7 @@ use super::{ClonedRun, RunnerSide};
 use crate::adapters::files;
 use crate::application::workspaces::{DeliverRequest, Workspaces};
 use crate::domain::contract::{Delivery, FileBlob, NodeEnded, RunnerEvent, Sequenced, WireDeliver};
+use crate::domain::push_failure::PUSH_FAILED;
 
 /// Deliver a Tentative's work, push the Run's branch, and answer with the
 /// Fin de nœud carrying its outputs and its transcripts.
@@ -61,7 +62,7 @@ fn attach(ended: &mut NodeEnded, (outputs, transcripts): (Vec<FileBlob>, Vec<Fil
 fn push_after_delivery(run: &ClonedRun, deliver: &WireDeliver) -> anyhow::Result<()> {
     let branch = format!("pdo/run-{}", deliver.key.run_id);
     files::push_branch(&deliver.run_worktree, &run.url, &branch, &run.git_env)
-        .context("push the Run's branch")?;
+        .context(PUSH_FAILED)?;
     if deliver.isolated && !deliver.sub_branch.is_empty() {
         if let Err(e) = files::push_branch(
             &deliver.run_worktree,

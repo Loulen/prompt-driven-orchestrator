@@ -5,4 +5,5 @@ pub mod contract;
 pub mod guarantees;
 pub mod harness_missing;
 pub mod placement;
+pub mod push_failure;
 pub mod session_end;

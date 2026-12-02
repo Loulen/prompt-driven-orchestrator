@@ -225,7 +225,12 @@ impl Runs {
         {
             Ok(dir) => dir,
             Err(refusal) => {
-                crate::application::affectation::forget_assignment(self, &run_id);
+                crate::application::affectation::forget_assignment(
+                    self,
+                    &run_id,
+                    &target.run_repo_root,
+                )
+                .await;
                 return Err(refusal);
             }
         };

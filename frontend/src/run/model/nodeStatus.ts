@@ -57,6 +57,67 @@ export function verdictTone(v: MarkVerdict): "await" | "failed" | "stopped" | "d
   }
 }
 
+/**
+ * What a delivery's cause says when its push failed on a provided Runner, before
+ * git's own cause. Verbatim from the daemon (`PUSH_FAILED`,
+ * `crates/pdo-runner/src/domain/push_failure.rs`): change both together.
+ */
+export const PUSH_FAILED_CAUSE = "push of the Run's branch to its remote failed";
+
+/**
+ * Why a call (Approve, Auto-approve) produced no verdict: the daemon answered that
+ * the node's delivery failed (`delivery_failed`), its push or another step, or it
+ * was not reached at all (`undefined`).
+ */
+export type CallFailure = "push" | "delivery";
+
+/** The delivery failure a cause reads as: its push when it says so. */
+export function deliveryFailureOf(cause: string): CallFailure {
+  return cause.includes(PUSH_FAILED_CAUSE) ? "push" : "delivery";
+}
+
+/**
+ * The title of a call that produced no verdict (CORE-405): a push the remote
+ * refused is no unreachable daemon, and says so.
+ */
+export function callFailureTitle(failure: CallFailure | undefined): string {
+  switch (failure) {
+    case "push":
+      return "Push to origin failed";
+    case "delivery":
+      return "Delivery failed";
+    default:
+      return "Could not reach the daemon";
+  }
+}
+
+/**
+ * How a session told dead by its Runner ended, when that end puts its work in
+ * doubt (CORE-405): a non-zero exit code, a signal, an unknown or unread exit
+ * status — the wording of `session_end_reason`
+ * (`crates/pdo-runner/src/domain/session_end.rs`). `null` when the cause says
+ * nothing of the kind (a clean exit, a session found gone).
+ */
+/**
+ * Whether a dead session's cause establishes its work intact (CORE-405): its
+ * harness exited by itself with code 0, as its Runner told. A session found gone,
+ * killed or exited in error establishes nothing.
+ */
+export function exitedCleanly(reason: string | null | undefined): boolean {
+  return reason != null && /ended with exit code 0(?!\d)/.test(reason);
+}
+
+export function abnormalSessionEnd(reason: string | null | undefined): string | null {
+  if (!reason) return null;
+  const code = /ended with exit code (-?\d+)/.exec(reason);
+  if (code) return code[1] === "0" ? null : `exit code ${code[1]}`;
+  const signal = /was killed by signal (\d+)/.exec(reason);
+  if (signal) return `killed by signal ${signal[1]}`;
+  if (reason.includes("ended, its exit status unknown")) return "exit status unknown";
+  if (reason.includes("closed before its exit status could be read")) return "exit status not read";
+  return null;
+}
+
 export function verdictHeadline(v: MarkVerdict): string {
   switch (v.kind) {
     case "pending":
@@ -66,7 +127,7 @@ export function verdictHeadline(v: MarkVerdict): string {
     case "noop":
       return `Already complete — nothing to do (${v.reason})`;
     case "error":
-      return `Could not reach the daemon — ${v.message}`;
+      return `${callFailureTitle(v.failure)} — ${v.message}`;
     case "refused":
       if (v.recoverable === true) return `Refused, still your turn — ${v.message}`;
       if (v.recoverable === false) return `Refused, the node is now failed — ${v.message}`;

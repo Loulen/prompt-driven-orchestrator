@@ -121,6 +121,10 @@ mod provided_runner_creation;
 #[path = "provided_runner_deaths.rs"]
 mod provided_runner_deaths;
 
+// A push the remote refuses at a node's delivery names the push (CORE-405).
+#[path = "provided_runner_push.rs"]
+mod provided_runner_push;
+
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]

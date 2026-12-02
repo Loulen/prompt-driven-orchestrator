@@ -167,9 +167,11 @@ pub enum EventKind {
     /// answered, appended once the Run's workspace is cloned there, and again
     /// when a node of a Run whose Runner was lost is relaunched elsewhere.
     /// Payload: `runner` (the provider's name of the Runner, `null` for the
-    /// embedded one), `workspace_root` (where it cloned the Run), and on a
-    /// relaunch `relaunch_of`. Projects `RunState::runner` and
-    /// `RunState::runner_workspace`; the last one wins. Absent from every Run
+    /// embedded one), `runner_name` (how the provider names it to people,
+    /// absent before API 0.41's `runner_name`), `workspace_root` (where it
+    /// cloned the Run), and on a relaunch `relaunch_of`. Projects
+    /// `RunState::runner`, `runner_name` and `runner_workspace`; the last one
+    /// wins. Absent from every Run
     /// on the embedded Runner without a provider, and from every journal
     /// written before Affectations existed: those read as embedded. Wire
     /// form: `"run_assigned"`.

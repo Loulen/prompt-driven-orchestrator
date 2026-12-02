@@ -28,6 +28,12 @@ pub trait ProvidedRunner: Runner {
     /// what the daemon knew of the Run there.
     fn drop_affectation(&self, run_id: &str);
 
+    /// The creation of the Run failed after its branch was pushed for the
+    /// Runner (from the daemon's repository `daemon_root`): delete that
+    /// branch from the remote, since no Run carries it. Nothing when it was
+    /// never pushed; a failure is a warning.
+    fn unpush_run(&self, run_id: &str, daemon_root: &Path);
+
     /// The Run is already cloned there under `workspace_root` (a daemon
     /// restart reading its `RunAssigned`).
     fn restore(&self, run_id: &str, daemon_root: &Path, workspace_root: &Path);
@@ -70,6 +76,26 @@ pub trait ProvidedRunner: Runner {
     /// `daemon_root`) to the last commit the Runner pushed. The commit, `None`
     /// when nothing was pushed, or why it could not.
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>>;
+}
+
+/// Why a provided Runner did not take a Run at its creation (its clone
+/// failed there, the link refused it): the Runner's answer, not a failure of
+/// the daemon. The context of the error, whose chain carries the cause.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunnerRefusedRun {
+    /// How people read the Runner.
+    pub runner: String,
+}
+
+impl std::fmt::Display for RunnerRefusedRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the Runner `{}` could not take the Run", self.runner)
+    }
+}
+
+/// Whether `error` is a provided Runner's refusal of a Run.
+pub fn refused_by_runner(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<RunnerRefusedRun>().is_some()
 }
 
 /// How the registry reaches a provided Runner it was told the name of.

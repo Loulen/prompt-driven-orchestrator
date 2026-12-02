@@ -13,7 +13,7 @@ mod provided;
 mod routing;
 mod routing_workspaces;
 
-pub use provided::{ProvidedRunner, RunnerConnector};
+pub use provided::{refused_by_runner, ProvidedRunner, RunnerConnector, RunnerRefusedRun};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +33,9 @@ use crate::domain::placement::run_of_path;
 pub struct Affectation {
     /// `None`: the embedded Runner.
     pub runner: Option<RunnerId>,
+    /// How its provider names that Runner to people
+    /// ([`RunnerProvider::runner_name`]); `None` for the embedded Runner.
+    pub name: Option<String>,
 }
 
 /// The daemon's Runners and the Affectation of every Run.
@@ -81,7 +84,10 @@ impl RunnerRegistry {
     /// a provider that panics: the embedded Runner, with a warning.
     pub fn assign(&self, request: &AssignmentRequest, repo: &Path) -> Affectation {
         let (Some(provider), Some(_)) = (&self.provider, &self.connector) else {
-            return Affectation { runner: None };
+            return Affectation {
+                runner: None,
+                name: None,
+            };
         };
         let answer =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.assign(request)))
@@ -131,7 +137,17 @@ impl RunnerRegistry {
             }
         };
         self.record(&request.run_id, runner.clone());
-        Affectation { runner }
+        let name = runner.as_ref().map(|id| self.name_of(id));
+        Affectation { runner, name }
+    }
+
+    /// How people read `runner`: the name its provider gives it, its id
+    /// without a provider.
+    pub fn name_of(&self, runner: &RunnerId) -> String {
+        match &self.provider {
+            Some(provider) => runner_name(provider.as_ref(), runner),
+            None => runner.to_string(),
+        }
     }
 
     /// Remember where a Run runs (`None`: embedded), as its journal says.
@@ -160,6 +176,17 @@ impl RunnerRegistry {
             provided.drop_affectation(run_id);
         }
         self.tell_forgotten(run_id, &runner);
+    }
+
+    /// The creation of `run_id` (from the daemon's repository `repo`)
+    /// failed after its Affectation: the branch pushed for its provided
+    /// Runner is deleted from the remote, then the Affectation forgotten
+    /// ([`Self::forget`]). Nothing for a Run on the embedded Runner.
+    pub fn abandon_creation(&self, run_id: &str, repo: &Path) {
+        if let Some(provided) = self.provided_for(run_id) {
+            provided.unpush_run(run_id, repo);
+        }
+        self.forget(run_id);
     }
 
     /// Tell the provider the Affectation of `run_id` to `runner` is
@@ -324,6 +351,15 @@ impl RunnerRegistry {
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<RunnerId, Arc<dyn ProvidedRunner>>> {
         self.provided.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// How `provider` names `id` to people; its id when it panics or names it
+/// with nothing.
+pub fn runner_name(provider: &dyn RunnerProvider, id: &RunnerId) -> String {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.runner_name(id))) {
+        Ok(name) if !name.trim().is_empty() => name,
+        _ => id.to_string(),
     }
 }
 

@@ -39,7 +39,7 @@ impl RemoteTmux {
         ) {
             Ok(value) => Some(value),
             Err(e) => {
-                warn!("session {session} on Runner `{}`: {e:#}", runner.id);
+                warn!("session {session} on Runner `{}`: {e:#}", runner.name);
                 None
             }
         }

@@ -24,13 +24,15 @@ pub fn create_sub_worktree(
             .unwrap_or(std::path::Path::new(".")),
     )?;
 
-    let output = std::process::Command::new("git")
-        .args(["worktree", "add", "-b", sub_branch])
-        .arg(sub_worktree_dir)
-        .arg(base_branch)
-        .current_dir(repo_root)
-        .output()
-        .context("failed to run git worktree add for sub-worktree")?;
+    let output = super::admin_lock::adding_a_worktree(repo_root, || {
+        std::process::Command::new("git")
+            .args(["worktree", "add", "-b", sub_branch])
+            .arg(sub_worktree_dir)
+            .arg(base_branch)
+            .current_dir(repo_root)
+            .output()
+    })
+    .context("failed to run git worktree add for sub-worktree")?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);

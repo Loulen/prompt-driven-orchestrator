@@ -9,6 +9,7 @@ use tracing::{info, warn};
 
 use super::RemoteRunner;
 use crate::adapters::files;
+use crate::application::registry::{refused_by_runner, RunnerRefusedRun};
 use crate::application::workspaces::{
     DeliverRequest, EnsuredSubWorktree, SubWorktreeState, Workspaces,
 };
@@ -44,18 +45,30 @@ impl Workspaces for RemoteRunner {
             let push_env = self.git_env(&run_id, &url, false);
             files::push_branch(worktree_dir, &url, branch, &push_env)
                 .context("push the Run's branch for its Runner")?;
-            let value = self.request(
-                RunnerRequest::PrepareRun(PrepareRun {
-                    run_id: run_id.clone(),
-                    clone_url: url.clone(),
-                    branch: branch.to_string(),
-                    fork_sha: self.wiring.local.rev_parse(worktree_dir, "HEAD"),
-                    git_env: self.git_env(&run_id, &url, true),
-                    identity: Default::default(),
-                    reset_to: None,
-                }),
-                self.wiring.timeouts.long,
-            )?;
+            // Pushed: a creation that fails from here deletes it again
+            // (`unpush_run`).
+            if let Some(run) = self.state().runs.get_mut(&run_id) {
+                run.url = Some(url.clone());
+            }
+            let value = self
+                .request(
+                    RunnerRequest::PrepareRun(PrepareRun {
+                        run_id: run_id.clone(),
+                        clone_url: url.clone(),
+                        branch: branch.to_string(),
+                        fork_sha: self.wiring.local.rev_parse(worktree_dir, "HEAD"),
+                        git_env: self.git_env(&run_id, &url, true),
+                        identity: Default::default(),
+                        reset_to: None,
+                    }),
+                    self.wiring.timeouts.long,
+                )
+                // The Runner answered: its clone failed there (CORE-405).
+                .map_err(|e| {
+                    e.context(RunnerRefusedRun {
+                        runner: self.name.clone(),
+                    })
+                })?;
             let prepared: RunPrepared = serde_json::from_value(value)?;
             anyhow::Ok((url, prepared))
         })();
@@ -63,7 +76,7 @@ impl Workspaces for RemoteRunner {
             Ok((url, prepared)) => {
                 info!(
                     "run {run_id}: cloned on Runner `{}` under {}",
-                    self.id,
+                    self.name,
                     prepared.workspace_root.display()
                 );
                 let mut state = self.state();
@@ -74,7 +87,11 @@ impl Workspaces for RemoteRunner {
             }
             Err(e) => {
                 self.wiring.local.remove_run_workspace(repo_root, &run_id);
-                Err(e.context(format!("the Runner `{}` could not take the Run", self.id)))
+                Err(if refused_by_runner(&e) {
+                    e
+                } else {
+                    e.context(format!("the Runner `{}` could not take the Run", self.name))
+                })
             }
         }
     }
@@ -125,7 +142,7 @@ impl Workspaces for RemoteRunner {
         match classified {
             Ok(state) => state.into(),
             Err(e) => SubWorktreeState::Occupied {
-                detail: format!("the Runner `{}` could not classify it: {e:#}", self.id),
+                detail: format!("the Runner `{}` could not classify it: {e:#}", self.name),
             },
         }
     }
@@ -150,7 +167,7 @@ impl Workspaces for RemoteRunner {
             warn!(
                 "reap of {} on Runner `{}`: {e:#}",
                 sub_worktree_dir.display(),
-                self.id
+                self.name
             );
         }
     }

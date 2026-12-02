@@ -13,6 +13,7 @@ import { retryConfirmation } from "./retryConfirmation";
 import { useLiveRefresh } from "./useLiveRefresh";
 import { useDaemonStreamStatus } from "./useDaemonSocket";
 import { toastRefusal } from "../../shared/authorization/refusal";
+import { callError, type CallError } from "./callError";
 
 /** How often the I/O of a working node is re-read for its live artifacts. */
 const LIVE_ARTIFACTS_POLL_MS = 2000;
@@ -50,12 +51,13 @@ function pollInterval(status: NodeStatus): number | null {
 export type MarkVerdict =
   | { kind: "pending" }
   | MarkNodeDoneOutcome
-  | { kind: "error"; message: string };
+  | CallError;
 
 export type ReleaseVerdict =
   | { kind: "pending" }
   | Extract<ReleaseNodeCompletionOutcome, { kind: "refused" }>
-  | { kind: "error"; message: string };
+  | CallError;
+
 
 /**
  * What the last Retry/Play or Start click produced when it was REFUSED (#487
@@ -324,11 +326,7 @@ export function useNodeRun(
     } catch (e) {
       // No longer swallowed into `console.error`: a POST that never lands must not
       // look like a success.
-      setMarkVerdict({
-        iter,
-        kind: "error",
-        message: e instanceof Error ? e.message : String(e),
-      });
+      setMarkVerdict({ iter, ...callError(e) });
     }
   }, [runId, node.node_id, selectedIter]);
 
@@ -341,11 +339,7 @@ export function useNodeRun(
         outcome.kind === "released" ? null : { iter, ...outcome },
       );
     } catch (e) {
-      setReleaseVerdict({
-        iter,
-        kind: "error",
-        message: e instanceof Error ? e.message : String(e),
-      });
+      setReleaseVerdict({ iter, ...callError(e) });
     }
   }, [runId, node.node_id, selectedIter]);
 

@@ -137,6 +137,15 @@ describe("PipelineInfoPanel — Affectation (CORE-388)", () => {
     expect(runner.closest("[title]")?.getAttribute("title") ?? "").toContain("/srv/runner/run-1");
   });
 
+  // CORE-405: the Runner's name for people, not its id (a UUID).
+  it("names the Runner as its provider does, its id in the tip", () => {
+    renderPanel(makeRun({ runner: "8f1c2a7e-uuid", runner_name: "docker-1" }));
+    const runner = screen.getByTestId("run-runner");
+    expect(runner).toHaveTextContent("docker-1");
+    expect(runner).not.toHaveTextContent("8f1c2a7e-uuid");
+    expect(runner.closest("[title]")?.getAttribute("title") ?? "").toContain("8f1c2a7e-uuid");
+  });
+
   it("has no Runner row for a Run on the embedded Runner", () => {
     renderPanel(makeRun());
     expect(screen.queryByTestId("run-runner")).not.toBeInTheDocument();

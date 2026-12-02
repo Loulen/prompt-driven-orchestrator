@@ -52,9 +52,18 @@ async fn fails_once_the_answer_exits_the_harness(daemon: &TestDaemon, answer: &P
     })
     .await;
     std::fs::write(answer, "2").unwrap();
-    let run = wait_for(daemon, &run_id, "w failed", PAST_THE_SWEEP, |r| {
-        r["nodes"]["w"]["status"] == "failed" || r["nodes"]["w"]["status"] == "interrupted"
-    })
+    // The node's end and the Run's parking are two appends: wait for both, or a
+    // read between them sees the Run still `running`.
+    let run = wait_for(
+        daemon,
+        &run_id,
+        "w failed and its Run settled",
+        PAST_THE_SWEEP,
+        |r| {
+            (r["nodes"]["w"]["status"] == "failed" || r["nodes"]["w"]["status"] == "interrupted")
+                && r["status"] != "running"
+        },
+    )
     .await;
     assert_eq!(run["nodes"]["w"]["status"], "failed", "{run:#}");
     let reason = run["nodes"]["w"]["failure_reason"]

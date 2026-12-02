@@ -287,6 +287,17 @@ pub fn push_branch(
     git(worktree, &["push", "--quiet", url, &refspec], env).map(|_| ())
 }
 
+/// Delete `branch` from `url`, pushing from `repo`.
+pub fn delete_remote_branch(
+    repo: &Path,
+    url: &str,
+    branch: &str,
+    env: &[(String, String)],
+) -> anyhow::Result<()> {
+    let refspec = format!(":refs/heads/{branch}");
+    git(repo, &["push", "--quiet", url, &refspec], env).map(|_| ())
+}
+
 /// Fetch `branch` from `url` and move `worktree` to it: a fast-forward, or
 /// a hard reset when the two diverged (the Runner's branch is authoritative).
 /// The commit the worktree is at.

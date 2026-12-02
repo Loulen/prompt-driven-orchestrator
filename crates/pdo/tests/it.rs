@@ -247,6 +247,9 @@ mod extension_public_url;
 #[path = "extension_run_view.rs"]
 mod extension_run_view;
 
+// The État de fusion of a Run, as an extension reads it in git.
+#[path = "extension_merge_state.rs"]
+mod extension_merge_state;
 // The history of the Runs (a period's Runs, a Run's events, its
 // Messages de pilotage), as an extension reads it through its Host.
 #[path = "extension_run_history.rs"]

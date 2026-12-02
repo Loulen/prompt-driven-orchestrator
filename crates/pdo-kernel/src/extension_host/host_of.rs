@@ -9,8 +9,8 @@ use pdo_extension_api::{
     ActorDisplay, Attributes, Authorization, EntityRef, ExtensionData, ExtensionEvent, Host,
     HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
     NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied, Presence, PublicUrlRead,
-    Resource, RunCostRead, RunCreation, RunEventsRead, RunNames, RunNotCreated, RunPeriod,
-    RunSteeringRead, RunWorktree, RunsRead,
+    Resource, RunCostRead, RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated,
+    RunPeriod, RunSteeringRead, RunWorktree, RunsRead,
 };
 
 use super::{ExtensionHost, Extensions, HostedSessions, Registry};
@@ -145,6 +145,17 @@ impl Host for ExtensionHostOf {
             .and_then(|registry| registry.run_views.get().cloned());
         match views {
             Some(views) => views.run_cost(run_id),
+            None => Box::pin(std::future::ready(None)),
+        }
+    }
+
+    fn run_merge_state(&self, run_id: &str) -> RunMergeStateRead {
+        let views = self
+            .registry
+            .upgrade()
+            .and_then(|registry| registry.run_views.get().cloned());
+        match views {
+            Some(views) => views.run_merge_state(run_id),
             None => Box::pin(std::future::ready(None)),
         }
     }

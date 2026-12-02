@@ -67,6 +67,7 @@ mod hosted;
 mod hosted_event;
 mod launch;
 mod manifest;
+mod merge_state;
 mod neutral_host;
 mod node_write;
 mod operation;
@@ -104,6 +105,9 @@ pub use hosted_event::{
 };
 pub use launch::{NodeEnv, NodeKind, NodeLaunch, TriggerProvenance, TriggerRef};
 pub use manifest::Manifest;
+pub use merge_state::{
+    RepoMergeState, RepoMergeStatus, RunMergeState, RunMergeStateRead, RunMergeStatus,
+};
 pub use neutral_host::NeutralHost;
 pub use node_write::{
     node_link, run_link, NodeNotWritten, NodeWrite, NodeWriting, NodeWritten, NODE_NOT_WAITING,

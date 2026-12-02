@@ -135,6 +135,8 @@
 //!   `GET /ext/test/runs/<id>/view` answers them; `GET /ext/test/act-as?actor=
 //!   <id>` signs a browser in as that Actor; `PeopleMarks`, at
 //!   `run/item/people`, stacks the avatars of the Presences of the row's Run.
+//! - **`Host::run_merge_state`** (`run_view.rs`): `GET /ext/test/runs/<id>/
+//!   merge` and `pdo ext test merge <id>` answer the État de fusion of a Run.
 //! - **`Host::open_session`** and the other gestures of the Sessions
 //!   hébergées (API 0.19, `sessions.rs`): `POST /ext/test/sessions` opens one
 //!   on behalf of the caller, `GET` lists or reads them, `DELETE
@@ -1135,9 +1137,11 @@ impl Extension for TestExtension {
 
     /// `echo <words…>` writes the words; `cat` its standard input; `exit
     /// <code>` exits with it; each writes the Actor on stderr.
-    /// `public-url` writes the instance's Public URL (API 0.40). `panic`
-    /// panics; `history …` reads the history of the Runs through the Host
-    /// (`history.rs`); anything else exits `2`.
+    /// `merge <run-id>` writes the Run's État de fusion as
+    /// `Host::run_merge_state` reads it (JSON, `null` for a Run the core does
+    /// not know). `public-url` writes the instance's Public URL (API 0.40).
+    /// `panic` panics; `history …` reads the history of the Runs through the
+    /// Host (`history.rs`); anything else exits `2`.
     fn run_cli(&self, invocation: &CliInvocation) -> CliOutput {
         self.control
             .cli_calls
@@ -1154,6 +1158,18 @@ impl Extension for TestExtension {
             ["exit", code] => match code.parse() {
                 Ok(code) => CliOutput::failure(code, actor),
                 Err(_) => CliOutput::failure(2, format!("`{code}` is not an exit code\n")),
+            },
+            ["merge", run_id] => match self.control.creation.host() {
+                // `run_cli` runs on a blocking thread of the daemon's runtime.
+                Some(host) => {
+                    let merge =
+                        tokio::runtime::Handle::current().block_on(host.run_merge_state(run_id));
+                    CliOutput::success(format!(
+                        "{}\n",
+                        serde_json::to_string_pretty(&merge).unwrap_or_default()
+                    ))
+                }
+                None => CliOutput::failure(1, "the test extension has no Host yet\n"),
             },
             ["public-url"] => public_url::cli(&self.control.creation),
             ["panic"] => panic!("the test extension panics in run_cli"),

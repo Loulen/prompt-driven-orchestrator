@@ -58,6 +58,7 @@ pub mod harness_dialog;
 pub mod import_files;
 pub mod list;
 pub mod manager;
+pub mod merge_state;
 pub mod node;
 pub mod node_diff;
 pub mod node_known;

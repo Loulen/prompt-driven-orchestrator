@@ -7,6 +7,7 @@ pub mod commit_identity;
 pub mod declared_env;
 pub mod default_source;
 pub mod fast_forward;
+pub mod integration;
 pub mod launch_defaults;
 pub mod project;
 pub mod provisioning;

@@ -1,9 +1,10 @@
 //! The port through which an extension's [`Host`](pdo_extension_api::Host)
 //! sees a Run as people do (API 0.12): who has it open, what it cost,
 //! (API 0.36) the Projet it was launched in, (API 0.37) how it and its
-//! Nodes are named, and (API 0.38) where its worktree is.
+//! Nodes are named, (API 0.38) where its worktree is, and its État de
+//! fusion.
 
-use pdo_extension_api::{Presence, RunCostRead, RunNames, RunWorktree};
+use pdo_extension_api::{Presence, RunCostRead, RunMergeStateRead, RunNames, RunWorktree};
 
 use super::Extensions;
 
@@ -16,6 +17,10 @@ pub trait RunViews: Send + Sync {
     /// The cost of `run_id`, as its Info tab shows it; `None` for a Run the
     /// daemon does not know.
     fn run_cost(&self, run_id: &str) -> RunCostRead;
+
+    /// The État de fusion of `run_id`, read in git; `None` for a Run the
+    /// daemon does not know.
+    fn run_merge_state(&self, run_id: &str) -> RunMergeStateRead;
 
     /// The Projet `run_id` was launched in (API 0.36); `None` for a Run the
     /// daemon does not know (or forgot) and a Run in no Projet. Synchronous
@@ -47,7 +52,7 @@ impl Extensions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pdo_extension_api::{Actor, Extension, Manifest, RunCost};
+    use pdo_extension_api::{Actor, Extension, Manifest, RunCost, RunMergeState};
     use std::sync::Arc;
 
     struct Quiet;
@@ -69,6 +74,10 @@ mod tests {
             let cost = (run_id == "r1").then(|| RunCost::new(0.25));
             Box::pin(std::future::ready(cost))
         }
+        fn run_merge_state(&self, run_id: &str) -> RunMergeStateRead {
+            let state = (run_id == "r1").then(|| RunMergeState::new("r1", false, Vec::new()));
+            Box::pin(std::future::ready(state))
+        }
         fn run_names(&self, run_id: &str) -> Option<RunNames> {
             (run_id == "r1").then(|| RunNames::new("Démo").with_node("chat", "Assistant"))
         }
@@ -86,6 +95,7 @@ mod tests {
         let host = extensions.host_of("quiet");
         assert!(host.presences("r1").is_empty());
         assert_eq!(host.run_cost("r1").await, None);
+        assert_eq!(host.run_merge_state("r1").await, None);
         assert_eq!(host.run_names("r1"), None);
         assert_eq!(host.run_project("r1"), None);
         assert_eq!(host.run_worktree("r1"), None);
@@ -97,6 +107,11 @@ mod tests {
         assert!(host.presences("r2").is_empty());
         assert_eq!(host.run_cost("r1").await, Some(RunCost::new(0.25)));
         assert_eq!(host.run_cost("r2").await, None);
+        assert_eq!(
+            host.run_merge_state("r1").await,
+            Some(RunMergeState::new("r1", false, Vec::new()))
+        );
+        assert_eq!(host.run_merge_state("r2").await, None);
         assert_eq!(
             host.run_names("r1"),
             Some(RunNames::new("Démo").with_node("chat", "Assistant"))

@@ -7,6 +7,8 @@
 //!   <RunWorktree | null>}`, as `Host::presences`, `Host::run_cost`,
 //!   `Host::run_project`, `Host::run_names` and `Host::run_worktree` answer
 //!   them;
+//! - `GET /ext/test/runs/<id>/merge`: `{"merge": <RunMergeState | null>}`,
+//!   as `Host::run_merge_state` answers it (also `pdo ext test merge <id>`);
 //! - `GET /ext/test/act-as?actor=<id>`: signs the browser in as the Actor
 //!   `<id>` (the cookie [`ACTOR_COOKIE`], read by `identify` like the
 //!   [`ACTOR_HEADER`](super::ACTOR_HEADER)), then back to `/`: two browsers,
@@ -34,7 +36,24 @@ struct ActAs {
 }
 
 pub(super) fn routes(creation: Creation) -> Router {
+    let merges = creation.clone();
     Router::new()
+        .route(
+            "/runs/{id}/merge",
+            get(move |Path(id): Path<String>| {
+                let host = merges.host();
+                async move {
+                    let Some(host) = host else {
+                        return (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            Json(json!({ "error": "the test extension has no Host yet" })),
+                        )
+                            .into_response();
+                    };
+                    Json(json!({ "merge": host.run_merge_state(&id).await })).into_response()
+                }
+            }),
+        )
         .route(
             "/runs/{id}/view",
             get(move |Path(id): Path<String>| {

@@ -956,3 +956,36 @@ lectures génériques, sans compteur métier : le calcul reste à l'extension.
 dans l'API une définition propre à une extension ; une accumulation `on_event` par l'extension
 (historique incomplet, pilotage invisible) ; l'exposition de l'enum `EventKind`, qui aurait lié
 chaque ajout d'événement du core à une rupture de l'API.
+
+## Amendement : l'État de fusion d'un Run vu par une extension
+
+Une extension qui mesure ce que les Runs livrent doit savoir si le travail d'un Run est arrivé dans
+sa branche source et quand. Le core connaît le point de fork, la branche source et la tête de chaque
+Run ; une extension devrait sinon rejouer git elle-même, sans connaître les dépôts secondaires ni la
+tête d'un Run dont la branche est nettoyée.
+
+- **Lecture `Host::run_merge_state`** : `RunMergeState { run_id, status, merged_at, archived,
+  repos }`, un `RepoMergeState { repo, source_branch, status, merged_at, reason }` par dépôt où le
+  Run a des commits depuis son point de fork (le primaire, puis chaque secondaire modifiable). Un
+  dépôt est `merged` par ascendance, sinon par équivalence de patch (`git patch-id --stable` : un
+  commit de squash qui porte tout le travail, ou un équivalent pour chaque commit après un rebase),
+  avec sa **Date de fusion** (date de commit du premier commit intégrateur) ; `unreadable` avec sa
+  raison quand git ne peut pas répondre, jamais `not_merged`. Le Run est `no_deliverable` sans
+  dépôt, `not_merged` dès qu'un dépôt l'est, sinon `unreadable` dès qu'un dépôt l'est, sinon
+  `merged` à la plus tardive des dates. `archived` dit qu'il est rangé.
+- **Calculée à la lecture, rien de stocké, aucune action** (ADR-0012) : ni événement `RunMerged`,
+  ni forge, ni geste « marquer fusionné ». Lecture coûteuse (git), à attendre depuis une route ou une
+  tâche, jamais depuis un hook ; elle ne demande aucun Acteur, le filtrage par `run` × `read` reste
+  à l'appelant.
+- **Tête d'un Run rangé** : l'archivage lit, avant de nettoyer, la tête du Run dans chaque dépôt et
+  la garde dans le payload de `RunArchived` (`heads`, par dépôt) ; un Run archivé avant cela retombe
+  sur la dernière livraison de son event log (`NodeDelivered.after`). Les commits restent lisibles
+  tant que git les garde ; collectés, le dépôt devient `unreadable`.
+- **Version** : mineure, par ajout (une méthode de `Host` au défaut neutre, quatre types) ; le
+  numéro est posé à la fusion vers `main` (ADR-0095). Une extension antérieure compile et tourne
+  sans changement.
+
+Écartés : un événement `RunMerged` écrit par un geste ou un nœud (un état à tenir à jour, faux dès
+qu'une fusion se fait hors de PDO) ; l'état de PR de la forge (une forge par dépôt, et une PR
+fermée sans merge ne dit pas ce que contient la branche) ; une référence git gardée pour chaque Run
+nettoyé (le nettoyage ne laisserait plus rien derrière lui).

@@ -426,6 +426,26 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   spawn once its NodeRun spawned; "Edit for this run" now hands `readOnly: true` too (it was
   `false`). The read-only Config of a Run's node now shows the extensions'
   `node/config` sections too.
+- Pipelines: the frontmatter key `scenario_verdict` is reserved for the verdict of a tester node,
+  the Verdict de passage of a Passage of scenarios (`pass` / `fail`). Declared otherwise than
+  `type: enum, allowed: [pass, fail]`, saving or importing the Pipeline is refused, with a message
+  that names the key. The preamble of a node whose output declares it says the rule: `fail` when a
+  step failed or a finding is blocking, `pass` otherwise. It routes like any frontmatter field.
+- Runs: at the completion of such a node (`pdo complete`, end of turn, Approve), the Run's log gains
+  one `scenario_verdict_recorded` event per output port carrying `pass` or `fail` (payload `node`,
+  `iter`, `port`, `verdict`), in `pdo run events`, `/ws` and `GET /runs/{id}/events`; none without
+  a readable value. A Passage a Retry invalidates stays in the log.
+- Extension API: `Host::run_events` carries the new event kind; `RunEvent::scenario_verdict()`
+  reads it as a `ScenarioVerdict` (`node_id`, `iter`, `port`, `PassageVerdict::Pass` / `Fail`), and
+  `SCENARIO_VERDICT_RECORDED` names its kind.
+- Extension API: `Host::run_merge_state` reads a Run's merge state in git: for each repository
+  where the Run has commits since its fork point, whether its source branch holds them (by
+  ancestry, or by patch equivalence after a squash or a rebase) and the commit date of the commit
+  that integrated them; "no deliverable" for a Run without commit, "unreadable" (never "not
+  merged") where git cannot tell, and whether the Run is archived. Computed at each read, nothing
+  stored.
+- Archiving a Run now keeps, in its `run_archived` event, the head it had in each repository
+  (`payload.heads`), so its merge state stays readable once its branch is cleaned.
 
 ## 2.101.0
 

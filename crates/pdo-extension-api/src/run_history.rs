@@ -292,6 +292,12 @@ impl HistoryUnread {
 /// A read of the history, to await: its answer, or why there is none.
 pub type HistoryRead<T> = Pin<Box<dyn Future<Output = Result<T, HistoryUnread>> + Send>>;
 
+/// The answer of a read of the history of a host that keeps none: the
+/// default of [`Host::runs`](crate::Host::runs) and its siblings.
+pub(crate) fn no_history<T: Send + 'static>() -> HistoryRead<T> {
+    HistoryUnread::unavailable("this host keeps no history of the runs").into_read()
+}
+
 /// The answer of [`Host::runs`](crate::Host::runs). Await it from a route or a
 /// task; from a thread, drive it with `tokio::runtime::Handle::block_on`.
 pub type RunsRead = HistoryRead<Vec<HistoricRun>>;

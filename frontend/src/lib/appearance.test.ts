@@ -86,13 +86,13 @@ describe("the Apparence module", () => {
     expect(Object.keys(ELEMENT_DEFAULTS).every((id) => /^(runs\.list|run\.canvas|run\.info|run\.node|triggers\.list|pipelines\.list)\.[a-z-]+$/.test(id))).toBe(true);
   });
 
-  it("opens a node's panel in the Conversation by default; Terminal is the one deviation it stores", () => {
-    expect(nodePanelMode(DEFAULT_APPEARANCE)).toBe("conversation");
-    const terminal = withNodePanelMode(DEFAULT_APPEARANCE, "terminal");
-    expect(nodePanelMode(terminal)).toBe("terminal");
-    expect(toDocument(terminal).elements).toEqual({ "run.node.conversation": false });
-    expect(nodePanelMode(fromDocument(toDocument(terminal)))).toBe("terminal");
-    expect(withNodePanelMode(terminal, "conversation").elements).toEqual({});
+  it("opens a node's panel on the Terminal by default; Conversation is the one deviation it stores", () => {
+    expect(nodePanelMode(DEFAULT_APPEARANCE)).toBe("terminal");
+    const conversation = withNodePanelMode(DEFAULT_APPEARANCE, "conversation");
+    expect(nodePanelMode(conversation)).toBe("conversation");
+    expect(toDocument(conversation).elements).toEqual({ "run.node.conversation": true });
+    expect(nodePanelMode(fromDocument(toDocument(conversation)))).toBe("conversation");
+    expect(withNodePanelMode(conversation, "terminal").elements).toEqual({});
   });
 
   it("names an extension contribution `<surface>.ext.<extension>:<contribution>`, shown by default", () => {

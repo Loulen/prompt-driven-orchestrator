@@ -9,15 +9,14 @@ export type ReplyOutcome =
   | { kind: "sent"; pilotElsewhere: boolean }
   | { kind: "refused"; message: string };
 
-export const REPLY_HINT = "Ctrl+Enter to send. The agent receives it as your message.";
 export const REPLY_SENT = "Sent — the agent reads it as soon as it finishes what it is doing.";
 export const REPLY_SENT_SPECTATOR = "Sent as you — the terminal stays with whoever has control.";
 
-/** The status line under the box. */
+/** The status line under the box: empty until a Réponse is sent or refused. */
 export function replyStatus(outcome: ReplyOutcome): string {
   switch (outcome.kind) {
     case "idle":
-      return REPLY_HINT;
+      return "";
     case "sent":
       return outcome.pilotElsewhere ? REPLY_SENT_SPECTATOR : REPLY_SENT;
     case "refused":

@@ -135,10 +135,10 @@ export async function openRunNodeDetails(
 }
 
 /**
- * CORE-363: a node's panel opens on the Actor's mode — the Conversation by
- * default. The specs drive the terminal: bring its tab forward when the panel
- * shows the Conversation (the suite's storage already chose the Terminal; this
- * holds even against an Apparence the daemon kept from an earlier run).
+ * CORE-363: a node's panel opens on the Actor's mode — the Terminal by
+ * default. The specs drive the terminal: bring its tab forward should the
+ * panel show the Conversation (an Apparence the daemon kept from an earlier
+ * run).
  */
 export async function showTerminalTab(page: Page): Promise<void> {
   const tab = page.getByTestId("session-tab-terminal").first();

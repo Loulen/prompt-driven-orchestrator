@@ -99,7 +99,7 @@ export interface ElementGroup {
  * The mode of a node's panel (CONTEXT.md « Mode Conversation »): the
  * Conversation (the Transcript read as a thread, the terminal hidden) or the
  * Terminal (the historical layout). The Actor's choice rides in the document
- * as the element below — shown: Conversation, the default; hidden: Terminal —
+ * as the element below — shown: Conversation; hidden: Terminal, the default —
  * so the daemon keeps it with no change (ADR-0096, point 2).
  */
 export type NodePanelMode = "conversation" | "terminal";
@@ -154,7 +154,7 @@ export const ELEMENT_DEFAULTS: ElementDeviations = {
   "pipelines.list.draft": true,
   "pipelines.list.modified": true,
   "pipelines.list.validation": true,
-  [NODE_PANEL_CONVERSATION]: true,
+  [NODE_PANEL_CONVERSATION]: false,
 };
 
 /**
@@ -241,17 +241,14 @@ export function withElement(
   return { ...appearance, elements };
 }
 
-/** No contribution declares the node panel's mode: its default is the Conversation. */
-const NODE_PANEL_DEFAULTS: ElementDeviations = {};
-
-/** The node panel's mode the Actor chose (Conversation by default). */
+/** The node panel's mode the Actor chose (the Terminal by default, `ELEMENT_DEFAULTS`). */
 export function nodePanelMode(appearance: Appearance): NodePanelMode {
-  return isVisible(appearance, NODE_PANEL_CONVERSATION, NODE_PANEL_DEFAULTS) ? "conversation" : "terminal";
+  return isVisible(appearance, NODE_PANEL_CONVERSATION, ELEMENT_DEFAULTS) ? "conversation" : "terminal";
 }
 
 /** Choose the node panel's mode. */
 export function withNodePanelMode(appearance: Appearance, mode: NodePanelMode): Appearance {
-  return withElement(appearance, NODE_PANEL_CONVERSATION, mode === "conversation", NODE_PANEL_DEFAULTS);
+  return withElement(appearance, NODE_PANEL_CONVERSATION, mode === "conversation", ELEMENT_DEFAULTS);
 }
 
 /** Whether the element `id` differs from its default: the user touched it. */

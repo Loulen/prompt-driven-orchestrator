@@ -8,8 +8,8 @@ import { SettingRow } from "./fields";
 
 /**
  * The Node panel block of Settings › Appearance › Appearance (CORE-363): which
- * mode a node's panel opens on — the Conversation (the default) or the
- * Terminal. The same choice as the panel's own tabs; beside it, the panel on a
+ * mode a node's panel opens on — the Conversation or the Terminal (the
+ * default). The same choice as the panel's own tabs; beside it, the panel on a
  * sample node in that mode.
  */
 export default function NodePanelBlock() {
@@ -25,7 +25,7 @@ export default function NodePanelBlock() {
         label="Opens on"
         help="What a node's panel opens on: its conversation with the agent, or its terminal. A script node always shows its terminal"
         keywords="conversation terminal transcript session mode chat"
-        changed={mode === "terminal" ? { default: "Conversation" } : undefined}
+        changed={mode === "conversation" ? { default: "Terminal" } : undefined}
         testId="setting-row-node-panel"
       >
         <Segmented<NodePanelMode>

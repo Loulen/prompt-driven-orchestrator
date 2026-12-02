@@ -136,8 +136,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `pdo wait-user --turn-ended` (a mode out of the help, for the hook only), after
   `pdo complete --auto` when turn-end auto-completion is on. New route
   `POST /runs/{run_id}/nodes/{node_id}/wait-user/turn-ended`.
-- Node panel: the panel of an agent node opens on its **Conversation**, under `Conversation |
-  Terminal` tabs at the head of the session zone. The thread is the iteration's transcript,
+- Node panel: the panel of an agent node gains `Conversation | Terminal` tabs at the head of the
+  session zone. It opens on the Terminal by default; the **Conversation** is one click away, on its
+  tab or in Settings › Appearance › Node panel. The thread is the iteration's transcript,
   chronological and anchored at the bottom, followed live without moving a reader who scrolled up:
   the agent's messages on the left, a person's on the right, the prompt PDO gave folded on a dotted
   line, consecutive tool calls folded into one row named after its first call (spinning on the step

@@ -146,14 +146,16 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed }: Re
           Send
         </Button>
       </div>
-      <p
-        className="ri-reply__status"
-        data-kind={outcome.kind}
-        role={outcome.kind === "refused" ? "alert" : undefined}
-        data-testid="reply-status"
-      >
-        {status}
-      </p>
+      {status && (
+        <p
+          className="ri-reply__status"
+          data-kind={outcome.kind}
+          role={outcome.kind === "refused" ? "alert" : undefined}
+          data-testid="reply-status"
+        >
+          {status}
+        </p>
+      )}
     </div>
   );
 }

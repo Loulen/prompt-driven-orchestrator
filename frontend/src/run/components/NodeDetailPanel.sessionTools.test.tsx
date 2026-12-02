@@ -75,6 +75,7 @@ vi.mock("../../settings/api/appearance", () => ({
 
 const { default: NodeDetailPanel } = await import("./NodeDetailPanel");
 const { resetAppearance } = await import("../../hooks/useAppearance");
+const { pinConversationPanel } = await import("../../test/appearance");
 const { resetUnreadable } = await import("../store/unreadableTranscripts");
 
 function node(overrides: Partial<NodeState> = {}): NodeState {
@@ -99,7 +100,8 @@ const THREAD: TranscriptEntry[] = [
 
 beforeEach(() => {
   localStorage.clear();
-  resetAppearance();
+  // The Terminal is the default: these tests are about the Conversation.
+  pinConversationPanel();
   resetUnreadable();
   saveAppearance.mockReset().mockImplementation(async (document: unknown) => ({ appearance: document }));
   copyToClipboard.mockClear();

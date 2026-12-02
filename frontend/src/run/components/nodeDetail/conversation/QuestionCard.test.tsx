@@ -88,7 +88,8 @@ describe("QuestionCard", () => {
     expect(screen.getAllByPlaceholderText("Other, or add a note…")).toHaveLength(2);
     const submit = screen.getByTestId("question-submit");
     expect(submit).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByTestId("question-status")).toHaveTextContent("Answer every question, then submit.");
+    // No hint until sent; the greyed Submit says why in its tooltip.
+    expect(screen.queryByTestId("question-status")).toBeNull();
 
     await userEvent.click(screen.getByTestId("question-chip-0-0"));
     expect(submit).toHaveAttribute("aria-disabled", "true");

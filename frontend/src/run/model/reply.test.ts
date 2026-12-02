@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   pickedReply,
   proposedAnswers,
-  REPLY_HINT,
   REPLY_SENT,
   REPLY_SENT_SPECTATOR,
   replyAwaited,
@@ -39,8 +38,8 @@ describe("replyAwaited", () => {
 });
 
 describe("replyStatus", () => {
-  it("hints, then says where the message went", () => {
-    expect(replyStatus({ kind: "idle" })).toBe(REPLY_HINT);
+  it("says nothing until sent, then where the message went", () => {
+    expect(replyStatus({ kind: "idle" })).toBe("");
     expect(replyStatus({ kind: "sent", pilotElsewhere: false })).toBe(REPLY_SENT);
     expect(replyStatus({ kind: "sent", pilotElsewhere: true })).toBe(REPLY_SENT_SPECTATOR);
     expect(replyStatus({ kind: "refused", message: "node worker iter 1 has no live session; nothing sent" })).toBe(

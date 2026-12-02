@@ -23,3 +23,12 @@ export function pinTerminalPanel(): void {
   localStorage.setItem(ELEMENTS_STORAGE_KEY, JSON.stringify({ [NODE_PANEL_CONVERSATION]: false }));
   resetAppearance();
 }
+
+/**
+ * Test helper: this browser's Apparence opens a node's panel on its
+ * Conversation, the Terminal being the default; read at the next render.
+ */
+export function pinConversationPanel(): void {
+  localStorage.setItem(ELEMENTS_STORAGE_KEY, JSON.stringify({ [NODE_PANEL_CONVERSATION]: true }));
+  resetAppearance();
+}

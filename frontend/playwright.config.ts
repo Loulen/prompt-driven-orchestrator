@@ -59,9 +59,6 @@ export default defineConfig({
           localStorage: [
             { name: "pdo.tour.offered", value: "1" },
             { name: "pdo.ui.scale", value: "100" },
-            // CORE-363: a node's panel opens on its Conversation; the specs drive
-            // its terminal, so this Actor chose the Terminal (Apparence, ADR-0096).
-            { name: "pdo.ui.appearance.elements", value: '{"run.node.conversation":false}' },
           ],
         },
       ],

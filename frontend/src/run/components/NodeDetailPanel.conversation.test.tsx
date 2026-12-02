@@ -68,7 +68,7 @@ vi.mock("../../settings/api/appearance", () => ({
 const { default: NodeDetailPanel } = await import("./NodeDetailPanel");
 const { resetAppearance } = await import("../../hooks/useAppearance");
 const { resetUnreadable } = await import("../store/unreadableTranscripts");
-const { pinTerminalPanel } = await import("../../test/appearance");
+const { pinTerminalPanel, pinConversationPanel } = await import("../../test/appearance");
 
 function node(overrides: Partial<NodeState> = {}): NodeState {
   return {
@@ -117,7 +117,8 @@ function page(entries: TranscriptEntry[], extra: Partial<TranscriptPage> = {}): 
 
 beforeEach(() => {
   localStorage.clear();
-  resetAppearance();
+  // The Terminal is the default: these tests are about the Conversation.
+  pinConversationPanel();
   resetUnreadable();
   saveAppearance.mockReset().mockImplementation(async (document: unknown) => ({ appearance: document }));
   serve(THREAD);
@@ -176,10 +177,13 @@ describe("the Mode Conversation of a node's panel (CORE-363)", () => {
     expect(screen.getByTestId("tmux-terminal")).toBeInTheDocument();
     expect(screen.queryByTestId("conversation-view")).toBeNull();
     await waitFor(() => expect(saveAppearance).toHaveBeenCalled());
-    expect(saveAppearance.mock.calls.at(-1)![0]).toMatchObject({ elements: { "run.node.conversation": false } });
+    // Back to the default, the Terminal: no deviation left.
+    expect(saveAppearance.mock.calls.at(-1)![0]).toMatchObject({ elements: {} });
     fireEvent.click(tab("conversation"));
     expect(await screen.findByTestId("conversation-view")).toBeInTheDocument();
-    await waitFor(() => expect(saveAppearance.mock.calls.at(-1)![0]).toMatchObject({ elements: {} }));
+    await waitFor(() =>
+      expect(saveAppearance.mock.calls.at(-1)![0]).toMatchObject({ elements: { "run.node.conversation": true } }),
+    );
   });
 
   it("opens on the Terminal for an Actor who chose it", () => {

@@ -74,6 +74,7 @@ vi.mock("../../session/api/sessions", async (importOriginal) => ({
 
 const { default: NodeDetailPanel } = await import("./NodeDetailPanel");
 const { resetAppearance } = await import("../../hooks/useAppearance");
+const { pinConversationPanel } = await import("../../test/appearance");
 const { resetUnreadable } = await import("../store/unreadableTranscripts");
 const { ApiError } = await import("../../shared/http/client");
 
@@ -97,7 +98,8 @@ const waiting = (cause: string) =>
 
 beforeEach(() => {
   localStorage.clear();
-  resetAppearance();
+  // The Terminal is the default: these tests are about the Conversation.
+  pinConversationPanel();
   resetUnreadable();
   replyToNode.mockReset().mockResolvedValue({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });
 });
@@ -114,7 +116,8 @@ describe("the Réponse from a node's panel (CORE-365)", () => {
     render(<NodeDetailPanel node={node()} runId="r1" />);
     expect(input()).toHaveAttribute("placeholder", "Message the agent…");
     expect(screen.getByTestId("reply-box")).not.toHaveAttribute("data-awaiting");
-    expect(status()).toHaveTextContent("Ctrl+Enter to send. The agent receives it as your message.");
+    // No hint line under the box until something is sent.
+    expect(screen.queryByTestId("reply-status")).toBeNull();
     // Empty: Send is greyed, with why.
     expect(screen.getByTestId("reply-send")).toHaveAttribute("aria-disabled", "true");
 

@@ -277,10 +277,10 @@ Decisions: [ADR-0036](adr/0036-merge-back-resolved-in-the-node-favour.md),
 
 Every node runs in a tmux session you can watch from the web terminal, type into, or take over. An
 interactive node waits for you, and an agent can declare that it waits on you with `pdo wait-user`.
-An agent node's panel opens on its **Conversation**: the agent's transcript read as a thread, newest
-at the bottom and followed live, the prompt PDO gave folded at the top, the tool calls folded into
-one line each (« ✓ Bash · cat out.md +3 »), PDO's own lines centred. The **Terminal** tab, beside
-it, brings the terminal back; the tab you pick is remembered for your account, on every browser
+An agent node's panel opens on its **Terminal** by default; the **Conversation** tab, beside it,
+shows the agent's transcript read as a thread, newest at the bottom and followed live, the prompt
+PDO gave folded at the top, the tool calls folded into one line each (« ✓ Bash · cat out.md +3 »),
+PDO's own lines centred. The tab you pick is remembered for your account, on every browser
 (Settings › Appearance › Node panel). A script node, or a harness whose transcript PDO does not
 read, shows its terminal, the Conversation tab greyed with why. When the agent waits on a dialog
 only its terminal shows, the thread offers « Open the terminal ». A **native question** of the

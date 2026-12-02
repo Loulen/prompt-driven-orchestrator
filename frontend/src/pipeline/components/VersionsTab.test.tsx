@@ -108,10 +108,11 @@ describe("VersionsTab — ages", () => {
     vi.mocked(fetchPipelineVersions).mockResolvedValue([version(1, "v1")]);
     render(<VersionsTab pipelineId="flow" />);
     const row = await screen.findByTestId("version-row-1");
-    expect(row.querySelector(".pi-vrow__ago")).toHaveTextContent("now");
-    // The row subscribes to the list's clock in an effect: let it run before the
-    // time moves, or a loaded run could advance a clock nobody listens to yet.
-    await act(async () => {});
+    // The row subscribes to the list's clock in an effect, which reads the time
+    // again: until then the clock may still hold the real time of an earlier
+    // test, ahead of this fake one. Wait for it before the time moves, or a
+    // loaded run could advance a clock nobody listens to yet.
+    await waitFor(() => expect(row.querySelector(".pi-vrow__ago")).toHaveTextContent("now"));
     await act(async () => {
       vi.advanceTimersByTime(120_000);
     });

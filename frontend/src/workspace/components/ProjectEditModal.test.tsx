@@ -401,6 +401,13 @@ describe("ProjectEditModal — Environment (CORE-382)", () => {
     await user.click(screen.getByTestId("project-env-override-SCCACHE_DIR"));
     expect(screen.getByTestId("project-env-name-2")).toHaveValue("SCCACHE_DIR");
     expect(screen.getByTestId("project-env-inherited-SCCACHE_DIR")).toHaveAttribute("data-overridden", "true");
+    // The `+` stays on the overridden row and goes to its redefinition (CORE-382 FP).
+    const plus = screen.getByTestId("project-env-override-SCCACHE_DIR");
+    expect(plus).toHaveAccessibleName("Edit the override of SCCACHE_DIR");
+    screen.getByTestId("project-env-name-0").focus();
+    await user.click(plus);
+    expect(screen.getByTestId("project-env-value-2")).toHaveFocus();
+    expect(screen.queryByTestId("project-env-name-3")).toBeNull();
     await user.click(screen.getByTestId("project-edit-save"));
     await waitFor(() =>
       expect(saveProjectEnv).toHaveBeenCalledWith("p1", [

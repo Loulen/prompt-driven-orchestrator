@@ -14,7 +14,10 @@ import { pickSection } from "./scrollSpyPick";
  * - A clicked entry is **pinned** until the smooth scroll settles (`scrollend`, or 150 ms
  *   after the last `scroll` event), so the highlight never flickers through the sections
  *   the scroll passes over — and it stays on the clicked entry once settled, even when the
- *   page could not scroll it to the top (#691: three sections on a short page).
+ *   page could not scroll it to the top (#691: three sections on a short page). It is
+ *   **held** there until the person scrolls themself (wheel, touch, key, pointer): the
+ *   content growing under it never takes it back (CORE-382 FP: a jump to « Environment
+ *   variables » lit « Version & update », taller, once the page reached its bottom).
  *
  * The page grows after mount (#691: inline panels fetch their own data), which moves every
  * heading and can flip the "scrolled to the bottom" rule: a `ResizeObserver` on the
@@ -22,6 +25,9 @@ import { pickSection } from "./scrollSpyPick";
  *
  * Environments without `IntersectionObserver` (jsdom) keep the pinned / initial value.
  */
+/** The keys that scroll a page: one of them hands a held jump back to the spy. */
+const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "]);
+
 export function useScrollSpy<Id extends string>(
   sectionIds: readonly Id[],
   containerRef: RefObject<HTMLElement | null>,
@@ -30,6 +36,8 @@ export function useScrollSpy<Id extends string>(
   const [spied, setSpied] = useState<Id>(sectionIds[0]);
   const [pinned, setPinned] = useState<Id | null>(null);
   const pinnedRef = useRef<Id | null>(null);
+  /** A settled click, kept until the person's own scroll gesture. */
+  const heldRef = useRef(false);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const ids = sectionIds.join("\u0000");
@@ -41,7 +49,7 @@ export function useScrollSpy<Id extends string>(
 
     const list = ids.split("\u0000") as Id[];
     const pick = () => {
-      if (pinnedRef.current) return;
+      if (pinnedRef.current || heldRef.current) return;
       // At the bottom by the scroll metrics, or by the boxes: the last section's end is in
       // view. The boxes agree under the UI scale's `zoom`, where the metrics may not.
       const box = container.getBoundingClientRect();
@@ -71,9 +79,22 @@ export function useScrollSpy<Id extends string>(
       const clicked = pinnedRef.current;
       pinnedRef.current = null;
       setPinned(null);
-      if (clicked) setSpied(clicked);
-      else pick();
+      if (clicked) {
+        heldRef.current = true;
+        setSpied(clicked);
+      } else pick();
     };
+    // The person scrolls: the spy picks again from the next scroll on. A scroll key
+    // reaches the document wherever the focus is (the nav link, the body).
+    const release = () => {
+      heldRef.current = false;
+    };
+    const releaseOnKey = (e: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(e.key)) release();
+    };
+    const gestures = ["wheel", "touchstart", "pointerdown"] as const;
+    for (const gesture of gestures) container.addEventListener(gesture, release, { passive: true });
+    document.addEventListener("keydown", releaseOnKey);
     const onScroll = () => {
       if (pinnedRef.current) {
         if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -115,6 +136,8 @@ export function useScrollSpy<Id extends string>(
     return () => {
       container.removeEventListener("scroll", onScroll);
       container.removeEventListener("scrollend", onScrollEnd);
+      for (const gesture of gestures) container.removeEventListener(gesture, release);
+      document.removeEventListener("keydown", releaseOnKey);
       observer?.disconnect();
       resize?.disconnect();
       if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -124,6 +147,7 @@ export function useScrollSpy<Id extends string>(
   const scrollTo = useCallback(
     (id: Id) => {
       pinnedRef.current = id;
+      heldRef.current = false;
       setPinned(id);
       const container = containerRef.current;
       const el = container?.querySelector<HTMLElement>(`[data-section-id="${id}"]`);
@@ -134,6 +158,7 @@ export function useScrollSpy<Id extends string>(
       if (settleTimer.current) clearTimeout(settleTimer.current);
       settleTimer.current = setTimeout(() => {
         pinnedRef.current = null;
+        heldRef.current = true;
         setPinned(null);
         setSpied(id);
       }, 600);

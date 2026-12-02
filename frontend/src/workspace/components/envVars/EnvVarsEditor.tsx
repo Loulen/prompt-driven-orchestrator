@@ -17,7 +17,8 @@ import {
 /**
  * The declared variables of one layer (CORE-382), on top of the coarser layers it
  * inherits: a grid Name / Value / secret / From / action. The inherited rows are read
- * only (dashed, greyed) with a `+` that redefines the name in this layer; the layer's
+ * only (dashed, greyed) with a `+` that redefines the name in this layer (once redefined,
+ * the `+` stays and goes to the redefining row's value); the layer's
  * own rows are edited, a name the daemon would refuse in red with its reason under the
  * row. The token chips type into the value input last focused, at its caret.
  */
@@ -56,6 +57,12 @@ export default function EnvVarsEditor({
 
   function update(key: string, patch: Partial<EnvRow>) {
     onChange(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  }
+
+  /** The row of this layer that redefines `name`: its value, focused. */
+  function focusOverride(name: string) {
+    const row = rows.find((r) => r.name.trim() === name);
+    if (row) valueInputs.current.get(row.key)?.focus();
   }
 
   function typeToken(token: string) {
@@ -101,12 +108,12 @@ export default function EnvVarsEditor({
               </span>
               <span className="env-ed__from">{v.layer}</span>
               <span>
-                {!isOverridden && !disabled && (
+                {!disabled && (
                   <IconButton
                     size="sm"
                     icon={Plus}
-                    label={`Override ${v.name} ${forThis}`.trim()}
-                    onClick={() => onChange([...rows, overrideRow(v)])}
+                    label={isOverridden ? `Edit the override of ${v.name}` : `Override ${v.name} ${forThis}`.trim()}
+                    onClick={() => (isOverridden ? focusOverride(v.name) : onChange([...rows, overrideRow(v)]))}
                     data-testid={`${testId}-override-${v.name}`}
                   />
                 )}

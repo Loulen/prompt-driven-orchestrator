@@ -1739,10 +1739,11 @@
   }
 
   /* ---------------------------------------------------------------- Config › Environment (CORE-382) */
-  /* one grid for every row (subgrid): a row's Layer width must not shift the At spawn column */
+  /* one grid for every row (subgrid): a row's Layer width must not shift the At spawn column;
+     the value gets the larger share and wraps, read whole (CORE-382 FP) */
   .ei-env {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max-content;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) max-content;
     column-gap: var(--g-3);
     min-width: 0;
   }
@@ -1760,7 +1761,14 @@
     letter-spacing: var(--tracking-caps-ui);
     text-transform: uppercase;
   }
+  .ei-env__value {
+    min-width: 0;
+    padding-block: var(--g-1);
+    overflow-wrap: anywhere;
+  }
+  /* as wide as its longest label (« instance · secret ») on every node: the columns stay put */
   .ei-env__layer {
+    min-width: 17ch;
     color: var(--text-3);
     font-family: var(--font-code);
     font-size: var(--fs-xs);

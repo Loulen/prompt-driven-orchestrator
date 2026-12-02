@@ -31,7 +31,7 @@ export default function NodeEnvSection({ vars }: { vars: ResolvedVar[] }) {
                 <span role="cell" className="ei-trunc d-mono" title={v.name}>
                   {v.name}
                 </span>
-                <span role="cell" className="ei-trunc d-mono" title={v.secret ? "Secret: never read back" : value}>
+                <span role="cell" className="ei-env__value d-mono" title={v.secret ? "Secret: never read back" : value}>
                   {value}
                 </span>
                 <span role="cell" className="ei-env__layer">

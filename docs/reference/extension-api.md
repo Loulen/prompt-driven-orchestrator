@@ -932,12 +932,14 @@ transcripts, nothing is stored nor kept in memory (ADR-0029). Each asks `run` ×
 Actor it names, in the Projet recorded at the Run's launch, as the list of the Runs does: pass the
 Actor of the request. They read the disk and the database: await them from a route or a task
 (from `run_cli`, drive them with `tokio::runtime::Handle::current().block_on`). A refusal is a
-`HistoryUnread { status, message }`: `404` for a Run the core does not know **or** the Actor may
+`HistoryUnread { status, message }`: `400` for a period that is none (a bound that is no RFC 3339
+instant, or `from` after `to`), `404` for a Run the core does not know **or** the Actor may
 not read (the same answer), `500` for a log that could not be read, `503` for a host that keeps no
 history (the `NeutralHost`, a daemon that starts or stops).
 
 - `runs(actor, RunPeriod::new(from, to))`: the Runs whose `RunStarted` falls in `[from, to)` (two
-  ISO-8601 instants, the window of Stats), oldest first, the readable ones only. Child Runs are
+  RFC 3339 instants, the window of Stats; `from` = `to` is an empty period, a malformed or
+  inverted one is refused with `400`), oldest first, the readable ones only. Child Runs are
   listed, each for its own Pipeline; archived ones too. One `HistoricRun` each:
 
   ```json

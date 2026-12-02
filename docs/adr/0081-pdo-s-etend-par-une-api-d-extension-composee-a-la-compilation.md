@@ -936,7 +936,8 @@ lectures génériques, sans compteur métier : le calcul reste à l'extension.
   `HistoricRun` porte le Pipeline **après absorption** (ADR-0077, comme Stats) et la clé du
   lancement, la version de Pipeline (ADR-0088), l'état **avant archivage** (un Run archivé garde
   l'état où il s'est terminé, et le dit), le Run parent et le Projet. Les Runs enfants sont listés,
-  chacun pour son propre Pipeline.
+  chacun pour son propre Pipeline. Une période qui n'en est pas une (une borne qui n'est pas un
+  instant RFC 3339, `from` après `to`) est refusée en `400`, jamais lue comme une période vide.
 - **`Host::run_events(actor, run_id)`** : les événements d'un Run au format gelé de `/ws`
   (`RunEvent`), `kind` en nom de fil, jamais l'enum `EventKind` du core ; l'Acteur d'un geste est
   dans `payload.actor`.

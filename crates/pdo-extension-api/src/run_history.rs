@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use crate::Actor;
 
 /// A period of Runs: the Runs whose start (`RunStarted`) falls in `[from, to)`,
-/// two ISO-8601 instants (`2026-11-01T00:00:00Z`), the window of Stats.
+/// two RFC 3339 instants (`2026-11-01T00:00:00Z`), the window of Stats. A
+/// malformed or inverted period is refused (`400`), never read as an empty one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct RunPeriod {

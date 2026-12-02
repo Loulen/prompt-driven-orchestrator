@@ -248,3 +248,24 @@ async fn the_steering_is_read_per_agent_attempt_and_says_unreadable_rather_than_
         .unwrap();
     assert!(quiet.is_empty(), "a Run without agent attempt");
 }
+
+#[tokio::test]
+async fn a_malformed_or_inverted_period_is_refused_with_400_never_read_as_empty() {
+    let world = two_runs(Host::allowing());
+    let history = world.stats.read_history();
+    for (from, to, named) in [
+        ("garbage", "2026-12-01T00:00:00Z", "garbage"),
+        ("2026-11-01T00:00:00Z", "x", "\"x\""),
+        ("2026-12-01T00:00:00Z", "2026-11-01T00:00:00Z", "after"),
+    ] {
+        let unread = history
+            .runs(&LOCAL, &RunPeriod::new(from, to))
+            .await
+            .unwrap_err();
+        assert_eq!(unread.status, 400, "{from}..{to}");
+        assert!(unread.message.contains(named), "{}", unread.message);
+    }
+    // An empty period (`from` = `to`) is a period, not a refusal.
+    let empty = RunPeriod::new("2026-11-01T00:00:00Z", "2026-11-01T00:00:00Z");
+    assert!(history.runs(&LOCAL, &empty).await.is_ok());
+}

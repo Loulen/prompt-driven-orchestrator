@@ -21,7 +21,8 @@ use super::performance::sessions::{main_session_steering, source_root};
 use super::ports::{AbsorptionStore, RunEvents, RunFiles, RunFilesRoots, SessionTranscripts};
 use super::readable::readable_runs;
 use crate::domain::history::{
-    agent_attempts, historic_run, run_event, started_payload, started_project, AgentAttempt,
+    agent_attempts, historic_run, period_bounds, run_event, started_payload, started_project,
+    AgentAttempt,
 };
 
 pub struct ReadHistory {
@@ -59,6 +60,7 @@ impl ReadHistory {
         actor: &Actor,
         period: &RunPeriod,
     ) -> Result<Vec<HistoricRun>, HistoryUnread> {
+        let (from, to) = period_bounds(period).map_err(|why| HistoryUnread::new(400, why))?;
         let resolver = load_resolver(self.absorptions.as_ref(), false)
             .await
             .map_err(failed)?;
@@ -66,8 +68,8 @@ impl ReadHistory {
             .await
             .map_err(failed)?;
         let window = EventWindow {
-            from: &period.from,
-            to: &period.to,
+            from: &from,
+            to: &to,
             completed_only: false,
             runs: readable.as_ref(),
         };

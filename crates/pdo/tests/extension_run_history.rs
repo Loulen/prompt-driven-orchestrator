@@ -208,6 +208,16 @@ async fn the_runs_of_a_period_carry_their_absorbed_pipeline_version_state_and_pa
     .await;
     assert_eq!(before, json!([]), "the period is on the start");
 
+    // A malformed or inverted period is refused, never read as an empty one.
+    for period in [
+        "from=garbage&to=x",
+        "from=2026-12-01T00:00:00Z&to=2026-11-01T00:00:00Z",
+    ] {
+        let (status, refusal) = history(&daemon, &format!("runs?{period}"), None).await;
+        assert_eq!(status, 400, "{period}: {refusal}");
+        assert!(refusal["error"].as_str().unwrap().contains("period"));
+    }
+
     // Bob may not read the Runs of p2: QUIET is no longer his.
     control.set(Refusal::parse("run:read@p2~bob").unwrap());
     let (_, bobs) = history(&daemon, &format!("runs?{PERIOD}"), Some("bob")).await;

@@ -4,13 +4,36 @@
 //! agent attempts whose Messages de pilotage are read. Pure: the use case
 //! reads the log and the transcripts.
 
-use pdo_extension_api::{HistoricRun, RunEvent};
+use chrono::{DateTime, SecondsFormat, Utc};
+use pdo_extension_api::{HistoricRun, RunEvent, RunPeriod};
 use pdo_run::domain::event::{Event, EventKind};
 use pdo_run::domain::projection::project;
 use serde_json::Value;
 
 use super::absorption::resolver::AbsorptionResolver;
 use super::performance::node_defs::{node_defs_from_payload, NodeStartFields};
+
+/// The bounds of `period` as the event log writes its instants (UTC,
+/// milliseconds, `Z`: `2026-11-01T00:00:00.000Z`), the log comparing them as
+/// text; or why it is no period of Runs: a bound that is no RFC 3339 instant,
+/// or a `from` after its `to` (`from` = `to` is an empty period). A malformed
+/// period is refused, never read as one without Runs.
+pub fn period_bounds(period: &RunPeriod) -> Result<(String, String), String> {
+    let instant = |bound: &str, raw: &str| {
+        DateTime::parse_from_rfc3339(raw)
+            .map(|at| at.with_timezone(&Utc))
+            .map_err(|_| format!("the period's {bound} {raw:?} is not an RFC 3339 instant"))
+    };
+    let (from, to) = (instant("from", &period.from)?, instant("to", &period.to)?);
+    if from > to {
+        return Err(format!(
+            "the period's from {:?} is after its to {:?}",
+            period.from, period.to
+        ));
+    }
+    let log = |at: DateTime<Utc>| at.to_rfc3339_opts(SecondsFormat::Millis, true);
+    Ok((log(from), log(to)))
+}
 
 /// The Run `run_id`, started at `started_at` with the `run_started`
 /// `payload`, as its `events` and the absorptions say it.
@@ -343,5 +366,18 @@ mod tests {
         assert_eq!(started_project(&events), Some(None));
         let events = [started(serde_json::json!({ "project_id": "p1" }))];
         assert_eq!(started_project(&events), Some(Some("p1".to_string())));
+    }
+
+    #[test]
+    fn the_period_bounds_are_written_as_the_log_writes_its_instants() {
+        let period = RunPeriod::new("2026-11-01T01:00:00+02:00", "2026-11-01T00:00:00Z");
+        assert_eq!(
+            period_bounds(&period),
+            Ok((
+                "2026-10-31T23:00:00.000Z".to_string(),
+                "2026-11-01T00:00:00.000Z".to_string()
+            ))
+        );
+        assert!(period_bounds(&RunPeriod::new("garbage", "x")).is_err());
     }
 }

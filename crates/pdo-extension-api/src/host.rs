@@ -178,8 +178,9 @@ pub trait Host: Send + Sync {
     /// Child Runs are listed, each for its own Pipeline; archived Runs too,
     /// with the state they ended in. Derived at each read from the event log,
     /// never stored: the whole history, from before the extension was
-    /// installed. Await it from a route or a task. By default (and with the
-    /// [`NeutralHost`]), `503`.
+    /// installed. A period that is none (a bound that is no RFC 3339 instant,
+    /// `from` after `to`) is refused with `400`. Await it from a route or a
+    /// task. By default (and with the [`NeutralHost`]), `503`.
     fn runs(&self, _actor: &Actor, _period: RunPeriod) -> RunsRead {
         crate::run_history::no_history()
     }

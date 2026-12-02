@@ -27,6 +27,8 @@ export interface TabItem<T extends string = string> {
    * the arrow keys, its tooltip the reason. It keeps its place.
    */
   disabledReason?: string;
+  /** Only the icon shows; the label names the tab (`aria-label`) and is its tooltip. */
+  iconOnly?: boolean;
   testId?: string;
 }
 
@@ -75,10 +77,11 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
             disabled={t.disabled}
             className="d-tab"
             data-testid={t.testId}
+            aria-label={t.iconOnly ? t.label : undefined}
             {...greyedFor<HTMLButtonElement>(t.disabledReason, { onClick: () => onChange(t.value) })}
           >
             {t.icon && <t.icon size={13} strokeWidth={1.5} aria-hidden />}
-            <span>{t.label}</span>
+            {!t.iconOnly && <span>{t.label}</span>}
             {t.count != null && <span className="d-tab__n">{t.count}</span>}
             {t.mark && <span className="d-tab__n">{t.mark}</span>}
           </button>
@@ -90,7 +93,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
             </Tooltip>
           );
         }
-        return t.kbd ? (
+        return t.kbd || t.iconOnly ? (
           <Tooltip key={t.value} label={t.label} kbd={t.kbd}>
             {tab}
           </Tooltip>

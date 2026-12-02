@@ -1,3 +1,4 @@
+import { SquareTerminal } from "lucide-react";
 /**
  * S1 — the shared module `@pdo/extension-ui` and its design system (ADR-0091):
  * the primitives it exports, how they render, and how they answer the
@@ -732,6 +733,22 @@ describe("primitives", () => {
     screen.getByRole("tab", { name: "Terminal" }).focus();
     await user.keyboard("{ArrowRight}");
     expect(onChange).toHaveBeenLastCalledWith("terminal");
+  });
+
+  it("Tabs show only the icon of an iconOnly tab, named by its label and its tooltip", async () => {
+    const user = userEvent.setup();
+    render(
+      <Tabs
+        label="Session"
+        value="terminal"
+        onChange={() => {}}
+        items={[{ value: "terminal", label: "Terminal", icon: SquareTerminal, iconOnly: true }]}
+      />,
+    );
+    const tab = screen.getByRole("tab", { name: "Terminal" });
+    expect(tab).not.toHaveTextContent("Terminal");
+    await user.hover(tab);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Terminal");
   });
 
   it("Section folds from its head", async () => {

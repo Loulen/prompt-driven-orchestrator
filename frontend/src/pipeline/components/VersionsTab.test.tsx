@@ -109,12 +109,15 @@ describe("VersionsTab — ages", () => {
     render(<VersionsTab pipelineId="flow" />);
     const row = await screen.findByTestId("version-row-1");
     expect(row.querySelector(".pi-vrow__ago")).toHaveTextContent("now");
+    // The row subscribes to the list's clock in an effect: let it run before the
+    // time moves, or a loaded run could advance a clock nobody listens to yet.
+    await act(async () => {});
     await act(async () => {
       vi.advanceTimersByTime(120_000);
     });
-    // The list's clock ticks every 30 s inside the act: the age has followed
-    // when it returns (no waitFor, whose real-time budget a loaded run outlasts).
-    expect(row.querySelector(".pi-vrow__ago")).toHaveTextContent("2m");
+    // The list's clock ticks every 30 s: the age follows at its next tick. The
+    // budget is wide for a loaded run; the clock barely moves meanwhile.
+    await waitFor(() => expect(row.querySelector(".pi-vrow__ago")).toHaveTextContent("2m"), { timeout: 5_000 });
   });
 });
 

@@ -176,6 +176,7 @@ pub fn resolve_output_paths(ctx: &AugmentContext<'_>) -> Vec<OutputDeclaration> 
 /// Does I/O, so the daemon computes it and feeds
 /// [`AugmentContext::partial_outputs`]; `build_preamble` itself stays pure.
 pub fn surviving_partial_outputs(
+    reads: &dyn pdo_runner::application::reads::Reads,
     node: &NodeDef,
     artifacts_dir: &Path,
     iter: i64,
@@ -187,7 +188,8 @@ pub fn surviving_partial_outputs(
     // checkout happens a few ms AFTER the run record starts. A tracked file the
     // working copy has modified is this run's work (an interrupted attempt
     // overwrote the inherited report) and is handed over like any survivor.
-    let tracked = crate::application::node::io::git_tracked_paths(artifacts_dir, &node.id, iter);
+    let tracked =
+        crate::application::node::io::git_tracked_paths(reads, artifacts_dir, &node.id, iter);
     node.outputs
         .iter()
         .map(|port| output_port_path(&node.id, artifacts_dir, iter, port))

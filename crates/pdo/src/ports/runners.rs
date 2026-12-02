@@ -1,0 +1,133 @@
+//! What a Runner an extension provides needs from the daemon (CORE-388): its
+//! own API, answering the calls the agents make on the Runner, and the
+//! extensions' credentials for the git operations of a cloned workspace; and
+//! what learns that such a Runner is lost (the Runs).
+
+use std::sync::Arc;
+
+use pdo_extension_api::{Actor, GitOperation, GitOperationKind, RunnerId};
+use pdo_kernel::extension_host::{ExtensionHost, RunnerLosses};
+use pdo_run::Runs;
+use pdo_runner::application::relay::{AgentApi, NetworkGit};
+use pdo_runner::application::BoxFuture;
+use pdo_runner::domain::contract::{AgentCall, AgentReply};
+
+use super::Late;
+
+/// The daemon's API, called on its own loopback: the call goes through the
+/// whole router (identification, admission, authorization), as if the agent
+/// had made it here.
+pub(crate) struct LoopbackApi {
+    pub(crate) base: String,
+    pub(crate) client: reqwest::Client,
+}
+
+impl LoopbackApi {
+    pub(crate) fn on_port(port: u16) -> Self {
+        Self {
+            base: format!("http://127.0.0.1:{port}"),
+            client: reqwest::Client::new(),
+        }
+    }
+}
+
+impl AgentApi for LoopbackApi {
+    fn call(&self, call: AgentCall) -> BoxFuture<'static, AgentReply> {
+        let client = self.client.clone();
+        let url = format!("{}{}", self.base, call.path);
+        Box::pin(async move {
+            let id = call.id;
+            let failed = |status: u16, message: String| AgentReply {
+                id,
+                status,
+                headers: vec![("content-type".into(), "text/plain".into())],
+                body: message.into_bytes(),
+            };
+            let Ok(method) = reqwest::Method::from_bytes(call.method.as_bytes()) else {
+                return failed(400, format!("unknown method {}", call.method));
+            };
+            let mut request = client.request(method, &url).body(call.body);
+            for (name, value) in &call.headers {
+                if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("content-length")
+                {
+                    continue;
+                }
+                request = request.header(name, value);
+            }
+            match request.send().await {
+                Ok(response) => {
+                    let status = response.status().as_u16();
+                    let headers = response
+                        .headers()
+                        .iter()
+                        .filter_map(|(n, v)| {
+                            v.to_str()
+                                .ok()
+                                .map(|v| (n.as_str().to_string(), v.to_string()))
+                        })
+                        .collect();
+                    let body = response
+                        .bytes()
+                        .await
+                        .map(|b| b.to_vec())
+                        .unwrap_or_default();
+                    AgentReply {
+                        id,
+                        status,
+                        headers,
+                        body,
+                    }
+                }
+                Err(e) => failed(502, format!("the daemon did not answer its own API: {e}")),
+            }
+        })
+    }
+}
+
+/// The extensions' credentials for a network git operation, for the Run's
+/// creator (the local operator for a Run nobody is known to have created).
+pub(crate) struct ExtensionGit(pub(crate) Arc<dyn ExtensionHost>);
+
+impl NetworkGit for ExtensionGit {
+    fn env(&self, url: &str, actor: Option<&Actor>, clone: bool) -> Vec<(String, String)> {
+        let kind = if clone {
+            GitOperationKind::Clone
+        } else {
+            GitOperationKind::Fetch
+        };
+        let actor = actor.cloned().unwrap_or(Actor::LocalOperator);
+        self.0
+            .git_credentials(&GitOperation::new(actor, url, kind))
+            .env
+            .into_iter()
+            .collect()
+    }
+}
+
+/// A Runner lost, as the extensions' `Host::runner_lost` says it: the Runs
+/// interrupt the nodes it held.
+/// Called from whatever thread the extension declares it on: the
+/// interruption runs on the daemon's runtime.
+pub(crate) struct RunsRunnerLosses {
+    pub(crate) runs: Late<Runs>,
+    pub(crate) runtime: Option<tokio::runtime::Handle>,
+}
+
+impl RunnerLosses for RunsRunnerLosses {
+    fn lost(&self, runner: &RunnerId, detail: &str) {
+        let Ok(runs) = self.runs.get() else {
+            return;
+        };
+        let (runner, detail) = (runner.clone(), detail.to_string());
+        match self
+            .runtime
+            .clone()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
+        {
+            Some(handle) => {
+                handle.spawn(async move { runs.runner_lost(&runner, &detail).await });
+            }
+            None => tracing::warn!("Runner `{runner}` lost outside the daemon's runtime"),
+        }
+    }
+}

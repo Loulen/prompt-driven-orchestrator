@@ -36,7 +36,7 @@ use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::scheduler::stall::reconcile_run_level_stall;
 use crate::domain::admission;
 use crate::Runs;
-use pdo_workspace::adapters::git::worktrees::sub_worktree_branch;
+use pdo_workspace::domain::worktree_layout::sub_worktree_branch;
 
 /// Reconcile persisted run state against the live process world at daemon boot.
 ///
@@ -51,7 +51,7 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         }
     };
 
-    let tmux = state.tmux();
+    let runner = state.runner();
     // The nodes the binding holds, whose watcher is armed again once the
     // reconciliation is over (it completes through the scheduler, which this
     // pass never calls itself).
@@ -138,43 +138,36 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         // #432 (ADR-0031 §7): keep the two `Err` arms SPLIT — they fail for
         // categorically different reasons (see each arm).
         if !run_state.sandbox.is_off() {
-            match crate::application::sandbox::context_from_state(state, &run_state).await {
-                Ok(ctx) => {
-                    match tokio::task::spawn_blocking(move || ctx.ensure_ready())
-                        .await
-                    {
-                        // #445: record the container as ready, or the spawn precondition
-                        // refuses every node of a Run whose prep task died with the
-                        // previous daemon (projection frozen at `pending`, nothing else
-                        // lifts it). Success arm only — the `warn!` arms below leave it
-                        // `pending` on purpose, deferring rather than spawning into a
-                        // container that is not there. Gated on the Run actually being
-                        // blocked, else every already-`ready` Run appends a no-op event
-                        // per boot.
-                        Ok(Ok(())) => {
-                            if run_state.sandbox_spawn_block().is_some() {
-                                crate::application::sandbox_prep::mark_sandbox_prep_ready(state, run_id).await;
-                            }
-                        }
-                        // Don't make this arm fatal: `ensure_ready` touches the Docker
-                        // socket, and `service_unit.rs` emits `After=network-online.target`
-                        // WITHOUT `After=docker.service`, so a systemd-restarted daemon
-                        // can reach this before `dockerd` accepts connections — a fatal
-                        // arm would mass-`RunFailed` every live sandboxed Run on that
-                        // boot-ordering race. (Fix `After=docker.service` first.)
-                        Ok(Err(e)) => warn!(
-                            "Boot recovery: failed to ensure sandbox container for run {run_id}: {e:#}"
-                        ),
-                        Err(je) => warn!(
-                            "Boot recovery: sandbox ensure_ready panicked for run {run_id}: {je}"
-                        ),
+            use pdo_runner::application::sandboxes::SandboxPrepError;
+            match crate::application::sandbox::prepare(state, &run_state, false).await {
+                // #445: record the container as ready, or the spawn precondition
+                // refuses every node of a Run whose prep task died with the
+                // previous daemon (projection frozen at `pending`, nothing else
+                // lifts it). Success arm only — the `warn!` arm below leaves it
+                // `pending` on purpose, deferring rather than spawning into a
+                // container that is not there. Gated on the Run actually being
+                // blocked, else every already-`ready` Run appends a no-op event
+                // per boot.
+                Ok(()) => {
+                    if run_state.sandbox_spawn_block().is_some() {
+                        crate::application::sandbox_prep::mark_sandbox_prep_ready(state, run_id)
+                            .await;
                     }
                 }
+                // Don't make this arm fatal: `ensure_ready` touches the Docker
+                // socket, and `service_unit.rs` emits `After=network-online.target`
+                // WITHOUT `After=docker.service`, so a systemd-restarted daemon
+                // can reach this before `dockerd` accepts connections — a fatal
+                // arm would mass-`RunFailed` every live sandboxed Run on that
+                // boot-ordering race. (Fix `After=docker.service` first.)
+                Err(SandboxPrepError::NotReady(e)) => warn!(
+                    "Boot recovery: failed to ensure sandbox container for run {run_id}: {e:#}"
+                ),
                 // FATAL since #432: an unresolvable FROZEN staging selection, which
                 // never touches the Docker socket — so it cannot fail transiently, and
                 // the next boot would fail identically for ever. A Run left `Running`
                 // with a home nobody can stage is worse than a Run that says so.
-                Err(e) => {
+                Err(SandboxPrepError::Unresolvable(e)) => {
                     crate::application::sandbox_prep::fail_run_sandbox_prep(
                         state,
                         run_id,
@@ -211,12 +204,22 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
             held.into_iter()
                 .map(|(node_id, ns)| (run_id.clone(), node_id.clone(), ns.iter)),
         );
-        let orphaned: Vec<(String, i64)> = live
-            .into_iter()
-            .filter_map(|(id, ns)| {
-                let session = pdo_session::domain::names::node_session_name(run_id, id, ns.iter);
-                (!tmux.session_exists(&session)).then(|| (id.clone(), ns.iter))
+        // The Runner's inventory of the live Tentatives (CORE-387): which of
+        // them still hold a session.
+        let candidates: Vec<(pdo_runner::AttemptKey, String)> = live
+            .iter()
+            .map(|(id, ns)| {
+                (
+                    crate::domain::attempt::current_key(&events, run_id, id, ns.iter),
+                    pdo_session::domain::names::node_session_name(run_id, id, ns.iter),
+                )
             })
+            .collect();
+        let orphaned: Vec<(String, i64)> = runner
+            .inventory(&candidates)
+            .into_iter()
+            .filter(|live| !live.session_alive)
+            .map(|live| (live.key.node_id, live.key.iter))
             .collect();
 
         for (node_id, iter) in &orphaned {
@@ -252,7 +255,7 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         // (2) Merged-without-event divergence: a sub-worktree branch merged into
         // the pipeline branch whose node has no NodeCompleted. Surface it.
         let repo_root = effective_repo_root(state, &run_state);
-        detect_merged_without_event(&repo_root, run_id, &run_state);
+        detect_merged_without_event(runner, &repo_root, run_id, &run_state);
 
         // (3) #214: run-level stall — `Running` with no live node and nothing
         // schedulable, which (1) does not cover. Must run AFTER (1): it re-reads
@@ -283,13 +286,14 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
 /// but for which no `NodeCompleted` was recorded (event log / git divergence,
 /// #213 AC3). Logged as a fail-fast warning — never silently reconciled.
 fn detect_merged_without_event(
+    runner: &dyn pdo_runner::Runner,
     repo_root: &std::path::Path,
     run_id: &str,
     run_state: &state::RunState,
 ) {
     let pipeline_branch = format!("pdo/run-{run_id}");
     let divergent = merged_without_event_nodes(run_id, run_state, |sub_branch| {
-        branch_is_merged_into(repo_root, sub_branch, &pipeline_branch)
+        runner.branch_is_merged_into(repo_root, sub_branch, &pipeline_branch)
     });
     for (node_id, sub_branch, status) in divergent {
         warn!(
@@ -335,17 +339,6 @@ where
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
-}
-
-/// Whether `branch` has been merged into `into` (i.e. `branch`'s tip is an
-/// ancestor of `into`). Best-effort: a missing branch / non-repo returns false.
-fn branch_is_merged_into(repo_root: &std::path::Path, branch: &str, into: &str) -> bool {
-    std::process::Command::new("git")
-        .args(["merge-base", "--is-ancestor", branch, into])
-        .current_dir(repo_root)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -402,23 +395,6 @@ mod tests {
         rs
     }
 
-    // Deliberately duplicated from worktree_ops.rs's test module. Do not move.
-    fn init_test_repo(dir: &std::path::Path) {
-        let run = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(dir)
-                .output()
-                .unwrap()
-        };
-        run(&["init"]);
-        run(&["config", "user.email", "test@test.com"]);
-        run(&["config", "user.name", "Test"]);
-        std::fs::write(dir.join("README.md"), "# test\n").unwrap();
-        run(&["add", "README.md"]);
-        run(&["commit", "-m", "initial"]);
-    }
-
     #[test]
     fn merged_without_event_flags_a_merged_uncompleted_isolated_node() {
         // #213 AC3: an isolated node whose sub-worktree branch is merged but
@@ -473,53 +449,5 @@ mod tests {
             1,
         );
         assert!(merged_without_event_nodes("20260101-120000-abc", &isolated, |_| false).is_empty());
-    }
-
-    // Exercises the real `git merge-base --is-ancestor` path that the
-    // closure-injected tests above stub out.
-    #[test]
-    fn branch_is_merged_into_tracks_ancestry() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        init_test_repo(root);
-
-        let run_id = "20260101-120000-abc";
-        let pipeline_branch = format!("pdo/run-{run_id}");
-        let sub_branch = sub_worktree_branch(run_id, "impl", 1);
-
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(root)
-                .output()
-                .unwrap()
-        };
-
-        git(&["branch", &pipeline_branch]);
-        git(&["checkout", "-b", &sub_branch]);
-        std::fs::write(root.join("work.txt"), "node work\n").unwrap();
-        git(&["add", "work.txt"]);
-        git(&["commit", "-m", "node work"]);
-        git(&["checkout", &pipeline_branch]);
-        git(&["merge", "--no-ff", "--no-edit", &sub_branch]);
-
-        assert!(
-            branch_is_merged_into(root, &sub_branch, &pipeline_branch),
-            "a merged sub-branch must be an ancestor of the pipeline branch"
-        );
-
-        git(&["checkout", &sub_branch]);
-        std::fs::write(root.join("more.txt"), "extra\n").unwrap();
-        git(&["add", "more.txt"]);
-        git(&["commit", "-m", "extra unmerged work"]);
-        assert!(
-            !branch_is_merged_into(root, &sub_branch, &pipeline_branch),
-            "a sub-branch with commits beyond the merge point is not fully merged"
-        );
-
-        assert!(
-            !branch_is_merged_into(root, "pdo/sub-does-not-exist", &pipeline_branch),
-            "a missing branch is reported unmerged, not an error"
-        );
     }
 }

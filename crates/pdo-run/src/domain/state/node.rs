@@ -132,8 +132,9 @@ pub struct AwaitingInfo {
     /// `declared` (`pdo wait-user`), `completion_not_released` (a refused
     /// `pdo complete` on an unreleased interactive node), `turn_ended` (the
     /// harness signalled the turn end of an interactive node), `children_pending`
-    /// (the orchestrator binding marker, ADR-0064) or `child_awaiting` (derived
-    /// on read from an awaiting child run, never written to this run's log).
+    /// (the orchestrator binding marker, ADR-0064), `child_awaiting` (derived
+    /// on read from an awaiting child run, never written to this run's log) or
+    /// `harness_dialog` (the harness blocks on a dialog at start, CORE-400).
     pub cause: String,
     /// The prose the banner shows: the agent's question (capped at
     /// [`pdo_session::domain::declared_wait::MESSAGE_MAX_CHARS`] by the CLI), the daemon's
@@ -157,6 +158,27 @@ pub struct AwaitingInfo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub multi: bool,
+    /// The harness's dialog the node is blocked on, for the `harness_dialog`
+    /// cause only (CORE-400): its banner's title and tooltip; `message` is its
+    /// text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dialog: Option<AwaitingDialog>,
+}
+
+/// A harness's blocking dialog, as the surfaces say it (CORE-400): words of
+/// the harness's table of known dialogs, recorded with the wait.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AwaitingDialog {
+    /// The dialog's stable id in its harness's table.
+    pub id: String,
+    /// Who asks (« Claude Code is asking you »).
+    pub title: String,
+    /// What follows each answer: the banner's tooltip.
+    pub hint: String,
+    /// The dialog in one clause, after the node's name on the Run's Info tab.
+    pub summary: String,
 }
 
 /// Cause slugs of [`AwaitingInfo`].
@@ -165,6 +187,8 @@ pub const AWAITING_CAUSE_COMPLETION_NOT_RELEASED: &str = "completion_not_release
 /// The harness signalled the turn end of an interactive node (CORE-364).
 pub const AWAITING_CAUSE_TURN_ENDED: &str = "turn_ended";
 pub const AWAITING_CAUSE_CHILD_AWAITING: &str = "child_awaiting";
+/// The node's harness shows a dialog only a person may answer (CORE-400).
+pub const AWAITING_CAUSE_HARNESS_DIALOG: &str = "harness_dialog";
 
 /// The `awaiting_reason_code`s of a Run its routing parked
 /// ([`super::RunState::is_parked_by_routing`]): no live branch reaches `End`.

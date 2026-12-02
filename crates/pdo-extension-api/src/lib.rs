@@ -17,7 +17,9 @@
 //! hold agents and shells outside any Run ([`HostedSession`]), answer a Node
 //! that waits for a person on behalf of an Actor ([`NodeWrite`]) and lead a
 //! person to a Node ([`node_link`]), and offer Destinations de bug report
-//! that receive the reports people send there ([`BugReportDestination`]).
+//! that receive the reports people send there ([`BugReportDestination`]),
+//! and provide the Runners a Run executes on outside the daemon
+//! ([`RunnerProvider`]).
 //!
 //! An extension runs its **own** mutations through the same mechanisms, by the
 //! [`Host`] its [`ExtensionContext`] carries: its entities are a
@@ -68,6 +70,7 @@ mod operation;
 mod public_url;
 mod run_creation;
 mod run_view;
+mod runner;
 mod session;
 mod skill;
 mod ui;
@@ -108,6 +111,10 @@ pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCre
 pub use run_view::{
     Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
     PRESENCE_ARRIVED, PRESENCE_LEFT,
+};
+pub use runner::{
+    Assignment, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame, RunnerId,
+    RunnerModeArgs, RunnerProvider,
 };
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
@@ -159,5 +166,8 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `Host::run_project`; 0.37 only added `Host::run_names` and `RunNames`;
 /// 0.38 only added `Host::run_worktree` and `RunWorktree`; 0.40 only added
 /// `Host::public_url`, `PublicUrlRead` and `DEFAULT_PUBLIC_URL`, and,
-/// on the wire, `UiContribution::hidden_by_default`).
+/// on the wire, `UiContribution::hidden_by_default`; 0.41 only added the
+/// Runners an extension provides: `Extension::runner_provider`,
+/// `Extension::runner_transport`, `Host::runner_lost` and the types of
+/// the [`RunnerProvider`] seam).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

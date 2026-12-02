@@ -108,6 +108,30 @@ mod extension_authorization;
 #[path = "main_with.rs"]
 mod main_with;
 
+// A Run on a Runner an extension provides, in another process (CORE-388).
+#[path = "provided_runner.rs"]
+mod provided_runner;
+
+#[path = "provided_runner_sessions.rs"]
+mod provided_runner_sessions;
+
+// Creating a Run there safely: a link written from a tokio task, a refused
+// clone with its cause, a relaunch from the last pushed commit (CORE-391).
+#[path = "provided_runner_creation.rs"]
+mod provided_runner_creation;
+
+#[path = "provided_runner_deaths.rs"]
+mod provided_runner_deaths;
+
+// A push the remote refuses at a node's delivery names the push (CORE-405).
+#[path = "provided_runner_push.rs"]
+mod provided_runner_push;
+
+// A harness blocked on a dialog at start awaits the user, on every Runner
+// (CORE-400).
+#[path = "harness_dialog.rs"]
+mod harness_dialog;
+
 #[path = "extension_mutation_routes.rs"]
 mod extension_mutation_routes;
 
@@ -319,6 +343,9 @@ mod harness_freeze_resume;
 
 #[path = "harness_resume_frozen_gone.rs"]
 mod harness_resume_frozen_gone;
+
+#[path = "harness_missing_on_host.rs"]
+mod harness_missing_on_host;
 
 #[path = "pipeline_draft.rs"]
 mod pipeline_draft;

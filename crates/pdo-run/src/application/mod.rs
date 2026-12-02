@@ -33,10 +33,12 @@
 //! - The Projet of each Run, in memory ([`run_projects`], API 0.36), and its
 //!   worktree ([`run_worktrees`], API 0.38).
 //! - The daemon's own transitions: [`boot_recovery`], the [`stale`] sweep,
+//!   the watch of the harness dialogs ([`harness_dialog`], CORE-400),
 //!   the sandbox preparation ([`sandbox_prep`]), an edit of a run-scoped
 //!   pipeline on disk ([`pipeline_modified`]).
 
 pub mod admission_count;
+pub mod affectation;
 pub mod append_event;
 pub mod archive;
 pub mod artifact;
@@ -51,6 +53,7 @@ pub mod events;
 pub mod fail_node;
 pub mod forget_run;
 pub mod gesture;
+pub mod harness_dialog;
 pub mod import_files;
 pub mod list;
 pub mod manager;
@@ -77,6 +80,7 @@ pub mod run_pipeline;
 pub mod run_projects;
 pub mod run_summary;
 pub mod run_worktrees;
+pub mod runner_events;
 pub mod runs;
 pub mod sandbox;
 pub mod sandbox_prep;

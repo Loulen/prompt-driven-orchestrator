@@ -62,14 +62,15 @@ impl ReviewRuns for ContextRuns {
 
     fn manager_screen(&self, run_id: &str) -> Option<String> {
         let session = pdo_session::domain::names::manager_session_name(run_id);
-        let tmux = self.0.tmux();
-        // A capture that fails once is not a session gone: ask tmux again.
-        tmux.capture(&session)
-            .or_else(|| tmux.session_exists(&session).then(String::new))
+        let runner = self.0.runner();
+        // A capture that fails once is not a session gone: ask again.
+        runner
+            .capture(&session)
+            .or_else(|| runner.session_alive(&session).then(String::new))
     }
 
     fn paste_to_manager(&self, run_id: &str, message: &str) {
         let session = pdo_session::domain::names::manager_session_name(run_id);
-        pdo_session::application::messages::paste_message(self.0.tmux(), &session, message);
+        self.0.runner().paste_message(&session, message);
     }
 }

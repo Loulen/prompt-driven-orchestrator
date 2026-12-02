@@ -1,0 +1,607 @@
+//! The runner contract across a process boundary (protocol 2): the frames the
+//! daemon's end ([`ToRunner`]) and a Runner in another process
+//! ([`FromRunner`]) exchange, and the requests that cross it.
+//!
+//! Only coarse operations travel: a launch, a delivery, a session gesture, the
+//! preparation of a Run's cloned workspace. The reads of the decision side are
+//! answered by the daemon's mirror of the Run's worktree, never on the wire.
+//! Every frame is serde; an unknown field is ignored, an added one optional.
+
+use std::path::PathBuf;
+
+use pdo_workspace::domain::commit_identity::CommitIdentity;
+use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, ScopedRules};
+use serde::{Deserialize, Serialize};
+
+pub use super::codec::{b64, from_frame, to_frame};
+use super::{AttemptKey, EventSeq, Hello, NodeCommand, ResumeCommand, Sequenced};
+
+/// What a Commande de nœud says in place of the daemon's URL: the Runner
+/// writes its own relay of the daemon's API there.
+pub const DAEMON_URL: &str = "@@PDO_RUNNER_DAEMON_URL@@";
+
+/// `text` with the daemon's own URL (`http://localhost:<port>`,
+/// `http://127.0.0.1:<port>`) written as [`DAEMON_URL`].
+pub fn mark_daemon_url(text: &str, daemon_port: u16) -> String {
+    text.replace(&format!("http://localhost:{daemon_port}"), DAEMON_URL)
+        .replace(&format!("http://127.0.0.1:{daemon_port}"), DAEMON_URL)
+}
+
+/// A request's number on its link, from 1: its reply carries it back.
+pub type RequestId = u64;
+
+/// A terminal stream's number on its link: the attach of one browser
+/// connection to one session.
+pub type StreamId = u64;
+
+/// What the daemon sends a Runner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "to_runner", rename_all = "snake_case")]
+pub enum ToRunner {
+    /// A request the Runner answers with [`FromRunner::Reply`].
+    Request {
+        id: RequestId,
+        request: Box<RunnerRequest>,
+    },
+    /// The daemon applied event `seq`: never send it again.
+    Ack { seq: EventSeq },
+    /// The answer to an [`AgentCall`].
+    AgentReply(AgentReply),
+    /// Keystrokes for a terminal stream (best-effort).
+    TerminalInput {
+        stream: StreamId,
+        #[serde(with = "b64")]
+        bytes: Vec<u8>,
+    },
+    /// The browser's terminal changed size.
+    TerminalResize {
+        stream: StreamId,
+        cols: u16,
+        rows: u16,
+    },
+    /// The browser left the terminal: detach.
+    TerminalClose { stream: StreamId },
+}
+
+/// What a Runner sends the daemon.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "from_runner", rename_all = "snake_case")]
+pub enum FromRunner {
+    /// The answer to request `id`: its value, or why it failed.
+    Reply { id: RequestId, reply: Reply },
+    /// An event of the contract, numbered by the Runner.
+    Event(Sequenced),
+    /// A call an agent made to the daemon's API, relayed.
+    AgentCall(AgentCall),
+    /// A chunk of a terminal stream (best-effort).
+    TerminalOutput {
+        stream: StreamId,
+        #[serde(with = "b64")]
+        bytes: Vec<u8>,
+    },
+    /// The terminal stream ended on the Runner's side (the session is gone).
+    TerminalClosed { stream: StreamId },
+}
+
+/// A request's outcome.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Reply {
+    Ok {
+        #[serde(default)]
+        value: serde_json::Value,
+    },
+    Err {
+        message: String,
+    },
+}
+
+impl Reply {
+    pub fn ok(value: impl Serialize) -> Self {
+        Reply::Ok {
+            value: serde_json::to_value(value).unwrap_or(serde_json::Value::Null),
+        }
+    }
+
+    pub fn err(message: impl std::fmt::Display) -> Self {
+        Reply::Err {
+            message: format!("{message:#}"),
+        }
+    }
+
+    pub fn from_result<T: Serialize>(result: anyhow::Result<T>) -> Self {
+        match result {
+            Ok(value) => Reply::ok(value),
+            Err(e) => Reply::Err {
+                message: format!("{e:#}"),
+            },
+        }
+    }
+}
+
+/// A coarse operation the daemon asks a Runner. Paths are the Runner's own:
+/// the daemon translates its mirror's paths before sending.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "request", rename_all = "snake_case")]
+pub enum RunnerRequest {
+    /// Open the link: the versions the daemon speaks.
+    Hello(Hello),
+    /// Clone a Run's workspace; answered with [`RunPrepared`].
+    PrepareRun(PrepareRun),
+    /// Clone a secondary repository of a Run, detached at its pin.
+    CreateSecondarySnapshot {
+        url: String,
+        dest: PathBuf,
+        sha: String,
+        #[serde(default)]
+        git_env: Vec<(String, String)>,
+    },
+    /// Remove a secondary snapshot.
+    RemoveSecondarySnapshot { dest: PathBuf },
+    /// Write the files the daemon wrote for a launch (its inputs, the
+    /// delivered skills) where the Runner does not have them yet.
+    Seed {
+        run_id: String,
+        files: Vec<FileBlob>,
+    },
+    /// Launch one Tentative; answered with its `NodeLaunched`.
+    LaunchNode(NodeCommand),
+    /// Launch a Run's Pipeline Manager.
+    LaunchInfra(NodeCommand),
+    /// Re-enter a Tentative's session.
+    ResumeNode(ResumeCommand),
+    /// Make an isolated node's sub-worktree usable; answered with
+    /// [`WireEnsured`].
+    EnsureSubWorktree {
+        repo: PathBuf,
+        dir: PathBuf,
+        sub_branch: String,
+        base_branch: String,
+        #[serde(default)]
+        previous_base_sha: Option<String>,
+    },
+    /// What state a sub-worktree is in; answered with [`WireSubWorktreeState`].
+    ClassifySubWorktree {
+        repo: PathBuf,
+        dir: PathBuf,
+        sub_branch: String,
+        base_branch: String,
+    },
+    /// Remove a sub-worktree a failed launch left behind.
+    ReapOrphanSubWorktree {
+        repo: PathBuf,
+        dir: PathBuf,
+        sub_branch: String,
+    },
+    /// Provision an isolated node's sub-worktree.
+    ProvisionNodeWorktree {
+        repo: PathBuf,
+        worktree: PathBuf,
+        inherited: Vec<ScopedRules>,
+        node_rules: ProvisioningRules,
+        git_ref: String,
+    },
+    /// Provision what `plan` names and `worktree` lacks.
+    ProvisionMissing {
+        repo: PathBuf,
+        worktree: PathBuf,
+        plan: ProvisioningPlan,
+    },
+    /// Deliver a Tentative's work and push the Run's branch; answered with the
+    /// Fin de nœud (outputs and transcripts included).
+    DeliverNode(WireDeliver),
+    /// One gesture on, or probe of, a session.
+    Session { session: String, op: SessionOp },
+    /// Which of the candidates still hold a session.
+    Inventory {
+        candidates: Vec<(AttemptKey, String)>,
+    },
+    /// Give a Tentative's launch claim back.
+    Release { key: AttemptKey },
+    /// Forget a Run (archived, forgotten) and remove its workspace.
+    ForgetRun { run_id: String },
+    /// Send every reliable event not yet acknowledged again.
+    ResendUnacknowledged,
+    /// Attach a terminal stream to a session.
+    TerminalOpen {
+        stream: StreamId,
+        session: String,
+        cols: u16,
+        rows: u16,
+    },
+}
+
+/// A gesture on, or a probe of, one session: the session context's own
+/// operations on tmux, run on the Runner's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum SessionOp {
+    /// Whether it exists; answered with a bool.
+    Alive,
+    /// Its visible pane; answered with the text or null.
+    Capture,
+    Kill,
+    /// Type `text` then Enter, as keystrokes.
+    SendKeys {
+        text: String,
+    },
+    /// `text` as one bracketed paste, then Enter.
+    Paste {
+        text: String,
+    },
+    /// `text` as one bracketed paste, without Enter; answered with a bool.
+    PasteWithoutEnter {
+        text: String,
+    },
+    /// Press Enter; answered with a bool.
+    PressEnter,
+    /// Press the key of this tmux name, one an answer to a question presses;
+    /// answered with a bool (`false` for any other key).
+    SendKey {
+        key: String,
+    },
+    /// Type `text` literally, without Enter; answered with a bool.
+    TypeText {
+        text: String,
+    },
+    /// Kill a Tentative's session and give its iteration's launch claims
+    /// back (the daemon froze its pane first).
+    ReapNode {
+        run_id: String,
+        node_id: String,
+        iter: i64,
+    },
+}
+
+/// Everything a Runner needs to clone a Run's workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrepareRun {
+    pub run_id: String,
+    /// Where the Run's branch was pushed, and where it is pushed again after
+    /// each node.
+    pub clone_url: String,
+    /// The Run's branch (`pdo/run-<id>`).
+    pub branch: String,
+    /// The commit the Run forked from.
+    #[serde(default)]
+    pub fork_sha: Option<String>,
+    /// The environment of the network git operations (credentials).
+    #[serde(default)]
+    pub git_env: Vec<(String, String)>,
+    /// Who signs the commits the Runner makes.
+    #[serde(default)]
+    pub identity: CommitIdentity,
+    /// On a relaunch after the Run's Runner was lost: the last commit pushed
+    /// on the Run's branch, the daemon's mirror reset to it. A clone the
+    /// Runner kept is reset to it too, dropping what was never pushed; a
+    /// fresh clone is already there. `None` at the Run's creation.
+    #[serde(default)]
+    pub reset_to: Option<String>,
+}
+
+/// The Runner's answer to [`PrepareRun`]: where it put the Run. Every path
+/// of the Run on the Runner is this root joined with the path relative to
+/// the daemon's repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunPrepared {
+    pub workspace_root: PathBuf,
+}
+
+/// A delivery, as it travels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireDeliver {
+    pub key: AttemptKey,
+    pub run_worktree: PathBuf,
+    pub node_worktree: PathBuf,
+    pub isolated: bool,
+    pub sub_branch: String,
+    #[serde(default)]
+    pub spawn_base: Option<String>,
+    #[serde(default)]
+    pub identity: CommitIdentity,
+    /// The harness's conversation, to ship its transcript with the Fin de
+    /// nœud.
+    #[serde(default)]
+    pub session_id: Option<String>,
+}
+
+/// What `ensure_sub_worktree` settled on, as it travels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireEnsured {
+    pub entry_state: WireSubWorktreeState,
+    pub created: bool,
+    #[serde(default)]
+    pub base_sha: Option<String>,
+}
+
+/// A sub-worktree's state, as it travels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum WireSubWorktreeState {
+    Absent,
+    Reusable {
+        has_work: bool,
+        base_moved: bool,
+        #[serde(default)]
+        interrupted_git_ops: Vec<String>,
+    },
+    Recyclable {
+        detail: String,
+    },
+    Occupied {
+        detail: String,
+    },
+}
+
+/// One file shipped across the link: its path relative to the root the
+/// message names, its content, or the target of a symbolic link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileBlob {
+    pub path: String,
+    #[serde(with = "b64", default)]
+    pub bytes: Vec<u8>,
+    /// The content is gzip-compressed (a transcript).
+    #[serde(default)]
+    pub gzip: bool,
+    /// The file is a symbolic link to this target.
+    #[serde(default)]
+    pub link: Option<String>,
+    /// Overwrite a file the receiver already has (the daemon's inputs of a
+    /// Run); otherwise only a missing file is written.
+    #[serde(default)]
+    pub overwrite: bool,
+    /// The path is a directory, made even when empty (the output folders a
+    /// script node writes into).
+    #[serde(default)]
+    pub dir: bool,
+}
+
+/// One HTTP call an agent made to the daemon's API, as the Runner relays it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentCall {
+    /// The Runner's number for the call: the reply carries it back.
+    pub id: u64,
+    pub method: String,
+    /// Path and query.
+    pub path: String,
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
+    #[serde(with = "b64", default)]
+    pub body: Vec<u8>,
+}
+
+/// The daemon's answer to an [`AgentCall`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentReply {
+    pub id: u64,
+    pub status: u16,
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
+    #[serde(with = "b64", default)]
+    pub body: Vec<u8>,
+}
+
+/// What a Runner reports about one of its sessions with its heartbeat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionProbe {
+    pub session: String,
+    pub alive: bool,
+    /// When it last wrote to its terminal, epoch milliseconds.
+    #[serde(default)]
+    pub last_output_ms: Option<u64>,
+    /// When it died, epoch milliseconds.
+    #[serde(default)]
+    pub closed_ms: Option<u64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::contract::{NodeTail, RunnerEvent};
+
+    fn key() -> AttemptKey {
+        AttemptKey::new("r", "n", 1, 1)
+    }
+
+    fn every_request() -> Vec<RunnerRequest> {
+        let command = NodeCommand {
+            key: key(),
+            session: "pdo-r-n-iter-1".into(),
+            repo: "/w".into(),
+            branch: None,
+            secondary_repos: vec![],
+            profile: None,
+            skills: vec![],
+            working_dir: "/w/.pdo/runs/r/worktree".into(),
+            prompt: "p".into(),
+            tail: NodeTail::Script {
+                timeout_secs: 1,
+                env: vec![],
+            },
+            sandbox: None,
+            turn_end_hook: false,
+            session_env: vec![],
+        };
+        vec![
+            RunnerRequest::Hello(Hello::current()),
+            RunnerRequest::PrepareRun(PrepareRun {
+                run_id: "r".into(),
+                clone_url: "/bare.git".into(),
+                branch: "pdo/run-r".into(),
+                fork_sha: Some("abc".into()),
+                git_env: vec![("GIT_X".into(), "1".into())],
+                identity: CommitIdentity::default(),
+                reset_to: Some("abc".into()),
+            }),
+            RunnerRequest::CreateSecondarySnapshot {
+                url: "/s.git".into(),
+                dest: "/w/.pdo/runs/r/repos/s".into(),
+                sha: "def".into(),
+                git_env: vec![],
+            },
+            RunnerRequest::Seed {
+                run_id: "r".into(),
+                files: vec![FileBlob {
+                    path: ".pdo/artifacts/_input/output.md".into(),
+                    bytes: b"hi".to_vec(),
+                    gzip: false,
+                    link: None,
+                    overwrite: true,
+                    dir: false,
+                }],
+            },
+            RunnerRequest::LaunchNode(command.clone()),
+            RunnerRequest::LaunchInfra(command),
+            RunnerRequest::EnsureSubWorktree {
+                repo: "/w".into(),
+                dir: "/w/d".into(),
+                sub_branch: "s".into(),
+                base_branch: "b".into(),
+                previous_base_sha: None,
+            },
+            RunnerRequest::DeliverNode(WireDeliver {
+                key: key(),
+                run_worktree: "/w/a".into(),
+                node_worktree: "/w/a".into(),
+                isolated: false,
+                sub_branch: String::new(),
+                spawn_base: None,
+                identity: CommitIdentity::default(),
+                session_id: Some("sid".into()),
+            }),
+            RunnerRequest::Session {
+                session: "pdo-r-n-iter-1".into(),
+                op: SessionOp::Paste { text: "go".into() },
+            },
+            RunnerRequest::Inventory {
+                candidates: vec![(key(), "pdo-r-n-iter-1".into())],
+            },
+            RunnerRequest::TerminalOpen {
+                stream: 3,
+                session: "pdo-r-n-iter-1".into(),
+                cols: 80,
+                rows: 24,
+            },
+        ]
+    }
+
+    #[test]
+    fn every_request_round_trips_as_a_runner_frame() {
+        for (id, request) in every_request().into_iter().enumerate() {
+            let sent = ToRunner::Request {
+                id: id as u64,
+                request: Box::new(request),
+            };
+            let back: ToRunner = from_frame(to_frame(&sent)).unwrap();
+            assert_eq!(back, sent);
+        }
+    }
+
+    #[test]
+    fn every_runner_message_round_trips_as_a_runner_frame() {
+        let messages = vec![
+            FromRunner::Reply {
+                id: 1,
+                reply: Reply::ok(RunPrepared {
+                    workspace_root: "/runner/r".into(),
+                }),
+            },
+            FromRunner::Reply {
+                id: 2,
+                reply: Reply::err("no such branch"),
+            },
+            FromRunner::Event(Sequenced {
+                seq: 4,
+                event: RunnerEvent::CompletionRequested {
+                    key: key(),
+                    call: Some(AgentCall {
+                        id: 9,
+                        method: "POST".into(),
+                        path: "/runs/r/nodes/n/done".into(),
+                        headers: vec![("authorization".into(), "Bearer t".into())],
+                        body: b"{}".to_vec(),
+                    }),
+                    files: vec![],
+                },
+            }),
+            FromRunner::AgentCall(AgentCall {
+                id: 10,
+                method: "GET".into(),
+                path: "/health".into(),
+                headers: vec![],
+                body: vec![],
+            }),
+            FromRunner::TerminalOutput {
+                stream: 3,
+                bytes: vec![0, 27, 255],
+            },
+            FromRunner::TerminalClosed { stream: 3 },
+        ];
+        for message in messages {
+            let back: FromRunner = from_frame(to_frame(&message)).unwrap();
+            assert_eq!(back, message);
+        }
+        let to = vec![
+            ToRunner::Ack { seq: 4 },
+            ToRunner::AgentReply(AgentReply {
+                id: 10,
+                status: 200,
+                headers: vec![],
+                body: b"ok".to_vec(),
+            }),
+            ToRunner::TerminalInput {
+                stream: 3,
+                bytes: b"\r".to_vec(),
+            },
+            ToRunner::TerminalResize {
+                stream: 3,
+                cols: 100,
+                rows: 30,
+            },
+            ToRunner::TerminalClose { stream: 3 },
+        ];
+        for message in to {
+            let back: ToRunner = from_frame(to_frame(&message)).unwrap();
+            assert_eq!(back, message);
+        }
+    }
+
+    #[test]
+    fn the_daemons_url_is_marked_for_the_runner_to_write_its_own() {
+        let text = "curl http://localhost:7000/runs and http://127.0.0.1:7000/x, not :70001";
+        assert_eq!(
+            mark_daemon_url(text, 7000),
+            format!("curl {DAEMON_URL}/runs and {DAEMON_URL}/x, not :70001")
+        );
+    }
+
+    #[test]
+    fn bytes_travel_as_base64() {
+        let json = serde_json::to_value(FromRunner::TerminalOutput {
+            stream: 1,
+            bytes: b"hi".to_vec(),
+        })
+        .unwrap();
+        assert_eq!(json["bytes"], "aGk=");
+    }
+
+    #[test]
+    fn an_unknown_field_is_ignored_and_a_frame_of_another_version_refused() {
+        let frame = pdo_extension_api::RunnerFrame {
+            protocol: crate::PROTOCOL_VERSION,
+            body: serde_json::json!({
+                "to_runner": "ack", "seq": 3, "added_later": true
+            }),
+        };
+        assert_eq!(
+            from_frame::<ToRunner>(frame).unwrap(),
+            ToRunner::Ack { seq: 3 }
+        );
+        let old = pdo_extension_api::RunnerFrame {
+            protocol: 1,
+            body: serde_json::json!({ "to_runner": "ack", "seq": 3 }),
+        };
+        let err = from_frame::<ToRunner>(old).unwrap_err();
+        assert!(err.contains("protocol 1"), "{err}");
+    }
+}

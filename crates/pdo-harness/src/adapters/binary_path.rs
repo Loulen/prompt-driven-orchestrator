@@ -66,16 +66,30 @@ fn resolve_harness_probe_path() -> String {
 /// paths — are sourced (a *login* shell, `-l`, is not enough; ADR-0055).
 fn interactive_path_via_shell() -> Option<String> {
     let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty())?;
-    // `printf` with no trailing newline, stdout only — job-control chatter an
-    // interactive shell may emit goes to stderr and is ignored.
+    // The rc files of an interactive shell may print to stdout (Ubuntu's
+    // `/etc/bash.bashrc` prints a sudo hint on a fresh `HOME`), so the `PATH` is
+    // framed by markers and only what lies between them is kept.
+    let script = format!(r#"printf '{PATH_BEGIN}%s{PATH_END}' "$PATH""#);
     let output = std::process::Command::new(&shell)
         .arg("-i")
         .arg("-c")
-        .arg(r#"printf '%s' "$PATH""#)
+        .arg(script)
         .output()
         .ok()?;
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    (!path.is_empty()).then_some(path)
+    marked_path(&String::from_utf8_lossy(&output.stdout))
+}
+
+const PATH_BEGIN: &str = "__PDO_PATH_BEGIN__";
+const PATH_END: &str = "__PDO_PATH_END__";
+
+/// The `PATH` framed by [`PATH_BEGIN`] / [`PATH_END`] in the probe shell's
+/// stdout, ignoring whatever the rc files printed around it; `None` when the
+/// frame is missing or empty. Pure — the testable core of the probe.
+fn marked_path(stdout: &str) -> Option<String> {
+    let start = stdout.rfind(PATH_BEGIN)? + PATH_BEGIN.len();
+    let len = stdout[start..].find(PATH_END)?;
+    let path = stdout[start..start + len].trim();
+    (!path.is_empty()).then(|| path.to_string())
 }
 
 /// Union two `PATH` strings, `first` taking precedence, dropping duplicates and
@@ -157,6 +171,23 @@ mod tests {
             !path_contains_binary("/nonexistent-a:/nonexistent-b", "my-harness"),
             "no entry holds it"
         );
+    }
+
+    /// An interactive shell's rc files may print around the `PATH` (Ubuntu's
+    /// sudo hint on a fresh `HOME`): only the framed `PATH` is kept.
+    #[test]
+    fn marked_path_ignores_rc_file_chatter() {
+        let banner = "To run a command as administrator (user \"root\"), use \"sudo <command>\".\nSee \"man sudo_root\" for details.\n\n";
+        assert_eq!(
+            marked_path(&format!("{banner}{PATH_BEGIN}/usr/bin:/bin{PATH_END}")).as_deref(),
+            Some("/usr/bin:/bin")
+        );
+        assert_eq!(
+            marked_path(&format!("{PATH_BEGIN}/a{PATH_END}trailing")).as_deref(),
+            Some("/a")
+        );
+        assert_eq!(marked_path("/usr/bin:/bin"), None, "no frame, no PATH");
+        assert_eq!(marked_path(&format!("{PATH_BEGIN}{PATH_END}")), None);
     }
 
     /// ADR-0055: the user's interactive `PATH` is unioned with the process one,

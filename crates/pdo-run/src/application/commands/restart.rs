@@ -93,6 +93,19 @@ pub(super) async fn restart_node(
         }
     }
 
+    // CORE-388: a Run whose Runner was lost moves to the Runner of a new
+    // Affectation (its mirror reset to the last commit the lost one pushed)
+    // before anything is killed or started.
+    if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id, None)).await {
+        let refusal = restart_verdict::RestartRefusal::RestartRejected {
+            message,
+            session_killed: false,
+        };
+        return crate::adapters::http::verdicts::restart_response(
+            &restart_verdict::RestartVerdict::Refused(refusal),
+        );
+    }
+
     // PRE-KILL PROBE 2: does the Run exist at all? `404` WITHOUT a trace —
     // this used to be answered after the kill and the `CommandIssued` append.
     // The probes below read the preview too: the Run they judge is the
@@ -165,19 +178,15 @@ pub(super) async fn restart_node(
     let owns_sub_worktree = crate::domain::merge_action::frozen_isolation(&events, &node_id, iter)
         .unwrap_or(node.is_isolated());
     if owns_sub_worktree {
-        let sub_wt_dir = pdo_workspace::adapters::git::worktrees::sub_worktree_path(
+        let sub_wt_dir = pdo_workspace::domain::worktree_layout::sub_worktree_path(
             &repo_root, &run_id, &node_id, iter,
         );
         let sub_branch =
-            pdo_workspace::adapters::git::worktrees::sub_worktree_branch(&run_id, &node_id, iter);
+            pdo_workspace::domain::worktree_layout::sub_worktree_branch(&run_id, &node_id, iter);
         let pipeline_branch = format!("pdo/run-{run_id}");
-        if let pdo_workspace::adapters::git::worktrees::SubWorktreeState::Occupied { detail } =
-            pdo_workspace::adapters::git::worktrees::classify_sub_worktree(
-                &repo_root,
-                &sub_wt_dir,
-                &sub_branch,
-                &pipeline_branch,
-            )
+        if let pdo_runner::application::workspaces::SubWorktreeState::Occupied { detail } = state
+            .runner()
+            .classify_sub_worktree(&repo_root, &sub_wt_dir, &sub_branch, &pipeline_branch)
         {
             let refusal = restart_verdict::RestartRefusal::SubWorktreeOccupied { message: detail };
             warn!("restart_node refused in {run_id}: {}", refusal.reason());
@@ -212,17 +221,13 @@ pub(super) async fn restart_node(
     // Deliberately a BARE kill, not `reap_node_session`: the helper's pane
     // snapshot would never be served, since `GET …/pane` only serves one for a
     // TERMINAL iteration and a restart leaves the node non-terminal.
-    state.tmux().kill(&session_name);
     // Also kill the in-container process tree before the re-spawn, or the old
     // session's process lingers alongside the new one. `sandbox` is immutable
     // over a Run's life, so the pre-kill projection above answers it — no
     // post-kill `reload_run_state` needed.
-    run_sandbox::kill_session_best_effort(
-        state.docker_cmd_override.as_deref().unwrap_or("docker"),
-        !run_state.sandbox.is_off(),
-        &run_id,
-        &session_name,
-    );
+    state
+        .runner()
+        .kill_node_session(&run_id, &session_name, !run_state.sandbox.is_off());
 
     let cmd_event = event::Event {
         id: None,

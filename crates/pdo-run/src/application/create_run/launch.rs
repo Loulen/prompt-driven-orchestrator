@@ -9,7 +9,6 @@ use std::sync::Arc;
 use crate::application::events::{emit_run_event, reload_run_state};
 use crate::application::manager::spawn_manager_session;
 use crate::application::node::prompt::RunNameHint;
-use crate::application::sandbox::context_from_state;
 use crate::application::sandbox_prep::{
     abandon_prep_if_run_is_terminal, fail_run_sandbox_prep, mark_sandbox_prep_ready,
 };
@@ -53,35 +52,21 @@ pub(super) async fn launch(
             )
             .await;
             // A vanished/half-projected state → fail loud.
-            let ctx = match reload_run_state(&task_state, &task_run_id).await {
-                Some((_, rs)) => match context_from_state(&task_state, &rs).await {
-                    Ok(ctx) => ctx,
-                    Err(e) => {
-                        fail_run_sandbox_prep(
-                            &task_state,
-                            &task_run_id,
-                            &format!("sandbox prep failed: {e:#}"),
-                        )
-                        .await;
-                        return;
-                    }
-                },
-                None => {
-                    fail_run_sandbox_prep(
-                        &task_state,
-                        &task_run_id,
-                        "sandbox prep failed: run state disappeared before prep",
-                    )
-                    .await;
-                    return;
-                }
+            let Some((_, rs)) = reload_run_state(&task_state, &task_run_id).await else {
+                fail_run_sandbox_prep(
+                    &task_state,
+                    &task_run_id,
+                    "sandbox prep failed: run state disappeared before prep",
+                )
+                .await;
+                return;
             };
-            // `ensure_ready` blocks on docker build/probe, so it must run under
-            // `spawn_blocking` — which also isolates its panic into a `JoinError`.
             // Up, AND reachable from inside: a container that cannot call the
-            // daemon would leave every node running for ever.
-            match tokio::task::spawn_blocking(move || ctx.ensure_ready_for_nodes()).await {
-                Ok(Ok(())) => {
+            // daemon would leave every node running for ever. The Runner runs the
+            // docker build/probe off the async threads and turns its panic into an
+            // error.
+            match crate::application::sandbox::prepare(&task_state, &rs, true).await {
+                Ok(()) => {
                     // The Run may have gone terminal WHILE the prep ran. Emitting
                     // `SandboxPrepReady` and spawning into a dead Run would leave a
                     // container nobody can exec into, so abandon instead. Idempotent —
@@ -107,19 +92,11 @@ pub(super) async fn launch(
                         .await;
                     }
                 }
-                Ok(Err(e)) => {
+                Err(e) => {
                     fail_run_sandbox_prep(
                         &task_state,
                         &task_run_id,
                         &format!("sandbox prep failed: {e:#}"),
-                    )
-                    .await;
-                }
-                Err(join_err) => {
-                    fail_run_sandbox_prep(
-                        &task_state,
-                        &task_run_id,
-                        &format!("sandbox prep panicked: {join_err}"),
                     )
                     .await;
                 }

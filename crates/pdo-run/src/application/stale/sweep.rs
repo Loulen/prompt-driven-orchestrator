@@ -17,7 +17,6 @@ use crate::application::node::launch::node_run_isolation;
 use crate::application::node::reap::reap_node_session;
 use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
-use crate::application::sandbox as run_sandbox;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::scheduler::stall::reconcile_run_level_stall;
 use crate::application::stale::death_probe::gather_session_death_diagnostics;
@@ -26,7 +25,8 @@ use crate::application::stale::restart_race::restarted_since_snapshot;
 use crate::application::supervision::run_isolated;
 use crate::domain::{projection, state};
 use crate::Runs;
-use pdo_workspace::adapters::git::worktrees::{sub_worktree_path, worktree_dir_for_run};
+use pdo_runner::application::sessions::Sessions;
+use pdo_workspace::domain::worktree_layout::{sub_worktree_path, worktree_dir_for_run};
 
 /// Run one stale-detection sweep under panic isolation. The ~30 s background loop
 /// *and* the [`DaemonHandle::run_stale_detection_tick`] test seam both go through
@@ -40,12 +40,12 @@ pub async fn run_stale_detection_supervised(state: &Arc<Runs>) {
     .await;
 }
 
-/// Sweep-time [`stale_detector::NodeProbes`] adapter: binds one running node's tmux
+/// Sweep-time [`stale_detector::NodeProbes`] adapter: binds one running node's session (the Runner's)
 /// and filesystem context so [`stale_detector::assess_node`] can run the whole
 /// detection pipeline with real I/O injected. Every method MUST stay a
 /// side-effect-free read; the sweep performs the reap/spawn side effects itself.
 pub struct SweepNodeProbes<'a> {
-    tmux: &'a dyn pdo_session::application::ports::Tmux,
+    sessions: &'a dyn Sessions,
     session_name: &'a str,
     working_dir: &'a Path,
     /// The transcript store root: the sandboxed Run's staged home while it is live,
@@ -69,7 +69,7 @@ pub struct SweepNodeProbes<'a> {
 
 impl stale_detector::NodeProbes for SweepNodeProbes<'_> {
     fn session_alive(&self) -> bool {
-        self.tmux.session_exists(self.session_name)
+        self.sessions.session_alive(self.session_name)
     }
 
     fn transcript_tail(&self) -> Option<stale_detector::TranscriptTail> {
@@ -95,16 +95,16 @@ impl stale_detector::NodeProbes for SweepNodeProbes<'_> {
     }
 
     fn capture_pane(&self) -> Option<String> {
-        self.tmux.capture(self.session_name)
+        self.sessions.capture(self.session_name)
     }
 
     fn session_closed_at(&self) -> Option<std::time::SystemTime> {
-        self.tmux.session_closed_at(self.session_name)
+        self.sessions.session_closed_at(self.session_name)
     }
 
     fn session_death_diagnostics(&self) -> stale_detector::SessionDeathDiagnostics {
         gather_session_death_diagnostics(
-            self.tmux,
+            self.sessions,
             self.run_id,
             self.node_id,
             self.iter,
@@ -142,22 +142,8 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
         }
     };
 
-    let tmux = state.tmux();
+    let runner = state.runner();
     let now = std::time::SystemTime::now();
-
-    // Resolved once for the whole sweep. HOME absent must NOT abort the sweep,
-    // unlike `context_from_state` at create — degrade to the host root and log.
-    let (home_root, sandbox_root) = match run_sandbox::sandbox_home_roots(state) {
-        Ok(r) => r,
-        Err(e) => {
-            warn!(
-                "stale sweep: cannot resolve sandbox home roots, treating all runs as host ({e:#})"
-            );
-            let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-            let sandbox = home.join(".pdo").join("sandbox");
-            (home, sandbox)
-        }
-    };
 
     // Recomputed each sweep, so a node leaving the live set drops out naturally.
     // Published to the `blocked_on_limit` gauge after the loop.
@@ -199,21 +185,15 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
         // The staged home while a sandboxed Run is live, the host root otherwise.
         // The per-node encoded dirname is still derived from the node's
         // `working_dir` inside the probe; this seam only swaps the base.
-        let projects_root = pdo_sandbox::adapters::staging::stores::transcripts_root(
-            !run_state.sandbox.is_off(),
-            run_id,
-            &home_root,
-            &sandbox_root,
-        );
+        // HOME absent must NOT abort the sweep, unlike the sandbox prep at create:
+        // the Runner degrades to the host root and logs.
         // `copilot` resolves from the host journal; `pi` from the sandbox-aware store
         // (#708). Picked per node below by the frozen harness
         // (`HarnessStores::root_for`).
-        let stores = pdo_sandbox::adapters::staging::stores::HarnessStores::for_run(
-            !run_state.sandbox.is_off(),
-            run_id,
-            &home_root,
-            &sandbox_root,
-        );
+        let pdo_runner::application::sandboxes::TranscriptLocations {
+            projects_root,
+            stores,
+        } = runner.transcript_locations(run_id, !run_state.sandbox.is_off());
 
         // The nodes holding a session: the running ones, and the ones whose
         // agent waits in its session for its user, probed for death only.
@@ -254,8 +234,19 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
                     .unwrap_or_else(|| projects_root.clone());
             let node_store_root: &Path = stores.root_for(&node_harness, &claude_root);
 
+            // CORE-400: what the dialog watch forgot in a restart of the daemon.
+            crate::application::harness_dialog::rewatch(
+                state.dialog_watch(),
+                &events,
+                &run_state,
+                crate::domain::attempt::current_key(&events, run_id, node_id, *iter),
+                &session_name,
+                &node_harness,
+                now,
+            );
+
             let probes = SweepNodeProbes {
-                tmux,
+                sessions: runner,
                 session_name: &session_name,
                 working_dir: &working_dir,
                 projects_root: node_store_root,

@@ -57,13 +57,15 @@ impl Runs {
 
         // A forgotten run has nothing left to recover: reap its manager/shell sessions so
         // they can't keep POSTing commands.
-        let tmux = state.tmux();
+        let runner = state.runner();
         for session in [
             pdo_session::domain::names::manager_session_name(run_id),
             pdo_session::domain::names::shell_session_name(run_id),
         ] {
-            tmux.kill(&session);
+            runner.kill_session(&session);
         }
+        // Its Tentatives never come back: both ends of the link forget them.
+        state.runner_link().forget_run(run_id);
 
         // Forget also reclaims the durable output store, or the outputs preserved on
         // archive leak forever and contradict forget's "the run vanishes entirely"

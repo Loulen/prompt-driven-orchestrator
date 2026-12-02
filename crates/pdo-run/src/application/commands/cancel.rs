@@ -52,7 +52,7 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
             run_id: &run_id,
             node_id,
             iter: node.iter,
-            tmux: state.tmux(),
+            sessions: state.runner(),
         });
         // A stop the log does not hold would leave the node `running` in a
         // halted Run: answer the error, the Run stays paused, and a second

@@ -6,8 +6,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use pdo_sandbox::adapters::staging::stores::{transcripts_root, HarnessStores};
+use pdo_runner::application::reads::Reads;
+use pdo_runner::application::sandboxes::{HarnessStores, TranscriptLocations};
+use pdo_runner::Runner;
 
 use crate::adapters::run_cost::{compute_run_cost_breakdown_cached, CostScope};
 use crate::application::paths::run_scoped_pipeline_path;
@@ -23,17 +26,14 @@ pub struct DiskLiveFacts {
     /// The daemon's repo root: the repository of a historical Run that names
     /// none (ADR-0033).
     repo_root: PathBuf,
-    /// Replaces `$HOME` for the sandbox staging and the price files (the
-    /// per-daemon test seam).
-    home_override: Option<PathBuf>,
+    /// The Runner that holds the Runs' worktrees and staged homes: it reads
+    /// the run branch's diff and says where the transcripts are (CORE-387).
+    runner: Arc<dyn Runner>,
 }
 
 impl DiskLiveFacts {
-    pub fn new(repo_root: PathBuf, home_override: Option<PathBuf>) -> Self {
-        Self {
-            repo_root,
-            home_override,
-        }
+    pub fn new(repo_root: PathBuf, runner: Arc<dyn Runner>) -> Self {
+        Self { repo_root, runner }
     }
 
     fn repo_root(&self, run: &RunState) -> PathBuf {
@@ -49,18 +49,17 @@ impl DiskLiveFacts {
     /// concept. Resolved per read, never cached: a price edit needs no restart
     /// (ADR-0034). HOME absent → the host root degrades; never fail a read.
     fn cost_sources(&self, run: &RunState) -> (PathBuf, HarnessStores, PriceTable) {
-        let (home_root, sandbox_root) = match &self.home_override {
-            Some(home) => pdo_sandbox::adapters::host::roots_under(home),
-            None => pdo_sandbox::adapters::host::default_roots_from_env().unwrap_or_else(|| {
-                let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-                let sandbox = home.join(".pdo").join("sandbox");
-                (home, sandbox)
-            }),
-        };
-        let sandboxed = !run.sandbox.is_off();
-        let projects_root = transcripts_root(sandboxed, &run.run_id, &home_root, &sandbox_root);
-        let stores = HarnessStores::for_run(sandboxed, &run.run_id, &home_root, &sandbox_root);
-        (projects_root, stores, PriceTable::load(&home_root))
+        let TranscriptLocations {
+            projects_root,
+            stores,
+        } = self
+            .runner
+            .transcript_locations(&run.run_id, !run.sandbox.is_off());
+        (
+            projects_root,
+            stores,
+            PriceTable::load(&self.runner.host_home()),
+        )
     }
 }
 
@@ -90,7 +89,15 @@ impl LiveFacts for DiskLiveFacts {
         Box::pin(async move {
             let repo_root = self.repo_root(run);
             let (projects_root, stores, prices) = self.cost_sources(run);
-            augment_run_state_from_disk(run, events, &projects_root, &stores, &repo_root, &prices);
+            augment_run_state_from_disk(
+                self.runner.as_ref(),
+                run,
+                events,
+                &projects_root,
+                &stores,
+                &repo_root,
+                &prices,
+            );
         })
     }
 
@@ -179,25 +186,21 @@ pub fn run_diff_base(run_state: &RunState) -> &str {
 /// The **three-dot** range makes the base the merge-base, so the count stays correct
 /// as `main` advances past the fork — two-dot would report later main commits as
 /// deletions.
-pub fn compute_run_loc(repo_root: &Path, run_id: &str, base_ref: &str) -> Option<LocStat> {
+pub fn compute_run_loc(
+    reads: &dyn Reads,
+    repo_root: &Path,
+    run_id: &str,
+    base_ref: &str,
+) -> Option<LocStat> {
     let range = format!("{base_ref}...pdo/run-{run_id}");
-    let output = std::process::Command::new("git")
-        // `:(exclude).pdo/` is a literal pathspec argv element, no shell. `.pdo/` is
-        // gitignored here, but external target repos may commit it.
-        .args(["diff", "--numstat", &range, "--", ".", ":(exclude).pdo/"])
-        .current_dir(repo_root)
-        .output()
-        .ok()?;
-
-    if !output.status.success() {
-        return None;
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    // `.pdo/` is excluded by the Runner: gitignored here, but external target
+    // repos may commit it.
+    let stdout = reads.diff_numstat(repo_root, &range)?;
     Some(parse_numstat(&stdout))
 }
 
 pub fn augment_run_state_from_disk(
+    reads: &dyn Reads,
     run_state: &mut RunState,
     events: &[Event],
     projects_root: &Path,
@@ -211,7 +214,7 @@ pub fn augment_run_state_from_disk(
     // resolved into an owned `String` so the immutable borrow of `run_state` ends
     // before the mutable assignment to `.loc`.
     let base = run_diff_base(run_state).to_string();
-    run_state.loc = compute_run_loc(repo_root, &run_state.run_id, &base);
+    run_state.loc = compute_run_loc(reads, repo_root, &run_state.run_id, &base);
     let breakdown = compute_run_cost_breakdown_cached(
         events,
         projects_root,

@@ -1,5 +1,5 @@
 //! The daemon's background work: the periodic loops (the reaper, the stale
-//! detection, the Triggers' heartbeat, the relay of a Run's pipeline edits,
+//! detection, the watch of the harness dialogs, the Triggers' heartbeat, the relay of a Run's pipeline edits,
 //! the end of the sessions announced to the extensions, the telemetry's
 //! recording of the Runs, the measure of the Runs' footprints on the disk),
 //! each panic-isolated, and the detached boot tasks (the price refresh, the
@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use pdo_pipeline::adapters::watcher::RunPipelineModified;
 use pdo_run::application::disk_health::measure::DISK_MEASURE_INTERVAL;
+use pdo_run::application::harness_dialog::{watch_dialogs, DIALOG_TICK};
 use pdo_run::application::pipeline_modified::relay_pipeline_modifications;
 use pdo_run::application::stale::detector::STALE_TICK_INTERVAL_SECS;
 use pdo_run::application::stale::sweep::run_stale_detection_supervised;
@@ -29,6 +30,7 @@ const TELEMETRY_SESSIONS_PERIOD: Duration = Duration::from_secs(10);
 pub(super) struct Loops {
     _reaper: Option<JoinHandle<()>>,
     _stale: Option<JoinHandle<()>>,
+    _dialogs: JoinHandle<()>,
     _disk: Option<JoinHandle<()>>,
     _trigger: Option<JoinHandle<()>>,
     _run_modified: Option<JoinHandle<()>>,
@@ -40,7 +42,9 @@ pub(super) struct Loops {
 
 impl Loops {
     /// A nested daemon runs none of the cleanup loops (the reaper, the stale
-    /// detection), nor the disk measure, nor the Triggers' heartbeat.
+    /// detection), nor the disk measure, nor the Triggers' heartbeat; it runs
+    /// the observations (the harness dialogs, the end of the sessions, the
+    /// Sessions hébergées, the Agents de support's idle watch).
     pub(super) fn start(
         run: &Arc<Runs>,
         session: &Arc<Session>,
@@ -51,6 +55,10 @@ impl Loops {
         Self {
             _reaper: (!nested).then(|| reaper(session.clone())),
             _stale: (!nested).then(|| stale_detection(run.clone())),
+            // CORE-400: the harness dialogs of the starting nodes. An
+            // observation, not a cleanup: it only reads the Attempts this
+            // daemon launched, so a nested daemon runs it too (CORE-406).
+            _dialogs: dialog_watch(run.clone()),
             _disk: (!nested).then(|| disk_measure(run.clone())),
             // The Triggers' heartbeat (#927): fires due Triggers on a ~30s tick.
             _trigger: (!nested && config.run_trigger_scheduler_loop)
@@ -146,6 +154,24 @@ fn stale_detection(run: Arc<Runs>) -> JoinHandle<()> {
         loop {
             tick.tick().await;
             run_stale_detection_supervised(&run).await;
+        }
+    })
+}
+
+/// The watch of the harness dialogs (CORE-400), every few seconds: a node
+/// blocked on one shows « Awaiting you » within seconds.
+fn dialog_watch(run: Arc<Runs>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tick = time::interval(DIALOG_TICK);
+        // A slow pass (a provided Runner's relay) is not followed by a burst.
+        tick.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let run = run.clone();
+            run_isolated("harness dialog watch", async move {
+                watch_dialogs(&run).await;
+            })
+            .await;
         }
     })
 }

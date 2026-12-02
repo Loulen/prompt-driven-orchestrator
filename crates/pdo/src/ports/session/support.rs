@@ -62,7 +62,7 @@ impl SupportAgents for SupportSide {
             let runs = self.runs.get().ok();
             let home_root = runs
                 .as_ref()
-                .and_then(|runs| pdo_run::application::sandbox::sandbox_home_roots(runs).ok())
+                .and_then(|runs| runs.runner().home_roots().ok())
                 .map(|(home, _)| home)
                 .unwrap_or_default();
             let registry = pdo_harness::adapters::descriptor_file::load(&home_root);

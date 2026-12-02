@@ -108,15 +108,14 @@ fn conversation_on_disk(
     node_id: &str,
     iter: i64,
 ) -> crate::domain::recovery::Conversation {
-    use crate::application::node::transcript::{locate, StoreRoots, TranscriptSource};
+    use crate::application::node::transcript::{locate, TranscriptSource};
     use crate::domain::recovery::Conversation;
-    let Ok((home_root, sandbox_root)) = run_sandbox::sandbox_home_roots(state) else {
+    if state.runner().home_roots().is_err() {
         return Conversation::Unknown;
-    };
-    let roots = StoreRoots {
-        home_root,
-        sandbox_root,
-    };
+    }
+    let roots = state
+        .runner()
+        .transcript_locations(&run_state.run_id, !run_state.sandbox.is_off());
     let repo_root = effective_repo_root(state, run_state);
     match locate(events, run_state, &repo_root, node_id, iter, &roots) {
         TranscriptSource::File { path, .. } if path.is_file() => Conversation::OnDisk,
@@ -203,9 +202,7 @@ pub(super) async fn recover_node(
     // A name that WAS frozen but no longer resolves REFUSES — never a silent
     // `claude` relaunch in this node's worktree. A row with NO frozen harness
     // keeps the `claude` floor, which `can_resume`.
-    let harness_home_root = run_sandbox::sandbox_home_roots(&state)
-        .map(|(home, _)| home)
-        .unwrap_or_default();
+    let harness_home_root = state.runner().host_home();
     let descriptor =
         match crate::application::node::launch::find_launch_harness(&events, &node_id, iter)
             .as_deref()
@@ -233,7 +230,23 @@ pub(super) async fn recover_node(
     // A resume of a conversation that was never written dies at once (`claude
     // --resume` answers « No conversation found » and exits): the node is
     // restarted instead, and the response says why.
-    let conversation = conversation_on_disk(&state, &events, &run_state, &node_id, iter);
+    // CORE-388: a node whose Runner was lost restarts on the Runner of a new
+    // Affectation, from the last commit the lost one pushed; its conversation
+    // stayed there.
+    let lost_runner =
+        crate::application::affectation::iteration_lost_its_runner(&events, &node_id, iter);
+    if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id, None)).await {
+        return recover_conflict(
+            crate::domain::recovery::RecoveryMechanism::RestartWithArtifacts,
+            "relaunch_refused",
+            &message,
+        );
+    }
+    let conversation = if lost_runner {
+        crate::domain::recovery::Conversation::OnLostRunner
+    } else {
+        conversation_on_disk(&state, &events, &run_state, &node_id, iter)
+    };
     let mechanism = crate::domain::recovery::choose_recovery(descriptor.can_resume(), conversation);
     let reason = crate::domain::recovery::fallback_reason(descriptor.can_resume(), conversation);
 

@@ -793,7 +793,15 @@ pub fn world_over(store: Store) -> World {
             bus: bus.clone(),
             live_facts: disk.clone(),
             managers: managers.clone(),
-            tmux: tmux.clone(),
+            runners: pdo_runner::adapters::embedded::testing::registry_over(
+                tmux.clone(),
+                pdo_runner::adapters::embedded::EmbeddedOptions {
+                    daemon_port: 6172,
+                    tmux_cmd_override: Some("exec true".into()),
+                    docker_cmd_override: None,
+                    sandbox_home_override: Some(repo.path().join("home")),
+                },
+            ),
             sessions: Arc::new(
                 pdo_session::application::session_ledger::SessionLedger::new(
                     tmux.clone(),
@@ -818,8 +826,6 @@ pub fn world_over(store: Store) -> World {
             daemon_port: 6172,
             allowed_ws_origins: Vec::new(),
             repo_root: repo.path().to_path_buf(),
-            tmux_cmd_override: Some("exec true".into()),
-            sandbox_home_override: Some(repo.path().join("home")),
             ..RunsOptions::default()
         },
     );

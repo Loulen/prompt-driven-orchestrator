@@ -110,6 +110,11 @@ de corps — statut inchangé (déjà `409`), sa prose passe dans `message` et `
 | refus **terminal** (`recoverable: false`) | `4` | s'arrêter et rapporter. **Pas** `pdo fail` — c'est déjà enregistré |
 | panne, transport, corps illisible, `5xx` | `1` | ici seulement, `pdo fail` est le bon conseil |
 
+**Amendement (CORE-405).** Un `500 delivery_failed` lit `4` et non `1` : la livraison a échoué
+(un push refusé par l'`origin`, par exemple), mais le daemon a déjà enregistré `NodeInterrupted` et
+parqué le Run avant de répondre. Lu comme une panne, il faisait lancer `pdo fail` au tail d'un node
+`script`, qui recouvrait la cause par « pdo complete refused ». Les autres `5xx` restent `1`.
+
 Ces codes sont un contrat **public** : ils vivent dans le bash d'auteurs de pipelines, et
 `pdo complete` est la seule sous-commande à en porter un.
 

@@ -1,0 +1,50 @@
+[package]
+# The `runner` bounded context (ADR-0079): the runner contract between the
+# decision side of a Run (scheduler, event log, routing) and its execution
+# (processes, worktrees, containers), its guarantees, and its first
+# implementation, the embedded Runner, which runs inside the daemon over an
+# in-memory transport. Hexagonal inside: `domain/` (the contract's messages,
+# the pure guarantees), `application/` (the `Runner` port, the link, the
+# transport port), `adapters/` (the in-memory transport, the embedded Runner).
+name = "pdo-runner"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "PDO's runner context: the versioned runner contract, its guarantees, and the embedded Runner"
+publish = false
+
+[dependencies]
+# The frames an extension carries between the daemon and a Runner in another
+# process (CORE-388): `RunnerFrame`, `FrameLink`, `FrameSink`.
+pdo-extension-api.workspace = true
+pdo-kernel.workspace = true
+pdo-harness.workspace = true
+pdo-sandbox.workspace = true
+pdo-session.workspace = true
+pdo-workspace.workspace = true
+anyhow.workspace = true
+# The `pdo runner` mode relays the agents' calls to the daemon's API: an HTTP
+# server on the Runner's loopback.
+axum.workspace = true
+# Bytes on the wire (outputs, transcripts, terminal chunks) travel in base64.
+base64 = "0.22"
+# A transcript travels compressed with its Fin de nœud.
+flate2 = "1"
+# The `pdo runner` mode attaches a terminal to a session in a pseudo-terminal.
+portable-pty.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[features]
+# The in-memory doubles of the mechanics (`adapters::embedded::testing`), for the
+# tests of the crates built on the runner contract.
+testing = []
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+tempfile.workspace = true
+tracing-subscriber.workspace = true

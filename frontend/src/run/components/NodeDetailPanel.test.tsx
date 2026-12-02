@@ -702,6 +702,35 @@ describe("NodeDetailPanel", () => {
       act(() => useNodeLinkFocus.getState().open("run-1", "test-node", 7));
       expect(screen.getByRole("button", { name: /^Iteration 1 of 2/ })).toBeInTheDocument();
     });
+
+    it("follows the node's next iteration after a link that names none (CORE-400)", () => {
+      const one = [{ iter: 1, status: "failed", started_at: null, completed_at: null }] as NodeState["iterations"];
+      const { rerender } = render(<NodeDetailPanel node={makeNode({ iter: 1, status: "failed", iterations: one })} runId="run-1" />);
+      act(() => useNodeLinkFocus.getState().open("run-1", "test-node", null));
+
+      // A Retry from elsewhere starts iteration 2: the open panel shows it.
+      const two = [...one, { iter: 2, status: "awaiting_user", started_at: null, completed_at: null }] as NodeState["iterations"];
+      rerender(<NodeDetailPanel node={makeNode({ iter: 2, status: "awaiting_user", iterations: two })} runId="run-1" />);
+      expect(screen.getByRole("button", { name: /^Iteration 2 of 2/ })).toBeInTheDocument();
+    });
+
+    it("shows the new iteration after a Retry, whichever was on screen (CORE-400)", async () => {
+      retryNodePreviewMock.mockResolvedValue({ downstream: [], affected_count: 0, with_artifacts: [] });
+      const ran = [
+        { iter: 1, status: "completed", started_at: null, completed_at: null },
+        { iter: 2, status: "failed", started_at: null, completed_at: null },
+      ] as NodeState["iterations"];
+      const { rerender } = render(<NodeDetailPanel node={makeNode({ iter: 2, status: "failed", iterations: ran })} runId="run-1" />);
+      act(() => useNodeLinkFocus.getState().open("run-1", "test-node", 1));
+      expect(await screen.findByRole("button", { name: /^Iteration 1 of 2/ })).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("play-retry-btn"));
+      });
+      const three = [...ran, { iter: 3, status: "running", started_at: null, completed_at: null }] as NodeState["iterations"];
+      rerender(<NodeDetailPanel node={makeNode({ iter: 3, status: "running", iterations: three })} runId="run-1" />);
+      expect(screen.getByRole("button", { name: /^Iteration 3 of 3/ })).toBeInTheDocument();
+    });
   });
 
   describe("FrontmatterRetryBanners", () => {
@@ -774,6 +803,18 @@ describe("NodeDetailPanel", () => {
       // `includes`, not `startsWith`: the script reason does not start with the
       // after-retry one, so the generic banner must NOT also fire.
       expect(screen.queryByTestId("failed-banner")).toBeNull();
+    });
+
+    it("says what a harness's dialog asked, without its machine code, when its answer exited it (CORE-400)", () => {
+      const told =
+        "Claude Code asks to trust your organization's managed settings, and the answer exited it · restart the node to be asked again";
+      render(<NodeDetailPanel node={makeNode({ status: "failed", failure_reason: `harness_dialog_exit: ${told}` })} runId="run-1" />);
+      const message = screen.getByTestId("failed-banner-message");
+      expect(message).toHaveTextContent(told);
+      expect(message).not.toHaveTextContent("harness_dialog_exit");
+      // Read whole: what to do is at the end of the sentence.
+      expect(message.closest(".d-banner")).toHaveAttribute("data-wrap", "true");
+      expect(screen.getByTestId("failed-retry-btn")).toBeInTheDocument();
     });
 
     it("lists the missing output ports of a script fail-fast", () => {
@@ -1385,8 +1426,49 @@ describe("NodeDetailPanel", () => {
           <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
         </>,
       );
-      expect(screen.getByTestId("interrupted-banner-message")).toHaveTextContent("work presumed intact");
+      // Nothing establishes its work intact (CORE-405): no such promise.
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent("presumed intact");
       expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent(reason);
+    });
+
+    // CORE-405: a session killed (kill -9), or exited in error, does not
+    // promise its work intact; it says how it ended, its cause under the line.
+    it("says how a session killed on its Runner ended instead of presuming its work intact", () => {
+      const reason = "session_died: the session pdo-r-w-iter-1 was killed by signal 9 on Runner docker-1";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Session died");
+      const message = screen.getByTestId("interrupted-banner-message");
+      expect(message).toHaveTextContent("killed by signal 9");
+      expect(message).not.toHaveTextContent("presumed intact");
+      expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent(reason);
+    });
+
+    it("presumes the work intact only after a harness that exited cleanly", () => {
+      const reason = "session_died: the session pdo-r-w-iter-1 ended with exit code 0 on Runner docker-1";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-message")).toHaveTextContent("work presumed intact");
+    });
+
+    it("titles a delivery whose push the remote refused as a push, with git's cause", () => {
+      const reason =
+        "delivery_failed: could not deliver w iter-1: push of the Run's branch to its remote failed: git push failed: remote rejected";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Push to origin failed");
+      expect(screen.getByTestId("interrupted-banner-message")).not.toHaveTextContent("presumed intact");
+      expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent("remote rejected");
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
     });
 
     it("names a merge-back conflict instead of a dead session (ADR-0082)", () => {
@@ -1405,6 +1487,81 @@ describe("NodeDetailPanel", () => {
       expect(banner).toHaveTextContent(/Merge-back conflict — conflict in shared\.txt/);
       expect(banner).not.toHaveTextContent(/session died/i);
       expect(banner).not.toHaveTextContent("merge_conflict:");
+    });
+
+    // FP of CORE-388: « Session died · work presumed intact » contradicted a
+    // lost Runner, whose unpushed work is gone at the relaunch.
+    it("names a lost Runner and says its unpushed work is lost", () => {
+      const reason =
+        "runner_lost: the Runner test-runner was declared lost by its provider (its process exited); relaunch the node to start it again from the last commit that Runner pushed";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Runner lost");
+      const message = screen.getByTestId("interrupted-banner-message");
+      expect(message).toHaveTextContent("unpushed work lost");
+      expect(message).not.toHaveTextContent("presumed intact");
+      expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent("declared lost by its provider");
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
+    });
+
+    // FP of CORE-399: a harness absent from the Runner (or the sandbox image)
+    // never started a session: « Session died » sent the reader looking for one.
+    it("names a missing harness instead of a dead session", () => {
+      const reason =
+        "harness_binary_missing: node w: harness `opencode` not found on Runner test-runner: its binary `opencode` is not on the PATH /usr/bin:/bin";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Harness missing");
+      const message = screen.getByTestId("interrupted-banner-message");
+      expect(message).toHaveTextContent("install it, then Reopen");
+      expect(message).toHaveAttribute("title", expect.stringContaining("no session ran"));
+      expect(message).not.toHaveTextContent("presumed intact");
+      const detail = screen.getByTestId("interrupted-banner-reason");
+      expect(detail).toHaveTextContent("harness `opencode` not found on Runner test-runner");
+      expect(detail).not.toHaveTextContent("harness_binary_missing:");
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
+    });
+
+    // FP of CORE-399: a session's last lines are a terminal's: one per line,
+    // as the terminal showed them, not run together in a paragraph.
+    it("shows a dead session's last lines one per line, under its cause", () => {
+      const reason =
+        "session_died: the session s ended with exit code 137 on Runner r1; its last lines:\nKilled bash '/run/x.sh'\n────────────\n> ";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Session died");
+      expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent(
+        "session_died: the session s ended with exit code 137 on Runner r1; its last lines:",
+      );
+      const lines = screen.getByTestId("interrupted-banner-lines");
+      expect(lines.tagName).toBe("PRE");
+      expect(lines.textContent).toBe("Killed bash '/run/x.sh'\n────────────\n> ");
+    });
+
+    // FP of CORE-399: the line that says how the session ended is the last
+    // one; the block opens on it, not on the first.
+    it("opens a dead session's last lines scrolled to the bottom", () => {
+      const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(301);
+      try {
+        const reason = "session_died: the session s ended with exit code 137 on Runner r1; its last lines:\na\nb\nKilled";
+        render(
+          <>
+            <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+          </>,
+        );
+        expect(screen.getByTestId("interrupted-banner-lines").scrollTop).toBe(301);
+      } finally {
+        height.mockRestore();
+      }
     });
 
     it("offers a Play button in the node controls", () => {

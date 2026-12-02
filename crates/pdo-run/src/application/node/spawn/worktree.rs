@@ -10,9 +10,7 @@ use super::interrupts::*;
 use super::*;
 use crate::domain::merge_action;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::adapters::git::worktrees::{
-    ensure_sub_worktree, sub_worktree_branch, sub_worktree_path,
-};
+use pdo_workspace::domain::worktree_layout::{sub_worktree_branch, sub_worktree_path};
 
 use super::guards::Loaded;
 
@@ -103,7 +101,7 @@ pub(super) async fn prepare(
         // replayed `git worktree add -b <branch>` on a branch that already existed
         // and failed with exit 255 on EVERY re-spawn of the same iteration — i.e. on
         // every `restart_node` of an isolated node, 100% of the time.
-        match ensure_sub_worktree(
+        match deps.runner.ensure_sub_worktree(
             spawn_ctx.repo_root,
             &sub_wt_dir,
             &sub_branch,
@@ -118,14 +116,13 @@ pub(super) async fn prepare(
                     let inherited = projected
                         .map(|state| state.provisioning_rules.as_slice())
                         .unwrap_or_default();
-                    let provisioned =
-                        pdo_workspace::adapters::fs::provisioner::provision_node_worktree(
-                            spawn_ctx.repo_root,
-                            &sub_wt_dir,
-                            inherited,
-                            &node_provisioning,
-                            &pipeline_branch,
-                        );
+                    let provisioned = deps.runner.provision_node_worktree(
+                        spawn_ctx.repo_root,
+                        &sub_wt_dir,
+                        inherited,
+                        &node_provisioning,
+                        &pipeline_branch,
+                    );
                     match provisioned {
                         Ok(plan) => node_provisioning_plan = Some(plan),
                         Err(e) => {

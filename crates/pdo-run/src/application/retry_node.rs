@@ -25,7 +25,7 @@ use crate::domain::{projection, state};
 use crate::Runs;
 use pdo_kernel::Actor;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// `RetryNode`: the operator retries a node (the canvas's Retry button): its
 /// downstream is invalidated and it spawns again, reopening a terminal Run.
@@ -143,6 +143,18 @@ impl Runs {
             );
         }
 
+        // CORE-388: a Run whose Runner was lost moves to the Runner of a new
+        // Affectation before its retry starts anything.
+        if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id, Some(actor))).await {
+            let refusal = retry_verdict::RetryRefusal::RetryRejected {
+                message,
+                session_killed: false,
+            };
+            return crate::adapters::http::verdicts::retry_response(
+                &retry_verdict::RetryVerdict::Refused(refusal),
+            );
+        }
+
         let repo_root = effective_repo_root(state, &run_state);
         let pipeline_path = {
             let run_scoped = run_scoped_pipeline_path(&repo_root, &run_id);
@@ -207,7 +219,7 @@ impl Runs {
                 run_id: &run_id,
                 node_id: &node_id,
                 iter: current_iter,
-                tmux: state.tmux(),
+                sessions: state.runner(),
             };
             let stop_result = node_primitives::stop_node(&stop_params);
             for ev in &stop_result.events {

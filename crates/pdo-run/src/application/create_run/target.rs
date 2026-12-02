@@ -8,7 +8,6 @@ use std::path::PathBuf;
 use axum::http::StatusCode;
 use pdo_pipeline::domain::pipeline::{self, PipelineDef};
 use pdo_pipeline::domain::version::PipelineVersionRef;
-use pdo_workspace::adapters::git::repository::validate_source_branch;
 use tracing::warn;
 
 use super::naming::validate_run_input;
@@ -69,8 +68,8 @@ pub(super) fn resolve(
                 .filter(|s| !s.trim().is_empty())
         })
         .or_else(|| parent.map(|p| effective_repo_root(state, p).to_string_lossy().into_owned()));
-    let run_repo_root =
-        required_target_repo(effective_target_repo.as_deref()).map_err(bad_request)?;
+    let run_repo_root = required_target_repo(state.runner(), effective_target_repo.as_deref())
+        .map_err(bad_request)?;
     primary_first(&run_repo_root, req).map_err(bad_request)?;
 
     // The primary's base branch is the scalar `source_branch` when present, else
@@ -88,7 +87,10 @@ pub(super) fn resolve(
         });
     let source_ref = match &source_branch {
         Some(branch) => {
-            validate_source_branch(&run_repo_root, branch).map_err(bad_request)?;
+            state
+                .runner()
+                .validate_source_branch(&run_repo_root, branch)
+                .map_err(bad_request)?;
             branch.clone()
         }
         None => "HEAD".to_string(),
@@ -98,8 +100,8 @@ pub(super) fn resolve(
     // (absolute + git) and its base ref resolved to a single commit NOW — no fetch,
     // so the base is the operator's LOCAL ref. Must resolve BEFORE
     // `append_event`/`create_worktree`, or "a bad repo → no Run" stops holding.
-    let secondary_pins =
-        resolve_secondary_pins(&run_repo_root, &req.target_repos).map_err(bad_request)?;
+    let secondary_pins = resolve_secondary_pins(state.runner(), &run_repo_root, &req.target_repos)
+        .map_err(bad_request)?;
 
     Ok(Target {
         run_repo_root,

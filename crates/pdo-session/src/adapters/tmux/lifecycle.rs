@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 
 use super::launch_file::LaunchFile;
 use super::tmux;
+use crate::application::ports::PaneExit;
 
 /// `new-session -d -s <name> -c <working_dir> exec bash <file>`, where the file
 /// holds `script` ([`LaunchFile`]): the values the script exports never reach
@@ -14,12 +15,19 @@ use super::tmux;
 /// mouse-report escape sequences instead of being silently dropped, and the
 /// status line off. `what`
 /// names the session kind in the error. The file is gone when this returns.
+/// `dead_pane_grace` arms `remain-on-exit` on the server in the same tmux
+/// command as the session, so that no exit, however quick, escapes it, and
+/// has the session write its script's exit status down ([`exit_option`]):
+/// tmux may close a pane before it learns its process's status. The session
+/// closes its own dead pane once the grace is over (a `pane-died` hook would
+/// not: tmux skips it when it lost the status).
 pub(super) fn new_session(
     socket: &str,
     name: &str,
     working_dir: &Path,
     script: &str,
     what: Option<&str>,
+    dead_pane_grace: Option<std::time::Duration>,
 ) -> Result<()> {
     let label = what.map(|w| format!(" ({w})")).unwrap_or_default();
     let launch = LaunchFile::write(script)
@@ -29,10 +37,20 @@ pub(super) fn new_session(
     let _ = tmux(socket)
         .args(["set-option", "-gu", &closed_option(name)])
         .output();
-    let output = tmux(socket)
+    if dead_pane_grace.is_some() {
+        forget_exit(socket, name);
+    }
+    let mut command = tmux(socket);
+    if dead_pane_grace.is_some() {
+        command.args(["set-option", "-g", "remain-on-exit", "on", ";"]);
+    }
+    let output = command
         .args(["new-session", "-d", "-s", name, "-c"])
         .arg(working_dir)
-        .arg(launch.command())
+        .arg(match dead_pane_grace {
+            Some(grace) => launch.command_telling_its_exit(socket, &exit_option(name), grace),
+            None => launch.command(),
+        })
         .output()
         .with_context(|| format!("failed to run tmux new-session{label}"))?;
 
@@ -120,6 +138,74 @@ pub(super) fn last_output_at(socket: &str, session_name: &str) -> Option<std::ti
         .parse()
         .ok()?;
     Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+}
+
+/// The global user option where a session that keeps its dead pane writes
+/// its script's exit status.
+fn exit_option(session: &str) -> String {
+    format!("@pdo-exit-{session}")
+}
+
+/// Drop the exit status `session` wrote down ([`exit_option`]): before a
+/// session of its name starts, and once it is killed.
+pub(super) fn forget_exit(socket: &str, session: &str) {
+    let _ = tmux(socket)
+        .args(["set-option", "-gu", &exit_option(session)])
+        .output();
+}
+
+/// How the process of `session_name`'s pane ended, when its pane is dead
+/// (`remain-on-exit`); `None` while it runs or once the session is gone.
+/// tmux's own status first, else the one the session wrote down.
+pub(super) fn pane_exit(socket: &str, session_name: &str) -> Option<PaneExit> {
+    match pane_exit_by_tmux(socket, session_name)? {
+        PaneExit::Unknown => Some(written_exit(socket, session_name).unwrap_or(PaneExit::Unknown)),
+        exit => Some(exit),
+    }
+}
+
+/// The exit status `session_name` wrote down ([`exit_option`]).
+fn written_exit(socket: &str, session_name: &str) -> Option<PaneExit> {
+    let output = tmux(socket)
+        .args(["show-options", "-gqv", &exit_option(session_name)])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse()
+        .ok()
+        .map(PaneExit::Code)
+}
+
+fn pane_exit_by_tmux(socket: &str, session_name: &str) -> Option<PaneExit> {
+    let output = tmux(socket)
+        .args([
+            "display-message",
+            "-p",
+            "-t",
+            session_name,
+            "#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}",
+        ])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    parse_pane_exit(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// `#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}`, read.
+fn parse_pane_exit(line: &str) -> Option<PaneExit> {
+    let mut fields = line.trim().split('|');
+    if fields.next()? != "1" {
+        return None;
+    }
+    let number = |f: Option<&str>| f.and_then(|v| v.trim().parse::<i32>().ok());
+    let status = number(fields.next());
+    let signal = number(fields.next());
+    Some(match (status, signal) {
+        (_, Some(signal)) => PaneExit::Signal(signal),
+        (Some(code), None) => PaneExit::Code(code),
+        (None, None) => PaneExit::Unknown,
+    })
 }
 
 /// Capture the visible pane content (with ANSI escapes) for a session.
@@ -222,4 +308,18 @@ pub(super) fn is_attached(socket: &str, session: &str) -> bool {
         .parse::<i64>()
         .map(|n| n > 0)
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dead_pane_tells_its_exit_code_or_its_signal_a_live_one_nothing() {
+        assert_eq!(parse_pane_exit("1|3|\n"), Some(PaneExit::Code(3)));
+        assert_eq!(parse_pane_exit("1||9\n"), Some(PaneExit::Signal(9)));
+        assert_eq!(parse_pane_exit("1||\n"), Some(PaneExit::Unknown));
+        assert_eq!(parse_pane_exit("0||\n"), None);
+        assert_eq!(parse_pane_exit(""), None);
+    }
 }

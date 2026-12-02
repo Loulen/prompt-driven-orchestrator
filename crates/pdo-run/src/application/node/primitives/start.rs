@@ -2,11 +2,11 @@
 //! node iteration's start, handed back to the caller to append then launch
 //! (ADR-0038). No scheduling, no graph traversal.
 
-use crate::application::sandbox::SandboxExec;
 use crate::domain::event::{self, EventKind};
 use pdo_pipeline::domain::pipeline;
+use pdo_runner::domain::contract::{AttemptKey, NodeCommand, NodeTail, SandboxSpec};
 
-use super::start_parts::{has_node_started_event, node_type_str, resolve_inputs, StartNodeTail};
+use super::start_parts::{has_node_started_event, node_type_str, resolve_inputs};
 use super::start_prep::{prepare_working_dir, resolve_harness, staging_set_env};
 use super::{PrimitiveOutcome, StartNodeParams, StartNodeResult, StartNodeSpawn};
 
@@ -202,12 +202,12 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         .filter(|d| d.pins_session_id())
         .map(|_| uuid::Uuid::new_v4().to_string());
     let tail = if is_script {
-        StartNodeTail::Script {
+        NodeTail::Script {
             timeout_secs: pdo_session::domain::launch::SCRIPT_TIMEOUT_SECS,
             env: script_env,
         }
     } else {
-        StartNodeTail::Agent {
+        NodeTail::Agent {
             harness: Box::new(
                 harness_descriptor
                     .clone()
@@ -227,7 +227,13 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
         node_id: Some(params.node_id.to_string()),
         iter: Some(params.iter),
         payload: Some(serde_json::json!({
-            "prompt_preview": full_prompt.chars().take(500).collect::<String>(),
+            // CORE-388: as the session reads it (a provided Runner's paths).
+            "prompt_preview": params
+                .runner
+                .prompt_as_sent(params.run_id, &full_prompt)
+                .chars()
+                .take(500)
+                .collect::<String>(),
             "node_type": node_type_str(&node.node_type),
             "interactive": node.interactive,
             // #810/ADR-0007: FREEZE the « Orchestrator » toggle beside
@@ -256,8 +262,10 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
             // starts: the `before` of its delivery, so a node that commits its own
             // work still has a pair to review. `null` for an isolated one.
             "run_head_sha": (!has_sub_worktree)
-                .then(|| pdo_workspace::adapters::git::revisions::rev_parse(&working_dir, "HEAD"))
+                .then(|| params.runner.rev_parse(&working_dir, "HEAD"))
                 .flatten(),
+            // CORE-387: the Tentative this launch opens.
+            "attempt": params.attempt,
         })),
     };
 
@@ -267,29 +275,44 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
     // **Do not add a spawn path that spawns before the caller appends
     // `NodeStarted`** (ADR-0038): the reaper's "absent ⇒ orphan" verdict is only
     // sound because no session can exist before its reservation.
-    let sandbox = sandboxed.then(|| {
-        SandboxExec::new(
-            params.docker_cmd_override,
-            params.run_id,
-            &session_name,
-            &working_dir,
-            &sandbox_set_env,
-        )
-    });
     let spawn = StartNodeSpawn {
-        session_name,
-        prompt: spawn_prompt.to_string(),
-        working_dir,
-        run_id: params.run_id.to_string(),
-        node_id: params.node_id.to_string(),
-        iter: params.iter,
-        daemon_port: params.daemon_port,
-        tmux_cmd_override: params.tmux_cmd_override.map(str::to_string),
-        tail,
-        sandbox,
-        // Gated by `!is_script`: a script node runs bash, so it carries no hook.
-        inject_hook: params.inject_hook && !is_script,
-        extension_env: crate::application::node::extension_launch::env_pairs(&params.extension),
+        session_name: session_name.clone(),
+        command: NodeCommand {
+            key: AttemptKey::new(params.run_id, params.node_id, params.iter, params.attempt),
+            session: session_name,
+            repo: params.repo_root.to_path_buf(),
+            branch: Some(if has_sub_worktree {
+                pdo_workspace::domain::worktree_layout::sub_worktree_branch(
+                    params.run_id,
+                    params.node_id,
+                    params.iter,
+                )
+            } else {
+                format!("pdo/run-{}", params.run_id)
+            }),
+            secondary_repos: params
+                .run_state
+                .target_repos
+                .iter()
+                .map(|pin| std::path::PathBuf::from(&pin.repo))
+                .collect(),
+            profile: match &node.agent_choice {
+                Some(pdo_harness::agent_choice::AgentChoice::Profile { profile_id }) => {
+                    Some(profile_id.clone())
+                }
+                _ => None,
+            },
+            skills: Vec::new(),
+            prompt: spawn_prompt.to_string(),
+            working_dir,
+            tail,
+            sandbox: sandboxed.then_some(SandboxSpec {
+                set_env: sandbox_set_env,
+            }),
+            // Gated by `!is_script`: a script node runs bash, so it carries no hook.
+            turn_end_hook: params.inject_hook && !is_script,
+            session_env: crate::application::node::extension_launch::env_pairs(&params.extension),
+        },
     };
 
     // #588/#810 / ADR-0069 §1: NO `NodeAwaitingUser` at spawn, interactive or

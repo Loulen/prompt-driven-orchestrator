@@ -6,6 +6,7 @@ import * as completionApi from "../api/completion";
 import * as nodesApi from "../api/nodes";
 import type { NodeIO } from "../api/nodes";
 import type { NodeState } from "../../shared/generated/NodeState";
+import { ApiError } from "../../shared/http/client";
 
 vi.mock("../api/nodes", () => ({
   fetchPrompt: vi.fn(),
@@ -302,6 +303,26 @@ describe("useNodeRun — mark complete (#490)", () => {
       await result.current.markComplete();
     });
     expect(result.current.markVerdict).toEqual({ iter: 1, kind: "error", message: "boom" });
+  });
+
+  // CORE-405: a push the remote refused at the delivery answered `500
+  // delivery_failed`; titled « Could not reach the daemon », it sent the reader
+  // looking at the network.
+  it("tells a push the remote refused apart from an unreachable daemon", async () => {
+    const message =
+      "failed to deliver w's work: push of the Run's branch to its remote failed: git push failed: remote rejected";
+    vi.mocked(api.markNodeDone).mockRejectedValue(
+      new ApiError(message, { status: 500, body: { error: "delivery_failed", message } }),
+    );
+    const { result } = renderHook(() =>
+      useNodeRun("run-1", makeNode({ status: "awaiting_user" }), 1, {}),
+    );
+    await flush();
+
+    await act(async () => {
+      await result.current.markComplete();
+    });
+    expect(result.current.markVerdict).toEqual({ iter: 1, kind: "error", message, failure: "push" });
   });
 });
 

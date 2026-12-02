@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use axum::extract::Json;
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use pdo_workspace::adapters::git::revisions;
-use pdo_workspace::adapters::git::worktrees::{is_git_worktree, worktree_dir_for_run};
+use pdo_runner::application::reads::{is_safe_path, is_safe_ref, GitError};
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 use serde::Deserialize;
 
 use crate::application::events::load_projected;
@@ -24,7 +24,7 @@ pub mod source_drift;
 /// the Run is finished and cleaned up, or archived: the `worktree` ref is gone.
 pub fn run_worktree_dir(state: &Runs, run_state: &RunState, run_id: &str) -> Option<PathBuf> {
     let dir = worktree_dir_for_run(&effective_repo_root(state, run_state), run_id);
-    is_git_worktree(&dir).then_some(dir)
+    state.runner().is_git_worktree(&dir).then_some(dir)
 }
 
 /// The id a `from`/`to`/`ref` query defaults to when absent: the working tree
@@ -66,7 +66,7 @@ impl Runs {
             Ok(t) => t,
             Err(resp) => return *resp,
         };
-        if !revisions::is_safe_path(&q.path) {
+        if !is_safe_path(&q.path) {
             return (
                 StatusCode::BAD_REQUEST,
                 format!("invalid path: {:?}", q.path),
@@ -87,7 +87,7 @@ impl Runs {
         };
         let repo = effective_repo_root(state, &run_state);
         let content = match target {
-            RefTarget::Git(git_ref) => revisions::file_at_ref(&repo, &git_ref, &q.path),
+            RefTarget::Git(git_ref) => state.runner().file_at_ref(&repo, &git_ref, &q.path),
             // #835: the working tree's file is the file on disk (untracked included).
             RefTarget::Worktree => {
                 let Some(dir) = worktree else {
@@ -119,7 +119,7 @@ impl Runs {
                 )
                     .into_response(),
             },
-            Err(revisions::GitError::Failed { stderr })
+            Err(GitError::Failed { stderr })
                 if stderr.contains("does not exist")
                     || stderr.contains("exists on disk, but not in")
                     || stderr.contains("unknown revision")
@@ -157,7 +157,7 @@ pub fn resolve_ref_param(
                 .into_response(),
         )),
         run_refs::Resolved::NotAnId => {
-            if !revisions::is_safe_ref(value) {
+            if !is_safe_ref(value) {
                 return Err(Box::new(
                     (StatusCode::BAD_REQUEST, format!("invalid ref: {value:?}")).into_response(),
                 ));
@@ -182,9 +182,10 @@ impl Runs {
             Err(resp) => return *resp,
         };
         let repo = effective_repo_root(state, &run_state);
-        let sha_of = |r: &str| revisions::rev_parse(&repo, r);
+        let runner = state.runner();
+        let sha_of = |r: &str| runner.rev_parse(&repo, r);
         let snapshot = run_worktree_dir(state, &run_state, &run_id)
-            .map(|dir| revisions::snapshot_worktree(&dir).ok());
+            .map(|dir| runner.snapshot_worktree(&dir).ok());
         Json(run_refs::collect(
             &run_id,
             &run_state,

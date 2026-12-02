@@ -231,6 +231,10 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sandbox_prep: Option<SandboxPrepState>,
+    /// Where the Run runs (CORE-388), from its last `RunAssigned`.
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub affectation: RunAffectation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source_branch: Option<String>,
@@ -377,9 +381,8 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub loc: Option<LocStat>,
-    /// Estimated USD cost for the Run (issue #272). `None` when no Claude Code
-    /// transcript dir is found (UI renders "—"). Derived on read, never
-    /// persisted; see [`CostStat`]. More durable than `loc`: archival leaves
+    /// Estimated USD cost for the Run (issue #272), `None` without a transcript
+    /// (UI "—"). Derived on read ([`CostStat`]); archival leaves
     /// `~/.claude/projects/` intact, so an archived Run keeps its cost.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -388,12 +391,9 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tree_cost: Option<TreeCost>,
-    /// The **Coût de boucle** per loop region id, with its effective
-    /// **Plafond de coût**. Derived on read from the same fold as
-    /// [`Self::cost`], never persisted; empty for a Run with no loop region or
-    /// before a member's first execution. The interpreter also fills it on
-    /// the copy of the state it hands the scheduler at a re-entry, which reads
-    /// it to check the cap (ADR draft plafond-de-cout-de-boucle).
+    /// The **Coût de boucle** per loop region id, with its effective **Plafond
+    /// de coût**, derived on read like [`Self::cost`]; the scheduler reads it on
+    /// re-entry to check the cap (ADR draft plafond-de-cout-de-boucle).
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     #[ts(optional, as = "Option<HashMap<String, LoopCost>>")]
     pub loop_costs: HashMap<String, LoopCost>,

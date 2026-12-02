@@ -263,6 +263,21 @@ impl Host for ExtensionHostOf {
             None => super::unplugged_public_url(),
         }
     }
+
+    fn runner_lost(&self, runner: &pdo_extension_api::RunnerId, detail: &str) {
+        let losses = self
+            .registry
+            .upgrade()
+            .and_then(|registry| registry.runner_losses.get().cloned());
+        match losses {
+            Some(losses) => losses.lost(runner, detail),
+            None => tracing::warn!(
+                "extension `{}` declared Runner `{runner}` lost ({detail}) before the daemon \
+                 wired its Runs: nothing to interrupt",
+                self.id
+            ),
+        }
+    }
 }
 
 /// What a panic said, when it said it with a string.

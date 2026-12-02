@@ -21,7 +21,7 @@ use crate::application::scheduler::node_completion::settle_loops_collections_and
 use crate::domain::scheduler;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// Prune every node that has become **structurally unreachable** — its
 /// producing branch was not taken, so nothing will ever spawn it (ADR-0011).

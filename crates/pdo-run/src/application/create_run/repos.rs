@@ -6,27 +6,24 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use pdo_workspace::adapters::git::repository::validate_target_repo;
-use pdo_workspace::adapters::git::worktrees::rev_parse_verified;
+use pdo_runner::application::reads::Reads;
 
 use super::request::TargetRepoInput;
 use crate::adapters::http::verdicts::repo_edit::RepoEditRefusal;
 use crate::domain::state::RepoPin;
 
 /// The message every write boundary returns when no target repo was named.
-/// Actionable on purpose: the caller must learn *what* to pass.
-pub const TARGET_REPO_REQUIRED: &str =
-    "target_repo is required: name the absolute path of the git \
-    repository this must work in — the daemon's own working directory is not a default";
+pub use pdo_workspace::application::target_repo::TARGET_REPO_REQUIRED;
 
-/// Resolve a **required** target repo at a write boundary (ADR-0033).
+/// Resolve a **required** target repo at a write boundary (ADR-0033), the
+/// repository checked by the Runner (CORE-387).
 ///
-/// Trims once and treats the trimmed value as canonical. The single source of the
-/// rule for every write surface; the read side (`effective_repo_root`) deliberately
-/// does NOT use it and keeps its fallback for historical runs.
-pub fn required_target_repo(field: Option<&str>) -> Result<PathBuf, String> {
+/// Trims once and treats the trimmed value as canonical. The read side
+/// (`effective_repo_root`) deliberately does NOT use it and keeps its fallback for
+/// historical runs.
+pub fn required_target_repo(reads: &dyn Reads, field: Option<&str>) -> Result<PathBuf, String> {
     match field.map(str::trim) {
-        Some(p) if !p.is_empty() => validate_target_repo(p),
+        Some(p) if !p.is_empty() => reads.validate_target_repo(p),
         _ => Err(TARGET_REPO_REQUIRED.to_string()),
     }
 }
@@ -40,6 +37,7 @@ pub fn required_target_repo(field: Option<&str>) -> Result<PathBuf, String> {
 /// Fails the whole create on the FIRST bad secondary — resolving here, before
 /// `RunStarted` and `create_worktree`, keeps the "a bad repo → no Run" guarantee.
 pub fn resolve_secondary_pins(
+    reads: &dyn Reads,
     primary_root: &Path,
     inputs: &[TargetRepoInput],
 ) -> Result<Vec<RepoPin>, String> {
@@ -54,9 +52,14 @@ pub fn resolve_secondary_pins(
     for input in &inputs[1..] {
         // Both the create path and `patch_run_repos` freeze a secondary through this
         // ONE helper, so the two surfaces cannot drift.
-        let pin =
-            resolve_one_secondary_pin(input, &primary_canon, &mut seen_canon, &mut used_aliases)
-                .map_err(|r| r.message())?;
+        let pin = resolve_one_secondary_pin(
+            reads,
+            input,
+            &primary_canon,
+            &mut seen_canon,
+            &mut used_aliases,
+        )
+        .map_err(|r| r.message())?;
         pins.push(pin);
     }
     Ok(pins)
@@ -81,16 +84,19 @@ pub fn canonical_or_self(p: &Path) -> PathBuf {
 /// Writes nothing to disk, so the caller decides whether to project the typed refusal
 /// or flatten it to a 400 string.
 pub fn resolve_one_secondary_pin(
+    reads: &dyn Reads,
     input: &TargetRepoInput,
     primary_canon: &Path,
     seen_canon: &mut HashSet<PathBuf>,
     used_aliases: &mut HashSet<String>,
 ) -> Result<RepoPin, RepoEditRefusal> {
     let raw = input.repo.trim();
-    let repo = validate_target_repo(raw).map_err(|error| RepoEditRefusal::BadRepo {
-        repo: raw.to_string(),
-        error,
-    })?;
+    let repo = reads
+        .validate_target_repo(raw)
+        .map_err(|error| RepoEditRefusal::BadRepo {
+            repo: raw.to_string(),
+            error,
+        })?;
     let repo_display = repo.to_string_lossy().to_string();
     let repo_canon = canonical_or_self(&repo);
     // A repo cannot be its own secondary: a self-snapshot registers a detached
@@ -108,10 +114,12 @@ pub fn resolve_one_secondary_pin(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let rev = base.unwrap_or("HEAD");
-    let sha = rev_parse_verified(&repo, rev).map_err(|e| RepoEditRefusal::BadRepo {
-        repo: repo_display.clone(),
-        error: format!("cannot resolve base branch '{rev}': {e}"),
-    })?;
+    let sha = reads
+        .rev_parse_verified(&repo, rev)
+        .map_err(|e| RepoEditRefusal::BadRepo {
+            repo: repo_display.clone(),
+            error: format!("cannot resolve base branch '{rev}': {e}"),
+        })?;
     let alias = disambiguate_alias(&repo, used_aliases);
     Ok(RepoPin {
         repo: repo_display,
@@ -169,41 +177,4 @@ pub fn existing_snapshot_dir_names(repo_root: &Path, run_id: &str) -> Vec<String
         .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
         .filter_map(|e| e.file_name().to_str().map(String::from))
         .collect()
-}
-
-/// Resolve the **secondary repo** that owns a detached snapshot at `snapshot_dir`,
-/// so `remove_secondary_snapshot` can `prune` its registration from inside it. Two
-/// roads, git-authoritative first:
-///
-/// - `git -C <snapshot> rev-parse --path-format=absolute --git-common-dir` returns
-///   the secondary's shared `.git`; its parent is the repo root.
-/// - Fallback: the `gitdir:` pointer in `<snapshot>/.git` is
-///   `<secondary>/.git/worktrees/<name>`; the root is the path before `/.git/`.
-///
-/// `None` when neither resolves (a snapshot whose secondary was moved/deleted) — the
-/// caller then only removes the directory and warns; the registration is already
-/// unreachable.
-pub fn snapshot_owning_secondary(snapshot_dir: &Path) -> Option<PathBuf> {
-    if let Ok(output) = std::process::Command::new("git")
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .current_dir(snapshot_dir)
-        .output()
-    {
-        if output.status.success() {
-            let common = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if let Some(root) = Path::new(&common).parent() {
-                if !root.as_os_str().is_empty() {
-                    return Some(root.to_path_buf());
-                }
-            }
-        }
-    }
-    let pointer = std::fs::read_to_string(snapshot_dir.join(".git")).ok()?;
-    let raw = pointer.lines().next()?.strip_prefix("gitdir:")?.trim();
-    let gitdir = Path::new(raw);
-    let idx = gitdir
-        .iter()
-        .position(|c| c == std::ffi::OsStr::new(".git"))?;
-    let root: PathBuf = gitdir.iter().take(idx).collect();
-    (!root.as_os_str().is_empty()).then_some(root)
 }

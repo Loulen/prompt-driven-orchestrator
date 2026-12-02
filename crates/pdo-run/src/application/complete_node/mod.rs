@@ -15,7 +15,9 @@ use axum::response::{IntoResponse, Response};
 use pdo_kernel::Actor;
 use tracing::info;
 
-pub use delivery::{deliver_node_run, secondary_repos_dirtied_refusal};
+pub use delivery::{
+    deliver_node_run, release_delivery, secondary_repos_dirtied_refusal, settle_delivery,
+};
 pub use outcome::*;
 
 use crate::application::events::append_event;
@@ -34,7 +36,7 @@ use crate::application::supervision::detach_terminal_tail;
 use crate::domain::completion_refusal;
 use crate::domain::{event, projection, state};
 use crate::Runs;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// `CompleteNode`: an actor — the node's Agent through `pdo complete`, or its
 /// `Stop` hook on a turn end — asks to complete one iteration.
@@ -200,7 +202,9 @@ pub async fn complete_node_iteration(
     // Must sit here: after the transition gate but BEFORE any merge or terminal
     // event. Non-terminal by design — the node stays alive, so once the agent reverts
     // the tracked change and re-completes, the guard passes.
-    if let Some(refusal) = secondary_repos_dirtied_refusal(&repo_root, &run_id, &pre_run_state) {
+    if let Some(refusal) =
+        secondary_repos_dirtied_refusal(state.runner(), &repo_root, &run_id, &pre_run_state)
+    {
         return CompletionAttempt::refused(refusal);
     }
 
@@ -238,7 +242,7 @@ pub async fn complete_node_iteration(
     // after the output validation above, so a completion refused on its outputs
     // commits nothing and records no `NodeDelivered`. The artifact store never
     // travels through git (#796), so the validation does not need the delivery.
-    if let Some(refusal) = deliver_node_run(
+    let ended = match deliver_node_run(
         state,
         &events,
         &pre_run_state,
@@ -250,8 +254,9 @@ pub async fn complete_node_iteration(
     )
     .await
     {
-        return CompletionAttempt::refused(refusal);
-    }
+        Ok(ended) => ended,
+        Err(refusal) => return CompletionAttempt::refused(refusal),
+    };
 
     let event = event::Event {
         id: None,
@@ -268,10 +273,12 @@ pub async fn complete_node_iteration(
     };
 
     if let Err(e) = append_event(state, &event).await {
+        release_delivery(state, ended.as_ref());
         return CompletionAttempt::refused(completion_refusal::CompletionRefusal::AppendFailed {
             error: e.to_string(),
         });
     }
+    settle_delivery(state, ended.as_ref());
 
     // The pane is frozen before the answer: a script's shell exits right after it.
     freeze_node_pane(state, &repo_root, &run_id, &node_id, iter);

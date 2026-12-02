@@ -46,6 +46,17 @@ describe("waitingTransitionOf: a live transition to a human wait", () => {
     expect(waitingTransitionOf(event("node_awaiting_user", null))?.reason).toBe("declared");
   });
 
+  it("reads a harness's dialog at start as a question (CORE-400)", () => {
+    const dialog = event("node_awaiting_user", {
+      cause: "harness_dialog",
+      message: "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal",
+    });
+    expect(waitingTransitionOf(dialog)).toMatchObject({
+      reason: "question",
+      message: "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal",
+    });
+  });
+
   it("reads the turn end of an interactive node as a wait on the human", () => {
     expect(waitingTransitionOf(event("node_awaiting_user", { cause: "turn_ended" }))).toEqual({
       reason: "turn",

@@ -47,6 +47,13 @@
 //! - `PDO_TEST_NODE_PREAMBLE`: the text it puts at the top of every agent's
 //!   preamble (`Ligne de fixture`); none by default (`PUT /ext/test/launch
 //!   {"preamble": …}`).
+//! - `PDO_DEMO_RUNNER`: a directory; set, the test extension provides its
+//!   Runner `test-runner` (API 0.41, `test_extension/runners.rs`) and every
+//!   Run whose repository has an `origin` is assigned to it: `pdo runner` in
+//!   a child process, cloning under `<dir>/runner-root`, with the demo
+//!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
+//!   the embedded Runner. Kill the child (`pgrep -f runner_child`) to lose it.
+//!   Unset, every Run stays on the embedded Runner.
 //!
 //! Its Destinations de bug report (API 0.28): « Test inbox » (accepts the
 //! prompts) and « Test board »; a report sent there is readable at `GET
@@ -115,6 +122,7 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use crate::test_extension::hosted::{ContributorB, HostA};
 use crate::test_extension::interop::Peer;
+use crate::test_extension::runners::RunnerSetup;
 use crate::test_extension::{Refusal, SecondTestExtension, TestExtension};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -154,6 +162,13 @@ async fn demo_daemon() {
     }
     if let Ok(text) = std::env::var("PDO_TEST_NODE_PREAMBLE") {
         control.launch.set_preamble(Some(text));
+    }
+    if let Ok(dir) = std::env::var("PDO_DEMO_RUNNER") {
+        let mut setup = RunnerSetup::under(std::path::Path::new(&dir));
+        if let Some(home) = std::env::var_os("HOME") {
+            setup.home = home.into();
+        }
+        control.runners.enable(setup);
     }
     let mut extensions = ext.boxed();
     extensions.push(Box::new(SecondTestExtension));

@@ -345,9 +345,8 @@ review_comments?: Array<ReviewComment>, sessions_spawned: number,
  */
 loc?: LocStat, 
 /**
- * Estimated USD cost for the Run (issue #272). `None` when no Claude Code
- * transcript dir is found (UI renders "—"). Derived on read, never
- * persisted; see [`CostStat`]. More durable than `loc`: archival leaves
+ * Estimated USD cost for the Run (issue #272), `None` without a transcript
+ * (UI "—"). Derived on read ([`CostStat`]); archival leaves
  * `~/.claude/projects/` intact, so an archived Run keeps its cost.
  */
 cost?: CostStat, 
@@ -356,11 +355,22 @@ cost?: CostStat,
  */
 tree_cost?: TreeCost, 
 /**
- * The **Coût de boucle** per loop region id, with its effective
- * **Plafond de coût**. Derived on read from the same fold as
- * [`Self::cost`], never persisted; empty for a Run with no loop region or
- * before a member's first execution. The interpreter also fills it on
- * the copy of the state it hands the scheduler at a re-entry, which reads
- * it to check the cap (ADR draft plafond-de-cout-de-boucle).
+ * The **Coût de boucle** per loop region id, with its effective **Plafond
+ * de coût**, derived on read like [`Self::cost`]; the scheduler reads it on
+ * re-entry to check the cap (ADR draft plafond-de-cout-de-boucle).
  */
-loop_costs?: { [key in string]: LoopCost }, };
+loop_costs?: { [key in string]: LoopCost }, 
+/**
+ * The provider's name of the Runner.
+ */
+runner?: string, 
+/**
+ * How the provider names that Runner to people (API 0.41
+ * `RunnerProvider::runner_name`); absent from a journal written before
+ * it: the Runner reads as its id.
+ */
+runner_name?: string, 
+/**
+ * Where that Runner cloned the Run (its workspace root).
+ */
+runner_workspace?: string, };

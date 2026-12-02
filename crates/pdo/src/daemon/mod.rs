@@ -149,6 +149,11 @@ pub async fn serve_with_config(
     if let Err(e) = run.load_run_books().await {
         warn!("the names and the worktrees of the Runs could not be loaded: {e:#}");
     }
+    // CORE-388: and where each live Run runs, before the boot recovery asks
+    // its Runner for its inventory.
+    if let Err(e) = run.load_assignments().await {
+        warn!("the Affectations of the Runs could not be loaded: {e:#}");
+    }
     platform
         .init()
         .await

@@ -14,6 +14,110 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.103.0
+
+- The execution of Runs goes through a versioned runner contract (`crates/pdo-runner`): the node
+  command, the progress events, the node end, the heartbeat and an opening handshake with a
+  protocol version. A node end is sent again until acknowledged and applied once per attempt, and
+  an attempt is never launched twice. Today's execution (tmux, git worktrees and merges, Docker) is
+  its first implementation, the embedded Runner, inside the daemon. Nothing changes on screen.
+- `node_started` carries `attempt`: the launch of the iteration it opens, from 1 (a restart opens
+  the next one, a reattach keeps its own). A log written before reads attempt 1.
+- New seam (extension API 0.41): an extension provides Runners. `Extension::runner_provider`
+  answers where each Run runs (`Assignment`) and opens a link to a Runner (`RunnerProvider`,
+  `FrameLink`, `FrameSink`, opaque `RunnerFrame`s); `Extension::runner_transport` opens the link
+  of a `pdo runner` process, the hidden mode of the binary that executes the Runs assigned to it
+  in a clone of their branch; `Host::runner_lost` interrupts the nodes of a lost Runner. A Run on
+  such a Runner has its branch pushed to its repository's `origin` after every node, its agent
+  API and terminal relayed, its outputs and transcript brought back. Without a provider nothing
+  changes.
+- A node interrupted because its Runner was lost says so (`runner_lost`): its banner reads
+  "Runner lost · unpushed work lost · Reopen restarts from the last pushed commit"; Reopen starts
+  it again on another Runner from the last commit the lost one pushed. The Run detail names the
+  Runner a Run runs on (`runner`, `runner_workspace`), shown as a "Runner" row of the Run's Info
+  tab (Settings › Appearance can hide it), and its log records it (`run_assigned`). The prompt of
+  a node run on a provided Runner opens in the node detail, with the paths the agent read.
+- The runner contract speaks protocol 2: a peer speaking only protocol 1 is refused at the
+  opening.
+- New seam (extension API 0.41): `RunnerProvider::forget(run_id)`, empty by default. The core
+  calls it when it drops an Affectation the provider gave, because the creation of the Run (or
+  its relaunch on a new Runner) failed after it, or because it did not keep the Runner named (a
+  sandboxed Run, a repository without `origin`): the provider frees the Run's place. A provider
+  that does not implement it compiles and behaves as before.
+- Creating a Run on a provided Runner no longer holds a worker of the daemon's runtime while it
+  waits for the Runner: a provider whose `FrameLink::send` wakes a tokio task (a writer fed by a
+  channel) gets its frames during the creation instead of timing out. `FrameLink::send`
+  documents it.
+- A Run creation the Runner refuses (a clone that fails, a provisioning, a secondary
+  repository) answers and logs the whole chain of causes, git's message included.
+- A node relaunched on the same provided Runner, come back with its disk, starts again from the
+  last pushed commit: the Runner resets its clone to the commit the daemon reset its mirror to
+  (`PrepareRun::reset_to` on the runner contract): a commit it never pushed, and the files the
+  node left untracked, are dropped.
+- A node whose session dies on a provided Runner (its agent exits, crashes or is killed) is
+  interrupted within seconds, as on the embedded Runner, instead of staying "running": its cause
+  gives the exit code (or the signal) and the last ~20 lines of its terminal, read on the Runner
+  (`session_died`). A session that ends after its `pdo complete` is no death.
+- A node whose harness is not installed on its provided Runner is interrupted at its launch with
+  "harness `<name>` not found on Runner <runner>" (`harness_binary_missing`). The daemon's own
+  `PATH` no longer decides for a Run that runs elsewhere.
+- A node whose harness binary is absent from the daemon's machine is interrupted under
+  `harness_binary_missing`, naming the harness, instead of leaving its Run "running" with no node
+  and no cause. Its cause reads as on a provided Runner ("harness `<name>` not found on Runner
+  embedded: …"), and so does a force-spawn's refusal.
+- The node's banner says "Harness missing · install it, then Reopen" for a harness absent from the
+  machine, the sandbox image or the Runner, and shows a dead session's last lines one per line,
+  scrolled to the last.
+- The probe of the user's interactive `PATH` keeps only the `PATH`: what the shell's rc files
+  print (Ubuntu's sudo hint on a fresh `HOME`) no longer leaks into it and into the causes that
+  name it.
+- A provided Runner's dead session no longer outlives a Runner gone: it closes its own pane a
+  minute after its exit, so no tmux server stays behind.
+- A node whose harness stops at start on a dialog only a person may answer no longer stays
+  "running" in silence: within seconds it turns "Awaiting you", on the embedded Runner as on a
+  provided one (cause `harness_dialog`). The first dialog recognized is Claude Code's trust of an
+  organization's managed settings: the node's banner reads "Claude Code is asking you · Trust your
+  organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal", the Run's Info tab
+  "Awaiting you" with the node's name; what to answer sits whole under the banner's title. Answering
+  in the node's terminal resumes it; 2 exits the harness and the node then fails (reason
+  `harness_dialog_exit`, the Run waits for you with the same words, never as a session that died),
+  its Failed banner saying what was asked without the machine code. PDO never answers in your
+  place. Waiting alerts and Stats › Performance count it as a wait. A daemon launched with
+  `PDO_DAEMON_NO_CLEANUP=1` watches the dialogs too, its reaper and stale sweep still off.
+  place. Waiting alerts and Stats › Performance count it as a wait.
+- New seam (extension API 0.41): `RunnerProvider::runner_name(&RunnerId)`, the id by default.
+  The core records it with the Affectation (`run_assigned` carries `runner_name`, the Run detail
+  `runner_name`) and names the Runner by it: the "Runner" row of the Run's Info tab (its id in the
+  tip), a refused creation in the CLI and the toast, a node's cause. A provider that does not
+  implement it shows the id, as before.
+- A Run creation a provided Runner refuses (its clone failed there) answers `502 Bad Gateway`
+  instead of `500`, with the same chain of causes, and deletes the `pdo/run-…` branch it had
+  pushed to `origin` for that Runner: no branch stays behind for a Run that does not exist. Nor
+  does its directory on the Runner's disk.
+- A node whose push its remote refuses at the delivery on a provided Runner is titled "Push to
+  origin failed", git's cause kept, instead of "Could not reach the daemon" (at Approve and
+  Auto-approve) or "Session died" (on its banner). Any other failed delivery reads "Delivery
+  failed". A script node keeps that title too: `pdo complete` now reads `500 delivery_failed` as
+  the daemon's ruling (exit 4, "the node is now INTERRUPTED"), so the script's wrapper no longer
+  runs `pdo fail` over it.
+- An Approve whose delivery fails (a push the remote refuses) leaves the Run as it was: it no
+  longer reopens it first, which left it "running" with no node live.
+- A provided Runner declared lost is logged once: reading the terminal of one of its sessions no
+  longer repeats it as a warning every two seconds.
+- "Session died · work presumed intact" only when established, after a harness that exited with
+  code 0. A session killed, or exited with a non-zero code, reads "Session died · killed by signal
+  9" (or "exit code 3"); a session found gone reads "Session died". The cause stays under the
+  line. This holds on the embedded Runner too.
+- The causes a provided Runner writes (a session that died, a harness missing there) name it as
+  its provider does, not as it named itself.
+- Runs created at the same time in one repository are all created: their `git worktree add` no
+  longer run at once (git read the half-written folder of another one, "failed to read
+  .git/worktrees/…/commondir", and refused a Run with a 500).
+- The log of a provided Runner declared lost counts only the Runs still active on it, no longer
+  the ended ones.
+- An open node panel follows the iteration a Retry starts: its banner and its terminal are the new
+  iteration's, even when the panel was opened by a link or showed an older iteration.
+
 ## 2.102.0
 
 - Node panel: the session's tools (Import, Copy, Expand, Detach to OS terminal) sit right of the

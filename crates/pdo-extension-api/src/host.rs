@@ -337,6 +337,11 @@ pub trait Host: Send + Sync {
             "this host writes into no Node session",
         ))))
     }
+
+    /// One of this extension's Runners is lost (API 0.41): every live node
+    /// of its Runs is interrupted (`runner_lost`); a relaunch asks for a new
+    /// Affectation. Nothing by default (and with the [`NeutralHost`]).
+    fn runner_lost(&self, _runner: &crate::RunnerId, _detail: &str) {}
 }
 
 const NO_HOSTED_SESSION: &str = "this host holds no hosted session";

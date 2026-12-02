@@ -27,16 +27,15 @@
 //! §3); the opening and the closing have their lines in the journal
 //! ([`ws_log`](crate::adapters::http::ws_log)).
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use pdo_kernel::Actor;
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use tokio::sync::{mpsc, oneshot};
-use tracing::{error, warn};
+use tracing::warn;
 
 use crate::adapters::http::ws_log::{self, Closing, NO_STATUS};
 
@@ -44,6 +43,9 @@ use crate::application::terminal::Admission;
 use crate::domain::pty_protocol::{decode_resize, is_take_control, HEARTBEAT_FRAME};
 use crate::domain::shared_terminal::{TermSize, INITIAL_SIZE};
 use crate::Session;
+
+mod endpoint;
+use endpoint::Endpoint;
 
 /// Keystrokes to the PTY through the shared writer (#946). A poisoned lock
 /// (a panic mid-write) ends the input loop like a failed write would.
@@ -96,22 +98,6 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     } = connecting;
     let terminals = session.terminals();
 
-    let pty_system = native_pty_system();
-    let initial_size = PtySize {
-        rows: INITIAL_SIZE.rows,
-        cols: INITIAL_SIZE.cols,
-        pixel_width: 0,
-        pixel_height: 0,
-    };
-
-    let pair = match pty_system.openpty(initial_size) {
-        Ok(p) => p,
-        Err(e) => {
-            error!("Failed to open PTY: {e}");
-            return give_up(socket).await;
-        }
-    };
-
     // #867 / ADR-0075: join the terminal's presence before attaching, so a
     // spectator's client is born with `ignore-size` and never weighs on the
     // window, not even for the instant before a `refresh-client` would land.
@@ -130,47 +116,28 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     let conn_id = membership.id;
     let attach_ignoring_size = *membership.ignore_size.borrow_and_update();
 
-    // Pinned to the daemon's private socket so we don't accidentally reach into
+    // CORE-388: a session running elsewhere (a node of a Run on a Runner in
+    // another process) is piped through its Runner; any other is attached here,
+    // pinned to the daemon's private socket so we don't accidentally reach into
     // another pdo daemon's tmux state on the same host.
-    let argv = terminals.attach_argv(&session_id, attach_ignoring_size);
-    let mut cmd = CommandBuilder::new(&argv[0]);
-    cmd.args(&argv[1..]);
-    // The consumer at the other end of this PTY is xterm.js in the browser, so
-    // declare that terminal type explicitly instead of inheriting the daemon's
-    // ambient TERM. A daemon started headless (systemd, container, CI, nohup)
-    // has TERM unset or `dumb`, which makes `tmux attach` abort with
-    // "open terminal failed: terminal does not support clear" — the inline
-    // manager/node terminal then shows that error instead of the session.
-    cmd.env("TERM", "xterm-256color");
-
-    // Acquire the master-side reader and writer BEFORE spawning the child.
-    // Both are fallible; taking them first means that once the child exists the
-    // only path out of this function is the select!/reap below — no early
-    // return can drop an unreaped child (#495).
-    let mut pty_reader = match pair.master.try_clone_reader() {
-        Ok(r) => r,
-        Err(e) => {
-            error!("Failed to clone PTY reader: {e}");
-            terminals.registry().leave(&session_id, conn_id);
-            return give_up(socket).await;
-        }
+    let endpoint = match terminals.open_remote(&session_id, INITIAL_SIZE.cols, INITIAL_SIZE.rows) {
+        Some(remote) => Some(Endpoint::remote(remote)),
+        None => Endpoint::local(
+            &terminals.attach_argv(&session_id, attach_ignoring_size),
+            &session_id,
+        ),
     };
-    let pty_writer = match pair.master.take_writer() {
-        Ok(w) => w,
-        Err(e) => {
-            error!("Failed to take PTY writer: {e}");
-            terminals.registry().leave(&session_id, conn_id);
-            return give_up(socket).await;
-        }
-    };
-
-    let mut child = match pair.slave.spawn_command(cmd) {
-        Ok(c) => c,
-        Err(e) => {
-            error!("Failed to spawn tmux attach for {session_id}: {e}");
-            terminals.registry().leave(&session_id, conn_id);
-            return give_up(socket).await;
-        }
+    let Some(Endpoint {
+        writer: pty_writer,
+        resize,
+        read_handle,
+        output: mut pty_rx,
+        teardown,
+        client_pid,
+    }) = endpoint
+    else {
+        terminals.registry().leave(&session_id, conn_id);
+        return give_up(socket).await;
     };
 
     // CORE-61: the first to drive the terminal took control of it, once its
@@ -181,46 +148,12 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
 
     // Role changes after the attach flip the client's `ignore-size` live. The
     // task ends on its own when the connection leaves the registry.
-    let flags_handle = child
-        .process_id()
+    let flags_handle = client_pid
         .map(|pid| tokio::spawn(terminals.follow_ignore_size(pid, membership.ignore_size.clone())));
     let spectator = membership.spectator.clone();
 
-    drop(pair.slave);
-
-    let master = pair.master;
     let (mut ws_sink, mut ws_stream) = socket.split();
-
-    // #946: leaving a terminal writes nothing into it. portable-pty's
-    // `Drop for UnixMasterWriter` writes `\n` + VEOF (`^D`) into the master;
-    // released while the `tmux attach` client is alive, the client forwards
-    // them to the pane (a blank line in Claude Code's prompt on every node
-    // switch, a hosted shell killed). So the writer is shared, never owned, by
-    // the input task: whatever way that task ends (close, abandoned socket,
-    // write error, panic, or still running when another task wins the
-    // select!), it only drops a handle. The last one goes after the reap below,
-    // when nothing forwards the bytes any more.
-    let pty_writer = Arc::new(std::sync::Mutex::new(pty_writer));
     let input_writer = Arc::clone(&pty_writer);
-
-    // Channel: PTY stdout → async sender → WebSocket
-    let (pty_tx, mut pty_rx) = mpsc::channel::<Vec<u8>>(64);
-
-    // Task 1: blocking read from PTY, send chunks through channel
-    let read_handle = tokio::task::spawn_blocking(move || {
-        let mut buf = [0u8; 4096];
-        loop {
-            match pty_reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if pty_tx.blocking_send(buf[..n].to_vec()).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
 
     // The input task tells the output task that the client sent its Close:
     // the answer goes out through the sink, which the output task owns.
@@ -263,6 +196,7 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     // Task 3: read from WebSocket, write to PTY stdin (+ handle resize)
     let input_session = session_id.clone();
     let input_context = session.clone();
+    let resize_endpoint = resize;
     let ws_recv_handle = tokio::spawn(async move {
         let terminals = input_context.terminals();
         let mut closing = Closing::Dropped;
@@ -287,15 +221,7 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
                 }
                 Message::Text(text) => {
                     if let Some(resize) = decode_resize(&text) {
-                        let new_size = PtySize {
-                            rows: resize.rows,
-                            cols: resize.cols,
-                            pixel_width: 0,
-                            pixel_height: 0,
-                        };
-                        if let Err(e) = master.resize(new_size) {
-                            warn!("PTY resize failed: {e}");
-                        }
+                        (resize_endpoint)(resize.cols, resize.rows);
                         terminals.registry().resize(
                             &input_session,
                             conn_id,
@@ -356,21 +282,10 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
         handle.abort();
     }
 
-    // Reap the `tmux attach` child (#495). portable_pty's Child, like std's,
-    // does NOT wait() on drop, so before this every closed pane leaked a
-    // `[tmux: client] <defunct>` for the daemon's whole lifetime. A bare wait()
-    // here is NOT enough: try_clone_reader()/take_writer() each dup() the master
-    // fd, so on a plain socket close the reader task still holds one open, the
-    // client has NOT received SIGHUP, and wait() would block forever. kill()
-    // signals the client PID directly (SIGHUP, then SIGKILL after a ~250ms
-    // grace) regardless of fd state; wait() then reaps it. Killing the client
-    // also closes the slave, unblocking the reader task. Run on a blocking
-    // thread so the grace period can't stall the async runtime.
-    let _ = tokio::task::spawn_blocking(move || {
-        let _ = child.kill();
-        let _ = child.wait();
-    })
-    .await;
+    // Tear the far end down (the local `tmux attach` reaped, the remote one
+    // detached), on a blocking thread so a grace period can't stall the
+    // async runtime.
+    let _ = tokio::task::spawn_blocking(teardown).await;
 
     // #946: only now, with the client reaped, may the writer's `\n^D` fire:
     // it lands on a PTY nobody reads. A still-running input task holds the

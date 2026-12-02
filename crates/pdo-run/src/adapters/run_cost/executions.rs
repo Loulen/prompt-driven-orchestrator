@@ -149,7 +149,7 @@ pub fn collect_executions(
         let is_isolated = isolated(event);
         let working_dir = if is_isolated {
             event.node_id.as_deref().map(|node_id| {
-                pdo_workspace::adapters::git::worktrees::sub_worktree_path(
+                pdo_workspace::domain::worktree_layout::sub_worktree_path(
                     repo_root,
                     run_id,
                     node_id,
@@ -157,7 +157,7 @@ pub fn collect_executions(
                 )
             })
         } else {
-            Some(pdo_workspace::adapters::git::worktrees::worktree_dir_for_run(repo_root, run_id))
+            Some(pdo_workspace::domain::worktree_layout::worktree_dir_for_run(repo_root, run_id))
         };
         // API 0.8: a node an extension gave a `CLAUDE_CONFIG_DIR` writes its
         // transcripts under that folder, frozen on its `NodeStarted`.

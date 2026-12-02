@@ -55,6 +55,9 @@ pub enum Conversation {
     Missing,
     /// PDO reads no transcript for this harness: it cannot tell.
     Unknown,
+    /// The session ran on a Runner its provider declared lost (CORE-388): the
+    /// conversation stayed on that machine, nothing here can resume it.
+    OnLostRunner,
 }
 
 /// Why a harness that can resume was restarted instead — said in the
@@ -63,6 +66,11 @@ pub const NO_CONVERSATION_TO_RESUME: &str =
     "no conversation to resume: the session died before its agent wrote one, so the node \
      starts fresh with its partial artifacts";
 
+/// Why a node whose Runner was lost is restarted rather than re-attached.
+pub const CONVERSATION_ON_LOST_RUNNER: &str =
+    "the conversation stayed on the Runner that was lost: the node starts again from the last \
+     commit that Runner pushed, with its partial artifacts";
+
 /// Pick the recovery mechanism for a node whose frozen harness `can_resume` (or
 /// not) — ADR-0049 §3. The fallback is **automatic** — it is not a second human
 /// decision — which is why it lives here and not in a UI.
@@ -70,7 +78,10 @@ pub const NO_CONVERSATION_TO_RESUME: &str =
 /// A harness that can resume is only re-attached when there is something to
 /// resume: a conversation PDO knows is missing falls back to the restart too.
 pub fn choose_recovery(harness_can_resume: bool, conversation: Conversation) -> RecoveryMechanism {
-    if harness_can_resume && conversation != Conversation::Missing {
+    if harness_can_resume
+        && conversation != Conversation::Missing
+        && conversation != Conversation::OnLostRunner
+    {
         RecoveryMechanism::Reattach
     } else {
         RecoveryMechanism::RestartWithArtifacts
@@ -82,8 +93,11 @@ pub fn fallback_reason(
     harness_can_resume: bool,
     conversation: Conversation,
 ) -> Option<&'static str> {
-    (harness_can_resume && conversation == Conversation::Missing)
-        .then_some(NO_CONVERSATION_TO_RESUME)
+    match conversation {
+        Conversation::OnLostRunner => Some(CONVERSATION_ON_LOST_RUNNER),
+        Conversation::Missing if harness_can_resume => Some(NO_CONVERSATION_TO_RESUME),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -100,6 +114,18 @@ mod tests {
         assert_eq!(
             choose_recovery(true, Conversation::Unknown),
             RecoveryMechanism::Reattach
+        );
+    }
+
+    #[test]
+    fn a_node_whose_runner_was_lost_is_never_reattached() {
+        assert_eq!(
+            choose_recovery(true, Conversation::OnLostRunner),
+            RecoveryMechanism::RestartWithArtifacts
+        );
+        assert_eq!(
+            fallback_reason(false, Conversation::OnLostRunner),
+            Some(CONVERSATION_ON_LOST_RUNNER)
         );
     }
 

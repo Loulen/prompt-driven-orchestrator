@@ -12,7 +12,6 @@ use pdo_extension_api::{
     ResourceKind, SessionLaunch, TriggerRef, EXTENSION_EVENT,
 };
 use serde_json::Value;
-use tokio::sync::broadcast::error::RecvError;
 
 use crate::actor::actor_from_headers;
 use crate::attributes::{AttributeStore, NoAttributes};
@@ -34,7 +33,9 @@ mod node_write;
 mod port;
 mod public_url;
 mod registry;
+mod relay;
 mod run_view;
+mod runners;
 mod skills;
 pub use bug_report::{BugReportNotReceived, OfferedDestination};
 pub use creation::{CreationRefusal, RunCreator};
@@ -51,6 +52,7 @@ pub use port::ExtensionHost;
 pub use public_url::{unplugged_public_url, PublicUrls};
 use registry::{Registered, Registry};
 pub use run_view::RunViews;
+pub use runners::RunnerLosses;
 pub use skills::ProvidedSkills;
 
 /// What the daemon gives its extension host once its resources are open.
@@ -198,27 +200,6 @@ impl Extensions {
         }
     }
 
-    /// Hand every event of the bus subscription `events` to the extensions.
-    fn relay(&self, mut events: tokio::sync::broadcast::Receiver<Value>) {
-        // Weak: the relay must not keep the extensions (and their delivery
-        // threads) alive once the daemon dropped them.
-        let registry = Arc::downgrade(&self.registry);
-        tokio::spawn(async move {
-            loop {
-                match events.recv().await {
-                    Ok(event) => match registry.upgrade() {
-                        Some(registry) => Extensions { registry }.publish(&event),
-                        None => break,
-                    },
-                    Err(RecvError::Lagged(n)) => {
-                        tracing::warn!("the extensions missed {n} events of the bus")
-                    }
-                    Err(RecvError::Closed) => break,
-                }
-            }
-        });
-    }
-
     /// Broadcast `event` on the bus once started (hence `/ws` and the relay to
     /// the extensions), straight to the extensions before.
     fn broadcast(&self, event: Value) {
@@ -351,6 +332,10 @@ impl ExtensionHost for Extensions {
 
     fn git_credentials(&self, operation: &GitOperation) -> GitCredentials {
         git::git_credentials(self, operation)
+    }
+
+    fn runner_provider(&self) -> Option<Arc<dyn pdo_extension_api::RunnerProvider>> {
+        self.first_runner_provider()
     }
 
     fn guard_ended(&self, end: &GuardEnd) {

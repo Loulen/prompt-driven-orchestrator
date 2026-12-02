@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use pdo_harness::registry::HarnessDescriptor;
-use pdo_kernel::Actor;
 
 use crate::domain::declared_wait::WaitFacts;
 use crate::domain::launch::ContainerExec;
@@ -21,7 +20,21 @@ use crate::domain::reaper::{NodeRunInfo, SweepTtls};
 
 /// A future a port returns: boxed, so the ports stay object-safe behind an
 /// `Arc<dyn …>` (ADR-0079, D23).
+mod templates;
+pub use templates::{TemplateDraft, TemplateSaveError, TemplateSaved, Templates};
+
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// How the process of a dead pane ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneExit {
+    /// It exited with this code.
+    Code(i32),
+    /// A signal killed it.
+    Signal(i32),
+    /// tmux did not say.
+    Unknown,
+}
 
 /// tmux, bound to the daemon's private socket (`tmux -L pdo-<port>`).
 ///
@@ -72,6 +85,13 @@ pub trait Tmux: Send + Sync {
     /// to the second): the moment an agent last answered. `None` for a session
     /// gone, or tmux unreachable.
     fn last_output_at(&self, _name: &str) -> Option<std::time::SystemTime> {
+        None
+    }
+
+    /// How the session's process ended, when tmux keeps its pane after the
+    /// exit (a socket armed with `remain-on-exit`): `None` while the process
+    /// runs, for a session gone, or on a socket that keeps no dead pane.
+    fn pane_exit(&self, _name: &str) -> Option<PaneExit> {
         None
     }
 
@@ -128,6 +148,32 @@ pub trait TerminalWindow: Send + Sync {
     /// Open one running `attach` (a shell command line), and name the terminal
     /// program that was used.
     fn open(&self, session: &str, attach: &str) -> anyhow::Result<String>;
+}
+
+/// Keystrokes for a remote terminal; `false` once its attach is gone.
+pub type TerminalInput = Box<dyn Fn(&[u8]) -> bool + Send + Sync>;
+
+/// A terminal of a session that runs elsewhere than on this daemon's tmux (a
+/// node of a Run on a Runner in another process, CORE-388): the PTY bridge
+/// pipes its socket through it instead of attaching a local `tmux attach`.
+pub struct RemoteTerminal {
+    /// What the session's terminal writes; closed when the attach ends on
+    /// the other side.
+    pub output: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    /// Keystrokes for the session.
+    pub input: TerminalInput,
+    /// The browser's terminal changed size.
+    pub resize: Box<dyn Fn(u16, u16) + Send + Sync>,
+    /// The browser left: detach.
+    pub close: Box<dyn Fn() + Send + Sync>,
+}
+
+/// Where the terminals of the sessions running elsewhere are opened (the
+/// runner context, CORE-388).
+pub trait RemoteTerminals: Send + Sync {
+    /// The terminal of `session` at `cols` × `rows`, `None` when it runs on
+    /// this daemon's tmux (the bridge attaches it locally).
+    fn open(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal>;
 }
 
 /// Why a Run could not be read.
@@ -254,68 +300,6 @@ pub trait DaemonGauges: Send + Sync {
     fn session_cap(&self) -> BoxFuture<'_, usize>;
     /// The persistent-service health, observed at boot.
     fn service_health(&self) -> serde_json::Value;
-}
-
-/// Why the assistant could not read or save the focused template.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TemplateSaveError {
-    /// The YAML does not parse: the message, and its line when known.
-    Invalid {
-        error: String,
-        message: String,
-        line: Option<usize>,
-    },
-    /// The template has no file yet: it has no draft either.
-    NotFound,
-    /// The draft could not be read or changed.
-    Write(String),
-}
-
-/// The draft of a template, as the library assistant reads it: its YAML and
-/// the prompts of its nodes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TemplateDraft {
-    pub yaml: String,
-    pub prompts: std::collections::BTreeMap<String, String>,
-}
-
-/// Where the assistant's save landed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TemplateSaved {
-    /// What changed in the draft.
-    pub fields: Vec<String>,
-    /// A file that does not read has no draft: the save was this version,
-    /// as the editor's is on such a file.
-    pub version: Option<u32>,
-}
-
-/// The pipeline templates the library assistant works on (ADR-0051), through
-/// their shared drafts (ADR-0088): it never writes a file. Implemented by the
-/// `pipeline` side.
-pub trait Templates: Send + Sync {
-    /// The file of template `pipeline_id` (it may not exist yet).
-    fn path_of(&self, pipeline_id: &str) -> PathBuf;
-
-    /// The draft of `pipeline_id`, as `actor`'s assistant reads it.
-    fn read<'a>(
-        &'a self,
-        actor: &'a Actor,
-        pipeline_id: &'a str,
-    ) -> BoxFuture<'a, Result<TemplateDraft, TemplateSaveError>>;
-
-    /// Save the whole template (YAML and prompts) into its draft, as `actor`'s
-    /// assistant, live for every participant.
-    fn save<'a>(
-        &'a self,
-        actor: &'a Actor,
-        pipeline_id: &'a str,
-        yaml: &'a str,
-        prompts: &'a std::collections::HashMap<String, String>,
-    ) -> BoxFuture<'a, Result<TemplateSaved, TemplateSaveError>>;
-
-    /// `actor`'s assistant left `pipeline_id` (its focus moved, it closed):
-    /// it leaves the draft of it, if it sat there.
-    fn left(&self, actor: &Actor, pipeline_id: &str);
 }
 
 /// What the library assistant launches on: the instance's default harness,

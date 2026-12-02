@@ -13,6 +13,7 @@ import { retryConfirmation } from "./retryConfirmation";
 import { useLiveRefresh } from "./useLiveRefresh";
 import { useDaemonStreamStatus } from "./useDaemonSocket";
 import { toastRefusal } from "../../shared/authorization/refusal";
+import { callError, type CallError } from "./callError";
 
 /** How often the I/O of a working node is re-read for its live artifacts. */
 const LIVE_ARTIFACTS_POLL_MS = 2000;
@@ -50,12 +51,13 @@ function pollInterval(status: NodeStatus): number | null {
 export type MarkVerdict =
   | { kind: "pending" }
   | MarkNodeDoneOutcome
-  | { kind: "error"; message: string };
+  | CallError;
 
 export type ReleaseVerdict =
   | { kind: "pending" }
   | Extract<ReleaseNodeCompletionOutcome, { kind: "refused" }>
-  | { kind: "error"; message: string };
+  | CallError;
+
 
 /**
  * What the last Retry/Play or Start click produced when it was REFUSED (#487
@@ -96,7 +98,7 @@ export interface UseNodeRunOptions {
  *
  * `selectedIter` is an **argument, not state**. It is both an orchestration
  * input (every read and `mark_node_done` is iter-scoped) and the IterSelector's
- * UI state; the panel owns the selector (`userSelectedIter`, which falls back to
+ * UI state; the panel owns the selector (`useSelectedIter`, which falls back to
  * `node.iter` when the selection belongs to another node) and passes the
  * resolved iter down, so there is exactly one owner and no second copy to keep
  * in sync.
@@ -126,7 +128,7 @@ export function useNodeRun(
   // first") arrived with an empty list and the banner was gated on `length > 0`, so
   // the most frequent refusal of all rendered nothing.
   //
-  // Scoped by `iter` on the `userSelectedIter` idiom of the detail panel, which also
+  // Scoped by `iter` on the `useSelectedIter` idiom of the detail panel, which also
   // kills a latent second bug: a verdict from iter 3 surviving a switch back to iter 1.
   const [markVerdict, setMarkVerdict] = useState<
     ({ iter: number } & MarkVerdict) | null
@@ -324,11 +326,7 @@ export function useNodeRun(
     } catch (e) {
       // No longer swallowed into `console.error`: a POST that never lands must not
       // look like a success.
-      setMarkVerdict({
-        iter,
-        kind: "error",
-        message: e instanceof Error ? e.message : String(e),
-      });
+      setMarkVerdict({ iter, ...callError(e) });
     }
   }, [runId, node.node_id, selectedIter]);
 
@@ -341,11 +339,7 @@ export function useNodeRun(
         outcome.kind === "released" ? null : { iter, ...outcome },
       );
     } catch (e) {
-      setReleaseVerdict({
-        iter,
-        kind: "error",
-        message: e instanceof Error ? e.message : String(e),
-      });
+      setReleaseVerdict({ iter, ...callError(e) });
     }
   }, [runId, node.node_id, selectedIter]);
 

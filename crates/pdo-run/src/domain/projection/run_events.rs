@@ -112,6 +112,26 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
                 }
             }
         }
+        EventKind::RunAssigned => {
+            // Metadata, the last one wins; inert on a terminal Run (#221).
+            if state.status.is_terminal() {
+                return;
+            }
+            if let Some(ref payload) = event.payload {
+                state.affectation.runner = payload
+                    .get("runner")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                state.affectation.runner_name = payload
+                    .get("runner_name")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                state.affectation.runner_workspace = payload
+                    .get("workspace_root")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+            }
+        }
         EventKind::RunReposEdited => {
             // #221 (double guard, reducer half): a terminal Run keeps the list it
             // was frozen with — a metadata event appended after a terminal event

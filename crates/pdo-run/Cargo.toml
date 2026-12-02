@@ -27,6 +27,8 @@ pdo-harness.workspace = true
 pdo-pipeline.workspace = true
 pdo-sandbox.workspace = true
 pdo-session.workspace = true
+# The runner contract: the run context reaches tmux, git and Docker only through it (CORE-387).
+pdo-runner.workspace = true
 pdo-skill.workspace = true
 pdo-workspace.workspace = true
 pdo-platform.workspace = true
@@ -63,6 +65,7 @@ name = "lifecycle"
 path = "tests/lifecycle/main.rs"
 
 [dev-dependencies]
+pdo-runner = { workspace = true, features = ["testing"] }
 pdo-extension-api.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true

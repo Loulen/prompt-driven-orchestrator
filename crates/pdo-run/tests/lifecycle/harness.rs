@@ -17,7 +17,7 @@ use pdo_kernel::extension_host::NoExtensions;
 use pdo_kernel::Actor;
 use pdo_pipeline::adapters::self_writes::SelfWrites;
 use pdo_run::adapters::disk_live_facts::DiskLiveFacts;
-use pdo_run::adapters::manager_sessions::TmuxManagerSessions;
+use pdo_run::adapters::manager_sessions::RunnerManagerSessions;
 use pdo_run::adapters::sqlite_event_store::{self, SqliteEventStore};
 use pdo_run::application::ports::*;
 use pdo_run::domain::event::Event;
@@ -314,8 +314,19 @@ pub async fn build_with(
     let tmux: Arc<dyn Tmux> = b
         .tmux
         .unwrap_or_else(|| Arc::new(pdo_session::adapters::tmux::TmuxCli::for_daemon(port)));
+    let runners = pdo_runner::adapters::embedded::testing::registry_over(
+        tmux.clone(),
+        pdo_runner::adapters::embedded::EmbeddedOptions {
+            daemon_port: port,
+            // Self-destructing no-op: a spawned node session runs `true` and
+            // exits at once — never a real harness, never a lingering session.
+            tmux_cmd_override: Some("exec true".to_string()),
+            docker_cmd_override: b.docker_cmd_override,
+            sandbox_home_override: b.home,
+        },
+    );
     let live_facts: Arc<dyn LiveFacts> = if b.on_disk {
-        Arc::new(DiskLiveFacts::new(root.clone(), b.home.clone()))
+        Arc::new(DiskLiveFacts::new(root.clone(), runners.clone()))
     } else {
         Arc::new(NoLiveFacts)
     };
@@ -325,14 +336,14 @@ pub async fn build_with(
             store: Arc::new(SqliteEventStore::new(db.clone())),
             bus: Arc::new(BroadcastEventBus::from_sender(bus_tx.clone())),
             live_facts,
-            managers: Arc::new(TmuxManagerSessions(tmux.clone())),
+            managers: Arc::new(RunnerManagerSessions(runners.clone())),
             sessions: Arc::new(
                 pdo_session::application::session_ledger::SessionLedger::new(
                     tmux.clone(),
                     Arc::new(NoExtensions),
                 ),
             ),
-            tmux,
+            runners,
             waits: Arc::new(NoWaits),
             projects: Arc::new(NoProjects),
             skills: Arc::new(NoSkills),
@@ -352,11 +363,6 @@ pub async fn build_with(
             public_url_default: None,
             allowed_ws_origins: Vec::new(),
             repo_root: root.clone(),
-            // Self-destructing no-op: a spawned node session runs `true` and
-            // exits at once — never a real harness, never a lingering session.
-            tmux_cmd_override: Some("exec true".to_string()),
-            docker_cmd_override: b.docker_cmd_override,
-            sandbox_home_override: b.home,
             panic_on_stale_sweep: false,
             panic_on_spawn: false,
         },

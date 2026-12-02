@@ -7,7 +7,7 @@
 /// and the resume-only `{resume}` selector). The env block is exported before an
 /// **agent** tail — that is where `claude`'s `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
 /// now comes from (AC #4); `script` / `shell` tails get it forced by the wrapper.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HarnessDescriptor {
     /// The harness name (`claude`, `opencode`) — the registry key.
     pub name: String,

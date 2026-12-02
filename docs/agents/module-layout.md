@@ -52,7 +52,14 @@ cold `target/`). A check that needs the code of a product crate stays out of `ti
 - **Architecture test.** A `domain/` module imports nothing technical and no `adapters::`: no
   sqlx, no axum, no `tokio::process` (`crates/tidy/tests/architecture.rs`, proven on the fixtures
   of `crates/tidy/tests/fixtures/architecture/`). It covers every crate with a `src/domain/`, and
-  checks that those are exactly the thirteen contexts.
+  checks that those are exactly the fourteen contexts.
+- **Runner boundary.** The decision side of a Run never reaches tmux, git or Docker but through
+  the runner contract: no `crates/pdo-run/src` production file names `Tmux`, the session's
+  `launch`/`reap`/`messages`, `pdo_workspace::adapters::git`, the provisioner, the sandbox's
+  mechanics (`pdo_sandbox::adapters`, its `env`, profile store and routes aside), nor a raw
+  `Command::new("git" | "tmux" | "docker")` (`crates/tidy/tests/runner_boundary.rs`, proven on the
+  fixtures of `crates/tidy/tests/fixtures/runner_boundary/`). Test code is exempt. Add the
+  operation to the `Runner` port and implement it in the embedded Runner instead.
 - **File size.** A production file has **at most 400 lines**, Rust and TypeScript. Tests are not
   counted (`tests/`, a `#[cfg(test)]` module, `*.test.ts(x)`), nor is `shared/generated/`. The
   baseline of the files that were already too big when the rule landed
@@ -87,7 +94,8 @@ and unit tests beside the code.
   they skipped otherwise), the staging of a sandbox's home, the staging profiles. Editing and
   deleting a staging profile ask the Autorisation d'opération; preparing, cleaning up and killing
   inside a Run's sandbox are Run transitions and never do. The Run's side of its sandbox is
-  `pdo_run::application::sandbox`.
+  `pdo_run::application::sandbox`, which hands the Runner a Run's frozen choice; the embedded
+  Runner drives this context.
 - `session` (`crates/pdo-session`, `frontend/src/session/`): tmux behind the one `Tmux` port
   (`application/ports.rs`, adapter `adapters/tmux/`) — every tmux call of the daemon goes through
   it, never through `Command::new("tmux")` —, the PTY bridge, the shared terminal, the declared
@@ -97,6 +105,18 @@ and unit tests beside the code.
   composition root implements, `crates/pdo/src/ports/session/hosted.rs`). What it reads of the Runs (the declared wait's facts, a
   pane's iteration, the run shell's worktree, the sweep's owners, the status bar's gauges) are
   ports the composition root implements (`crates/pdo/src/ports/session/`).
+- `runner` (`crates/pdo-runner`, CORE-387): the **runner contract** between the decision side of a
+  Run and its execution. `domain/contract/` holds the versioned messages (the Commande de nœud, the
+  events and the Fin de nœud, the opening handshake and `PROTOCOL_VERSION`), `domain/guarantees/`
+  the pure rules (the ledger that applies a reliable event once per Tentative, the launch
+  registry, the outbox that sends a reliable event again until acknowledged). `application/` is
+  the `Runner` port (split by concern: `sessions`, `workspaces`, `sandboxes`, `reads`), the
+  `RunnerLink` the decision side holds, and the `EventSink` transport port. `adapters/` is the
+  in-memory transport and the **embedded Runner** (`adapters/embedded/`), which drives the
+  session, workspace, sandbox and harness contexts; `adapters/embedded/testing.rs` (feature
+  `testing`) gives the other crates' tests an embedded Runner over in-memory tmux. The run context
+  depends on it, never the reverse; the composition root builds the embedded Runner and opens the
+  link (`crates/pdo/src/contexts/run.rs`).
 - `pipeline` (`crates/pdo-pipeline`, `frontend/src/pipeline/`): the pipeline document (model, the
   one `parse_pipeline`, its references, loop regions and cycles), the migrator, the portable
   document, the workflow import, the node library entry, a pipeline's identity (name ⇄ stem) and
@@ -131,8 +151,13 @@ and unit tests beside the code.
   `create_run`, `forget_run`…) that receive the Acteur and ask the Autorisation d'opération first.
   The scheduler's own transitions never build an Operation (D10). The context reads the others
   through narrow ports (`application/ports.rs`, wired by `adapters/contexts.rs` and the
-  composition root). The agent CLI (`pdo complete`, `fail`, `skip`, `wait-user`, `run`, `reap`) is
-  `adapters/cli/`.
+  composition root). Its execution — sessions, worktrees, merges, containers, git reads — goes
+  through the runner contract (`Runs::runner()`, the `RunnerRegistry` of `RunsPorts`), never straight to
+  tmux, git or Docker (the runner boundary above); the Tentative of an iteration is read off its
+  `NodeStarted` events (`domain/attempt.rs`), and what the Runner sends unasked is ruled by
+  `application/runner_events.rs`; where a Run runs, a lost Runner and the relaunch elsewhere are
+  `application/affectation.rs`. The agent CLI (`pdo complete`, `fail`, `skip`, `wait-user`, `run`,
+  `reap`) is `adapters/cli/`.
 - `review` (`crates/pdo-review`, `frontend/src/review/`): a Run's diff as data and the parser of the
   unified patch (`domain/diff/`), the rules of the review comments (`domain/comments/`). The
   comments themselves are Run events: their projection is the run context's

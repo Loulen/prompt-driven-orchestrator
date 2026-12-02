@@ -3,6 +3,7 @@
 //!
 //! One binary for every use case, so the crate links its tests once.
 
+mod affectation;
 mod append_event;
 mod commands;
 mod disk_health;

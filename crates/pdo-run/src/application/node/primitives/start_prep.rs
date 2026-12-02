@@ -3,12 +3,10 @@
 
 use std::path::PathBuf;
 
-use pdo_harness::{adapters::binary_path, registry, resolver};
+use pdo_harness::{registry, resolver};
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::adapters::git::worktrees::{
-    ensure_sub_worktree, sub_worktree_branch, sub_worktree_path,
-};
 use pdo_workspace::domain::provisioning::ProvisioningRules;
+use pdo_workspace::domain::worktree_layout::{sub_worktree_branch, sub_worktree_path};
 
 use super::StartNodeParams;
 
@@ -49,7 +47,7 @@ pub(super) fn prepare_working_dir(
         // No `previous_base_sha` to carry: `has_node_started_event` above already
         // returned `AlreadyDone` for any started iteration, so the `Reusable` arm
         // is unreachable here — this site only creates or recycles.
-        match ensure_sub_worktree(
+        match params.runner.ensure_sub_worktree(
             params.repo_root,
             &sub_wt_dir,
             &sub_branch,
@@ -59,16 +57,14 @@ pub(super) fn prepare_working_dir(
             Ok(ensured) => {
                 spawn_base_sha = ensured.base_sha;
                 if ensured.created {
-                    if let Err(e) =
-                        pdo_workspace::adapters::fs::provisioner::provision_node_worktree(
-                            params.repo_root,
-                            &sub_wt_dir,
-                            &params.run_state.provisioning_rules,
-                            &node_provisioning,
-                            &pipeline_branch,
-                        )
-                    {
-                        pdo_workspace::adapters::git::worktrees::reap_orphan_sub_worktree(
+                    if let Err(e) = params.runner.provision_node_worktree(
+                        params.repo_root,
+                        &sub_wt_dir,
+                        &params.run_state.provisioning_rules,
+                        &node_provisioning,
+                        &pipeline_branch,
+                    ) {
+                        params.runner.reap_orphan_sub_worktree(
                             params.repo_root,
                             &sub_wt_dir,
                             &sub_branch,
@@ -149,16 +145,21 @@ pub(super) fn resolve_harness(
     };
     // A missing harness binary is a spawn that cannot happen: reject, never a 2xx.
     if let Some(d) = &harness_descriptor {
-        if params.tmux_cmd_override.is_none() && !binary_path::binary_available(&d.binary) {
+        if !params
+            .runner
+            .harness_binary_available(params.run_id, &d.binary)
+        {
+            // The spawn's wording (ADR-0055: the user's interactive PATH, not
+            // the service's), plus what to do about it.
             return Err(format!(
-                "node '{}': harness '{}' binary '{}' not found in PATH {} \
-                         (ADR-0055: the user's interactive PATH, not the service's) — \
-                         install it or check the name; this is not \"not installed\" unless \
-                         the binary is truly absent from that PATH",
+                "node '{}': {} — install it or check the name",
                 params.node_id,
-                d.name,
-                d.binary,
-                binary_path::harness_probe_path()
+                pdo_runner::domain::harness_missing::harness_missing_reason(
+                    &d.name,
+                    &d.binary,
+                    pdo_runner::adapters::embedded::EMBEDDED_RUNNER,
+                    &params.runner.harness_probe_path(),
+                )
             ));
         }
     }
@@ -171,17 +172,13 @@ pub(super) fn staging_set_env(
     sandboxed: bool,
     harness: Option<&registry::HarnessDescriptor>,
 ) -> Vec<(String, String)> {
-    match (sandboxed, params.sandbox_home_root, harness) {
-        (true, Some(home), Some(d)) => {
-            let sandbox_root = home.join(".pdo").join("sandbox");
-            match pdo_sandbox::adapters::staging::fill_staging_set(
-                home,
-                &sandbox_root,
-                params.run_id,
-                &d.name,
-                Some(params.repo_root),
-            ) {
-                Ok(fill) => fill.env(),
+    match (sandboxed, harness) {
+        (true, Some(d)) => {
+            match params
+                .runner
+                .stage_harness_set(params.run_id, &d.name, params.repo_root)
+            {
+                Ok(env) => env,
                 Err(e) => {
                     tracing::warn!(
                         "force-spawn of node {}: staging `{}` set failed (best-effort): {e:#}",

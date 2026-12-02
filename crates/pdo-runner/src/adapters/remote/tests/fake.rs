@@ -1,0 +1,246 @@
+//! A fake Runner end answering the wire in process.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use pdo_extension_api::{
+    Assignment, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame, RunnerId,
+    RunnerProvider,
+};
+
+use super::super::{RemoteTimeouts, RemoteWiring};
+use crate::adapters::embedded::testing::{runner, FakeTmux};
+use crate::application::relay::{AgentApi, DaemonCredentials};
+use crate::application::transport::Discard;
+use crate::application::{BoxFuture, Runner, RunnerConnector, RunnerRegistry};
+use crate::domain::contract::wire::{from_frame, to_frame};
+use crate::domain::contract::{
+    AgentCall, AgentReply, AttemptKey, FromRunner, NodeCommand, NodeTail, Reply, RunPrepared,
+    RunnerEvent, RunnerRequest, Sequenced, ToRunner, Welcome, PROTOCOL_VERSION,
+};
+
+/// What the fake Runner received, and the sink it answers through.
+#[derive(Default)]
+pub(super) struct FakeEnd {
+    pub(super) requests: Mutex<Vec<RunnerRequest>>,
+    pub(super) others: Mutex<Vec<ToRunner>>,
+    pub(super) inbound: Mutex<Option<Arc<dyn FrameSink>>>,
+    pub(super) reachable: Mutex<bool>,
+    pub(super) assign_to: Mutex<Option<String>>,
+    pub(super) panics: Mutex<bool>,
+    /// The Runs the core told the provider to forget.
+    pub(super) forgotten: Mutex<Vec<String>>,
+    /// The link hands every frame to a tokio task that answers it, as a
+    /// provider with a writer task does.
+    pub(super) through_tokio: Mutex<bool>,
+}
+
+impl FakeEnd {
+    fn new() -> Arc<Self> {
+        let end = Arc::new(Self::default());
+        *end.reachable.lock().unwrap() = true;
+        *end.assign_to.lock().unwrap() = Some("r1".into());
+        end
+    }
+
+    fn answer(&self, request: &RunnerRequest) -> Reply {
+        match request {
+            RunnerRequest::Hello(_) => Reply::ok(Welcome {
+                protocol: PROTOCOL_VERSION,
+                runner: "fake".into(),
+            }),
+            RunnerRequest::PrepareRun(p) => Reply::ok(RunPrepared {
+                workspace_root: PathBuf::from("/runner").join(&p.run_id),
+            }),
+            RunnerRequest::LaunchNode(c) => Reply::ok(Sequenced {
+                seq: 1,
+                event: RunnerEvent::NodeLaunched {
+                    key: c.key.clone(),
+                    base_sha: None,
+                },
+            }),
+            RunnerRequest::Inventory { candidates } => Reply::ok(
+                candidates
+                    .iter()
+                    .map(|(k, _)| crate::domain::contract::LiveAttempt {
+                        key: k.clone(),
+                        session_alive: false,
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            _ => Reply::ok(()),
+        }
+    }
+
+    pub(super) fn send_from_runner(&self, message: FromRunner) {
+        let inbound = self.inbound.lock().unwrap().clone().unwrap();
+        inbound.frame(to_frame(&message));
+    }
+}
+
+pub(super) struct FakeLink(Arc<FakeEnd>);
+
+impl FrameLink for FakeLink {
+    fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
+        match from_frame::<ToRunner>(frame) {
+            Ok(ToRunner::Request { id, request }) => {
+                let reply = self.0.answer(&request);
+                self.0.requests.lock().unwrap().push(*request);
+                self.0.send_from_runner(FromRunner::Reply { id, reply });
+            }
+            Ok(other) => self.0.others.lock().unwrap().push(other),
+            Err(e) => panic!("{e}"),
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct FakeProvider(Arc<FakeEnd>);
+
+impl RunnerProvider for FakeProvider {
+    fn assign(&self, _request: &AssignmentRequest) -> Assignment {
+        if *self.0.panics.lock().unwrap() {
+            panic!("the provider panics");
+        }
+        match self.0.assign_to.lock().unwrap().clone() {
+            Some(id) => Assignment::Runner(RunnerId::new(id)),
+            None => Assignment::Embedded,
+        }
+    }
+
+    fn open_link(
+        &self,
+        _runner: &RunnerId,
+        inbound: Arc<dyn FrameSink>,
+    ) -> Result<Box<dyn FrameLink>, String> {
+        if !*self.0.reachable.lock().unwrap() {
+            return Err("unreachable".into());
+        }
+        *self.0.inbound.lock().unwrap() = Some(inbound);
+        if *self.0.through_tokio.lock().unwrap() {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<RunnerFrame>();
+            let writer = FakeLink(self.0.clone());
+            tokio::runtime::Handle::current().spawn(async move {
+                while let Some(frame) = rx.recv().await {
+                    let _ = writer.send(frame);
+                }
+            });
+            return Ok(Box::new(TokioLink(tx)));
+        }
+        Ok(Box::new(FakeLink(self.0.clone())))
+    }
+
+    fn forget(&self, run_id: &str) {
+        self.0.forgotten.lock().unwrap().push(run_id.to_string());
+    }
+}
+
+/// A link whose `send` only wakes the task that writes.
+pub(super) struct TokioLink(tokio::sync::mpsc::UnboundedSender<RunnerFrame>);
+
+impl FrameLink for TokioLink {
+    fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
+        self.0.send(frame).map_err(|e| LinkDown(e.to_string()))
+    }
+}
+
+pub(super) struct EchoApi;
+
+impl AgentApi for EchoApi {
+    fn call(&self, call: AgentCall) -> BoxFuture<'static, AgentReply> {
+        Box::pin(async move {
+            AgentReply {
+                id: call.id,
+                status: 200,
+                headers: vec![],
+                body: call.path.into_bytes(),
+            }
+        })
+    }
+}
+
+pub(super) struct World {
+    pub(super) end: Arc<FakeEnd>,
+    pub(super) registry: Arc<RunnerRegistry>,
+    pub(super) events: tokio::sync::mpsc::UnboundedReceiver<Sequenced>,
+    pub(super) repo: tempfile::TempDir,
+}
+
+/// A registry over an embedded Runner and the fake provided one, and a
+/// repository with an `origin`.
+pub(super) fn world() -> World {
+    let end = FakeEnd::new();
+    let (tx, events) = tokio::sync::mpsc::unbounded_channel();
+    let local: Arc<dyn Runner> = runner(Arc::new(FakeTmux::default()), Arc::new(Discard));
+    let wiring = RemoteWiring {
+        local: local.clone(),
+        provider: Arc::new(FakeProvider(end.clone())),
+        api: Arc::new(EchoApi),
+        git: Arc::new(DaemonCredentials),
+        events: tx,
+        runtime: tokio::runtime::Handle::current(),
+        daemon_port: 7000,
+        timeouts: RemoteTimeouts {
+            heartbeat: Duration::from_millis(300),
+            ..RemoteTimeouts::default()
+        },
+    };
+    let connector: Arc<dyn RunnerConnector> = Arc::new(wiring.clone());
+    let registry = RunnerRegistry::new(local, Some(wiring.provider.clone()), Some(connector));
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q"]);
+    git(repo.path(), &["remote", "add", "origin", "/nowhere.git"]);
+    World {
+        end,
+        registry,
+        events,
+        repo,
+    }
+}
+
+pub(super) fn git(dir: &Path, args: &[&str]) {
+    let ok = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+pub(super) fn command(run: &str, working_dir: PathBuf, prompt: String) -> NodeCommand {
+    NodeCommand {
+        key: AttemptKey::new(run, "n", 1, 1),
+        session: format!("pdo-{run}-n-iter-1"),
+        repo: "/repo".into(),
+        branch: None,
+        secondary_repos: vec![],
+        profile: None,
+        skills: vec![],
+        working_dir,
+        prompt,
+        tail: NodeTail::Script {
+            timeout_secs: 1,
+            env: vec![],
+        },
+        sandbox: None,
+        turn_end_hook: false,
+        session_env: vec![],
+    }
+}
+
+/// Assign `run`, then restore it as cloned under `/runner/<run>` (what the
+/// clone at creation would record).
+pub(super) fn assigned(w: &World, run: &str) {
+    let affectation = w
+        .registry
+        .assign(&AssignmentRequest::new(run), w.repo.path());
+    assert_eq!(affectation.runner, Some(RunnerId::new("r1")));
+    w.registry.restore(
+        run,
+        &RunnerId::new("r1"),
+        w.repo.path(),
+        &PathBuf::from("/runner").join(run),
+    );
+}

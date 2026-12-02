@@ -163,6 +163,19 @@ pub enum EventKind {
     /// edited its list, so those payloads stay byte-identical. Wire form:
     /// `"run_repos_edited"`.
     RunReposEdited,
+    /// Where the Run runs (CORE-388): the Affectation a Runner provider
+    /// answered, appended once the Run's workspace is cloned there, and again
+    /// when a node of a Run whose Runner was lost is relaunched elsewhere.
+    /// Payload: `runner` (the provider's name of the Runner, `null` for the
+    /// embedded one), `runner_name` (how the provider names it to people,
+    /// absent before API 0.41's `runner_name`), `workspace_root` (where it
+    /// cloned the Run), and on a relaunch `relaunch_of`. Projects
+    /// `RunState::runner`, `runner_name` and `runner_workspace`; the last one
+    /// wins. Absent from every Run
+    /// on the embedded Runner without a provider, and from every journal
+    /// written before Affectations existed: those read as embedded. Wire
+    /// form: `"run_assigned"`.
+    RunAssigned,
     /// Informational (#410): a sandboxed Run's image is being prepared (pull/build)
     /// at the head of the detached prep task, before the first session spawns. Emitted
     /// only on the create path and only when the resolved mode is `full`/`minimal` (the

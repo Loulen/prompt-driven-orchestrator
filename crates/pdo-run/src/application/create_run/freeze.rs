@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 
 use axum::http::StatusCode;
 use pdo_sandbox::domain::image::ProfileImage;
-use pdo_workspace::adapters::fs::provisioner;
 use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, ScopedRules};
 use tracing::error;
 
@@ -43,7 +42,10 @@ pub(super) async fn provisioning(
         }
     };
     let plan =
-        match provisioner::resolve_at_git_ref(&target.run_repo_root, &rules, &target.source_ref) {
+        match state
+            .runner()
+            .resolve_provisioning(&target.run_repo_root, &rules, &target.source_ref)
+        {
             Ok(plan) if plan.conflicts.is_empty() => plan,
             Ok(plan) => {
                 let conflict = &plan.conflicts[0];

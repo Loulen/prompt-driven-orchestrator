@@ -62,6 +62,7 @@
 mod capabilities;
 mod claude;
 mod copilot;
+mod dialogs;
 mod injection;
 mod pi;
 mod question;
@@ -75,6 +76,9 @@ use pi::PI_PROBES;
 
 pub use capabilities::{
     can_cost, can_measure_context, capabilities, observed_identity_source, Capabilities,
+};
+pub use dialogs::{
+    blocking_dialog, has_blocking_dialogs, shown_dialog, HarnessDialog, CLAUDE_DIALOGS,
 };
 pub use injection::{
     session_settings, settings_hole_takes_claude_file, staging_set_absence_note,
@@ -151,6 +155,11 @@ pub trait HarnessProbes: Sync {
     /// armed: the agent asks in text, the keystroke lifts the wait). CORE-349.
     fn question_tool(&self) -> Option<QuestionTool> {
         None
+    }
+    /// The dialogs this harness may block on at start, which only a person
+    /// may answer (CORE-400). Empty by default: nothing is recognized.
+    fn blocking_dialogs(&self) -> &'static [HarnessDialog] {
+        &[]
     }
 
     // These are the methods a generic consumer actually calls. The default is

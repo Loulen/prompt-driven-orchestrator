@@ -1,7 +1,7 @@
 //! The **declared wait** (#588 / ADR-0069 §1): a node is `awaiting_user` when its
 //! agent says so — never inferred from a spawn or from a silence.
 //!
-//! Four doors into the wait, one out by keystroke:
+//! Five doors into the wait, one out by keystroke:
 //! - `pdo wait-user [--message "<question>"] [--option "<choice>"]… [--multi]`
 //!   → cause `declared`; accepted on **any** node holding a live session,
 //!   interactive or not (a node stuck on a question becomes visible, #290);
@@ -16,6 +16,9 @@
 //!   fin de tour d'un nœud interactif déclare l'attente », amends ADR-0069);
 //!   never over a wait already declared, never on a non-interactive node.
 //! - the orchestrator binding marker (ADR-0064) keeps its own `children_pending`.
+//! - the watch of the harness dialogs (CORE-400) → cause `harness_dialog`: the
+//!   harness blocks on a dialog at start; the dialog leaving the screen lifts it
+//!   too.
 //! - **Out**: an Enter key that crossed the UI's PTY bridge after at least one
 //!   typed byte since the declaration ([`classify_input`]) appends `NodeResumed`;
 //!   the completion release (ADR-0068) keeps its own event. Arrow keys, scroll,
@@ -32,6 +35,9 @@ pub const CAUSE_DECLARED: &str = "declared";
 /// The daemon declared it on a refused unreleased completion (ADR-0068).
 pub const CAUSE_COMPLETION_NOT_RELEASED: &str = "completion_not_released";
 
+/// The daemon declared it on its harness's blocking dialog (CORE-400): the
+/// answer typed in the terminal lifts it, as the dialog leaving the screen does.
+pub const CAUSE_HARNESS_DIALOG: &str = "harness_dialog";
 /// The harness signalled the turn end of an interactive node (CORE-364).
 pub const CAUSE_TURN_ENDED: &str = "turn_ended";
 
@@ -286,9 +292,9 @@ pub fn plan_turn_end(node: &NodeWaitFacts, iter: i64) -> Option<serde_json::Valu
 }
 
 /// Whether a keystroke may lift the wait `(node, iter)` shows: the node awaits
-/// on its latest iteration, on a declared, turn-end or refused-completion cause
-/// (a marker with no cause counts as declared). Never a `children_pending`
-/// marker (the orchestrator gave its turn back, ADR-0064).
+/// on its latest iteration, on a declared, turn-end, refused-completion or
+/// harness-dialog cause (a marker with no cause counts as declared). Never a
+/// `children_pending` marker (the orchestrator gave its turn back, ADR-0064).
 pub fn liftable(node: &NodeWaitFacts, iter: i64) -> bool {
     if node.iter != iter || !node.awaiting {
         return false;
@@ -297,6 +303,7 @@ pub fn liftable(node: &NodeWaitFacts, iter: i64) -> bool {
         a.cause == CAUSE_DECLARED
             || a.cause == CAUSE_TURN_ENDED
             || a.cause == CAUSE_COMPLETION_NOT_RELEASED
+            || a.cause == CAUSE_HARNESS_DIALOG
     })
 }
 
@@ -786,6 +793,10 @@ mod tests {
             &started(1, marker(CAUSE_COMPLETION_NOT_RELEASED)),
             1
         ));
+        assert!(
+            liftable(&started(1, marker(CAUSE_HARNESS_DIALOG)), 1),
+            "the answer typed to a harness's dialog (CORE-400)"
+        );
         assert!(liftable(&started(1, marker(CAUSE_TURN_ENDED)), 1));
         assert!(!liftable(&started(1, marker("children_pending")), 1));
         assert!(
@@ -816,6 +827,10 @@ mod tests {
             1
         ));
         assert!(!answer_liftable(&started(1, marker("children_pending")), 1));
+        assert!(!answer_liftable(
+            &started(1, marker(CAUSE_HARNESS_DIALOG)),
+            1
+        ));
         assert!(!answer_liftable(&started(2, marker(CAUSE_DECLARED)), 1));
         assert!(!answer_liftable(&started(1, None), 1), "a running node");
     }

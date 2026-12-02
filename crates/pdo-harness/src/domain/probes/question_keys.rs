@@ -41,6 +41,17 @@ pub const OTHER_MAX_CHARS: usize = 2000;
 
 const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
+/// The keys an answer presses, by their tmux name.
+const KEYS: [&str; 11] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Down", "Enter"];
+
+impl Keystroke {
+    /// The key named `name` when an answer may press it: how a keystroke
+    /// crosses a process boundary by name and comes back a [`Keystroke::Key`].
+    pub fn named(name: &str) -> Option<Keystroke> {
+        KEYS.iter().find(|k| **k == name).map(|k| Keystroke::Key(k))
+    }
+}
+
 impl QuestionDialog {
     /// The keystrokes that answer `questions` with `answers` in this dialog,
     /// or why the answers do not fit the questions (nothing is typed then).
@@ -195,6 +206,8 @@ mod tests {
     #[test]
     fn a_lone_single_choice_is_one_digit_and_closes_the_dialog() {
         assert_eq!(keys(&[question(3, false)], &[pick(&[2])]), vec![Key("3")]);
+        assert_eq!(Keystroke::named("Down"), Some(Key("Down")));
+        assert_eq!(Keystroke::named("C-c"), None);
     }
 
     #[test]

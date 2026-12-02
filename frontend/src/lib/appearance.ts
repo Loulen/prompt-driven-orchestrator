@@ -136,6 +136,7 @@ export const ELEMENT_DEFAULTS: ElementDeviations = {
   "run.info.harness": true,
   "run.info.repo": true,
   "run.info.sandbox": true,
+  "run.info.runner": true,
   "run.info.started": true,
   "run.info.trigger": true,
   "run.info.external-source": true,

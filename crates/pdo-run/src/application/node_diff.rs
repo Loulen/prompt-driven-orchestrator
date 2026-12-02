@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use crate::application::events::load_projected;
 use crate::application::paths::effective_repo_root;
 use crate::Runs;
-use pdo_workspace::adapters::git::worktrees::sub_worktree_branch;
+use pdo_workspace::domain::worktree_layout::sub_worktree_branch;
 
 /// The diff of a node's own branch against the Run's (a read: it asks no
 /// authorization).
@@ -45,11 +45,7 @@ pub async fn node_diff(state: &Runs, run_id: String, node_id: String) -> Respons
     // the *reading* surface).
     // #748: same repository as `run_diff` — the Run's effective repo, not the cwd.
     let repo = effective_repo_root(state, &run_state);
-    let output = match std::process::Command::new("git")
-        .args(["diff", &left, &right, "--", ".", ":(exclude).pdo/"])
-        .current_dir(&repo)
-        .output()
-    {
+    let output = match state.runner().diff(&repo, &left, &right) {
         Ok(o) => o,
         Err(e) => {
             return (
@@ -60,18 +56,20 @@ pub async fn node_diff(state: &Runs, run_id: String, node_id: String) -> Respons
         }
     };
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("unknown revision") || stderr.contains("not a git repository") {
-            return (StatusCode::NOT_FOUND, "node branch not found").into_response();
-        }
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("git diff failed: {stderr}"),
-        )
-            .into_response();
+    match output {
+        Ok(diff) => (StatusCode::OK, diff).into_response(),
+        Err(stderr) => git_failure(&stderr),
     }
+}
 
-    let diff = String::from_utf8_lossy(&output.stdout);
-    (StatusCode::OK, diff.into_owned()).into_response()
+/// A failed `git diff`: an unknown ref is a 404, anything else a 500.
+fn git_failure(stderr: &str) -> Response {
+    if stderr.contains("unknown revision") || stderr.contains("not a git repository") {
+        return (StatusCode::NOT_FOUND, "node branch not found").into_response();
+    }
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        format!("git diff failed: {stderr}"),
+    )
+        .into_response()
 }

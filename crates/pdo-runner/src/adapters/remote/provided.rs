@@ -1,0 +1,247 @@
+//! What only a provided Runner does: clone a Run, relay its completions,
+//! its terminals, its loss.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::anyhow;
+use pdo_extension_api::{Actor, RunnerId};
+use pdo_session::application::ports::{RemoteTerminal, Tmux};
+use tracing::{info, warn};
+
+use super::{RemoteRunner, RunOnRunner};
+use crate::adapters::files;
+use crate::application::registry::ProvidedRunner;
+use crate::application::BoxFuture;
+use crate::domain::contract::{
+    AgentReply, PrepareRun, RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner,
+};
+use crate::domain::placement::Placement;
+
+impl ProvidedRunner for RemoteRunner {
+    fn id(&self) -> &RunnerId {
+        &self.id
+    }
+
+    fn can_host(&self, repo: &Path) -> Result<(), String> {
+        files::push_url(repo).map(|_| ()).ok_or_else(|| {
+            format!(
+                "{} has no `origin` remote: the Run's branch could not be pushed",
+                repo.display()
+            )
+        })
+    }
+
+    fn adopt(&self, run_id: &str, actor: Option<Actor>) {
+        self.state().runs.insert(
+            run_id.to_string(),
+            RunOnRunner {
+                actor,
+                ..Default::default()
+            },
+        );
+    }
+
+    fn drop_affectation(&self, run_id: &str) {
+        self.state().runs.remove(run_id);
+    }
+
+    fn unpush_run(&self, run_id: &str, daemon_root: &Path) {
+        let Some(url) = self.run_url(run_id) else {
+            return;
+        };
+        let branch = format!("pdo/run-{run_id}");
+        let env = self.git_env(run_id, &url, false);
+        match files::delete_remote_branch(daemon_root, &url, &branch, &env) {
+            Ok(()) => info!("run {run_id}: not created; its branch {branch} deleted from {url}"),
+            Err(e) => warn!("run {run_id}: not created; its branch {branch} left on {url}: {e:#}"),
+        }
+    }
+
+    fn restore(&self, run_id: &str, daemon_root: &Path, workspace_root: &Path) {
+        let mut state = self.state();
+        let run = state.runs.entry(run_id.to_string()).or_default();
+        run.placement = Some(Placement::new(daemon_root, workspace_root));
+        run.url = files::push_url(daemon_root);
+    }
+
+    fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {
+        self.placement(run_id).ok().map(|p| p.runner_root)
+    }
+
+    fn apply_completion(&self, event: &Sequenced) -> BoxFuture<'_, Option<u16>> {
+        let RunnerEvent::CompletionRequested { key, call, files } = &event.event else {
+            return Box::pin(async { None });
+        };
+        let (key, call, blobs) = (key.clone(), call.clone(), files.clone());
+        Box::pin(async move {
+            match self.placement(&key.run_id) {
+                Ok(p) => {
+                    if let Err(e) = files::write_confined(
+                        &p.daemon_root,
+                        &super::mirror::artifacts_of(&key.run_id),
+                        &blobs,
+                    ) {
+                        warn!("{key}: the outputs of its completion were not mirrored: {e:#}");
+                    }
+                }
+                Err(e) => warn!("{key}: {e:#}"),
+            }
+            let call = call?;
+            let id = call.id;
+            let mut reply = self.wiring.api.call(call).await;
+            reply.id = id;
+            let status = reply.status;
+            self.send(&ToRunner::AgentReply(reply));
+            Some(status)
+        })
+    }
+
+    fn answer_duplicate(&self, event: &Sequenced) {
+        if let RunnerEvent::CompletionRequested {
+            call: Some(call), ..
+        } = &event.event
+        {
+            self.send(&ToRunner::AgentReply(AgentReply {
+                id: call.id,
+                status: 200,
+                headers: vec![("content-type".into(), "application/json".into())],
+                body: br#"{"ok":true,"already_applied":true}"#.to_vec(),
+            }));
+        }
+    }
+
+    fn tmux(&self) -> Arc<dyn Tmux> {
+        Arc::new(self.remote_tmux())
+    }
+
+    fn open_terminal(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal> {
+        let link = self.link().ok()?;
+        let (tx, rx) = tokio::sync::mpsc::channel(256);
+        let stream = {
+            let mut state = self.state();
+            let stream = state.next_stream;
+            state.next_stream += 1;
+            state.streams.insert(stream, tx);
+            stream
+        };
+        self.notify(
+            &link,
+            RunnerRequest::TerminalOpen {
+                stream,
+                session: session.to_string(),
+                cols,
+                rows,
+            },
+        );
+        let (input, resize, close) = (self.me.clone(), self.me.clone(), self.me.clone());
+        Some(RemoteTerminal {
+            output: rx,
+            input: Box::new(move |bytes: &[u8]| {
+                input.upgrade().is_some_and(|r| {
+                    r.send(&ToRunner::TerminalInput {
+                        stream,
+                        bytes: bytes.to_vec(),
+                    })
+                })
+            }),
+            resize: Box::new(move |cols, rows| {
+                if let Some(r) = resize.upgrade() {
+                    r.send(&ToRunner::TerminalResize { stream, cols, rows });
+                }
+            }),
+            close: Box::new(move || {
+                if let Some(r) = close.upgrade() {
+                    r.state().streams.remove(&stream);
+                    r.send(&ToRunner::TerminalClose { stream });
+                }
+            }),
+        })
+    }
+
+    fn mark_lost(&self, detail: &str) {
+        let (link, pending) = {
+            let mut state = self.state();
+            state.lost = Some(detail.to_string());
+            state.streams.clear();
+            (state.link.take(), std::mem::take(&mut state.pending))
+        };
+        if let Some(link) = link {
+            link.close();
+        }
+        for (_, pending) in pending {
+            pending.answer(crate::domain::contract::Reply::err(format!(
+                "the Runner `{}` was declared lost: {detail}",
+                self.name
+            )));
+        }
+    }
+
+    fn is_lost(&self) -> bool {
+        self.state().lost.is_some()
+    }
+
+    fn take_over(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        secondaries: &[(PathBuf, PathBuf, String)],
+    ) -> anyhow::Result<()> {
+        let url = files::push_url(daemon_root).ok_or_else(|| {
+            anyhow!(
+                "{} has no `origin` to clone the Run from",
+                daemon_root.display()
+            )
+        })?;
+        let branch = format!("pdo/run-{run_id}");
+        let worktree =
+            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
+        // The mirror was reset to the last pushed commit: the Runner starts
+        // from it too, even from a clone it kept.
+        let head = self.wiring.local.rev_parse(&worktree, "HEAD");
+        let value = self.request(
+            RunnerRequest::PrepareRun(PrepareRun {
+                run_id: run_id.to_string(),
+                clone_url: url.clone(),
+                branch,
+                fork_sha: head.clone(),
+                git_env: self.git_env(run_id, &url, true),
+                identity: Default::default(),
+                reset_to: head,
+            }),
+            self.wiring.timeouts.long,
+        )?;
+        let prepared: RunPrepared = serde_json::from_value(value)?;
+        let placement = Placement::new(daemon_root, prepared.workspace_root);
+        {
+            let mut state = self.state();
+            let run = state.runs.entry(run_id.to_string()).or_default();
+            run.placement = Some(placement.clone());
+            run.url = Some(url);
+        }
+        for (repo, snapshot, sha) in secondaries {
+            let url = files::secondary_url(repo, sha);
+            self.request(
+                RunnerRequest::CreateSecondarySnapshot {
+                    git_env: self.git_env(run_id, &url, true),
+                    url,
+                    dest: placement.to_runner(snapshot),
+                    sha: sha.clone(),
+                },
+                self.wiring.timeouts.long,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {
+        let Some(url) = files::push_url(daemon_root) else {
+            return Ok(None);
+        };
+        let env = self.git_env(run_id, &url, false);
+        let worktree =
+            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
+        let branch = format!("pdo/run-{run_id}");
+        files::follow_branch(&worktree, &url, &branch, &env).map(Some)
+    }
+}

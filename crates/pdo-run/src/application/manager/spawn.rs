@@ -8,9 +8,10 @@ use tracing::{error, info, warn};
 use crate::application::events::{emit_run_event, reload_run_state};
 use crate::application::node::prompt::{build_manager_prompt, with_first_message, RunNameHint};
 use crate::application::paths::effective_repo_root;
-use crate::application::sandbox::{sandbox_home_roots, stage_harness_set, SandboxExec};
+use crate::application::sandbox::stage_harness_set;
 use crate::domain::event::EventKind;
 use crate::Runs;
+use pdo_runner::domain::contract::{AttemptKey, NodeCommand, NodeTail, SandboxSpec};
 
 /// Spawn the Run's Pipeline Manager session, started by `started_by`: the
 /// Actor whose gesture starts it, or `None` when it starts with the Run, which
@@ -33,6 +34,8 @@ pub async fn spawn_manager_session(
     started_by: Option<Actor>,
     first_message: Option<&str>,
 ) {
+    // CORE-388: off a lost Runner before the manager is launched there.
+    Box::pin(state.move_off_a_lost_runner(run_id)).await;
     // The URL must be reachable from the side this manager runs on. A sandboxed
     // manager execs into the Run's container, where `localhost` is the container, so a
     // host URL makes every `curl` of its own preamble hit nothing and the manager
@@ -107,9 +110,7 @@ pub async fn spawn_manager_session(
     let manager_harness_name = manager_combo.harness.clone();
     // Resolve against the DISK TIER, through the same registry the node spawns use,
     // so "this Run runs on X" holds even when X is a user-declared harness.
-    let harness_home_root = sandbox_home_roots(state)
-        .map(|(home, _)| home)
-        .unwrap_or_default();
+    let harness_home_root = state.runner().host_home();
     let manager_harness = pdo_harness::adapters::descriptor_file::load(&harness_home_root)
         .resolve(&manager_harness_name)
         .unwrap_or_else(|| {
@@ -135,48 +136,43 @@ pub async fn spawn_manager_session(
         }
         _ => Vec::new(),
     };
-    // The manager runs inside the Run's container too when sandboxed.
-    let sandbox = sandboxed.then(|| {
-        SandboxExec::new(
-            state.docker_cmd_override.as_deref(),
-            run_id,
-            &session_name,
-            worktree_dir,
-            &manager_set_env,
-        )
-    });
     // Reservation before spawn (ADR-0038, extended to every path): the durable
     // event lands FIRST, the tmux spawn after. The projection ignores this kind —
     // the wire's `has_manager` stays an observed tmux fact, so a spawn that fails
     // after the reservation reads `false`, not `true`.
     emit_run_event(state, run_id, EventKind::ManagerStarted, None).await;
-    if let Err(e) = pdo_session::application::launch::spawn(
-        state.tmux(),
-        &session_name,
-        &full_prompt,
-        worktree_dir,
-        run_id,
-        "__manager__",
-        0,
-        state.port,
-        state.tmux_cmd_override.as_deref(),
+    let command = NodeCommand {
+        // The manager owns no Tentative: `__manager__`, iteration 0.
+        key: AttemptKey::new(run_id, "__manager__", 0, 1),
+        session: session_name.clone(),
+        repo: state.repo_root.clone(),
+        branch: Some(format!("pdo/run-{run_id}")),
+        secondary_repos: Vec::new(),
+        profile: None,
+        skills: Vec::new(),
+        working_dir: worktree_dir.to_path_buf(),
+        prompt: full_prompt,
         // No pinned session id: the manager owns no `NodeStarted`, the sweep never
         // probes it and it is never resumed. Resolving nodes by their own id is
         // precisely what stops the manager's transcript, which shares this cwd, from
         // being read as a node's.
-        pdo_session::domain::launch::SessionTail::Agent {
-            harness: &manager_harness,
-            model: manager_combo.model.as_deref(),
-            effort: manager_combo.effort.as_deref(),
+        tail: NodeTail::Agent {
+            harness: Box::new(manager_harness),
+            model: manager_combo.model.clone(),
+            effort: manager_combo.effort.clone(),
             session_id: None,
         },
-        sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
+        // The manager runs inside the Run's container too when sandboxed.
+        sandbox: sandboxed.then_some(SandboxSpec {
+            set_env: manager_set_env,
+        }),
         // The manager is an infra session, not a pipeline node — it never calls
         // `pdo complete`, so it gets no turn-end `Stop` hook.
-        false,
+        turn_end_hook: false,
         // What the extensions give the session of whoever starts it (API 0.13).
-        &crate::application::node::extension_launch::env_pairs(&extension),
-    ) {
+        session_env: crate::application::node::extension_launch::env_pairs(&extension),
+    };
+    if let Err(e) = state.runner().launch_infra_session(&command) {
         error!("failed to spawn manager tmux session: {e}");
     } else {
         info!("Spawned manager session: {session_name}");

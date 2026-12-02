@@ -38,6 +38,12 @@ impl DaemonHandle {
         run_stale_detection_supervised(&self.run).await;
     }
 
+    /// Run one pass of the harness dialog watch synchronously (CORE-400),
+    /// instead of racing its background tick.
+    pub async fn run_harness_dialog_tick(&self) {
+        pdo_run::application::harness_dialog::watch_dialogs(&self.run).await;
+    }
+
     /// Measure the Runs' footprints on the disk synchronously, instead of
     /// racing the 5 min background loop (the Santé du disque). A measure
     /// already running (the boot one) is waited out, then this one runs.

@@ -11,7 +11,7 @@ use pdo_kernel::authorization::Denied;
 use pdo_kernel::Actor;
 use pdo_session::domain::declared_wait::{live_target, WaitRefusal};
 use pdo_session::domain::names::node_session_name;
-use pdo_workspace::adapters::git::worktrees::worktree_dir_for_run;
+use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 use pdo_workspace::domain::worktree_layout::RUN_ARTIFACTS_RELATIVE;
 
 use crate::application::events::load_events;
@@ -81,8 +81,8 @@ impl Runs {
         let iter = live_target(facts.as_ref(), iter)
             .map_err(|(refusal, iter)| ImportError::Session(refusal, iter))?;
         if !self
-            .tmux
-            .session_exists(&node_session_name(run_id, node_id, iter))
+            .runner()
+            .session_alive(&node_session_name(run_id, node_id, iter))
         {
             return Err(ImportError::Session(WaitRefusal::NodeSessionNotLive, iter));
         }

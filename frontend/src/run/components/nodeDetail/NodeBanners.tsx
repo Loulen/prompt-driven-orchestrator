@@ -1,38 +1,138 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { RotateCcw, Square } from "lucide-react";
 import { Button } from "../../../shared/ui/kit";
 import NodeBanner from "./NodeBanner";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { NodeStatus } from "../../../shared/generated/NodeStatus";
 import AwaitingBanner from "./AwaitingBanner";
-import { isOutputValidationFailure } from "../../model/nodeStatus";
+import {
+  abnormalSessionEnd,
+  callFailureTitle,
+  exitedCleanly,
+  deliveryFailureOf,
+  isOutputValidationFailure,
+} from "../../model/nodeStatus";
 import type { NodeGestureRefusals } from "./types";
 
 // The prefix the daemon puts on a merge-back conflict's interruption reason
 // (`merge_conflict: <detail>`, #601).
 const MERGE_CONFLICT_PREFIX = "merge_conflict: ";
+// The prefix of a lost Runner's interruption reason (`runner_lost: <detail>`,
+// CORE-388).
+const RUNNER_LOST_PREFIX = "runner_lost: ";
+// The prefix of a harness whose binary is absent from the Runner or the sandbox
+// image (`harness_binary_missing: <detail>`, #708, CORE-399).
+const HARNESS_MISSING_PREFIX = "harness_binary_missing: ";
+// The prefix of a node whose harness exited on its dialog at start
+// (`harness_dialog_exit: <what it asked>`, CORE-400).
+const HARNESS_DIALOG_EXIT_PREFIX = "harness_dialog_exit: ";
+// The prefix of a node whose delivery failed (`delivery_failed: <detail>`, #654).
+const DELIVERY_FAILED_PREFIX = "delivery_failed: ";
+
+/**
+ * The generic Failed banner's detail. The exit on a harness's dialog says what
+ * was asked and what to do, without its machine code, read whole (FP of
+ * CORE-400); any other reason verbatim, on one line.
+ */
+function failedDetail(reason: string | null | undefined): { text?: string; wrapText: boolean } {
+  if (reason?.startsWith(HARNESS_DIALOG_EXIT_PREFIX)) {
+    return { text: reason.slice(HARNESS_DIALOG_EXIT_PREFIX.length), wrapText: true };
+  }
+  return { text: reason ?? undefined, wrapText: false };
+}
+
+/**
+ * A cause under the banner's line: its first line as the list's item, the rest
+ * (a dead session's last lines, CORE-399) as the terminal showed them.
+ */
+function reasonDetail(reason: string): ReactNode {
+  const [head, ...lines] = reason.split("\n");
+  return (
+    <>
+      <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
+        <li>{head}</li>
+      </ul>
+      {lines.length > 0 && <LastLines text={lines.join("\n")} />}
+    </>
+  );
+}
+
+/**
+ * A dead session's last lines, opened scrolled to the bottom (FP of CORE-399):
+ * the line that says how it ended (« Killed … ») is the last one, a terminal's.
+ */
+function LastLines({ text }: { text: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    const pre = ref.current;
+    if (pre) pre.scrollTop = pre.scrollHeight;
+  }, [text]);
+  return (
+    <pre ref={ref} className="ri-banner__lines" data-testid="interrupted-banner-lines">
+      {text}
+    </pre>
+  );
+}
 
 /**
  * The Interrupted banner's fact and detail. A merge-back conflict is not a dead session:
  * since ADR-0082 no resolver takes it over, so the node parks here with its work
  * in its sub-worktree, and « Session died » sent the reader looking for a crash.
  */
-function interruptedBanner(reason: string | null | undefined): { title: string; text: string; children?: ReactNode } {
+function interruptedBanner(reason: string | null | undefined): {
+  title: string;
+  text?: string;
+  tip?: string;
+  children?: ReactNode;
+} {
   if (reason?.startsWith(MERGE_CONFLICT_PREFIX)) {
     const detail = reason.slice(MERGE_CONFLICT_PREFIX.length);
     return { title: "Merge-back conflict", text: `${detail} · work kept in the node's worktree` };
   }
+  // A lost Runner took its unpushed work with it: the relaunch starts from the
+  // last commit it pushed, so « work presumed intact » would be false.
+  if (reason?.startsWith(RUNNER_LOST_PREFIX)) {
+    return {
+      title: "Runner lost",
+      text: "unpushed work lost · Reopen restarts from the last pushed commit",
+      children: (
+        <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
+          <li>{reason.slice(RUNNER_LOST_PREFIX.length)}</li>
+        </ul>
+      ),
+    };
+  }
+  // No session ever ran (FP of CORE-399): « Session died » sent the reader
+  // looking for one. The fix is the machine's: its binary, then Reopen. Short
+  // enough to stay whole on the line of a 480 px panel, beside Reopen.
+  if (reason?.startsWith(HARNESS_MISSING_PREFIX)) {
+    return {
+      title: "Harness missing",
+      text: "install it, then Reopen",
+      tip: "Harness missing · no session ran · make its binary available on the Runner, then Reopen",
+      children: reasonDetail(reason.slice(HARNESS_MISSING_PREFIX.length)),
+    };
+  }
+  // A delivery that failed is no dead session (CORE-405): its push, refused by
+  // the remote, says so; the work stays where the node left it (ADR-0049).
+  if (reason?.startsWith(DELIVERY_FAILED_PREFIX)) {
+    const detail = reason.slice(DELIVERY_FAILED_PREFIX.length);
+    return {
+      title: callFailureTitle(deliveryFailureOf(detail)),
+      text: "work kept where the node left it",
+      children: reasonDetail(detail),
+    };
+  }
   // The reason goes under the line, whole (FP of CORE-227): on the line, the
   // early-death hint (« it ended within N s of its start; check that its
   // harness is logged in… ») was cut before the half that says what to do.
+  // « work presumed intact » only when established (CORE-405): a harness that
+  // exited cleanly. A session killed, or exited in error, says how it ended; a
+  // session found gone says nothing more than its cause.
   return {
     title: "Session died",
-    text: "work presumed intact",
-    children: reason ? (
-      <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
-        <li>{reason}</li>
-      </ul>
-    ) : undefined,
+    text: exitedCleanly(reason) ? "work presumed intact" : (abnormalSessionEnd(reason) ?? undefined),
+    children: reason ? reasonDetail(reason) : undefined,
   };
 }
 
@@ -227,7 +327,7 @@ export default function NodeBanners({
         <NodeBanner
           tone="failed"
           title="Failed"
-          text={node.failure_reason ?? undefined}
+          {...failedDetail(node.failure_reason)}
           testId="failed-banner"
           actions={failedActions}
         />

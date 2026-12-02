@@ -100,7 +100,7 @@ impl Runs {
             run_id: &run_id,
             node_id: &node_id,
             iter,
-            tmux: state.tmux(),
+            sessions: state.runner(),
         };
 
         let result = node_primitives::stop_node(&params);

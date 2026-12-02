@@ -1,0 +1,239 @@
+//! The daemon's API on the Runner's loopback: every call an agent makes
+//! (`pdo complete`, `pdo wait-user`, `pdo ext …`) is relayed to the daemon
+//! as an [`AgentCall`] and answered with its [`AgentReply`], status, headers
+//! and body untouched — so the exit codes of the CLI are the daemon's.
+//!
+//! A completion (`POST /runs/{run}/nodes/{node}/done`) is more than a call:
+//! it travels as a reliable `CompletionRequested`, with the node's outputs,
+//! kept in the Runner's outbox until the daemon applied it. One asked while
+//! the link is down is applied once it is back; the agent, after
+//! [`RunnerModeOptions::completion_wait`](super::RunnerModeOptions), is told
+//! so (`202`).
+
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::{to_bytes, Body};
+use axum::http::{HeaderName, HeaderValue, Request, Response, StatusCode};
+use tracing::{info, warn};
+
+use super::RunnerSide;
+use crate::adapters::files;
+use crate::domain::contract::{AgentCall, AgentReply, FromRunner, RunnerEvent};
+
+/// The largest body an agent's call may carry through the relay.
+const MAX_BODY: usize = 256 * 1024 * 1024;
+
+/// How long a plain call waits for the daemon.
+const CALL_WAIT: Duration = Duration::from_secs(300);
+
+pub(super) async fn serve(side: Arc<RunnerSide>, listener: tokio::net::TcpListener) {
+    let app = axum::Router::new().fallback(move |request: Request<Body>| {
+        let side = side.clone();
+        async move { relay(side, request).await }
+    });
+    if let Err(e) = axum::serve(listener, app).await {
+        warn!("the agent API relay stopped: {e}");
+    }
+}
+
+async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> {
+    let (parts, body) = request.into_parts();
+    let body = match to_bytes(body, MAX_BODY).await {
+        Ok(b) => b.to_vec(),
+        Err(e) => return plain(StatusCode::BAD_REQUEST, &format!("unreadable body: {e}")),
+    };
+    let id = side.next_call.fetch_add(1, Ordering::Relaxed);
+    let call = AgentCall {
+        id,
+        method: parts.method.to_string(),
+        path: parts
+            .uri
+            .path_and_query()
+            .map(|p| p.to_string())
+            .unwrap_or_else(|| parts.uri.path().to_string()),
+        headers: parts
+            .headers
+            .iter()
+            .filter(|(name, _)| *name != axum::http::header::HOST)
+            .filter_map(|(name, value)| {
+                value
+                    .to_str()
+                    .ok()
+                    .map(|v| (name.as_str().to_string(), v.to_string()))
+            })
+            .collect(),
+        body,
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    side.calls
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, tx);
+
+    let completion = completion_of(&call.method, &call.path);
+    // The sessions a completion untracked: tracked again if it is refused.
+    let mut untracked: Vec<(String, crate::domain::contract::AttemptKey)> = Vec::new();
+    let wait = match &completion {
+        Some((run_id, node_id)) => {
+            let key = side
+                .launched
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&(run_id.clone(), node_id.clone()))
+                .cloned();
+            match key {
+                Some(key) => {
+                    let outputs = side
+                        .run(run_id)
+                        .map(|run| {
+                            let worktree =
+                                pdo_workspace::domain::worktree_layout::worktree_dir_for_run(
+                                    &run.workspace_root,
+                                    run_id,
+                                );
+                            let dir = worktree
+                                .join(".pdo")
+                                .join("artifacts")
+                                .join(node_id)
+                                .join(format!("iter-{}", key.iter));
+                            files::collect(&run.workspace_root, &dir, &|_| true)
+                        })
+                        .unwrap_or_default();
+                    info!(
+                        "{key}: completion asked, relayed with {} file(s)",
+                        outputs.len()
+                    );
+                    // The session may end once its agent asked to complete
+                    // (a script exits): that end is no death.
+                    untracked = side
+                        .untrack_key(&key)
+                        .into_iter()
+                        .map(|session| (session, key.clone()))
+                        .collect();
+                    side.embedded.emit(RunnerEvent::CompletionRequested {
+                        key,
+                        call: Some(call),
+                        files: outputs,
+                    });
+                    side.options.completion_wait
+                }
+                None => {
+                    // A node this Runner never launched: an ordinary call.
+                    side.send(&FromRunner::AgentCall(call));
+                    CALL_WAIT
+                }
+            }
+        }
+        None => {
+            if !side.send(&FromRunner::AgentCall(call)) {
+                side.calls
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&id);
+                return plain(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "the Runner's link to the daemon is down",
+                );
+            }
+            CALL_WAIT
+        }
+    };
+
+    match tokio::time::timeout(wait, rx).await {
+        Ok(Ok(reply)) => {
+            // A refused completion leaves the agent at work: its death is
+            // told again.
+            if !(200..300).contains(&reply.status) {
+                for (session, key) in &untracked {
+                    side.track(session, key);
+                }
+            }
+            response(reply)
+        }
+        _ => {
+            side.calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
+            if completion.is_some() {
+                json(
+                    StatusCode::ACCEPTED,
+                    r#"{"ok":true,"accepted":true,"message":"accepted, applied when the link is back"}"#,
+                )
+            } else {
+                plain(
+                    StatusCode::GATEWAY_TIMEOUT,
+                    "the daemon did not answer through the Runner's link",
+                )
+            }
+        }
+    }
+}
+
+/// The `(run, node)` a completion call is about.
+fn completion_of(method: &str, path: &str) -> Option<(String, String)> {
+    if method != "POST" {
+        return None;
+    }
+    let path = path.split('?').next()?;
+    let rest = path.strip_prefix("/runs/")?;
+    let mut parts = rest.split('/');
+    let run = parts.next()?;
+    (parts.next()? == "nodes").then_some(())?;
+    let node = parts.next()?;
+    (parts.next()? == "done" && parts.next().is_none()).then_some(())?;
+    Some((run.to_string(), node.to_string()))
+}
+
+fn response(reply: AgentReply) -> Response<Body> {
+    let mut response = Response::new(Body::from(reply.body));
+    *response.status_mut() = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::BAD_GATEWAY);
+    for (name, value) in reply.headers {
+        if let (Ok(name), Ok(value)) = (
+            HeaderName::try_from(name.as_str()),
+            HeaderValue::from_str(&value),
+        ) {
+            if name == axum::http::header::CONTENT_LENGTH
+                || name == axum::http::header::TRANSFER_ENCODING
+            {
+                continue;
+            }
+            response.headers_mut().append(name, value);
+        }
+    }
+    response
+}
+
+fn plain(status: StatusCode, message: &str) -> Response<Body> {
+    let mut response = Response::new(Body::from(message.to_string()));
+    *response.status_mut() = status;
+    response
+}
+
+fn json(status: StatusCode, body: &'static str) -> Response<Body> {
+    let mut response = Response::new(Body::from(body));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_post_of_done_is_a_completion() {
+        assert_eq!(
+            completion_of("POST", "/runs/r-1/nodes/n/done?x=1"),
+            Some(("r-1".into(), "n".into()))
+        );
+        assert_eq!(completion_of("GET", "/runs/r/nodes/n/done"), None);
+        assert_eq!(completion_of("POST", "/runs/r/nodes/n/fail"), None);
+        assert_eq!(completion_of("POST", "/runs/r/nodes/n/done/x"), None);
+    }
+}

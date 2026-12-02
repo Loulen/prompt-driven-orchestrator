@@ -307,6 +307,24 @@ pub fn working_dir_for_node(
     }
 }
 
+/// The prompt file of a NodeRun, under its working directory's
+/// `.pdo/prompts` (the launch writes it there).
+pub fn prompt_file_name(node_id: &str, iter: i64) -> String {
+    format!("{node_id}-iter-{iter}.md")
+}
+
+/// Where the daemon keeps the prompt a NodeRun on a Runner that does not
+/// share its disk read (CORE-388): beside the Run's worktree, never inside a
+/// working directory (the mirror has no node sub-worktree).
+pub fn mirrored_prompt_path(repo_root: &Path, run_id: &str, node_id: &str, iter: i64) -> PathBuf {
+    repo_root
+        .join(".pdo")
+        .join("runs")
+        .join(run_id)
+        .join("prompts")
+        .join(prompt_file_name(node_id, iter))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

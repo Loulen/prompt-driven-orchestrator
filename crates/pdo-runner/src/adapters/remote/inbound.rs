@@ -1,0 +1,128 @@
+//! What the Runner sends the daemon: replies, events, agent calls, terminal
+//! output; and the closing of the link.
+
+use std::sync::Weak;
+use std::time::Instant;
+
+use pdo_extension_api::{FrameSink, RunnerFrame};
+use tracing::{debug, warn};
+
+use super::RemoteRunner;
+use crate::domain::contract::wire::from_frame;
+use crate::domain::contract::{FromRunner, Reply, RunnerEvent, Sequenced, ToRunner};
+
+impl RemoteRunner {
+    /// What the Runner sent.
+    pub(super) fn on_frame(&self, frame: RunnerFrame) {
+        let message: FromRunner = match from_frame(frame) {
+            Ok(m) => m,
+            Err(e) => {
+                warn!("runner `{}`: {e}", self.name);
+                return;
+            }
+        };
+        match message {
+            FromRunner::Reply { id, reply } => {
+                let pending = self.state().pending.remove(&id);
+                if let Some(pending) = pending {
+                    pending.answer(reply);
+                }
+            }
+            FromRunner::Event(event) => self.on_event(event),
+            FromRunner::AgentCall(call) => {
+                let api = self.wiring.api.clone();
+                let me = self.me.clone();
+                self.wiring.runtime.spawn(async move {
+                    let reply = api.call(call).await;
+                    if let Some(me) = me.upgrade() {
+                        me.send(&ToRunner::AgentReply(reply));
+                    }
+                });
+            }
+            FromRunner::TerminalOutput { stream, bytes } => {
+                let tx = self.state().streams.get(&stream).cloned();
+                if let Some(tx) = tx {
+                    if tx.try_send(bytes).is_err() {
+                        debug!("runner `{}`: terminal stream {stream} lagging", self.name);
+                    }
+                }
+            }
+            FromRunner::TerminalClosed { stream } => {
+                self.state().streams.remove(&stream);
+            }
+        }
+    }
+
+    fn on_event(&self, mut event: Sequenced) {
+        // Its causes name the Runner as its provider does, not as it named
+        // itself (CORE-405).
+        if let RunnerEvent::SessionEnded { reason, .. } | RunnerEvent::LaunchFailed { reason, .. } =
+            &mut event.event
+        {
+            *reason = self.as_shown(reason);
+        }
+        match &event.event {
+            RunnerEvent::Heartbeat => self.state().probes.beat(Instant::now()),
+            RunnerEvent::SessionsProbe { sessions } => {
+                self.state().probes.report(sessions.clone(), Instant::now());
+            }
+            RunnerEvent::TerminalOutput { .. }
+            | RunnerEvent::TokenUsage { .. }
+            | RunnerEvent::SessionState { .. } => {
+                debug!("runner `{}`: {}", self.name, event.event.kind());
+            }
+            _ if event.event.key().is_some() => {
+                let _ = self.wiring.events.send(event);
+            }
+            _ => debug!("runner `{}`: {} ignored", self.name, event.event.kind()),
+        }
+    }
+
+    /// The link closed: every reply awaited fails, every terminal ends.
+    pub(super) fn on_closed(&self, generation: u64, detail: &str) {
+        let pending = {
+            let mut state = self.state();
+            state.closed_generation = state.closed_generation.max(generation);
+            if state.generation != generation {
+                return;
+            }
+            state.link = None;
+            state.streams.clear();
+            std::mem::take(&mut state.pending)
+        };
+        warn!("runner link to `{}` closed: {detail}", self.name);
+        for (_, pending) in pending {
+            pending.answer(Reply::err(format!(
+                "the link to the Runner closed: {detail}"
+            )));
+        }
+    }
+}
+
+/// A reply's value, or its error.
+pub(super) fn answer(reply: Reply) -> anyhow::Result<serde_json::Value> {
+    match reply {
+        Reply::Ok { value } => Ok(value),
+        Reply::Err { message } => Err(anyhow::anyhow!(message)),
+    }
+}
+
+/// What the extension hands the daemon from the Runner.
+pub(super) struct Inbound {
+    pub(super) runner: Weak<RemoteRunner>,
+    pub(super) generation: u64,
+}
+
+impl FrameSink for Inbound {
+    fn frame(&self, frame: RunnerFrame) {
+        if let Some(runner) = self.runner.upgrade() {
+            runner.on_frame(frame);
+        }
+    }
+
+    fn closed(&self, detail: &str) {
+        if let Some(runner) = self.runner.upgrade() {
+            runner.on_closed(self.generation, detail);
+        }
+    }
+}

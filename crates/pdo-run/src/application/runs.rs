@@ -10,8 +10,8 @@ use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::event_bus::EventBus;
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation};
+use pdo_runner::application::{Runner, RunnerLink, RunnerRegistry};
 use pdo_sandbox::application::ports::SandboxProfileRepository;
-use pdo_session::application::ports::Tmux;
 use pdo_session::application::session_ledger::SessionLedger;
 
 use super::append_event::AppendEvent;
@@ -38,8 +38,10 @@ pub struct RunsPorts {
     /// What a Run's detail reads from disk (`adapters::disk_live_facts`).
     pub live_facts: Arc<dyn LiveFacts>,
     pub managers: Arc<dyn ManagerSessions>,
-    /// tmux on this daemon's private socket (the session context's port).
-    pub tmux: Arc<dyn Tmux>,
+    /// The Runners that execute the Runs (CORE-387, CORE-388): the embedded
+    /// one and those an extension provides, each Run on one of them. The run
+    /// context reaches tmux, git and Docker only through them, over one link.
+    pub runners: Arc<RunnerRegistry>,
     /// The live sessions as the extensions are told about them (the session
     /// context's ledger, CORE-61): a Run announces each session it starts.
     pub sessions: Arc<SessionLedger>,
@@ -87,12 +89,6 @@ pub struct RunsOptions {
     /// The daemon's repo root (its cwd): the default repository of a Run
     /// that names none.
     pub repo_root: PathBuf,
-    /// Replaces the harness tail of a node session (per-daemon test seam).
-    pub tmux_cmd_override: Option<String>,
-    /// Replaces the `docker` binary of the sandbox wiring (per-daemon test seam).
-    pub docker_cmd_override: Option<String>,
-    /// Replaces `$HOME` for the sandbox staging and the harness descriptors.
-    pub sandbox_home_override: Option<PathBuf>,
     /// Debug-only: the first stale sweep panics (see [`Runs::arm_stale_panic`]).
     pub panic_on_stale_sweep: bool,
     /// Debug-only: the first spawn panics in its post-worktree span.
@@ -109,7 +105,12 @@ pub struct Runs {
     /// The Projet of each Run, in memory (API 0.36), shared with
     /// [`AppendEvent`], which records it.
     pub(crate) run_projects: Arc<RunProjects>,
-    pub(crate) tmux: Arc<dyn Tmux>,
+    pub(crate) runner: Arc<RunnerLink>,
+    pub(crate) runners: Arc<RunnerRegistry>,
+    /// The completions a provided Runner relayed that are being applied: a
+    /// copy resent meanwhile waits for the first to settle (CORE-388).
+    pub(crate) completions_in_flight:
+        std::sync::Mutex<std::collections::HashSet<pdo_runner::AttemptKey>>,
     sessions: Arc<SessionLedger>,
     pub(crate) waits: Arc<dyn DeclaredWaits>,
     pub(crate) projects: Arc<dyn Projects>,
@@ -127,11 +128,6 @@ pub struct Runs {
     pub(crate) build_caches: Arc<dyn BuildCaches>,
     pub(crate) repo_root: PathBuf,
     pub(crate) port: u16,
-    pub(crate) tmux_cmd_override: Option<String>,
-    pub(crate) docker_cmd_override: Option<String>,
-    pub(crate) sandbox_home_override: Option<PathBuf>,
-    /// Serializes the merge-back of a completion into the Run's branch.
-    pub(crate) merge_lock: tokio::sync::Mutex<()>,
     /// Serializes admission so the slot check is atomic check-and-reserve. A
     /// spawn holds this from the moment it counts live sessions until it has
     /// appended the reservation event (`NodeStarted` / `NodeWaiting`). Without
@@ -180,6 +176,8 @@ pub struct Runs {
         std::sync::Mutex<std::collections::HashMap<ConnectionId, Arc<tokio::sync::Notify>>>,
     /// How the event stream pings its connections (a test shortens it).
     pub(crate) stream_liveness: std::sync::RwLock<StreamLiveness>,
+    /// The Tentatives watched for their harness's dialog (CORE-400).
+    dialog_watch: crate::application::harness_dialog::DialogWatch,
     /// The last measurement of the Runs' footprints on the disk, and the
     /// loop's early wake (the *Santé du disque*).
     pub(crate) disk: super::disk_health::measure::DiskMeasures,
@@ -192,7 +190,7 @@ impl Runs {
             bus,
             live_facts,
             managers,
-            tmux,
+            runners,
             sessions,
             waits,
             projects,
@@ -226,7 +224,12 @@ impl Runs {
             live_facts,
             store,
             bus,
-            tmux,
+            runner: Arc::new(
+                RunnerLink::open(runners.clone())
+                    .expect("the embedded Runner speaks this build's protocol"),
+            ),
+            runners,
+            completions_in_flight: Default::default(),
             sessions,
             waits,
             projects,
@@ -243,10 +246,6 @@ impl Runs {
             build_caches,
             repo_root: options.repo_root.clone(),
             port: options.daemon_port,
-            tmux_cmd_override: options.tmux_cmd_override.clone(),
-            docker_cmd_override: options.docker_cmd_override.clone(),
-            sandbox_home_override: options.sandbox_home_override.clone(),
-            merge_lock: tokio::sync::Mutex::new(()),
             admission_lock: Arc::new(tokio::sync::Mutex::new(())),
             last_stale_tick_ms: Arc::new(AtomicI64::new(0)),
             blocked_on_limit: Arc::new(AtomicI64::new(0)),
@@ -258,6 +257,7 @@ impl Runs {
             next_connection: AtomicU64::new(1),
             stream_ends: Default::default(),
             stream_liveness: Default::default(),
+            dialog_watch: Default::default(),
             disk: Default::default(),
             options,
         })
@@ -302,11 +302,25 @@ impl Runs {
         &self.read_run
     }
 
-    /// tmux, on this daemon's private socket (`-L pdo-<port>`): the session
-    /// context's port. Every tmux call of a Run goes through it, or parallel
-    /// daemons collide.
-    pub fn tmux(&self) -> &dyn Tmux {
-        self.tmux.as_ref()
+    /// The Runner that executes the Runs: every session, worktree and
+    /// container of a Run goes through it (CORE-387).
+    pub fn runner(&self) -> &dyn Runner {
+        self.runner.runner().as_ref()
+    }
+
+    /// The Tentatives watched for their harness's dialog (CORE-400).
+    pub fn dialog_watch(&self) -> &crate::application::harness_dialog::DialogWatch {
+        &self.dialog_watch
+    }
+
+    /// The link with the Runner: the ruling on what it reports.
+    pub fn runner_link(&self) -> &RunnerLink {
+        &self.runner
+    }
+
+    /// The Runners and the Affectation of every Run (CORE-388).
+    pub fn runners(&self) -> &Arc<RunnerRegistry> {
+        &self.runners
     }
 
     /// The live sessions, as the extensions are told about them: every session

@@ -233,14 +233,24 @@ selected Run, or when its repository belongs to no Projet.
 
   ```ts
   interface StatsPeriod { preset: "7d" | "30d" | "90d" | "all"; from: string; to: string; bucket: "day" | "week" | "month" }
-  interface StatsTabContext extends LocationContext { period: StatsPeriod; refresh: number }
+  interface StatsTabContext extends LocationContext { period: StatsPeriod; refresh: number; path?: string }
   interface StatsTabProps { extension: ExtensionRef; context: StatsTabContext }
   ```
 
   `period` is the window the header shows (ISO instants, `to` excluded, whole UTC days) and the
   bucket the core's charts fold by; `refresh` grows by one at each click on Refresh: a tab reloads
   what it shows when it changes. Like every Stats setting, the period is back to 30 days at each
-  open.
+  open. `path` (since 0.42) is the `<path>` of the deep link that opened Stats on the tab (`""` for
+  a link without one); it is absent when Stats opened otherwise (its icon, the palette, a click on
+  the tab), and once the person moved to another tab.
+- **Deep link** (since 0.42): `#/ext/<extension>/stats/tab/<path>` opens Stats on its defaults
+  (30 days) on the extension's **first** tab, in declaration order, whatever its `when`, and hands
+  it `<path>`. Stats replaces the full-window surface on screen (an extension's page, Settings
+  through its draft guard), and the link leaves the address bar, as a Run's does: Stats keeps
+  nothing in the URL. A link toward an extension that is not installed, whose interface is not
+  loaded, or that has no tab there shows the error toast of the deep links and opens nothing. Follow
+  it as any deep link: `CommandHost.open`, `window.location.hash`, a markdown link; encode the path
+  (`encodeURI`), the core decodes it.
 - **Since**: 0.9.
 
 ### `runs/filter`
@@ -966,6 +976,8 @@ is never opened by a link) and hands `<path>` to it as `context.path`.
   the link loads the app on the page.
 - A link toward an extension that is not installed, whose interface is not loaded, or that has no
   page at that location shows an error toast and opens nothing.
+- `#/ext/<extension>/stats/tab/<path>` is not a page's link: it opens Stats on the extension's tab
+  (since 0.42, [`stats/tab`](#statstab)).
 
 - The **External source** of a Run an extension created (its Provenance,
   [extension-api.md](extension-api.md#the-provenance-of-a-run-an-extension-creates)) is a deep link

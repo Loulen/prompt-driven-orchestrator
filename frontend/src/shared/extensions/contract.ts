@@ -58,11 +58,20 @@ export interface StatsPeriod {
   bucket: "day" | "week" | "month";
 }
 
-/** `stats/tab`: the period on screen, and the count of the header's Refresh. */
+/**
+ * `stats/tab`: the period on screen, the count of the header's Refresh, and
+ * the path of the deep link that opened the tab.
+ */
 export interface StatsTabContext extends LocationContext {
   period: StatsPeriod;
   /** Bumped by each click on Refresh: a tab reloads what it shows when it changes. */
   refresh: number;
+  /**
+   * Since 0.42: the `<path>` of the deep link `#/ext/<extension>/stats/tab/<path>`
+   * that opened Stats on this tab (`""` for a link without one). Absent when
+   * Stats was opened otherwise, or once the person left the tab.
+   */
+  path?: string;
 }
 
 export type StatsTabProps = ContributionProps<StatsTabContext>;

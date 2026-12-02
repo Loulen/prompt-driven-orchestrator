@@ -392,6 +392,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   empty points at the terminal too, where a first-launch dialog may hold the agent.
 - Stats › Performance: the notice Claude Code writes into a session when a background task ends no
   longer counts as a steering message.
+## Unreleased
+
+- Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period
+  back to 30 days, from the address bar, a markdown link or an extension. A link toward an
+  extension without a Stats tab shows the deep links' error toast. The pages' links do not change.
+- Extension API: `StatsTabContext` gains `path`, the `<path>` of the deep link that opened the tab,
+  absent when Stats opened otherwise.
+
 ## 2.101.0
 
 - Disk health: when the filesystem that holds the Runs is 90 % full or more, a banner "Disk almost

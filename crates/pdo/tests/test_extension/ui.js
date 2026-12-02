@@ -802,8 +802,8 @@ export function TriggerMark({ entity, context }) {
   );
 }
 
-// Tab of `stats/tab` (0.9): the period of the Stats header and the Refresh
-// count, as its context hands them over.
+// Tab of `stats/tab` (0.9): the period of the Stats header, the Refresh
+// count and the path of its deep link (0.42), as its context hands them over.
 export function StatsTab({ context }) {
   const period = context?.period;
   return h(
@@ -812,6 +812,7 @@ export function StatsTab({ context }) {
     h("h2", { style: { fontSize: "15px", fontWeight: 600 } }, "Stats of the test extension"),
     h("p", { "data-testid": "test-stats-period" }, period ? `Period: ${period.preset} (${period.bucket})` : "No period"),
     h("p", { "data-testid": "test-stats-refresh" }, `Refreshed ${context?.refresh ?? 0} times`),
+    h("p", { "data-testid": "test-stats-path" }, context?.path === undefined ? "No path" : `Path: ${context.path || "(empty)"}`),
   );
 }
 

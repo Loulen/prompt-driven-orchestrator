@@ -30,6 +30,7 @@ export default function AppSurfaces({
   projects,
   entities,
 }: Props) {
+  const intent = surfaces.statsEntry.intent;
   return (
     <>
       <SettingsSurface
@@ -61,8 +62,9 @@ export default function AppSurfaces({
         key={"stats-" + surfaces.statsEntry.key}
         open={surfaces.statsOpen}
         onClose={() => surfaces.setStatsOpen(false)}
-        initialTab={surfaces.statsEntry.intent?.tab}
-        initialPricingOpen={surfaces.statsEntry.intent?.pricingOpen}
+        initialTab={intent?.tab === "cost" ? "cost" : undefined}
+        initialPricingOpen={intent?.tab === "cost" ? intent.pricingOpen : undefined}
+        initialExtensionTab={intent?.tab === "extension" ? { key: intent.key, path: intent.path } : undefined}
       />
     </>
   );

@@ -187,7 +187,7 @@ impl Runs {
             ..target::load_pipeline(self, &req)?
         };
         let project = project::resolve(self, &req, parent.as_ref()).await?;
-        // Its Projet carries its Droits (ADR draft-le-run-sans-depot).
+        // Its Projet carries its Droits (ADR-0119).
         if req.no_repo && project.is_none() {
             return Err(target::bad_request(target::NO_REPO_WITHOUT_PROJECT));
         }

@@ -1,5 +1,4 @@
-//! The coarse tiers of the agentic-profile chain (ADR-0057, amended by ADR
-//! draft-le-defaut-d-un-acteur): the Projet, the Défaut d'un Acteur, the
+//! The coarse tiers of the agentic-profile chain (ADR-0057, amended by ADR-0118): the Projet, the Défaut d'un Acteur, the
 //! instance and its legacy defaults, and the profiles snapshot — read fresh,
 //! each degrading to transparent on a store error, so a lookup never fails a
 //! spawn. A node's spawn lays its Node and Run tiers over them; a Session

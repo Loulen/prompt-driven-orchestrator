@@ -371,7 +371,7 @@ loop_costs?: { [key in string]: LoopCost },
  */
 run_dir?: string, 
 /**
- * A **Run sans dépôt** (ADR draft-le-run-sans-depot): launched with no
+ * A **Run sans dépôt** (ADR-0119): launched with no
  * repository, by choice. Its nodes work in `work/` under its run dir: no
  * branch, commit, merge-back, delivery, Diff nor Review; only its
  * artifacts remain. Its `target_repo` is `None` and is NEVER resolved to

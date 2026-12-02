@@ -20,7 +20,7 @@ const RUN_KINDS = new Set(["upstream", "fork", "source", "tip", "worktree"]);
  * empty state, not a choice worth offering.
  *
  * When the Run has a remote branche source (`origin/main`, as it is at the
- * moment of the Review — ADR draft-la-branche-source-par-defaut-est-distante),
+ * moment of the Review — ADR-0117),
  * it leads the list and is the default source; the fork point and the local
  * branch follow under **Other** (design CORE-380).
  */

@@ -68,7 +68,7 @@ pub struct Project {
     /// [`Project::launch_defaults`], which sets the primary aside.
     pub included: Vec<IncludedRepo>,
     /// The **branche source** a member fixes for the Runs of this Projet
-    /// (ADR draft-la-branche-source-par-defaut-est-distante), in member order.
+    /// (ADR-0117), in member order.
     /// A member absent here takes the branch of its remote (`origin/HEAD`).
     /// Read through [`Project::source_branch_of`].
     pub source_branches: Vec<MemberBranch>,

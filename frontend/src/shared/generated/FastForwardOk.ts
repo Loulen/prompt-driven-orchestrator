@@ -22,8 +22,7 @@ last_fetch_at: string | null,
  */
 fetch_error: BranchFetchError | null, 
 /**
- * What a Run is cut from when nobody chooses a branch (ADR
- * draft-la-branche-source-par-defaut-est-distante): the default branch of
+ * What a Run is cut from when nobody chooses a branch (ADR-0117): the default branch of
  * the remote, the branch the Projet fixes (`?fixed=`), or the local HEAD
  * without a remote. `None` only when it could not be read.
  */

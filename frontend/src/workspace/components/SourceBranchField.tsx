@@ -50,7 +50,7 @@ interface Props {
   branches: BranchRef[];
   /**
    * The repository's default branche source, as the daemon reads it beside
-   * the list (ADR draft-la-branche-source-par-defaut-est-distante): offered
+   * the list (ADR-0117): offered
    * first, and said `default` (or `local`, without a remote) in the field.
    */
   defaultSource?: DefaultSource | null;

@@ -1,5 +1,5 @@
 //! The **branche source par défaut** of a repository (CONTEXT.md § *Branche
-//! source*, ADR draft-la-branche-source-par-defaut-est-distante): what a Run
+//! source*, ADR-0117): what a Run
 //! is cut from when nobody chose a branch.
 //!
 //! In order: the branch the repository fixes in the Projet of the Run (its

@@ -1,5 +1,4 @@
-//! The **branche source par défaut** at the create boundary (ADR
-//! draft-la-branche-source-par-defaut-est-distante, amending ADR-0070): a
+//! The **branche source par défaut** at the create boundary (ADR-0117, amending ADR-0070): a
 //! gesture that names no branch for a repository is cut from the branch the
 //! repository fixes in the Projet of the Run (its tracking ref first), else
 //! from the default branch of its remote (`origin/HEAD`), **after a fetch**;

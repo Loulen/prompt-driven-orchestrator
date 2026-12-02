@@ -18,7 +18,7 @@ pub struct RunPlace {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub run_dir: Option<String>,
-    /// A **Run sans dépôt** (ADR draft-le-run-sans-depot): launched with no
+    /// A **Run sans dépôt** (ADR-0119): launched with no
     /// repository, by choice. Its nodes work in `work/` under its run dir: no
     /// branch, commit, merge-back, delivery, Diff nor Review; only its
     /// artifacts remain. Its `target_repo` is `None` and is NEVER resolved to

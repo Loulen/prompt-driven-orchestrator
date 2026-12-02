@@ -44,8 +44,7 @@ export function useBranchList() {
   const [lastFetchAt, setLastFetchAt] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<BranchFetchError | null>(null);
   const [fetching, setFetching] = useState(false);
-  // The default branche source the daemon reads beside the list (ADR
-  // draft-la-branche-source-par-defaut-est-distante): the remote's default,
+  // The default branche source the daemon reads beside the list (ADR-0117): the remote's default,
   // the branch the Projet fixes, or the local HEAD without a remote.
   const [defaultSource, setDefaultSource] = useState<DefaultSource | null>(null);
 

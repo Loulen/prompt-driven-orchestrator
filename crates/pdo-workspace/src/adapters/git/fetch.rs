@@ -253,7 +253,7 @@ pub async fn run_git_fetch(repo: &Path, env: &BTreeMap<String, String>) -> Optio
 /// After a successful fetch, ask each remote whose `<remote>/HEAD` is unset
 /// which branch is its default (`git remote set-head --auto`): a remote added
 /// with `git remote add` never learns it, and the default branche source
-/// (ADR draft-la-branche-source-par-defaut-est-distante) reads it. Best
+/// (ADR-0117) reads it. Best
 /// effort, bounded by the fetch's own budget: a failure leaves the fallback on
 /// `main`/`master`.
 async fn learn_remote_heads(repo: &Path, env: &BTreeMap<String, String>) {

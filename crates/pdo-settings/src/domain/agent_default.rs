@@ -1,5 +1,4 @@
-//! The Défaut d'un Acteur (CONTEXT.md → *Défaut d'un Acteur*, ADR
-//! draft-le-defaut-d-un-acteur): the named agentic profile an Actor chose for
+//! The Défaut d'un Acteur (CONTEXT.md → *Défaut d'un Acteur*, ADR-0118): the named agentic profile an Actor chose for
 //! its executions — a live reference to one of the instance's profiles, never
 //! a profile of its own nor a Custom combination. Kept by the daemon per
 //! Actor, like its Apparence (ADR-0096).

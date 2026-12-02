@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.105.0
 
 - Your default agent profile: Settings › Agents opens on a new "My default" section (chip
   "Yours"), where you choose one of the instance's named profiles, or "None · inherit the

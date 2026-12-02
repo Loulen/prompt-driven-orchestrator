@@ -1,5 +1,4 @@
-//! Layer 4 (ADR-0080) — the Défaut d'un Acteur (CORE-381, ADR
-//! draft-le-defaut-d-un-acteur) at the daemon's HTTP seam, with the test
+//! Layer 4 (ADR-0080) — the Défaut d'un Acteur (CORE-381, ADR-0118) at the daemon's HTTP seam, with the test
 //! extension identifying Actors by its header:
 //!
 //! - `GET` / `PUT /actors/me/agent-default`: each Actor reads the profile it

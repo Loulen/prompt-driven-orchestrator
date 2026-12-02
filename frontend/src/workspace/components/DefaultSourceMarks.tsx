@@ -1,6 +1,5 @@
 /**
- * What the source-branch field shows of the **default branche source** (ADR
- * draft-la-branche-source-par-defaut-est-distante, design CORE-380): a globe
+ * What the source-branch field shows of the **default branche source** (ADR-0117, design CORE-380): a globe
  * and `default` for the remote's default or the Projet's branch — « Fetching
  * origin… » while the form fetches —, a disk and an amber `local` without a
  * remote. The detail is the field's tooltip, never a help line.

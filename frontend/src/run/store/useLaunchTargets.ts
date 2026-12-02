@@ -39,8 +39,7 @@ export function announceLaunchOfferChanged() {
 export function useLaunchTargets(
   open: boolean,
   /**
-   * The branch the Projet of the launch fixes for a repository, if any (ADR
-   * draft-la-branche-source-par-defaut-est-distante): the daemon reads the
+   * The branch the Projet of the launch fixes for a repository, if any (ADR-0117): the daemon reads the
    * default branche source from it.
    */
   fixedBranchOf: (repoPath: string) => string | undefined = () => undefined,

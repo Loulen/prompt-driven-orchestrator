@@ -28,7 +28,7 @@ pub struct CreateRunRequest {
     /// a gesture's primary repository must be one of its members.
     #[serde(default)]
     pub project_id: Option<String>,
-    /// A **Run sans dépôt** (CORE-383, ADR draft-le-run-sans-depot): asked
+    /// A **Run sans dépôt** (CORE-383, ADR-0119): asked
     /// explicitly, never deduced from a missing repository (that stays a
     /// `400`, ADR-0033). It names no repository nor branch, and is launched in
     /// a Projet (the one it names, or its parent Run's): its nodes work in

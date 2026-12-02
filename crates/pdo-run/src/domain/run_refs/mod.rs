@@ -36,8 +36,7 @@ pub const TIP_ID: &str = "tip";
 /// The Run's shared working tree — commits plus uncommitted edits (#835).
 pub const WORKTREE_ID: &str = "worktree";
 /// The remote branche source, `origin/<branche source>` as it is at the
-/// moment of the Review: the default source of the Review page (ADR
-/// draft-la-branche-source-par-defaut-est-distante).
+/// moment of the Review: the default source of the Review page (ADR-0117).
 pub const UPSTREAM_ID: &str = "upstream";
 /// The local branch of the same name as the branche source.
 pub const LOCAL_SOURCE_ID: &str = "source";

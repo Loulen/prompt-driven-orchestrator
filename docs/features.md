@@ -255,7 +255,7 @@ last, and to the hosted sessions you open. New Run stays on **Inherit** and says
 
 Decisions: [ADR-0046](adr/0046-le-harnais-est-un-axe-a-quatre-tiers-modele-et-effort-sont-conditionnes-par-lui.md),
 [ADR-0057](adr/0057-les-profils-agentiques-restent-des-references-vivantes-jusqu-au-spawn.md),
-[the default of an Actor](adr/draft-le-defaut-d-un-acteur.md).
+[the default of an Actor](adr/0118-le-defaut-d-un-acteur.md).
 
 ## Skill bank
 
@@ -292,7 +292,7 @@ Decisions: [ADR-0036](adr/0036-merge-back-resolved-in-the-node-favour.md),
 [ADR-0060](adr/0060-l-isolation-est-un-choix-du-node.md),
 [ADR-0108](adr/0108-l-isolation-est-un-opt-in.md),
 [ADR-0061](adr/0061-le-provisionnement-de-worktree-est-declaratif-additif-et-gele-par-run.md),
-[draft: the run without repository](adr/draft-le-run-sans-depot.md).
+[draft: the run without repository](adr/0119-le-run-sans-depot.md).
 
 ### Live sessions
 

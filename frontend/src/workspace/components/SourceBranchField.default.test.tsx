@@ -5,7 +5,7 @@ import type { BranchRef } from "../../shared/generated/BranchRef";
 import type { DefaultSource } from "../../shared/generated/DefaultSource";
 
 /**
- * CORE-380 (ADR draft-la-branche-source-par-defaut-est-distante): the field
+ * CORE-380 (ADR-0117): the field
  * offers the default branche source first and says what it is — `default`
  * for the remote's, an amber `local` without a remote — the detail on hover
  * only, never in a help line.

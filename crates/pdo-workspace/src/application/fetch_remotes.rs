@@ -85,8 +85,7 @@ impl Workspace {
 
     /// The default branche source of the repository at `path` (`fixed` being
     /// the branch it fixes in the Projet), read **after a fetch** for `actor`
-    /// in `project`, and the fetch's failure (ADR
-    /// draft-la-branche-source-par-defaut-est-distante). `None` when `path`
+    /// in `project`, and the fetch's failure (ADR-0117). `None` when `path`
     /// is not a repository. No authorization here: the Run's creation that
     /// asks is the gesture, already authorized.
     pub async fn default_source_after_fetch(

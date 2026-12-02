@@ -58,7 +58,7 @@ pub struct ProjectDto<A, S> {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub included: Vec<IncludedRepoDto>,
     /// The **branche source** each member fixes for the Runs of the Projet, in
-    /// member order (ADR draft-la-branche-source-par-defaut-est-distante). A
+    /// member order (ADR-0117). A
     /// member absent here is cut from the default branch of its remote
     /// (`origin/HEAD`). Absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

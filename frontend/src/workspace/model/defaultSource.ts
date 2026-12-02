@@ -1,6 +1,5 @@
 /**
- * The **branche source par défaut** as the launch form shows it (ADR
- * draft-la-branche-source-par-defaut-est-distante): the row that leads the
+ * The **branche source par défaut** as the launch form shows it (ADR-0117): the row that leads the
  * quick pick, and what the field says of it on hover.
  */
 

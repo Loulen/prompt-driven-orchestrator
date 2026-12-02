@@ -1,7 +1,6 @@
 //! Set the **Rôle de dépôt** of a member repository (CONTEXT.md): the
 //! default primary, included by default with its mode, or not included; and
-//! the **branche source** it fixes for the Runs of its Projet (ADR
-//! draft-la-branche-source-par-defaut-est-distante).
+//! the **branche source** it fixes for the Runs of its Projet (ADR-0117).
 
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 

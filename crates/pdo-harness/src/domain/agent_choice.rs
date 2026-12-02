@@ -84,7 +84,7 @@ pub enum Tier {
     Node,
     Run,
     Project,
-    /// The Défaut d'un Acteur (ADR draft-le-defaut-d-un-acteur): the named
+    /// The Défaut d'un Acteur (ADR-0118): the named
     /// profile the Run's author chose for their executions, below the Projet.
     Actor,
     Instance,

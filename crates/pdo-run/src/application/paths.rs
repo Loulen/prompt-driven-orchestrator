@@ -22,7 +22,7 @@ use pdo_workspace::domain::worktree_layout::{
 /// where there is only a past record to interpret.
 ///
 /// A **Run sans dépôt** (CORE-383) has none, and is NEVER resolved to the
-/// daemon's root (ADR draft-le-run-sans-depot): its root is its run dir, which
+/// daemon's root (ADR-0119): its root is its run dir, which
 /// is no git repository, so a git call there fails as outside a repository.
 /// Every git effect of the daemon checks `no_repo` first anyway.
 pub fn effective_repo_root(state: &Runs, run_state: &state::RunState) -> PathBuf {

@@ -190,11 +190,24 @@ test("Review page: fork → tip, one node's delivery, context expansion, node sh
     refs: { id: string; sha: string | null; label: string }[];
     deliveries: { node_id: string; iter: number; before: string; after?: string }[];
   };
+  // CORE-380: `source` is the local branch of the remote source's name, offered
+  // only when the clone has one (a CI checkout of a PR has none).
+  const upstreamLabel = refs.refs.find((r) => r.id === "upstream")?.label ?? "";
+  const localBranch = upstreamLabel.replace(/^[^/]+\//, "");
+  const hasLocalSource = (() => {
+    if (localBranch === "") return false;
+    try {
+      git(E2E_TARGET_REPO, ["rev-parse", "--verify", "--quiet", `refs/heads/${localBranch}`]);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
   expect(refs.refs.map((r) => r.id)).toEqual([
     "fork",
     // CORE-380: the source branch on the remote at the Run's start, and now.
     "upstream",
-    "source",
+    ...(hasLocalSource ? ["source"] : []),
     "node:alpha:1:before",
     "node:alpha:1:after",
     "node:beta:1:before",

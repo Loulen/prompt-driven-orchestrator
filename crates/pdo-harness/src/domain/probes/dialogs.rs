@@ -117,6 +117,18 @@ fn strip_escapes(text: &str) -> String {
     out
 }
 
+/// The blocking dialog of `harness` this terminal `pane` shows, dispatched to
+/// its table (CORE-400). A harness with no table answers `None`.
+pub fn blocking_dialog(harness: &str, pane: &str) -> Option<&'static HarnessDialog> {
+    shown_dialog(super::resolved(harness).blocking_dialogs(), pane)
+}
+
+/// Whether `harness` has any blocking dialog to watch for: without one, its
+/// terminal is never captured for it.
+pub fn has_blocking_dialogs(harness: &str) -> bool {
+    !super::resolved(harness).blocking_dialogs().is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

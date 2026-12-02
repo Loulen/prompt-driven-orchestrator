@@ -154,8 +154,10 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
             )
             .await
         }
+        // Boxed as the restart below: the delivery and the advance it awaits
+        // overflow a debug build's small stack.
         RunCommand::MarkNodeDone { node_id, iter } => {
-            completion::mark_node_done(state, run_id, node_id, iter).await
+            Box::pin(completion::mark_node_done(state, run_id, node_id, iter)).await
         }
         RunCommand::ExtendCycle {
             node_id,

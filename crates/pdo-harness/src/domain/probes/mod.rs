@@ -77,7 +77,9 @@ use pi::PI_PROBES;
 pub use capabilities::{
     can_cost, can_measure_context, capabilities, observed_identity_source, Capabilities,
 };
-pub use dialogs::{shown_dialog, HarnessDialog, CLAUDE_DIALOGS};
+pub use dialogs::{
+    blocking_dialog, has_blocking_dialogs, shown_dialog, HarnessDialog, CLAUDE_DIALOGS,
+};
 pub use injection::{
     session_settings, settings_hole_takes_claude_file, staging_set_absence_note,
     turn_end_absence_note, turn_end_injection, SessionSettings, TurnEndInjection,
@@ -348,18 +350,6 @@ pub fn turn_ended(harness: &str, tail: &str) -> bool {
 /// its implementation (ADR-0051). A harness with no anchor answers `false`.
 pub fn usage_limit_shown(harness: &str, pane: &str) -> bool {
     resolved(harness).detect_usage_limit(pane)
-}
-
-/// The blocking dialog of `harness` this terminal `pane` shows, dispatched to
-/// its table (CORE-400). A harness with no table answers `None`.
-pub fn blocking_dialog(harness: &str, pane: &str) -> Option<&'static HarnessDialog> {
-    shown_dialog(resolved(harness).blocking_dialogs(), pane)
-}
-
-/// Whether `harness` has any blocking dialog to watch for: without one, its
-/// terminal is never captured for it.
-pub fn has_blocking_dialogs(harness: &str) -> bool {
-    !resolved(harness).blocking_dialogs().is_empty()
 }
 
 /// The hard error `harness`'s transcript `tail` carries, dispatched to its

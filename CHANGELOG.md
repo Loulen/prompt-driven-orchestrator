@@ -82,7 +82,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   in the node's terminal resumes it; 2 exits the harness and the node then fails (reason
   `harness_dialog_exit`, the Run waits for you with the same words, never as a session that died),
   its Failed banner saying what was asked without the machine code. PDO never answers in your
-  place. Waiting alerts and Stats › Performance count it as a wait.
+  place. Waiting alerts and Stats › Performance count it as a wait. A daemon launched with
+  `PDO_DAEMON_NO_CLEANUP=1` watches the dialogs too, its reaper and stale sweep still off.
 - An open node panel follows the iteration a Retry starts: its banner and its terminal are the new
   iteration's, even when the panel was opened by a link or showed an older iteration.
 

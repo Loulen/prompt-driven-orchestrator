@@ -5,6 +5,10 @@
 //! the embedded Runner and on a Runner an extension provides; a node without
 //! a dialog is not affected. The answer that exits the harness (« 2 ») fails
 //! the node and parks the Run, saying what was asked.
+//!
+//! CORE-406: the watch is an observation, not a cleanup, so a nested daemon
+//! (`PDO_DAEMON_NO_CLEANUP=1`, the throwaway daemon of an agentic test) runs
+//! it too.
 
 use std::path::Path;
 use std::time::Duration;
@@ -12,7 +16,9 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::common::{ensure_pdo_on_path, TestDaemon};
-use crate::provided_runner::{agent_fixture, create_run, events, seed, wait_for, AGENT_YAML};
+use crate::provided_runner::{
+    agent_fixture, create_run, events, nested_agent_fixture, seed, wait_for, AGENT_YAML,
+};
 
 /// Within seconds: under the liveness sweep's 30 s.
 const WITHIN_SECONDS: Duration = Duration::from_secs(15);
@@ -150,6 +156,32 @@ async fn a_node_blocked_on_its_harness_dialog_awaits_you_then_resumes_on_a_provi
     let answers = tempfile::tempdir().unwrap();
     let answer = answers.path().join("answer");
     let f = agent_fixture(&dialog_agent(&answer)).await;
+    awaits_on_the_dialog_then_resumes_once_answered(&f.daemon, &answer).await;
+}
+
+#[tokio::test]
+async fn a_nested_daemon_also_awaits_on_the_harness_dialog_on_the_embedded_runner() {
+    let answers = tempfile::tempdir().unwrap();
+    let answer = answers.path().join("answer");
+    ensure_pdo_on_path();
+    let tail = dialog_agent(&answer);
+    let daemon = TestDaemon::spawn_configured(
+        seed(AGENT_YAML, vec![("w", "do it".to_string())]),
+        |_, config| {
+            config.tmux_cmd_override = Some(tail);
+            config.nested_daemon = true;
+        },
+    )
+    .await
+    .unwrap();
+    awaits_on_the_dialog_then_resumes_once_answered(&daemon, &answer).await;
+}
+
+#[tokio::test]
+async fn a_nested_daemon_also_awaits_on_the_harness_dialog_on_a_provided_runner() {
+    let answers = tempfile::tempdir().unwrap();
+    let answer = answers.path().join("answer");
+    let f = nested_agent_fixture(&dialog_agent(&answer)).await;
     awaits_on_the_dialog_then_resumes_once_answered(&f.daemon, &answer).await;
 }
 

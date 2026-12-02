@@ -145,16 +145,14 @@ pub trait Host: Send + Sync {
     /// it has commits since its fork point, whether its source branch holds
     /// them (by ancestry, else by patch equivalence after a squash or a
     /// rebase) and their **Date de fusion**; « no deliverable » for a Run
-    /// without commit, « unreadable » (never « not merged ») where git cannot
-    /// tell; and whether the Run is archived. An archived Run's head is the
-    /// last one its event log knows, so its Fusion stays readable once its
-    /// branch is cleaned.
+    /// without commit (or without repository), « unreadable » (never « not
+    /// merged ») where git cannot tell; and whether the Run is archived, its
+    /// head then the last one its event log knows.
     ///
     /// Read in git at each call, stored nowhere, changing nothing: a costly
     /// read, to await from a route or a task, never from a hook. It asks no
     /// Actor: hiding a Run from who may not read it (`run` × `read`) is the
-    /// caller's job. `None` for a Run the core does not know (or forgot), and
-    /// by default.
+    /// caller's job. `None` for a Run the core does not know, and by default.
     fn run_merge_state(&self, _run_id: &str) -> RunMergeStateRead {
         Box::pin(std::future::ready(None))
     }
@@ -172,9 +170,9 @@ pub trait Host: Send + Sync {
     }
 
     /// The Runs started in `period` that `actor` may read (`run` × `read`, in
-    /// the Projet recorded at their launch), oldest first: each with
-    /// its Pipeline **absorptions applied** (ADR-0077 of the core), the
-    /// version of the Pipeline it launched, its state and its parent Run.
+    /// the Projet recorded at their launch), oldest first: each with its
+    /// Pipeline **absorptions applied** (ADR-0077 of the core), the version
+    /// of the Pipeline it launched, its state and its parent Run.
     /// Child Runs are listed, each for its own Pipeline; archived Runs too,
     /// with the state they ended in. Derived at each read from the event log,
     /// never stored: the whole history, from before the extension was
@@ -196,9 +194,9 @@ pub trait Host: Send + Sync {
 
     /// The Messages de pilotage of each attempt of an agent Node of the Run
     /// `run_id`, one [`NodeSteering`](crate::NodeSteering) per
-    /// `NodeStarted`, in start order (a script Node has none, a re-attach
-    /// that resumes the same session is one): read from the
-    /// harness's transcript as Stats › Performance reads them. An attempt
+    /// `NodeStarted`, in start order (a script Node has none, a re-attach that
+    /// resumes the same session is one): read from the harness's transcript
+    /// as Stats › Performance reads them. An attempt
     /// whose harness has no steering source, or whose transcript cannot be
     /// read, says so (`messages: None` and the reason), never `0`. `404` for
     /// a Run the core does not know and for one `actor` may not read. Reads
@@ -226,8 +224,7 @@ pub trait Host: Send + Sync {
     /// The instance's Public URL (API 0.40): the address at which people
     /// open this PDO, to write absolute links into the app
     /// (`format!("{url}/{}", run_link(id))`, see [`run_link`](crate::run_link)).
-    /// An origin with its scheme,
-    /// `http(s)://host[:port]`, without a trailing `/`.
+    /// An origin with its scheme, `http(s)://host[:port]`, without a trailing `/`.
     ///
     /// The core resolves it as everywhere else: the stored setting, else the
     /// environment variable `PDO_PUBLIC_URL`, else the address of the machine

@@ -382,11 +382,14 @@ async fn the_history_holds_every_archived_run_beyond_the_pages_of_the_list() {
     }
 
     let listed = daemon.get_json("/runs").await;
-    let listed = listed.as_array().cloned().unwrap_or_else(|| {
-        listed["runs"].as_array().cloned().unwrap_or_default()
-    });
+    let listed = listed
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| listed["runs"].as_array().cloned().unwrap_or_default());
     assert!(
-        listed.iter().all(|run| !archived.contains(&run["run_id"].as_str().unwrap_or("").to_string())),
+        listed
+            .iter()
+            .all(|run| !archived.contains(&run["run_id"].as_str().unwrap_or("").to_string())),
         "the list leaves the archived Runs out"
     );
     let page = daemon.get_json("/runs?archived=only&limit=50").await;

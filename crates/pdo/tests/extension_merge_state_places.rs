@@ -101,7 +101,10 @@ async fn under_the_runs_root_a_secondary_is_read_in_the_frozen_run_dir_and_kept_
     )
     .await;
     let run = daemon.get_json(&format!("/runs/{run_id}")).await;
-    let alias = run["target_repos"][0]["alias"].as_str().unwrap().to_string();
+    let alias = run["target_repos"][0]["alias"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let repo_name = daemon.repo_root().file_name().unwrap().to_owned();
     let run_dir = root.path().join(repo_name).join(&run_id);
     let snapshot = run_dir.join("repos").join(&alias);
@@ -189,7 +192,11 @@ async fn on_a_provided_runner_the_branch_is_read_in_the_daemons_repository_and_k
         "2026-12-01T11:00:00Z",
         &["merge", "-q", "--squash", &head],
     );
-    git_at(&repo, "2026-12-01T11:00:00Z", &["commit", "-q", "-m", "squash"]);
+    git_at(
+        &repo,
+        "2026-12-01T11:00:00Z",
+        &["commit", "-q", "-m", "squash"],
+    );
     // Its source is the remote branch it was cut from (`origin/main`).
     git(&repo, &["push", "-q", "origin", "main"]);
     let read = merge(&f.daemon, &run_id).await;

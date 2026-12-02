@@ -8,7 +8,9 @@
  */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
+import { pinTerminalPanel } from "../../test/appearance";
+import { resetAppearance } from "../../hooks/useAppearance";
 import type { Decision, OperationQuestion } from "../../shared/authorization/api";
 import type { NodeState } from "../../shared/generated/NodeState";
 
@@ -100,6 +102,13 @@ function RunView({ state }: { state: NodeState }) {
 beforeEach(() => {
   asked.mockReset();
   useGestureRightsStore.setState({ rights: NOTHING_REFUSED, viewed: null, listed: new Set() });
+});
+
+// CORE-363: these tests are about the terminal: the panel opens on it.
+beforeEach(pinTerminalPanel);
+afterEach(() => {
+  localStorage.clear();
+  resetAppearance();
 });
 
 describe("the gestures of the view of a Run (CORE-42, CORE-205)", () => {

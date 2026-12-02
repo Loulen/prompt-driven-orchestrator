@@ -1,0 +1,67 @@
+import { useState } from "react";
+import { ChevronDown, ChevronRight, CircleCheck, CircleX, LoaderCircle } from "lucide-react";
+import { activityLead, activityState, type ToolEntry } from "../../../model/conversation";
+import ToolCallRow from "../transcript/ToolCallRow";
+
+const STATE_ICON = { running: LoaderCircle, error: CircleX, done: CircleCheck } as const;
+
+/**
+ * Consecutive tool calls of the thread on one line, « ✓ Tool · detail +N »:
+ * the step in progress (spinning) or the latest; unfolded, each call as the
+ * Transcript tab shows it, its input and output read on demand.
+ */
+export default function ActivityRow({
+  runId,
+  nodeId,
+  iter,
+  tools,
+  live,
+}: {
+  runId: string;
+  nodeId: string;
+  iter: number;
+  tools: ToolEntry[];
+  live: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const state = activityState(tools, live);
+  const lead = activityLead(tools);
+  const Icon = STATE_ICON[state];
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <div className="ri-cv__act" data-testid="conversation-activity" data-state={state}>
+      <button type="button" className="ri-cv__actline" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon size={14} strokeWidth={1.75} className={state === "running" ? "d-spin ri-cv__acticon" : "ri-cv__acticon"} aria-hidden />
+        <span className="ri-cv__actname">{lead.name}</span>
+        <span className="ri-cv__actsum" title={lead.summary}>
+          {lead.summary ? `· ${lead.summary}` : ""}
+        </span>
+        {tools.length > 1 && (
+          <span className="ri-cv__actn" data-testid="conversation-activity-more">
+            +{tools.length - 1}
+          </span>
+        )}
+        <Chevron size={13} strokeWidth={1.5} aria-hidden />
+      </button>
+      {open && (
+        <div className="ri-cv__actlist" data-testid="conversation-activity-calls">
+          {tools.map((tool) => (
+            <ToolCallRow
+              key={tool.index}
+              runId={runId}
+              nodeId={nodeId}
+              iter={iter}
+              index={tool.index}
+              name={tool.name}
+              summary={tool.summary}
+              status={tool.status}
+              outputBytes={tool.output_bytes}
+              diff={tool.diff}
+              live={live}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

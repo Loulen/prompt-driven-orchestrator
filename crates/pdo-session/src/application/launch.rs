@@ -407,6 +407,10 @@ mod tests {
         fn press_enter(&self, _name: &str) -> bool {
             false
         }
+
+        fn send_keystroke(&self, _name: &str, _key: &pdo_harness::probes::Keystroke) -> bool {
+            true
+        }
         fn attach_argv(&self, _name: &str, _ignore_size: bool) -> Vec<String> {
             Vec::new()
         }
@@ -671,7 +675,8 @@ mod tests {
     #[test]
     fn a_claude_node_gets_the_question_hooks_with_and_without_turn_end() {
         // CORE-349: the native question tool's hooks are armed on every claude
-        // node; the `Stop` hook joins them only with turn-end auto-completion.
+        // node; CORE-364: so is the `Stop` hook, which declares the turn end's
+        // wait, after `pdo complete --auto` with turn-end auto-completion.
         let claude = pdo_harness::registry::claude();
         let off = spawned_hooks(&claude, false).expect("a settings file without the setting");
         assert_eq!(
@@ -682,9 +687,15 @@ mod tests {
             off["PostToolUse"][0]["hooks"][0]["command"],
             pdo_harness::probes::QUESTION_LIFT_COMMAND
         );
-        assert!(off.get("Stop").is_none());
+        assert_eq!(
+            off["Stop"][0]["hooks"][0]["command"],
+            pdo_harness::probes::TURN_END_WAIT_COMMAND
+        );
         let on = spawned_hooks(&claude, true).unwrap();
-        assert!(on["Stop"].is_array());
+        assert_eq!(
+            on["Stop"][0]["hooks"][0]["command"],
+            pdo_harness::probes::TURN_END_COMPLETE_THEN_WAIT_COMMAND
+        );
         assert_eq!(on["PreToolUse"][0]["matcher"], "AskUserQuestion");
         assert_eq!(on["PostToolUse"][0]["matcher"], "AskUserQuestion");
     }

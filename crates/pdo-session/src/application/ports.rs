@@ -104,6 +104,11 @@ pub trait Tmux: Send + Sync {
     /// holds. `false` when tmux refused it.
     fn press_enter(&self, name: &str) -> bool;
 
+    /// Press one key, or type one text literally, in the session — a person's
+    /// keystroke in a TUI dialog (CORE-366: the answer to a native question).
+    /// `false` when tmux refused it.
+    fn send_keystroke(&self, name: &str, key: &pdo_harness::probes::Keystroke) -> bool;
+
     /// The argv that attaches a client to the session from a terminal: the PTY
     /// bridge runs it, `ignore_size` for a spectator (#867, ADR-0075).
     fn attach_argv(&self, name: &str, ignore_size: bool) -> Vec<String>;
@@ -330,6 +335,30 @@ pub trait RunProjects: Send + Sync {
     fn projects_of_hosted(&self, _session: &str) -> Vec<String> {
         Vec::new()
     }
+}
+
+/// What a node iteration's transcript says of its latest native question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuestionLookup {
+    /// PDO reads no transcript for it (no agent, a harness with no reader).
+    NoTranscript,
+    /// Read with the `harness` that wrote it; `last` is `None` when no native
+    /// question was ever asked.
+    Read {
+        harness: String,
+        last: Option<pdo_harness::transcript::LastQuestion>,
+    },
+}
+
+/// The native questions of a node's transcript (CORE-366), implemented by
+/// the `run` side, which locates the transcript.
+pub trait NodeQuestions: Send + Sync {
+    fn last_question<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+    ) -> BoxFuture<'a, Result<QuestionLookup, String>>;
 }
 
 /// No Run is in any Projet: a use case's Projets until it is given its own.

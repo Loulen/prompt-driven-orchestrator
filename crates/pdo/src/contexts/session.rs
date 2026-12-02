@@ -51,6 +51,7 @@ pub(super) fn session(
             tmux,
             waits: run.waits,
             panes: run.panes,
+            questions: run.questions,
             shells: run.shells,
             owners: run.owners,
             gauges: run.gauges,

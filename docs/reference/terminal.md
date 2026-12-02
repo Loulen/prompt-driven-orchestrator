@@ -47,6 +47,31 @@ change, **Take control** comes back at the next connection.
 A direct `tmux attach` (over SSH) and **Detach to OS terminal** open ordinary tmux clients outside these roles: they still weigh on the window size and can type.
 
 
+## Reply to the agent from the panel
+
+Under the **Conversation** and **Terminal** tabs of an agent node, a reply box sends a message to
+the agent without going through the terminal. **Ctrl+Enter** (⌘+Enter) or **Send** pastes it into
+the agent's session **and submits it**, as is, line breaks kept: it is your turn of speech, counted
+by Steering like a typed message. While the agent waits for you (`pdo wait-user`, or the end of its
+turn), the box turns orange and reads « Answer the agent… », and your reply lifts the wait as the
+Enter you would have typed. While it works, the message is queued: the agent reads it once it
+finishes what it is doing.
+
+A browser that only watches the terminal can reply too: the reply takes **no control**, the
+terminal stays with whoever pilots it (« Sent as you — the terminal stays with whoever has
+control. »). The reply lands after whatever the pilot typed in the agent's input and did not submit:
+the agent receives both as one turn. The box shows only on the node's current iteration while its session lives, never on
+an older iteration, a finished or archived node, nor a `script` node. A refusal reads under the box,
+in the daemon's words.
+
+API: `POST /runs/<run-id>/nodes/<node-id>/reply` (`{"text": "…", "iter": N, "poste": "<id>"}`, 16
+KB at most), `200` with `{ok, iter, resumed, pilot_elsewhere}`: `resumed` when the reply lifted the
+node's wait (`node_resumed`, source `reply`), `pilot_elsewhere` when another poste than `poste`
+drives the terminal. Refused by name, nothing sent: `400 empty_text` / `text_too_long`,
+`404 run_not_found` / `node_not_found`, `409 node_is_script` / `node_session_not_live` /
+`run_not_live`. An extension of rights authorizes it as `node` × `send_text`. CLI:
+`pdo node reply <run-id> <node-id> <text>|- [--iter <n>] [--json]`.
+
 ## Import a file into a running node
 
 A node with a live session (running or waiting for you) can receive files from your machine, on a local or a remote instance alike, over `http://` too.
@@ -58,3 +83,24 @@ A node with a live session (running or waiting for you) can receive files from y
 The import is refused, and nothing is written, when the node has no live session (a `script` node, a finished node or Run, a Run without its worktree) or when the files exceed `max_attachments_mb` (Settings, 50 MB by default, counted per import, the same budget as the files attached to a new Run). Behind a reverse proxy, the proxy's own body limit (nginx `client_max_body_size`) must allow the same size (see [reverse-proxy.md](reverse-proxy.md)).
 
 API: `POST /runs/<run-id>/nodes/<node-id>/attachments[?iter=N]` (multipart, `files` parts; `201` with the iteration and each file's `name`, `path` and `size`) and `POST /runs/<run-id>/nodes/<node-id>/terminal-text` (`{"text": "…", "iter": N, "poste": "<id>"}`, 16 KB at most, pasted on one line without Enter: a line break becomes a space). With `poste`, the browser's poste, a send from a poste that watches the node's terminal while another pilots it is refused with `409 not_pilot` (« another poste has the terminal », with the pilot's Actor in `pilot`); a request without `poste` (the CLI, an extension) passes, as does a node whose terminal no browser shows. An extension of rights authorizes them as `node` × `import_files` and `node` × `send_text`.
+
+## Native questions in the Conversation
+
+A native question (Claude Code's `AskUserQuestion`) waiting in a node's session shows as a card in
+the node's Conversation; « Submit answers » types the keys that pick the options in the dialog,
+paced one by one, as a person at the terminal would. Both ways stay open: the dialog answers at the
+terminal as before. The key sequence is a detail of the harness (`crates/pdo-harness`, probes),
+measured on Claude Code 2.1.332: a digit picks a single-choice option and moves on, toggles a
+multiple-choice box; « Type something » takes the typed text; « Review your answers » submits with
+`1`. A release of the harness that redraws the dialog may need it measured again.
+
+API: `POST /runs/<run-id>/nodes/<node-id>/native-question/answer` with
+`{"answers": [{"choices": [0, 2], "other": "…"}], "index": N, "iter": N}`: one answer per question,
+options numbered from 0, `index` the transcript entry of the question the card shows (an older one
+is refused). `200 {ok, iter, index}` once typed; `409` with `no_pending_question`,
+`already_answered`, `not_held` (no wait of PDO's hook holds the question: answer it in the
+terminal), `no_native_question` or the session's refusal, `400 invalid_answer`, `502 keys_failed`;
+nothing is typed on a refusal. An extension of rights authorizes it as `node` × `send_text`: a
+spectator answers without taking control. The transcript page carries the questions and, once
+given, the answers on the tool entry (`question`).
+

@@ -5,7 +5,7 @@
  *
  * | reason                   | chime                      |
  * |--------------------------|----------------------------|
- * | `question`, `declared`   | `rising`: two rising notes |
+ * | `question`, `declared`, `turn` | `rising`: two rising notes |
  * | `completion`             | `soft`: one soft note      |
  * | `incident`               | `falling`: two low notes, descending |
  *
@@ -88,6 +88,7 @@ export function chimeForReason(reason: WaitingReason): ChimeName {
   switch (reason) {
     case "question":
     case "declared":
+    case "turn":
       return "rising";
     case "completion":
       return "soft";

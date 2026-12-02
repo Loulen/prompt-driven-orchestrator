@@ -40,11 +40,13 @@ fn facts(iter: i64, cause: Option<&str>) -> WaitFacts {
             marker: cause.map(|cause| AwaitingMarker {
                 cause: cause.into(),
                 message: Some("Which retention?".into()),
+                proposed: Default::default(),
             }),
             iterations: (1..=iter)
                 .map(|i| IterationFacts {
                     iter: i,
                     holds_session: i == iter,
+                    interactive: false,
                 })
                 .collect(),
         }),

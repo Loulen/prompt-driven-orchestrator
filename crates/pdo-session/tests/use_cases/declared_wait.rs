@@ -32,6 +32,7 @@ fn running(awaiting: Option<AwaitingMarker>) -> WaitFacts {
             iterations: vec![IterationFacts {
                 iter: 1,
                 holds_session: true,
+                interactive: false,
             }],
         }),
     }
@@ -43,6 +44,8 @@ fn command(message: Option<&str>) -> DeclareWaitCommand {
         node_id: "griller".into(),
         iter: 1,
         message: message.map(str::to_string),
+        options: Vec::new(),
+        multi: false,
     }
 }
 
@@ -110,6 +113,39 @@ async fn a_declaration_is_authorized_on_the_node_then_recorded_with_its_message(
 }
 
 #[tokio::test]
+async fn the_proposed_answers_are_normalised_and_recorded_with_the_wait() {
+    let world = World::new(running(None), Host::allowing());
+    let mut cmd = command(Some("Which tickets?"));
+    cmd.options = vec![" CORE-363 ".into(), "".into(), "CORE-365".into()];
+    cmd.multi = true;
+    let outcome = world.declare().execute(&Actor::LocalOperator, cmd).await;
+    assert_eq!(outcome, Ok(DeclareOutcome::Declared));
+    let awaiting = world.waits.awaiting.lock().unwrap().clone();
+    assert_eq!(
+        awaiting[0].3,
+        serde_json::json!({
+            "cause": "declared",
+            "message": "Which tickets?",
+            "options": ["CORE-363", "CORE-365"],
+            "multi": true,
+        })
+    );
+}
+
+#[tokio::test]
+async fn multi_without_an_option_is_refused_and_writes_nothing() {
+    let world = World::new(running(None), Host::allowing());
+    let mut cmd = command(Some("Which?"));
+    cmd.multi = true;
+    let outcome = world.declare().execute(&Actor::LocalOperator, cmd).await;
+    assert_eq!(
+        outcome,
+        Err(DeclareWaitError::Wait(WaitRefusal::MultiWithoutOptions))
+    );
+    assert!(world.waits.awaiting.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_refused_operation_writes_nothing() {
     let world = World::new(running(None), Host::refusing());
     let outcome = world
@@ -125,6 +161,7 @@ async fn a_repeat_is_a_noop_and_a_new_message_refreshes() {
     let marker = AwaitingMarker {
         cause: "declared".into(),
         message: Some("q?".into()),
+        proposed: Default::default(),
     };
     let world = World::new(running(Some(marker)), Host::allowing());
     let declare = world.declare();
@@ -207,11 +244,91 @@ async fn the_daemon_declares_a_refused_completion_without_asking_the_extensions(
     assert_eq!(awaiting[0].3["message"], COMPLETION_NOT_RELEASED_MESSAGE);
 }
 
+/// `running(…)` on an interactive node.
+fn interactive(mut facts: WaitFacts) -> WaitFacts {
+    if let Some(node) = facts.node.as_mut() {
+        for attempt in &mut node.iterations {
+            attempt.interactive = true;
+        }
+    }
+    facts
+}
+
+#[tokio::test]
+async fn the_turn_end_of_an_interactive_node_is_authorized_then_declares_the_wait() {
+    let world = World::new(interactive(running(None)), Host::allowing());
+    let outcome = world
+        .declare()
+        .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert_eq!(outcome, Ok(DeclareOutcome::Declared));
+    let asked = world.host.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].verb, Verb::Action("wait_user".into()));
+    let awaiting = world.waits.awaiting.lock().unwrap().clone();
+    assert_eq!(
+        awaiting,
+        vec![(
+            RUN.to_string(),
+            "griller".to_string(),
+            1,
+            serde_json::json!({ "cause": "turn_ended" })
+        )]
+    );
+}
+
+#[tokio::test]
+async fn the_turn_end_never_replaces_a_wait_nor_waits_on_a_non_interactive_node() {
+    let declared = AwaitingMarker {
+        cause: "declared".into(),
+        message: Some("q?".into()),
+        proposed: Default::default(),
+    };
+    for facts in [interactive(running(Some(declared))), running(None)] {
+        let world = World::new(facts, Host::allowing());
+        assert_eq!(
+            world
+                .declare()
+                .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+                .await,
+            Ok(DeclareOutcome::Noop)
+        );
+        assert!(world.waits.awaiting.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_refused_turn_end_writes_nothing() {
+    let world = World::new(interactive(running(None)), Host::refusing());
+    let outcome = world
+        .declare()
+        .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert!(matches!(outcome, Err(DeclareWaitError::Refused(_))));
+    assert!(world.waits.awaiting.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_turn_end_wait_is_lifted_by_a_typed_answer() {
+    let marker = AwaitingMarker {
+        cause: "turn_ended".into(),
+        message: None,
+        proposed: Default::default(),
+    };
+    let world = World::new(interactive(running(Some(marker))), Host::allowing());
+    let session = node_session_name(RUN, "griller", 1);
+    let lift = world.lift();
+    lift.note_input(&Actor::LocalOperator, &session, b"go on\r")
+        .await;
+    assert_eq!(world.waits.resumed.lock().unwrap().len(), 1);
+}
+
 #[tokio::test]
 async fn only_an_enter_after_typed_bytes_lifts_the_wait() {
     let marker = AwaitingMarker {
         cause: "declared".into(),
         message: None,
+        proposed: Default::default(),
     };
     let world = World::new(running(Some(marker)), Host::allowing());
     let lift = world.lift();
@@ -265,6 +382,7 @@ async fn typed_bytes_before_a_declaration_do_not_count() {
         running(Some(AwaitingMarker {
             cause: "declared".into(),
             message: Some("q?".into()),
+            proposed: Default::default(),
         })),
     )]
     .into();
@@ -280,6 +398,7 @@ async fn a_children_pending_marker_is_never_lifted_by_a_keystroke() {
     let marker = AwaitingMarker {
         cause: "children_pending".into(),
         message: None,
+        proposed: Default::default(),
     };
     let world = World::new(running(Some(marker)), Host::allowing());
     let session = node_session_name(RUN, "griller", 1);
@@ -295,6 +414,7 @@ async fn a_refused_resume_lifts_nothing() {
     let marker = AwaitingMarker {
         cause: "declared".into(),
         message: None,
+        proposed: Default::default(),
     };
     let world = World::new(running(Some(marker)), Host::refusing());
     let lifted = world
@@ -470,6 +590,7 @@ async fn an_answer_to_a_wait_is_its_resumption_alone() {
     let marker = AwaitingMarker {
         cause: "declared".into(),
         message: Some("Which?".into()),
+        proposed: Default::default(),
     };
     let world = World::new(running(Some(marker)), Host::allowing());
     let lift = world.lift();
@@ -524,6 +645,7 @@ fn awaiting_on(cause: &str) -> WaitFacts {
     running(Some(AwaitingMarker {
         cause: cause.into(),
         message: Some("Strip or card?".into()),
+        proposed: Default::default(),
     }))
 }
 

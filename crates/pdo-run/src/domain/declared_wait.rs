@@ -9,7 +9,9 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::domain::event::{Event, EventKind};
-use crate::domain::state::{AWAITING_CAUSE_COMPLETION_NOT_RELEASED, AWAITING_CAUSE_DECLARED};
+use crate::domain::state::{
+    AWAITING_CAUSE_COMPLETION_NOT_RELEASED, AWAITING_CAUSE_DECLARED, AWAITING_CAUSE_TURN_ENDED,
+};
 
 /// The cause a `NodeAwaitingUser` carries. `declared_wait` writes `cause`; the
 /// orchestrator binding's marker writes `reason` (ADR-0064) — read both keys.
@@ -25,9 +27,12 @@ pub fn awaiting_cause(payload: Option<&Value>) -> Option<&str> {
 /// Does this cause open a declared wait? `children_pending` does not: an
 /// orchestrator parked on `pdo run wait` is working, not waiting on a human
 /// (CONTEXT.md § Durée active). Nor does `child_awaiting`, which is derived at
-/// read and never written to the log.
+/// read and never written to the log. A turn end (`turn_ended`, CORE-364) does:
+/// the agent gave the hand back to its human.
 pub fn opens_declared_wait(cause: &str) -> bool {
-    cause == AWAITING_CAUSE_DECLARED || cause == AWAITING_CAUSE_COMPLETION_NOT_RELEASED
+    cause == AWAITING_CAUSE_DECLARED
+        || cause == AWAITING_CAUSE_TURN_ENDED
+        || cause == AWAITING_CAUSE_COMPLETION_NOT_RELEASED
 }
 
 fn wait_millis(opened_at: &str, closed_at: &str) -> Option<f64> {
@@ -38,8 +43,8 @@ fn wait_millis(opened_at: &str, closed_at: &str) -> Option<f64> {
 
 /// Fed the events of one Run in order, accumulates per execution
 /// `(node_id, iter)` the **closed** declared waits, in milliseconds:
-/// - an interval opens on a `NodeAwaitingUser` of cause `declared` or
-///   `completion_not_released` (`children_pending` excluded);
+/// - an interval opens on a `NodeAwaitingUser` of cause `declared`,
+///   `turn_ended` or `completion_not_released` (`children_pending` excluded);
 /// - it closes on the FIRST `NodeResumed`, `NodeCompletionReleased` or terminal
 ///   event of the same key. A repeated `NodeAwaitingUser` with no lift in
 ///   between does not reopen it (a refreshed question is the same wait);

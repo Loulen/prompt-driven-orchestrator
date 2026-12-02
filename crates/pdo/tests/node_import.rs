@@ -32,7 +32,7 @@ use crate::test_extension::{Refusal, TestExtension};
 
 const IMPORT: &str = "import-pipe";
 const SCRIPTED: &str = "import-script";
-const NODE: &str = "worker";
+pub(crate) const NODE: &str = "worker";
 
 const IMPORT_YAML: &str = r#"name: import-pipe
 version: "1.0"
@@ -86,7 +86,7 @@ edges:
     target: { node: end, port: result }
 "#;
 
-fn seed(repo: &Path) -> anyhow::Result<()> {
+pub(crate) fn seed(repo: &Path) -> anyhow::Result<()> {
     let dir = repo.join(".pdo/pipelines");
     std::fs::create_dir_all(dir.join(format!("{IMPORT}.prompts")))?;
     std::fs::create_dir_all(dir.join(format!("{SCRIPTED}.prompts")))?;
@@ -171,7 +171,7 @@ async fn send_text_from(
     (status, resp.json().await.unwrap_or(Value::Null))
 }
 
-fn tmux(daemon: &TestDaemon, args: &[&str]) -> String {
+pub(crate) fn tmux(daemon: &TestDaemon, args: &[&str]) -> String {
     let out = std::process::Command::new("tmux")
         .arg("-L")
         .arg(daemon.tmux_socket())
@@ -182,7 +182,7 @@ fn tmux(daemon: &TestDaemon, args: &[&str]) -> String {
 }
 
 /// Wait until the pane shows every needle; return the pane.
-async fn pane_with(daemon: &TestDaemon, session: &str, needles: &[&str]) -> String {
+pub(crate) async fn pane_with(daemon: &TestDaemon, session: &str, needles: &[&str]) -> String {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut pane = String::new();
     while tokio::time::Instant::now() < deadline {
@@ -195,7 +195,7 @@ async fn pane_with(daemon: &TestDaemon, session: &str, needles: &[&str]) -> Stri
     panic!("the pane never showed {needles:?}: {pane:?}");
 }
 
-async fn running_import_run(daemon: &TestDaemon) -> String {
+pub(crate) async fn running_import_run(daemon: &TestDaemon) -> String {
     let run_id = create_run(daemon, IMPORT, None).await;
     wait_node_status(daemon, &run_id, NODE, "running").await;
     run_id
@@ -610,11 +610,11 @@ async fn an_extension_refusing_the_verbs_refuses_the_gestures() {
     assert_eq!(status, 201, "{body}");
 }
 
-type Terminal =
+pub(crate) type Terminal =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// The terminal of `session`, opened by `poste`.
-async fn open_terminal(daemon: &TestDaemon, session: &str, poste: &str) -> Terminal {
+pub(crate) async fn open_terminal(daemon: &TestDaemon, session: &str, poste: &str) -> Terminal {
     let url = format!("ws://{}/sessions/{session}/pty?poste={poste}", daemon.addr);
     tokio_tungstenite::connect_async(&url)
         .await
@@ -623,7 +623,7 @@ async fn open_terminal(daemon: &TestDaemon, session: &str, poste: &str) -> Termi
 }
 
 /// Read the terminal's frames until its role is `role`.
-async fn wait_role(terminal: &mut Terminal, role: &str) {
+pub(crate) async fn wait_role(terminal: &mut Terminal, role: &str) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());

@@ -9,10 +9,12 @@ import {
   fromDocument,
   isChanged,
   isVisible,
+  nodePanelMode,
   readLocalCopy,
   resetToDefaults,
   toDocument,
   withElement,
+  withNodePanelMode,
   writeLocalCopy,
   type Appearance,
 } from "./appearance";
@@ -81,7 +83,16 @@ describe("the Apparence module", () => {
     expect(["trigger", "pipeline", "duration"].filter(shown)).toEqual(["trigger", "pipeline", "duration"]);
     expect(["child-pills", "node-pips", "parent", "cost"].filter(shown)).toEqual([]);
     // Every core element of every surface has its default.
-    expect(Object.keys(ELEMENT_DEFAULTS).every((id) => /^(runs\.list|run\.canvas|run\.info|triggers\.list|pipelines\.list)\.[a-z-]+$/.test(id))).toBe(true);
+    expect(Object.keys(ELEMENT_DEFAULTS).every((id) => /^(runs\.list|run\.canvas|run\.info|run\.node|triggers\.list|pipelines\.list)\.[a-z-]+$/.test(id))).toBe(true);
+  });
+
+  it("opens a node's panel on the Terminal by default; Conversation is the one deviation it stores", () => {
+    expect(nodePanelMode(DEFAULT_APPEARANCE)).toBe("terminal");
+    const conversation = withNodePanelMode(DEFAULT_APPEARANCE, "conversation");
+    expect(nodePanelMode(conversation)).toBe("conversation");
+    expect(toDocument(conversation).elements).toEqual({ "run.node.conversation": true });
+    expect(nodePanelMode(fromDocument(toDocument(conversation)))).toBe("conversation");
+    expect(withNodePanelMode(conversation, "terminal").elements).toEqual({});
   });
 
   it("names an extension contribution `<surface>.ext.<extension>:<contribution>`, shown by default", () => {

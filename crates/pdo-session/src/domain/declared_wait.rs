@@ -1,14 +1,20 @@
 //! The **declared wait** (#588 / ADR-0069 §1): a node is `awaiting_user` when its
 //! agent says so — never inferred from a spawn or from a silence.
 //!
-//! Three doors into the wait, one out by keystroke:
-//! - `pdo wait-user [--message "<question>"]` → cause `declared`; accepted on
-//!   **any** node holding a live session, interactive or not (a node stuck on a
-//!   question becomes visible, #290); refused by name on a `script` node or
-//!   without a live session; idempotent (a repeat with the same message is a
-//!   `noop`, a new message refreshes the banner).
+//! Four doors into the wait, one out by keystroke:
+//! - `pdo wait-user [--message "<question>"] [--option "<choice>"]… [--multi]`
+//!   → cause `declared`; accepted on **any** node holding a live session,
+//!   interactive or not (a node stuck on a question becomes visible, #290);
+//!   refused by name on a `script` node or without a live session; idempotent
+//!   (a repeat with the same message and options is a `noop`, a new one
+//!   refreshes the banner). The options it proposes (CORE-367,
+//!   [`super::proposed_answers`]) go with the wait.
 //! - a refused `pdo complete` on an unreleased interactive node → the daemon
 //!   declares the wait for the agent, cause `completion_not_released`.
+//! - the turn end of an **interactive** node, signalled by its harness (the
+//!   `Stop` hook under `claude`) → cause `turn_ended` (CORE-364, ADR draft « la
+//!   fin de tour d'un nœud interactif déclare l'attente », amends ADR-0069);
+//!   never over a wait already declared, never on a non-interactive node.
 //! - the orchestrator binding marker (ADR-0064) keeps its own `children_pending`.
 //! - **Out**: an Enter key that crossed the UI's PTY bridge after at least one
 //!   typed byte since the declaration ([`classify_input`]) appends `NodeResumed`;
@@ -18,11 +24,16 @@
 //!
 //! Pure: the facts come from the Run's projection, the decision is taken here.
 
+use super::proposed_answers::{ProposedAnswers, MULTI_WITHOUT_OPTIONS_MESSAGE};
+
 /// The agent declared the wait (`pdo wait-user`).
 pub const CAUSE_DECLARED: &str = "declared";
 
 /// The daemon declared it on a refused unreleased completion (ADR-0068).
 pub const CAUSE_COMPLETION_NOT_RELEASED: &str = "completion_not_released";
+
+/// The harness signalled the turn end of an interactive node (CORE-364).
+pub const CAUSE_TURN_ENDED: &str = "turn_ended";
 
 /// `--message` is capped so the banner never grows past one line (design
 /// decision, 2026-09-12). Both the CLI and the daemon truncate — the daemon
@@ -56,6 +67,8 @@ pub enum WaitRefusal {
     /// A `script` node runs no agent: nobody there can be waiting on a human.
     NodeIsScript,
     NodeSessionNotLive,
+    /// `--multi` with no `--option` (CORE-367).
+    MultiWithoutOptions,
 }
 
 impl WaitRefusal {
@@ -66,6 +79,7 @@ impl WaitRefusal {
             Self::NodeNotFound => "node_not_found",
             Self::NodeIsScript => "node_is_script",
             Self::NodeSessionNotLive => "node_session_not_live",
+            Self::MultiWithoutOptions => "multi_without_options",
         }
     }
 
@@ -80,6 +94,7 @@ impl WaitRefusal {
             Self::NodeSessionNotLive => {
                 format!("node {node_id} iter {iter} has no live session")
             }
+            Self::MultiWithoutOptions => MULTI_WITHOUT_OPTIONS_MESSAGE.to_string(),
         }
     }
 
@@ -100,6 +115,12 @@ impl WaitRefusal {
     pub fn is_not_found(&self) -> bool {
         matches!(self, Self::RunNotFound | Self::NodeNotFound)
     }
+
+    /// Whether the refusal is about the request itself (a `400`), whatever the
+    /// node's state.
+    pub fn is_bad_request(&self) -> bool {
+        matches!(self, Self::MultiWithoutOptions)
+    }
 }
 
 /// What one declaration did.
@@ -118,6 +139,8 @@ pub enum DeclareOutcome {
 pub struct AwaitingMarker {
     pub cause: String,
     pub message: Option<String>,
+    /// The answers the wait proposes (CORE-367); empty for most waits.
+    pub proposed: ProposedAnswers,
 }
 
 /// One iteration of the node, as far as a wait cares.
@@ -126,6 +149,8 @@ pub struct IterationFacts {
     pub iter: i64,
     /// `Running` or `AwaitingUser`: the iteration holds a session.
     pub holds_session: bool,
+    /// The iteration runs `interactive: true`: a human talks to its agent.
+    pub interactive: bool,
 }
 
 /// A started node's facts.
@@ -201,10 +226,13 @@ pub fn live_target(
 
 /// What a declaration writes: nothing (`None`, a no-op), or the
 /// `NodeAwaitingUser` payload and whether it refreshes a wait already shown.
+/// The `proposed` answers (CORE-367) ride in the payload as `options` and
+/// `multi`, only when there are some.
 pub fn plan_declaration(
     node: &NodeWaitFacts,
     cause: &str,
     message: Option<&str>,
+    proposed: &ProposedAnswers,
 ) -> Option<(serde_json::Value, DeclareOutcome)> {
     // The cap is for the agent's `--message`; the daemon's own sentence on a
     // refused completion is authored to fit the banner and stays whole.
@@ -219,7 +247,8 @@ pub fn plan_declaration(
         .filter(|m| !m.is_empty());
     if node.awaiting {
         if let Some(current) = node.marker.as_ref() {
-            if current.cause == cause && current.message == message {
+            if current.cause == cause && current.message == message && &current.proposed == proposed
+            {
                 return None;
             }
         }
@@ -227,6 +256,12 @@ pub fn plan_declaration(
     let mut payload = serde_json::json!({ "cause": cause });
     if let Some(m) = &message {
         payload["message"] = serde_json::json!(m);
+    }
+    if !proposed.is_empty() {
+        payload["options"] = serde_json::json!(proposed.options);
+        if proposed.multi {
+            payload["multi"] = serde_json::json!(true);
+        }
     }
     let outcome = if node.awaiting {
         DeclareOutcome::Refreshed
@@ -236,17 +271,33 @@ pub fn plan_declaration(
     Some((payload, outcome))
 }
 
+/// What the turn end of `(node, iter)` declares (CORE-364): the
+/// `NodeAwaitingUser` payload of cause `turn_ended`, or `None` — the iteration
+/// is not interactive (an autonomous node ends its turns waiting on nobody), or
+/// the node already shows a wait, which is never replaced (its message and cause
+/// stay, `pdo wait-user`'s question first of all). No message: the banner has
+/// its own words for the cause.
+pub fn plan_turn_end(node: &NodeWaitFacts, iter: i64) -> Option<serde_json::Value> {
+    let interactive = node
+        .iterations
+        .iter()
+        .any(|attempt| attempt.iter == iter && attempt.interactive);
+    (interactive && !node.awaiting).then(|| serde_json::json!({ "cause": CAUSE_TURN_ENDED }))
+}
+
 /// Whether a keystroke may lift the wait `(node, iter)` shows: the node awaits
-/// on its latest iteration, on a declared or refused-completion cause (a marker
-/// with no cause counts as declared). Never a `children_pending` marker (the
-/// orchestrator gave its turn back, ADR-0064).
+/// on its latest iteration, on a declared, turn-end or refused-completion cause
+/// (a marker with no cause counts as declared). Never a `children_pending`
+/// marker (the orchestrator gave its turn back, ADR-0064).
 pub fn liftable(node: &NodeWaitFacts, iter: i64) -> bool {
     if node.iter != iter || !node.awaiting {
         return false;
     }
-    node.marker
-        .as_ref()
-        .is_none_or(|a| a.cause == CAUSE_DECLARED || a.cause == CAUSE_COMPLETION_NOT_RELEASED)
+    node.marker.as_ref().is_none_or(|a| {
+        a.cause == CAUSE_DECLARED
+            || a.cause == CAUSE_TURN_ENDED
+            || a.cause == CAUSE_COMPLETION_NOT_RELEASED
+    })
 }
 
 /// The `source` of the `NodeResumed` the harness's hook writes once the user
@@ -300,81 +351,7 @@ pub fn banner_from_hook_input(input: &str) -> Option<String> {
     Some(format!("{question}{suffix}"))
 }
 
-/// What a chunk of PTY input from the browser amounts to, for the Enter rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct InputSignal {
-    /// At least one **typed** byte: printable ASCII or a UTF-8 lead/continuation
-    /// byte, outside any escape sequence. Arrow keys, mouse reports and scroll
-    /// (all `ESC [ …`), Backspace, Tab and bare control bytes do not count.
-    pub typed: bool,
-    /// At least one Enter (`\r`, or `\n` for a client that sends it) outside any
-    /// escape sequence.
-    pub enter: bool,
-}
-
-/// Classify one binary frame from the PTY WebSocket. Escape sequences are
-/// skipped whole: `ESC [ … <final 0x40..=0x7e>` (CSI, which covers arrows, mouse
-/// reports, bracketed-paste markers, focus reports and the DA / cursor-position
-/// replies), `ESC O <byte>` (SS3 keypad), the control strings `ESC ] …` (OSC),
-/// `ESC P …` (DCS), `ESC _ …` (APC), `ESC ^ …` (PM) and `ESC X …` (SOS) up to
-/// their `ESC \` or BEL terminator, plus a bare `ESC <byte>`.
-///
-/// The control strings matter because a terminal answers queries on its own:
-/// when a client attaches, tmux asks the browser's xterm.js for its colours
-/// (OSC 10/11) and its version (XTVERSION, a DCS reply), and xterm.js answers
-/// through the same bridge as the keyboard. Read byte by byte, `rgb:1e1e/…`
-/// would be a person typing, and opening a node's terminal would take the
-/// floor (`node_typed`) with no key pressed. A string cut at the frame's end
-/// swallows the rest of the frame.
-pub fn classify_input(bytes: &[u8]) -> InputSignal {
-    let mut signal = InputSignal::default();
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == 0x1b {
-            i += 1;
-            match bytes.get(i) {
-                Some(b'[') => {
-                    i += 1;
-                    while let Some(&c) = bytes.get(i) {
-                        i += 1;
-                        if (0x40..=0x7e).contains(&c) {
-                            break;
-                        }
-                    }
-                }
-                Some(b'O') => i += 2,
-                Some(b']' | b'P' | b'_' | b'^' | b'X') => i = skip_control_string(bytes, i + 1),
-                Some(_) => i += 1,
-                None => {}
-            }
-            continue;
-        }
-        if b == b'\r' || b == b'\n' {
-            signal.enter = true;
-        } else if (0x20..=0x7e).contains(&b) || b >= 0x80 {
-            signal.typed = true;
-        }
-        i += 1;
-    }
-    signal
-}
-
-/// The index just past the control string whose body starts at `start`: past
-/// its BEL, or past its `ESC \` (ST). An `ESC` followed by anything else ends
-/// the string there, as a terminal would; no terminator swallows the frame.
-fn skip_control_string(bytes: &[u8], start: usize) -> usize {
-    let mut i = start;
-    while let Some(&c) = bytes.get(i) {
-        match c {
-            0x07 => return i + 1,
-            0x1b if bytes.get(i + 1) == Some(&b'\\') => return i + 2,
-            0x1b => return i,
-            _ => i += 1,
-        }
-    }
-    bytes.len()
-}
+pub use super::input_signal::{classify_input, InputSignal};
 
 #[cfg(test)]
 mod tests {
@@ -571,7 +548,53 @@ mod tests {
             iterations: vec![IterationFacts {
                 iter,
                 holds_session: true,
+                interactive: false,
             }],
+        }
+    }
+
+    fn interactive(mut node: NodeWaitFacts) -> NodeWaitFacts {
+        for attempt in &mut node.iterations {
+            attempt.interactive = true;
+        }
+        node
+    }
+
+    #[test]
+    fn the_turn_end_of_an_interactive_node_declares_the_wait() {
+        assert_eq!(
+            plan_turn_end(&interactive(started(1, None)), 1),
+            Some(serde_json::json!({ "cause": "turn_ended" }))
+        );
+    }
+
+    #[test]
+    fn the_turn_end_of_a_non_interactive_node_declares_nothing() {
+        assert_eq!(plan_turn_end(&started(1, None), 1), None);
+        assert_eq!(
+            plan_turn_end(&interactive(started(1, None)), 2),
+            None,
+            "an iteration the node does not hold"
+        );
+    }
+
+    #[test]
+    fn the_turn_end_never_replaces_a_wait_already_shown() {
+        for cause in [
+            CAUSE_DECLARED,
+            CAUSE_COMPLETION_NOT_RELEASED,
+            CAUSE_TURN_ENDED,
+            "children_pending",
+        ] {
+            let waiting = interactive(started(
+                1,
+                Some(AwaitingMarker {
+                    cause: cause.into(),
+                    message: Some("Which DB?".into()),
+                    proposed: Default::default(),
+                }),
+            ));
+            assert_eq!(plan_turn_end(&waiting, 1), None, "{cause}");
         }
     }
 
@@ -619,8 +642,13 @@ mod tests {
     #[test]
     fn a_repeat_is_a_noop_and_a_new_message_refreshes() {
         let running = started(1, None);
-        let (payload, outcome) =
-            plan_declaration(&running, CAUSE_DECLARED, Some(" Which DB? ")).unwrap();
+        let (payload, outcome) = plan_declaration(
+            &running,
+            CAUSE_DECLARED,
+            Some(" Which DB? "),
+            &ProposedAnswers::default(),
+        )
+        .unwrap();
         assert_eq!(
             payload,
             serde_json::json!({"cause": "declared", "message": "Which DB?"})
@@ -632,16 +660,33 @@ mod tests {
             Some(AwaitingMarker {
                 cause: CAUSE_DECLARED.into(),
                 message: Some("Which DB?".into()),
+                proposed: Default::default(),
             }),
         );
         assert_eq!(
-            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which DB?")),
+            plan_declaration(
+                &waiting,
+                CAUSE_DECLARED,
+                Some("Which DB?"),
+                &ProposedAnswers::default()
+            ),
             None
         );
-        let (_, outcome) =
-            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which cache?")).unwrap();
+        let (_, outcome) = plan_declaration(
+            &waiting,
+            CAUSE_DECLARED,
+            Some("Which cache?"),
+            &ProposedAnswers::default(),
+        )
+        .unwrap();
         assert_eq!(outcome, DeclareOutcome::Refreshed);
-        let (payload, _) = plan_declaration(&running, CAUSE_DECLARED, Some("   ")).unwrap();
+        let (payload, _) = plan_declaration(
+            &running,
+            CAUSE_DECLARED,
+            Some("   "),
+            &ProposedAnswers::default(),
+        )
+        .unwrap();
         assert_eq!(
             payload,
             serde_json::json!({"cause": "declared"}),
@@ -650,11 +695,77 @@ mod tests {
     }
 
     #[test]
+    fn the_proposed_answers_ride_with_the_wait_and_a_change_refreshes_it() {
+        let proposed = ProposedAnswers {
+            options: vec!["CORE-363".into(), "CORE-365".into()],
+            multi: true,
+        };
+        let (payload, outcome) =
+            plan_declaration(&started(1, None), CAUSE_DECLARED, Some("Which?"), &proposed).unwrap();
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "cause": "declared",
+                "message": "Which?",
+                "options": ["CORE-363", "CORE-365"],
+                "multi": true,
+            })
+        );
+        assert_eq!(outcome, DeclareOutcome::Declared);
+
+        let waiting = started(
+            1,
+            Some(AwaitingMarker {
+                cause: CAUSE_DECLARED.into(),
+                message: Some("Which?".into()),
+                proposed: proposed.clone(),
+            }),
+        );
+        assert_eq!(
+            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which?"), &proposed),
+            None,
+            "the same question with the same options"
+        );
+        let single = ProposedAnswers {
+            options: proposed.options.clone(),
+            multi: false,
+        };
+        let (payload, outcome) =
+            plan_declaration(&waiting, CAUSE_DECLARED, Some("Which?"), &single).unwrap();
+        assert_eq!(outcome, DeclareOutcome::Refreshed);
+        assert_eq!(
+            payload.get("multi"),
+            None,
+            "single choice writes no `multi`"
+        );
+        let (payload, outcome) = plan_declaration(
+            &waiting,
+            CAUSE_DECLARED,
+            Some("Which?"),
+            &ProposedAnswers::default(),
+        )
+        .unwrap();
+        assert_eq!(outcome, DeclareOutcome::Refreshed, "options withdrawn");
+        assert_eq!(payload.get("options"), None);
+    }
+
+    #[test]
+    fn a_multi_without_options_is_a_bad_request() {
+        assert_eq!(
+            WaitRefusal::MultiWithoutOptions.slug(),
+            "multi_without_options"
+        );
+        assert!(WaitRefusal::MultiWithoutOptions.is_bad_request());
+        assert!(!WaitRefusal::MultiWithoutOptions.is_not_found());
+    }
+
+    #[test]
     fn the_daemon_sentence_is_never_capped() {
         let (payload, _) = plan_declaration(
             &started(1, None),
             CAUSE_COMPLETION_NOT_RELEASED,
             Some(COMPLETION_NOT_RELEASED_MESSAGE),
+            &ProposedAnswers::default(),
         )
         .unwrap();
         assert_eq!(payload["message"], COMPLETION_NOT_RELEASED_MESSAGE);
@@ -662,11 +773,12 @@ mod tests {
     }
 
     #[test]
-    fn only_a_declared_or_refused_completion_wait_is_lifted_by_a_keystroke() {
+    fn only_a_declared_turn_end_or_refused_completion_wait_is_lifted_by_a_keystroke() {
         let marker = |cause: &str| {
             Some(AwaitingMarker {
                 cause: cause.into(),
                 message: None,
+                proposed: Default::default(),
             })
         };
         assert!(liftable(&started(1, marker(CAUSE_DECLARED)), 1));
@@ -674,6 +786,7 @@ mod tests {
             &started(1, marker(CAUSE_COMPLETION_NOT_RELEASED)),
             1
         ));
+        assert!(liftable(&started(1, marker(CAUSE_TURN_ENDED)), 1));
         assert!(!liftable(&started(1, marker("children_pending")), 1));
         assert!(
             !liftable(&started(2, marker(CAUSE_DECLARED)), 1),
@@ -694,6 +807,7 @@ mod tests {
             Some(AwaitingMarker {
                 cause: cause.into(),
                 message: None,
+                proposed: Default::default(),
             })
         };
         assert!(answer_liftable(&started(1, marker(CAUSE_DECLARED)), 1));

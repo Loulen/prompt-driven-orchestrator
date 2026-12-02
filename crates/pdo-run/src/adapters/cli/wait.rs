@@ -11,17 +11,36 @@ use crate::application::children_wait::CHILDREN_WAIT_SERVER_MAX_SECS;
 /// (ADR-0069 §3). Not a failure: the agent loops and calls again.
 pub const EXIT_WAIT_TIMEOUT: u8 = 2;
 
-/// `pdo wait-user [--message]` — declare the wait (#588 / ADR-0069 §1), of
-/// the node, or of the Session hébergée the process runs in (ADR-0092). Exit
+/// `pdo wait-user [--message] [--option]… [--multi]` — declare the wait (#588
+/// / ADR-0069 §1), of the node, or of the Session hébergée the process runs in
+/// (ADR-0092), with the answers it proposes (CORE-367, a node's only). Exit
 /// `0` declared or legal no-op · `3` refused by name (script node, no live
-/// session: still your turn, nothing terminal happened) · `1` daemon
-/// unreachable.
-pub fn run_wait_user(message: Option<String>) -> std::process::ExitCode {
+/// session, `--multi` without `--option`: still your turn, nothing terminal
+/// happened) · `1` daemon unreachable.
+pub fn run_wait_user(
+    message: Option<String>,
+    options: Vec<String>,
+    multi: bool,
+) -> std::process::ExitCode {
+    use pdo_session::domain::proposed_answers::{proposed_answers, MULTI_WITHOUT_OPTIONS_MESSAGE};
     let message = message
         .as_deref()
         .map(pdo_session::domain::declared_wait::truncate_message)
         .filter(|m| !m.is_empty());
+    let Ok(proposed) = proposed_answers(&options, multi) else {
+        eprintln!(
+            "pdo wait-user REFUSED — multi_without_options: {MULTI_WITHOUT_OPTIONS_MESSAGE}.\n\
+             Nothing changed; it is still your turn. Do NOT run `pdo fail`."
+        );
+        return std::process::ExitCode::from(EXIT_REFUSED_RECOVERABLE);
+    };
     if let Some(id) = hosted_session_claim() {
+        if !proposed.is_empty() {
+            eprintln!(
+                "pdo wait-user: a hosted session shows no proposed answers — the --option are \
+                 not sent; write them in the conversation."
+            );
+        }
         let request = reqwest::blocking::Client::builder()
             .default_headers(pdo_kernel::env::cli_headers())
             .build()
@@ -51,13 +70,20 @@ pub fn run_wait_user(message: Option<String>) -> std::process::ExitCode {
         .post(format!("{url}/runs/{rid}/nodes/{nid}/wait-user"))
         .header(SESSION_RUN_HEADER, &rid)
         .header(SESSION_NODE_HEADER, &nid)
-        .json(&serde_json::json!({ "iter": iter, "message": message }));
-    wait_user_verdict(
-        request,
-        &format!("Node {nid}"),
-        "The wait lifts when the user answers in the PDO terminal (Enter) or releases completion.",
-        message.as_deref(),
-    )
+        .json(&serde_json::json!({
+            "iter": iter,
+            "message": message,
+            "options": proposed.options,
+            "multi": proposed.multi,
+        }));
+    let lifts = if proposed.is_empty() {
+        "The wait lifts when the user answers in the PDO terminal (Enter) or releases completion."
+    } else {
+        "The node's panel shows your options as buttons; the user's pick reaches you as their \
+         message. The wait lifts when the user answers (a pick, a reply, Enter in the PDO \
+         terminal) or releases completion."
+    };
+    wait_user_verdict(request, &format!("Node {nid}"), lifts, message.as_deref())
 }
 
 /// The banner of the wait the harness's hook declares before its native
@@ -81,39 +107,88 @@ pub fn hook_banner_from_stdin() -> Option<String> {
 /// a refused completion, a node that does not wait) · `1` daemon unreachable or
 /// not in a node session. Out of the help: never an agent's command.
 pub fn run_wait_user_lift() -> std::process::ExitCode {
-    if hosted_session_claim().is_some() {
-        return std::process::ExitCode::SUCCESS;
-    }
-    let Some((rid, nid)) = session_env_claim() else {
-        eprintln!("pdo wait-user --lift FAILED — not in a PDO node session");
-        return std::process::ExitCode::FAILURE;
+    let (rid, nid) = match hook_node() {
+        Ok(Some(node)) => node,
+        Ok(None) => return std::process::ExitCode::SUCCESS,
+        Err(code) => return code,
     };
-    let resp = reqwest::blocking::Client::builder()
+    let request = hook_client().post(format!(
+        "{}/runs/{rid}/nodes/{nid}/wait-user/lift",
+        cli_daemon_url()
+    ));
+    hook_verdict(request, &rid, &nid, "lift", "nothing lifted")
+}
+
+/// `pdo wait-user --turn-ended` — the harness's hook on a turn end (CORE-364,
+/// the `Stop` hook under `claude`): declares the `turn_ended` wait of an
+/// interactive node, never over a wait already declared. Exit `0` whether it
+/// declared or found nothing to declare (a node that is not interactive, a wait
+/// already shown, a hosted session, a session gone) · `1` daemon unreachable or
+/// not in a node session. Out of the help: never an agent's command.
+pub fn run_wait_user_turn_ended() -> std::process::ExitCode {
+    let (rid, nid) = match hook_node() {
+        Ok(Some(node)) => node,
+        Ok(None) => return std::process::ExitCode::SUCCESS,
+        Err(code) => return code,
+    };
+    let request = hook_client().post(format!(
+        "{}/runs/{rid}/nodes/{nid}/wait-user/turn-ended",
+        cli_daemon_url()
+    ));
+    hook_verdict(request, &rid, &nid, "turn-ended", "nothing declared")
+}
+
+/// The node a harness hook runs for: `None` in a Session hébergée (nothing to
+/// do there), `Err(1)` outside any PDO session.
+fn hook_node() -> Result<Option<(String, String)>, std::process::ExitCode> {
+    if hosted_session_claim().is_some() {
+        return Ok(None);
+    }
+    match session_env_claim() {
+        Some(node) => Ok(Some(node)),
+        None => {
+            eprintln!("pdo wait-user FAILED — not in a PDO node session");
+            Err(std::process::ExitCode::FAILURE)
+        }
+    }
+}
+
+fn hook_client() -> reqwest::blocking::Client {
+    reqwest::blocking::Client::builder()
         .default_headers(pdo_kernel::env::cli_headers())
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .unwrap_or_default()
-        .post(format!(
-            "{}/runs/{rid}/nodes/{nid}/wait-user/lift",
-            cli_daemon_url()
-        ))
-        .header(SESSION_RUN_HEADER, &rid)
-        .header(SESSION_NODE_HEADER, &nid)
+}
+
+/// Send a harness hook's `request` for node `nid` of `rid`. A verdict of the
+/// daemon, whatever it is, exits `0`: the hook must never fail the harness's
+/// tool nor its turn.
+fn hook_verdict(
+    request: reqwest::blocking::RequestBuilder,
+    rid: &str,
+    nid: &str,
+    flag: &str,
+    nothing: &str,
+) -> std::process::ExitCode {
+    let resp = request
+        .header(SESSION_RUN_HEADER, rid)
+        .header(SESSION_NODE_HEADER, nid)
         .json(&serde_json::json!({ "iter": cli_node_iter() }))
         .send();
     match resp {
         Ok(r) if r.status().is_success() => std::process::ExitCode::SUCCESS,
         Ok(r) => {
             // A refusal by the extensions or a run that went away: nothing to
-            // lift from here, and the hook must never fail the tool.
+            // do from here.
             eprintln!(
-                "pdo wait-user --lift: nothing lifted — daemon returned {}",
+                "pdo wait-user --{flag}: {nothing} — daemon returned {}",
                 r.status()
             );
             std::process::ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("pdo wait-user --lift FAILED to reach the daemon — {e}");
+            eprintln!("pdo wait-user --{flag} FAILED to reach the daemon — {e}");
             std::process::ExitCode::FAILURE
         }
     }

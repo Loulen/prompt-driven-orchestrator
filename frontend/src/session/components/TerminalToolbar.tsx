@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import { Maximize2, Minimize2, ExternalLink, Copy, Eye, Hand, FileUp, Keyboard, Lock, type LucideIcon } from "lucide-react";
-import { IconButton, Tooltip } from "../../shared/ui/kit";
+import { createPortal } from "react-dom";
+import { Eye, Hand, Keyboard, Lock, type LucideIcon } from "lucide-react";
+import { Tooltip } from "../../shared/ui/kit";
+import SessionTools from "./SessionTools";
 import {
   TAKE_CONTROL_LABEL,
   TAKEN_OVER_NOTICE,
@@ -44,11 +46,13 @@ interface Props {
   onImport?: () => void;
   /** Why the node cannot receive files now: the button is off and says it. */
   importDisabledReason?: string | null;
+  /** CORE-354: where the tools (import, copy, full screen, OS terminal) go
+   *  instead of this bar — the row of the node panel's tabs. `null`: that row
+   *  is not laid out yet, the tools wait for it. Absent: they stay here. */
+  toolsTarget?: HTMLElement | null;
 }
 
-/** #44: the exits of the enlarged terminal, named on its collapse button. */
-export const COLLAPSE_LABEL = "Collapse terminal";
-export const EXPAND_LABEL = "Expand terminal";
+export { COLLAPSE_LABEL, EXPAND_LABEL } from "./SessionTools";
 
 /**
  * The mode the bar names: who drives the session, or why nobody does. Alone on
@@ -156,10 +160,21 @@ export default function TerminalToolbar({
   end,
   onImport,
   importDisabledReason,
+  toolsTarget,
 }: Props) {
   const mode = modeOf(connected, spectating, statusLabel, watchers);
-  const copyLabel =
-    copyFeedback === "copied" ? "Copied" : copyFeedback === "failed" ? "Copy failed: select and press Ctrl+Shift+C" : "Copy selection";
+  const tools = (
+    <SessionTools
+      onImport={onImport}
+      importDisabledReason={importDisabledReason}
+      hasSelection={hasSelection}
+      copyFeedback={copyFeedback}
+      onCopy={onCopy}
+      expanded={expanded}
+      onExpand={onExpand}
+      onDetach={onDetach}
+    />
+  );
   return (
     <div className="ri-term-bar" data-testid="term-toolbar">
       {identity ? (
@@ -199,44 +214,7 @@ export default function TerminalToolbar({
             <span className="ri-term-bar__sep" aria-hidden />
           </>
         )}
-        {onImport && (
-          <IconButton
-            icon={FileUp}
-            size="sm"
-            label={importDisabledReason ?? "Import files into this node"}
-            aria-disabled={importDisabledReason ? true : undefined}
-            data-testid="term-import"
-            onClick={() => {
-              if (!importDisabledReason) onImport();
-            }}
-          />
-        )}
-        {/* #772: copy the browser-side selection. */}
-        <IconButton
-          icon={Copy}
-          size="sm"
-          label={copyLabel}
-          kbd={copyFeedback ? undefined : "Ctrl+Shift+C"}
-          disabled={!hasSelection}
-          data-testid="term-copy"
-          data-feedback={copyFeedback ?? undefined}
-          onClick={onCopy}
-        />
-        {onExpand && (
-          <IconButton
-            icon={expanded ? Minimize2 : Maximize2}
-            size="sm"
-            label={expanded ? COLLAPSE_LABEL : EXPAND_LABEL}
-            kbd={expanded ? "Esc" : undefined}
-            data-testid="term-expand"
-            onClick={onExpand}
-          />
-        )}
-        {/* No session to attach to once the pane is frozen — offering the button
-            would be an action that can only fail. */}
-        {onDetach && (
-          <IconButton icon={ExternalLink} size="sm" label="Detach to OS terminal" data-testid="term-detach" onClick={onDetach} />
-        )}
+        {toolsTarget === undefined ? tools : toolsTarget && createPortal(tools, toolsTarget)}
         {end && (
           <>
             <span className="ri-term-bar__sep" aria-hidden />

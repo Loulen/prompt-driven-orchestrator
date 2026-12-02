@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as os from "node:os";
 import { fileURLToPath } from "node:url";
-import { runBody } from "./helpers";
+import { runBody, showTerminalTab } from "./helpers";
 
 // Layer 3b — html output port rendering in MarkdownArtifactModal (#333,
 // ADR-0028). This is the PERMANENT home of the "the script never runs"
@@ -147,6 +147,7 @@ async function openNode(page: Page) {
   const node = page.getByText("designer", { exact: true }).first();
   await expect(node).toBeVisible({ timeout: 3_000 });
   await node.click();
+  await showTerminalTab(page);
 
   // Opening a live run auto-selects the running node with its terminal expanded
   // fullscreen, hiding the Inputs/Outputs pane. Collapse it to reveal the port

@@ -1,3 +1,4 @@
+import { SquareTerminal } from "lucide-react";
 /**
  * S1 — the shared module `@pdo/extension-ui` and its design system (ADR-0091):
  * the primitives it exports, how they render, and how they answer the
@@ -708,6 +709,46 @@ describe("primitives", () => {
     );
     expect(screen.getByRole("tab", { name: /Preview/ }).querySelector(".d-tab__n")).toHaveTextContent("edited");
     expect(screen.getByRole("tab", { name: "Report" }).querySelector(".d-tab__n")).toBeNull();
+  });
+
+  it("Tabs grey a refused tab with its reason, and keep it out of the arrow keys", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Tabs
+        label="Session"
+        value="terminal"
+        onChange={onChange}
+        items={[
+          { value: "conversation", label: "Conversation", disabledReason: "A script node has no conversation", testId: "tab-c" },
+          { value: "terminal", label: "Terminal" },
+        ]}
+      />,
+    );
+    const refused = screen.getByTestId("tab-c");
+    expect(refused).toHaveAttribute("aria-disabled", "true");
+    await user.click(refused);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("A script node has no conversation");
+    screen.getByRole("tab", { name: "Terminal" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(onChange).toHaveBeenLastCalledWith("terminal");
+  });
+
+  it("Tabs show only the icon of an iconOnly tab, named by its label and its tooltip", async () => {
+    const user = userEvent.setup();
+    render(
+      <Tabs
+        label="Session"
+        value="terminal"
+        onChange={() => {}}
+        items={[{ value: "terminal", label: "Terminal", icon: SquareTerminal, iconOnly: true }]}
+      />,
+    );
+    const tab = screen.getByRole("tab", { name: "Terminal" });
+    expect(tab).not.toHaveTextContent("Terminal");
+    await user.hover(tab);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Terminal");
   });
 
   it("Section folds from its head", async () => {

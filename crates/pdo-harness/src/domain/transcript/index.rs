@@ -6,8 +6,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 
 use super::{
-    diff_of, diff_stat, summarize, DiffStat, Span, Speaker, ToolCallDetail, ToolStatus,
-    TranscriptEntry, TranscriptPage, TranscriptRecord, DETAIL_OUTPUT_CAP,
+    diff_of, diff_stat, summarize, DiffStat, LastQuestion, NativeQuestion, Span, Speaker,
+    ToolCallDetail, ToolStatus, TranscriptEntry, TranscriptPage, TranscriptRecord,
+    DETAIL_OUTPUT_CAP,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +22,8 @@ pub(super) enum Indexed {
         name: String,
         summary: String,
         diff: Option<DiffStat>,
+        /// The native question the call put, boxed: most calls have none.
+        question: Option<Box<NativeQuestion>>,
         call: Span,
         result: Option<(Span, bool, u64)>,
     },
@@ -120,6 +123,7 @@ impl TranscriptIndex {
                         call_id,
                         summary: summarize(&input),
                         diff: diff_stat(&input),
+                        question: None,
                         name,
                         call: span,
                         result: None,
@@ -140,7 +144,53 @@ impl TranscriptIndex {
                     }
                 }
             }
+            TranscriptRecord::Question { call_id, questions } => {
+                if let Some(Indexed::Tool { question, .. }) = self.tool_mut(&call_id) {
+                    question.get_or_insert_with(|| {
+                        Box::new(NativeQuestion {
+                            questions,
+                            answers: None,
+                        })
+                    });
+                }
+            }
+            TranscriptRecord::QuestionAnswers { call_id, answers } => {
+                if let Some(Indexed::Tool {
+                    question: Some(question),
+                    ..
+                }) = self.tool_mut(&call_id)
+                {
+                    if question.answers.is_none() {
+                        question.answered(&answers);
+                    }
+                }
+            }
         }
+    }
+
+    fn tool_mut(&mut self, call_id: &str) -> Option<&mut Indexed> {
+        let at = *self.calls.get(call_id)?;
+        Some(&mut self.entries[at].body)
+    }
+
+    /// The latest native question of the transcript, pending or not (CORE-366).
+    pub fn last_question(&self) -> Option<LastQuestion> {
+        self.entries
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, entry)| match &entry.body {
+                Indexed::Tool {
+                    question: Some(question),
+                    result,
+                    ..
+                } => Some(LastQuestion {
+                    index: i as u32,
+                    question: (**question).clone(),
+                    pending: result.is_none(),
+                }),
+                _ => None,
+            })
     }
 
     /// Every entry indexed so far.
@@ -172,6 +222,7 @@ impl TranscriptIndex {
                         name,
                         summary,
                         diff,
+                        question,
                         result,
                         ..
                     } => TranscriptEntry::Tool {
@@ -185,6 +236,7 @@ impl TranscriptIndex {
                         },
                         output_bytes: result.map(|(_, _, bytes)| bytes),
                         diff: *diff,
+                        question: question.as_deref().cloned(),
                         at: entry.at.clone(),
                     },
                 }

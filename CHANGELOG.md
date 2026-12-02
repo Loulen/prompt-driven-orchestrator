@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.104.0
 
 - Dates: one Date relative across the interface, the exact instant on hover. A Run's row ends on
   its last activity instead of its duration (`now`, `12m`, `3h`, `yesterday`, `Mon`, `28 Nov`), its

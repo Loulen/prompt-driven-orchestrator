@@ -26,7 +26,7 @@ use crate::domain::state::{NodeStatus, RunState, RunStatus};
 /// The shape of [`RunSummary`]: the Résumés written under another version
 /// are rebuilt from the event log at boot. Bump it with any change of the
 /// fields or of how they are derived.
-pub const SUMMARY_VERSION: i64 = 9;
+pub const SUMMARY_VERSION: i64 = 10;
 
 /// One Run, as the lists show it and the access checks read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,6 +44,11 @@ pub struct RunSummary {
     /// (CONTEXT.md « Archivés à la demande »); `None` for a Run not archived.
     #[serde(default)]
     pub archived_at: Option<String>,
+    /// The status it ended on before it was archived, which its row in the
+    /// section Archived draws: `None` for a Run not archived, or archived
+    /// while it was live.
+    #[serde(default)]
+    pub archived_from: Option<RunStatus>,
     pub failure_reason: Option<String>,
     pub awaiting_reason: Option<String>,
     pub awaiting_reason_code: Option<String>,
@@ -139,6 +144,7 @@ impl RunSummary {
             started_at: run.started_at.clone(),
             completed_at: run.completed_at.clone(),
             archived_at: archived_at(run, events),
+            archived_from: archived_from(run, events),
             failure_reason: run.failure_reason.clone(),
             awaiting_reason: run.awaiting_reason.clone(),
             awaiting_reason_code: run.awaiting_reason_code.clone(),
@@ -170,6 +176,19 @@ pub(crate) fn archived_at(run: &RunState, events: &[Event]) -> Option<String> {
         .rev()
         .find(|e| e.kind == EventKind::RunArchived)
         .map(|e| e.ts.clone())
+}
+
+/// The status `run` ended on before its last `RunArchived`, while archived:
+/// the projection of its log up to that event. `None` when it was live then.
+pub(crate) fn archived_from(run: &RunState, events: &[Event]) -> Option<RunStatus> {
+    if run.status != RunStatus::Archived {
+        return None;
+    }
+    let last = events
+        .iter()
+        .rposition(|e| e.kind == EventKind::RunArchived)?;
+    let before = project(&events[..last])?.status;
+    (before.is_terminal() && before != RunStatus::Archived).then_some(before)
 }
 
 /// The Résumé of the Run whose whole log is `events`; `None` for a log that

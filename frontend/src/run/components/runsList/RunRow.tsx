@@ -18,7 +18,7 @@ import { hasSecondLine, isSecondLineElement, RUN_ROW, RUN_ROW_LOCATIONS } from "
 import { useAppearancePreview, useElementMarks, useElementShown } from "../../../hooks/useElementMarks";
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
 import { useRowArchiving } from "../../store/runsList/archivingRuns";
-import { RUN_STATUS_WORD } from "../../model/runStatusWord";
+import { rowStatus } from "../../model/runStatusWord";
 
 /** What a row reads of the Runs tab's state. */
 export type RunRowPane = Pick<
@@ -165,11 +165,9 @@ export default function RunRow({
     run.status === "failed" ||
     run.status === "halted" ||
     run.status === "skipped";
-  // A stalled run (no node running/waiting, nothing schedulable; #180) shows
-  // its own steady mark over its still-`running` canonical status — "never a
-  // silent stall". `stalled` is derived per read by the daemon.
-  // A status this front does not know yet (a newer daemon) reads as running.
-  const shownStatus = run.stalled ? "stalled" : run.status in RUN_STATUS_WORD ? run.status : "running";
+  // A stalled run (#180) shows its own steady mark, an archived one the status
+  // it ended on (CORE-377). `stalled` is derived per read by the daemon.
+  const mark = rowStatus(run);
   // #503: the mark carries the failure reason; #588: the awaiting reason.
   const reason =
     run.failure_reason ??
@@ -196,7 +194,7 @@ export default function RunRow({
       data-archiving={archiving || undefined}
       aria-busy={archiving || undefined}
       // Its name and its status: the rest of the row has its own names.
-      aria-label={`${label}, ${RUN_STATUS_WORD[shownStatus]}`}
+      aria-label={`${label}, ${mark.word}`}
       aria-current={isOpen || undefined}
       aria-level={node.depth + 1}
       aria-expanded={hasChildren ? expanded : undefined}
@@ -251,8 +249,8 @@ export default function RunRow({
         )}
         {/* #577 — the status mark doubles as the select control. */}
         <RunStatusMark
-          status={shownStatus}
-          word={RUN_STATUS_WORD[shownStatus]}
+          status={mark.status}
+          word={mark.word}
           reason={reason}
           name={label}
           selected={rowSelected}

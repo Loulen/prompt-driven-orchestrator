@@ -249,3 +249,59 @@ async fn a_live_child_names_its_archived_parent() {
         .unwrap();
     assert!(root.get("parent_status").is_none(), "{root}");
 }
+
+/// An archived Run keeps the status it ended on (`archived_from`), which its
+/// row in the section Archived draws (CORE-377); a Run archived while it ran
+/// ended on none.
+#[tokio::test]
+async fn an_archived_run_says_the_status_it_ended_on() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    for (run_id, ended) in [
+        ("done", Some(EventKind::RunCompleted)),
+        ("broke", Some(EventKind::RunFailed)),
+        ("held", Some(EventKind::RunHalted)),
+        ("idle", Some(EventKind::RunSkipped)),
+        ("parked", Some(EventKind::RunPaused)),
+        ("cut", None),
+    ] {
+        seed(&daemon, run_id, "p", run_id, None, None).await;
+        if let Some(kind) = ended {
+            let payload =
+                (kind == EventKind::RunFailed).then(|| serde_json::json!({"reason": "boom"}));
+            daemon
+                .seed_event(event(run_id, "2026-11-20T11:00:00Z", kind, payload))
+                .await;
+        }
+        daemon
+            .seed_event(event(
+                run_id,
+                "2026-11-21T08:00:00Z",
+                EventKind::RunArchived,
+                None,
+            ))
+            .await;
+    }
+    let list = daemon.get_json("/runs?archived=only").await;
+    let ended_on = |id: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["run_id"] == id)
+            .unwrap()
+            .get("archived_from")
+            .cloned()
+    };
+    assert_eq!(ended_on("done"), Some(serde_json::json!("completed")));
+    assert_eq!(ended_on("broke"), Some(serde_json::json!("failed")));
+    assert_eq!(ended_on("held"), Some(serde_json::json!("halted")));
+    assert_eq!(ended_on("idle"), Some(serde_json::json!("skipped")));
+    // Paused, or running: archived live, it ended on no status of its own.
+    assert_eq!(ended_on("parked"), None, "{list}");
+    assert_eq!(ended_on("cut"), None, "{list}");
+    assert_eq!(list[0]["status"], "archived");
+
+    // A live Run has none.
+    seed(&daemon, "live", "p", "live", None, None).await;
+    let live = daemon.get_json("/runs").await;
+    assert!(live[0].get("archived_from").is_none(), "{live}");
+}

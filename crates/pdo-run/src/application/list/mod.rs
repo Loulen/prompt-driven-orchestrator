@@ -110,6 +110,11 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub archived_at: Option<String>,
+    /// The status it ended on before it was archived: what its row draws in
+    /// the section Archived. Absent for a Run not archived, or archived live.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub archived_from: Option<RunStatus>,
     /// Resolved target repo for "group by project": the run's `target_repo`, or
     /// the daemon's `repo_root` when unset. Only runs predating the hardened
     /// create boundary (ADR-0033) can be unset — this is a READ, so keep the
@@ -263,6 +268,7 @@ impl Runs {
                     parent_status,
                     root_run_id,
                     archived_at: summary.archived_at,
+                    archived_from: summary.archived_from,
                     effective_repo,
                     project_id: summary.project_id,
                     last_activity_at: summary.last_activity_at,

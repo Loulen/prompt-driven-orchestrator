@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import {
   ancestorIds, buildRunTree, filterRunTree, flattenAll, isInArchivedSection, parentIds,
@@ -80,6 +80,8 @@ export function useRunTreeView(
       ? selectedRunId
       : null;
   const [archivedOpen, setArchivedOpen] = useState(() => selectedArchivedId !== null);
+  // Opened by a search alone (below): what the end of that search folds again.
+  const [openedBySearch, setOpenedBySearch] = useState(false);
   // Auto-expand when the selected-archived run *changes* (a live run archived
   // mid-session while selected, or selecting a different archived run). React's
   // reset-on-prop pattern fires the reveal once per transition, so a later
@@ -87,21 +89,43 @@ export function useRunTreeView(
   const [prevSelectedArchivedId, setPrevSelectedArchivedId] = useState(selectedArchivedId);
   if (prevSelectedArchivedId !== selectedArchivedId) {
     setPrevSelectedArchivedId(selectedArchivedId);
-    if (selectedArchivedId !== null) setArchivedOpen(true);
+    if (selectedArchivedId !== null) {
+      setArchivedOpen(true);
+      // A Run selected in it keeps it open past the search.
+      setOpenedBySearch(false);
+    }
   }
   const archived = useArchivedRuns(
     { filter: runFilter, attributes: attributeFilter, projectAttributes: projectFilter, search },
     archivedOpen,
   );
   // A search that finds archived Runs alone opens the section on them, once
-  // per such answer: folded by the reader, it stays folded. Force-open only.
+  // per such answer: folded by the reader, it stays folded. Opened so, the
+  // section folds again when the search ends (Escape): the list is back as the
+  // reader left it. Once the reader folds or opens it, it is theirs.
   const onlyArchivedMatch =
     searching && activeTree.length === 0 && archived.upToDate && (archived.total ?? 0) > 0;
   const [prevOnlyArchivedMatch, setPrevOnlyArchivedMatch] = useState(onlyArchivedMatch);
   if (prevOnlyArchivedMatch !== onlyArchivedMatch) {
     setPrevOnlyArchivedMatch(onlyArchivedMatch);
-    if (onlyArchivedMatch) setArchivedOpen(true);
+    if (onlyArchivedMatch && !archivedOpen) {
+      setArchivedOpen(true);
+      setOpenedBySearch(true);
+    }
   }
+  const [prevSearching, setPrevSearching] = useState(searching);
+  if (prevSearching !== searching) {
+    setPrevSearching(searching);
+    // A Run selected in it, even in this same render, keeps it open.
+    if (!searching && openedBySearch && selectedArchivedId === null) {
+      setOpenedBySearch(false);
+      setArchivedOpen(false);
+    }
+  }
+  const toggleArchived = useCallback((open: SetStateAction<boolean>) => {
+    setOpenedBySearch(false);
+    setArchivedOpen(open);
+  }, []);
   // The daemon filtered them: the section renders them as a tree, in their order.
   const archivedTree = useMemo(
     () => buildRunTree(archived.runs, new Set(runs.map((r) => r.run_id))),
@@ -204,7 +228,7 @@ export function useRunTreeView(
     runsScrollRef,
     archivedCount,
     archivedOpen,
-    setArchivedOpen,
+    setArchivedOpen: toggleArchived,
     archived,
     allExpanded,
     setAllExpanded,

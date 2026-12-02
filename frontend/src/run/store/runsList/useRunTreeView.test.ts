@@ -122,4 +122,53 @@ describe("useRunTreeView", () => {
     await act(async () => {});
     expect(result.current.archivedOpen).toBe(false);
   });
+
+  it("folds Archived again when the search that opened it ends, never one the reader opened", async () => {
+    const runs = [{ ...run("a"), name: "Retro week" }];
+    const { result } = renderHook(() => useRunTreeView(runs, null));
+    await waitFor(() => expect(result.current.archivedCount).toBe(2));
+
+    // Opened by the search: emptied (Escape), the list is back as it was.
+    act(() => result.current.setSearch("zbra"));
+    await waitFor(() => expect(result.current.archivedOpen).toBe(true));
+    act(() => result.current.setSearch(""));
+    expect(result.current.archivedOpen).toBe(false);
+
+    // Opened by the reader: the end of a search leaves it open.
+    act(() => result.current.setArchivedOpen(true));
+    act(() => result.current.setSearch("zbra"));
+    await waitFor(() =>
+      expect(new URLSearchParams(vi.mocked(fetchArchivedRuns).mock.calls.at(-1)![0]).get("q")).toBe("zbra"),
+    );
+    await act(async () => {});
+    act(() => result.current.setSearch(""));
+    expect(result.current.archivedOpen).toBe(true);
+  });
+
+  it("leaves Archived open after the search when the reader took it over", async () => {
+    const runs = [{ ...run("a"), name: "Retro week" }];
+    const { result } = renderHook(() => useRunTreeView(runs, null));
+    await waitFor(() => expect(result.current.archivedCount).toBe(2));
+    act(() => result.current.setSearch("zbra"));
+    await waitFor(() => expect(result.current.archivedOpen).toBe(true));
+    // Folded then opened again by hand: the section is the reader's now.
+    act(() => result.current.setArchivedOpen(false));
+    act(() => result.current.setArchivedOpen(true));
+    act(() => result.current.setSearch(""));
+    expect(result.current.archivedOpen).toBe(true);
+  });
+
+  it("leaves Archived open after the search when a Run selected in it is archived", async () => {
+    const runs = [{ ...run("a"), name: "Retro week" }];
+    const { result, rerender } = renderHook(
+      ({ selected }) => useRunTreeView(runs, selected, [], [], [], selected !== null),
+      { initialProps: { selected: null as string | null } },
+    );
+    await waitFor(() => expect(result.current.archivedCount).toBe(2));
+    act(() => result.current.setSearch("zbra"));
+    await waitFor(() => expect(result.current.archivedOpen).toBe(true));
+    rerender({ selected: "z1" });
+    act(() => result.current.setSearch(""));
+    expect(result.current.archivedOpen).toBe(true);
+  });
 });

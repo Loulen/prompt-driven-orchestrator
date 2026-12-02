@@ -72,6 +72,11 @@ root_run_id?: string,
  */
 archived_at?: string, 
 /**
+ * The status it ended on before it was archived: what its row draws in
+ * the section Archived. Absent for a Run not archived, or archived live.
+ */
+archived_from?: RunStatus, 
+/**
  * Resolved target repo for "group by project": the run's `target_repo`, or
  * the daemon's `repo_root` when unset. Only runs predating the hardened
  * create boundary (ADR-0033) can be unset — this is a READ, so keep the

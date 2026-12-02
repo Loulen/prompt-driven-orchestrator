@@ -84,7 +84,12 @@ jobs:
     runs-on: ubuntu-24.04  # Playwright 1.59 has no chromium for ubuntu-latest (26.04)
     needs: frontend
     steps:
+      # Full history and the remote branches: the E2E cut their Runs from the
+      # repository's default branche source (`origin/main`, ADR-0117) and compare
+      # them with HEAD, as in a developer's clone.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@stable
 

@@ -199,13 +199,13 @@ export function childrenOfNode(
   return data.nodes.find((g) => g.node_id === nodeId)?.children ?? [];
 }
 
-/** What a child run opened from the Orchestration tab lands on, in this order:
- *  the node waiting for someone, a failed one, a running one. */
+/** What a Run opened lands on (its Nœud d'atterrissage), in this order: the
+ *  node waiting for someone, a failed one, a running one. */
 const LANDING_ORDER: NodeStatus[] = ["awaiting_user", "failed", "running"];
 
-/** The node a child run opened from the Orchestration tab selects, so its
- *  banner shows at once; null when none needs a look. */
-export function childLandingNode(run: RunState): string | null {
+/** The Nœud d'atterrissage of a Run: the node its opening selects, so its
+ *  banner shows at once; null when none needs a look (the Run's panel shows). */
+export function landingNode(run: RunState): string | null {
   for (const status of LANDING_ORDER) {
     const def = run.node_defs.find((d) => run.nodes[d.id]?.status === status);
     if (def) return def.id;

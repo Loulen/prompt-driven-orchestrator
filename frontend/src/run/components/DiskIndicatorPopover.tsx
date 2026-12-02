@@ -2,7 +2,7 @@ import type { DiskFilesystem } from "../../shared/generated/DiskFilesystem";
 import type { DiskHealth } from "../../shared/generated/DiskHealth";
 import { formatDiskBytes } from "../../shared/lib/formatDiskBytes";
 import { StatusIcon } from "../../shared/ui/kit";
-import { relativeTime } from "../../platform/model/updateStatus";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 import { largestRuns, openRun, pctLabel, repoName, shortRunId } from "../model/diskHealth";
 
 /**
@@ -32,7 +32,9 @@ export default function DiskIndicatorPopover({
         />
         <span className="min-w-0 flex-1 truncate text-text">Disk of the runs · {fs.mount}</span>
         {health.measured_at && (
-          <span className="shrink-0 text-text-3">measured {relativeTime(health.measured_at)}</span>
+          <span className="shrink-0 text-text-3">
+            measured <RelativeDate at={health.measured_at} form="long" fallback={health.measured_at} />
+          </span>
         )}
       </div>
       <div

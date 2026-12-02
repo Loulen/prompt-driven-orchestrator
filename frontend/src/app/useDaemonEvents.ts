@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { announceArchivedRunsChanged } from "../run/store/runsList/useArchivedRuns";
 import type { useDaemonSocket } from "../run/store/useDaemonSocket";
 import { useEditStore } from "../pipeline/store/editStore";
 import { trailingWindow } from "../shared/lib/trailingWindow";
@@ -65,6 +66,8 @@ export function useDaemonEvents({
     const runs = trailingWindow(() => refreshers.current.refreshRuns());
     const run = trailingWindow(() => refreshers.current.refreshRun());
     const sessions = trailingWindow(() => refreshers.current.refreshSessions());
+    // A cascade archives a whole tree: one read of the section Archived.
+    const archived = trailingWindow(announceArchivedRunsChanged);
     // What only a resync re-reads, in one window too: the daemon may send
     // several in a burst, and the stream's own may follow one.
     const lists = trailingWindow(() => {
@@ -89,6 +92,7 @@ export function useDaemonEvents({
       // lost messages. Nothing is replayed: read the whole picture again.
       if (msg.type === "resync") {
         runs();
+        archived();
         run();
         sessions();
         lists();
@@ -191,6 +195,9 @@ export function useDaemonEvents({
       // user is watching stays put instead of vanishing.
       runs();
       run();
+      // CORE-377: an archival leaves the list for the section Archived, which
+      // the daemon pages apart.
+      if (msg.type === "event" && msg.event?.kind === "run_archived") archived();
       // Node start/complete/fail/waiting transitions change the live session
       // count (#159) — keep the status-bar counter current.
       sessions();
@@ -200,6 +207,7 @@ export function useDaemonEvents({
       runs.cancel();
       run.cancel();
       sessions.cancel();
+      archived.cancel();
       lists.cancel();
       gestures.cancel();
     };

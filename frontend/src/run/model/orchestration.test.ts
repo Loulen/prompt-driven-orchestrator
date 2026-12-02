@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { RunState } from "../../shared/generated/RunState";
 import {
   childCostKnown,
-  childLandingNode,
+  landingNode,
   childCostText,
   countChildren,
   totalChildren,
@@ -93,7 +93,7 @@ describe("childCostText / childCostKnown (#723)", () => {
   });
 });
 
-describe("childLandingNode", () => {
+describe("landingNode", () => {
   const run = (statuses: Record<string, string>) =>
     ({
       nodes: Object.fromEntries(Object.entries(statuses).map(([id, status]) => [id, { node_id: id, status }])),
@@ -101,15 +101,15 @@ describe("childLandingNode", () => {
     }) as unknown as RunState;
 
   it("lands on the node that waits for someone first", () => {
-    expect(childLandingNode(run({ a: "completed", b: "failed", c: "awaiting_user" }))).toBe("c");
+    expect(landingNode(run({ a: "completed", b: "failed", c: "awaiting_user" }))).toBe("c");
   });
 
   it("else on a failed node, else on a running one", () => {
-    expect(childLandingNode(run({ a: "running", b: "failed" }))).toBe("b");
-    expect(childLandingNode(run({ a: "completed", b: "running" }))).toBe("b");
+    expect(landingNode(run({ a: "running", b: "failed" }))).toBe("b");
+    expect(landingNode(run({ a: "completed", b: "running" }))).toBe("b");
   });
 
   it("selects nothing when no node needs a look", () => {
-    expect(childLandingNode(run({ a: "completed", b: "pending" }))).toBeNull();
+    expect(landingNode(run({ a: "completed", b: "pending" }))).toBeNull();
   });
 });

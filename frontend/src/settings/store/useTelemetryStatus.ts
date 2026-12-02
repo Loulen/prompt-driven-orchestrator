@@ -11,7 +11,7 @@ const AFTER_SAVE_MS = 400;
 /**
  * The OTLP export's status for Settings › Telemetry (ADR-0090): read while the page is
  * shown, again after every settings write, and after a test export. A clock ticks each
- * second so « Last export 12 s ago » stays true.
+ * second so « Last export 3 min ago » stays true.
  */
 export function useTelemetryStatus(active: boolean) {
   const [status, setStatus] = useState<TelemetryStatus | null>(null);
@@ -61,13 +61,4 @@ export function useTelemetryStatus(active: boolean) {
   }, []);
 
   return { status, testing, testError, testExport, now };
-}
-
-/** « 12 s ago », « 3 min ago », « 2 h ago ». */
-export function ago(at: string, now: number): string {
-  const seconds = Math.max(0, Math.round((now - Date.parse(at)) / 1000));
-  if (seconds < 60) return `${seconds} s ago`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  return `${Math.round(minutes / 60)} h ago`;
 }

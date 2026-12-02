@@ -5,12 +5,14 @@ import * as path from "node:path";
 import { cleanupRuns, runMultipart } from "./helpers";
 
 // Layer 3b — archiving a Run from its confirmation, on the kit's
-// ConfirmDialog: while the daemon archives, the button spins and the dialog
-// stays open, locked (Escape does nothing); it closes once the Run is
-// archived. A refusal keeps it open with the daemon's message.
+// ConfirmDialog with `closeOnConfirm` (CORE-378): the dialog closes as the
+// archive is sent; while the daemon archives, the Run's row waits (a spinner,
+// « archiving ») and the status bar counts the operation; the Run then moves
+// to Archived. A refusal gives the row back and says the daemon's message in
+// a toast.
 //
 // The archive command is held in the browser (`page.route`) until the spec
-// has looked at the busy dialog, then let through to the real daemon.
+// has looked at the waiting row, then let through to the real daemon.
 
 const PIPELINE_NAME = `e2e-archive-confirm-${process.pid}-${Date.now()}`;
 // Instance pipelines live under `$HOME/.pdo/pipelines` (ADR-0059).
@@ -96,33 +98,29 @@ async function holdArchive(page: Page, runId: string): Promise<() => Promise<voi
   };
 }
 
-test("archiving a Run waits in its confirmation, locked, then closes", async ({ page, baseURL }) => {
+test("archiving a Run closes its confirmation at once, the row waits, then moves to Archived", async ({ page, baseURL }) => {
   await page.goto("/");
   await expect(page.getByLabel(/^Daemon: connected/)).toBeVisible({ timeout: 10_000 });
   const runId = await completedRun(page, baseURL!);
 
   const dialog = await openArchiveConfirm(page, runId);
   const release = await holdArchive(page, runId);
-  const confirm = dialog.getByTestId("cleanup-confirm-button");
-  await confirm.click();
+  await dialog.getByTestId("cleanup-confirm-button").click();
 
-  // In flight: the button spins with the present tense, Cancel is inert.
-  await expect(confirm).toHaveText("Archiving…");
-  await expect(confirm).toHaveAttribute("data-pending", "busy");
-  await expect(dialog.getByRole("button", { name: "Cancel" })).toHaveAttribute("aria-disabled", "true");
-
-  // Escape, and a click on the backdrop, close nothing while it runs.
-  await page.keyboard.press("Escape");
-  await page.mouse.click(5, 5);
-  await expect(dialog).toBeVisible();
-  await expect(confirm).toHaveText("Archiving…");
+  // Closed as it is sent; the row waits and the status bar counts the operation.
+  await expect(dialog).toBeHidden();
+  const row = page.locator(`[data-run-row="${runId}"]`);
+  await expect(row).toHaveAttribute("data-archiving", "true");
+  await expect(row.getByTestId("run-archiving-spinner")).toBeVisible();
+  await expect(row.getByTestId("run-archiving")).toHaveText("archiving");
+  await expect(page.getByTestId("daemon-ops-ring")).toBeVisible();
 
   await release();
-  await expect(dialog).toBeHidden({ timeout: 10_000 });
   await expect.poll(() => runStatus(page, baseURL!, runId), { timeout: 10_000 }).toBe("archived");
+  await expect(page.locator(`[data-run-row="${runId}"][data-archiving]`)).toHaveCount(0, { timeout: 10_000 });
 });
 
-test("a refused archive keeps the confirmation open with the daemon's message", async ({ page, baseURL }) => {
+test("a refused archive gives the row back and says the daemon's message in a toast", async ({ page, baseURL }) => {
   await page.goto("/");
   await expect(page.getByLabel(/^Daemon: connected/)).toBeVisible({ timeout: 10_000 });
   const runId = await completedRun(page, baseURL!);
@@ -138,14 +136,11 @@ test("a refused archive keeps the confirmation open with the daemon's message", 
       : route.continue(),
   );
   await dialog.getByTestId("cleanup-confirm-button").click();
-
-  const banner = dialog.getByRole("alert");
-  await expect(banner).toContainText("Archiving failed");
-  await expect(banner).toContainText("worktree is locked by another git process");
-  await expect(dialog.getByTestId("cleanup-confirm-button")).toHaveText("Retry");
-  expect(await runStatus(page, baseURL!, runId)).toBe("completed");
-
-  // Cancel is live again.
-  await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
+
+  await expect(page.getByTestId("toast-error")).toContainText("worktree is locked by another git process");
+  const row = page.locator(`[data-run-row="${runId}"]`);
+  await expect(row).not.toHaveAttribute("data-archiving");
+  await expect(row.getByTestId("run-status-dot")).toBeVisible();
+  expect(await runStatus(page, baseURL!, runId)).toBe("completed");
 });

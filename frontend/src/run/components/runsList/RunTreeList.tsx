@@ -1,4 +1,5 @@
-import { Funnel, Play, Plus } from "lucide-react";
+import { useEffect } from "react";
+import { Funnel, Loader2, Play, Plus } from "lucide-react";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import type { TriggerListEntry } from "../../../shared/generated/TriggerListEntry";
 import { handleSelectionKeydown } from "../../../lib/selectionKeys";
@@ -7,10 +8,39 @@ import GroupHeader from "../../../shared/ui/leftList/GroupHeader";
 import ListEmpty from "../../../shared/ui/leftList/ListEmpty";
 import RunRow from "./RunRow";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
+import type { ArchivedRuns } from "../../store/runsList/useArchivedRuns";
 import ExtensionDecorations from "../../../shared/extensions/ExtensionDecorations";
 import type { DecorationContext } from "../../../shared/extensions/contract";
 import { whyNoRunAnywhere } from "../../model/runCreationRights";
 import { useRunCreationRightsStore } from "../../store/runCreationRightsStore";
+
+/** How close to the bottom the next page of archived Runs is asked for. */
+const NEAR_BOTTOM_PX = 120;
+
+/** The foot of the open section Archived: loading, or how many of how many. */
+function ArchivedFoot({ archived, shown, total }: { archived: ArchivedRuns; shown: number; total: number }) {
+  if (archived.failed) {
+    return (
+      <div className="lp-more-row" data-testid="run-archived-failed" role="status">
+        Archived runs could not be loaded
+      </div>
+    );
+  }
+  if (archived.loading || archived.loadingMore) {
+    return (
+      <div className="lp-more-row" data-testid="run-archived-loading" role="status">
+        <Loader2 size={12} strokeWidth={1.5} className="animate-spin" aria-hidden />
+        Loading archived runs…
+      </div>
+    );
+  }
+  if (!archived.hasMore) return null;
+  return (
+    <div className="lp-more-row" data-testid="run-archived-more">
+      {shown} of {total} · scroll for more
+    </div>
+  );
+}
 
 /** The empty Runs list is about no entity (`runs/empty`). */
 const RUNS_EMPTY: Omit<DecorationContext, "location" | "run" | "project"> = { entity: null };
@@ -44,11 +74,18 @@ export default function RunTreeList({
 }: Props) {
   const {
     runsScrollRef, visibleRunIds, runSelIds, selectVisible, clearSel, cleanupItems, setRunBulkKind,
-    filterActive, filteredRuns, clearFilters, runGroups, activeTree, isExpanded, runSel, selectGroup,
+    filterActive, clearFilters, runGroups, activeTree, isExpanded, runSel, selectGroup,
     openProjectSettings, canOpenProjectSettings, archivedCount, archivedOpen, setArchivedOpen, archivedTree,
-    isGroupCollapsed, toggleGroup,
+    isGroupCollapsed, toggleGroup, archived, searching, clearFilterAndSearch,
   } = pane;
   const archivedVisible = archivedOpen ? flattenVisible(archivedTree, isExpanded) : [];
+  // A page whose rows do not fill the pane (folded children, a short list)
+  // leaves nothing to scroll: the next one is asked at once.
+  const { hasMore, loadMore } = archived;
+  useEffect(() => {
+    const el = runsScrollRef.current;
+    if (hasMore && el && el.scrollHeight - el.clientHeight <= NEAR_BOTTOM_PX && el.clientHeight > 0) loadMore();
+  }, [hasMore, loadMore, archivedVisible.length, runsScrollRef]);
   // CORE-5, CORE-205: New run greyed, with why, where no Projet allows creating a Run.
   const noRunReason = useRunCreationRightsStore((s) => whyNoRunAnywhere(s.rights));
   const renderRunRow = (node: RunTreeNode) => (
@@ -71,6 +108,11 @@ export default function RunTreeList({
       ref={runsScrollRef}
       className="lp-scroll"
       tabIndex={-1}
+      // CORE-377: the bottom of the list asks for the next page of archived Runs.
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        if (el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_BOTTOM_PX) archived.loadMore();
+      }}
       onKeyDown={(e) =>
         handleSelectionKeydown(e, {
           tab: "runs",
@@ -84,7 +126,7 @@ export default function RunTreeList({
         })
       }
     >
-      {runs.length === 0 && (
+      {runs.length === 0 && archivedCount === 0 && !filterActive && !searching && (
         <ListEmpty
           icon={Play}
           title="No runs"
@@ -104,12 +146,12 @@ export default function RunTreeList({
           />
         </ListEmpty>
       )}
-      {runs.length > 0 && filterActive && filteredRuns.length === 0 && (
+      {(filterActive || searching) && activeTree.length === 0 && archivedCount === 0 && (
         <ListEmpty
           icon={Funnel}
           title="No match"
-          actionLabel="Clear filters"
-          onAction={clearFilters}
+          actionLabel={searching ? "Clear filter and search" : "Clear filters"}
+          onAction={searching ? clearFilterAndSearch : clearFilters}
           testId="run-filter-empty"
         />
       )}
@@ -169,6 +211,7 @@ export default function RunTreeList({
             labelTestId="run-archived-label"
           />
           {archivedOpen && rows(archivedVisible)}
+          {archivedOpen && <ArchivedFoot archived={archived} shown={archived.runs.length} total={archivedCount} />}
         </section>
       )}
     </div>

@@ -4,7 +4,10 @@ import type { CascadeImpact } from "../model/runTree";
 
 interface Props {
   runId: string;
-  /** The archive itself: the dialog waits for it, closes on success, keeps a failure on screen. */
+  /**
+   * The archive itself: the dialog closes as it is sent; the archive goes on
+   * in the status bar and on the Run's row, its failure in a toast.
+   */
   onConfirm: () => Promise<unknown>;
   onCancel: () => void;
   isLive?: boolean;
@@ -31,9 +34,10 @@ function cascadeCopy(cascade: CascadeImpact | undefined): string | null {
 }
 
 /**
- * The confirmation of a Run's archive, on the kit's `ConfirmDialog`: busy
- * while the daemon archives, closed on success, the daemon's message kept on
- * a failure. A live Run asks for its id's 7-hex suffix first, so the user
+ * The confirmation of a Run's archive, on the kit's `ConfirmDialog`, closed as
+ * it is sent (`closeOnConfirm`, CORE-378): the archive does not block, the
+ * status bar counts it, the row waits, a failure is toasted with the daemon's
+ * message. A live Run asks for its id's 7-hex suffix first, so the user
  * proves they archive the Run they think they do. #315/ADR-0020: completed
  * outputs are kept on archive, so the copy never claims they are lost.
  */
@@ -59,6 +63,7 @@ export default function CleanupConfirmModal({
       pendingLabel="Archiving…"
       failedTitle="Archiving failed"
       danger
+      closeOnConfirm
       confirmDisabled={!canConfirm}
       onConfirm={onConfirm}
       onClose={onCancel}

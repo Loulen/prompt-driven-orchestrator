@@ -12,7 +12,7 @@ import { Button, EmptyState, IconButton, TextInput } from "../../../shared/ui/ki
 import type { SettingsSection, SettingsSectionId } from "../../model/settingsCategories";
 import { telemetryEndpointSourceNote, telemetryOtlpSourceNote } from "../../model/sourceNotes";
 import type { TelemetryHeaderDraft } from "../../model/telemetryDraft";
-import { ago, useTelemetryStatus } from "../../store/useTelemetryStatus";
+import { useTelemetryStatus } from "../../store/useTelemetryStatus";
 import { useRefusal } from "../../../shared/authorization/useRefusals";
 
 /** The Operation behind « Test » (`POST /telemetry/test`). */
@@ -21,6 +21,7 @@ import { SettingRow, SwitchRow } from "./fields";
 import type { FormSectionProps } from "./GeneralSections";
 import Section, { SectionExtra } from "./Section";
 import { ActorRow, PrometheusRow } from "./TelemetryMetricsIdentity";
+import { relativeLong } from "../../../shared/ui/kit/relativeDateFormat";
 
 export default function TelemetrySections({
   sections,
@@ -186,7 +187,7 @@ function ExportStatus({
   const [st, text, tip] = !exporting
     ? ["skipped", "Export off", "Nothing leaves this instance"]
     : last
-      ? [last.ok ? "done" : "failed", `Last export ${ago(last.at, now)} · ${last.detail}`, undefined]
+      ? [last.ok ? "done" : "failed", `Last export ${relativeLong(last.at, now) ?? last.at} · ${last.detail}`, undefined]
       : ["skipped", "No export yet", undefined];
   return (
     <>

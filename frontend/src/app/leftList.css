@@ -80,6 +80,16 @@
     font-family: var(--font-code);
     font-size: var(--fs-2xs);
   }
+  /* CORE-377 — the foot of the open section Archived: its loading, or « 50 of 287 · scroll for more ». */
+  .lp-more-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--g-2);
+    height: 28px;
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+  }
   @keyframes lp-pulse {
     50% {
       opacity: 0.35;
@@ -230,6 +240,13 @@
   }
   .lp-row[data-archived] {
     opacity: 0.75;
+  }
+  /* CORE-378: its archive is under way, its confirmation already closed. */
+  .lp-row[data-archiving] {
+    opacity: 0.5;
+  }
+  .lp-row[data-archiving] .lp-name {
+    color: var(--text-3);
   }
   /* A very light hairline under every row, drawn inside it (no height change);
      none under the last row of a group. */
@@ -533,6 +550,14 @@
   .lp-group:is(:hover, :focus-within) .lp-hover-in,
   .lp-group .lp-box[aria-checked="true"] {
     display: inline-grid;
+  }
+
+  /* A Run on two lines: the hover bar (24 px) sits on the first line, over its
+     node pips, so its date at the end of the second line stays whole and its
+     tooltip of exact dates in reach (CORE-378). One line keeps it centred. */
+  .lp-row[data-run-row][data-lines="2"] > .lp-hover {
+    top: 1px;
+    transform: none;
   }
 
   /* ---------------------------------------------------------------- triggers */

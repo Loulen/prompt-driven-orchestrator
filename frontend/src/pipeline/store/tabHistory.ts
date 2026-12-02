@@ -175,6 +175,15 @@ export function afterClose(
   return { tabSelections, ...(tab && kept && stillHolds(tab, kept) ? { selection: kept } : {}) };
 }
 
+/**
+ * No tab active any more: the home (CONTEXT.md « Sélection »). The tabs stay
+ * open, the one left keeps its selection for its return.
+ */
+export function leftTabs(state: EditState): Partial<EditState> {
+  if (state.activeTabId == null) return {};
+  return { activeTabId: null, tabSelections: leftSelection(state), selection: { kind: "none", id: null } };
+}
+
 /** The selections by tab, the active tab's as it is now. */
 function leftSelection(state: EditState): Record<string, Selection> {
   const kept = { ...state.tabSelections };

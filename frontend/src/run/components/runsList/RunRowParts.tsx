@@ -1,5 +1,5 @@
 import type { KeyboardEvent, MouseEvent } from "react";
-import { Zap } from "lucide-react";
+import { LoaderCircle, Zap } from "lucide-react";
 import type { ElementMarks } from "../../../hooks/useElementMarks";
 import type { NodeProgress } from "../../../shared/generated/NodeProgress";
 import type { RunListEntry } from "../../../shared/generated/RunListEntry";
@@ -9,11 +9,40 @@ import type { RunProvenance } from "../../../shared/generated/RunProvenance";
 import type { StatusTone } from "../../../shared/ui/kit";
 import { runStatusTone } from "../../../shared/ui/kit/statusMeta";
 import StatusMark from "../../../shared/ui/leftList/StatusMark";
-import { fmtCost, fmtSpan, spanOf } from "../../../shared/ui/leftList/format";
-import { useListClock } from "../../../shared/ui/leftList/clock";
+import { fmtCost } from "../../../shared/ui/leftList/format";
+import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
+import { lastActivityOf } from "../../model/runLastActivity";
 import type { ChildCounts } from "../../model/orchestration";
-import { isLiveRun } from "../../model/runStatus";
 import { useRunCost } from "../../store/runCosts";
+
+/**
+ * CORE-377 — `text` with the letters at `hits` underlined in the ruby accent:
+ * where the Recherche de Runs found the Run.
+ */
+export function Highlighted({ text, hits }: { text: string; hits?: number[] }) {
+  if (!hits || hits.length === 0) return <>{text}</>;
+  const at = new Set(hits);
+  const parts: { hit: boolean; text: string }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const hit = at.has(i);
+    const last = parts[parts.length - 1];
+    if (last && last.hit === hit) last.text += text[i];
+    else parts.push({ hit, text: text[i] });
+  }
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.hit ? (
+          <span key={i} className="sh-rs-hit" data-testid="run-search-hit">
+            {p.text}
+          </span>
+        ) : (
+          p.text
+        ),
+      )}
+    </>
+  );
+}
 
 /**
  * #577 — the status mark of a Run's row, which doubles as its select control:
@@ -28,6 +57,7 @@ export function RunStatusMark({
   selected,
   selecting,
   onSelect,
+  archiving = false,
 }: {
   status: RunListEntry["status"] | "stalled";
   /** The status in words, first line of the tooltip. */
@@ -38,19 +68,27 @@ export function RunStatusMark({
   selected: boolean;
   selecting: boolean;
   onSelect: (e: MouseEvent | KeyboardEvent) => void;
+  /** Its archive is under way: a spinner in place of its status. */
+  archiving?: boolean;
 }) {
   return (
     <StatusMark
       glyph={
-        <span data-testid="run-status-dot" data-status={status}>
-          <StatusIcon kind="run" status={status} title={reason} />
-        </span>
+        archiving ? (
+          <span data-testid="run-archiving-spinner" data-status={status}>
+            <LoaderCircle size={14} strokeWidth={1.5} className="d-spin" aria-label="Archiving" />
+          </span>
+        ) : (
+          <span data-testid="run-status-dot" data-status={status}>
+            <StatusIcon kind="run" status={status} title={reason} />
+          </span>
+        )
       }
       tone={runStatusTone(status)}
       selected={selected}
       selecting={selecting}
       label={selected ? `Deselect ${name}` : `Select ${name}`}
-      title={`${word}${reason ? `: ${reason}` : ""}\nClick to select, Shift+click for a range`}
+      title={`${archiving ? "Archiving" : `${word}${reason ? `: ${reason}` : ""}`}\nClick to select, Shift+click for a range`}
       testId="run-select-control"
       onSelect={onSelect}
     />
@@ -181,44 +219,53 @@ export function ExternalSourceChip({ source, marks }: { source: RunProvenance; m
   );
 }
 
-/** Where the duration of a Run ends: its end, its last activity while paused, now while it runs. */
-function endOf(run: RunListEntry): string | null {
-  if (run.status === "running" || run.status === "awaiting_user") return null;
-  return run.completed_at ?? run.last_activity_at ?? null;
-}
-
 /**
- * Its duration and its cost, at the end of line 2; `null` marks leave one out
- * (hidden by the Apparence). A sample Run says its own cost (`sampleCost`) and
- * asks the daemon for none.
+ * Its date and its cost, at the end of line 2; `null` marks leave one out
+ * (hidden by the Apparence). The date is its last activity, a Date relative
+ * whose tooltip gives the last activity, the start and the end, exact; an
+ * archived Run says when it was archived, the order of its section (CORE-377).
+ * A Run being archived says so instead. A sample Run says its own cost
+ * (`sampleCost`) and asks the daemon for none.
  */
 export function RunFigures({
   run,
   duration = {},
   cost = {},
   sampleCost,
+  archiving = false,
 }: {
   run: RunListEntry;
   duration?: ElementMarks | null;
   cost?: ElementMarks | null;
   sampleCost?: number;
+  /** Its archive is under way: « archiving » instead of the date. */
+  archiving?: boolean;
 }) {
   const told = useRunCost(sampleCost === undefined ? run.run_id : null, run.status);
   const usd = sampleCost ?? told;
-  const now = useListClock();
-  const ms = spanOf(run.started_at, endOf(run), now);
-  const started = run.started_at ? `Started ${new Date(run.started_at).toLocaleString()}` : undefined;
+  const isArchived = run.status === "archived";
+  const lastActivity = lastActivityOf(run);
+  const dates = [
+    ...(isArchived ? [{ label: "Archived", at: run.archived_at }] : []),
+    { label: "Last activity", at: lastActivity },
+    { label: "Started", at: run.started_at },
+    { label: "Ended", at: run.completed_at },
+  ];
   return (
     <>
-      {ms !== null && duration && (
-        <span
-          className="lp-num"
-          title={[isLiveRun(run.status) ? "Elapsed" : "Duration", started].filter(Boolean).join("\n")}
-          data-testid="run-duration"
-          {...duration}
-        >
-          {fmtSpan(ms)}
+      {archiving && duration && (
+        <span className="lp-num lp-muted" data-testid="run-archiving" {...duration}>
+          archiving
         </span>
+      )}
+      {!archiving && duration && (
+        <RelativeDate
+          at={isArchived ? run.archived_at : lastActivity}
+          dates={dates}
+          className="lp-num"
+          data-testid={isArchived ? "run-archived-at" : "run-last-activity"}
+          {...duration}
+        />
       )}
       {usd !== null && cost && (
         <span className="lp-num lp-muted" title="Cost (estimate)" data-testid="run-cost" {...cost}>

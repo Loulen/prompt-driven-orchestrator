@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import CleanupConfirmModal from "./CleanupConfirmModal";
+import { resetToasts, useToasts } from "../../shared/ui/toast";
 
 const archived = () => vi.fn(() => Promise.resolve());
 
@@ -160,29 +161,26 @@ describe("CleanupConfirmModal", () => {
     expect(screen.queryByTestId("cleanup-cascade")).not.toBeInTheDocument();
   });
 
-  describe("while the daemon archives", () => {
-    it("the button spins, Escape does nothing, and the dialog closes once the run is archived", async () => {
-      let done!: () => void;
-      const onConfirm = vi.fn(() => new Promise<void>((res) => (done = res)));
+  describe("as the archive is sent (CORE-378)", () => {
+    it("closes at once, the archive still running", () => {
+      const onConfirm = vi.fn(() => new Promise<void>(() => {}));
       const onCancel = vi.fn();
       render(<CleanupConfirmModal runId={RUN_ID} onConfirm={onConfirm} onCancel={onCancel} />);
       fireEvent.click(screen.getByTestId("cleanup-confirm-button"));
-      expect(screen.getByTestId("cleanup-confirm-button")).toHaveTextContent("Archiving…");
-      fireEvent.keyDown(screen.getByTestId("cleanup-confirm-modal"), { key: "Escape" });
-      expect(onCancel).not.toHaveBeenCalled();
-      await act(async () => done());
+      expect(onConfirm).toHaveBeenCalledOnce();
       expect(onCancel).toHaveBeenCalledOnce();
     });
 
-    it("a refusal keeps the dialog open with the daemon's message, and Retry", async () => {
+    it("toasts a refusal with the daemon's message instead of holding the dialog", async () => {
+      resetToasts();
       const onConfirm = vi.fn(() => Promise.reject(new Error("1 child run is still live")));
       const onCancel = vi.fn();
       render(<CleanupConfirmModal runId={RUN_ID} onConfirm={onConfirm} onCancel={onCancel} />);
       await act(async () => fireEvent.click(screen.getByTestId("cleanup-confirm-button")));
-      expect(onCancel).not.toHaveBeenCalled();
-      expect(screen.getByRole("alert")).toHaveTextContent("Archiving failed");
-      expect(screen.getByRole("alert")).toHaveTextContent("1 child run is still live");
-      expect(screen.getByTestId("cleanup-confirm-button")).toHaveTextContent("Retry");
+      expect(onCancel).toHaveBeenCalledOnce();
+      expect(useToasts.getState().toasts).toEqual([
+        expect.objectContaining({ kind: "error", title: "Archiving failed", message: "1 child run is still live" }),
+      ]);
     });
   });
 });

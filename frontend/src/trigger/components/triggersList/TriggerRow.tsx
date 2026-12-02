@@ -10,7 +10,8 @@ import { toast } from "../../../shared/ui/toast";
 import { StatusIcon, Tooltip } from "../../../shared/ui/kit";
 import StatusMark from "../../../shared/ui/leftList/StatusMark";
 import HoverBar, { RowAction } from "../../../shared/ui/leftList/HoverBar";
-import { fmtAge, fmtUntil } from "../../../shared/ui/leftList/format";
+import { fmtUntil } from "../../../shared/ui/leftList/format";
+import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 import { useListClock } from "../../../shared/ui/leftList/clock";
 import type { Trigger } from "../../../shared/generated/Trigger";
 import { humanizeCron } from "../../model/cronPresets";
@@ -243,9 +244,13 @@ export default function TriggerRow({
           )}
           <span className="lp-end">
             {t.last_fired_at && lastMarks && (
-              <span className="lp-num lp-muted" title={last} data-testid="trigger-last-fired" {...lastMarks}>
-                {fmtAge(t.last_fired_at, now)}
-              </span>
+              <RelativeDate
+                at={t.last_fired_at}
+                dates={[{ label: "Last fired", at: t.last_fired_at }]}
+                className="lp-num lp-muted"
+                data-testid="trigger-last-fired"
+                {...lastMarks}
+              />
             )}
             {nextMarks && (
               <span className="lp-modes" title={next.title} data-testid="trigger-schedule" {...nextMarks}>

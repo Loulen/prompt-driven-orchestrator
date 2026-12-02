@@ -164,13 +164,13 @@ afterEach(() => {
 });
 
 describe("a Run's row, with a given Apparence", () => {
-  it("draws, by default, its Trigger, its pipeline and its duration, never its child pills, node pips nor cost", async () => {
+  it("draws, by default, its Trigger, its pipeline and its last activity, never its child pills, node pips nor cost", async () => {
     mount();
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     const parent = within(row("parent"));
     expect(parent.getByTestId("run-trigger-badge")).toBeInTheDocument();
     expect(parent.getByTestId("run-pipeline-name")).toBeInTheDocument();
-    expect(parent.getByTestId("run-duration")).toBeInTheDocument();
+    expect(parent.getByTestId("run-last-activity")).toBeInTheDocument();
     expect(parent.queryByTestId("run-child-pills")).toBeNull();
     expect(parent.queryByTestId("run-node-pips")).toBeNull();
     expect(parent.queryByTestId("run-cost")).toBeNull();
@@ -190,7 +190,7 @@ describe("a Run's row, with a given Apparence", () => {
     ["runs.list.child-pills", "run-child-pills"],
     ["runs.list.node-pips", "run-node-pips"],
     ["runs.list.pipeline", "run-pipeline-name"],
-    ["runs.list.duration", "run-duration"],
+    ["runs.list.duration", "run-last-activity"],
     ["runs.list.cost", "run-cost"],
   ])("leaves %s out once hidden, and keeps the status and the name", async (id, testId) => {
     appearance({ ...EVERY_ELEMENT, [id]: false });
@@ -204,7 +204,8 @@ describe("a Run's row, with a given Apparence", () => {
   });
 
   it("leaves the parent link out once hidden", () => {
-    const runs = [entry({ run_id: "p", status: "archived" }), entry({ run_id: "c", parent_run_id: "p" })];
+    // CORE-377: the archived parent is not listed; the daemon names it on its child.
+    const runs = [entry({ run_id: "c", parent_run_id: "p", parent_name: "Parent", parent_status: "archived" })];
     appearance({ "runs.list.parent": true });
     const { unmount } = mount(runs);
     expect(within(row("c")).getByTestId("run-parent-link")).toBeInTheDocument();
@@ -227,10 +228,10 @@ describe("a Run's row, with a given Apparence", () => {
   });
 
   it("keeps one height on every row: two lines as soon as one element of the second line shows", () => {
-    // A Run never started has no duration: its row keeps the second line all the same.
+    // A Run never started has no date: its row keeps the second line all the same.
     appearance({ ...NO_SECOND_LINE, "runs.list.duration": true });
     mount();
-    expect(within(row("lone")).queryByTestId("run-duration")).toBeNull();
+    expect(within(row("lone")).queryByTestId("run-last-activity")).toBeNull();
     expect(new Set(rows().map((r) => r.getAttribute("data-lines")))).toEqual(new Set(["2"]));
   });
 

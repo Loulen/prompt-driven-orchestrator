@@ -259,16 +259,23 @@ test("renders, degrades, secures and ignores non-mermaid fences", async ({
         });
       return out;
     });
-  await expect.poll(async () => (await readFills()).length, { timeout: 10_000 })
-    .toBeGreaterThan(0);
-  const fills = await readFills();
   const toRgb = (s: string) =>
     s.match(/\d+/g)?.slice(0, 3).map(Number) ?? null;
   const isLight = (rgb: number[]) =>
     (rgb[0] === 255 && rgb[1] === 255 && rgb[2] === 255) || // white
     (rgb[0] === 236 && rgb[1] === 236 && rgb[2] === 255); // mermaid default #ECECFF
-  const rgbs = fills.map(toRgb).filter((v): v is number[] => v !== null);
-  expect(rgbs.length).toBeGreaterThan(0);
+  // The theme is judged on the very read the poll accepted: a second read could
+  // land on a diagram Mermaid is painting again, its subtree empty for a tick.
+  let rgbs: number[][] = [];
+  await expect
+    .poll(
+      async () => {
+        rgbs = (await readFills()).map(toRgb).filter((v): v is number[] => v !== null);
+        return rgbs.length;
+      },
+      { timeout: 10_000 },
+    )
+    .toBeGreaterThan(0);
   expect(rgbs.some((rgb) => !isLight(rgb))).toBe(true); // at least one dark shape
   expect(rgbs.every((rgb) => !isLight(rgb))).toBe(true); // no light-theme leak
   await closeModal(page);

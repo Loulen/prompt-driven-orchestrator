@@ -129,8 +129,8 @@ describe("refresh models: the catalogue's size and age", () => {
     expect(probedAgo("2026-10-19T09:59:30.000Z", now)).toBe("probed just now");
     expect(probedAgo("2026-10-19T09:48:00.000Z", now)).toBe("probed 12 min ago");
     expect(probedAgo("2026-10-19T07:00:00.000Z", now)).toBe("probed 3 h ago");
-    expect(probedAgo("2026-10-18T10:00:00.000Z", now)).toBe("probed 1 day ago");
-    expect(probedAgo("2026-10-16T10:00:00.000Z", now)).toBe("probed 3 days ago");
+    expect(probedAgo("2026-10-18T10:00:00.000Z", now)).toBe("probed 1 d ago");
+    expect(probedAgo("2026-10-16T10:00:00.000Z", now)).toBe("probed 3 d ago");
     expect(probedAgo(null, now)).toBe("not probed");
   });
 

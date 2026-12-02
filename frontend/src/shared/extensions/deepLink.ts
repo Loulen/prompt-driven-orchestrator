@@ -103,6 +103,43 @@ export function formatNodeLink(runId: string, nodeId: string, iter?: number | nu
   return iter == null ? node : `${node}/iter/${iter}`;
 }
 
+/**
+ * The core's deep link toward a Pipeline: `#/pipelines/<scope>/<id>` opens it
+ * in its tab. The scope is part of the address: a Pipeline of the library and
+ * one of a repo may share an id (CONTEXT.md « Lien profond vers un Pipeline »).
+ */
+export const PIPELINE_LINK_PREFIX = "#/pipelines/";
+
+/** The Pipeline a link points at: its scope and its id. */
+export interface PipelineTarget {
+  scope: string;
+  id: string;
+}
+
+/** The Pipeline `href` (or a hash, or a URL ending with one) points at; `null` if none. */
+export function parsePipelineLink(href: string): PipelineTarget | null {
+  const at = href.indexOf(PIPELINE_LINK_PREFIX);
+  if (at < 0) return null;
+  let segments: string[];
+  try {
+    segments = href
+      .slice(at + PIPELINE_LINK_PREFIX.length)
+      .replace(/\/+$/, "")
+      .split("/")
+      .map((segment) => decodeURIComponent(segment));
+  } catch {
+    return null;
+  }
+  if (segments.length !== 2 || segments.some((segment) => !segment)) return null;
+  const [scope, id] = segments;
+  return { scope, id };
+}
+
+/** The deep link toward the Pipeline `id` of the scope `scope`. */
+export function formatPipelineLink(scope: string, id: string): string {
+  return `${PIPELINE_LINK_PREFIX}${encodeURIComponent(scope)}/${encodeURIComponent(id)}`;
+}
+
 /** The deep link `href` (or a hash, or a URL ending with one) stands for; `null` if none. */
 export function parseDeepLink(href: string): DeepLink | null {
   const at = href.indexOf(DEEP_LINK_PREFIX);
@@ -227,13 +264,21 @@ export function registerPageHost(): () => void {
 }
 
 /**
- * Follow the deep link `href` (`#/ext/…` or `#/runs/<id>`): in the app, its
- * page opens, or its Run is selected; elsewhere (the Review page), the app
+ * Follow the deep link `href` (`#/ext/…`, `#/runs/<id>` or
+ * `#/pipelines/<scope>/<id>`): in the app, its page opens, or its Run or its
+ * Pipeline is selected; elsewhere (the Review page), the app
  * loads on it.
  */
 export function followDeepLink(href: string): void {
   const ext = href.indexOf(DEEP_LINK_PREFIX);
-  const at = ext >= 0 ? ext : parseRunLink(href) ? href.indexOf(RUN_LINK_PREFIX) : -1;
+  const at =
+    ext >= 0
+      ? ext
+      : parseRunLink(href)
+        ? href.indexOf(RUN_LINK_PREFIX)
+        : parsePipelineLink(href)
+          ? href.indexOf(PIPELINE_LINK_PREFIX)
+          : -1;
   if (at < 0) return;
   const hash = href.slice(at);
   if (hostsMounted > 0) {

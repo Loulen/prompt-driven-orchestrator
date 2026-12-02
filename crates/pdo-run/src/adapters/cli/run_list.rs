@@ -1,4 +1,5 @@
-//! `pdo run list`: the Runs the daemon knows, over `GET /runs`.
+//! `pdo run list`: the Runs the daemon knows, archived ones included, over
+//! `GET /runs?archived=include`.
 
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -6,7 +7,7 @@ use serde_json::Value;
 use super::cli_daemon_url;
 
 pub fn run_run_list(json: bool) -> Result<()> {
-    let (status, body) = daemon_get("/runs")?;
+    let (status, body) = daemon_get("/runs?archived=include")?;
     if !status.is_success() {
         anyhow::bail!("daemon returned {status}: {}", refusal_message(&body));
     }

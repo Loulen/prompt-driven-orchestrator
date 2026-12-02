@@ -30,9 +30,10 @@ export function signInUrl(redirect: string, here: string): string {
 let returnLink: string | null = null;
 
 /**
- * The deep link of what the UI shows when its address has none: the app keeps
- * no Run in its URL (CORE-1), so the selected Run registers `#/runs/<id>` here
- * and a session lost on it comes back to it. `null` forgets it.
+ * The deep link of what the UI shows when its address has none: the address
+ * follows the Sélection (CORE-376), whose link the shell also registers here,
+ * so a session lost while the address is being rewritten comes back to it.
+ * `null` forgets it.
  */
 export function setSignInReturnLink(link: string | null): void {
   returnLink = link;

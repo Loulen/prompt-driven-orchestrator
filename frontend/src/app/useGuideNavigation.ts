@@ -14,7 +14,7 @@ import type { RunListEntry } from "../shared/generated/RunListEntry";
  */
 export function useGuideNavigation(
   runs: RunListEntry[],
-  onSelectRun: (runId: string) => Promise<void>,
+  onSelectRun: (runId: string, options?: { land?: boolean }) => Promise<void>,
 ): GuideNavigation {
   const setSelection = useEditStore((s) => s.setSelection);
   const runName = useCallback(
@@ -29,13 +29,13 @@ export function useGuideNavigation(
           return;
         case "node":
           // CORE-203: the iteration the link names, as a deep link shows it.
-          void onSelectRun(target.runId).then(() => {
+          void onSelectRun(target.runId, { land: false }).then(() => {
             setSelection({ kind: "node", id: target.nodeId });
             useNodeLinkFocus.getState().open(target.runId, target.nodeId, target.iter);
           });
           return;
         case "artifact":
-          void onSelectRun(target.runId).then(() => setSelection({ kind: "node", id: target.nodeId }));
+          void onSelectRun(target.runId, { land: false }).then(() => setSelection({ kind: "node", id: target.nodeId }));
           return;
         case "review":
           window.open(target.href, "_blank", "noopener");

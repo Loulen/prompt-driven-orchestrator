@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useDaemonSocket } from "../run/store/useDaemonSocket";
-import { usePresences } from "../run/store/presences";
 import { useLibrary } from "../hooks/useLibrary";
 import { useSelectedRun } from "../run/store/useSelectedRun";
 import { useSelectedRunGestures } from "../run/store/gestureRightsStore";
@@ -26,11 +25,10 @@ import { useProjects, useRuns } from "./useAppData";
 import { useSurfaces } from "./useSurfaces";
 import { useAppTour } from "./useAppTour";
 import { useRunNavigation } from "./useRunNavigation";
-import { useLinkedNodeSelection, useRunLink, useSelectLeavingSurfaces } from "./useRunLink";
 import { useMountedPageShell } from "./usePageLink";
 import { useGuideNavigation } from "./useGuideNavigation";
-import { formatRunLink } from "../shared/extensions/deepLink";
-import { setSignInReturnLink } from "../shared/http/signIn";
+import { contextRunOf, selectedPipelineOf, selectedRunOf, selectedTriggerOf } from "./selection";
+import { useShellSelection } from "./useShellSelection";
 import { useEditorHotkeys } from "./useEditorHotkeys";
 import { useLaunchActions } from "./useLaunchActions";
 import { useShellRefresh } from "./useShellRefresh";
@@ -53,7 +51,7 @@ import { useWaitingAlerts } from "../run/store/useWaitingAlerts";
 export default function App() {
   const { status, subscribe } = useDaemonSocket();
   const { entries: libraryEntries, refused: libraryRefused, refresh: refreshLibrary } = useLibrary();
-  const { runs, runsLoaded, refresh: refreshRuns } = useRuns();
+  const { runs, runsLoaded, anyRun, refresh: refreshRuns } = useRuns();
   const { sessions, refresh: refreshSessions } = useDaemonSessions();
   // #697: the daemon's cached version-check state, for the status-bar badge.
   const { status: updateStatus, refresh: refreshUpdateStatus } = useUpdateStatus();
@@ -87,6 +85,7 @@ export default function App() {
     runs,
     runsLoaded,
     selectedRun,
+    anyRun,
   );
   // #341: bumped on every `trigger_fired` WS message so an open TriggerDetail
   // panel refetches its fire history (it otherwise only fetches on trigger.id).
@@ -184,18 +183,13 @@ export default function App() {
     setSelectedNodeId,
   });
 
-  // CORE-1: `#/runs/<id>` selects the Run, from the address bar or an extension;
-  // `#/runs/<id>/nodes/<node>[/iter/<n>]` its node too, its detail shown (the
-  // Pipeline info gives way), at that iteration (CORE-203).
-  useRunLink(useSelectLeavingSurfaces(surfaces.closeSurfaces, handleSelectRun), useLinkedNodeSelection(setInfoPanelOpen));
+  // The Sélection (CORE-376): the highlight, the Presence, the address, the way home.
+  const { selected, handleHome } = useShellSelection({
+    editTab, pageShown: activePage != null, selectedTriggerId, triggerOpenedTabId, selectedRunId,
+    setSelectedRunId, setSelectedTriggerId, setSelectedNodeId, selectRun,
+    closeSurfaces: surfaces.closeSurfaces, handleSelectRun, setInfoPanelOpen,
+  });
   const guideNavigation = useGuideNavigation(runs, handleSelectRun);
-  // API 0.12: the daemon knows which Run this tab shows (the Presences).
-  usePresences(selectedRunId);
-  // CORE-2: the address keeps no Run, so a lost session comes back to it this way.
-  useEffect(() => {
-    setSignInReturnLink(selectedRunId ? formatRunLink(selectedRunId) : null);
-    return () => setSignInReturnLink(null);
-  }, [selectedRunId]);
 
   const handleRunCreated = useCallback(
     (runId: string) => {
@@ -233,9 +227,9 @@ export default function App() {
   return (
     <>
     {/* ADR-0081 #29: every extension contribution receives the selected Run and its Projet. */}
-    <ExtensionContextProvider selectedRun={selectedRun} runs={runs} projects={projects}>
+    <ExtensionContextProvider selectedRun={contextRunOf(selected, selectedRun, activePage != null)} runs={runs} projects={projects}>
     <div className="flex h-full flex-col bg-surface-0 text-text">
-      <TopBar {...surfaces.topBar} onNewRun={() => openNewRunModal({ kind: "run" })} />
+      <TopBar {...surfaces.topBar} onNewRun={() => openNewRunModal({ kind: "run" })} onHome={handleHome} />
       <main className="min-h-0 flex-1">
         <ResizablePanelGroup
           orientation="horizontal"
@@ -247,11 +241,13 @@ export default function App() {
           <ResizablePanel {...left} id="left">
             <UnifiedLeftPanel
               runs={runs}
-              selectedRunId={selectedRunId}
+              selectedRunId={selectedRunOf(selected)}
+              selectedRunArchived={isArchived && selectedRun?.run_id === selectedRunOf(selected)}
               onSelectRun={handleSelectRun}
               onNewRun={() => openNewRunModal({ kind: "run" })}
               triggers={triggers}
-              selectedTriggerId={selectedTriggerId}
+              selectedTriggerId={selectedTriggerOf(selected)}
+              selectedPipelineId={selectedPipelineOf(selected)}
               onSelectTrigger={launch.handleSelectTrigger}
               onNewTrigger={() => openNewRunModal({ kind: "new-trigger" })}
               onTriggersChanged={refreshTriggers}

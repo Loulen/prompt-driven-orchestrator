@@ -1,6 +1,6 @@
 /**
  * The short figures of the rows of the left panel: a duration, a cost, a date,
- * the time to a fire.
+ * the time to a fire. A time since is a Date relative (`kit/RelativeDate`).
  */
 
 /** A duration: `42s`, `14m`, `1h15`, `3d`. */
@@ -37,16 +37,6 @@ export function fmtEdited(iso: string | null | undefined): string {
 /** The time to `iso` from `now`: `5m`, `16h`, `3d`; `now` once due. */
 export function fmtUntil(iso: string, now: number): string {
   const m = Math.round((Date.parse(iso) - now) / 60_000);
-  if (Number.isNaN(m)) return "";
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
-  const h = Math.round(m / 60);
-  return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`;
-}
-
-/** The time since `iso`: `now`, `5m`, `16h`, `3d`. */
-export function fmtAge(iso: string, now: number): string {
-  const m = Math.round((now - Date.parse(iso)) / 60_000);
   if (Number.isNaN(m)) return "";
   if (m < 1) return "now";
   if (m < 60) return `${m}m`;

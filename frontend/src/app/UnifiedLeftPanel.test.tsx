@@ -27,6 +27,7 @@ import { legacyScope } from "../test/legacy";
 import { resetActorsForTests, useActorsStore } from "../shared/actors/store";
 import { resetAppearance } from "../hooks/useAppearance";
 import { ELEMENTS_STORAGE_KEY } from "../lib/appearance";
+import { announceArchivedRunsChanged } from "../run/store/runsList/useArchivedRuns";
 
 const mockRenameRun = vi.mocked(renameRun);
 const mockCreatePipeline = vi.mocked(createPipeline);
@@ -86,9 +87,22 @@ vi.mock("../settings/api/settings", () => ({
 // The agentic profiles' API answers with the mock of `../settings/api/settings` too.
 vi.mock("../settings/api/agentProfiles", async () => await import("../settings/api/settings"));
 // The run context's API answers with the mock of `../settings/api/settings`.
+// CORE-377: the archived Runs come from the daemon, by pages: a fake daemon
+// serves `archivedOnDaemon`, the most recently archived first.
+const daemon = vi.hoisted(() => ({ archived: [] as RunListEntry[] }));
 vi.mock("../run/api/runs", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...(await import("../settings/api/settings")),
+  fetchArchivedRuns: vi.fn(async (query: string) => {
+    const params = new URLSearchParams(query);
+    const pipelines = params.getAll("pipeline");
+    const q = params.get("q") ?? "";
+    const kept = daemon.archived.filter(
+      (r) => (pipelines.length === 0 || pipelines.includes(r.pipeline_name)) && (!q || (r.name ?? "").includes(q)),
+    );
+    const offset = Number(params.get("offset"));
+    return { runs: kept.slice(offset, offset + Number(params.get("limit"))), total: kept.length };
+  }),
 }));
 vi.mock("../run/api/commands", () => ({
   cleanupRun: vi.fn().mockResolvedValue(undefined),
@@ -354,6 +368,7 @@ const noop = () => {};
 
 beforeEach(() => {
   vi.clearAllMocks();
+  daemon.archived = [];
   useEditStore.setState({
     openTabs: [],
     activeTabId: null,
@@ -875,16 +890,18 @@ describe("UnifiedLeftPanel runs grouped by repo (#258)", () => {
     );
   });
 
-  it("excludes archived rows from the repo-group threshold and lists them in the Archived section", () => {
+  it("excludes archived rows from the repo-group threshold and lists them in the Archived section", async () => {
     const runs: RunListEntry[] = [
       { stalled: false, run_id: "r1", pipeline_name: "p", status: "running", started_at: null, effective_repo: "/repos/foo" },
+    ];
+    daemon.archived = [
       { stalled: false, run_id: "r2", pipeline_name: "p", status: "archived", started_at: null, effective_repo: "/repos/bar" },
     ];
     renderPanel({ runs });
     // Only one *active* repo ⇒ active list stays flat (no repo-group header).
     expect(screen.queryByTestId("run-repo-group")).not.toBeInTheDocument();
-    // The archived run is pulled into the Archived section instead.
-    expect(screen.getByTestId("run-archived-section")).toBeInTheDocument();
+    // The archived run is in the Archived section instead.
+    expect(await screen.findByTestId("run-archived-section")).toBeInTheDocument();
     expect(screen.getByTestId("run-archived-count").textContent).toBe("1");
   });
 
@@ -902,10 +919,11 @@ describe("UnifiedLeftPanel runs grouped by repo (#258)", () => {
   });
 });
 
-// #136 — archived runs are lifted out of the active list into their own flat,
-// collapsible "Archived" section below it. Collapsed by default; auto-opens when
-// the currently-selected run is (or becomes) archived, but stays collapsible.
-describe("UnifiedLeftPanel archived section (#136)", () => {
+// #136 — archived runs live in their own collapsible "Archived" section below
+// the active list. Collapsed by default; auto-opens when the currently-selected
+// run is (or becomes) archived, but stays collapsible. CORE-377: the daemon
+// serves them apart, by pages of 50, at the opening of the section.
+describe("UnifiedLeftPanel archived section (#136, CORE-377)", () => {
   const active: RunListEntry = { stalled: false, effective_repo: "",
     run_id: "run-active",
     pipeline_name: "p",
@@ -919,85 +937,195 @@ describe("UnifiedLeftPanel archived section (#136)", () => {
     status: "archived",
     started_at: null,
     name: "Archived One",
+    archived_at: "2026-11-29T10:00:00Z",
+  };
+  const many = (n: number, pipeline = "p"): RunListEntry[] =>
+    Array.from({ length: n }, (_, i) => ({
+      ...archived,
+      run_id: `${pipeline}-${i}`,
+      name: `${pipeline} archived ${i}`,
+      pipeline_name: pipeline,
+    }));
+  const props = {
+    onSelectRun: noop,
+    onNewRun: noop,
+    libraryPipelines: [],
+    onLibraryPipelinesChanged: noop,
   };
 
-  it("collapses the Archived section by default (toggle shown, body hidden)", () => {
-    renderPanel({ runs: [active, archived] });
-    // Toggle + count are always visible…
-    expect(screen.getByTestId("run-archived-chevron")).toBeInTheDocument();
+  it("collapses the Archived section by default (toggle shown, body hidden, the count asked alone)", async () => {
+    daemon.archived = [archived];
+    renderPanel({ runs: [active] });
+    // Toggle + count are visible…
+    expect(await screen.findByTestId("run-archived-chevron")).toBeInTheDocument();
     expect(screen.getByTestId("run-archived-count").textContent).toBe("1");
-    // …but the archived row's body stays folded: only the active row renders.
+    // …but no page was asked: only the active row renders.
+    const { fetchArchivedRuns } = await import("../run/api/runs");
+    expect(vi.mocked(fetchArchivedRuns).mock.calls.map(([q]) => new URLSearchParams(q).get("limit"))).toEqual(["0"]);
     expect(screen.getAllByTestId("run-display-label")).toHaveLength(1);
     expect(screen.queryByText("Archived One")).not.toBeInTheDocument();
   });
 
-  it("expands and re-collapses when the toggle is clicked", () => {
-    renderPanel({ runs: [active, archived] });
-    fireEvent.click(screen.getByTestId("run-archived-chevron"));
-    expect(screen.getByText("Archived One")).toBeInTheDocument();
+  it("loads the archived Runs at its opening, and folds again", async () => {
+    daemon.archived = [archived];
+    renderPanel({ runs: [active] });
+    fireEvent.click(await screen.findByTestId("run-archived-chevron"));
+    expect(await screen.findByText("Archived One")).toBeInTheDocument();
+    // The right date is the archival's.
+    expect(screen.getByTestId("run-archived-at")).toHaveAttribute("datetime", "2026-11-29T10:00:00Z");
     fireEvent.click(screen.getByTestId("run-archived-chevron"));
     expect(screen.queryByText("Archived One")).not.toBeInTheDocument();
   });
 
-  it("auto-expands when the selected run is already archived on mount", () => {
-    renderPanel({ runs: [active, archived], selectedRunId: "run-archived" });
-    // Visible without any click — the mount-time initializer path.
-    expect(screen.getByText("Archived One")).toBeInTheDocument();
+  it("loads 50 Runs, then 50 more at the bottom of the list", async () => {
+    daemon.archived = many(120);
+    renderPanel({ runs: [active] });
+    fireEvent.click(await screen.findByTestId("run-archived-chevron"));
+    expect(await screen.findByText("p archived 49")).toBeInTheDocument();
+    expect(screen.queryByText("p archived 50")).not.toBeInTheDocument();
+    expect(screen.getByTestId("run-archived-more").textContent).toBe("50 of 120 · scroll for more");
+
+    fireEvent.scroll(screen.getByTestId("run-archived-section").closest(".lp-scroll")!);
+    expect(await screen.findByText("p archived 99")).toBeInTheDocument();
+    expect(screen.getByTestId("run-archived-more").textContent).toBe("100 of 120 · scroll for more");
   });
 
-  it("auto-expands when the selected run is archived mid-session", () => {
-    const props = {
-      selectedRunId: "run-active",
-      onSelectRun: noop,
-      onNewRun: noop,
-      libraryPipelines: [],
-      onLibraryPipelinesChanged: noop,
-    };
-    const { rerender } = render(
-      <UnifiedLeftPanel runs={[active, archived]} {...props} />,
-    );
+  it("asks the daemon again from the first page when the filter changes", async () => {
+    daemon.archived = [...many(3, "alpha"), ...many(2, "beta")];
+    renderPanel({ runs: [{ ...active, pipeline_name: "alpha" }, { ...active, run_id: "b", pipeline_name: "beta" }] });
+    fireEvent.click(await screen.findByTestId("run-archived-chevron"));
+    expect(await screen.findByText("beta archived 1")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("run-filter-funnel"));
+    await user.click(screen.getByRole("button", { name: "Pipeline" }));
+    await user.click(screen.getByRole("option", { name: /^beta/ }));
+    await waitFor(() => expect(screen.queryByText("alpha archived 0")).not.toBeInTheDocument());
+    expect(screen.getByText("beta archived 0")).toBeInTheDocument();
+    expect(screen.getByTestId("run-archived-count").textContent).toBe("2");
+    const { fetchArchivedRuns } = await import("../run/api/runs");
+    const last = new URLSearchParams(vi.mocked(fetchArchivedRuns).mock.calls.at(-1)![0]);
+    expect([last.getAll("pipeline"), last.get("offset")]).toEqual([["beta"], "0"]);
+  });
+
+  it("auto-expands when the selected run is already archived on mount", async () => {
+    daemon.archived = [archived];
+    render(<UnifiedLeftPanel runs={[]} selectedRunId="run-archived" selectedRunArchived {...props} />);
+    // Visible without any click — the mount-time initializer path.
+    expect(await screen.findByText("Archived One")).toBeInTheDocument();
+  });
+
+  it("auto-expands when the selected run is archived mid-session", async () => {
+    daemon.archived = [archived];
+    const { rerender } = render(<UnifiedLeftPanel runs={[active]} selectedRunId="run-active" {...props} />);
+    await screen.findByTestId("run-archived-chevron");
     // Section collapsed to start (selected run is active): old archived row hidden.
     expect(screen.queryByText("Archived One")).not.toBeInTheDocument();
 
-    // The selected run flips to archived (its worktree got reaped mid-session).
-    const nowArchived: RunListEntry = { ...active, status: "archived" };
-    rerender(<UnifiedLeftPanel runs={[nowArchived, archived]} {...props} />);
+    // The selected run flips to archived: it leaves the list for the daemon's section.
+    daemon.archived = [{ ...active, status: "archived" }, archived];
+    rerender(<UnifiedLeftPanel runs={[]} selectedRunId="run-active" selectedRunArchived {...props} />);
 
     // The transition force-opens the section — the previously-hidden row appears.
-    expect(screen.getByText("Archived One")).toBeInTheDocument();
+    expect(await screen.findByText("Archived One")).toBeInTheDocument();
+    expect(screen.getByText("Active One")).toBeInTheDocument();
   });
 
-  it("stays collapsible while a selected archived run is present (anti-dead-lock, decision 4)", () => {
+  it("stays collapsible while a selected archived run is present (anti-dead-lock, decision 4)", async () => {
+    daemon.archived = [archived];
     // Auto-open on mount because the selected run is archived…
-    renderPanel({ runs: [archived], selectedRunId: "run-archived" });
-    expect(screen.getByText("Archived One")).toBeInTheDocument();
+    render(<UnifiedLeftPanel runs={[]} selectedRunId="run-archived" selectedRunArchived {...props} />);
+    expect(await screen.findByText("Archived One")).toBeInTheDocument();
     // …then a single click must still collapse it. A naive
     // `open = archivedOpen || some(selected)` gate would pin it open forever.
     fireEvent.click(screen.getByTestId("run-archived-chevron"));
     expect(screen.queryByText("Archived One")).not.toBeInTheDocument();
   });
 
-  it("renders no Archived section when there are no archived runs", () => {
+  it("reads the section again when an archival is pushed", async () => {
     renderPanel({ runs: [active] });
+    await waitFor(async () => {
+      const { fetchArchivedRuns } = await import("../run/api/runs");
+      expect(fetchArchivedRuns).toHaveBeenCalled();
+    });
+    expect(screen.queryByTestId("run-archived-section")).not.toBeInTheDocument();
+    daemon.archived = [archived];
+    act(() => announceArchivedRunsChanged());
+    expect(await screen.findByTestId("run-archived-section")).toBeInTheDocument();
+  });
+
+  it("stops loading and says so when the daemon does not answer", async () => {
+    daemon.archived = [archived];
+    renderPanel({ runs: [active] });
+    fireEvent.click(await screen.findByTestId("run-archived-chevron"));
+    expect(await screen.findByText("Archived One")).toBeInTheDocument();
+    const { fetchArchivedRuns } = await import("../run/api/runs");
+    vi.mocked(fetchArchivedRuns).mockRejectedValueOnce(new Error("unreachable"));
+    act(() => announceArchivedRunsChanged());
+    expect(await screen.findByTestId("run-archived-failed")).toBeInTheDocument();
+    expect(screen.queryByTestId("run-archived-loading")).not.toBeInTheDocument();
+  });
+
+  it("renders no Archived section when there are no archived runs", async () => {
+    renderPanel({ runs: [active] });
+    const { fetchArchivedRuns } = await import("../run/api/runs");
+    await waitFor(() => expect(fetchArchivedRuns).toHaveBeenCalled());
     expect(screen.queryByTestId("run-archived-section")).not.toBeInTheDocument();
   });
 
-  it("does not show 'No runs' for an archived-only list", () => {
-    renderPanel({ runs: [archived] });
+  it("does not show 'No runs' for an archived-only list", async () => {
+    daemon.archived = [archived];
+    renderPanel({ runs: [] });
+    expect(await screen.findByTestId("run-archived-section")).toBeInTheDocument();
     expect(screen.queryByText("No runs")).not.toBeInTheDocument();
-    expect(screen.getByTestId("run-archived-section")).toBeInTheDocument();
+  });
+});
+
+// CORE-377 — the Recherche de Runs: the loupe unfolds a field, the query
+// narrows the list with the filter, the archived Runs included; Escape empties
+// and folds it.
+describe("UnifiedLeftPanel — the Recherche de Runs (CORE-377)", () => {
+  const runs: RunListEntry[] = [
+    { stalled: false, effective_repo: "", run_id: "r1", pipeline_name: "implement-loop", status: "running", started_at: null, name: "Retro week 17" },
+    { stalled: false, effective_repo: "", run_id: "r2", pipeline_name: "auto-triage", status: "running", started_at: null, name: "Disk sweep" },
+  ];
+
+  it("finds a Run by a few letters, underlines them, and empties on Escape", async () => {
+    renderPanel({ runs });
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("run-search-loupe"));
+    expect(screen.getByTestId("run-search-loupe")).toHaveAttribute("aria-pressed", "true");
+    await user.type(screen.getByTestId("run-search-input"), "retro");
+    expect(screen.getAllByTestId("run-display-label").map((el) => el.textContent)).toEqual(["Retro week 17"]);
+    expect(screen.getByTestId("run-search-count").textContent).toBe("1 run");
+    expect(screen.getAllByTestId("run-search-hit").map((el) => el.textContent)).toEqual(["Retro"]);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("run-search")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("run-display-label")).toHaveLength(2);
   });
 
-  it("groups the active list by repo while excluding archived runs from the threshold", () => {
-    const runs: RunListEntry[] = [
-      { stalled: false, run_id: "a1", pipeline_name: "p", status: "running", started_at: null, effective_repo: "/repos/alpha" },
-      { stalled: false, run_id: "a2", pipeline_name: "p", status: "completed", started_at: null, effective_repo: "/repos/zebra" },
-      { stalled: false, run_id: "a3", pipeline_name: "p", status: "archived", started_at: null, effective_repo: "/repos/gamma" },
+  it("opens on « / », and searches the archived Runs too", async () => {
+    daemon.archived = [
+      { ...runs[0], run_id: "old", status: "archived", name: "Old retro", archived_at: "2026-10-01T10:00:00Z" },
     ];
     renderPanel({ runs });
-    // Two active repos ⇒ two groups; the archived third repo adds no phantom group.
-    expect(screen.getAllByTestId("run-repo-group")).toHaveLength(2);
-    expect(screen.getByTestId("run-archived-count").textContent).toBe("1");
+    const user = userEvent.setup();
+    await user.keyboard("/");
+    await user.type(await screen.findByTestId("run-search-input"), "Old");
+    // No active Run matches, the archived one does: no « No match ».
+    await waitFor(() => expect(screen.getByTestId("run-archived-count").textContent).toBe("1"));
+    expect(screen.queryByTestId("run-filter-empty")).not.toBeInTheDocument();
+  });
+
+  it("offers to clear the filter and the search when nothing is found", async () => {
+    renderPanel({ runs });
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("run-search-loupe"));
+    await user.type(screen.getByTestId("run-search-input"), "zzzz");
+    await waitFor(() => expect(screen.getByTestId("run-filter-empty")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Clear filter and search" }));
+    expect(screen.getAllByTestId("run-display-label")).toHaveLength(2);
   });
 });
 
@@ -1944,17 +2072,17 @@ async function openFilter(user: ReturnType<typeof userEvent.setup>, axis: "proje
 /** The choices of `axis`, its select left open. */
 async function filterOptions(user: ReturnType<typeof userEvent.setup>, axis: "project" | "pipeline" | "trigger") {
   await openFilter(user, axis);
-  return (await screen.findAllByRole("option")).map((o) => o.textContent);
+  return (await screen.findAllByRole("option")).map((o) => o.querySelector(".d-pop__label")?.textContent);
 }
 
-/** Pick `option` on `axis` from the funnel's menu. */
+/** Keep `option` alone on `axis` from the funnel's menu (its « Only »). */
 async function pickFilter(
   user: ReturnType<typeof userEvent.setup>,
   axis: "project" | "pipeline" | "trigger",
   option: string,
 ) {
   await openFilter(user, axis);
-  await user.click(await screen.findByRole("option", { name: option }));
+  await user.click(within(await screen.findByRole("option", { name: option })).getByText("Only"));
 }
 
 describe("UnifiedLeftPanel run filters (#336)", () => {
@@ -2014,7 +2142,8 @@ describe("UnifiedLeftPanel run filters (#336)", () => {
     expect(funnel).toHaveAttribute("data-on");
     expect(funnel).toHaveAccessibleName("Filters · 2 active");
     expect(funnel).toHaveTextContent("2");
-    expect(screen.getByTestId("run-filter-count")).toHaveTextContent("2 active");
+    expect(screen.getByTestId("run-filter-count")).toHaveTextContent("2 filters");
+    expect(screen.getByTestId("run-filter-count")).toHaveAttribute("title", "Kept on this browser, the Date excepted");
     await user.click(screen.getByTestId("run-filter-clear-all"));
     expect(screen.getAllByTestId("run-display-label")).toHaveLength(3);
     expect(screen.getByTestId("run-filter-funnel")).not.toHaveAttribute("data-on");
@@ -2081,7 +2210,7 @@ describe("UnifiedLeftPanel run filters (#336)", () => {
     ];
     renderPanel({ runs: shared, projects });
 
-    expect(await filterOptions(user, "project")).toEqual(["All", "Checkout", "Mobile", "shop-api"]);
+    expect(await filterOptions(user, "project")).toEqual(["Checkout", "Mobile", "shop-api"]);
 
     await user.click(screen.getByRole("option", { name: "Mobile" }));
     const labels = screen.getAllByTestId("run-display-label").map((el) => el.textContent);
@@ -2094,7 +2223,7 @@ describe("UnifiedLeftPanel run filters (#336)", () => {
     renderPanel({ runs, triggers: [trig] });
 
     // Known trigger resolves to its name; deleted trigger falls back to the id.
-    expect(await filterOptions(user, "trigger")).toEqual(["Anyone", "By hand", "A trigger", "Nightly audit", "trg-gone"]);
+    expect(await filterOptions(user, "trigger")).toEqual(["By hand", "A trigger", "Nightly audit", "trg-gone"]);
 
     await user.click(screen.getByRole("option", { name: "Nightly audit" }));
     const labels = screen.getAllByTestId("run-display-label").map((el) => el.textContent);
@@ -2107,10 +2236,15 @@ describe("UnifiedLeftPanel run filters (#336)", () => {
 
     await pickFilter(user, "trigger", "By hand");
 
-    // r2 (active manual) visible; r4 (archived manual) counted in Archived.
+    // r2 (active manual) visible; the daemon is asked for the archived ones by hand.
     const labels = screen.getAllByTestId("run-display-label").map((el) => el.textContent);
     expect(labels).toEqual(["Alpha deploy"]);
-    expect(screen.getByTestId("run-archived-count").textContent).toBe("1");
+    const { fetchArchivedRuns } = await import("../run/api/runs");
+    await waitFor(() =>
+      expect(new URLSearchParams(vi.mocked(fetchArchivedRuns).mock.calls.at(-1)![0]).getAll("launched_by")).toEqual([
+        "__manual__",
+      ]),
+    );
   });
 
   it("combines the three axes with AND semantics", async () => {
@@ -2131,16 +2265,38 @@ describe("UnifiedLeftPanel run filters (#336)", () => {
 
   it("applies the filter to the Archived section and its count", async () => {
     const user = userEvent.setup();
+    daemon.archived = runs.filter((r) => r.status === "archived");
     renderPanel({ runs, triggers: [trig] });
-    expect(screen.getByTestId("run-archived-count").textContent).toBe("1");
+    expect((await screen.findByTestId("run-archived-count")).textContent).toBe("1");
 
-    // The archived run is a zebra deploy; filter to alpha ⇒ section disappears.
-    await pickFilter(user, "project", "alpha");
-    expect(screen.queryByTestId("run-archived-section")).not.toBeInTheDocument();
+    // The archived run is a deploy; filter to auditor ⇒ section disappears.
+    await pickFilter(user, "pipeline", "auditor");
+    await waitFor(() => expect(screen.queryByTestId("run-archived-section")).not.toBeInTheDocument());
 
-    // Filter to zebra ⇒ the section is back with the filtered count.
-    await pickFilter(user, "project", "zebra");
-    expect(screen.getByTestId("run-archived-count").textContent).toBe("1");
+    // Two pipelines, deploy among them ⇒ the section is back with the filtered count.
+    await user.click(screen.getByRole("option", { name: "deploy" }));
+    expect(screen.getByTestId("run-filter-pipeline")).toHaveTextContent("2 pipelines");
+    expect((await screen.findByTestId("run-archived-count")).textContent).toBe("1");
+  });
+
+  it("keeps the filter on this browser, the Date excepted, and ignores a value gone (CORE-377)", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderPanel({ runs, triggers: [trig] });
+    await pickFilter(user, "pipeline", "deploy");
+    await user.click(within(screen.getByTestId("run-filter-date")).getByRole("button", { name: "Date" }));
+    await user.click(await screen.findByRole("option", { name: "Today" }));
+    unmount();
+
+    // A reload: the Pipeline is kept, the Date is not.
+    renderPanel({ runs, triggers: [trig] });
+    expect(screen.getByTestId("run-filter-funnel")).toHaveAccessibleName("Filters · 1 active");
+    expect(screen.getAllByTestId("run-display-label").map((el) => el.textContent)).toEqual(["Alpha deploy"]);
+    cleanup();
+
+    // The kept Pipeline no longer exists anywhere: ignored, never an empty list.
+    renderPanel({ runs: runs.filter((r) => r.pipeline_name !== "deploy"), triggers: [trig] });
+    expect(screen.getAllByTestId("run-display-label")).toHaveLength(2);
+    expect(screen.getByTestId("run-filter-funnel")).toHaveAccessibleName("Filter");
   });
 
   it("clears every axis via the clear control", async () => {
@@ -2440,8 +2596,15 @@ describe("UnifiedLeftPanel run tree (#783)", () => {
     expect(scrollSpy).toHaveBeenCalled();
   });
 
-  it("archiving only a parent leaves its children ACTIVE roots, each linked to the archived parent (ADR-0064)", () => {
-    const archivedParent = runs.map((r) => (r.run_id === "epic" ? { ...r, status: "archived" as const } : r));
+  it("archiving only a parent leaves its children ACTIVE roots, each linked to the archived parent (ADR-0064)", async () => {
+    // The daemon leaves the archived parent out of the list, and names it on its children.
+    const epic = { ...runs[0], status: "archived" as const };
+    const archivedParent = runs
+      .filter((r) => r.run_id !== "epic")
+      .map((r) =>
+        r.parent_run_id === "epic" ? { ...r, parent_name: epic.name, parent_status: "archived" as const } : r,
+      );
+    daemon.archived = [epic];
     renderPanel({ runs: archivedParent });
     // Active list: the children climb back to depth 0 (the grandchild stays
     // under its own live parent), alongside the orphan and solo. A child root
@@ -2464,28 +2627,25 @@ describe("UnifiedLeftPanel run tree (#783)", () => {
     expect(within(row("kid-trig")).getByTestId("run-parent-link")).toBeInTheDocument();
     expect(within(row("grandkid")).queryByTestId("run-parent-link")).toBeNull();
     expect(within(row("orphan")).queryByTestId("run-parent-link")).toBeNull();
-    expect(screen.getByTestId("run-archived-count")).toHaveTextContent("1");
+    expect((await screen.findByTestId("run-archived-count")).textContent).toBe("1");
     fireEvent.click(screen.getByTestId("run-archived-chevron"));
     // The archived parent holds no active child: no chevron, no pills.
-    expect(labels().slice(-1)).toEqual(["Refonte auth — orchestrateur"]);
+    await waitFor(() => expect(labels().slice(-1)).toEqual(["Refonte auth — orchestrateur"]));
     expect(within(row("epic")).queryByTestId("run-tree-chevron")).toBeNull();
     expect(within(row("epic")).queryByTestId("run-child-pills-failed")).toBeNull();
   });
 
-  it("the archived section renders the tree: archived children fold under their archived parent", () => {
-    const allArchived = runs.map((r) =>
-      ["epic", "kid", "kid-trig", "grandkid"].includes(r.run_id)
-        ? { ...r, status: "archived" as const }
-        : r,
-    );
+  it("the archived section renders the tree: archived children fold under their archived parent", async () => {
+    const shelved = ["epic", "kid", "kid-trig", "grandkid"];
+    daemon.archived = runs.filter((r) => shelved.includes(r.run_id)).map((r) => ({ ...r, status: "archived" as const }));
     localStorage.setItem("pdo.ui.childRunsExpanded", "false");
-    renderPanel({ runs: allArchived });
+    renderPanel({ runs: runs.filter((r) => !shelved.includes(r.run_id)) });
     expect(labels()).toEqual(["#700 spike", "triage nightly"]);
     // The count is the number of archived runs, not of archived roots.
-    expect(screen.getByTestId("run-archived-count")).toHaveTextContent("4");
+    expect(await screen.findByTestId("run-archived-count")).toHaveTextContent("4");
     fireEvent.click(screen.getByTestId("run-archived-chevron"));
     // Collapsed by default (the preference holds for both sections).
-    expect(labels().slice(2)).toEqual(["Refonte auth — orchestrateur"]);
+    await waitFor(() => expect(labels().slice(2)).toEqual(["Refonte auth — orchestrateur"]));
     expect(within(row("epic")).getByTestId("run-tree-chevron")).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(within(row("epic")).getByTestId("run-tree-chevron"));
     expect(labels().slice(2)).toEqual([
@@ -2505,14 +2665,25 @@ describe("UnifiedLeftPanel run tree (#783)", () => {
     ]);
   });
 
-  it("an archived child of a live parent is an archived root linked to it; the link selects the parent", () => {
-    const shelved = runs.map((r) => (r.run_id === "kid-trig" ? { ...r, status: "archived" as const } : r));
+  /** The daemon's answers once `epic` is archived: the list without it, its children naming it. */
+  const epicArchived = () => {
+    const epic = { ...runs[0], status: "archived" as const };
+    daemon.archived = [epic];
+    return runs
+      .filter((r) => r.run_id !== "epic")
+      .map((r) =>
+        r.parent_run_id === "epic" ? { ...r, parent_name: epic.name, parent_status: "archived" as const } : r,
+      );
+  };
+
+  it("an archived child of a live parent is an archived root linked to it; the link selects the parent", async () => {
+    daemon.archived = runs.filter((r) => r.run_id === "kid-trig").map((r) => ({ ...r, status: "archived" as const }));
     const onSelectRun = vi.fn();
     render(
-      <UnifiedLeftPanel runs={shelved} selectedRunId={null} onSelectRun={onSelectRun} onNewRun={noop} libraryPipelines={[]} onLibraryPipelinesChanged={noop} />,
+      <UnifiedLeftPanel runs={runs.filter((r) => r.run_id !== "kid-trig")} selectedRunId={null} onSelectRun={onSelectRun} onNewRun={noop} libraryPipelines={[]} onLibraryPipelinesChanged={noop} />,
     );
-    fireEvent.click(screen.getByTestId("run-archived-chevron"));
-    expect(row("kid-trig")).toHaveAttribute("data-depth", "0");
+    fireEvent.click(await screen.findByTestId("run-archived-chevron"));
+    await waitFor(() => expect(row("kid-trig")).toHaveAttribute("data-depth", "0"));
     fireEvent.click(within(row("kid-trig")).getByTestId("run-parent-link"));
     expect(onSelectRun).toHaveBeenCalledTimes(1);
     expect(onSelectRun).toHaveBeenCalledWith("epic");
@@ -2520,11 +2691,11 @@ describe("UnifiedLeftPanel run tree (#783)", () => {
 
   it("a parent the filters hide clears them, so its row can be revealed; the link answers the keyboard", async () => {
     const user = userEvent.setup();
-    const archivedParent = runs.map((r) => (r.run_id === "epic" ? { ...r, status: "archived" as const } : r));
+    const listed = epicArchived();
     const Harness = () => {
       const [sel, setSel] = useState<string | null>(null);
       return (
-        <UnifiedLeftPanel runs={archivedParent} selectedRunId={sel} onSelectRun={setSel} onNewRun={noop} libraryPipelines={[]} onLibraryPipelinesChanged={noop} />
+        <UnifiedLeftPanel runs={listed} selectedRunId={sel} onSelectRun={setSel} onNewRun={noop} libraryPipelines={[]} onLibraryPipelinesChanged={noop} />
       );
     };
     render(<Harness />);
@@ -2535,24 +2706,24 @@ describe("UnifiedLeftPanel run tree (#783)", () => {
     link.focus();
     await user.keyboard("{Enter}");
     expect(screen.queryByTestId("run-filter-clear")).toBeNull();
-    expect(row("epic")).not.toBeNull();
+    await waitFor(() => expect(row("epic")).not.toBeNull());
   });
 
-  it("selecting an archived parent from an active child's link opens the archived section on it", () => {
+  it("selecting an archived parent from an active child's link opens the archived section on it", async () => {
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
-    const archivedParent = runs.map((r) => (r.run_id === "epic" ? { ...r, status: "archived" as const } : r));
+    const listed = epicArchived();
     const Harness = () => {
       const [sel, setSel] = useState<string | null>(null);
       return (
-        <UnifiedLeftPanel runs={archivedParent} selectedRunId={sel} onSelectRun={setSel} onNewRun={noop} libraryPipelines={[]} onLibraryPipelinesChanged={noop} />
+        <UnifiedLeftPanel runs={listed} selectedRunId={sel} onSelectRun={setSel} onNewRun={noop} libraryPipelines={[]} onLibraryPipelinesChanged={noop} />
       );
     };
     render(<Harness />);
     expect(row("epic")).toBeNull();
     fireEvent.click(within(row("kid")).getByTestId("run-parent-link"));
-    expect(row("epic")).not.toBeNull();
-    expect(scrollSpy).toHaveBeenCalled();
+    await waitFor(() => expect(row("epic")).not.toBeNull());
+    await waitFor(() => expect(scrollSpy).toHaveBeenCalled());
   });
 
   it("an archived parent that is FORGOTTEN releases its children as roots", () => {

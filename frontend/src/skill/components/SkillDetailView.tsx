@@ -4,7 +4,6 @@ import type { Skill } from "../../shared/generated/Skill";
 import type { SkillDetail } from "../model/skill";
 import { useReferentCount } from "../store/useReferentCount";
 import type { SkillFolder } from "../../shared/generated/SkillFolder";
-import { timeAgo } from "../model/skillMd";
 import { displaySourceUrl, shortCommit } from "../model/skillSource";
 import { shortId } from "../model/skillTree";
 import { useSkillFiles } from "../store/useSkillFiles";
@@ -17,6 +16,7 @@ import { ActionButton, FolderPicker, TabButton } from "./BankControls";
 import SkillMdTab from "./SkillMdTab";
 import ExtensionDetailTab from "../../shared/extensions/ExtensionDetailTab";
 import { useDetailTabs } from "../../shared/extensions/catalogue";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 
 /** A skill of the bank, read-only: its header, its actions, its SKILL.md and Files tabs (#668, #671). */
 export default function SkillDetailView({
@@ -197,7 +197,7 @@ export default function SkillDetailView({
         <span>
           {fileCount} file{fileCount === 1 ? "" : "s"}
         </span>
-        <span>updated {timeAgo(skill.updated_at)}</span>
+        <span>updated <RelativeDate at={skill.updated_at} form="long" fallback={skill.updated_at} /></span>
         {skill.source ? (
           <span className="flex items-center gap-1" data-testid="skill-detail-provenance">
             imported from{" "}

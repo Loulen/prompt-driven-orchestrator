@@ -1,6 +1,7 @@
 import { Play, Workflow } from "lucide-react";
 import EditCanvas from "../pipeline/components/EditCanvas";
 import TabBar from "../pipeline/components/TabBar";
+import { useEditStore } from "../pipeline/store/editStore";
 import MountedPageView from "../platform/components/MountedPageView";
 import { useActivePage, useMountedPages } from "../platform/store/mountedPages";
 import type { LibraryEntry } from "../pipeline/model/library";
@@ -63,6 +64,8 @@ export default function CenterPane({
   onNewRun?: () => void;
 }) {
   const pageTabCount = useMountedPages((s) => s.tabs.length);
+  // The home keeps the tabs open, none active: their strip stays.
+  const docTabCount = useEditStore((s) => s.openTabs.length);
   const activePage = useActivePage();
   // CORE-5, CORE-205: New run greyed, with why, where no Projet allows creating a Run.
   const noRunReason = useRunCreationRightsStore((s) => whyNoRunAnywhere(s.rights));
@@ -87,7 +90,7 @@ export default function CenterPane({
       </EmptyState>
     </div>
   );
-  return hasEditTab || pageTabCount > 0 ? (
+  return hasEditTab || pageTabCount > 0 || docTabCount > 0 ? (
     <div className="flex h-full min-w-0 flex-col">
       <TabBar projects={projects} runs={runs} />
       {activePage && <MountedPageView page={activePage} />}

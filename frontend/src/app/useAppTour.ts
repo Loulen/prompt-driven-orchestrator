@@ -6,7 +6,13 @@ import type { RunListEntry } from "../shared/generated/RunListEntry";
 import type { RunState } from "../shared/generated/RunState";
 
 /** The guided tours' controller, the welcome-modal rule and the two starts. */
-export function useAppTour(runs: RunListEntry[], runsLoaded: boolean, selectedRun: RunState | null) {
+export function useAppTour(
+  runs: RunListEntry[],
+  runsLoaded: boolean,
+  selectedRun: RunState | null,
+  /** Some Run exists, archived ones included (the list leaves them out). */
+  anyRun = runs.length > 0,
+) {
   // #823 — guided tours. The controller lives here because two surfaces start a
   // tour (the welcome modal and Settings › Tutorials) and a tour outlives both.
   // The run list is passed in rather than fetched: the tour observes what the UI
@@ -23,7 +29,7 @@ export function useAppTour(runs: RunListEntry[], runsLoaded: boolean, selectedRu
   const showWelcome = shouldOfferWelcome({
     offered: tourOffered,
     runsLoaded,
-    runCount: runs.length,
+    runCount: anyRun ? Math.max(runs.length, 1) : 0,
   });
   const startTourById = useCallback(
     (tourId: string) => {

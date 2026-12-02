@@ -28,16 +28,6 @@ export function sendDisabledReason(run: Pick<RunState, "run_id" | "status"> | nu
   return null;
 }
 
-/** `just now` / `3 min ago` / `14:05` — the cards' relative time. */
-export function relativeTime(iso: string, now = new Date()): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  const s = Math.round((now.getTime() - t) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  return new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
 /** Pending for the Review quick access (CONTEXT.md « Accès rapide Review »): sent, not resolved. */
 export function pendingCount(comments: ReviewComment[] | undefined): number {
   return (comments ?? []).filter((c) => c.status !== "resolved").length;

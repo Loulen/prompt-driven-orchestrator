@@ -8,6 +8,8 @@ pub mod children;
 pub mod costs;
 pub mod reapable;
 
+use std::collections::HashMap;
+
 use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -20,6 +22,7 @@ use crate::application::paths::effective_repo_of;
 use crate::domain::child_awaiting;
 use crate::domain::provenance::RunProvenance;
 use crate::domain::run_activity::ActivitySpan;
+use crate::domain::run_list_query::{archived_order_key, ArchivedScope, RunListQuery};
 use crate::domain::run_root;
 use crate::domain::run_summary::NodeProgress;
 use crate::domain::state::RunStatus;
@@ -86,6 +89,15 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parent_node_id: Option<String>,
+    /// The name and the status of the parent, when the caller may read it:
+    /// the live list leaves an archived parent out (CORE-377), its child's
+    /// row still names and links it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub parent_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub parent_status: Option<RunStatus>,
     /// The Run at the top of its chain of parents, the one a person launched
     /// (`crate::domain::run_root`); `None` on a root run. Climbs through the
     /// parents the Actor may not read: the browser's Portée d'alerte judges a
@@ -93,6 +105,16 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub root_run_id: Option<String>,
+    /// When it was archived (CONTEXT.md « Archivés à la demande »): the date
+    /// the section Archived sorts on and shows; absent for a Run not archived.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub archived_at: Option<String>,
+    /// The status it ended on before it was archived: what its row draws in
+    /// the section Archived. Absent for a Run not archived, or archived live.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub archived_from: Option<RunStatus>,
     /// Resolved target repo for "group by project": the run's `target_repo`, or
     /// the daemon's `repo_root` when unset. Only runs predating the hardened
     /// create boundary (ADR-0033) can be unset — this is a READ, so keep the
@@ -123,11 +145,45 @@ pub struct RunListEntry {
     pub attributes: Attributes,
 }
 
+/// The header of `GET /runs` that gives how many Runs the query keeps, before
+/// its page: the section Archived counts its Runs and pages them with it.
+pub const TOTAL_COUNT_HEADER: &str = "x-total-count";
+
+/// The filters of `GET /runs` the extensions' attributes hold: the Runs'
+/// (`attr.<key>`, `runs/filter`) and their Projet's (`project_attr.<key>`,
+/// `projects/filter`).
+#[derive(Debug, Clone, Default)]
+pub struct AttributeFilters {
+    pub run: AttributeFilter,
+    pub project: AttributeFilter,
+}
+
+impl AttributeFilters {
+    /// The filters of a query string's decoded pairs.
+    pub fn from_pairs(pairs: &[(String, String)]) -> Self {
+        let project = pairs
+            .iter()
+            .filter_map(|(k, v)| k.strip_prefix("project_").map(|k| (k, v.as_str())));
+        Self {
+            project: AttributeFilter::from_pairs(project),
+            run: AttributeFilter::from_pairs(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
+        }
+    }
+}
+
 impl Runs {
-    /// `GET /runs`: every Run `actor` may read (CORE-5) carrying the
-    /// attributes `filter` asks for, as the list shows it, with its
-    /// attributes. Read from the Résumés (ADR-0084).
-    pub async fn list_runs(&self, actor: &Actor, filter: AttributeFilter) -> Response {
+    /// `GET /runs`: the Runs `actor` may read (CORE-5) that `query` asks for
+    /// (its section, its filter, its search) and that carry the attributes
+    /// `filters` ask for, as the list shows them, with their attributes. Read
+    /// from the Résumés (ADR-0084). The archived Runs alone come the most
+    /// recently archived first, the others the newest first; then the page,
+    /// and the number of Runs before it in [`TOTAL_COUNT_HEADER`].
+    pub async fn list_runs(
+        &self,
+        actor: &Actor,
+        query: &RunListQuery,
+        filters: AttributeFilters,
+    ) -> Response {
         let mut summaries = match self.store().summaries().await {
             Ok(summaries) => summaries,
             Err(e) => {
@@ -142,12 +198,38 @@ impl Runs {
                 .iter()
                 .map(|s| (s.run_id.as_str(), s.parent_run_id.as_deref())),
         );
-        let attributed = AttributedList::read(self.extensions(), ResourceKind::Run, filter).await;
-        summaries.retain(|summary| attributed.keeps(&summary.run_id));
         self.readable(actor).retain(&mut summaries).await;
-
-        let runs: Vec<RunListEntry> = summaries
+        // The parents the rows name, among the Runs the caller may read.
+        let parents: HashMap<String, (Option<String>, RunStatus)> = summaries
+            .iter()
+            .map(|s| (s.run_id.clone(), (s.name.clone(), s.status.clone())))
+            .collect();
+        let attributed =
+            AttributedList::read(self.extensions(), ResourceKind::Run, filters.run).await;
+        summaries.retain(|summary| {
+            attributed.keeps(&summary.run_id)
+                && query.keeps(
+                    summary,
+                    &effective_repo_of(self, summary.target_repo.as_deref()).to_string_lossy(),
+                )
+        });
+        if !filters.project.is_empty() {
+            let projects =
+                AttributedList::read(self.extensions(), ResourceKind::Project, filters.project)
+                    .await;
+            summaries.retain(|s| s.project_id.as_deref().is_some_and(|p| projects.keeps(p)));
+        }
+        if query.archived == ArchivedScope::Only {
+            // Stable: the Runs archived at the same instant keep the newest first.
+            summaries.sort_by_key(|s| std::cmp::Reverse(archived_order_key(s)));
+        }
+        let total = summaries.len();
+        let page = summaries
             .into_iter()
+            .skip(query.offset)
+            .take(query.limit.unwrap_or(usize::MAX));
+
+        let runs: Vec<RunListEntry> = page
             .map(|summary| {
                 let effective_repo = effective_repo_of(self, summary.target_repo.as_deref())
                     .to_string_lossy()
@@ -156,6 +238,15 @@ impl Runs {
                 let root_run_id = roots
                     .remove(&summary.run_id)
                     .filter(|root| *root != summary.run_id);
+                let parent = summary
+                    .parent_run_id
+                    .as_ref()
+                    .and_then(|id| parents.get(id))
+                    .cloned();
+                let (parent_name, parent_status) = match parent {
+                    Some((name, status)) => (name, Some(status)),
+                    None => (None, None),
+                };
                 RunListEntry {
                     run_id: summary.run_id,
                     pipeline_name: summary.pipeline_name,
@@ -173,7 +264,11 @@ impl Runs {
                     provenance: summary.provenance,
                     parent_run_id: summary.parent_run_id,
                     parent_node_id: summary.parent_node_id,
+                    parent_name,
+                    parent_status,
                     root_run_id,
+                    archived_at: summary.archived_at,
+                    archived_from: summary.archived_from,
                     effective_repo,
                     project_id: summary.project_id,
                     last_activity_at: summary.last_activity_at,
@@ -184,6 +279,6 @@ impl Runs {
             })
             .collect();
 
-        Json(runs).into_response()
+        ([(TOTAL_COUNT_HEADER, total.to_string())], Json(runs)).into_response()
     }
 }

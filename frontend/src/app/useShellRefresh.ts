@@ -33,6 +33,8 @@ export function useShellRefresh({
   const mountedRef = useRef(false);
   const selection = useEditStore((s) => s.selection);
   const setSelection = useEditStore((s) => s.setSelection);
+  // The Run whose tab is the one shown: the snap only ever acts on it.
+  const shownRunId = useEditStore((s) => s.openTabs.find((t) => t.id === s.activeTabId)?.runId ?? null);
   useEffect(() => {
     if (!mountedRef.current) {
       mountedRef.current = true;
@@ -65,12 +67,14 @@ export function useShellRefresh({
   // Re-fires whenever the user deselects on a still-live run — but never over a
   // deliberate selection (a node, an inspector, or the Run-info sidebar, #465
   // slice 2, F1). The gate is `shouldAutoSnapToLiveNode`; this effect only
-  // resolves the concrete node and applies it.
+  // resolves the concrete node and applies it. Only on the Run shown: while
+  // another Run's tab is already active and its state still loading, the
+  // previous live Run would otherwise lend it one of its nodes (CORE-376).
   useEffect(() => {
-    if (!selectedRun) return;
+    if (!selectedRun || selectedRun.run_id !== shownRunId) return;
     if (!shouldAutoSnapToLiveNode(selection.kind, !!selection.id, selectedRun.status)) return;
     const nodeId = pickLatestLiveNode(selectedRun);
     if (!nodeId) return;
     setSelection({ kind: "node", id: nodeId });
-  }, [selectedRun, selection.kind, selection.id, setSelection]);
+  }, [selectedRun, shownRunId, selection.kind, selection.id, setSelection]);
 }

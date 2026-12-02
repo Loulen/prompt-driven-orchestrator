@@ -1,8 +1,5 @@
-import { useMemo } from "react";
 import { Funnel, X } from "lucide-react";
-import type { RunListEntry } from "../../../shared/generated/RunListEntry";
 import { IconButton, Popover, type Icon } from "../../../shared/ui/kit";
-import { activeFilterCount, runFilterOptions } from "../../model/runFilter";
 import type { RunsPaneState } from "../../store/runsList/useRunsPane";
 import RunFilterMenu from "./RunFilterMenu";
 
@@ -11,24 +8,21 @@ const FilledFunnel: Icon = (p) => <Funnel {...p} fill="currentColor" />;
 
 /**
  * CORE-110 — the Runs header's funnel: it opens the filter menu, fills and
- * counts the filters in force, and a cross beside it clears them all.
+ * counts the axes in force (CORE-377: its badge, the filter kept by the
+ * browser included), and a cross beside it clears them all.
  */
-export default function RunFilterFunnel({
-  pane,
-  runs,
-  triggers,
-}: {
-  pane: RunsPaneState;
-  runs: RunListEntry[];
-  triggers: { id: string; name: string }[];
-}) {
-  const { runFilter, setRunFilter, attributeFilter, setAttributeFilter, projectFilter, setProjectFilter, clearFilters } =
-    pane;
-  const options = useMemo(
-    () => runFilterOptions(runs, triggers, pane.projectOfRun),
-    [runs, triggers, pane.projectOfRun],
-  );
-  const count = activeFilterCount(runFilter, attributeFilter, projectFilter);
+export default function RunFilterFunnel({ pane }: { pane: RunsPaneState }) {
+  const {
+    runFilter,
+    setRunFilter,
+    attributeFilter,
+    setAttributeFilter,
+    projectFilter,
+    setProjectFilter,
+    clearFilters,
+    filterOptions: options,
+    filterCount: count,
+  } = pane;
   const label = count > 0 ? `Filters · ${count} active` : "Filter";
   return (
     <>

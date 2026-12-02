@@ -7,6 +7,7 @@
 
 import type { HarnessDescriptorsView } from "./harness";
 import type { AgentCombination } from "../../settings/model/settings";
+import { relativeLong } from "../../shared/ui/kit/relativeDateFormat";
 
 /** The floor of the precedence chain — a node with no pin runs on `claude`. */
 export const HARNESS_FLOOR = "claude";
@@ -169,17 +170,11 @@ export function modelCount(n: number): string {
   return `${n} model${n === 1 ? "" : "s"}`;
 }
 
-/** `probed just now`, `probed 12 min ago`, `probed 3 days ago`: when the
+/** `probed just now`, `probed 12 min ago`, `probed 3 d ago`: when the
  *  catalogue was last probed. `not probed` for a harness never probed. */
 export function probedAgo(probedAt: string | null | undefined, now = new Date()): string {
-  const t = probedAt ? Date.parse(probedAt) : Number.NaN;
-  if (Number.isNaN(t)) return "not probed";
-  const s = Math.max(0, Math.round((now.getTime() - t) / 1000));
-  if (s < 60) return "probed just now";
-  if (s < 3600) return `probed ${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `probed ${Math.round(s / 3600)} h ago`;
-  const days = Math.round(s / 86400);
-  return `probed ${days} day${days === 1 ? "" : "s"} ago`;
+  const ago = relativeLong(probedAt, now);
+  return ago === null ? "not probed" : `probed ${ago}`;
 }
 
 /**

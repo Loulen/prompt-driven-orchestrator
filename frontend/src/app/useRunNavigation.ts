@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunState } from "../shared/generated/RunState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { useMountedPages } from "../platform/store/mountedPages";
-import { childLandingNode } from "../run/model/orchestration";
+import { landingNode } from "../run/model/orchestration";
 
 /** What a navigation to a Run clears of the shell's other selections. */
 export interface RunNavigationTargets {
@@ -13,9 +13,14 @@ export interface RunNavigationTargets {
   setSelectedNodeId: (nodeId: string | null) => void;
 }
 
+/** How a Run is opened: `land: false` when the gesture names the node itself. */
+export interface OpenRunOptions {
+  land?: boolean;
+}
+
 /**
- * Selecting a Run, and the way back from a child run opened in an Orchestration
- * tab (#723).
+ * Selecting a Run, on its Nœud d'atterrissage (CONTEXT.md), and the way back
+ * from a child run opened in an Orchestration tab (#723).
  */
 export function useRunNavigation({
   selectedRun,
@@ -41,19 +46,21 @@ export function useRunNavigation({
   // One-shot landing: set by the back gesture, consumed by the remount of the
   // parent node's NodeDetailPanel (I/O stays the default everywhere else).
   const [landOnOrchestration, setLandOnOrchestration] = useState<string | null>(null);
-  // One-shot landing the other way: the child run just opened, whose node to
-  // select once its state has arrived.
-  const landOnChild = useRef<string | null>(null);
+  // The Nœud d'atterrissage: the Run just opened, whose node to select once
+  // its state and its tab are the ones shown. One-shot, consumed at once.
+  const landOn = useRef<string | null>(null);
+  const [landingRequest, setLandingRequest] = useState(0);
 
   const handleSelectRun = useCallback(
-    async (runId: string) => {
+    async (runId: string, options?: OpenRunOptions) => {
       // #723: any navigation away from the child run ends the back-bar story
       // and any pending Orchestration-tab landing — both are one gesture old.
       // (Purely derived visibility does the rest: the bar only ever renders
       // while the child run is the selected one.)
       setOrchestratorReturn(null);
       setLandOnOrchestration(null);
-      landOnChild.current = null;
+      landOn.current = options?.land === false ? null : runId;
+      setLandingRequest((n) => n + 1);
       // A Run takes the center back from a mounted page's tab (which stays open).
       useMountedPages.getState().showPage(null);
       setSelectedTriggerId(null);
@@ -89,26 +96,27 @@ export function useRunNavigation({
       };
       await handleSelectRun(childRunId);
       setOrchestratorReturn(entry);
-      landOnChild.current = childRunId;
     },
     [selectedRun, selection, handleSelectRun, setOrchestratorReturn],
   );
-  // The child run opens on the node that needs a look (its banner at once),
-  // as soon as its state is the selected one; a node of the child selected
-  // meanwhile wins, the parent's orchestrator (still selected) does not.
-  // `orchestratorReturn` re-runs it when the child's state arrived before the
-  // landing was recorded.
+  // A Run opens on the node that needs a look (its banner at once): the one
+  // waiting for someone, else a failed one, else a running one; else nothing
+  // is selected and the Run's panel shows. Once, as soon as its state and its
+  // tab are the ones shown; a node the user selected meanwhile wins, and no
+  // live update ever selects again.
+  const activeRunTab = useEditStore((s) => s.openTabs.find((t) => t.id === s.activeTabId)?.runId ?? null);
   useEffect(() => {
-    if (!landOnChild.current || selectedRun?.run_id !== landOnChild.current) return;
-    landOnChild.current = null;
-    const nodeId = childLandingNode(selectedRun);
-    const childNodeSelected = selection.kind === "node" && selection.id != null && selection.id in selectedRun.nodes;
-    if (nodeId && !childNodeSelected) setSelection({ kind: "node", id: nodeId });
-  }, [orchestratorReturn, selectedRun, selection.kind, selection.id, setSelection]);
+    const runId = landOn.current;
+    if (!runId || selectedRun?.run_id !== runId || activeRunTab !== runId) return;
+    landOn.current = null;
+    const nodeId = landingNode(selectedRun);
+    const nodeSelected = selection.kind === "node" && selection.id != null && selection.id in selectedRun.nodes;
+    if (nodeId && !nodeSelected) setSelection({ kind: "node", id: nodeId });
+  }, [landingRequest, activeRunTab, selectedRun, selection.kind, selection.id, setSelection]);
   const handleBackToOrchestrator = useCallback(async () => {
     if (!orchestratorReturn) return;
     const { parentRunId, nodeId } = orchestratorReturn;
-    await handleSelectRun(parentRunId);
+    await handleSelectRun(parentRunId, { land: false });
     // One-shot landing: the panel remounts on this selection and seeds its
     // detail tab from it — two gestures deep, two gestures back.
     setLandOnOrchestration(nodeId);

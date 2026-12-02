@@ -54,12 +54,28 @@ provenance?: RunProvenance,
  */
 parent_run_id?: string, parent_node_id?: string, 
 /**
+ * The name and the status of the parent, when the caller may read it:
+ * the live list leaves an archived parent out (CORE-377), its child's
+ * row still names and links it.
+ */
+parent_name?: string, parent_status?: RunStatus, 
+/**
  * The Run at the top of its chain of parents, the one a person launched
  * (`crate::domain::run_root`); `None` on a root run. Climbs through the
  * parents the Actor may not read: the browser's Portée d'alerte judges a
  * descendant by its root.
  */
 root_run_id?: string, 
+/**
+ * When it was archived (CONTEXT.md « Archivés à la demande »): the date
+ * the section Archived sorts on and shows; absent for a Run not archived.
+ */
+archived_at?: string, 
+/**
+ * The status it ended on before it was archived: what its row draws in
+ * the section Archived. Absent for a Run not archived, or archived live.
+ */
+archived_from?: RunStatus, 
 /**
  * Resolved target repo for "group by project": the run's `target_repo`, or
  * the daemon's `repo_root` when unset. Only runs predating the hardened

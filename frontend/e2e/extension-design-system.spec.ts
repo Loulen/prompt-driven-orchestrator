@@ -253,3 +253,36 @@ test("a preference stored before 2.68 is migrated on the first page, System to t
   await page.reload();
   expect(await page.evaluate(() => document.documentElement.dataset.mode)).toBe("light");
 });
+
+test("a kit confirmation waits, locked, unless it closes as it is given", async ({ page }) => {
+  await playKitExtension(page);
+  await page.goto("/");
+  await expect(page.getByLabel("Daemon: connected")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("extension-nav-kit:deploy").click();
+  const kit = page.getByTestId("kit-page");
+  await expect(kit).toBeVisible();
+  const more = kit.getByRole("button", { name: "More" });
+
+  // `closeOnConfirm`: the archive closes its confirmation at once, the status bar counts it.
+  await more.click();
+  await page.getByRole("menuitem", { name: /Archive/ }).click();
+  const archive = page.getByTestId("kit-archive-confirm");
+  await archive.getByRole("button", { name: "Archive" }).click();
+  await expect(archive).toBeHidden();
+  await expect(page.getByTestId("daemon-ops-ring")).toBeVisible();
+  await expect(page.getByTestId("daemon-ops-ring")).toBeHidden({ timeout: 10_000 });
+  // The row says it (an icon's hidden `<title>` also reads « Archived »: aim at the row).
+  await expect(kit.getByRole("option", { name: /^Archived qa Archived/ })).toBeVisible();
+
+  // Without the option, the delete waits in its confirmation, locked.
+  await more.click();
+  await page.getByRole("menuitem", { name: /Delete/ }).click();
+  const remove = page.getByTestId("kit-delete-confirm");
+  await remove.getByRole("button", { name: "Delete" }).click();
+  await expect(remove.getByRole("button", { name: "Deleting…" })).toHaveAttribute("data-pending", "busy");
+  await expect(remove.getByRole("button", { name: "Cancel" })).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeVisible();
+  await expect(remove).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByTestId("toast-success")).toContainText("Deleted qa");
+});

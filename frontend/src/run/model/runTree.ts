@@ -71,6 +71,8 @@ function addCounts(into: ChildCounts, from: ChildCounts): void {
   into.running += from.running;
 }
 
+const NOWHERE: ReadonlySet<string> = new Set();
+
 /**
  * Build the forest from the flat list. Sibling order is the list's own order
  * (the daemon already sorts by start date), so children read like the list.
@@ -83,7 +85,12 @@ function addCounts(into: ChildCounts, from: ChildCounts): void {
  * child), but a defensive guard keeps a corrupted pair from recursing forever:
  * a run already placed is never placed twice.
  */
-export function buildRunTree(runs: RunListEntry[]): RunTreeNode[] {
+export function buildRunTree(
+  runs: RunListEntry[],
+  /** The runs listed in the other section (CORE-377: the archived Runs come
+   *  apart): a root whose parent is one of them links to it. */
+  elsewhere: ReadonlySet<string> = NOWHERE,
+): RunTreeNode[] {
   const byId = new Map(runs.map((r) => [r.run_id, r]));
   const childrenOf = new Map<string, RunListEntry[]>();
   const roots: RunListEntry[] = [];
@@ -109,7 +116,7 @@ export function buildRunTree(runs: RunListEntry[]): RunTreeNode[] {
     }
     const pid = run.parent_run_id;
     const sectionParentLink =
-      depth === 0 && pid && pid !== run.run_id && byId.has(pid) ? pid : null;
+      depth === 0 && pid && pid !== run.run_id && (byId.has(pid) || elsewhere.has(pid)) ? pid : null;
     return { run, children, depth, counts, sectionParentLink };
   };
   const forest = roots.map((r) => build(r, 0));

@@ -35,7 +35,8 @@ export function useMountedPageShell(
  * Follow the deep links toward a mounted page (`#/pages/<name>`, what `pdo page mount`
  * prints for a page with a guide): the page opens in its tab of the center panel, its
  * guide in the right pane, over any open extension page. A name no mount has says so in
- * an error toast. Either way the link leaves the address bar, like a Run's.
+ * an error toast. Either way the link leaves the address bar: a mounted page selects
+ * nothing (CORE-376), its address is the home's.
  */
 export function usePageLink(): void {
   useEffect(() => {

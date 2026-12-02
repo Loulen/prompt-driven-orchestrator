@@ -388,5 +388,7 @@ describe("the Projet of the selected Run", () => {
     expect(projectOfRun("r1-child", runs, projects)?.name).toBe("PDO");
     expect(projectOfRun("r2", runs, projects)).toBeNull();
     expect(projectOfRun("unknown", runs, projects)).toBeNull();
+    // CORE-377: an archived Run is not listed; its own recorded Projet answers.
+    expect(projectOfRun("archived", runs, projects, projects[0].id)?.name).toBe(projects[0].name);
   });
 });

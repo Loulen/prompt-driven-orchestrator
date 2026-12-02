@@ -30,7 +30,7 @@ export const RUN_ROW_FIRST_LINE: readonly RowElement[] = [
 export const RUN_ROW_SECOND_LINE: readonly RowElement[] = [
   { id: RUN_ROW.pipeline, label: "Pipeline" },
   { id: RUN_ROW.parent, label: "Parent link" },
-  { id: RUN_ROW.duration, label: "Duration" },
+  { id: RUN_ROW.duration, label: "Last activity" },
   { id: RUN_ROW.cost, label: "Cost" },
 ];
 

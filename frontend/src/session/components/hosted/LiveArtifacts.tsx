@@ -5,13 +5,13 @@ import { EmptyState, Tooltip } from "../../../shared/ui/kit";
 import { REMARK_PLUGINS } from "../../../shared/markdown/plugins";
 import MarkdownLink from "../../../shared/markdown/MarkdownLink";
 import { formatSize } from "../../../run/model/nodeDetailFormat";
-import { liveUpdatedAgo } from "../../../run/model/liveArtifacts";
 import { stripFrontmatter } from "../../../run/model/frontmatter";
 import { fetchHostedLiveArtifactText, hostedLiveArtifactUrl } from "../../api/hostedSessions";
 import { isLive, livePreview, newestModification, type HostedLiveArtifact } from "../../model/hostedSession";
 import { useHostedSession } from "../../store/useHostedSession";
 import "../../../run/components/inspector.css";
 import "./hostedSession.css";
+import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 
 const ICON = { markdown: FileText, image: FileImage, text: FileText, none: Files } as const;
 
@@ -41,8 +41,8 @@ export default function LiveArtifacts({ session: id }: { session: string }) {
           Live artifacts <span className="hs-block__hint">{live.length}</span>
         </span>
         {newest && (
-          <span className="hs-block__hint" title={newest} data-testid="hosted-live-updated">
-            updated {liveUpdatedAgo(newest)}
+          <span className="hs-block__hint" data-testid="hosted-live-updated">
+            updated <RelativeDate at={newest} form="long" fallback={newest} />
           </span>
         )}
       </div>
@@ -100,8 +100,8 @@ function LiveRow({ session, artifact, running }: { session: string; artifact: Ho
             <Download size={12} strokeWidth={1.5} aria-hidden />
           </a>
         </Tooltip>
-        <span className="hs-live__where" title={artifact.modified_at}>
-          live/{artifact.path} · {liveUpdatedAgo(artifact.modified_at)}
+        <span className="hs-live__where">
+          live/{artifact.path} · <RelativeDate at={artifact.modified_at} form="long" fallback={artifact.modified_at} />
         </span>
       </div>
       {open && preview !== "none" && (

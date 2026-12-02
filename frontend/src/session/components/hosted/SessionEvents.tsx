@@ -3,9 +3,9 @@ import type { HostedSessionEventKind } from "../../../shared/generated/HostedSes
 import { EmptyState } from "../../../shared/ui/kit";
 import { History } from "lucide-react";
 import ActorLabel from "../../../shared/actors/ActorLabel";
-import { liveUpdatedAgo } from "../../../run/model/liveArtifacts";
 import { useHostedSession } from "../../store/useHostedSession";
 import "./hostedSession.css";
+import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 
 const LABEL: Record<HostedSessionEventKind, string> = {
   opened: "Opened",
@@ -48,8 +48,8 @@ function EventRow({ event }: { event: HostedSessionEvent }) {
     <li className="hs-event" data-testid="hosted-session-event" data-kind={event.kind}>
       <span className="hs-event__what">{LABEL[event.kind] ?? event.kind}</span>
       <span className="hs-event__by">{event.by ? <ActorLabel actor={event.by} /> : null}</span>
-      <span className="hs-event__at" title={event.at}>
-        {liveUpdatedAgo(event.at)}
+      <span className="hs-event__at">
+        <RelativeDate at={event.at} form="long" fallback={event.at} />
       </span>
       {event.message && <span className="hs-event__message">“{event.message}”</span>}
     </li>

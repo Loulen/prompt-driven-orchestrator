@@ -3,7 +3,7 @@ import { Bot, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import ListEmpty from "../../shared/ui/leftList/ListEmpty";
 import { deleteAgentProfile, fetchAgentProfileReferents } from "../api/agentProfiles";
 import type { AgentProfile } from "../../shared/generated/AgentProfile";
-import { relativeTime } from "../../platform/model/updateStatus";
+import { relativeLong } from "../../shared/ui/kit/relativeDateFormat";
 import { ConfirmDialog, IconButton } from "../../shared/ui/kit";
 import type { AgentProfileReferents } from "../model/settings";
 import type { SettingsSection } from "../model/settingsCategories";
@@ -224,5 +224,5 @@ function referenceList(referents: AgentProfileReferents): string[] {
 
 /** How long ago a profile was last edited, « – » when the daemon gives no date. */
 function edited(at: string): string {
-  return at && !Number.isNaN(Date.parse(at)) ? relativeTime(at) : "–";
+  return relativeLong(at) ?? "–";
 }

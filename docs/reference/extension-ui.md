@@ -975,7 +975,9 @@ is never opened by a link) and hands `<path>` to it as `context.path`.
 
 `#/runs/<run_id>` is the core's own deep link toward a Run. Following it closes the open
 extension page (and any artifact viewer), selects the Run in the list and shows its detail, as a
-click on its row would; the link then leaves the address bar.
+click on its row would, on its landing node (the node waiting for someone, else a failed one,
+else a running one; else the Run's panel). The link then stays in the address bar, which follows
+the Selection: each opening is a history entry, and "Back" reopens the previous one.
 
 - It works however it is followed: `CommandHost.open("#/runs/<id>")`, a page setting
   `window.location.hash`, a markdown link whose target is `#/runs/<id>`, or the address bar on load.
@@ -989,6 +991,9 @@ click on its row would; the link then leaves the address bar.
   its iteration `n` (an iteration the Node never ran leaves its current one);
   `…/nodes/<node_id>/artifacts/<port>` lands on its I/O. A Node the Run does not hold opens the Run
   alone.
+- `#/pipelines/<scope>/<id>` is the core's deep link toward a Pipeline, followed the same ways: it
+  opens the Pipeline of that scope in its tab (the scope tells apart two Pipelines of the same id);
+  an unknown one opens the home with an error toast.
 - Since 0.23 `@pdo/extension-ui` writes these links: `runLink(runId)` and `nodeLink(runId, nodeId,
   iter?)`, each segment percent-encoded, as the daemon's `run_link` and `node_link` write them.
   Prefix one with `location.origin` to copy it (`copyToClipboard`).
@@ -1323,7 +1328,7 @@ taking `size`, `strokeWidth` and `className`.
 | `Popover` | A non-modal panel under its `trigger`; Escape and a click outside close it |
 | `Menu` | A menu under its `trigger`: check column, icon, label, shortcut; separators, labels, submenus, `danger`; an entry's `disabledReason` greys it and the menu says the sentence once, at its foot, with a lock (0.23) |
 | `Modal` | A modal dialog: title bar, body, footer (`actions`, `footerNote`); Escape closes, Ctrl+Enter runs `onSubmit`; `locked` while its action runs |
-| `ConfirmDialog` | A confirmation: the action and its object, the consequence, the mono target; Enter confirms. An `onConfirm` that hands back a promise is waited for ([A confirmation that waits](#a-confirmation-that-waits)) |
+| `ConfirmDialog` | A confirmation: the action and its object, the consequence, the mono target; Enter confirms. An `onConfirm` that hands back a promise is waited for ([A confirmation that waits](#a-confirmation-that-waits)), unless `closeOnConfirm` closes it as it is given ([A confirmation that closes at once](#a-confirmation-that-closes-at-once)) |
 | `toast(text, kind?, options?)` | A toast in the core's stack: `info`, `success`, `warning`, `error`, a `title`, one action |
 | `Tabs` | A tab strip, the live tab underlined in the accent, a count |
 | `Section` | A section: caps head with a chevron and a count, actions on hover; folds |
@@ -1588,6 +1593,31 @@ function ArchiveNote({ note, onClose }: { note: string; onClose: () => void }) {
     />
   );
 }
+```
+
+### A confirmation that closes at once
+
+`closeOnConfirm` makes a `ConfirmDialog` close as the confirmation is given: it calls `onConfirm`,
+then `onClose`, at once. It is never busy nor locked, and shows no failure banner. Hand back the
+promise of the work, followed as an operation (`trackOperation`, or the requests of the core's
+client): the status bar counts it while it runs, and its failure is said once, in an error toast
+with the error's `message` (the operation's own toast; the dialog's, `failedTitle`, when no
+operation said it). Keep it for an action the user need not watch, whose progress shows elsewhere
+(the core archives a Run this way: its row waits in the list). Without the option, a confirmation
+waits, as above.
+
+```ts
+<ConfirmDialog
+  title="Archive this note?"
+  target={note}
+  actionLabel="Archive"
+  danger
+  closeOnConfirm
+  onConfirm={() =>
+    trackOperation("Archiving note", fetch(`/ext/test/notes/${note}/archive`, { method: "POST" }).then(ok))
+  }
+  onClose={onClose}
+/>
 ```
 
 `confirmDisabled` keeps the confirmation from being given (a name still to type, in a field passed as

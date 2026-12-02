@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { ArrowLeftRight, MessageSquare, Network } from "lucide-react";
 import { KeyValue, Section, StatusIcon, type KeyValueRow } from "../../../shared/ui/kit";
 import { nodeCostAmount, nodeCostTitle } from "../../model/costLabel";
-import { formatTime } from "../../model/nodeDetailFormat";
+import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 import { STATUS_LABELS } from "./labels";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { PortIO, FileInfo } from "../../api/nodes";
@@ -212,11 +212,16 @@ export default function DetailsPane({
   );
 }
 
-/** What the node ran on: its status, agent, worktree, session, start and cost. */
+/**
+ * What the node ran on: its status, agent, worktree, session, start and end
+ * (of the iteration on show, Dates relatives exact on hover) and cost.
+ */
 function NodeProperties({ node, runId, selectedIter }: { node: NodeState; runId: string; selectedIter: number }) {
   const iteration = node.iterations?.find((i) => i.iter === selectedIter);
   const status = iteration?.status ?? node.status;
-  const startedAt = iteration?.started_at ?? (selectedIter === node.iter ? node.started_at : null);
+  const current = selectedIter === node.iter;
+  const startedAt = iteration?.started_at ?? (current ? node.started_at : null);
+  const endedAt = iteration ? iteration.completed_at : current ? node.completed_at : null;
   const rows: KeyValueRow[] = [
     {
       k: "Status",
@@ -232,7 +237,20 @@ function NodeProperties({ node, runId, selectedIter }: { node: NodeState; runId:
   if (node.harness) rows.push({ k: "Agent", v: node.harness, mono: true });
   if (node.isolated_worktree != null) rows.push({ k: "Worktree", v: node.isolated_worktree ? "isolated" : "run", mono: true });
   if (status !== "pending") rows.push({ k: "Session", v: `pdo-${runId}-${node.node_id}-iter-${selectedIter}`, mono: true });
-  if (startedAt) rows.push({ k: "Started", v: formatTime(startedAt) });
+  if (startedAt) {
+    rows.push({
+      k: "Started",
+      v: <RelativeDate at={startedAt} form="long" focusable fallback={startedAt} data-testid="node-started" />,
+      tip: "",
+    });
+  }
+  if (endedAt) {
+    rows.push({
+      k: "Ended",
+      v: <RelativeDate at={endedAt} form="long" focusable fallback={endedAt} data-testid="node-ended" />,
+      tip: "",
+    });
+  }
   if (node.cost && node.cost.usd != null) {
     rows.push({
       k: "Cost",

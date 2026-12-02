@@ -253,7 +253,7 @@ describe("Settings › Telemetry (ADR-0090)", () => {
     );
     renderTelemetry();
     const bar = await screen.findByTestId("telemetry-export-status");
-    await waitFor(() => expect(bar).toHaveTextContent(/Last export 1[0-9] s ago · 200 OK/));
+    await waitFor(() => expect(bar).toHaveTextContent("Last export just now · 200 OK"));
     expect(bar).toHaveTextContent("every 30 s");
     fireEvent.click(screen.getByTestId("telemetry-test-export"));
     await waitFor(() => expect(sendTestExportMock).toHaveBeenCalledTimes(1));

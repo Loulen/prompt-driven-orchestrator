@@ -5,8 +5,9 @@ import type { Actor } from "../../shared/generated/Actor";
 import { actorLabel } from "../../shared/lib/actor";
 import { useActorDisplay } from "../../shared/actors/store";
 import { Avatar, Button, Chip, EmptyState, IconButton } from "../../shared/ui/kit";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 import { fetchPipelineVersions } from "../api/versions";
-import { changesLabel, lastVersionOf, shortSavedAgo, versionLabel } from "../model/versions";
+import { changesLabel, lastVersionOf, versionLabel } from "../model/versions";
 import { useEditStore } from "../store/editStore";
 import { ParticipantStack } from "./ParticipantAvatar";
 import { restoreIntoDraft } from "../store/restoreIntoDraft";
@@ -55,13 +56,6 @@ export default function VersionsTab({ pipelineId }: { pipelineId: string }) {
   const [versions, setVersions] = useState<PipelineVersionEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  // The ages read « now », « 5m »…: they follow the clock, not the last read.
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 30_000);
-    return () => clearInterval(id);
-  }, []);
-
   // Read again when the last version moves (a Save, here or elsewhere).
   useEffect(() => {
     let live = true;
@@ -139,7 +133,11 @@ export default function VersionsTab({ pipelineId }: { pipelineId: string }) {
             </span>
           )}
           <Author actor={version.author} external={version.external} />
-          <span className="pi-vrow__ago d-mono">{shortSavedAgo(version.saved_at, now)}</span>
+          <RelativeDate
+            at={version.saved_at}
+            dates={[{ label: "Saved", at: version.saved_at }]}
+            className="pi-vrow__ago d-mono"
+          />
           <span
             className="pi-vrow__runs d-mono"
             title={version.runs === 0 ? "Never launched" : version.runs === 1 ? "1 run" : `${version.runs} runs`}

@@ -64,7 +64,7 @@ describe("AgentProfileModal — refresh models", () => {
     renderModal();
     // The line shows before the catalogue answers (« not probed »): wait for its read.
     const probed = await screen.findByTestId("agent-profile-models-probed");
-    await waitFor(() => expect(probed).toHaveTextContent("2 models · probed 3 days ago"));
+    await waitFor(() => expect(probed).toHaveTextContent("2 models · probed 3 d ago"));
   });
 
   it("↻ probes the harness again, spins meanwhile, then lists the new models", async () => {
@@ -72,7 +72,7 @@ describe("AgentProfileModal — refresh models", () => {
     let answer: (v: unknown) => void = () => {};
     refreshMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     renderModal();
-    await screen.findByText("2 models · probed 3 days ago");
+    await screen.findByText("2 models · probed 3 d ago");
 
     fetchCatalogMock.mockResolvedValue(
       harnessCatalog(view(["opus", "sonnet", "haiku", "fable"], new Date().toISOString())),
@@ -98,7 +98,7 @@ describe("AgentProfileModal — refresh models", () => {
 
   it("reads the catalogue again when another browser refreshed it", async () => {
     renderModal();
-    await screen.findByText("2 models · probed 3 days ago");
+    await screen.findByText("2 models · probed 3 d ago");
     fetchCatalogMock.mockResolvedValue(harnessCatalog(view(["opus"], new Date().toISOString())));
     act(() => announceHarnessCatalogueChanged());
     expect(await screen.findByText("1 model · probed just now")).toBeInTheDocument();
@@ -109,7 +109,7 @@ describe("AgentProfileModal — refresh models", () => {
     const user = userEvent.setup();
     refreshMock.mockRejectedValue(new Error("Refresh models failed: 500"));
     renderModal();
-    await screen.findByText("2 models · probed 3 days ago");
+    await screen.findByText("2 models · probed 3 d ago");
     await user.click(screen.getByTestId("agent-profile-models-refresh"));
     expect(await screen.findByTestId("agent-profile-models-failed")).toHaveTextContent("500");
   });

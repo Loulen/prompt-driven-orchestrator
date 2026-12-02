@@ -62,37 +62,9 @@ export function changesLabel(changes: number): string {
   return changes === 1 ? "1 change" : `${changes} changes`;
 }
 
-/** When a version was saved, as the history says it: « just now », « 12 min
- *  ago », « 2 h ago », « yesterday », else the day (« Oct 14 »). */
-export function savedAgo(iso: string, now = new Date()): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  const s = Math.max(0, Math.round((now.getTime() - t) / 1000));
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  const then = new Date(t);
-  const sameDay = then.toDateString() === now.toDateString();
-  if (sameDay || s < 6 * 3600) return `${Math.round(s / 3600)} h ago`;
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (then.toDateString() === yesterday.toDateString()) return "yesterday";
-  return savedOn(iso);
-}
-
 /** The day a version was saved: « Oct 14 ». */
 export function savedOn(iso: string): string {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return "";
   return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
-/** The dense age of a version in the history: « now », « 12m », « 2h », « 4d ». */
-export function shortSavedAgo(iso: string, now = new Date()): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  const s = Math.max(0, Math.round((now.getTime() - t) / 1000));
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86_400)}d`;
 }

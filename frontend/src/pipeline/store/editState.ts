@@ -274,6 +274,8 @@ export interface EditState {
   confirmPendingSingleTab: () => void;
   cancelPendingSingleTab: () => void;
   setActiveTab: (id: string) => void;
+  /** Leave every tab open but none active: the home. */
+  leaveTabs: () => void;
   setSelection: (sel: Selection) => void;
   setScrollToPort: (port: string | null) => void;
 

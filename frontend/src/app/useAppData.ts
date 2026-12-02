@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { fetchRuns } from "../run/api/runs";
+import { fetchArchivedRuns, fetchRuns } from "../run/api/runs";
 import { fetchDeletedProjects, fetchProjects } from "../workspace/api/projects";
 import { useRunCreationRightsStore } from "../run/store/runCreationRightsStore";
 import type { RunListEntry } from "../shared/generated/RunListEntry";
@@ -14,17 +14,22 @@ export function useRuns() {
   // before the first fetch means exactly the same thing as a Run-less instance.
   // Without this flag the modal would flash on every load, everywhere.
   const [loaded, setLoaded] = useState(false);
+  const [archivedOnly, setArchivedOnly] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      setRuns(await fetchRuns());
+      const listed = await fetchRuns();
+      // CORE-377: the list leaves the archived Runs out; an instance whose
+      // Runs are all archived is not a Run-less one (the welcome modal).
+      if (listed.length === 0) setArchivedOnly((await fetchArchivedRuns("archived=only&limit=0")).total > 0);
+      setRuns(listed);
       setLoaded(true);
     } catch {
       // ignore
     }
   }, []);
 
-  return { runs, runsLoaded: loaded, refresh };
+  return { runs, runsLoaded: loaded, anyRun: runs.length > 0 || archivedOnly, refresh };
 }
 
 // #552 — Projets, hydrated on mount and refreshed on a `project_changed` WS push

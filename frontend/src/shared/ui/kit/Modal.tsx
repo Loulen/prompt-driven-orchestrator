@@ -7,7 +7,8 @@ import { Button, IconButton } from "./controls";
 import { cx } from "./util";
 import { markFocusGivenBack } from "./focusGivenBack";
 import { Banner } from "./structure";
-import { failuresSaidByCaller } from "../../http/operations";
+import { errorAlreadyShown, failuresSaidByCaller } from "../../http/operations";
+import { showToast } from "../toast";
 import { useBackdropDismiss } from "./backdropDismiss";
 
 export interface ModalProps {
@@ -176,6 +177,15 @@ export interface ConfirmDialogProps {
    * Hand back nothing to close it yourself at once.
    */
   onConfirm: () => void | Promise<unknown>;
+  /**
+   * Closes on the confirmation, without waiting (« se ferme à l'envoi »): the
+   * dialog calls `onConfirm` then `onClose` at once, never busy nor locked.
+   * The work goes on as an Opération en cours (the status bar counts it) and
+   * its failure is said in an error toast, the error's message, once: the
+   * operation's own toast (`trackOperation`, the core's client), else the
+   * dialog's. For an action the user need not watch (an archive).
+   */
+  closeOnConfirm?: boolean;
   /** Cancel, and the close of a confirmation that succeeded. */
   onClose: () => void;
   /** The button's text while the promise runs, present tense: « Archiving… ». Default: « <actionLabel>… ». */
@@ -224,7 +234,8 @@ type ConfirmPhase = { at: "idle" } | { at: "pending" } | { at: "failed"; message
  * A confirmation: the title states the action and its object, then the
  * consequence and the target, and two buttons. Enter (outside a text field)
  * or Ctrl+Enter confirms, Escape cancels. An `onConfirm` that hands back a
- * promise is waited for, the dialog locked, and its failure kept on screen.
+ * promise is waited for, the dialog locked, and its failure kept on screen;
+ * with `closeOnConfirm` the dialog closes at once instead, the failure toasted.
  */
 export function ConfirmDialog({
   title,
@@ -235,6 +246,7 @@ export function ConfirmDialog({
   danger,
   onConfirm,
   onClose,
+  closeOnConfirm = false,
   pendingLabel,
   failedTitle,
   retryLabel = "Retry",
@@ -262,6 +274,23 @@ export function ConfirmDialog({
 
   const confirm = () => {
     if (running.current || confirmDisabled) return;
+    if (closeOnConfirm) {
+      running.current = true;
+      let sent: void | Promise<unknown>;
+      try {
+        sent = onConfirm();
+      } finally {
+        close.current();
+      }
+      if (sent && typeof (sent as Promise<unknown>).then === "function") {
+        (sent as Promise<unknown>).then(undefined, (error: unknown) => {
+          // The operation said it already (its toast); else the dialog does.
+          if (errorAlreadyShown(error)) return;
+          showToast({ kind: "error", title: failedTitle ?? `${bare(busyLabel)} failed`, message: confirmFailureMessage(error) });
+        });
+      }
+      return;
+    }
     const outcome = failuresSaidByCaller(onConfirm);
     if (!outcome || typeof (outcome as Promise<unknown>).then !== "function") return;
     running.current = true;

@@ -1,0 +1,107 @@
+import { useEffect, useRef } from "react";
+import { DEEP_LINK_PREFIX, parsePipelineLink, type PipelineTarget } from "../shared/extensions/deepLink";
+import { toast } from "../shared/ui/toast";
+import { addressShows, isBareAddress } from "./selection";
+
+/** Point the address bar at `address` (`""`: the bare address), as a new entry or in place. */
+export function writeAddress(address: string, mode: "push" | "replace"): void {
+  const { pathname, search } = window.location;
+  const next = address || `${pathname}${search}`;
+  if (mode === "push") window.history.pushState(window.history.state, "", next);
+  else window.history.replaceState(window.history.state, "", next);
+}
+
+/**
+ * The address follows the Sélection (ADR « l'adresse suit la Sélection »): a
+ * new Sélection pushes its address, so « Back » gives the one before back. An
+ * extension page on screen owns the address meanwhile (`#/ext/…`); once it
+ * closes, the address of the Sélection under it takes its place, in place.
+ * Nothing is written while the Sélection stays put: a link pasted in the
+ * address bar is still being followed.
+ */
+export function useAddressFollowsSelection(address: string, pageOwnsAddress: boolean): void {
+  const last = useRef<{ address: string; pageOwnsAddress: boolean } | null>(null);
+  useEffect(() => {
+    const previous = last.current;
+    last.current = { address, pageOwnsAddress };
+    if (previous === null || pageOwnsAddress) return;
+    const moved = previous.address !== address;
+    const pageClosed = previous.pageOwnsAddress;
+    if (!moved && !pageClosed) return;
+    const hash = window.location.hash;
+    if (addressShows(hash, address)) return;
+    // A page closed by a link toward a Run or a Pipeline: that link is being
+    // followed, and its Sélection will say it. Only the page's own trace goes.
+    if (!moved && !isBareAddress(hash) && !hash.startsWith(DEEP_LINK_PREFIX)) return;
+    writeAddress(address, moved ? "push" : "replace");
+  }, [address, pageOwnsAddress]);
+}
+
+/**
+ * Follow the links of the Sélection the Run links leave to others (`useRunLink`):
+ * `#/pipelines/<scope>/<id>` opens that Pipeline (`openPipeline` says whether it
+ * exists; an unknown one opens the home with an error toast), and the bare
+ * address brought back by « Back » or « Forward » is the home.
+ */
+export function useSelectionLinks({
+  openPipeline,
+  goHome,
+  address,
+}: {
+  openPipeline: (target: PipelineTarget) => Promise<boolean>;
+  goHome: () => void;
+  /** The address of the Sélection now. */
+  address: string;
+}): void {
+  const openRef = useRef(openPipeline);
+  const homeRef = useRef(goHome);
+  const addressRef = useRef(address);
+  useEffect(() => {
+    openRef.current = openPipeline;
+    homeRef.current = goHome;
+    addressRef.current = address;
+  }, [openPipeline, goHome, address]);
+
+  useEffect(() => {
+    // Only the last link followed counts: a late answer for an earlier one is dropped.
+    let latest = 0;
+    const follow = async (event?: Event) => {
+      const hash = window.location.hash;
+      const target = parsePipelineLink(hash);
+      if (target) {
+        const attempt = ++latest;
+        let opened = false;
+        let failure: string | null = null;
+        try {
+          opened = await openRef.current(target);
+        } catch (cause) {
+          failure = cause instanceof Error ? cause.message : String(cause);
+        }
+        if (attempt !== latest || window.location.hash !== hash) return;
+        if (opened) return;
+        toast(
+          failure === null
+            ? `Pipeline “${target.id}” (${target.scope}) not found: this link can't be opened.`
+            : `Pipeline “${target.id}” can't be opened: ${failure}`,
+          "error",
+        );
+        homeRef.current();
+        writeAddress("", "replace");
+        return;
+      }
+      // On load, the bare address is already the home; afterwards, it brings it back.
+      if (event && isBareAddress(hash) && !isBareAddress(addressRef.current)) {
+        ++latest;
+        homeRef.current();
+      }
+    };
+    void follow();
+    window.addEventListener("hashchange", follow);
+    window.addEventListener("popstate", follow);
+    return () => {
+      latest = -1;
+      window.removeEventListener("hashchange", follow);
+      window.removeEventListener("popstate", follow);
+    };
+  }, []);
+}

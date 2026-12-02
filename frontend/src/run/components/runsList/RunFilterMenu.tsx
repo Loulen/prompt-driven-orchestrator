@@ -4,6 +4,7 @@ import type { Attributes } from "../../../shared/extensions/attributes";
 import ExtensionBoundary from "../../../shared/extensions/ExtensionBoundary";
 import { useListFilters } from "../../../shared/extensions/listFilters";
 import { Button, Segmented, Select, TextInput, type Icon, type SelectOption } from "../../../shared/ui/kit";
+import { MultiSelect } from "../../../shared/ui/kit/MultiSelect";
 import { cx } from "../../../shared/ui/kit/util";
 import {
   DATE_PRESETS,
@@ -27,7 +28,8 @@ import {
 /* CORE-110 — the Runs filters, in the popover the header's funnel opens: one
    row per filter (Project, Pipeline, Launched by, Date), then the extensions'
    list filters of the Runs (`runs/filter`) and of their Projet
-   (`projects/filter`), then the count and « Clear all ». */
+   (`projects/filter`), then the count and « Clear all ». CORE-377: Project,
+   Pipeline and Launched by take several values. */
 
 const ANY = "";
 const CUSTOM = "custom";
@@ -84,27 +86,27 @@ const LAUNCH_ICONS: Record<string, Icon> = {
   [ANY_SOURCE]: ExternalLink,
 };
 
-function AxisSelect({ label, options, value, onChange, all = "All" }: {
+/** A multi-value axis (CORE-377): OR within it, its summary on the trigger. */
+function AxisSelect({ label, plural, options, values, onChange, all = "All" }: {
   label: string;
+  /** What the summary counts (« 2 pipelines »). */
+  plural: string;
   options: RunFilterOption[];
-  value: string | null;
-  onChange: (v: string | null) => void;
-  /** The label of the choice that narrows nothing. */
+  values: string[];
+  onChange: (v: string[]) => void;
+  /** The summary when it narrows nothing. */
   all?: string;
 }) {
   return (
-    <Select
+    <MultiSelect
       size="sm"
       className="sh-rf__sel"
-      active={value !== null}
       label={label}
-      placeholder={all}
-      value={value ?? ANY}
-      options={[
-        { value: ANY, label: all },
-        ...options.map((o) => ({ ...o, title: o.title ?? o.label, icon: LAUNCH_ICONS[o.value] })),
-      ]}
-      onChange={(v) => onChange(v === ANY ? null : v)}
+      plural={plural}
+      all={all}
+      values={values}
+      options={options.map((o) => ({ ...o, title: o.title ?? o.label, icon: LAUNCH_ICONS[o.value] }))}
+      onChange={onChange}
     />
   );
 }
@@ -234,26 +236,29 @@ export default function RunFilterMenu({
       <Row icon={FolderGit2} label="Project" testId="run-filter-project">
         <AxisSelect
           label="Project"
+          plural="projects"
           options={options.project}
-          value={value.repo}
-          onChange={(repo) => onChange({ ...value, repo })}
+          values={value.projects}
+          onChange={(projects) => onChange({ ...value, projects })}
         />
       </Row>
       <Row icon={Workflow} label="Pipeline" testId="run-filter-pipeline">
         <AxisSelect
           label="Pipeline"
+          plural="pipelines"
           options={options.pipeline}
-          value={value.pipeline}
-          onChange={(pipeline) => onChange({ ...value, pipeline })}
+          values={value.pipelines}
+          onChange={(pipelines) => onChange({ ...value, pipelines })}
         />
       </Row>
       <Row icon={UserRound} label="Launched by" testId="run-filter-trigger">
         <AxisSelect
           label="Launched by"
+          plural="launchers"
           all="Anyone"
           options={options.trigger}
-          value={value.trigger}
-          onChange={(trigger) => onChange({ ...value, trigger })}
+          values={value.launchers}
+          onChange={(launchers) => onChange({ ...value, launchers })}
         />
       </Row>
       <Row icon={Calendar} label="Date" testId="run-filter-date" top>
@@ -268,8 +273,9 @@ export default function RunFilterMenu({
         scope="Project"
       />
       <div className="sh-rf__foot">
-        <span className="d-meta" data-testid="run-filter-count">
-          {count > 0 ? `${count} active` : "No filter"}
+        {/* CORE-377: kept by the browser, the Date excepted (`keptRunFilter.ts`). */}
+        <span className="d-meta" data-testid="run-filter-count" title="Kept on this browser, the Date excepted">
+          {count === 0 ? "No filter" : count === 1 ? "1 filter" : `${count} filters`}
         </span>
         <Button size="sm" tone="ghost" icon={X} disabled={count === 0} onClick={onClearAll} data-testid="run-filter-clear-all">
           Clear all

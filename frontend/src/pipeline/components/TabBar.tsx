@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { BadgeCheck, Save } from "lucide-react";
 import { useEditStore } from "../store/editStore";
 import { hasUnsavedWork, isTabLocked } from "../store/editState";
@@ -15,6 +15,7 @@ import { PageTabActions, PageTabButtons } from "../../platform/components/PageTa
 import { useMountedPages } from "../../platform/store/mountedPages";
 import type { RunListEntry } from "../../shared/generated/RunListEntry";
 import { Button, Tooltip, usePending } from "../../shared/ui/kit";
+import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 import { useOverflowing } from "../../hooks/useOverflowing";
 import { useActiveTabInView } from "../../hooks/useActiveTabInView";
 import TabContextMenu from "./TabContextMenu";
@@ -22,25 +23,6 @@ import { OpenTabsMenu, TabKind, TabLabel } from "./TabParts";
 import { tabTitle } from "./tabTitle";
 import { DocTab } from "../../shared/ui/DocTab";
 import { useTabDrag } from "../../shared/ui/useTabDrag";
-
-function useRelativeTime(ts: number | undefined): string | null {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!ts) return;
-    const id = setInterval(() => setNow(Date.now()), 10_000);
-    return () => clearInterval(id);
-  }, [ts]);
-
-  if (!ts) return null;
-  const secs = Math.max(0, Math.floor((now - ts) / 1000));
-  if (secs < 5) return "Saved just now";
-  if (secs < 60) return `Saved ${secs}s ago`;
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `Saved ${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  return `Saved ${hrs}h ago`;
-}
 
 /**
  * The tab bar of the centre, editor style: one tab per open Run, pipeline and
@@ -122,7 +104,6 @@ export default function TabBar({
   const saveVersionTab = saveVersionFor ? openTabs.find((t) => t.id === saveVersionFor) : undefined;
   const activeValidation = validationOf(activeEntry);
   const activeLastSaved = activeTabId ? lastSavedAt[activeTabId] : undefined;
-  const savedAgo = useRelativeTime(activeLastSaved);
 
   // The active tab stays in view: a Run, a pipeline or a mounted page.
   useActiveTabInView(listRef, activePage != null ? `page:${activePage}` : activeTabId);
@@ -183,9 +164,9 @@ export default function TabBar({
         ) : (
           <>
             {/* Unsaved changes make « Saved … ago » stale: the line under the tabs says them. */}
-            {savedAgo && !activeTab?.dirty && (
+            {activeLastSaved != null && activeLastSaved > 0 && !activeTab?.dirty && (
               <span className="sh-tabs__saved" data-testid="saved-ago">
-                {savedAgo}
+                Saved <RelativeDate at={activeLastSaved} form="long" />
               </span>
             )}
             {activeEntry && (
@@ -209,7 +190,7 @@ export default function TabBar({
             )}
             {activeTab?.runId != null && !activeLocked ? (
               <RunSaveGroup tab={{ ...activeTab, runId: activeTab.runId }} />
-            ) : activeLocked ? null : (
+            ) : activeLocked || activeTab == null ? null : (
               <Tooltip label={activeDraft ? "Save…" : "Save"} kbd="Ctrl+S">
                 <Button
                   size="sm"

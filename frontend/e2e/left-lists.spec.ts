@@ -170,7 +170,7 @@ test("a Run row takes one line once Settings › Appearance hides its whole seco
   await expect(block.getByRole("switch", { name: "Marks · Badge" })).toBeVisible({ timeout: 10_000 });
   const preview = page.getByTestId("appearance-preview-runs-list");
   await expect(preview.locator("[data-run-row]").first()).toHaveAttribute("data-lines", "2");
-  for (const name of ["Pipeline", "Duration", "Marks · Badge"]) await block.getByRole("switch", { name }).click();
+  for (const name of ["Pipeline", "Last activity", "Marks · Badge"]) await block.getByRole("switch", { name }).click();
   await expect(preview.locator("[data-run-row]").first()).toHaveAttribute("data-lines", "1");
   await page.keyboard.press("Escape");
 

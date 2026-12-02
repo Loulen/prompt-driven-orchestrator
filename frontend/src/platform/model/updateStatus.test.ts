@@ -5,7 +5,6 @@ import {
   installedProductLabel,
   installedVersionLabel,
   newerAvailable,
-  relativeTime,
   upToDate,
 } from "./updateStatus";
 import type { UpdateStatus } from "./update";
@@ -53,14 +52,6 @@ describe("updateStatus helpers (#697)", () => {
     expect(
       upToDate(status({ check_enabled: false, latest_version: "1.58.1", newer_available: false })),
     ).toBe(false);
-  });
-
-  it("relativeTime rounds to the coarsest useful unit", () => {
-    const now = Date.parse("2026-09-05T12:00:00Z");
-    expect(relativeTime("2026-09-05T11:59:40Z", now)).toBe("just now");
-    expect(relativeTime("2026-09-05T11:53:00Z", now)).toBe("7 min ago");
-    expect(relativeTime("2026-09-05T09:53:00Z", now)).toBe("2 h ago");
-    expect(relativeTime("2026-09-01T12:00:00Z", now)).toBe("4 d ago");
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { authorKind, authorLabel, commentState, firstWords, footerStatus, lostCommentIds, sortForSidebar, stateCounts, stateCountsByPath, pendingCount, relativeTime, sendDisabledReason, pendingTone, reviewQuickAccessTitle } from "./commentStatus";
+import { authorKind, authorLabel, commentState, firstWords, footerStatus, lostCommentIds, sortForSidebar, stateCounts, stateCountsByPath, pendingCount, sendDisabledReason, pendingTone, reviewQuickAccessTitle } from "./commentStatus";
 import { addDraft, anchorLabel, draftsForPair, readDrafts, removeDrafts, toSendInputs, updateDraft, wipKey, writeDrafts } from "./drafts";
 import { countsByPath, entryAt, mergeEntries, homeIds, mappingsOf, outdatedCountByPath, parseExcerpt, remapSummary, sentEntriesForPair } from "./entries";
 import { allSeen, markSeen, readSeen, unreadCommentCount, unreadReplies, writeSeen } from "./seen";
@@ -100,14 +100,9 @@ describe("reviewComments (#750)", () => {
     expect(sendDisabledReason({ run_id: "r1", status: "completed" }, gone)).toContain("no longer exists");
   });
 
-  it("counts pending (sent, unresolved) comments and formats relative time", () => {
+  it("counts pending (sent, unresolved) comments", () => {
     expect(pendingCount(undefined)).toBe(0);
     expect(pendingCount([sent(), sent({ id: "rc-002", status: "resolved" })])).toBe(1);
-    const now = new Date("2026-09-09T10:10:00Z");
-    expect(relativeTime("2026-09-09T10:09:50Z", now)).toBe("just now");
-    expect(relativeTime("2026-09-09T10:05:00Z", now)).toBe("5 min ago");
-    expect(relativeTime("garbage", now)).toBe("");
-    expect(relativeTime("2026-09-09T08:00:00Z", now)).toMatch(/\d/);
   });
 });
 

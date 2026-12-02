@@ -23,7 +23,7 @@ export function formatDuration(ms: number | null): string | null {
  * Ticks once a second while the run is live and not yet completed; freezes at
  * `completed_at` once terminal. Returns `null` when `startedAt` is missing or
  * unparseable. Wall-clock includes paused spans (J3). Modeled on
- * `useRelativeTime` in TabBar.tsx.
+ * the list clock of `shared/ui/leftList/clock`.
  */
 export function useRunDuration(
   startedAt: string | null | undefined,

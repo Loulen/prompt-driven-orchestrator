@@ -367,6 +367,10 @@ core's mechanisms (amendment #34):
   it from a route or a task; from `run_cli`, drive it with `tokio::runtime::Handle::block_on`. By
   default and with the `NeutralHost`, `DEFAULT_PUBLIC_URL` (`http://localhost:5272`). The core's
   test extension answers it at `GET /ext/test/public-url` and `pdo ext test public-url`.
+- `runs(actor, RunPeriod)`, `run_events(actor, run_id)`, `run_steering(actor, run_id)`:
+  the history of the Runs, derived at each read from the event log and the transcripts, for an
+  extension that builds a historical view without accumulating `on_event`
+  ([The history of the Runs](#the-history-of-the-runs)).
 - `triggers_changed()` (0.11): the suspensions of the Triggers changed for a cause outside a
   Trigger's mutation, one the extension holds itself. The core announces
   `{"type": "trigger_updated"}`, without `trigger_id`, and the list of the Triggers reads them all
@@ -384,7 +388,7 @@ core's mechanisms (amendment #34):
 
 `NeutralHost` allows everything, publishes nothing, answers the core's catalogue alone, creates no
 Run (`503`), names no Projet, knows no Run's Projet, signals nothing, sees nobody on a Run, knows no cost and holds no
-Session hébergée (`503`) and writes into no Node (`503`): the host of `ExtensionContext::new`, and
+Session hébergée (`503`), writes into no Node (`503`) and keeps no history of the Runs (`503`): the host of `ExtensionContext::new`, and
 a stand-in in an extension's tests.
 
 ## Admission of a request
@@ -894,6 +898,70 @@ connection, a half-open one behind a proxy or a tunnel included.
   Presence falls. A browser answers the Pings by itself.
 
 Without extension every tab is the local operator's: one Presence at most per Run.
+
+## The history of the Runs
+
+Three reads of the `Host` give an extension the history of the Runs, the whole of it, from
+before the extension was installed: they are derived at each read from the event log and the
+transcripts, nothing is stored nor kept in memory (ADR-0029). Each asks `run` × `read` for the
+Actor it names, in the Projet recorded at the Run's launch, as the list of the Runs does: pass the
+Actor of the request. They read the disk and the database: await them from a route or a task
+(from `run_cli`, drive them with `tokio::runtime::Handle::current().block_on`). A refusal is a
+`HistoryUnread { status, message }`: `404` for a Run the core does not know **or** the Actor may
+not read (the same answer), `500` for a log that could not be read, `503` for a host that keeps no
+history (the `NeutralHost`, a daemon that starts or stops).
+
+- `runs(actor, RunPeriod::new(from, to))`: the Runs whose `RunStarted` falls in `[from, to)` (two
+  ISO-8601 instants, the window of Stats), oldest first, the readable ones only. Child Runs are
+  listed, each for its own Pipeline; archived ones too. One `HistoricRun` each:
+
+  ```json
+  { "run_id": "20261130-100000-a1b2c3d", "started_at": "2026-11-30T10:00:00Z",
+    "pipeline_id": "deploy", "pipeline_name": "Deploy", "launched_pipeline_id": "deploy-old",
+    "pipeline_version": 3, "status": "completed", "archived": false,
+    "parent_run_id": null, "project_id": "prj-1" }
+  ```
+
+  `pipeline_id` is the Pipeline the Run counts under, **absorptions applied** as in Stats
+  (ADR-0077): after a rename or a Combine, the Runs of the old key count under the new one, and
+  `launched_pipeline_id` keeps the key the Run was launched with. `pipeline_id` is the library id,
+  else the Pipeline's name, else `(unknown)`. `pipeline_version` is the version the Run launched
+  (ADR-0088), `null` for a Run launched outside the registry or before the versions. `status` is
+  the one `GET /runs/{id}` shows (`running`, `awaiting_user`, `completed`, `failed`, `skipped`,
+  `halted`, `paused`), taken **before** an archive: an archived Run keeps the state it ended in
+  and says `archived: true`.
+- `run_events(actor, run_id)`: every event of the Run, in append order, in the frozen shape of
+  `/ws` and `GET /runs/{id}/events`: `RunEvent { id, run_id, ts, kind, node_id, iter, payload }`.
+  `kind` is the wire name (`node_completed`), never the core's Rust enum: ignore a kind you do not
+  know, a later core adds some. The Actor of a gesture is in `payload.actor`
+  (`RunEvent::actor()`); a transition nobody made has none, nor has an event written before the
+  gestures named their Actor.
+- `run_steering(actor, run_id)`: the **Messages de pilotage** of each attempt of an agent Node,
+  one `NodeSteering` per `NodeStarted` in start order (a script Node has none; a restart on a new
+  session is a second attempt of the same `(node_id, iter)`, a re-attach that resumes the same
+  session stays one, and so do two starts without session identity). `node_id` is the id the Run's pipeline gives the Node, without the Node
+  absorptions of Stats:
+
+  ```json
+  { "node_id": "write", "iter": 1, "harness": "claude", "interactive": false,
+    "messages": 2, "unreadable": null }
+  ```
+
+  `messages` counts what a person typed into the Node's main session after its launch, read from
+  its harness's transcript exactly as Stats › Performance reads it (#790): the launch prompt, the
+  daemon's own messages (`[pdo-runtime]`), tool round-trips and interruptions never count.
+  `messages: 0` is a readable session nobody typed in. When it cannot be read, `messages` is
+  `null` and `unreadable` says why (`session not resolvable on opencode` for a harness without a
+  steering source, `no session identity`, `no attributable transcript`, `no readable human turn in
+  transcript`): **never `0`**, so a coverage is counted harness by harness. `interactive` says
+  whether the Node expects a person, as its `NodeStarted` froze it. A transcript store that
+  cannot be read makes its attempts unreadable one by one, where Stats › Performance fails its
+  whole read.
+
+The test extension of the core reads them at `GET /ext/test/history/runs?from=&to=`,
+`/ext/test/history/runs/<id>/events` and `/ext/test/history/runs/<id>/steering`, and on its
+command line (`pdo ext test history runs <from> <to>`, `history events <id>`, `history steering
+<id>`).
 
 ## A suspended Trigger (0.8)
 

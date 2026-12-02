@@ -16,6 +16,7 @@ use pdo_extension_api::Extension;
 use pdo_kernel::extension_host::{ExtensionHost, Extensions, HostServices};
 use pdo_platform::domain::release_channel::{ReleaseCredential, UpdateChannel};
 use pdo_run::adapters::extension_runs::ExtensionRuns;
+use pdo_stats::adapters::extension_history::ExtensionHistory;
 
 use crate::attributes::SqliteAttributes;
 use crate::brand::Brand;
@@ -322,6 +323,9 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
         // `Host::run_project` read them.
         started.serve_runs(Arc::new(ExtensionRuns::of(&contexts.run)));
         started.serve_run_views(Arc::new(ExtensionRuns::of(&contexts.run)));
+        // The extensions' `Host::runs`, `Host::run_events` and `Host::run_steering`
+        // read the history of the Runs as Stats reads them.
+        started.serve_run_history(Arc::new(ExtensionHistory::of(&contexts.stats)));
         // API 0.19: its `Host::open_session` and the other gestures of the
         // Sessions hébergées go to the session context.
         started.serve_hosted_sessions(Arc::new(ExtensionHostedSessions(

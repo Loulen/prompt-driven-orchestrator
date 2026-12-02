@@ -914,3 +914,37 @@ core porterait un vocabulaire de fichiers et la Page perdrait sa maquette ; une 
 la Page lève par `shell.close()` : le geste d'origine (ouvrir les Settings) serait perdu ;
 intercepter le ✕ dans le DOM depuis l'extension : dépend du balisage du core. Le libellé anglais
 « Close » du kit reste hors de cet amendement (IIP-9, langue des libellés).
+
+## Amendement : l'historique des Runs lu par une extension
+
+Une extension qui construit une vue historique (un relevé sur une période, par exemple) n'avait
+que deux voies : accumuler le flux `on_event` dans sa propre base, ce qui perd tout ce qui précède
+son installation, les événements perdus quand le bus déborde, et le pilotage, qui vient des
+transcripts ; ou appeler les routes HTTP du core, hors semver. Le `Host` reçoit trois
+lectures génériques, sans compteur métier : le calcul reste à l'extension.
+
+- **`Host::runs(actor, RunPeriod)`** : les Runs démarrés dans `[from, to)` que l'Acteur peut lire
+  (`run` × `read`, dans le Projet du lancement), du plus ancien au plus récent. Chaque
+  `HistoricRun` porte le Pipeline **après absorption** (ADR-0077, comme Stats) et la clé du
+  lancement, la version de Pipeline (ADR-0088), l'état **avant archivage** (un Run archivé garde
+  l'état où il s'est terminé, et le dit), le Run parent et le Projet. Les Runs enfants sont listés,
+  chacun pour son propre Pipeline.
+- **`Host::run_events(actor, run_id)`** : les événements d'un Run au format gelé de `/ws`
+  (`RunEvent`), `kind` en nom de fil, jamais l'enum `EventKind` du core ; l'Acteur d'un geste est
+  dans `payload.actor`.
+- **`Host::run_steering(actor, run_id)`** : les Messages de pilotage de chaque tentative d'un Node
+  agent (`NodeSteering`), dérivés des transcripts comme Stats › Performance (#790). Un harnais sans
+  source, ou un transcript illisible, répond « illisible » avec sa raison, jamais `0` : la
+  couverture se compte harnais par harnais.
+- **Calculé à la lecture** (esprit de l'ADR-0029) : rien n'est stocké ni gardé en mémoire ; le coût
+  croît avec la période. Un Run inconnu et un Run illisible pour l'Acteur reçoivent la même réponse
+  (`404`). Le daemon branche ces lectures sur le contexte stats, qui détient déjà les absorptions,
+  le journal et les transcripts.
+- **Version** : mineure, par ajout (trois méthodes de `Host` au défaut neutre `503`, cinq types) ;
+  le numéro est posé à la fusion vers `main` (ADR-0095). Une extension antérieure compile et tourne
+  sans changement.
+
+Écartés : des compteurs métier dans le core (Runs pilotés, Complétions forcées), qui auraient figé
+dans l'API une définition propre à une extension ; une accumulation `on_event` par l'extension
+(historique incomplet, pilotage invisible) ; l'exposition de l'enum `EventKind`, qui aurait lié
+chaque ajout d'événement du core à une rupture de l'API.

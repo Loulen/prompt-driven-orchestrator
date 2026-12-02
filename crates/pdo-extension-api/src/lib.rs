@@ -13,7 +13,9 @@
 //! observe who starts a session, takes control of its terminal and when it
 //! ends ([`SessionEvent`]), suspend a Trigger, see a Run as people do: who
 //! has it open ([`Presence`]), what it cost ([`RunCost`]) and how it and its
-//! Nodes are named ([`RunNames`]), and have the core
+//! Nodes are named ([`RunNames`]), read the history of the Runs (the Runs of
+//! a period, [`HistoricRun`], their events, [`RunEvent`], and their Messages
+//! de pilotage, [`NodeSteering`]), and have the core
 //! hold agents and shells outside any Run ([`HostedSession`]), answer a Node
 //! that waits for a person on behalf of an Actor ([`NodeWrite`]) and lead a
 //! person to a Node ([`node_link`]), and offer Destinations de bug report
@@ -69,6 +71,7 @@ mod node_write;
 mod operation;
 mod public_url;
 mod run_creation;
+mod run_history;
 mod run_view;
 mod runner;
 mod session;
@@ -108,6 +111,10 @@ pub use node_write::{
 pub use operation::{Operation, ResourceKind, Verb};
 pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
+pub use run_history::{
+    HistoricRun, HistoryRead, HistoryUnread, NodeSteering, RunEvent, RunEventsRead, RunPeriod,
+    RunSteeringRead, RunsRead,
+};
 pub use run_view::{
     Presence, RunCost, RunCostRead, RunDepthCost, RunNames, RunTreeCost, RunWorktree,
     PRESENCE_ARRIVED, PRESENCE_LEFT,

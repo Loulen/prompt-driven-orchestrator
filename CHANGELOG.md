@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.102.0
 
 - Node panel: the session's tools (Import, Copy, Expand, Detach to OS terminal) sit right of the
   `Terminal | Conversation` tabs and act on the tab on screen. Under the Terminal they are the

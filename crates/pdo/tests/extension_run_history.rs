@@ -347,3 +347,127 @@ async fn the_command_line_of_the_extension_reads_the_same_history() {
     assert_eq!(code, 1);
     assert!(err.contains("(404)"), "{err}");
 }
+
+/// The list of the Runs leaves the archived ones out and pages them
+/// (`archived=only`, 50 by 50); the history reads the event log, every
+/// archived Run included, beyond any page, with the state the list calls
+/// `archived_from`.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_history_holds_every_archived_run_beyond_the_pages_of_the_list() {
+    let (ext, _control) = TestExtension::new(Refusal::Nothing);
+    let daemon = TestDaemon::spawn_with_extensions(git_init, ext.boxed())
+        .await
+        .unwrap();
+    let repo = daemon.target_repo();
+    let archived: Vec<String> = (0..55)
+        .map(|n| format!("20261130-1{n:02}000-archived"))
+        .collect();
+    for (n, run) in archived.iter().enumerate() {
+        let ts = format!("2026-11-30T10:{n:02}:00Z");
+        daemon
+            .seed_event(event(
+                run,
+                &ts,
+                EventKind::RunStarted,
+                None,
+                json!({ "pipeline_id": "deploy", "pipeline_name": "Deploy",
+                        "target_repo": repo, "input": "go", "node_defs": [] }),
+            ))
+            .await;
+        let ended = format!("2026-11-30T10:{n:02}:30Z");
+        daemon
+            .seed_event(event(run, &ended, EventKind::RunCompleted, None, json!({})))
+            .await;
+        daemon.seed_run_archived(run).await;
+    }
+
+    let listed = daemon.get_json("/runs").await;
+    let listed = listed.as_array().cloned().unwrap_or_else(|| {
+        listed["runs"].as_array().cloned().unwrap_or_default()
+    });
+    assert!(
+        listed.iter().all(|run| !archived.contains(&run["run_id"].as_str().unwrap_or("").to_string())),
+        "the list leaves the archived Runs out"
+    );
+    let page = daemon.get_json("/runs?archived=only&limit=50").await;
+    let page = page
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| page["runs"].as_array().cloned().unwrap_or_default());
+    assert_eq!(page.len(), 50, "one page of archived Runs");
+    assert!(page.iter().all(|run| run["archived_from"] == "completed"));
+
+    let (status, runs) = history(&daemon, &format!("runs?{PERIOD}"), None).await;
+    assert_eq!(status, 200, "{runs}");
+    let rows: Vec<(String, Value, Value)> = runs
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|run| {
+            (
+                run["run_id"].as_str().unwrap().to_string(),
+                run["status"].clone(),
+                run["archived"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(rows.len(), 55, "every archived Run, beyond the page");
+    assert!(rows
+        .iter()
+        .all(|(id, status, archived_flag)| archived.contains(id)
+            && status == "completed"
+            && archived_flag == true));
+}
+
+/// A Run under the Racine des Runs: its steering is read where its session
+/// worked, in the run dir its `run_started` froze, as Stats › Performance
+/// reads it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_steering_of_a_run_under_the_runs_root_is_read_in_its_frozen_run_dir() {
+    const ROOTED: &str = "20261130-130000-rooted";
+    let (ext, _control) = TestExtension::new(Refusal::Nothing);
+    let daemon = TestDaemon::spawn_with_extensions(git_init, ext.boxed())
+        .await
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let run_dir = root.path().join("repo").join(ROOTED);
+    daemon
+        .seed_event(event(
+            ROOTED,
+            "2026-11-30T13:00:00Z",
+            EventKind::RunStarted,
+            None,
+            json!({ "pipeline_id": "deploy", "pipeline_name": "Deploy",
+                    "target_repo": daemon.target_repo(), "input": "go",
+                    "run_dir": run_dir.to_string_lossy(),
+                    "node_defs": [{ "id": "write", "name": "Write", "node_type": "agent",
+                                    "isolated_worktree": false }] }),
+        ))
+        .await;
+    daemon
+        .seed_event(event(
+            ROOTED,
+            "2026-11-30T13:00:01Z",
+            EventKind::NodeStarted,
+            Some("write"),
+            json!({ "node_type": "agent", "harness": "claude", "session_id": "s-rooted",
+                    "isolated_worktree": false, "interactive": false }),
+        ))
+        .await;
+    let launch = json!({ "type": "user", "message": { "role": "user", "content": "go" } });
+    let typed = json!({ "type": "user", "message": { "role": "user", "content": "again" } });
+    let dir = daemon
+        .repo_root()
+        .join("home/.claude/projects")
+        .join(cc_project_dirname(&run_dir.join("worktree")));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("s-rooted.jsonl"),
+        format!("{launch}\n{typed}\n{typed}\n"),
+    )
+    .unwrap();
+
+    let (status, body) = history(&daemon, &format!("runs/{ROOTED}/steering"), None).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body[0]["messages"], 2, "{body}");
+}

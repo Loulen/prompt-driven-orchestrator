@@ -5,6 +5,7 @@ import { resolveStatsTabLink } from "../shared/extensions/resolveDeepLink";
 import { useExtensions, useExtensionsLoaded } from "../shared/extensions/store";
 import type { StatsOpenIntent } from "../settings/components/SettingsSurface";
 import { toast } from "../shared/ui/toast";
+import { writeAddress } from "./useSelectionAddress";
 
 /**
  * Follow the deep links toward an extension's Stats tab
@@ -15,15 +16,21 @@ import { toast } from "../shared/ui/toast";
  * receives `<path>` as `StatsTabContext.path`. A link Stats cannot honour (an
  * extension absent, not loaded, or without a tab) says so in the error toast
  * of the deep links and opens nothing. Either way the link leaves the address
- * bar, as a Run's does: Stats keeps nothing in the URL.
+ * bar in place for the address of the screen under Stats (the open page's
+ * link, else the Sélection's, `currentAddress`): Stats keeps nothing in the URL.
  */
-export function useStatsTabLink(openStats: (intent: StatsOpenIntent) => void): void {
+export function useStatsTabLink(
+  openStats: (intent: StatsOpenIntent) => void,
+  currentAddress: () => string = () => "",
+): void {
   const extensions = useExtensions();
   const loaded = useExtensionsLoaded();
   const openRef = useRef(openStats);
+  const addressRef = useRef(currentAddress);
   useEffect(() => {
     openRef.current = openStats;
-  }, [openStats]);
+    addressRef.current = currentAddress;
+  }, [openStats, currentAddress]);
   // Read by the address listener, which outlives the renders.
   const ready = useRef({ extensions, loaded });
   useEffect(() => {
@@ -37,10 +44,11 @@ export function useStatsTabLink(openStats: (intent: StatsOpenIntent) => void): v
       const resolved = resolveStatsTabLink(link, ready.current.extensions);
       // Back to the open page's link: Stats, once open, closes the page and clears
       // it; a refusal, or « Keep editing » in Settings' draft guard, keeps both.
+      // Without a page, the Sélection's address (ADR « l'adresse suit la
+      // Sélection »): Stats opens over it and keeps nothing in the URL.
       const open = usePages.getState().open;
-      const { pathname, search } = window.location;
-      const back = open ? formatDeepLink(open.extension, open.location, open.path) : `${pathname}${search}`;
-      window.history.replaceState(window.history.state, "", back);
+      const back = open ? formatDeepLink(open.extension, open.location, open.path) : addressRef.current();
+      writeAddress(back, "replace");
       if ("error" in resolved) {
         toast(resolved.error, "error");
         return;

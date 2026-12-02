@@ -62,8 +62,15 @@ function serve() {
   );
 }
 
-function Shell({ onOpenStats }: { onOpenStats: (intent: StatsOpenIntent) => void }) {
-  useStatsTabLink(onOpenStats);
+function Shell({
+  onOpenStats,
+  address = "",
+}: {
+  onOpenStats: (intent: StatsOpenIntent) => void;
+  /** The Sélection's address under Stats. */
+  address?: string;
+}) {
+  useStatsTabLink(onOpenStats, () => address);
   return (
     <ExtensionContextProvider selectedRun={null} runs={[]} projects={[]}>
       <TopBar onOpenSettings={() => {}} onOpenStats={() => {}} />
@@ -113,6 +120,22 @@ describe("#/ext/<extension>/stats/tab/<path>", () => {
       expect(onOpenStats).toHaveBeenCalledWith({ tab: "extension", key: "test:panel", path: "delivery" }),
     );
     expect(window.location.hash).toBe("");
+  });
+
+  it("followed from a selected Run gives the Run's address back, in place: « Back » never lands on the bare address", async () => {
+    resolveExtensions();
+    window.history.replaceState(null, "", "/#/runs/r1");
+    const onOpenStats = vi.fn();
+    render(<Shell onOpenStats={onOpenStats} address="#/runs/r1" />);
+    await screen.findByTestId("extension-topbar-end-demo:home");
+    const entries = window.history.length;
+    act(() => followDeepLink("#/ext/test/stats/tab/delivery"));
+    await waitFor(() =>
+      expect(onOpenStats).toHaveBeenCalledWith({ tab: "extension", key: "test:panel", path: "delivery" }),
+    );
+    expect(window.location.hash).toBe("#/runs/r1");
+    // The link's own entry, now the Run's: the one behind it is the Run too.
+    expect(window.history.length).toBe(entries + 1);
   });
 
   it("toward an extension without a Stats tab shows the deep links' error toast and opens nothing", async () => {

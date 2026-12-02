@@ -106,7 +106,7 @@ pub enum UiLocation {
     #[serde(rename = "run/new")]
     RunNew,
     /// A section of the inspector of a node of a pipeline, after Outputs: a
-    /// [`UiElement::Section`] per contribution. Since 0.42, its context hands
+    /// [`UiElement::Section`] per contribution. Since 0.45, its context hands
     /// over the skills of the node's Node tier (`NodeConfigContext.skills`).
     #[serde(rename = "node/config")]
     NodeConfig,
@@ -248,7 +248,7 @@ pub enum UiLocation {
     /// A tab of the Stats surface: a [`UiElement::Tab`] per contribution, on
     /// the rail after the core's tabs (after Performance), rendered in the
     /// same frame (header, period, Refresh). Hands over the period on screen.
-    /// Since 0.9. Since 0.42, `#/ext/<extension>/stats/tab/<path>` opens
+    /// Since 0.9. Since 0.45, `#/ext/<extension>/stats/tab/<path>` opens
     /// Stats on the extension's first tab and hands it `<path>`
     /// (`StatsTabContext.path`).
     #[serde(rename = "stats/tab")]

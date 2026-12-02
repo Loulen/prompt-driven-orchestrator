@@ -699,7 +699,7 @@ export function EntitySection({ context, entity, form }) {
       : context.location === "node/config"
         ? `pipeline ${context.pipeline?.name}${context.readOnly ? " · read only" : ""}`
         : null;
-  // API 0.42: the skills of the node's Node tier, as `node/config` hands them over.
+  // API 0.45: the skills of the node's Node tier, as `node/config` hands them over.
   const skills =
     context.location === "node/config" &&
     h(
@@ -812,7 +812,7 @@ export function TriggerMark({ entity, context }) {
 }
 
 // Tab of `stats/tab` (0.9): the period of the Stats header, the Refresh
-// count and the path of its deep link (0.42), as its context hands them over.
+// count and the path of its deep link (0.45), as its context hands them over.
 export function StatsTab({ context }) {
   const period = context?.period;
   return h(

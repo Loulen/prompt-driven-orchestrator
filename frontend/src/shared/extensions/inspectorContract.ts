@@ -1,7 +1,7 @@
 /**
  * What the sections of the canvas inspectors hand over (ADR-0081):
  * `node/config` (the node the inspector shows, with its Node-tier skills since
- * API 0.42) and `pipeline/config` (the template of Pipeline info).
+ * API 0.45) and `pipeline/config` (the template of Pipeline info).
  * Re-exported by `contract.ts`.
  */
 
@@ -14,7 +14,7 @@ export interface NodeConfigContext extends LocationContext {
   /** The inspector shows a node of a Run: nothing may change. */
   readOnly: boolean;
   /**
-   * Since 0.42: the skills of the node's **Node tier** (id, name), in its
+   * Since 0.45: the skills of the node's **Node tier** (id, name), in its
    * selection's order; `[]` when it selects none. Never the instance, Projet
    * or Run tiers. On a node of a Run, the ones frozen at spawn once its
    * NodeRun spawned, the node's own before. Follows the edits of the

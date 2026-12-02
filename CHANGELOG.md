@@ -41,7 +41,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   core tab of Stats; from a Run's view, that Run selected again, as with the
   browser's Back). A name the library does not hold shows the warning toast
   "Pipeline not found" and the screen stays.
-- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.42), the name
+- Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.45), the name
   percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.
 - Extension API: `NodeConfigContext` gains `skills`, the skills of the node's Node tier (id and
   name, `[]` when none; never the instance, Projet or Run tiers), following the inspector's edits

@@ -1,5 +1,5 @@
 /**
- * The context of the `node/config` sections (API 0.42): the skills of the
+ * The context of the `node/config` sections (API 0.45): the skills of the
  * node's Node tier, on a template as edited and on a node of a Run, frozen at
  * spawn once it spawned, read-only.
  */

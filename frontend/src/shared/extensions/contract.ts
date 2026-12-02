@@ -69,7 +69,7 @@ export interface StatsTabContext extends LocationContext {
   /** Bumped by each click on Refresh: a tab reloads what it shows when it changes. */
   refresh: number;
   /**
-   * Since 0.42: the `<path>` of the deep link `#/ext/<extension>/stats/tab/<path>`
+   * Since 0.45: the `<path>` of the deep link `#/ext/<extension>/stats/tab/<path>`
    * that opened Stats on this tab (`""` for a link without one). Absent when
    * Stats was opened otherwise, or once the person left the tab.
    */

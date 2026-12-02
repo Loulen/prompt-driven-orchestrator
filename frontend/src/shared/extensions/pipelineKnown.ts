@@ -13,7 +13,7 @@ export function findPipeline(pipelines: PipelineListEntry[], name: string): Pipe
  * screen showing a link toward a Pipeline (`pipelineLink`) greys the name of
  * one the library no longer holds instead of offering a link that would only
  * toast « Pipeline not found ». Exported to the extensions by
- * `@pdo/extension-ui` (since 0.42).
+ * `@pdo/extension-ui` (since 0.45).
  */
 export function usePipelineKnown(name: string): boolean | null {
   const pipelines = useEditStore((s) => s.pipelines);

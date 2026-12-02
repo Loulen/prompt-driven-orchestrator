@@ -24,7 +24,7 @@
  * `NewRunPrefill` of `contract.ts`): the caller names itself in `extension`
  * for its `run/new` sections to receive `data`. Since 0.23 it writes the
  * deep links toward a Run and a Node (`runLink`, `nodeLink`), as the daemon
- * writes them (`run_link`, `node_link` of the extension API). Since 0.42
+ * writes them (`run_link`, `node_link` of the extension API). Since 0.45
  * it writes the deep link toward a Pipeline of the library
  * (`pipelineLink`), and says whether the library still holds a
  * Pipeline (`usePipelineKnown`). It follows

@@ -60,7 +60,7 @@
 //!   not archived, and that menu also offers [`FAIL`], a command that throws.
 //!   Since #31, one element at each other location: a tab (`EntityTab`), a
 //!   section (`EntitySection`, which records its host's Save in `/sections`;
-//!   at `node/config`, the skills of the node's Node tier it is handed, 0.42), a
+//!   at `node/config`, the skills of the node's Node tier it is handed, 0.45), a
 //!   decoration (`EntityBadge`, in a button that counts its clicks on a
 //!   Trigger's row, `TriggerMark`; plus one that throws, `Exploding`, on the
 //!   status bar) and a list filter (`StartedByFilter`) wherever the catalogue accepts
@@ -74,7 +74,7 @@
 //! - `topbar/account` (0.8): `AccountMenu`, an avatar opening a menu that
 //!   names the signed-in Actor through `useCurrentActor` of `@pdo/extension-ui`.
 //! - `stats/tab` (0.9): `StatsTab`, which shows the period and the Refresh
-//!   count it is handed, and the path of its deep link (0.42,
+//!   count it is handed, and the path of its deep link (0.45,
 //!   `#/ext/test/stats/tab/<path>`), and `Exploding`, a tab that throws; `settings/page`
 //!   (0.9): `SettingsPage`, which shows its deep link's path.
 //! - `runs/empty` (0.11): `RunsEmptyNote`, a line saying why the Runs list is

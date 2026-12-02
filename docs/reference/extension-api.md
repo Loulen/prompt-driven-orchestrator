@@ -367,11 +367,11 @@ core's mechanisms (amendment #34):
   it from a route or a task; from `run_cli`, drive it with `tokio::runtime::Handle::block_on`. By
   default and with the `NeutralHost`, `DEFAULT_PUBLIC_URL` (`http://localhost:5272`). The core's
   test extension answers it at `GET /ext/test/public-url` and `pdo ext test public-url`.
-- `runs(actor, RunPeriod)`, `run_events(actor, run_id)`, `run_steering(actor, run_id)` (0.42):
+- `runs(actor, RunPeriod)`, `run_events(actor, run_id)`, `run_steering(actor, run_id)` (0.45):
   the history of the Runs, derived at each read from the event log and the transcripts, for an
   extension that builds a historical view without accumulating `on_event`
   ([The history of the Runs](#the-history-of-the-runs)).
-- `run_merge_state(run_id)` (0.42): the **État de fusion** of the Run, read in git at each
+- `run_merge_state(run_id)` (0.45): the **État de fusion** of the Run, read in git at each
   call and stored nowhere. `RunMergeState { run_id, status, merged_at, archived, repos }`, one
   `RepoMergeState { repo, source_branch, status, merged_at, reason }` per repository where the Run
   has commits since its fork point (the primary first, then each writable secondary; a read-only

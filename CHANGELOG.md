@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.103.0
 
 - The execution of Runs goes through a versioned runner contract (`crates/pdo-runner`): the node
   command, the progress events, the node end, the heartbeat and an opening handshake with a

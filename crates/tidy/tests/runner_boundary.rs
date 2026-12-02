@@ -12,8 +12,7 @@
 //!
 //! What it cannot see: a git call another crate hides behind its own
 //! `application` layer. Such a call reaches `pdo-run` as a function of that
-//! crate; review keeps it out (the ADR draft « l'exécution passe par un
-//! contrat runner »).
+//! crate; review keeps it out (ADR-0114).
 
 use std::path::{Path, PathBuf};
 

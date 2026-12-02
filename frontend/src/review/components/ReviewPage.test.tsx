@@ -34,6 +34,8 @@ vi.mock("../api/comments", () => ({
 }));
 vi.mock("../api/diff", () => ({
   fetchRunStructuredDiff: vi.fn(),
+  // CORE-384: one repository unless a test says otherwise — no selector.
+  fetchReviewRepos: vi.fn().mockResolvedValue({ repos: [{ id: null, name: "repo", role: "primary", path: "/repo", files: 1, comments: 0 }], read_only: [] }),
 }));
 
 // The socket mock hands the test the subscriber, so a `review_comment_replied`
@@ -111,7 +113,7 @@ import { askAuthorization, type OperationQuestion } from "../../shared/authoriza
 import { fetchRun } from "../../run/api/runs";
 import { fetchRunFileAtRef, fetchRunRefs } from "../../run/api/artifacts";
 import { fetchReviewComments, sendReviewComments, resendReviewComments, resolveReviewComment, reopenReviewComment } from "../api/comments";
-import { fetchRunStructuredDiff } from "../api/diff";
+import { fetchReviewRepos, fetchRunStructuredDiff } from "../api/diff";
 
 const mockedRun = vi.mocked(fetchRun);
 const mockedList = vi.mocked(fetchReviewComments);
@@ -284,10 +286,50 @@ describe("ReviewPage (#749)", () => {
     fireEvent.click(screen.getByTestId("review-ref-option-tip"));
     await waitFor(() => expect(mockedDiff).toHaveBeenCalledWith(RUN_ID, { from: "fork", to: "tip" }));
     expect(window.location.search).toBe("?from=fork&to=tip");
-    expect(screen.getByTestId("review-reset")).toHaveTextContent("fork → worktree");
+    expect(screen.getByTestId("review-reset")).toHaveTextContent("Fork point → Working tree");
+    // An action named as one, not read as the pair on display (CORE-380 FP).
+    expect(screen.getByTestId("review-reset")).toHaveAccessibleName("Back to the default pair · Fork point → Working tree");
     fireEvent.click(screen.getByTestId("review-reset"));
     await waitFor(() => expect(window.location.search).toBe(""));
     expect(screen.getByTestId("review-to")).toHaveTextContent("Working tree");
+  });
+
+  it("leads the picker with the remote source, the rest under one « Other » (CORE-380)", async () => {
+    const UP_REFS: RunRefs = {
+      ...REFS,
+      default_from: "upstream",
+      // The daemon lists the fork first: the picker still leads with the remote.
+      refs: [
+        REFS.refs[0],
+        { id: "upstream", kind: "upstream", label: "origin/main", git_ref: "origin/main", sha: "cccccccccccccccccccccccccccccccccccccccc" },
+        { id: "source", kind: "source", label: "main (local)", git_ref: "main", sha: "dddddddddddddddddddddddddddddddddddddddd" },
+        ...REFS.refs.slice(1),
+      ],
+    };
+    mockedRefs.mockResolvedValue(UP_REFS);
+    render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(screen.getByTestId("review-from")).toHaveTextContent("origin/main"));
+    fireEvent.click(screen.getByTestId("review-from"));
+    const pop = screen.getByTestId("review-ref-popover-from");
+    const options = within(pop)
+      .getAllByRole("option")
+      .map((o) => o.getAttribute("data-testid"))
+      .filter((id) => !id?.startsWith("review-ref-option-node:"));
+    expect(options).toEqual([
+      "review-ref-option-upstream",
+      "review-ref-option-fork",
+      "review-ref-option-source",
+      "review-ref-option-tip",
+    ]);
+    expect(within(pop).getAllByText("Other")).toHaveLength(1);
+    // The remote source said at the top of the list, never as a native title (CORE-380 FP).
+    expect(screen.getByTestId("review-ref-note-from")).toHaveTextContent(
+      "origin/main at the time of the Review · default reference",
+    );
+    expect(screen.getByTestId("review-ref-note-from")).toHaveTextContent("The fork point stays in this list");
+    expect(screen.getByTestId("review-from")).not.toHaveAttribute("title");
+    // The fork point is named alone: its SHA is on the right, short.
+    expect(screen.getByTestId("review-ref-option-fork")).not.toHaveTextContent("aaaaaaaaaaaaaaaaaaaa");
   });
 
   it("fetches the full content at both refs for context expansion, only for existing sides", async () => {
@@ -467,6 +509,24 @@ describe("ReviewPage (#749)", () => {
     expect(screen.getByText("Diff not preserved for archived runs")).toBeInTheDocument();
     expect(screen.getByTestId("review-from")).toBeDisabled();
     expect(screen.getByTestId("review-to")).toBeDisabled();
+  });
+
+  it("says a Run sans dépôt has nothing to review, without asking for a diff (CORE-383)", async () => {
+    mockedRun.mockResolvedValue(makeRun({ no_repo: true }));
+    mockedDiff.mockClear();
+    mockedRefs.mockClear();
+    vi.mocked(fetchReviewRepos).mockClear();
+    render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(screen.getByTestId("review-no-repo")).toHaveTextContent("This Run has no repository"));
+    expect(screen.queryByTestId("review-error")).toBeNull();
+    expect(mockedDiff).not.toHaveBeenCalled();
+    // Nothing a Run sans dépôt would refuse is asked (no 409 in the console), and
+    // no control of a diff is left on the bar: no pair, no swap, no Split/Unified (CORE-383 FP).
+    expect(mockedRefs).not.toHaveBeenCalled();
+    expect(fetchReviewRepos).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("review-refpair")).toBeNull();
+    expect(screen.queryByTestId("review-swap")).toBeNull();
+    expect(screen.queryByTestId("review-view-toggle")).toBeNull();
   });
 
   it("renders binary and pure-rename bodies as words, not tables", async () => {
@@ -1220,5 +1280,164 @@ describe("ReviewPage — gestures the caller may not make (CORE-205)", () => {
     fireEvent.click(resolve);
     expect(mockedResolve).not.toHaveBeenCalled();
     expect(within(card).getByTestId("review-comment-reopen")).not.toHaveAttribute("aria-disabled");
+  });
+});
+
+describe("ReviewPage — several repositories (CORE-384)", () => {
+  const REPOS = {
+    repos: [
+      { id: null, name: "core", role: "primary" as const, path: "/w/core", files: 2, comments: 1 },
+      { id: "ext", name: "ext", role: "secondary" as const, path: "/w/ext", files: 1, comments: 1 },
+    ],
+    read_only: ["infra"],
+  };
+  const mockedRepos = () => vi.mocked(fetchReviewRepos);
+  const ONE = { repos: [REPOS.repos[0]], read_only: [] };
+
+  it("shows no selector for a Run of one repository", async () => {
+    mockedRepos().mockResolvedValue(ONE);
+    render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    expect(screen.queryByTestId("review-repo")).toBeNull();
+  });
+
+  it("lists the writable repositories, and choosing one loads its refs and its diff", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    render(<ReviewPage runId={RUN_ID} />);
+    const picker = await screen.findByTestId("review-repo");
+    const trigger = within(picker).getByRole("button", { name: "Repository" });
+    expect(trigger).toHaveTextContent("core");
+    expect(trigger).toHaveTextContent("1/2");
+    expect(trigger.getAttribute("title")).toContain("2 writable in this Run");
+    expect(trigger.getAttribute("title")).toContain("Read-only ones (infra) are not reviewed");
+    fireEvent.click(trigger);
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringContaining("primary · 2 files · 1 comment"),
+      expect.stringContaining("secondary · rw · 1 file · 1 comment"),
+    ]);
+    mockedDiff.mockResolvedValue(diff([file({ path: "ext.rs" })]));
+    fireEvent.click(options[1]);
+    await waitFor(() => expect(mockedRefs).toHaveBeenCalledWith(RUN_ID, "ext"));
+    await waitFor(() => expect(mockedDiff).toHaveBeenCalledWith(RUN_ID, undefined, "ext"));
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(1));
+    expect(window.location.search).toBe("?repo=ext");
+    expect(screen.getByTestId("review-repo")).toHaveAttribute("data-repo", "ext");
+    // The context expansion reads the secondary's files.
+    await waitFor(() => expect(mockedFile).toHaveBeenCalledWith(RUN_ID, "ext.rs", "fork", "ext"));
+  });
+
+  it("names each comment's repository, greys the other one's, and counts the displayed one's", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    mockedRun.mockResolvedValue(
+      makeRun({
+        review_comments: [
+          sentComment({ id: "rc-001", line: 2, text: "here" }),
+          sentComment({ id: "rc-002", repo: "ext", path: "ext.rs", line: 1, text: "there" }),
+        ],
+      }),
+    );
+    render(<ReviewPage runId={RUN_ID} />);
+    await screen.findByTestId("review-repo");
+    await waitFor(() => expect(screen.getAllByTestId("review-comment-row-repo")).toHaveLength(2));
+    const lines = screen.getAllByTestId("review-comment-row-repo").map((l) => l.textContent);
+    expect(lines).toEqual(["core · main.tsx:R2", "ext · ext.rs:R1"]);
+    const rows = screen.getAllByTestId("review-comment-row");
+    expect(rows[0]).not.toHaveAttribute("data-other-repo");
+    expect(rows[1]).toHaveAttribute("data-other-repo", "true");
+    expect(rows[1]).toHaveAttribute("data-dim", "true");
+    // The header counts the comments of the repository on display.
+    expect(screen.getByTestId("review-comment-total")).toHaveTextContent("1/1");
+  });
+
+  it("an old comment, without repository, sits on the primary", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    mockedRun.mockResolvedValue(makeRun({ review_comments: [sentComment({ id: "rc-001", line: 2, text: "old" })] }));
+    render(<ReviewPage runId={RUN_ID} />);
+    await screen.findByTestId("review-repo");
+    await waitFor(() => expect(screen.getAllByTestId("review-comment-row")).toHaveLength(1));
+    expect(screen.getByTestId("review-comment-row")).not.toHaveAttribute("data-dim");
+  });
+
+  it("a draft written in a secondary is kept in that repository", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    goto("?repo=ext");
+    render(<ReviewPage runId={RUN_ID} />);
+    await waitFor(() => expect(mockedRefs).toHaveBeenCalledWith(RUN_ID, "ext"));
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openEditorAndSave("in the secondary");
+    const stored = JSON.parse(localStorage.getItem(`pdo.review.drafts.${RUN_ID}`) ?? "[]");
+    expect(stored).toHaveLength(1);
+    expect(stored[0].repo).toBe("ext");
+  });
+
+  it("Send all also sends the drafts of the other repository; its chip names it and opens it", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    const extDraft = {
+      key: "d-ext",
+      repo: "ext",
+      path: "src/main.tsx",
+      side: "new",
+      line: 2,
+      from: "fork",
+      to: "tip",
+      text: "in the secondary",
+      created_at: "2026-11-30T00:00:00Z",
+      updated_at: "2026-11-30T00:00:00Z",
+    };
+    localStorage.setItem(`pdo.review.drafts.${RUN_ID}`, JSON.stringify([extDraft]));
+    render(<ReviewPage runId={RUN_ID} />);
+    await screen.findByTestId("review-repo");
+    await waitFor(() => expect(screen.getAllByTestId("review-file")).toHaveLength(2));
+    await openEditorAndSave("in the primary");
+    expect(screen.getByTestId("review-send-bar")).toHaveTextContent("2 drafts");
+    expect(screen.getByTestId("review-drafts-pill")).toHaveTextContent("2 drafts");
+    const chips = screen.getAllByTestId("review-send-chip");
+    expect(chips.map((c) => c.textContent)).toEqual(["main.tsx:R2", "ext · main.tsx:R2"]);
+    expect(chips[1]).toHaveAttribute("data-repo", "ext");
+
+    mockedSend.mockResolvedValue({ sent: [], batch_id: "b1", manager_started: false });
+    fireEvent.click(screen.getByTestId("review-send-all"));
+    await waitFor(() => expect(mockedSend).toHaveBeenCalledTimes(1));
+    expect(mockedSend).toHaveBeenCalledWith(RUN_ID, [
+      // In the order they were written.
+      { repo: "ext", path: "src/main.tsx", side: "new", line: 2, from: "fork", to: "tip", text: "in the secondary" },
+      { path: "src/main.tsx", side: "new", line: 2, from: "fork", to: "tip", text: "in the primary" },
+    ]);
+  });
+
+  it("a chip of the other repository's draft opens that repository, then reaches its line once that diff is loaded", async () => {
+    mockedRepos().mockResolvedValue(REPOS);
+    const scrollTo = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", { value: scrollTo, configurable: true, writable: true });
+    localStorage.setItem(
+      `pdo.review.drafts.${RUN_ID}`,
+      JSON.stringify([
+        {
+          key: "d-ext",
+          repo: "ext",
+          path: "src/main.tsx",
+          side: "new",
+          line: 2,
+          from: "fork",
+          to: "tip",
+          text: "in the secondary",
+          created_at: "2026-11-30T00:00:00Z",
+          updated_at: "2026-11-30T00:00:00Z",
+        },
+      ]),
+    );
+    render(<ReviewPage runId={RUN_ID} />);
+    await screen.findByTestId("review-repo");
+    fireEvent.click(await screen.findByTestId("review-send-chip"));
+    await waitFor(() => expect(mockedRefs).toHaveBeenCalledWith(RUN_ID, "ext"));
+    await waitFor(() => expect(screen.getByTestId("review-repo")).toHaveAttribute("data-repo", "ext"));
+    // On its repository, the draft is back in the diff body.
+    await waitFor(() => expect(screen.getAllByTestId("review-comment")).toHaveLength(1));
+    expect(screen.getByTestId("review-send-chip").textContent).toBe("main.tsx:R2");
+    // The jump waits for the secondary's diff, then scrolls to the draft's file.
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" })));
+    expect(mockedDiff).toHaveBeenCalledWith(RUN_ID, undefined, "ext");
+    delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
   });
 });

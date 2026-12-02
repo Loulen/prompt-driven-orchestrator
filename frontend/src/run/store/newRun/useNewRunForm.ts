@@ -10,7 +10,12 @@ import { useNewRunSubmit } from "./useNewRunSubmit";
 import { usePipelineOffer } from "./usePipelineOffer";
 import { useLaunchProject } from "./useLaunchProject";
 import { useRepoClone } from "./useRepoClone";
+import { usePrefillMarks } from "./usePrefillMarks";
+import { useRunEnv } from "./useRunEnv";
 import type { SectionFormHost } from "../../../shared/extensions/sectionForm";
+import { inheritedChain, instanceFloor } from "../../../settings/model/agentProfiles";
+import { useMyAgentDefault } from "../../../settings/store/useMyAgentDefault";
+import { inheritedAgentText } from "../../model/inheritedAgent";
 
 interface NewRunFormArgs {
   open: boolean;
@@ -37,11 +42,22 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     setVarsOpen,
   } = state;
 
-  // The Pipeline menu's sections, and the selection held to them.
+  // API 0.22: the fields an extension prefilled, each marked until its first
+  // modification, and where the prefill comes from.
+  const prefill = usePrefillMarks(open, openIntent, {
+    name: state.autoName ? null : state.runName,
+    project: state.projectId,
+    repo: state.targetRepo,
+    input: state.input,
+  });
+
+  // The Pipeline menu's sections, and the selection held to them. Opened
+  // prefilled, the Pipeline stays the operator's choice: no default.
   const { repoProject, sections: pipelineSections } = usePipelineOffer(
     open,
     state,
     launch.launchProject,
+    prefill.prefilled,
   );
 
   const variableEntries = useMemo(() => {
@@ -92,6 +108,24 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     onClose();
   }, [sections, onClose]);
   const attachmentState = useAttachments(state, cancel);
+  // CORE-382: the Run layer of the declared variables (Run mode only).
+  const runEnv = useRunEnv(open, launch.runProjectId, state.mode);
+  // CORE-381: what « Inherit » inherits below the Run tier — the Projet the daemon
+  // launches in, then the caller's default (a Trigger's Runs take its last editor's:
+  // the caller's too), then the instance — shown, never copied into the Run tier.
+  const { profileId: myDefault } = useMyAgentDefault(open);
+  const runProject = state.projects?.find((project) => project.id === launch.runProjectId) ?? null;
+  const inheritedAgent = useMemo(
+    () =>
+      inheritedChain(
+        state.agentProfiles,
+        instanceFloor(state.settings),
+        runProject ? { choice: runProject.agent_choice, harness: runProject.harness } : null,
+        myDefault,
+      ),
+    [state.agentProfiles, state.settings, runProject, myDefault],
+  );
+  const inheritedAgentLine = inheritedAgentText(inheritedAgent, runProject?.name ?? null);
   const submit = useNewRunSubmit(state, {
     primaryInProject: launch.primaryInProject,
     launchProject: launch.launchProject,
@@ -99,6 +133,8 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     draftLaunchOf,
     saveDraftVersion,
     attachmentsOverLimit: attachmentState.attachmentsOverLimit,
+    runEnv: state.mode === "run" ? runEnv.declared : [],
+    envValid: state.mode !== "run" || runEnv.valid,
     onCreated,
     onClose,
     onTriggerSaved,
@@ -126,10 +162,16 @@ export function useNewRunForm({ open, openIntent, onClose, onCreated, onTriggerS
     ...clone,
     repoProject,
     pipelineSections,
+    prefillMarked: prefill.marked,
+    prefillOrigin: prefill.origin,
+    prefilledOpen: prefill.prefilled,
     variableEntries,
     overrideCount,
     handlePipelineChange,
     handleOverrideChange,
+    runEnv,
+    inheritedAgent,
+    inheritedAgentLine,
     ...attachmentState,
     ...submit,
   };

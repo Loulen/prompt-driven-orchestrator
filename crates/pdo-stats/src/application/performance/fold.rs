@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use pdo_run::domain::event::EventKind;
-use pdo_workspace::domain::worktree_layout::{sub_worktree_path, worktree_dir_for_run};
+use pdo_workspace::domain::worktree_layout::{node_tree_in, shared_tree_in, sub_worktree_in};
 
 use super::infra::{record_infra_success, NodeStartRecord};
 use super::record::{record_node_success, MergeResolverPending, PendingNode};
@@ -53,7 +53,7 @@ pub fn fold_performance(
         roots:
             RunFilesRoots {
                 claude_root,
-                repo_root,
+                run_dir,
                 stores,
             },
     } in contexts
@@ -63,6 +63,8 @@ pub fn fold_performance(
             .run_identity(&payload)
             .for_run(&run_id, &started_at);
         let node_defs = node_defs_from_payload(&payload);
+        // CORE-383: every node of a Run sans dépôt works in its `work/`.
+        let no_repo = pdo_run::application::paths::no_repo_of_started(&payload);
         let run_harness = payload
             .get("harness")
             .and_then(|v| v.as_str())
@@ -194,16 +196,13 @@ pub fn fold_performance(
                             .tallies
                             .record_run_as(&node.raw_key, &run_id, &started_at);
                         node_acc.kind = p.kind;
-                        let working_dir = if p.isolated {
-                            sub_worktree_path(
-                                &repo_root,
-                                &run_id,
-                                event.node_id.as_deref().unwrap_or(""),
-                                iter,
-                            )
-                        } else {
-                            worktree_dir_for_run(&repo_root, &run_id)
-                        };
+                        let working_dir = node_tree_in(
+                            &run_dir,
+                            no_repo,
+                            p.isolated,
+                            event.node_id.as_deref().unwrap_or(""),
+                            iter,
+                        );
                         harnesses_seen.insert(p.harness.clone());
                         let waited = waits.get(&(node_id.clone(), iter)).copied().unwrap_or(0.0);
                         executions += 1;
@@ -254,9 +253,8 @@ pub fn fold_performance(
                         let (working_dir, excluded, ambiguous) =
                             match (&started.conflicting_node_id, started.iter) {
                                 (Some(conflicting_node_id), Some(conflict_iter)) => {
-                                    let dir = sub_worktree_path(
-                                        &repo_root,
-                                        &run_id,
+                                    let dir = sub_worktree_in(
+                                        &run_dir,
                                         conflicting_node_id,
                                         conflict_iter,
                                     );
@@ -300,7 +298,7 @@ pub fn fold_performance(
                     if let Some(started_at) = pipeline_manager_started.take() {
                         harnesses_seen.insert(run_harness.clone());
                         let duration = duration_millis(&started_at, &event.ts);
-                        let topdir = worktree_dir_for_run(&repo_root, &run_id);
+                        let topdir = shared_tree_in(&run_dir, no_repo);
                         let excluded: HashSet<String> = node_starts
                             .values()
                             .flatten()

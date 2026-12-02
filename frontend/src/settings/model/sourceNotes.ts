@@ -214,3 +214,9 @@ export function clonesFolderSourceNote(field: StringSettingField | undefined): s
   if (field?.source === "stored") return "Source: stored setting.";
   return `Source: built-in default (${field?.default ?? "~/pdo/repos"}).`;
 }
+
+/** Which tier the Runs root comes from (CORE-383): stored, else none (each Run in its repository). */
+export function runsRootSourceNote(field: StringSettingField | undefined): string {
+  if (field?.source === "stored") return "Source: stored setting.";
+  return "Source: none set (each Run in its repository).";
+}

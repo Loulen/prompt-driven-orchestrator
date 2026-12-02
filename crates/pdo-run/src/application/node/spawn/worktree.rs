@@ -10,7 +10,7 @@ use super::interrupts::*;
 use super::*;
 use crate::domain::merge_action;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::domain::worktree_layout::{sub_worktree_branch, sub_worktree_path};
+use pdo_workspace::domain::worktree_layout::{sub_worktree_branch, sub_worktree_in};
 
 use super::guards::Loaded;
 
@@ -42,10 +42,15 @@ pub(super) async fn prepare(
     // land back in the directory the interrupted one left, even if the graph was
     // edited in between (ADR-0007). Only a first spawn reads the node's own
     // `isolated_worktree`, and that reading is what gets frozen below.
-    let has_sub_worktree = loaded
-        .as_ref()
-        .and_then(|(events, _)| merge_action::frozen_isolation(events, &node.id, iter))
-        .unwrap_or_else(|| node.is_isolated());
+    //
+    // CORE-383: a Run sans dépôt has no git to cut a sub-worktree from: every
+    // node works in its `work/`, whatever the document says.
+    let no_repo = projected.is_some_and(|state| state.place.no_repo);
+    let has_sub_worktree = !no_repo
+        && loaded
+            .as_ref()
+            .and_then(|(events, _)| merge_action::frozen_isolation(events, &node.id, iter))
+            .unwrap_or_else(|| node.is_isolated());
 
     // Track the sub-worktree + branch this spawn creates so an abort in the
     // panic-isolated span below can reap them (#279). `None` for nodes that own
@@ -87,7 +92,7 @@ pub(super) async fn prepare(
         crate::application::node::launch::frozen_node_plan(events, &node.id, iter)
     });
     let working_dir = if has_sub_worktree {
-        let sub_wt_dir = sub_worktree_path(spawn_ctx.repo_root, run_id, &node.id, iter);
+        let sub_wt_dir = sub_worktree_in(spawn_ctx.run_dir(), &node.id, iter);
         let sub_branch = sub_worktree_branch(run_id, &node.id, iter);
         let pipeline_branch = format!("pdo/run-{run_id}");
 
@@ -220,7 +225,7 @@ pub(super) async fn deliver_skills(
     if let Some(resolved) = resolved_skills {
         let delivery =
             deps.skills
-                .deliver(working_dir, spawn_ctx.repo_root, run_id, &resolved.skills);
+                .deliver(working_dir, spawn_ctx.run_dir(), run_id, &resolved.skills);
         match delivery {
             Ok(skipped) => {
                 for s in &skipped {

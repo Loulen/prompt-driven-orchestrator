@@ -3,6 +3,10 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import type { RunRefs } from "../../shared/generated/RunRefs";
 import { pairOfDelivery, refById, shortSha } from "../../run/model/runRefs";
 import type { RefPair } from "../../run/model/runRefs";
+import { TextTooltip } from "../../shared/ui/kit";
+
+/** The Run's own refs, offered above the deliveries. */
+const RUN_KINDS = new Set(["upstream", "fork", "source", "tip", "worktree"]);
 
 /**
  * One side of the Review page's `source → destination` pair (#749, design
@@ -14,6 +18,11 @@ import type { RefPair } from "../../run/model/runRefs";
  *
  * A ref already used on the other side is disabled: "same ref twice" is an
  * empty state, not a choice worth offering.
+ *
+ * When the Run has a remote branche source (`origin/main`, as it is at the
+ * moment of the Review — ADR-0117),
+ * it leads the list and is the default source; the fork point and the local
+ * branch follow under **Other** (design CORE-380).
  */
 
 interface Props {
@@ -63,10 +72,21 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
   const q = query.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
 
+  // The remote branche source leads, whatever order the daemon lists the refs in.
   const runRefs = useMemo(
-    () => (refs ? refs.refs.filter((r) => r.kind === "fork" || r.kind === "tip" || r.kind === "worktree") : []),
+    () =>
+      refs
+        ? refs.refs
+            .filter((r) => RUN_KINDS.has(r.kind))
+            .sort((a, b) => Number(b.kind === "upstream") - Number(a.kind === "upstream"))
+        : [],
     [refs],
   );
+  const upstream = runRefs.find((r) => r.kind === "upstream");
+  /** What the remote branche source is: on the trigger's bubble, and at the top of the source side's list. */
+  const upstreamNote = upstream
+    ? `${upstream.label} at the time of the Review${refs?.default_from === upstream.id ? " · default reference" : ""}\nThe fork point stays in this list`
+    : null;
 
   const close = () => {
     setOpen(false);
@@ -79,42 +99,52 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
     onPick(id);
   };
 
-  const isNode = current && current.kind !== "fork" && current.kind !== "tip" && current.kind !== "worktree";
+  const isNode = current && !RUN_KINDS.has(current.kind);
   const isLive = current?.kind === "live";
   const isWorktree = current?.kind === "worktree";
 
   return (
     <div ref={rootRef} className="relative">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => (open ? close() : setOpen(true))}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        data-testid={`review-${side}`}
-        data-ref={value}
-        title={current ? `${current.label}${current.sha ? ` · ${current.sha}` : ""}` : value}
-        className="rv-ref"
+      {/* The detail in the design system's bubble, not a native title (CORE-380 FP). */}
+      <TextTooltip
+        text={
+          current?.kind === "upstream" && upstreamNote
+            ? upstreamNote
+            : current
+              ? `${current.label}${current.sha ? ` · ${current.sha}` : ""}`
+              : value
+        }
       >
-        {isNode && (
-          <span className="uppercase tracking-wider text-text-3 text-2xs">
-            node
-          </span>
-        )}
-        {(isLive || isWorktree) && (
-          <span
-            className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-st-running"
-            aria-hidden
-          />
-        )}
-        <span className="rv-ref__label">{current?.label ?? (refs ? value : "…")}</span>
-        {current && (
-          <span className="rv-ref__sha">
-            {shortSha(current.sha ?? (current.kind === "live" ? current.git_ref : null))}
-          </span>
-        )}
-        <ChevronDown size={12} strokeWidth={1.5} className="rv-ref__chev" />
-      </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => (open ? close() : setOpen(true))}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          data-testid={`review-${side}`}
+          data-ref={value}
+          className="rv-ref"
+        >
+          {isNode && (
+            <span className="uppercase tracking-wider text-text-3 text-2xs">
+              node
+            </span>
+          )}
+          {(isLive || isWorktree) && (
+            <span
+              className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-st-running"
+              aria-hidden
+            />
+          )}
+          <span className="rv-ref__label">{current?.label ?? (refs ? value : "…")}</span>
+          {current && (
+            <span className="rv-ref__sha">
+              {shortSha(current.sha ?? (current.kind === "live" ? current.git_ref : null))}
+            </span>
+          )}
+          <ChevronDown size={12} strokeWidth={1.5} className="rv-ref__chev" />
+        </button>
+      </TextTooltip>
 
       {open && refs && (
         <div
@@ -134,43 +164,57 @@ export default function RefPicker({ side, value, other, refs, disabled, onPick, 
             />
           </div>
 
-          <div className="py-1">
-            <div
-              className="d-caps px-2.5 pb-0.5 pt-1"
-            >
-              Run
+          {upstreamNote && side === "from" && (
+            <div className="rv-refpop__note" data-testid={`review-ref-note-${side}`}>
+              {upstreamNote}
             </div>
+          )}
+          <div className="py-1">
             {runRefs
               .filter((r) => matches(`${r.label} ${r.sha ?? ""} ${r.git_ref}`))
-              .map((r) => {
+              .map((r, i, shown) => {
+                // With a remote source: it leads, the rest under one « Other ».
+                const opensGroup = r.kind !== "upstream" && (i === 0 || shown[i - 1].kind === "upstream");
+                const header = opensGroup ? (upstream ? "Other" : "Run") : null;
                 const dis = r.id === other;
                 const sel = r.id === value;
                 return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    role="option"
-                    aria-selected={sel}
-                    disabled={dis}
-                    onClick={() => pick(r.id)}
-                    data-testid={`review-ref-option-${r.id}`}
-                    title={dis ? "Already used on the other side" : r.git_ref}
-                    className={`text-xs grid w-full grid-cols-[14px_1fr_auto] items-center gap-2 px-2.5 py-1 text-left ${
-                      sel ? "bg-selected" : ""
-                    } ${dis ? "cursor-not-allowed opacity-45" : "cursor-pointer hover:bg-hover"}`}
-                  >
-                    <span className="text-primary">{sel && <Check size={11} />}</span>
-                    <span className="truncate">
-                      <span className="text-text">{r.label}</span>
-                      <span className="text-text-3 text-2xs">
-                        {" "}
-                        · {r.git_ref}
+                  <div key={r.id}>
+                    {header && <div className="d-caps px-2.5 pb-0.5 pt-1">{header}</div>}
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={sel}
+                      disabled={dis}
+                      onClick={() => pick(r.id)}
+                      data-testid={`review-ref-option-${r.id}`}
+                      title={
+                        dis
+                          ? "Already used on the other side"
+                          : r.kind === "upstream"
+                            ? `${r.label} at the time of the Review`
+                            : r.git_ref
+                      }
+                      className={`text-xs grid w-full grid-cols-[14px_1fr_auto] items-center gap-2 px-2.5 py-1 text-left ${
+                        sel ? "bg-selected" : ""
+                      } ${dis ? "cursor-not-allowed opacity-45" : "cursor-pointer hover:bg-hover"}`}
+                    >
+                      <span className="text-primary">{sel && <Check size={11} />}</span>
+                      <span className="truncate">
+                        <span className={r.kind === "upstream" ? "font-mono text-text" : "text-text"}>{r.label}</span>
+                        {/* The fork point's ref is its SHA, already shown on the right. */}
+                        {r.kind !== "upstream" && r.kind !== "source" && r.kind !== "fork" && (
+                          <span className="text-text-3 text-2xs">
+                            {" "}
+                            · {r.git_ref}
+                          </span>
+                        )}
                       </span>
-                    </span>
-                    <span className="font-mono text-text-3 text-2xs">
-                      {shortSha(r.sha)}
-                    </span>
-                  </button>
+                      <span className="font-mono text-text-3 text-2xs">
+                        {shortSha(r.sha)}
+                      </span>
+                    </button>
+                  </div>
                 );
               })}
           </div>

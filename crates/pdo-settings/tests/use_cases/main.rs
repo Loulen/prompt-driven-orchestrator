@@ -4,6 +4,7 @@
 //! sections. They replace the legacy crate's router `oneshot` tests of the
 //! settings and the agentic profiles.
 
+mod agent_default;
 mod agent_profiles;
 mod appearance;
 mod boot;

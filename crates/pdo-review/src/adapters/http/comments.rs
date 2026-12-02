@@ -29,6 +29,7 @@ pub(super) async fn list(
         state: q.state.as_deref(),
         from: q.from.as_deref(),
         to: q.to.as_deref(),
+        repo: q.repo.as_deref(),
     };
     answer(review.list_comments(&run_id, query).await)
 }

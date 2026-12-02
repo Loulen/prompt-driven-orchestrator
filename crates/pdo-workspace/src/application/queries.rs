@@ -10,6 +10,7 @@ use pdo_kernel::ResourceKind;
 
 use crate::domain::branches::BranchList;
 use crate::domain::browse::BrowseRootError;
+use crate::domain::default_source::DefaultSource;
 use crate::domain::project::Project;
 use crate::domain::provisioning::{
     preview_levels, ProvisioningPlan, ProvisioningRules, ProvisioningScope, ScopedRules,
@@ -165,6 +166,20 @@ impl Workspace {
             .validate_repository(path)
             .map_err(WorkspaceError::Invalid)?;
         self.git.branches(&repo).map_err(WorkspaceError::Git)
+    }
+
+    /// The default branche source of the repository at `path`, `fixed` being
+    /// the branch it fixes in a Projet.
+    pub fn default_source(
+        &self,
+        path: &str,
+        fixed: Option<&str>,
+    ) -> WorkspaceResult<DefaultSource> {
+        let repo = self
+            .git
+            .validate_repository(path)
+            .map_err(WorkspaceError::Invalid)?;
+        Ok(self.git.default_source(&repo, fixed))
     }
 
     /// The remote of the repository at `path`, credentials dropped; `None`

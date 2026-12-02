@@ -5,6 +5,7 @@
 //! own reads (the retired settings' warning, the catalogues' warm-up) are
 //! transitions of the daemon and never ask.
 
+pub mod agent_default;
 pub mod agent_profiles;
 pub mod appearance;
 pub mod boot;

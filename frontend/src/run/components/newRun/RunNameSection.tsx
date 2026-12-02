@@ -4,18 +4,22 @@ import type { NewRunForm } from "../../store/newRun/useNewRunForm";
 
 /** Run mode: the name (#184) and, at the row end, auto-naming (#338). */
 export default function RunNameSection({ form }: { form: NewRunForm }) {
-  const { runName, setRunName, autoName } = form;
+  const { runName, setRunName, autoName, prefillMarked, prefilledOpen } = form;
+  const marked = prefillMarked("name");
   return (
     <div className="ln-sec">
       <FormRow label="Name" htmlFor="run-name">
         <TextInput
           id="run-name"
-          className="ln-grow"
+          className={marked ? "ln-grow ln-prefilled" : "ln-grow"}
+          data-prefilled={marked || undefined}
           placeholder={autoName ? "Auto-named" : "Untitled run"}
           value={autoName ? "" : runName}
           onChange={(e) => setRunName(e.target.value)}
           disabled={autoName}
-          data-autofocus=""
+          // Opened prefilled, the focus goes to the first required field left
+          // empty (the Pipeline, `HowSection`).
+          data-autofocus={prefilledOpen ? undefined : ""}
           data-testid="run-name-input"
         />
         <AutoNameBox form={form} />

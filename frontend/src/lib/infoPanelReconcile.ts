@@ -60,6 +60,8 @@ export interface InfoTabContext {
   hasAssistant: boolean;
   /** ADR-0088: a registry pipeline's tab (or a version of it) has a history. */
   hasVersions?: boolean;
+  /** CORE-383: the Run has no repository, hence no Diff tab. */
+  noDiff?: boolean;
 }
 
 /**
@@ -70,6 +72,7 @@ export interface InfoTabContext {
  */
 export function resolveInfoTab(tab: TabId, ctx: InfoTabContext): TabId {
   if ((tab === "manager" || tab === "diff" || tab === "repositories") && !ctx.hasRun) return "info";
+  if (tab === "diff" && ctx.noDiff) return "info";
   if (tab === "assistant" && !ctx.hasAssistant) return "info";
   if (tab === "versions" && !ctx.hasVersions) return "info";
   return tab;

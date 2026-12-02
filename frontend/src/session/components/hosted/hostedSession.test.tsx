@@ -17,6 +17,9 @@ import { resetExtensions, setBundleLoader } from "../../../shared/extensions/sto
 import { extensionUiModule } from "../../../shared/extensions/uiModule";
 import { ApiError } from "../../../shared/http/client";
 import { fetchSettings } from "../../../settings/api/settings";
+import { fetchAgentProfiles } from "../../../settings/api/agentProfiles";
+import { fetchAgentDefault } from "../../../settings/api/agentDefault";
+import { fetchProjects } from "../../../workspace/api/projects";
 import type { HostedLiveArtifact, HostedSession, HostedSessionView } from "../../model/hostedSession";
 
 const { subscribers, api, toasts } = vi.hoisted(() => ({
@@ -61,6 +64,10 @@ vi.mock("../../../settings/api/agentProfiles", () => ({
 }));
 vi.mock("../../../workspace/api/projects", () => ({
   fetchProjects: vi.fn().mockResolvedValue([{ id: "p1", name: "Shop" }]),
+}));
+vi.mock("../../../settings/api/agentDefault", () => ({
+  fetchAgentDefault: vi.fn().mockResolvedValue({ profile_id: null }),
+  saveAgentDefault: vi.fn(),
 }));
 
 import LiveArtifacts from "./LiveArtifacts";
@@ -111,6 +118,8 @@ beforeEach(() => {
   toasts.length = 0;
   Object.values(api).forEach((fn) => fn.mockReset());
   api.fetchHostedSession.mockResolvedValue(hosted());
+  vi.mocked(fetchAgentProfiles).mockResolvedValue({ profiles: [] } as never);
+  vi.mocked(fetchAgentDefault).mockResolvedValue({ profile_id: null } as never);
   api.fetchHostedSessionEvents.mockResolvedValue([]);
   api.fetchHostedLiveArtifacts.mockResolvedValue([]);
   api.fetchHostedLiveArtifactText.mockResolvedValue("# Plan\n\n- [x] reproduce");
@@ -387,6 +396,29 @@ describe("what a session is, its configuration, its events", () => {
     render(<SessionConfig session={ID} />);
     expect(await screen.findByText("A shell has no configuration")).toBeInTheDocument();
     expect(screen.queryByTestId("hosted-session-prompt")).toBeNull();
+  });
+
+  it("names what « Inherit » relaunches on: the Projet's profile, else your default (CORE-381)", async () => {
+    const profile = (id: string, name: string, model: string, effort: string) =>
+      ({ id, name, harness: "claude", model, effort }) as never;
+    vi.mocked(fetchAgentProfiles).mockResolvedValue({
+      profiles: [profile("cheap", "cheap", "claude-haiku-5-5", "high"), profile("pro", "all_purpose", "claude-sonnet-5-5", "medium")],
+    } as never);
+    vi.mocked(fetchAgentDefault).mockResolvedValue({ profile_id: "cheap" } as never);
+    api.fetchHostedSession.mockResolvedValue(hosted({ config: {}, project: null }));
+    const { unmount } = render(<SessionConfig session={ID} />);
+    const control = await screen.findByTestId("hosted-session-agent");
+    await waitFor(() => expect(control).toHaveTextContent("cheap (your default)"));
+    expect(control).toHaveTextContent("Inherit");
+    unmount();
+
+    vi.mocked(fetchProjects).mockResolvedValueOnce([
+      { id: "p1", name: "Shop", agent_choice: { mode: "profile", profile_id: "pro" } },
+    ] as never);
+    api.fetchHostedSession.mockResolvedValue(hosted({ config: {} }));
+    render(<SessionConfig session={ID} />);
+    const project = await screen.findByTestId("hosted-session-agent");
+    await waitFor(() => expect(project).toHaveTextContent("all_purpose (project)"));
   });
 
   it("keeps an unsaved initial prompt when the brick leaves and comes back, until saved or cancelled", async () => {

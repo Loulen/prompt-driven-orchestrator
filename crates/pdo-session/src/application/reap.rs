@@ -14,7 +14,7 @@ use crate::domain::pane::pane_snapshot_path;
 /// writes nothing: the snapshot taken earlier stays. Returns whether one was written.
 pub fn snapshot_pane(
     tmux: &dyn Tmux,
-    repo_root: &Path,
+    run_dir: &Path,
     run_id: &str,
     node_id: &str,
     iter: i64,
@@ -23,7 +23,7 @@ pub fn snapshot_pane(
     let Some(content) = tmux.capture(&session) else {
         return false;
     };
-    let snapshot_path = pane_snapshot_path(repo_root, run_id, node_id, iter);
+    let snapshot_path = pane_snapshot_path(run_dir, node_id, iter);
     if let Some(parent) = snapshot_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -41,12 +41,12 @@ pub fn snapshot_pane(
 /// tmux-collapse point. Returns the session's name.
 pub fn snapshot_and_kill(
     tmux: &dyn Tmux,
-    repo_root: &Path,
+    run_dir: &Path,
     run_id: &str,
     node_id: &str,
     iter: i64,
 ) -> String {
-    snapshot_pane(tmux, repo_root, run_id, node_id, iter);
+    snapshot_pane(tmux, run_dir, run_id, node_id, iter);
     let session = node_session_name(run_id, node_id, iter);
     tmux.kill(&session);
     session

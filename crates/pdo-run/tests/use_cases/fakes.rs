@@ -526,6 +526,8 @@ impl SandboxProfileRepository for NoProfiles {
 pub struct Settings {
     pub defaults: Mutex<Option<InstanceDefaults>>,
     pub profiles: Mutex<BTreeMap<String, ResolvedCombo>>,
+    /// The Défaut of each Actor (CORE-381).
+    pub actor_defaults: Mutex<Vec<(Actor, String)>>,
 }
 
 impl InstanceSettings for Settings {
@@ -547,6 +549,16 @@ impl InstanceSettings for Settings {
                 .iter()
                 .find(|(n, _)| n.eq_ignore_ascii_case(name))
                 .map(|(_, combo)| combo.clone()))
+        })
+    }
+    fn actor_default<'a>(&'a self, actor: &'a Actor) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            self.actor_defaults
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(who, _)| who == actor)
+                .map(|(_, id)| id.clone())
         })
     }
 }

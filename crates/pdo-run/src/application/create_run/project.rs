@@ -11,7 +11,7 @@ use pdo_workspace::application::read_access::read_project;
 use pdo_workspace::domain::project::Project;
 use tracing::{error, warn};
 
-use super::request::CreateRunRequest;
+use super::request::{CreateRunRequest, TargetRepoInput};
 use super::target::{bad_request, Refusal};
 use crate::application::session_claim::SessionClaim;
 use crate::domain::state::RunState;
@@ -119,7 +119,9 @@ impl Runs {
     /// Projets of the `run` × `create` it asks, decided before it is asked.
     ///
     /// - From a node session (ADR-0064), its parent Run's Projet.
-    /// - Naming a Projet, that Projet.
+    /// - Naming a Projet, that Projet (naming no repository besides, the Run
+    ///   receives its launch defaults once allowed,
+    ///   [`Self::apply_launch_defaults`]).
     /// - Naming none, the Projet holding the primary repository, written in
     ///   `req` so the Run records it: when several do, the launch is refused,
     ///   naming them (those `actor` may read; the others counted), and it
@@ -155,6 +157,53 @@ impl Runs {
             }
             several => Err(self.ambiguous(actor, several)),
         }
+    }
+
+    /// A gesture naming a Projet and no repository receives its launch
+    /// defaults (CONTEXT.md § *Rôle de dépôt*): its default primary, then
+    /// its included repositories with their mode, the same ones New Run
+    /// prechecks. A Projet without a repository is refused, named. Called
+    /// once the creation is allowed in the Projet, so a refusal names it to
+    /// who may create there only; a Run from a node session takes none.
+    pub(super) async fn apply_launch_defaults(
+        &self,
+        req: &mut CreateRunRequest,
+        from_session: bool,
+    ) -> Result<(), Refusal> {
+        if from_session || named_primary(req).is_some() {
+            return Ok(());
+        }
+        let Some(id) = named_project(req).map(str::to_string) else {
+            return Ok(());
+        };
+        let id = id.as_str();
+        let project = match self.projects.project(id).await {
+            Ok(Some(project)) => project,
+            Ok(None) => return Err(bad_request(format!("unknown project `{id}`"))),
+            Err(e) => return Err(store_unavailable(e)),
+        };
+        let Some(defaults) = project.launch_defaults() else {
+            return Err(bad_request(format!(
+                "project `{}` has no repository: add one to it, or name the repository to work in \
+                 (target_repo)",
+                project.name
+            )));
+        };
+        if !defaults.included.is_empty() {
+            req.target_repos = std::iter::once(TargetRepoInput {
+                repo: defaults.primary.clone(),
+                base_branch: None,
+                read_only: false,
+            })
+            .chain(defaults.included.into_iter().map(|repo| TargetRepoInput {
+                repo: repo.path,
+                base_branch: None,
+                read_only: repo.read_only,
+            }))
+            .collect();
+        }
+        req.target_repo = Some(defaults.primary);
+        Ok(())
     }
 
     /// The repositories of a new Run launched in `projects`

@@ -1,9 +1,8 @@
 import type { ReviewAnchorMapping } from "../../shared/generated/ReviewAnchorMapping";
 import type { ReviewComment } from "../../shared/generated/ReviewComment";
-import type { RefPair } from "../../run/model/runRefs";
 import { plural } from "./commentStatus";
-import { draftsForPair, sameAnchor } from "./drafts";
-import type { Anchor, ReviewDraft } from "./drafts";
+import { draftsForPair, repoOf, sameAnchor } from "./drafts";
+import type { Anchor, ReviewDraft, ReviewScope } from "./drafts";
 
 // The merged list the Review page renders (#750, #752): drafts and sent
 // comments of one pair, in diff order, and what the re-map onto the displayed
@@ -32,9 +31,9 @@ export function mappingsOf(comments: (ReviewComment & Partial<ReviewAnchorMappin
   return m;
 }
 
-/** The sent comments written against exactly this pair. */
-export function sentForPair(comments: ReviewComment[] | undefined, pair: RefPair): ReviewComment[] {
-  return (comments ?? []).filter((c) => c.from_ref === pair.from && c.to_ref === pair.to);
+/** The sent comments written against exactly this pair, in its repository. */
+export function sentForPair(comments: ReviewComment[] | undefined, pair: ReviewScope): ReviewComment[] {
+  return (comments ?? []).filter((c) => c.from_ref === pair.from && c.to_ref === pair.to && repoOf(c) === repoOf(pair));
 }
 
 /**
@@ -44,16 +43,18 @@ export function sentForPair(comments: ReviewComment[] | undefined, pair: RefPair
  * (not fetched yet, or the daemon could not map it), a comment written against
  * exactly this pair, where it was written. A mapped comment whose file is not
  * in the displayed diff has no card to live in: it is listed under "other".
+ * CORE-384: only the comments of the pair's repository are at home on it.
  */
 export function sentEntriesForPair(
   comments: ReviewComment[] | undefined,
-  pair: RefPair,
+  pair: ReviewScope,
   mappings: MappingMap | undefined,
   pathOrder: string[],
 ): ReviewEntry[] {
   const paths = new Set(pathOrder);
   const out: ReviewEntry[] = [];
   for (const c of comments ?? []) {
+    if (repoOf(c) !== repoOf(pair)) continue;
     const m = mappings?.get(c.id);
     const exact = c.from_ref === pair.from && c.to_ref === pair.to;
     if (!m) {
@@ -137,7 +138,7 @@ export const SHOW_OUTDATED_KEY = "pdo.review.showOutdated";
 export function mergeEntries(
   drafts: ReviewDraft[],
   comments: ReviewComment[] | undefined,
-  pair: RefPair,
+  pair: ReviewScope,
   pathOrder: string[],
   mappings?: MappingMap,
 ): ReviewEntry[] {

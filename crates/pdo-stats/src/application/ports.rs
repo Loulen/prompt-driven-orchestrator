@@ -134,12 +134,12 @@ pub trait AbsorptionStore: Send + Sync {
     ) -> BoxFuture<'a, anyhow::Result<()>>;
 }
 
-/// Where the files of one Run live: its transcripts, its repository, the
-/// harnesses' reported stores.
+/// Where the files of one Run live: its transcripts, its own folder (CORE-383),
+/// the harnesses' reported stores.
 #[derive(Debug, Clone)]
 pub struct RunFilesRoots {
     pub claude_root: PathBuf,
-    pub repo_root: PathBuf,
+    pub run_dir: PathBuf,
     pub stores: HarnessStores,
 }
 

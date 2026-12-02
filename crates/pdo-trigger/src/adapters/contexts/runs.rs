@@ -96,6 +96,9 @@ fn request(fire: RunFromTrigger) -> CreateRunRequest {
         target_repo: trigger.target_repo.clone(),
         // ADR-0087: a Trigger launches its Runs in its Projet.
         project_id: trigger.project_id.clone(),
+        // A Trigger always names its repository: a Run sans dépôt is chosen at
+        // a launch (CORE-383).
+        no_repo: false,
         // Stored as raw JSON TEXT so the Trigger stays decoupled from the Run's
         // types; a blank/absent/malformed value defers to a mono-repo fire.
         target_repos: trigger
@@ -127,6 +130,7 @@ fn request(fire: RunFromTrigger) -> CreateRunRequest {
         // preference, so `pdo fail` resolves through project/instance.
         auto_fail: None,
         provisioning: ProvisioningRules::default(),
+        env: Vec::new(),
         // A Trigger carries no extension data.
         extensions: Default::default(),
         source_fetch_error,

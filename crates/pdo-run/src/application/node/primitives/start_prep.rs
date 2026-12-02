@@ -6,9 +6,14 @@ use std::path::PathBuf;
 use pdo_harness::{registry, resolver};
 use pdo_pipeline::domain::pipeline;
 use pdo_workspace::domain::provisioning::ProvisioningRules;
-use pdo_workspace::domain::worktree_layout::{sub_worktree_branch, sub_worktree_path};
+use pdo_workspace::domain::worktree_layout::{sub_worktree_branch, sub_worktree_in};
 
 use super::StartNodeParams;
+
+/// The Run's own folder: the parent of its shared tree (CORE-383).
+fn run_dir_of_tree(tree: &std::path::Path) -> &std::path::Path {
+    tree.parent().unwrap_or(tree)
+}
 
 /// Where the NodeRun works: its sub-worktree, ensured and provisioned (with the
 /// commit it was cut from), or the Run's worktree; the reason otherwise.
@@ -39,8 +44,11 @@ pub(super) fn prepare_working_dir(
         pdo_workspace::domain::provisioning::ProvisioningRules::default()
     };
     let working_dir = if has_sub_worktree {
-        let sub_wt_dir =
-            sub_worktree_path(params.repo_root, params.run_id, params.node_id, params.iter);
+        let sub_wt_dir = sub_worktree_in(
+            run_dir_of_tree(params.worktree_dir),
+            params.node_id,
+            params.iter,
+        );
         let sub_branch = sub_worktree_branch(params.run_id, params.node_id, params.iter);
         let pipeline_branch = format!("pdo/run-{}", params.run_id);
 
@@ -174,10 +182,14 @@ pub(super) fn staging_set_env(
 ) -> Vec<(String, String)> {
     match (sandboxed, harness) {
         (true, Some(d)) => {
-            match params
-                .runner
-                .stage_harness_set(params.run_id, &d.name, params.repo_root)
-            {
+            match params.runner.stage_harness_set(
+                params.run_id,
+                &d.name,
+                crate::application::paths::sandbox_trust_root(
+                    params.repo_root,
+                    run_dir_of_tree(params.worktree_dir),
+                ),
+            ) {
                 Ok(env) => env,
                 Err(e) => {
                     tracing::warn!(

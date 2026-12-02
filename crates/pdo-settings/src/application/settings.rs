@@ -7,8 +7,9 @@ use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation};
 
 use super::ports::{
-    AgentProfileStore, AppearanceStore, CatalogueEvents, Harnesses, InstanceConfigStore,
-    ProfileReferents, SettingsSection, SkillBank, StagingProfiles, TelemetryReloads, UpdateChecks,
+    ActorDefaultStore, AgentProfileStore, AppearanceStore, CatalogueEvents, Harnesses,
+    InstanceConfigStore, ProfileReferents, SettingsSection, SkillBank, StagingProfiles,
+    TelemetryReloads, UpdateChecks,
 };
 
 /// Every port the context needs, as the composition root plugs them in.
@@ -18,6 +19,8 @@ pub struct SettingsPorts {
     pub profiles: Arc<dyn AgentProfileStore>,
     /// The Apparence of each Actor.
     pub appearances: Arc<dyn AppearanceStore>,
+    /// The Défaut of each Actor (CORE-381).
+    pub actor_defaults: Arc<dyn ActorDefaultStore>,
     /// The sections of the page, one per context that discloses something on
     /// it. The page is their union, plus the instance tiers the settings
     /// context owns itself (the agentic profile and the skills selection).
@@ -40,6 +43,7 @@ pub struct Settings {
     pub(crate) config: Arc<dyn InstanceConfigStore>,
     pub(crate) profiles: Arc<dyn AgentProfileStore>,
     pub(crate) appearances: Arc<dyn AppearanceStore>,
+    pub(crate) actor_defaults: Arc<dyn ActorDefaultStore>,
     pub(crate) sections: Vec<Arc<dyn SettingsSection>>,
     pub(crate) harnesses: Arc<dyn Harnesses>,
     pub(crate) catalogue_events: Arc<dyn CatalogueEvents>,
@@ -57,6 +61,7 @@ impl Settings {
             config,
             profiles,
             appearances,
+            actor_defaults,
             sections,
             harnesses,
             catalogue_events,
@@ -71,6 +76,7 @@ impl Settings {
             config,
             profiles,
             appearances,
+            actor_defaults,
             sections,
             harnesses,
             catalogue_events,

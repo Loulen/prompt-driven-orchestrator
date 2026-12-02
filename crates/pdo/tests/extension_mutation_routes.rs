@@ -30,6 +30,12 @@ const NOT_MUTATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "PUT",
+        "/actors/me/agent-default",
+        "the caller's own Défaut d'un Acteur (CORE-381), like its Apparence: no Ressource of \
+         the instance, never another Actor's (`actor_agent_default.rs`)",
+    ),
+    (
+        "PUT",
         "/bug-report/last",
         "the caller's own last Destination de bug report, like its Apparence: no Ressource of \
          the instance, never another Actor's (`extension_bug_report.rs`)",
@@ -222,6 +228,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             Some(json!({})),
         ),
         call(
+            "PUT",
+            "/settings/env",
+            "/settings/env".into(),
+            Some(json!([])),
+        ),
+        call(
             "POST",
             "/projects",
             "/projects".into(),
@@ -246,6 +258,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             Some(json!({ "path": fixtures.scratch })),
         ),
         call(
+            "PATCH",
+            "/projects/{project_id}/members",
+            format!("/projects/{project}/members"),
+            Some(json!({ "path": repo, "role": "primary" })),
+        ),
+        call(
             "DELETE",
             "/projects/{project_id}/members",
             format!("/projects/{project}/members"),
@@ -256,6 +274,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             "/projects/{project_id}/provisioning",
             format!("/projects/{project}/provisioning"),
             Some(json!({})),
+        ),
+        call(
+            "PUT",
+            "/projects/{project_id}/env",
+            format!("/projects/{project}/env"),
+            Some(json!([])),
         ),
         // The Run's surfaces (#925): each asks before it touches anything.
         call(

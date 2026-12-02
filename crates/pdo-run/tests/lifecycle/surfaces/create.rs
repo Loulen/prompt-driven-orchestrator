@@ -921,6 +921,7 @@ fn create_run_known_fields_cover_the_struct() {
         "pipeline_id": null,
         "target_repo": null,
         "project_id": null,
+        "no_repo": false,
         "target_repos": [],
         "source_branch": null,
         "name": null,
@@ -932,6 +933,7 @@ fn create_run_known_fields_cover_the_struct() {
         "auto_name": null,
         "auto_fail": null,
         "provisioning": {},
+        "env": [],
         "extensions": {},
     });
     // The payload's keys are exactly the allow-list (pins the lock-step).

@@ -86,7 +86,12 @@ impl Workspaces for RemoteRunner {
                 Ok(())
             }
             Err(e) => {
-                self.wiring.local.remove_run_workspace(repo_root, &run_id);
+                // A Run on a provided Runner keeps its run dir in its repository.
+                let run_dir =
+                    pdo_workspace::domain::worktree_layout::default_run_dir(repo_root, &run_id);
+                self.wiring
+                    .local
+                    .remove_run_workspace(repo_root, &run_dir, &run_id);
                 Err(if refused_by_runner(&e) {
                     e
                 } else {
@@ -315,8 +320,10 @@ impl Workspaces for RemoteRunner {
         })
     }
 
-    fn remove_run_workspace(&self, repo_root: &Path, run_id: &str) {
-        self.wiring.local.remove_run_workspace(repo_root, run_id);
+    fn remove_run_workspace(&self, repo_root: &Path, run_dir: &Path, run_id: &str) {
+        self.wiring
+            .local
+            .remove_run_workspace(repo_root, run_dir, run_id);
         if let Ok(link) = self.link() {
             self.notify(
                 &link,

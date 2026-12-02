@@ -64,13 +64,8 @@ pub(super) async fn mark_node_done(
 
     let empty_run_state = state::RunState::new(run_id.clone(), String::new());
     let rs_ref = run_state.as_ref().unwrap_or(&empty_run_state);
-    let repo_root = effective_repo_root(&state, rs_ref);
-    let pipeline_name = run_state
-        .as_ref()
-        .map(|rs| rs.pipeline_name.as_str())
-        .unwrap_or("");
-    let pipeline_path = resolve_run_pipeline_path(&repo_root, &run_id, pipeline_name);
-    let worktree_dir = worktree_dir_for_run(&repo_root, &run_id);
+    let pipeline_path = resolve_run_pipeline_path(&state, rs_ref);
+    let worktree_dir = crate::application::paths::run_worktree(&state, rs_ref);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
     // The shared chokepoint (#490). Both surfaces project the refusal
@@ -99,18 +94,22 @@ pub(super) async fn mark_node_done(
     // the terminal append and therefore before the downstream spawn — and
     // after the output validation, so a mark-done refused on its outputs
     // leaves no commit and no `NodeDelivered` behind.
-    let ended = match crate::application::complete_node::deliver_node_run(
-        &state,
-        &events,
-        rs_ref,
-        &repo_root,
-        &worktree_dir,
-        &run_id,
-        &node_id,
-        iter,
-    )
-    .await
-    {
+    // CORE-383: a Run sans dépôt has no branch to deliver onto.
+    let delivered = if rs_ref.place.no_repo {
+        Ok(None)
+    } else {
+        crate::application::complete_node::deliver_node_run(
+            &state,
+            &events,
+            rs_ref,
+            &worktree_dir,
+            &run_id,
+            &node_id,
+            iter,
+        )
+        .await
+    };
+    let ended = match delivered {
         Ok(ended) => ended,
         Err(refusal) => return crate::adapters::http::verdicts::refusal_response(&refusal),
     };
@@ -174,7 +173,7 @@ pub(super) async fn mark_node_done(
     // Inline, not detached: this command never runs inside the session it kills.
     reap_node_session(
         &state,
-        &repo_root,
+        &crate::application::paths::run_dir(&state, rs_ref),
         &run_id,
         &node_id,
         iter,

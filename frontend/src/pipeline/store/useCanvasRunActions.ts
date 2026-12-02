@@ -6,7 +6,7 @@ import { useCallback, useState } from "react";
 import type { RunState } from "../../shared/generated/RunState";
 import { isTerminalRun } from "../../run/model/runStatus";
 import { pendingCount, pendingTone, reviewQuickAccessTitle } from "../../review/model/commentStatus";
-import { reviewUrl } from "../../run/model/runRefs";
+import { reviewUrl, runHasDiff } from "../../run/model/runRefs";
 import { useReviewSeen } from "../../review/store/useReviewUnread";
 import { reopenRun, retryAll } from "../../run/api/commands";
 import { useRunShell } from "../../session/store/useRunShell";
@@ -21,8 +21,9 @@ export function useCanvasRunActions(activeRunState: RunState | null, onSelectRun
   // the same "seen" marker as the Diff tab's unread pill. Repositories moved to
   // a tab of the Run panel, so the old sidebar toggle is gone.
   const reviewSeen = useReviewSeen(activeRunState ?? null);
+  // CORE-383: nor on a Run without repository (no diff at all).
   const reviewHref =
-    activeRunState != null && activeRunState.status !== "archived"
+    activeRunState != null && activeRunState.status !== "archived" && runHasDiff(activeRunState)
       ? reviewUrl(activeRunState.run_id)
       : undefined;
   const reviewPending = pendingCount(activeRunState?.review_comments);

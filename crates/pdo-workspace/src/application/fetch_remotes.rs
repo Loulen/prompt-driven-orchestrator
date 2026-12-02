@@ -8,6 +8,7 @@ use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, GitOperation, Gi
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
 use crate::domain::branches::{BranchList, FetchError};
+use crate::domain::default_source::DefaultSource;
 
 use super::error::{WorkspaceError, WorkspaceResult};
 use super::ports::Git;
@@ -80,6 +81,31 @@ impl Workspace {
         let mut list = self.git.branches(&repo).map_err(WorkspaceError::Git)?;
         list.fetch_error = fetch_error;
         Ok(list)
+    }
+
+    /// The default branche source of the repository at `path` (`fixed` being
+    /// the branch it fixes in the Projet), read **after a fetch** for `actor`
+    /// in `project`, and the fetch's failure (ADR-0117). `None` when `path`
+    /// is not a repository. No authorization here: the Run's creation that
+    /// asks is the gesture, already authorized.
+    pub async fn default_source_after_fetch(
+        &self,
+        actor: &Actor,
+        path: &str,
+        fixed: Option<&str>,
+        project: Option<&str>,
+    ) -> Option<(DefaultSource, Option<FetchError>)> {
+        let repo = self.git.validate_repository(path).ok()?;
+        let error = fetch_for(
+            &*self.git,
+            self.host(),
+            &repo,
+            actor,
+            GitOperationKind::Fetch,
+            project,
+        )
+        .await;
+        Some((self.git.default_source(&repo, fixed), error))
     }
 }
 

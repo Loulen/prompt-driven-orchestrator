@@ -12,6 +12,10 @@ pub struct StructuredDiffQuery {
     /// Destination ref. Defaults to the Run's working tree while it exists
     /// (#835), else to the Run's tip (`pdo/run-<id>`).
     pub to: Option<String>,
+    /// CORE-384: the repository — a writable secondary's alias; absent, the
+    /// primary.
+    #[serde(default)]
+    pub repo: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +29,9 @@ pub struct ListReviewCommentsQuery {
     pub from: Option<String>,
     #[serde(default)]
     pub to: Option<String>,
+    /// CORE-384: the repository of the pair; absent, the primary.
+    #[serde(default)]
+    pub repo: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -52,6 +59,10 @@ pub struct ReviewDecisionRequest {
 #[derive(Deserialize, TS)]
 #[ts(export, optional_fields = nullable)]
 pub struct SendReviewCommentInput {
+    /// CORE-384: the repository the comment is anchored in — a writable
+    /// secondary's alias; absent, the primary.
+    #[serde(default)]
+    pub repo: Option<String>,
     pub path: String,
     pub side: String,
     pub line: i64,
@@ -65,6 +76,7 @@ pub struct SendReviewCommentInput {
 impl From<SendReviewCommentInput> for DraftComment {
     fn from(c: SendReviewCommentInput) -> Self {
         DraftComment {
+            repo: c.repo,
             path: c.path,
             side: c.side,
             line: c.line,

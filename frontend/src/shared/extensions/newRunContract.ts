@@ -12,7 +12,8 @@
  * without one, the form takes the first offered Projet holding
  * `repositories[0]`, else its default. `repositories[0]` is the primary
  * repository, the others its secondaries. The Pipeline stays the operator's
- * choice.
+ * choice: the form opens with the focus on it, each field given marked until
+ * its first modification.
  */
 export interface NewRunPrefill {
   /** The id of the Projet to launch in. */
@@ -23,6 +24,12 @@ export interface NewRunPrefill {
   name?: string;
   /** The prompt of the entry node. */
   input?: string;
+  /**
+   * Where the prefill comes from, in a few words (« From Project · T-12 »),
+   * shown beside the Projet (cut, whole in its tooltip). Shown only: the Run
+   * does not keep it (it is no Provenance).
+   */
+  origin?: string;
   /**
    * The id of the extension that opens the form: only its `run/new` sections
    * receive `data`. Declared, not checked: the extension's `validate_create`

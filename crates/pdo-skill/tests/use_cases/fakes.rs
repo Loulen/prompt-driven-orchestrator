@@ -531,7 +531,7 @@ impl SourceScanner for Scanner {
 /// Records what it was asked to snapshot and deliver.
 #[derive(Default)]
 pub struct Delivery {
-    pub snapshots: Mutex<Vec<(PathBuf, String, Vec<String>)>>,
+    pub snapshots: Mutex<Vec<(PathBuf, Vec<String>)>>,
     pub deliveries: Mutex<Vec<(PathBuf, PathBuf, Vec<String>)>>,
     /// Deliveries into a folder outside any repository: the folder, the names.
     pub folder_deliveries: Mutex<Vec<(PathBuf, Vec<String>)>>,
@@ -545,13 +545,11 @@ pub struct Delivery {
 impl SkillDelivery for Delivery {
     fn snapshot(
         &self,
-        run_repo_root: &Path,
-        run_id: &str,
+        run_dir: &Path,
         skills: &[ActiveSkill],
     ) -> anyhow::Result<Vec<SkippedSkill>> {
         self.snapshots.lock().unwrap().push((
-            run_repo_root.to_path_buf(),
-            run_id.to_string(),
+            run_dir.to_path_buf(),
             skills.iter().map(|s| s.id.clone()).collect(),
         ));
         let absent = self.absent.lock().unwrap().clone();

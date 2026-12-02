@@ -1,17 +1,18 @@
-import { Archive } from "lucide-react";
+import { Archive, FolderX } from "lucide-react";
 import { filePath } from "../../run/model/runRefs";
 import ReviewFileCard from "./ReviewFileCard";
 import ReviewSendBar from "./ReviewSendBar";
 import type { DiffFile } from "../../shared/generated/DiffFile";
-import type { RefPair, ViewMode } from "../../run/model/runRefs";
+import type { ViewMode } from "../../run/model/runRefs";
 import type { ReviewCommentsApi } from "../model/commentsApi";
-import type { Anchor, ReviewDraft } from "../model/drafts";
+import type { ReviewDraft, ReviewScope } from "../model/drafts";
 import type { ReviewEntry } from "../model/entries";
 import type { Load } from "../store/useReviewDiff";
 
 interface Props {
   runId: string;
-  pair: RefPair;
+  /** The pair on display, in its repository (CORE-384). */
+  pair: ReviewScope;
   isArchived: boolean;
   sameRef: boolean;
   current: Load;
@@ -26,12 +27,16 @@ interface Props {
   registerEl: (path: string, el: HTMLDivElement | null) => void;
   entriesByPath: Map<string, ReviewEntry[]>;
   commentsApi: ReviewCommentsApi;
-  pairDrafts: ReviewDraft[];
+  /** What « Send all » sends: this pair's drafts, then those of the other repositories (CORE-384). */
+  sendDrafts: ReviewDraft[];
   sentCount: number;
   sendingKeys: ReadonlySet<string>;
   managerRunning: boolean;
   sendDisabledReason: string | null;
-  jumpTo: (anchor: Anchor) => void;
+  /** CORE-384: the repository of a draft of another repository, as the send bar names it. */
+  otherRepoOf?: (draft: ReviewDraft) => string | null;
+  /** Show a draft, in its repository and pair. */
+  jumpToDraft: (draft: ReviewDraft) => void;
   send: (keys: string[]) => Promise<void>;
 }
 
@@ -56,12 +61,13 @@ export default function ReviewDiffBody({
   registerEl,
   entriesByPath,
   commentsApi,
-  pairDrafts,
+  sendDrafts,
   sentCount,
   sendingKeys,
   managerRunning,
   sendDisabledReason,
-  jumpTo,
+  otherRepoOf,
+  jumpToDraft,
   send,
 }: Props) {
   return (
@@ -72,6 +78,13 @@ export default function ReviewDiffBody({
           icon={<Archive size={22} className="text-text-3" />}
           title="Diff not preserved for archived runs"
           hint="The run branch was deleted at cleanup."
+        />
+      ) : current.kind === "no_repo" ? (
+        <EmptyState
+          testId="review-no-repo"
+          icon={<FolderX size={22} className="text-text-3" />}
+          title="This Run has no repository"
+          hint="It worked in a scratch folder: no branch, no diff to review. Its artifacts are on the Run."
         />
       ) : sameRef ? (
         <EmptyState
@@ -113,7 +126,7 @@ export default function ReviewDiffBody({
             const p = filePath(f);
             return (
               <ReviewFileCard
-                key={`${pair.from}|${pair.to}|${p}`}
+                key={`${pair.repo ?? ""}|${pair.from}|${pair.to}|${p}`}
                 runId={runId}
                 file={f}
                 pair={pair}
@@ -129,14 +142,15 @@ export default function ReviewDiffBody({
             );
           })}
           <ReviewSendBar
-            drafts={pairDrafts}
+            drafts={sendDrafts}
             sentCount={sentCount}
             sending={sendingKeys.size > 0}
             managerRunning={managerRunning}
             sendDisabledReason={sendDisabledReason}
             sendRefused={commentsApi.sendRefused}
-            onJump={(d) => jumpTo(d)}
-            onSendAll={() => void send(pairDrafts.map((d) => d.key))}
+            otherRepoOf={otherRepoOf}
+            onJump={jumpToDraft}
+            onSendAll={() => void send(sendDrafts.map((d) => d.key))}
           />
           <div className="h-[calc(40vh/var(--app-zoom,1))]" />
         </>

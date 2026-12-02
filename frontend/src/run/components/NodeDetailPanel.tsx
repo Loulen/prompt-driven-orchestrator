@@ -56,6 +56,7 @@ function NodeDetailPanelOfRun({
   isOnDemand = false,
   runTreeCost = null,
   isScript = false,
+  noRepo = false,
 }: Props) {
   const [modal, setModal] = useState<ModalState | null>(null);
   // #588: whether the inline terminal has a live PTY socket (the banner's hint
@@ -75,7 +76,8 @@ function NodeDetailPanelOfRun({
   const showOrchestration = isOrchestratorNode || nodeChildren.length > 0;
   const failedChild = nodeChildren.find((child) => child.status === "failed") ?? null;
   // #749: what the Review shortcut opens, if anything.
-  const reviewTarget = nodeReviewTarget(node);
+  // CORE-383: none on a Run without repository (it has no diff).
+  const reviewTarget = noRepo ? null : nodeReviewTarget(node);
   // Seed at mount only (no reactive effect on status): the issue trigger is
   // "clicking the node" (= selection / mount), not a live transition. A node
   // is `key`-ed by node_id at both mount sites, so selecting another terminated

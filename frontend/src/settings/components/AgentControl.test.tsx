@@ -35,6 +35,26 @@ describe("AgentControl", () => {
     expect(onChange).toHaveBeenCalledWith({ mode: "profile", profile_id: "p1" });
   });
 
+  it("says the inherited chain in the design system's bubble, line by line, never a native title (CORE-381 FP)", async () => {
+    const user = userEvent.setup();
+    render(
+      <AgentControl
+        choice={{ mode: "inherit" }}
+        onChange={vi.fn()}
+        profiles={profiles}
+        catalog={catalog}
+        inherited={{ harness: "claude", model: null, effort: null }}
+        inheritedTitle={"Inherits all_purpose\nProject: all_purpose\nYou: cheap (the Project wins)"}
+      />,
+    );
+    const trigger = screen.getByTestId("agent-control");
+    expect(trigger).not.toHaveAttribute("title");
+    await user.hover(trigger);
+    const bubble = await screen.findByTestId("tooltip-content");
+    expect(bubble.firstElementChild).toHaveTextContent("Inherits all_purpose");
+    expect(bubble.querySelector(".d-tip__desc")?.textContent).toBe("Project: all_purpose\nYou: cheap (the Project wins)");
+  });
+
   function renderOpen() {
     render(
       <AgentControl

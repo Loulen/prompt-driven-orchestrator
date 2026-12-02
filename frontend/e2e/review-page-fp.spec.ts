@@ -190,8 +190,24 @@ test("Review page: fork → tip, one node's delivery, context expansion, node sh
     refs: { id: string; sha: string | null; label: string }[];
     deliveries: { node_id: string; iter: number; before: string; after?: string }[];
   };
+  // CORE-380: `source` is the local branch of the remote source's name, offered
+  // only when the clone has one (a CI checkout of a PR has none).
+  const upstreamLabel = refs.refs.find((r) => r.id === "upstream")?.label ?? "";
+  const localBranch = upstreamLabel.replace(/^[^/]+\//, "");
+  const hasLocalSource = (() => {
+    if (localBranch === "") return false;
+    try {
+      git(E2E_TARGET_REPO, ["rev-parse", "--verify", "--quiet", `refs/heads/${localBranch}`]);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
   expect(refs.refs.map((r) => r.id)).toEqual([
     "fork",
+    // CORE-380: the source branch on the remote at the Run's start, and now.
+    "upstream",
+    ...(hasLocalSource ? ["source"] : []),
     "node:alpha:1:before",
     "node:alpha:1:after",
     "node:beta:1:before",
@@ -228,6 +244,11 @@ test("Review page: fork → tip, one node's delivery, context expansion, node sh
 
   await expect(page).toHaveURL(new RegExp(`/runs/${run_id}/review$`));
   await expect(page.getByTestId("review-page")).toBeVisible({ timeout: 10_000 });
+  // CORE-380: the source side opens on the source branch on the remote, as it
+  // was at the Run's start; this journey reads from the fork point.
+  await expect(page.getByTestId("review-from")).toHaveText(/^origin\//, { timeout: 10_000 });
+  await page.getByTestId("review-from").click();
+  await page.getByTestId("review-ref-popover-from").getByTestId("review-ref-option-fork").click();
   await expect(page.getByTestId("review-from")).toHaveText(/Fork point/, { timeout: 10_000 });
   // #835: while the Run's working tree exists it is the default destination; it
   // holds the two deliveries and nothing more, so it lists the same files.

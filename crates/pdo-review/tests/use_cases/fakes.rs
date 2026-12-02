@@ -22,6 +22,8 @@ pub struct Runs {
     pub logs: Mutex<HashMap<String, Vec<Event>>>,
     pub unreadable: Mutex<bool>,
     pub worktree: Mutex<Option<PathBuf>>,
+    /// The Run's writable secondaries (CORE-384).
+    pub secondaries: Mutex<Vec<SecondaryRepo>>,
     pub manager_running: Mutex<bool>,
     /// The Actor each start of the manager was asked for.
     pub manager_started_by: Mutex<Vec<Actor>>,
@@ -54,6 +56,7 @@ impl ReviewRuns for Runs {
                 state,
                 repo: PathBuf::from("/repo"),
                 worktree: self.worktree.lock().unwrap().clone(),
+                secondaries: self.secondaries.lock().unwrap().clone(),
             }))
         })
     }
@@ -349,6 +352,30 @@ impl World {
         self.git.with_ref("f0", "f0f0f0f0f0");
         self.git
             .with_ref(&format!("pdo/run-{run_id}"), "a1a1a1a1a1");
+    }
+
+    /// A Run sans dépôt (CORE-383): started with `no_repo`, then completed.
+    pub async fn no_repo_run(&self, run_id: &str) {
+        for (kind, payload) in [
+            (
+                EventKind::RunStarted,
+                Some(serde_json::json!({ "pipeline_name": "p", "no_repo": true })),
+            ),
+            (EventKind::RunCompleted, None),
+        ] {
+            self.runs
+                .append(&Event {
+                    id: None,
+                    run_id: run_id.into(),
+                    ts: pdo_kernel::clock::now_iso(),
+                    kind,
+                    node_id: None,
+                    iter: None,
+                    payload,
+                })
+                .await
+                .unwrap();
+        }
     }
 
     /// The operations the host was asked about, as `(resource action, target)`.

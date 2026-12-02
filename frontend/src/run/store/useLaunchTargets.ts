@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchPipelines } from "../../pipeline/api/pipelines";
 import { fetchProjects } from "../../workspace/api/projects";
 import type { Project } from "../../workspace/model/project";
@@ -36,7 +36,14 @@ export function announceLaunchOfferChanged() {
  * races; what stays here is the SELECTION — which repo's branch is held, and when it is
  * re-seeded.
  */
-export function useLaunchTargets(open: boolean) {
+export function useLaunchTargets(
+  open: boolean,
+  /**
+   * The branch the Projet of the launch fixes for a repository, if any (ADR-0117): the daemon reads the
+   * default branche source from it.
+   */
+  fixedBranchOf: (repoPath: string) => string | undefined = () => undefined,
+) {
   const [pipelines, setPipelines] = useState<PipelineListEntry[]>([]);
   // The Projets, to know which one owns the chosen repository and so which
   // Pipelines head the menu (CONTEXT.md « Pipeline validé »). `null` until the
@@ -51,6 +58,7 @@ export function useLaunchTargets(open: boolean) {
   const [sourceBranch, setSourceBranch] = useState("");
   const {
     branches,
+    defaultSource,
     loading: branchesLoading,
     lastFetchAt,
     fetchError,
@@ -67,10 +75,15 @@ export function useLaunchTargets(open: boolean) {
     setSourceBranch("");
   }, [clear]);
 
+  // The default the field was last seeded with: still held, it is no choice
+  // of the person's, and a new default (the Projet changed) replaces it.
+  const seededDefault = useRef<string | null>(null);
+
   const loadBranches = useCallback(
     async (repoPath: string) => {
-      const list = await load(repoPath);
-      if (!list) return list;
+      const answer = await load(repoPath, fixedBranchOf(repoPath));
+      if (!answer) return null;
+      const list = answer.branches;
       // #454: re-select whenever the held branch is not one THIS repo has.
       // The old `!sourceBranch` guard only ever seeded an empty field, so
       // switching repos kept a branch the new one lacks — and a `<select>`
@@ -87,13 +100,20 @@ export function useLaunchTargets(open: boolean) {
       // answers "how fresh is this?", and re-seeding there would yank the field
       // out from under someone who had just picked `origin/main` in the sync
       // popover (an upstream ref the list deliberately does not carry, #571).
-      if (list.length > 0 && !list.some((b) => b.name === sourceBranch)) {
-        const def = pickDefaultBranch(list);
-        if (def) setSourceBranch(def);
+      //
+      // The default branche source (`origin/main` after the fetch) is the seed,
+      // even though the list does not carry it while a local `main` exists.
+      const heldIsSeed = sourceBranch !== "" && sourceBranch === seededDefault.current;
+      if (list.length > 0 && (heldIsSeed || !list.some((b) => b.name === sourceBranch))) {
+        const def = pickDefaultBranch(list, answer.default_source);
+        if (def) {
+          seededDefault.current = def;
+          setSourceBranch(def);
+        }
       }
       return list;
     },
-    [load, sourceBranch],
+    [load, sourceBranch, fixedBranchOf],
   );
 
   // Resolves once both lists are in (a clone just joined a Projet, CORE-97).
@@ -136,6 +156,7 @@ export function useLaunchTargets(open: boolean) {
     setPipelineChosen,
     loadPipelines,
     branches,
+    defaultSource,
     branchesLoading,
     sourceBranch,
     setSourceBranch,

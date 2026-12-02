@@ -29,14 +29,12 @@ use crate::application::node::output_validation::check_output_validation_with_re
 use crate::application::node::reap::reap_dead_node_after_run_failure;
 use crate::application::node::reap::{freeze_node_pane, reap_node_session};
 use crate::application::operations::on_node;
-use crate::application::paths::effective_repo_root;
 use crate::application::paths::resolve_run_pipeline_path;
 use crate::application::scheduler::advance as run_advance;
 use crate::application::supervision::detach_terminal_tail;
 use crate::domain::completion_refusal;
 use crate::domain::{event, projection, state};
 use crate::Runs;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// `CompleteNode`: an actor — the node's Agent through `pdo complete`, or its
 /// `Stop` hook on a turn end — asks to complete one iteration.
@@ -145,8 +143,8 @@ pub async fn complete_node_iteration(
         }
     };
 
-    let repo_root = effective_repo_root(state, &pre_run_state);
-    let worktree_dir = worktree_dir_for_run(&repo_root, &run_id);
+    let run_dir = crate::application::paths::run_dir(state, &pre_run_state);
+    let worktree_dir = crate::application::paths::run_worktree(state, &pre_run_state);
 
     // Transition guard (#212, #354): validate the completion against the
     // projected state BEFORE any side effect (sub-worktree merge, non-isolated
@@ -195,7 +193,7 @@ pub async fn complete_node_iteration(
         // A held script's shell exits on this refusal: its pane is frozen now, the
         // reap that follows the children's end keeps it. An agent's session lives on,
         // and that reap captures it again.
-        freeze_node_pane(state, &repo_root, &run_id, &node_id, iter);
+        freeze_node_pane(state, &run_dir, &run_id, &node_id, iter);
         return CompletionAttempt::refused(refusal);
     }
 
@@ -203,13 +201,12 @@ pub async fn complete_node_iteration(
     // event. Non-terminal by design — the node stays alive, so once the agent reverts
     // the tracked change and re-completes, the guard passes.
     if let Some(refusal) =
-        secondary_repos_dirtied_refusal(state.runner(), &repo_root, &run_id, &pre_run_state)
+        secondary_repos_dirtied_refusal(state.runner(), &run_dir, &run_id, &pre_run_state)
     {
         return CompletionAttempt::refused(refusal);
     }
 
-    let pipeline_path =
-        resolve_run_pipeline_path(&repo_root, &run_id, &pre_run_state.pipeline_name);
+    let pipeline_path = resolve_run_pipeline_path(state, &pre_run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     // Reached on the auto path too, and NOT redundant with the sweep's own outputs
     // guard: that guard read the artifacts a moment earlier, this one is the authority
@@ -232,7 +229,7 @@ pub async fn complete_node_iteration(
             refusal,
             completion_refusal::CompletionRefusal::ScriptValidationFailed { .. }
         ) {
-            freeze_node_pane(state, &repo_root, &run_id, &node_id, iter);
+            freeze_node_pane(state, &run_dir, &run_id, &node_id, iter);
         }
         return CompletionAttempt::refused(refusal);
     }
@@ -242,18 +239,23 @@ pub async fn complete_node_iteration(
     // after the output validation above, so a completion refused on its outputs
     // commits nothing and records no `NodeDelivered`. The artifact store never
     // travels through git (#796), so the validation does not need the delivery.
-    let ended = match deliver_node_run(
-        state,
-        &events,
-        &pre_run_state,
-        &repo_root,
-        &worktree_dir,
-        &run_id,
-        &node_id,
-        iter,
-    )
-    .await
-    {
+    // CORE-383: a Run sans dépôt has no branch to deliver onto: its node's work
+    // stays in `work/`, and only its artifacts remain.
+    let delivered = if pre_run_state.place.no_repo {
+        Ok(None)
+    } else {
+        deliver_node_run(
+            state,
+            &events,
+            &pre_run_state,
+            &worktree_dir,
+            &run_id,
+            &node_id,
+            iter,
+        )
+        .await
+    };
+    let ended = match delivered {
         Ok(ended) => ended,
         Err(refusal) => return CompletionAttempt::refused(refusal),
     };
@@ -281,7 +283,7 @@ pub async fn complete_node_iteration(
     settle_delivery(state, ended.as_ref());
 
     // The pane is frozen before the answer: a script's shell exits right after it.
-    freeze_node_pane(state, &repo_root, &run_id, &node_id, iter);
+    freeze_node_pane(state, &run_dir, &run_id, &node_id, iter);
 
     // Detached tail (ADR-0023): the reap below kills the very tmux session
     // `pdo complete` runs in, closing this request's client socket — inline, hyper
@@ -301,7 +303,7 @@ pub async fn complete_node_iteration(
         // live session toward the tmux-collapse point.
         reap_node_session(
             &tail_state,
-            &repo_root,
+            &run_dir,
             &tail_run,
             &tail_node,
             iter,

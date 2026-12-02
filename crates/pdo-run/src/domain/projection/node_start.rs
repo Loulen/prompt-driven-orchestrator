@@ -20,6 +20,8 @@ pub(super) fn node_waiting(state: &mut RunState, event: &Event) {
                 skills: None,
                 missing_skills: Vec::new(),
                 skipped_skills: Vec::new(),
+                declared_env: Vec::new(),
+                agent: None,
                 cost: None,
                 node_id: node_id.clone(),
                 status: NodeStatus::Waiting,
@@ -75,6 +77,8 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
                 skills: None,
                 missing_skills: Vec::new(),
                 skipped_skills: Vec::new(),
+                declared_env: Vec::new(),
+                agent: None,
                 cost: None,
                 node_id: node_id.clone(),
                 status: NodeStatus::Running,
@@ -120,6 +124,25 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
         {
             node.harness = Some(h.to_string());
         }
+        // CORE-381: the tier that supplied the combination, frozen beside it.
+        // A pre-CORE-381 event carries none: `None`, read back with the
+        // harness alone.
+        node.agent = event.payload.as_ref().and_then(|p| {
+            let tier = serde_json::from_value(p.get("agent_tier")?.clone()).ok()?;
+            let text = |key: &str| {
+                p.get(key)
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+            };
+            Some(NodeAgent {
+                tier,
+                profile_id: text("agent_profile_id"),
+                custom: p.get("agent_custom").and_then(|v| v.as_bool()) == Some(true),
+                model: text("model"),
+                effort: text("effort"),
+            })
+        });
         // #653/ADR-0060: freeze where this NodeRun works, the same way.
         // A re-spawn of the same iteration re-poses the frozen value
         // rather than re-reading the (possibly edited) document, so the
@@ -155,6 +178,13 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
             .payload
             .as_ref()
             .and_then(|p| p.get("skipped_skills"))
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+        // CORE-382: the declared variables of this session, as frozen (masked).
+        node.declared_env = event
+            .payload
+            .as_ref()
+            .and_then(|p| p.get("declared_env"))
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default();
         upsert_iteration(&mut node.iterations, iteration);

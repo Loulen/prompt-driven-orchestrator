@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentProfile } from "../../shared/generated/AgentProfile";
-import { inheritedFloor } from "./agentProfiles";
+import { inheritedChain, inheritedFloor } from "./agentProfiles";
 
 const profile = (id: string, harness: string, model?: string, effort?: string) =>
   ({ id, name: id, harness, model, effort, created_at: "", updated_at: "" }) as AgentProfile;
@@ -87,5 +87,47 @@ describe("inheritedFloor", () => {
       model: "own",
       effort: null,
     });
+  });
+});
+
+describe("inheritedChain (CORE-381)", () => {
+  const profiles = [
+    profile("default", "claude"),
+    profile("cheap", "claude", "claude-haiku-5-5", "high"),
+    profile("all_purpose", "claude", "opus", "medium"),
+  ];
+
+  it("is the Défaut of the Actor when the Projet names none", () => {
+    expect(inheritedChain(profiles, {}, { choice: null, harness: null }, "cheap")).toEqual({
+      combination: { harness: "claude", model: "claude-haiku-5-5", effort: "high" },
+      tier: "actor",
+      profileName: "cheap",
+      actorDeleted: false,
+      actorProfileName: "cheap",
+    });
+  });
+
+  it("is the Projet's profile, or its legacy harness, over the Défaut", () => {
+    const chain = inheritedChain(profiles, {}, { choice: { mode: "profile", profile_id: "all_purpose" } }, "cheap");
+    expect(chain.tier).toBe("project");
+    expect(chain.profileName).toBe("all_purpose");
+    // The Défaut stays named for the chain's tooltip, beaten.
+    expect(chain.actorProfileName).toBe("cheap");
+    expect(inheritedChain(profiles, {}, { harness: "opencode" }, "cheap").tier).toBe("project");
+  });
+
+  it("goes on to the instance when the Défaut's profile was deleted, and says so", () => {
+    const chain = inheritedChain(profiles, { choice: { mode: "profile", profile_id: "all_purpose" } }, null, "gone");
+    expect(chain).toEqual({
+      combination: { harness: "claude", model: "opus", effort: "medium" },
+      tier: "instance",
+      profileName: "all_purpose",
+      actorDeleted: true,
+    });
+  });
+
+  it("is today's instance floor without a Défaut, and never calls a Défaut deleted before the profiles load", () => {
+    expect(inheritedChain(profiles).tier).toBe("instance");
+    expect(inheritedChain([], {}, null, "cheap").actorDeleted).toBe(false);
   });
 });

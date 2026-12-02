@@ -1,3 +1,4 @@
+import type { ReviewRepos } from "../../shared/generated/ReviewRepos";
 import type { StructuredDiff } from "../../shared/generated/StructuredDiff";
 import { request } from "../../shared/http/client";
 
@@ -17,14 +18,28 @@ export function fetchRunDiff(runId: string): Promise<string> {
 export function fetchRunStructuredDiff(
   runId: string,
   refs?: { from?: string; to?: string },
+  repo?: string | null,
 ): Promise<StructuredDiff> {
   const params = new URLSearchParams();
   if (refs?.from) params.set("from", refs.from);
   if (refs?.to) params.set("to", refs.to);
+  // CORE-384: a writable secondary's diff, against its own refs.
+  if (repo) params.set("repo", repo);
   const qs = params.size > 0 ? `?${params.toString()}` : "";
   return request<StructuredDiff>(
     "GET",
     `/runs/${encodeURIComponent(runId)}/diff/structured${qs}`,
     { label: `GET /runs/${runId}/diff/structured` },
   );
+}
+
+/**
+ * The repositories the Review of a Run covers (CORE-384): the primary, then
+ * each writable secondary, with its changed files and its comments; the
+ * read-only ones by name (never reviewed).
+ */
+export function fetchReviewRepos(runId: string): Promise<ReviewRepos> {
+  return request<ReviewRepos>("GET", `/runs/${encodeURIComponent(runId)}/review/repos`, {
+    label: `GET /runs/${runId}/review/repos`,
+  });
 }

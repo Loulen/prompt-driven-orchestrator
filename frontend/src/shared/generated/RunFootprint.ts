@@ -6,7 +6,8 @@ import type { RunStatus } from "./RunStatus";
  */
 export type RunFootprint = { run_id: string, pipeline_name: string, status: RunStatus, 
 /**
- * The repository its worktrees live under (`effective_repo_root`).
+ * The repository its worktrees live under (`effective_repo_root`); `""`
+ * for a Run sans dépôt (CORE-383).
  */
 effective_repo: string, 
 /**

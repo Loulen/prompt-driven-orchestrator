@@ -108,6 +108,8 @@ export function exportNodeAsYaml(node: EditorNodeDef, prompt: string): string {
   if (node.provisioning && hasProvisioningRules(node.provisioning)) {
     obj.provisioning = node.provisioning;
   }
+  // CORE-382: an exported node keeps its declared variables.
+  if (node.env && Object.keys(node.env).length > 0) obj.env = { ...node.env };
   // Legacy bounded-loop nodes carry a node-level `max_iter` the daemon still
   // requires; regular nodes never set it, so its presence is the signal.
   if (node.max_iter !== undefined && node.max_iter !== null) obj.max_iter = node.max_iter;

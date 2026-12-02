@@ -75,6 +75,14 @@ export function hasExplicitPair(search: string): boolean {
   return params.has("from") || params.has("to");
 }
 
+/**
+ * CORE-383: whether a Run has a diff to show and review. A Run without repository has
+ * none (no branch, no commit): its Diff tab and every way to its Review go.
+ */
+export function runHasDiff(run: { no_repo?: boolean } | null | undefined): boolean {
+  return run != null && run.no_repo !== true;
+}
+
 /** `/runs/<id>/review` — the only real URL of the app so far. */
 export const REVIEW_PATH_RE = /^\/runs\/([^/]+)\/review\/?$/;
 
@@ -89,16 +97,28 @@ export function reviewRunIdFromPath(pathname: string): string | null {
  * the canonical link is the short one; ids, never SHAs, so the link keeps its
  * meaning while the Run moves.
  */
-export function reviewUrl(runId: string, pair?: Partial<RefPair>, defaults: RefPair = defaultPair(null)): string {
+export function reviewUrl(
+  runId: string,
+  pair?: Partial<RefPair>,
+  defaults: RefPair = defaultPair(null),
+  repo?: string | null,
+): string {
   const from = pair?.from ?? defaults.from;
   const to = pair?.to ?? defaults.to;
   const params = new URLSearchParams();
+  // CORE-384: a writable secondary's Review names it; the primary is the short link.
+  if (repo) params.set("repo", repo);
   if (from !== defaults.from || to !== defaults.to) {
     params.set("from", from);
     params.set("to", to);
   }
   const qs = params.toString();
   return `/runs/${encodeURIComponent(runId)}/review${qs ? `?${qs}` : ""}`;
+}
+
+/** The repository a query string names (CORE-384): a secondary's alias, `null` for the primary. */
+export function repoFromSearch(search: string): string | null {
+  return new URLSearchParams(search).get("repo") || null;
 }
 
 /** The pair carried by a query string, defaults filled in. */

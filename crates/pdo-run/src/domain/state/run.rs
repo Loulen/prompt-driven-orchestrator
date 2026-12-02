@@ -141,6 +141,11 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub target_repo: Option<String>,
+    /// Where the Run's folders are, and whether it has a repository at all
+    /// (CORE-383): flattened, so the wire keeps `run_dir` / `no_repo` top-level.
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub place: RunPlace,
     /// Secondary repositories associated with this Run in **read-only** (#465,
     /// ADR-0042). Empty for a mono-repo Run (the overwhelming majority, incl. every
     /// historical run) — `#[serde(default, skip_serializing_if = "Vec::is_empty")]`
@@ -171,13 +176,6 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sandbox_entries: Option<Vec<String>>,
-    /// The raw `sandbox_entries` payload value when the key was **present but
-    /// unreadable** (#432). Internal to the projection — `skip`ped on the wire — and
-    /// exists only so the sandbox prep can fail LOUD with the offending value in its
-    /// reason. Silently re-resolving would change what the nodes that already
-    /// launched saw, which is exactly what the freeze protects against.
-    #[serde(skip)]
-    pub sandbox_entries_raw_error: Option<String>,
     /// The staging profile's **env, frozen at creation** (#468, ADR-0031 §8). Written to
     /// `RunStarted` as the sibling key `sandbox_env` — but, unlike `sandbox_entries`, only
     /// when it is **non-empty**. That asymmetry is deliberate: for the entries, absence
@@ -191,12 +189,6 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sandbox_env: Option<std::collections::BTreeMap<String, String>>,
-    /// The raw `sandbox_env` payload value when the key was **present but unreadable**
-    /// (#468). Same role, and same `skip`, as [`RunState::sandbox_entries_raw_error`]: the
-    /// sandbox prep fails LOUD with the offending value rather than silently posing a
-    /// different environment than the nodes that already launched saw.
-    #[serde(skip)]
-    pub sandbox_env_raw_error: Option<String>,
     /// The staging profile's **image source, frozen at creation** (#467, ADR-0031 §9). Third
     /// sibling key of `sandbox_entries` / `sandbox_env`, written by the same `resolve` and — like
     /// the env, unlike the entries — **only when the profile poses one**.
@@ -217,12 +209,10 @@ pub struct RunState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sandbox_image: Option<pdo_sandbox::domain::image::ProfileImage>,
-    /// The raw `sandbox_image` payload value when the key was **present but unreadable** (#467).
-    /// Same role, and same `skip`, as its two twins: the sandbox prep fails LOUD with the
-    /// offending value rather than silently starting a container in a *different image* than the
-    /// nodes that already launched ran in.
+    /// The frozen sandbox keys present but unreadable (#432, #467, #468):
+    /// internal to the projection, never on the wire.
     #[serde(skip)]
-    pub sandbox_image_raw_error: Option<String>,
+    pub sandbox_raw_errors: SandboxRawErrors,
     /// One-time image-prep visibility for a sandboxed Run (#410). Additive: `None`
     /// for `off`/historical runs; `pending` while the image is pulled/built at first
     /// use; `ready` once the container is about to run. `status` is never touched —

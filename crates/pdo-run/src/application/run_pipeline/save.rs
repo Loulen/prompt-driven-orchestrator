@@ -15,9 +15,7 @@ use serde::Deserialize;
 use tracing::{info, warn};
 
 use crate::application::operations::on_run;
-use crate::application::paths::{
-    effective_repo_root, run_scoped_pipeline_path, run_scoped_prompts_dir,
-};
+use crate::application::paths::{run_scoped_pipeline_path, run_scoped_prompts_dir};
 use crate::domain::projection::project;
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -109,8 +107,8 @@ impl Runs {
             }
         };
 
-        let repo_root = effective_repo_root(state, &run_state);
-        let yaml_path = run_scoped_pipeline_path(&repo_root, run_id);
+        let yaml_path =
+            run_scoped_pipeline_path(&crate::application::paths::run_dir(state, &run_state));
         if !yaml_path.exists() {
             return (StatusCode::NOT_FOUND, "run-scoped pipeline not found").into_response();
         }
@@ -170,7 +168,8 @@ impl Runs {
                 .into_response();
         }
 
-        let prompts_dir = run_scoped_prompts_dir(&repo_root, run_id);
+        let prompts_dir =
+            run_scoped_prompts_dir(&crate::application::paths::run_dir(state, &run_state));
         for (node_id, content) in &req.prompts {
             let prompt_path = prompts_dir.join(format!("{node_id}.md"));
             if let Some(parent) = prompt_path.parent() {

@@ -77,7 +77,7 @@ function Stat({
 /** The ids of the stats strip's cells: the Stats section goes when every one is hidden. */
 const STATS = [RUN_INFO.duration, RUN_INFO.sessions, RUN_INFO.changes, RUN_INFO.cost] as const;
 
-function RunStats({ run, onOpenDiff, marks }: { run: RunState; onOpenDiff: () => void; marks: Marks }) {
+function RunStats({ run, onOpenDiff, marks }: { run: RunState; onOpenDiff?: () => void; marks: Marks }) {
   const durationMs = useRunDuration(run.started_at, run.completed_at, run.status);
   const durationLabel = formatDuration(durationMs);
   const ticking = run.completed_at == null && isLiveRun(run.status);
@@ -117,7 +117,12 @@ function RunStats({ run, onOpenDiff, marks }: { run: RunState; onOpenDiff: () =>
       )}
       {changes && (
         <Stat icon={GitCompare} label="Changes" title={run.loc ? `Changes · ${files}` : "Changes"} testid="stat-loc" marks={changes}>
-          {run.loc ? (
+          {run.loc && !onOpenDiff ? (
+            <span>
+              <span className="ei-add">+{run.loc.insertions.toLocaleString()}</span>
+              <span className="ei-del">−{run.loc.deletions.toLocaleString()}</span>
+            </span>
+          ) : run.loc ? (
             // #748: the LOC stat opens the Diff tab — the count IS what the tab
             // shows (same endpoint bounds), so the number links to it.
             <button type="button" className="pi-stats__link" onClick={onOpenDiff} data-testid="stat-loc-open-diff">
@@ -164,8 +169,9 @@ export function InfoTab({
   pipelineId: string | null;
   /** Kept for the hosts that still pass it: the Assistant is a tab of its own. */
   hasAssistant?: boolean;
-  /** #748: the Changes stat is the link to what it counts — the Diff tab. */
-  onOpenDiff: () => void;
+  /** #748: the Changes stat is the link to what it counts — the Diff tab. Absent when the
+   *  Run has none (CORE-383, a Run without repository): the count is not a link. */
+  onOpenDiff?: () => void;
   /** Close the panel: a link toward the canvas (the « budget reached » region) hands it the pane. */
   onClose?: () => void;
 }) {
@@ -249,14 +255,20 @@ export function InfoTab({
           <Banner tone="awaiting" title="Reached End" text={waitingForStartedNodesLabel(waiting)} />
         </div>
       )}
-      {/* #804 / ADR-0070 §1: a Trigger fire that could not refresh the remotes
-          before cutting. Not a failure — the Run ran, from the last state known
-          locally. git's own words in full on hover. */}
+      {/* #804 / ADR-0070 §1: a Trigger fire — or a launch on the default
+          branche source — that could not refresh the remotes before cutting.
+          Not a failure — the Run ran, from the last state known locally.
+          Without a remote, it says so: the local HEAD was the default. git's
+          own words in full on hover. */}
       {run?.source_fetch_error && (
         <div data-testid="run-source-fetch-error">
           <Banner
             tone="skipped"
-            title="Started on local state · fetch failed"
+            title={
+              run.source_fetch_error.kind === "no_remote"
+                ? "Started on the local HEAD · no remote"
+                : "Started on local state · fetch failed"
+            }
             text={run.source_branch ?? "source ref"}
           />
           <div className="ei-idline" title={run.source_fetch_error.message} data-testid="run-source-fetch-stderr">

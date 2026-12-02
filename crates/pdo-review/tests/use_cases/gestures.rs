@@ -100,7 +100,11 @@ async fn the_reads_never_ask() {
     w.completed_run("r1").await;
     w.refuse();
     assert!(w.review.run_diff("r1").await.is_ok());
-    assert!(w.review.structured_diff("r1", None, None).await.is_ok());
+    assert!(w
+        .review
+        .structured_diff("r1", None, None, None)
+        .await
+        .is_ok());
     assert!(w
         .review
         .list_comments("r1", Default::default())

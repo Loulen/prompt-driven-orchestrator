@@ -132,6 +132,13 @@ pub struct ReviewComment {
     /// `rc-001`, `rc-002`, … — sequential per Run, the id the manager echoes in
     /// `pdo review reply`.
     pub id: String,
+    /// The repository the comment is anchored in (CORE-384): the alias of a
+    /// writable secondary of the Run, `None` for the primary — which is also
+    /// what a comment sent before the Review covered several repositories
+    /// reads as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repo: Option<String>,
     pub path: String,
     pub side: ReviewSide,
     pub line: i64,
@@ -370,6 +377,7 @@ mod tests {
     fn sent(id: &str, line: i64) -> ReviewComment {
         ReviewComment {
             id: id.into(),
+            repo: None,
             path: "frontend/src/pages/ReviewPage.tsx".into(),
             side: ReviewSide::New,
             line,

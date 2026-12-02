@@ -27,12 +27,19 @@ use crate::domain::event::{Event, EventKind};
 use crate::domain::state::{NodeStatus, RunState};
 
 mod collect;
+mod secondary;
 pub use collect::{collect, is_default_pair, resolve_id, Resolved};
+pub use secondary::{collect_secondary, resolve_secondary_id};
 
 pub const FORK_ID: &str = "fork";
 pub const TIP_ID: &str = "tip";
 /// The Run's shared working tree — commits plus uncommitted edits (#835).
 pub const WORKTREE_ID: &str = "worktree";
+/// The remote branche source, `origin/<branche source>` as it is at the
+/// moment of the Review: the default source of the Review page (ADR-0117).
+pub const UPSTREAM_ID: &str = "upstream";
+/// The local branch of the same name as the branche source.
+pub const LOCAL_SOURCE_ID: &str = "source";
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq, TS)]
 #[ts(export, rename = "RunRefKind")]
@@ -45,6 +52,10 @@ pub enum RefKind {
     Live,
     /// The Run's shared working tree, uncommitted edits included (#835).
     Worktree,
+    /// `origin/<branche source>`, as it is now.
+    Upstream,
+    /// The local branch of the branche source's name.
+    Source,
 }
 
 /// One Run ref, as the UI and the CLI see it.
@@ -137,6 +148,42 @@ pub fn fork_base(run_state: &RunState) -> &str {
         .as_deref()
         .or(run_state.source_branch.as_deref())
         .unwrap_or("HEAD")
+}
+
+/// The remote of the Run's branche source: the source itself when it is a
+/// tracking ref of `origin`, else `origin/<source>`. `None` without a
+/// branche source (a Run cut from the local HEAD). Pure: whether it exists
+/// is the caller's to ask git.
+pub fn upstream_ref(run_state: &RunState) -> Option<String> {
+    upstream_of(run_state.source_branch.as_deref())
+}
+
+/// The remote of a branche source (`origin/<source>`, or the source itself
+/// when it is a tracking ref of `origin`): the Run's, or the base branch a
+/// secondary was cut from (CORE-384). `None` without one, or for `HEAD`.
+pub fn upstream_of(source: Option<&str>) -> Option<String> {
+    let source = source
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "HEAD")?;
+    Some(if source.starts_with("origin/") {
+        source.to_string()
+    } else {
+        format!("origin/{source}")
+    })
+}
+
+/// The local branch of the branche source's name (`main` for `origin/main`),
+/// as a full ref so a tag or a tracking ref of the same name never stands in
+/// for it.
+pub fn local_source_ref(run_state: &RunState) -> Option<String> {
+    local_of(run_state.source_branch.as_deref())
+}
+
+/// [`local_source_ref`] of any branche source.
+pub fn local_of(source: Option<&str>) -> Option<String> {
+    let upstream = upstream_of(source)?;
+    let bare = upstream.strip_prefix("origin/").unwrap_or(&upstream);
+    Some(format!("refs/heads/{bare}"))
 }
 
 pub fn before_id(node_id: &str, iter: i64) -> String {

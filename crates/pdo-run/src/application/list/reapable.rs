@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::application::paths::effective_repo_root;
+use crate::application::paths::effective_repo_shown;
 use crate::domain::projection::project;
 use crate::domain::state::RunStatus;
 use crate::Runs;
@@ -38,7 +38,8 @@ pub struct ReapableEntry {
     /// Always `true` on an emitted entry (the endpoint only lists worktree-present
     /// runs); carried explicitly so the payload is self-describing.
     pub worktree_present: bool,
-    /// Resolved target repo the worktree lives under (`effective_repo_root`).
+    /// Resolved target repo the worktree lives under (`effective_repo_root`);
+    /// `""` for a Run sans dépôt (CORE-383).
     pub effective_repo: String,
     /// Best-effort recursive byte size of the run dir, present only when the
     /// caller passes `?size=true` (the default omits it to stay fast). `None`
@@ -128,10 +129,10 @@ impl Runs {
                 continue;
             }
 
-            let repo_root = effective_repo_root(state, &run_state);
-            let run_dir = repo_root.join(".pdo").join("runs").join(&run_id);
-            let worktree_present =
-                run_dir.join("worktree").exists() || run_dir.join("nodes").exists();
+            let run_dir = crate::application::paths::run_dir(state, &run_state);
+            let worktree_present = crate::application::paths::run_worktree(state, &run_state)
+                .exists()
+                || run_dir.join("nodes").exists();
             if !worktree_present {
                 continue;
             }
@@ -152,6 +153,12 @@ impl Runs {
                 None
             };
 
+            // CORE-383: a Run sans dépôt names no repository, never the daemon's.
+            let effective_repo = effective_repo_shown(
+                state,
+                run_state.place.no_repo,
+                run_state.target_repo.as_deref(),
+            );
             entries.push(ReapableEntry {
                 run_id: run_state.run_id,
                 pipeline_name: run_state.pipeline_name,
@@ -159,7 +166,7 @@ impl Runs {
                 completed_at: run_state.completed_at,
                 age_secs,
                 worktree_present,
-                effective_repo: repo_root.to_string_lossy().into_owned(),
+                effective_repo,
                 approx_disk_bytes,
             });
         }

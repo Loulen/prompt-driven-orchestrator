@@ -344,9 +344,17 @@ function TestPageBody({ context, navigate, path, guard }) {
 // The path `new-run` of the test page (API 0.22): opens the core's New Run
 // through `openNewRun` of `@pdo/extension-ui`, prefilled with what the fields
 // hold (an empty field prefills nothing), the `cle` field as the data of the
-// extension's own `run/new` section; or without any prefill.
+// extension's own `run/new` section, the `origin` field as where the prefill
+// comes from (shown beside the Projet, never recorded); or without any prefill.
 function NewRunDemo() {
-  const [fields, setFields] = React.useState({ project: "", repositories: "", name: "", input: "", cle: "" });
+  const [fields, setFields] = React.useState({
+    project: "",
+    repositories: "",
+    name: "",
+    input: "",
+    cle: "",
+    origin: "From the test extension",
+  });
   const [answer, setAnswer] = React.useState(null);
   const field = (key, label) =>
     h(
@@ -367,6 +375,7 @@ function NewRunDemo() {
       ...(repositories.length > 0 ? { repositories } : {}),
       ...(fields.name ? { name: fields.name } : {}),
       ...(fields.input ? { input: fields.input } : {}),
+      ...(fields.origin ? { origin: fields.origin } : {}),
       ...(fields.cle ? { extension: "test", data: { cle: fields.cle } } : {}),
     };
   };
@@ -379,6 +388,7 @@ function NewRunDemo() {
     field("name", "Name"),
     field("input", "Prompt"),
     field("cle", "Section data (cle)"),
+    field("origin", "Origin"),
     h(
       "div",
       { style: { display: "flex", gap: "8px" } },

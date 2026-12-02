@@ -155,6 +155,14 @@ export function triggerInputRejectReason({
     : null;
 }
 
+/**
+ * CORE-383: why a Run without repository may not launch yet: it stays in a Projet, so one
+ * must be chosen. `undefined` when it may.
+ */
+export function noRepoBlockReason(projectId: string | null | undefined): string | undefined {
+  return projectId ? undefined : "A Run without repository stays in a Project: choose one.";
+}
+
 export function canLaunch({
   repoValid,
   selectedPipeline,
@@ -165,6 +173,8 @@ export function canLaunch({
   // (mirror of the primary `repoValid` gate). Defaults to `true` — a mono-repo Run
   // has no secondaries to gate on.
   secondariesReady = true,
+  // CORE-383: « No repository » needs no valid repository (nor secondaries).
+  noRepo = false,
 }: {
   repoValid: boolean | null;
   selectedPipeline: PipelineListEntry | undefined;
@@ -172,14 +182,14 @@ export function canLaunch({
   missingProfile: boolean;
   sandboxDoomed: boolean;
   secondariesReady?: boolean;
+  noRepo?: boolean;
 }): boolean {
   return Boolean(
-    repoValid &&
+    (noRepo || (repoValid && secondariesReady)) &&
       selectedPipeline &&
       hasRequiredPrompt &&
       !missingProfile &&
-      !sandboxDoomed &&
-      secondariesReady,
+      !sandboxDoomed,
   );
 }
 

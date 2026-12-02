@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 
 // Layer 4 (e2e) per ADR 0004 — CORE-108: in New Run, a Projet's default repository
 // with a 150-character path. The path is cut in its middle (its last segment
-// whole), the « default » mark and the loupe sit beside it, never over it. The
+// whole), the « primary » mark and the loupe sit beside it, never over it. The
 // modal has one width (480px), its narrowest. The collapsed Provisioning row
 // names it the same way, inside the form. jsdom computes no layout, so this
 // can only be pinned here.
@@ -124,7 +124,7 @@ test("a deep default path beside its mark, and another repository without it", a
     .locator(`[data-testid="project-option"][data-project-id="${id}"]`)
     .click();
   await expect(page.getByTestId("target-repo-input")).toHaveValue(DEEP);
-  await expect(page.getByTestId("project-default-badge")).toHaveText("default");
+  await expect(page.getByTestId("project-default-badge")).toHaveText("primary");
 
   await expectSideBySide(page, LAST, true);
   // The full path on hover.

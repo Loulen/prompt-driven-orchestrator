@@ -19,6 +19,7 @@ import type { EditorPipelineDef } from "../model/pipeline";
 import ExtensionDetailTab from "../../shared/extensions/ExtensionDetailTab";
 import { useDetailTabs } from "../../shared/extensions/catalogue";
 
+import { runHasDiff } from "../../run/model/runRefs";
 import { InfoTab } from "./InfoTab";
 import { ManagerTab } from "./ManagerTab";
 import { YamlTab } from "./YamlTab";
@@ -96,7 +97,9 @@ export default function PipelineInfoPanel({
   });
   const hasVersions = !run && versionsId != null;
   const [ownTab, setOwnTab] = useState<TabId>(initialTab ?? "info");
-  const resolvedTab = resolveInfoTab(tab ?? ownTab, { hasRun: run != null, hasAssistant, hasVersions });
+  // CORE-383: a Run without repository has no diff: no Diff tab.
+  const hasDiff = runHasDiff(run);
+  const resolvedTab = resolveInfoTab(tab ?? ownTab, { hasRun: run != null, hasAssistant, hasVersions, noDiff: run != null && !hasDiff });
 
   // #748: the Diff tab's expand/collapse state, keyed by file path, lives here so
   // it survives `Info ↔ Diff` and a "Diff changed · Reload". Reset per Run.
@@ -150,7 +153,7 @@ export default function PipelineInfoPanel({
       key: "diff",
       label: "Diff",
       icon: GitCompare,
-      show: run != null,
+      show: hasDiff,
       // #751: sent review comments with an unread reply — a count that replaces
       // the blue dot while > 0 (a number beats a dot; both mean "come look").
       count: unreadReplies > 0 ? unreadReplies : undefined,
@@ -214,7 +217,7 @@ export default function PipelineInfoPanel({
           pipelineName={pipelineName}
           pipelineId={run ? null : (assistantId ?? null)}
           hasAssistant={hasAssistant}
-          onOpenDiff={() => selectTab("diff")}
+          onOpenDiff={hasDiff ? () => selectTab("diff") : undefined}
           onClose={onClose}
         />
       )}

@@ -11,6 +11,7 @@ use serde::Deserialize;
 use tracing::error;
 
 use crate::application::{CloneRequest, FastForwarded, WorkspaceError};
+use crate::domain::branches::BranchList;
 use crate::domain::scaffold::ScaffoldFile;
 
 use super::dto::RepoRemote;
@@ -19,6 +20,29 @@ use super::{error as error_body, Http, ProjectSettings};
 #[derive(Deserialize)]
 pub(super) struct RepoPathQuery {
     path: String,
+    /// The branch the repository fixes in the Projet of the launch: the
+    /// list's `default_source` is then read from it.
+    #[serde(default)]
+    fixed: Option<String>,
+}
+
+impl RepoPathQuery {
+    fn fixed(&self) -> Option<&str> {
+        self.fixed
+            .as_deref()
+            .map(str::trim)
+            .filter(|b| !b.is_empty())
+    }
+}
+
+/// `list`, its `default_source` read from the branch the query fixes, when
+/// it fixes one.
+fn with_fixed<S: ProjectSettings>(http: &Http<S>, q: &RepoPathQuery, list: &mut BranchList) {
+    if let Some(fixed) = q.fixed() {
+        if let Ok(source) = http.workspace.default_source(&q.path, Some(fixed)) {
+            list.default_source = Some(source);
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -78,7 +102,10 @@ pub(super) async fn branches<S: ProjectSettings>(
     Query(q): Query<RepoPathQuery>,
 ) -> Response {
     match http.workspace.branches(&q.path) {
-        Ok(list) => Json(list).into_response(),
+        Ok(mut list) => {
+            with_fixed(&http, &q, &mut list);
+            Json(list).into_response()
+        }
         Err(e) => failure(e),
     }
 }
@@ -94,7 +121,10 @@ pub(super) async fn fetch<S: ProjectSettings>(
     Query(q): Query<RepoPathQuery>,
 ) -> Response {
     match http.workspace.fetch_remotes(&actor, &q.path).await {
-        Ok(list) => Json(list).into_response(),
+        Ok(mut list) => {
+            with_fixed(&http, &q, &mut list);
+            Json(list).into_response()
+        }
         Err(e) => failure(e),
     }
 }
@@ -117,8 +147,12 @@ pub(super) async fn fast_forward<S: ProjectSettings>(
         .fast_forward_branch(&actor, &q.path, &body.branch)
         .await
     {
-        Ok(FastForwarded::Done(ok)) => Json(ok).into_response(),
-        Ok(FastForwarded::Refused(refused)) => {
+        Ok(FastForwarded::Done(mut ok)) => {
+            with_fixed(&http, &q, &mut ok.list);
+            Json(ok).into_response()
+        }
+        Ok(FastForwarded::Refused(mut refused)) => {
+            with_fixed(&http, &q, &mut refused.list);
             (StatusCode::CONFLICT, Json(refused)).into_response()
         }
         Err(e) => failure(e),

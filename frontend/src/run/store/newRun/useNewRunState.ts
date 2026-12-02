@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InstanceSettings } from "../../../settings/model/settings";
 import type { TestGuardResponse } from "../../../trigger/api/guard";
 import { useRecentReposStore } from "../../../stores/recentReposStore";
@@ -12,6 +12,7 @@ import type { CronPresetId } from "../../../trigger/model/cronPresets";
 import { useLaunchTargets } from "../useLaunchTargets";
 import { useRepoValidation } from "../../../workspace/store/useRepoValidation";
 import { EMPTY_PROVISIONING_RULES } from "../../../workspace/model/provisioning";
+import { memberBranchOf } from "../../../workspace/model/project";
 import type { ProvisioningRules } from "../../../shared/generated/ProvisioningRules";
 
 /**
@@ -20,6 +21,11 @@ import type { ProvisioningRules } from "../../../shared/generated/ProvisioningRu
  * secondary-row mutators — declared in the same order as before the split.
  */
 export function useNewRunState(open: boolean) {
+  // The branch the launch's Projet fixes for a repository (ADR draft-la-branche-
+  // source-par-defaut-est-distante), read when its branches load: kept current
+  // below, once the Projet is known.
+  const fixedBranchRef = useRef<(repoPath: string) => string | undefined>(() => undefined);
+  const fixedBranchOf = useCallback((repoPath: string) => fixedBranchRef.current(repoPath), []);
   // What this Run/Trigger can be launched against: the instance's pipelines and the
   // target repo's branches, both served by the daemon (#359).
   const {
@@ -32,6 +38,7 @@ export function useNewRunState(open: boolean) {
     setPipelineChosen,
     loadPipelines,
     branches,
+    defaultSource,
     branchesLoading,
     sourceBranch,
     setSourceBranch,
@@ -46,7 +53,7 @@ export function useNewRunState(open: boolean) {
     refetchRemotes,
     rereadBranches,
     fastForward,
-  } = useLaunchTargets(open);
+  } = useLaunchTargets(open, fixedBranchOf);
 
   // Multi-repo state: the target repo field, its debounced verdict, and the border it
   // paints. Hands a validated path over to the branch loader above (#359).
@@ -64,9 +71,31 @@ export function useNewRunState(open: boolean) {
   // `null` = no Projet. `projectChosen` once the user picked one: the form's
   // own default no longer replaces it.
   const [projectId, setProjectId] = useState<string | null>(null);
+  // CORE-383: « No repository » chosen in the Repo field (run mode only): the Run works in
+  // `work/` under its folder, with no branch, no secondary and no provisioning.
+  const [noRepo, setNoRepo] = useState(false);
   const [projectChosen, setProjectChosen] = useState(false);
   // The Projet the last pick of a repository set (search-only), while it is the form's.
   const [setFromRepo, setSetFromRepo] = useState<string | null>(null);
+  // The branch the Projet fixes for the validated primary: when it changes
+  // (another Projet, the Projets read late), the branches are read again, so
+  // the field is seeded with the new default.
+  const primaryFixed = memberBranchOf(
+    projects?.find((p) => p.id === projectId),
+    validatedRepo ?? "",
+  );
+  const loadedFixed = useRef(primaryFixed);
+  const reloadBranches = useRef(loadBranches);
+  useEffect(() => {
+    reloadBranches.current = loadBranches;
+  }, [loadBranches]);
+  useEffect(() => {
+    const project = projects?.find((p) => p.id === projectId);
+    fixedBranchRef.current = (repoPath) => memberBranchOf(project, repoPath);
+    if (loadedFixed.current === primaryFixed) return;
+    loadedFixed.current = primaryFixed;
+    if (validatedRepo && repoValid) void reloadBranches.current(validatedRepo);
+  }, [projects, projectId, primaryFixed, validatedRepo, repoValid]);
 
   const [runName, setRunName] = useState("");
   const [autoName, setAutoName] = useState(true);
@@ -202,10 +231,10 @@ export function useNewRunState(open: boolean) {
   }, []);
 
   return {
-    projectId, setProjectId, projectChosen, setProjectChosen, setFromRepo, setSetFromRepo,
+    projectId, setProjectId, noRepo, setNoRepo, projectChosen, setProjectChosen, setFromRepo, setSetFromRepo,
     toggleProjectSecondary,
     pipelines, projects, selectedPipeline, selectedPipelineId, setSelectedPipelineId,
-    pipelineChosen, setPipelineChosen, loadPipelines, branches,
+    pipelineChosen, setPipelineChosen, loadPipelines, branches, defaultSource, fixedBranchOf,
     branchesLoading, sourceBranch, setSourceBranch, loadBranches, clearBranches, lastFetchAt,
     branchFetchError, branchesFetching, refetchRemotes, rereadBranches, fastForward,
     targetRepo, repoValid, repoError, repoValidating, validatedRepo, handleRepoChange,

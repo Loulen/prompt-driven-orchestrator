@@ -16,9 +16,15 @@ import type { NewRunState } from "./useNewRunState";
  * Also holds the selection to it, during render (the form's own pattern): a
  * Pipeline validated for other Projets only is dropped, and until the user picks
  * one the selection follows the default — the Projet's first Pipeline, else the
- * first global one, never a test one.
+ * first global one, never a test one. `noDefault` (New Run opened prefilled by
+ * an extension): none, the operator picks it.
  */
-export function usePipelineOffer(open: boolean, state: NewRunState, launchProject: Project | null) {
+export function usePipelineOffer(
+  open: boolean,
+  state: NewRunState,
+  launchProject: Project | null,
+  noDefault = false,
+) {
   const {
     pipelines, projects, repoValid, selectedPipeline, selectedPipelineId,
     setSelectedPipelineId, pipelineChosen, setPipelineChosen, setOverrides,
@@ -46,6 +52,7 @@ export function usePipelineOffer(open: boolean, state: NewRunState, launchProjec
   const fallback = defaultPipeline(sections);
   const shouldAutoSelect =
     open &&
+    !noDefault &&
     repoValid &&
     projects != null &&
     fallback != null &&

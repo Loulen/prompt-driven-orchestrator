@@ -11,6 +11,7 @@ use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::ActiveSkill;
 use pdo_skill::Skills;
 use pdo_workspace::application::Workspace;
+use pdo_workspace::domain::declared_env::{DeclaredVar, EnvOwner};
 use pdo_workspace::domain::project::Project;
 use pdo_workspace::domain::provisioning::{ProvisioningRules, ScopedRules};
 
@@ -64,6 +65,51 @@ impl Projects for WorkspaceProjects {
                 .map_err(|e| e.to_string())
         })
     }
+
+    fn declared_env<'a>(
+        &'a self,
+        owner: &'a EnvOwner,
+    ) -> BoxFuture<'a, Result<Vec<DeclaredVar>, String>> {
+        Box::pin(async move {
+            self.0
+                .declared_env(owner)
+                .await
+                .map_err(|e| format!("{e:?}"))
+        })
+    }
+
+    fn default_source_after_fetch<'a>(
+        &'a self,
+        actor: &'a pdo_kernel::Actor,
+        path: &'a str,
+        fixed: Option<&'a str>,
+        project: Option<&'a str>,
+    ) -> BoxFuture<
+        'a,
+        Option<(
+            pdo_workspace::domain::default_source::DefaultSource,
+            Option<pdo_workspace::domain::branches::FetchError>,
+        )>,
+    > {
+        Box::pin(async move {
+            self.0
+                .default_source_after_fetch(actor, path, fixed, project)
+                .await
+        })
+    }
+
+    fn save_run_env<'a>(
+        &'a self,
+        run_id: &'a str,
+        vars: Vec<DeclaredVar>,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.0
+                .save_run_env(run_id, vars)
+                .await
+                .map_err(|e| format!("{e:?}"))
+        })
+    }
 }
 
 /// The bank and the delivery, over the skill context.
@@ -77,11 +123,11 @@ impl NodeSkills for ContextSkills {
     fn deliver(
         &self,
         worktree: &Path,
-        run_repo_root: &Path,
+        run_dir: &Path,
         run_id: &str,
         skills: &[ActiveSkill],
     ) -> anyhow::Result<Vec<SkippedSkill>> {
-        self.0.deliver(worktree, run_repo_root, run_id, skills)
+        self.0.deliver(worktree, run_dir, run_id, skills)
     }
 
     fn withdraw(&self, repo_root: &Path, run_id: &str) -> anyhow::Result<()> {
@@ -142,6 +188,7 @@ mod tests {
             WorkspacePorts {
                 projects: store.clone(),
                 provisioning: Arc::new(sqlite::SqliteProvisioningRules::new(db.clone())),
+                declared_env: Arc::new(sqlite::SqliteDeclaredEnv::new(db.clone())),
                 recent: Arc::new(sqlite::SqliteRecentRepositories::new(db.clone())),
                 events: Arc::new(Silent),
                 deletions: Arc::new(Silent),

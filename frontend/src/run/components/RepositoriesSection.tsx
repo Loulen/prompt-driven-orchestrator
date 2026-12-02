@@ -124,8 +124,8 @@ export default function RepositoriesSection({
               role="img"
               className="ei-line"
               style={{ color: "var(--color-st-skipped)" }}
-              title={`Fetch failed before the cut — cut from local state. ${run.source_fetch_error.message}`}
-              aria-label={`Fetch failed before the cut — cut from local state. ${run.source_fetch_error.message}`}
+              title={fetchFailedLabel(run.source_fetch_error)}
+              aria-label={fetchFailedLabel(run.source_fetch_error)}
               data-testid="primary-repo-fetch-failed"
             >
               <CloudOff size={11} strokeWidth={1.5} aria-hidden />
@@ -229,4 +229,11 @@ export default function RepositoriesSection({
       )}
     </div>
   );
+}
+
+/** Why the primary was cut from local state: no remote, or a failed fetch. */
+function fetchFailedLabel(error: { kind: string; message: string }): string {
+  return error.kind === "no_remote"
+    ? "No remote — cut from the local HEAD."
+    : `Fetch failed before the cut — cut from local state. ${error.message}`;
 }

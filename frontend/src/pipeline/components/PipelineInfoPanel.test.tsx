@@ -152,6 +152,18 @@ describe("PipelineInfoPanel — Affectation (CORE-388)", () => {
   });
 });
 
+describe("PipelineInfoPanel — Run sans dépôt (CORE-383)", () => {
+  it("says the Run has no repository in its Repo row", () => {
+    renderPanel(makeRun({ no_repo: true, target_repo: undefined }));
+    expect(screen.getByTestId("run-no-repo")).toHaveTextContent("no repository");
+  });
+
+  it("has no such row for a Run on a repository", () => {
+    renderPanel(makeRun({ target_repo: "/code/app" }));
+    expect(screen.queryByTestId("run-no-repo")).not.toBeInTheDocument();
+  });
+});
+
 describe("PipelineInfoPanel — sandbox surface (#410)", () => {
   it("shows the sandbox badge for a sandboxed run (minimal)", () => {
     renderPanel(makeRun({ sandbox: "minimal" }));
@@ -658,6 +670,21 @@ describe("PipelineInfoPanel — Diff tab (#748)", () => {
   it("hides the Diff tab for a template (no Run)", () => {
     renderPanel(null);
     expect(screen.queryByTestId("info-tab-diff")).toBeNull();
+  });
+
+  // CORE-383: a Run without repository has no diff: no Diff tab, and its Changes are no link.
+  it("hides the Diff tab for a Run without repository, and lands a requested Diff on Info", () => {
+    renderPanel(makeRun({ no_repo: true, loc: { insertions: 3, deletions: 1, files_changed: 1 } }));
+    expect(screen.queryByTestId("info-tab-diff")).toBeNull();
+    expect(screen.queryByTestId("stat-loc-open-diff")).toBeNull();
+    expect(screen.getByTestId("stat-loc")).toHaveTextContent("+3");
+  });
+
+  it("a controlled Diff tab on a Run without repository resolves to Info", () => {
+    render(
+      <PipelineInfoPanel run={makeRun({ no_repo: true })} pipeline={null} onClose={() => {}} tab="diff" onTabChange={() => {}} />,
+    );
+    expect(screen.getByTestId("info-tab-info").getAttribute("aria-selected")).toBe("true");
   });
 
   it("no longer renders the collapsible Diff section inside Info", () => {

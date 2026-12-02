@@ -711,6 +711,10 @@ impl HostedPlaces for Places {
 pub struct Harnesses {
     pub unwritten: Mutex<Vec<String>>,
     pub looked_in: Mutex<Vec<Option<PathBuf>>>,
+    /// CORE-381: the model and effort the chain resolves to (on `claude`),
+    /// and every `(project, actor)` it was asked for.
+    pub chain: Mutex<(Option<String>, Option<String>)>,
+    pub chain_asked: Mutex<Vec<(Option<String>, Actor)>>,
 }
 
 impl HostedHarness for Harnesses {
@@ -723,6 +727,25 @@ impl HostedHarness for Harnesses {
             Some(_) => None,
         };
         Box::pin(async move { found })
+    }
+
+    fn resolve_chain<'a>(
+        &'a self,
+        project: Option<&'a str>,
+        actor: &'a Actor,
+    ) -> BoxFuture<'a, Option<pdo_session::application::hosted::HostedAgent>> {
+        self.chain_asked
+            .lock()
+            .unwrap()
+            .push((project.map(String::from), actor.clone()));
+        let (model, effort) = self.chain.lock().unwrap().clone();
+        Box::pin(async move {
+            Some(pdo_session::application::hosted::HostedAgent {
+                harness: pdo_harness::registry::claude(),
+                model,
+                effort,
+            })
+        })
     }
 
     fn conversation_written<'a>(

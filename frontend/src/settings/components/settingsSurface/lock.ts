@@ -20,9 +20,9 @@ export const SectionLockContext = createContext<string | undefined>(undefined);
 
 /** Whether `section` holds fields of the instance form. */
 export function holdsInstanceFields(
-  section: Pick<SettingsSection, "readOnly" | "ownPersistence" | "deviceLocal" | "account" | "gesture">,
+  section: Pick<SettingsSection, "readOnly" | "ownPersistence" | "deviceLocal" | "account" | "gesture" | "yours">,
 ): boolean {
-  return !section.readOnly && !section.ownPersistence && !section.deviceLocal && !section.account && !section.gesture;
+  return !section.readOnly && !section.ownPersistence && !section.deviceLocal && !section.account && !section.gesture && !section.yours;
 }
 
 /** Why a row's control is greyed, `undefined` when it is not. */

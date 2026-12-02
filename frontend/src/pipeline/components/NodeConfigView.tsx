@@ -11,6 +11,9 @@ import SkillSelector from "../../skill/components/SkillSelector";
 import { useSkillBank } from "../../skill/store/useSkillBank";
 import { useSkillTiers } from "../../skill/store/useSkillTiers";
 import type { InheritedTier } from "../../skill/model/skillSelection";
+import NodeEnvSection from "./NodeEnvSection";
+import NodeAgentSection from "./NodeAgentSection";
+import { useAgentProfiles } from "../../settings/store/useAgentProfiles";
 
 /**
  * ADR-0085: the inspector's « Config » tab while a Run is followed
@@ -34,6 +37,7 @@ export default function NodeConfigView({
   const activeTabId = useEditStore((s) => s.activeTabId);
   const selection = useEditStore((s) => s.selection);
   const { bank: skillBank } = useSkillBank();
+  const { profiles: agentProfiles } = useAgentProfiles(!!runNode);
   const { inherited: inheritedTiers } = useSkillTiers(provisioningRepository || null);
   const inheritedSkillTiers = useMemo<InheritedTier[]>(
     () =>
@@ -84,6 +88,12 @@ export default function NodeConfigView({
           On demand
         </div>
       )}
+
+      {/* CORE-381: what the session was launched on, and the tier that supplied it. */}
+      {runNode && !isScript && <NodeAgentSection node={runNode} profiles={agentProfiles} />}
+
+      {/* CORE-382: what the session received at spawn, read from the followed Run. */}
+      {runNode && <NodeEnvSection vars={runNode.declared_env ?? []} />}
 
       {!isScript && (
         <Section title="Skills" count={ownSkills.length}>

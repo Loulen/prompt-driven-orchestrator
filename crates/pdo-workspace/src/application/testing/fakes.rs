@@ -89,7 +89,27 @@ impl Git for FakeGit {
             }],
             last_fetch_at: None,
             fetch_error: None,
+            default_source: None,
         })
+    }
+    fn default_source(
+        &self,
+        _repo: &Path,
+        fixed: Option<&str>,
+    ) -> crate::domain::default_source::DefaultSource {
+        use crate::domain::default_source::{DefaultSource, DefaultSourceKind};
+        DefaultSource {
+            name: fixed.map_or("origin/main".into(), |b| format!("origin/{b}")),
+            kind: if fixed.is_some() {
+                DefaultSourceKind::Fixed
+            } else {
+                DefaultSourceKind::Remote
+            },
+            local: Some("main".into()),
+            ahead_of_local: Some(1),
+            last_commit_at: None,
+            last_commit_subject: None,
+        }
     }
     fn fetch<'a>(
         &'a self,

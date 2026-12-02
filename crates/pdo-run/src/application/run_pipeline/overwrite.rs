@@ -14,9 +14,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::application::operations::on_run;
-use crate::application::paths::{
-    effective_repo_root, run_scoped_pipeline_path, run_scoped_prompts_dir,
-};
+use crate::application::paths::{run_dir, run_scoped_pipeline_path, run_scoped_prompts_dir};
 use crate::application::ports::{OverwriteRefusal, PipelineTrigger};
 use crate::domain::projection::project;
 use crate::domain::state::{RunState, RunStatus};
@@ -32,12 +30,8 @@ pub struct LaunchSource {
 }
 
 /// Where a Run keeps its [`LaunchSource`], beside its snapshot.
-pub fn launch_source_path(repo_root: &Path, run_id: &str) -> PathBuf {
-    repo_root
-        .join(".pdo")
-        .join("runs")
-        .join(run_id)
-        .join("pipeline.source.json")
+pub fn launch_source_path(run_dir: &Path) -> PathBuf {
+    run_dir.join("pipeline.source.json")
 }
 
 /// Record the shared pipeline at `pipeline_path` as the source of `run_id`,
@@ -46,7 +40,7 @@ pub fn launch_source_path(repo_root: &Path, run_id: &str) -> PathBuf {
 /// launch ».
 pub(crate) fn record_launch_source(
     state: &Runs,
-    repo_root: &Path,
+    run_dir: &Path,
     run_id: &str,
     pipeline_path: &Path,
 ) {
@@ -57,7 +51,7 @@ pub(crate) fn record_launch_source(
         return;
     };
     write_launch_source(
-        repo_root,
+        run_dir,
         run_id,
         &LaunchSource {
             pipeline_id: pipeline_id.to_string(),
@@ -66,8 +60,8 @@ pub(crate) fn record_launch_source(
     );
 }
 
-fn write_launch_source(repo_root: &Path, run_id: &str, source: &LaunchSource) {
-    let path = launch_source_path(repo_root, run_id);
+fn write_launch_source(run_dir: &Path, run_id: &str, source: &LaunchSource) {
+    let path = launch_source_path(run_dir);
     let written = serde_json::to_vec(source)
         .map_err(|e| e.to_string())
         .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
@@ -76,8 +70,8 @@ fn write_launch_source(repo_root: &Path, run_id: &str, source: &LaunchSource) {
     }
 }
 
-fn read_launch_source(repo_root: &Path, run_id: &str) -> Option<LaunchSource> {
-    let bytes = std::fs::read(launch_source_path(repo_root, run_id)).ok()?;
+fn read_launch_source(run_dir: &Path) -> Option<LaunchSource> {
+    let bytes = std::fs::read(launch_source_path(run_dir)).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -108,9 +102,9 @@ fn refusal(status: StatusCode, message: impl Into<String>) -> Box<Response> {
     )
 }
 
-/// A non-archived Run, its repository and the shared pipeline it came from.
+/// A non-archived Run, its run dir and the shared pipeline it came from.
 struct OverwriteTarget {
-    repo_root: PathBuf,
+    run_dir: PathBuf,
     source: Option<LaunchSource>,
     pipeline_id: String,
 }
@@ -132,20 +126,20 @@ impl Runs {
                 "an archived run is read-only: its pipeline cannot overwrite the default",
             ));
         }
-        let repo_root = effective_repo_root(self, &run_state);
-        if !run_scoped_pipeline_path(&repo_root, run_id).exists() {
+        let run_dir = run_dir(self, &run_state);
+        if !run_scoped_pipeline_path(&run_dir).exists() {
             return Err(refusal(
                 StatusCode::NOT_FOUND,
                 "run-scoped pipeline not found",
             ));
         }
-        let source = read_launch_source(&repo_root, run_id);
+        let source = read_launch_source(&run_dir);
         let pipeline_id = source
             .as_ref()
             .map(|s| s.pipeline_id.clone())
             .unwrap_or_else(|| source_pipeline_id(&run_state));
         Ok(OverwriteTarget {
-            repo_root,
+            run_dir,
             source,
             pipeline_id,
         })
@@ -198,19 +192,17 @@ impl Runs {
             Err(response) => return *response,
         };
         let id = target.pipeline_id;
-        let yaml =
-            match std::fs::read_to_string(run_scoped_pipeline_path(&target.repo_root, run_id)) {
-                Ok(yaml) => yaml,
-                Err(e) => {
-                    return *refusal(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("read run pipeline: {e}"),
-                    )
-                }
-            };
+        let yaml = match std::fs::read_to_string(run_scoped_pipeline_path(&target.run_dir)) {
+            Ok(yaml) => yaml,
+            Err(e) => {
+                return *refusal(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("read run pipeline: {e}"),
+                )
+            }
+        };
         let prompts = pdo_pipeline::adapters::registry::read_prompts_dir(&run_scoped_prompts_dir(
-            &target.repo_root,
-            run_id,
+            &target.run_dir,
         ));
         match self
             .source_pipelines
@@ -234,7 +226,7 @@ impl Runs {
         // own write as someone else's change.
         if let Some(now) = self.source_pipelines.fingerprint(&id) {
             write_launch_source(
-                &target.repo_root,
+                &target.run_dir,
                 run_id,
                 &LaunchSource {
                     pipeline_id: id.clone(),

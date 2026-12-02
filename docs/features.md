@@ -244,8 +244,18 @@ reference stays live until the node starts, which then freezes its values for th
 The **Default** profile is the instance floor (initially `claude`). Before a profile is deleted, PDO
 lists everything that still references it.
 
+Each person also picks **their default** (Settings › Agents › My default): one of the named
+profiles, kept for them by the daemon. The chain is Instance < You < Project < Run < Node, and the
+first tier that names a profile supplies harness, model and effort: your default applies to your
+Runs when neither the Run nor its Project names a profile, to the Runs of the Triggers you edited
+last, and to the hosted sessions you open. New Run stays on **Inherit** and says what it inherits
+("cheap (your default)"); the inspector's Config tab names the tier a node was launched from
+(`Actor` for your default). A deleted profile reads `deleted` and the next tier applies. The API:
+`GET` and `PUT /actors/me/agent-default` (`{ "profile_id": "…" | null }`).
+
 Decisions: [ADR-0046](adr/0046-le-harnais-est-un-axe-a-quatre-tiers-modele-et-effort-sont-conditionnes-par-lui.md),
-[ADR-0057](adr/0057-les-profils-agentiques-restent-des-references-vivantes-jusqu-au-spawn.md).
+[ADR-0057](adr/0057-les-profils-agentiques-restent-des-references-vivantes-jusqu-au-spawn.md),
+[the default of an Actor](adr/0118-le-defaut-d-un-acteur.md).
 
 ## Skill bank
 
@@ -268,10 +278,21 @@ it works: a node works in the run's shared worktree by default, or it opts into 
 its own, merged back into the run's branch when it completes (Workspace: shared / isolated).
 Provisioning (files to copy, commands to run) is declared once and frozen per run.
 
+A run's folders (worktree, sub-worktrees, snapshots) live in its repository, under
+`.pdo/runs/<id>/`, or under the **Runs root** (Settings › Sandbox & worktrees, `pdo settings set
+runs_root=<path>`): `<root>/<repository>/<id>/`. The root is read when a run is created and the run
+keeps its folder; `.pdo/pipelines/` stays in the repository.
+
+A run can also start **without repository** (New Run › Repo › No repository, `pdo run create
+--no-repo --project <id>`): its nodes work in a `work/` folder of the run, under the Runs root,
+else `~/.pdo/runs/<id>/`, with no git. No branch, commit, merge-back, Diff nor Review: only its
+artifacts remain. It is launched in a Project, which carries its rights.
+
 Decisions: [ADR-0036](adr/0036-merge-back-resolved-in-the-node-favour.md),
 [ADR-0060](adr/0060-l-isolation-est-un-choix-du-node.md),
 [ADR-0108](adr/0108-l-isolation-est-un-opt-in.md),
-[ADR-0061](adr/0061-le-provisionnement-de-worktree-est-declaratif-additif-et-gele-par-run.md).
+[ADR-0061](adr/0061-le-provisionnement-de-worktree-est-declaratif-additif-et-gele-par-run.md),
+[draft: the run without repository](adr/0119-le-run-sans-depot.md).
 
 ### Live sessions
 

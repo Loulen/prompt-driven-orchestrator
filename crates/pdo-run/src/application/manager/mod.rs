@@ -21,7 +21,6 @@ use crate::application::events::{emit_run_event, load_projected};
 use crate::application::gesture;
 use crate::application::node::prompt::RunNameHint;
 use crate::application::operations::on_run;
-use crate::application::paths::effective_repo_root;
 use crate::domain::event::EventKind;
 use crate::domain::state::RunState;
 use crate::Runs;
@@ -149,9 +148,7 @@ pub async fn ensure_run_manager(
 
     // The manager works in the Run's worktree; an archived/cleaned Run has none
     // left, and a session spawned into a dead cwd would only fail at tmux.
-    let repo_root = effective_repo_root(state, run_state);
-    let worktree_dir =
-        pdo_workspace::domain::worktree_layout::worktree_dir_for_run(&repo_root, run_id);
+    let worktree_dir = crate::application::paths::run_worktree(state, run_state);
     if !worktree_dir.exists() {
         return Err((
             StatusCode::CONFLICT,

@@ -40,6 +40,10 @@ export interface SelectProps<V extends string = string> {
   active?: boolean;
   /** A refused value: the failed edge, and `aria-invalid`. */
   invalid?: boolean;
+  /** Muted meta after the value in the trigger (a position, a count). */
+  meta?: string;
+  /** The trigger's tooltip (default: the current option's label). */
+  title?: string;
   className?: string;
 }
 
@@ -63,6 +67,8 @@ export function Select<V extends string>({
   align,
   active,
   invalid,
+  meta,
+  title,
   className,
 }: SelectProps<V>) {
   const [open, setOpen] = React.useState(false);
@@ -179,7 +185,7 @@ export function Select<V extends string>({
         type="button"
         disabled={disabled}
         // The whole value, when the trigger cuts it.
-        title={cur?.label ?? label}
+        title={title ?? cur?.label ?? label}
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -193,6 +199,7 @@ export function Select<V extends string>({
       >
         {Lead && <Lead className="d-sel__lead" size={size === "sm" ? 12 : 13} strokeWidth={1.5} aria-hidden />}
         <span className={cx("d-sel__val", !cur && "d-sel__val--ph")}>{cur?.label ?? placeholder ?? label}</span>
+        {meta && <span className="d-sel__meta">{meta}</span>}
         <ChevronDown className="d-sel__chev" size={size === "sm" ? 11 : 12} strokeWidth={1.5} aria-hidden />
       </button>
       <AnchoredPanel anchor={btn} open={open} onClose={closeList} align={align}>

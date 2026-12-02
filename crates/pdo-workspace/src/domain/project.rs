@@ -7,12 +7,15 @@
 //! comparison: a repo path is never canonicalised (ADR-0033), so two spellings
 //! of the same path are two paths and nothing reconciles them silently. A path
 //! may belong to **several** Projets (ADR-0087), and each Projet names its
-//! **default primary** repository, the one New Run preselects.
+//! **default primary** repository, the one New Run preselects, and the
+//! members it **includes by default** ([`super::launch_defaults`]).
 //!
 //! The Projet of a Run is **chosen at launch and recorded on the Run**
 //! (ADR-0087): changing the members of a Projet never moves a Run.
 
 use pdo_kernel::attributes::Attributes;
+
+use super::launch_defaults::IncludedRepo;
 
 /// The stored JSON text of a setting a Projet carries **for another context**
 /// (the agentic profile of `harness`, the skills selection of `skill`).
@@ -60,6 +63,15 @@ pub struct Project {
     /// The member a launch in this Projet preselects as its primary
     /// repository, when one was chosen ([`Project::default_primary`]).
     pub primary_repo: Option<String>,
+    /// The members marked **included by default**, with their mode, in
+    /// member order (CONTEXT.md § *Rôle de dépôt*). Read through
+    /// [`Project::launch_defaults`], which sets the primary aside.
+    pub included: Vec<IncludedRepo>,
+    /// The **branche source** a member fixes for the Runs of this Projet
+    /// (ADR-0117), in member order.
+    /// A member absent here takes the branch of its remote (`origin/HEAD`).
+    /// Read through [`Project::source_branch_of`].
+    pub source_branches: Vec<MemberBranch>,
     /// The entity attributes the extensions stamped on it (CONTEXT.md §
     /// *Extensions*), when the read asked for them.
     pub attributes: Attributes,
@@ -77,6 +89,8 @@ impl Project {
             skills: None,
             members: Vec::new(),
             primary_repo: None,
+            included: Vec::new(),
+            source_branches: Vec::new(),
             attributes: Attributes::new(),
         }
     }
@@ -84,6 +98,18 @@ impl Project {
     /// Whether `path` is a member, compared verbatim (ADR-0033).
     pub fn has_member(&self, path: &str) -> bool {
         self.members.iter().any(|member| member == path)
+    }
+
+    /// The branche source `path` fixes in this Projet, when it is a member
+    /// and fixes one; `None` takes the default branch of its remote.
+    pub fn source_branch_of(&self, path: &str) -> Option<&str> {
+        if !self.has_member(path) {
+            return None;
+        }
+        self.source_branches
+            .iter()
+            .find(|fixed| fixed.path == path)
+            .map(|fixed| fixed.branch.as_str())
     }
 
     /// The repository a launch in this Projet preselects: the chosen default
@@ -95,6 +121,35 @@ impl Project {
             .filter(|repo| self.has_member(repo))
             .or_else(|| self.members.first().map(String::as_str))
     }
+}
+
+/// The branche source a member repository fixes for the Runs of its Projet:
+/// a local branch (`develop`) whose tracking ref the cut prefers, or a
+/// tracking ref itself (`origin/develop`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberBranch {
+    pub path: String,
+    pub branch: String,
+}
+
+/// A branche source a member may fix: trimmed, `None` for a blank (back to
+/// the remote's default). Refused when git could not take it as a branch
+/// name: whitespace, a leading `-`, `..`, or a control character.
+pub fn member_branch(raw: Option<&str>) -> Result<Option<&str>, String> {
+    let Some(branch) = raw.map(str::trim).filter(|b| !b.is_empty()) else {
+        return Ok(None);
+    };
+    let invalid = branch.starts_with('-')
+        || branch.contains("..")
+        || branch.ends_with('/')
+        || branch.ends_with(".lock")
+        || branch
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c));
+    if invalid {
+        return Err(format!("`{branch}` is not a branch name"));
+    }
+    Ok(Some(branch))
 }
 
 /// A name a Projet may carry: trimmed, never blank.
@@ -130,6 +185,38 @@ mod tests {
         assert_eq!(project.default_primary(), Some("/repos/web"));
         project.primary_repo = Some("/repos/api".into());
         assert_eq!(project.default_primary(), Some("/repos/api"));
+    }
+
+    #[test]
+    fn a_member_fixes_its_branch_and_a_stranger_fixes_none() {
+        let mut project = with_members(&["/repos/web", "/repos/api"]);
+        project.source_branches = vec![
+            MemberBranch {
+                path: "/repos/api".into(),
+                branch: "develop".into(),
+            },
+            MemberBranch {
+                path: "/repos/gone".into(),
+                branch: "main".into(),
+            },
+        ];
+        assert_eq!(project.source_branch_of("/repos/api"), Some("develop"));
+        assert_eq!(project.source_branch_of("/repos/web"), None);
+        assert_eq!(project.source_branch_of("/repos/gone"), None);
+    }
+
+    #[test]
+    fn a_member_branch_is_trimmed_a_blank_clears_it_and_garbage_is_refused() {
+        assert_eq!(member_branch(Some(" develop ")), Ok(Some("develop")));
+        assert_eq!(
+            member_branch(Some("origin/release/2.0")),
+            Ok(Some("origin/release/2.0"))
+        );
+        assert_eq!(member_branch(Some("  ")), Ok(None));
+        assert_eq!(member_branch(None), Ok(None));
+        for bad in ["-x", "a b", "a..b", "a:b", "x/", "x.lock"] {
+            assert!(member_branch(Some(bad)).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -29,6 +29,7 @@ pub(super) async fn parse_multipart_create_run(
     let mut pipeline_id = None;
     let mut target_repo = None;
     let mut project_id = None;
+    let mut no_repo = false;
     let mut target_repos: Vec<TargetRepoInput> = Vec::new();
     let mut source_branch = None;
     let mut name = None;
@@ -40,6 +41,7 @@ pub(super) async fn parse_multipart_create_run(
     let mut auto_fail: Option<bool> = None;
     let mut provisioning = provisioning::ProvisioningRules::default();
     let mut extensions = pdo_kernel::attributes::ExtensionData::new();
+    let mut env = Vec::new();
     let mut attachments: Vec<InputFile> = Vec::new();
     let mut attachment_bytes: u64 = 0;
 
@@ -156,6 +158,14 @@ pub(super) async fn parse_multipart_create_run(
                     project_id = Some(v);
                 }
             }
+            "no_repo" => {
+                // CORE-383: a Run sans dépôt, `true`/`1` like the other flags.
+                let v = field
+                    .text()
+                    .await
+                    .map_err(|e| multipart_field_error("no_repo", None, received_bytes, &e))?;
+                no_repo = parse_bool_setting(&v).unwrap_or(false);
+            }
             "target_repos" => {
                 // A JSON array of {repo, base_branch?}. Empty → mono-repo; malformed
                 // JSON is a 400, like `variables`.
@@ -259,6 +269,16 @@ pub(super) async fn parse_multipart_create_run(
                 provisioning =
                     serde_json::from_str(&v).map_err(|e| format!("bad field provisioning: {e}"))?;
             }
+            "env" => {
+                // CORE-382: the Run layer, a JSON array like the JSON path's.
+                let v = field
+                    .text()
+                    .await
+                    .map_err(|e| multipart_field_error("env", None, received_bytes, &e))?;
+                if !v.trim().is_empty() {
+                    env = serde_json::from_str(&v).map_err(|e| format!("bad field env: {e}"))?;
+                }
+            }
             "extensions" => {
                 // API 0.9: a JSON object, extension id → its value, like the
                 // JSON path's `extensions`.
@@ -316,6 +336,7 @@ pub(super) async fn parse_multipart_create_run(
         pipeline_id,
         target_repo,
         project_id,
+        no_repo,
         target_repos,
         source_branch,
         name,
@@ -327,6 +348,7 @@ pub(super) async fn parse_multipart_create_run(
         auto_name,
         auto_fail,
         provisioning,
+        env,
         extensions,
         // A multipart `POST /runs` is a manual launch: the form already fetched
         // before it opened, so nothing is refreshed here (#804, ADR-0070 §3).

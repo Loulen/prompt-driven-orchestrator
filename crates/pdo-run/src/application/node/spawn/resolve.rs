@@ -6,20 +6,19 @@ use tracing::warn;
 
 use super::warnings::*;
 use super::*;
-use crate::application::settings::stored_default_harness;
-use crate::application::settings::stored_default_harness_models;
 use crate::domain::event;
 use pdo_pipeline::domain::pipeline;
 
 use super::guards::Loaded;
 
-/// The agentic combination the node launches on; `None` for a `script` node.
+/// The agentic combination the node launches on, with the tier that supplied
+/// it; `None` for a `script` node.
 pub(super) async fn harness(
     deps: SpawnDeps<'_>,
     spawn_ctx: &SpawnContext<'_>,
     node: &pipeline::NodeDef,
     loaded: &Loaded,
-) -> Option<agent_choice::ResolvedCombo> {
+) -> Option<agent_choice::Resolved> {
     let run_id = spawn_ctx.run_id;
     let projected = loaded.as_ref().map(|(_, s)| s);
     // #550/ADR-0046: resolve the harness ONCE, here — before any side effect — so
@@ -28,81 +27,35 @@ pub(super) async fn harness(
     // binary fail-fast runs BEFORE the sub-worktree is created and BEFORE the
     // reservation span, so a missing harness leaves no orphan and writes no spawn
     // event (AC #10 / ADR-0037: never a 2xx for a spawn that did not happen).
-    // Skipped under the tmux command override — the test seam launches a stand-in,
-    // not the real binary.
-    let resolved_harness = if node.node_type == pipeline::NodeType::Script {
-        None
-    } else {
-        let default_harness = stored_default_harness(deps.runs).await;
-        let default_models = stored_default_harness_models(deps.runs).await;
-        // #552/ADR-0046: the Projet tier — the harness carried by the Projet the
-        // Run was launched in (ADR-0087), recorded on the Run and never worked out
-        // from a repository. A DB error degrades the tier to transparent — a
-        // Projet lookup never fails a spawn.
-        let project = projected.and_then(|s| s.project_id.as_deref());
-        let project_harness = match crate::application::node::project_tiers::project_harness(
-            deps.runs, project,
-        )
-        .await
-        {
-            Ok(h) => h,
-            Err(e) => {
-                warn!("project harness lookup failed for {project:?}: {e}");
-                None
-            }
-        };
-        // #563/ADR-0057: the Projet's `AgentChoice`, read alongside its legacy
-        // `harness` above — same Projet, same "a DB error degrades the tier to
-        // transparent" posture.
-        let project_choice =
-            match crate::application::node::project_tiers::project_agent_choice(deps.runs, project)
-                .await
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    warn!("project agent_choice lookup failed for {project:?}: {e}");
-                    None
-                }
-            };
-        // #563: a second fresh `instance_config::get` rather than plumbing the whole
-        // config through `stored_default_*`. A DB error degrades the tier to
-        // transparent, same posture as every other tier here.
-        let instance_choice = deps
-            .runs
-            .settings
-            .defaults()
-            .await
-            .and_then(|c| c.agent_choice);
-        // #563: the atomic profile snapshot — taken ONCE per spawn (ADR-0057 ¶4),
-        // so every `Profile` reference this resolution touches (node/run/project/
-        // instance) resolves against the exact same point-in-time read. A DB error
-        // degrades to an empty snapshot: `agent_choice::resolve` still falls through
-        // to its defensive `claude` floor rather than failing the spawn.
-        let profiles = deps.runs.settings.agent_profiles().await;
-        let tiers = agent_choice::Tiers {
-            node_choice: node.agent_choice.as_ref(),
-            node_pin: node.pin_harness.as_deref(),
-            node_harnesses: Some(&node.harnesses),
-            // #551: the Run tier — the harness frozen in this Run's `RunStarted`
-            // (`projected` is the fresh projection loaded at the head of this spawn).
-            // A pinned node still ignores it; a free node follows it (ADR-0046).
-            run_choice: projected.and_then(|s| s.agent_choice.as_ref()),
-            run_harness: projected.and_then(|s| s.harness.as_deref()),
-            // #552: the Projet tier — resolved just above from this Run's Projet.
-            // Sits below the Run and above the instance default (ADR-0046).
-            project_choice: project_choice.as_ref(),
-            project_harness: project_harness.as_deref(),
-            instance_choice: instance_choice.as_ref(),
-            instance_default_harness: default_harness.as_deref(),
-            instance_default_models: Some(&default_models),
-        };
-        let resolved = agent_choice::resolve(&tiers, &profiles, agent_choice::DEFAULT_PROFILE_ID);
-        for warning in &resolved.warnings {
-            warn_missing_agent_profile_once(run_id, warning);
-        }
-        Some(resolved.combo)
+    if node.node_type == pipeline::NodeType::Script {
+        return None;
+    }
+    // #552/ADR-0046: the Projet tier is the Projet the Run was launched in
+    // (ADR-0087). CORE-381: the Acteur tier is the Défaut of the Run's author
+    // (its Créateur, or the Dernier éditeur of the Trigger that fired it), read
+    // live: a change reaches the nodes not yet started, never a started one.
+    // The profiles snapshot is taken ONCE (ADR-0057 ¶4).
+    let coarse = crate::application::agent_chain::CoarseTiers::read(
+        deps.runs,
+        projected.and_then(|s| s.project_id.as_deref()),
+        projected.and_then(crate::application::agent_chain::author_of),
+    )
+    .await;
+    let tiers = agent_choice::Tiers {
+        node_choice: node.agent_choice.as_ref(),
+        node_pin: node.pin_harness.as_deref(),
+        node_harnesses: Some(&node.harnesses),
+        // #551: the Run tier — the harness frozen in this Run's `RunStarted`.
+        // A pinned node still ignores it; a free node follows it (ADR-0046).
+        run_choice: projected.and_then(|s| s.agent_choice.as_ref()),
+        run_harness: projected.and_then(|s| s.harness.as_deref()),
+        ..coarse.tiers()
     };
-    resolved_harness
+    let resolved = coarse.resolve(&tiers);
+    for warning in &resolved.warnings {
+        warn_missing_agent_profile_once(run_id, warning);
+    }
+    Some(resolved)
 }
 
 /// The skills actifs of this NodeRun; `None` for a `script` node.

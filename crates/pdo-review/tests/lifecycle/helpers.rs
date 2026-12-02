@@ -193,6 +193,7 @@ pub async fn body_string(resp: Response) -> String {
 pub async fn seed_sent_comment(state: &Arc<TestState>, run_id: &str, id: &str) {
     let c = ReviewComment {
         id: id.into(),
+        repo: None,
         path: "lib.rs".into(),
         side: ReviewSide::New,
         line: 4,

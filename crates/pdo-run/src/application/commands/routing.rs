@@ -13,8 +13,7 @@ pub(super) async fn force_route(
         Ok(v) => v,
         Err(resp) => return *resp,
     };
-    let repo_root = effective_repo_root(&state, &run_state);
-    let pipeline_path = resolve_run_pipeline_path(&repo_root, &run_id, &run_state.pipeline_name);
+    let pipeline_path = resolve_run_pipeline_path(&state, &run_state);
     if let Some(pipeline) = std::fs::read_to_string(&pipeline_path)
         .ok()
         .and_then(|yaml| pipeline::parse_pipeline(&yaml).ok())

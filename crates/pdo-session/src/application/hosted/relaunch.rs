@@ -60,10 +60,14 @@ impl Hosted {
         let cwd = self
             .folder(&session.folder, session.project.as_deref())
             .await?;
-        let harness = match session.kind {
-            HostedKind::Agent => Some(self.harness(session.config.harness.as_deref()).await?),
+        let agent = match session.kind {
+            HostedKind::Agent => Some(
+                self.agent(&session.config, session.project.as_deref(), actor)
+                    .await?,
+            ),
             _ => None,
         };
+        let harness = agent.as_ref().map(|agent| &agent.harness);
         // A Cap refusal comes before the extensions are asked: a relaunch the
         // Cap refuses gets no contribution.
         let slot = self.admit("relaunched").await?;
@@ -149,7 +153,7 @@ impl Hosted {
                 if hosted.tmux.session_exists(record.id()) {
                     hosted.tmux.kill(record.id());
                 }
-                let agent = harness.as_ref().map(|harness| Agent { harness, resume });
+                let agent = agent.as_ref().map(|agent| Agent { agent, resume });
                 hosted.launch(&record, &contribution, agent)
             })
             .await

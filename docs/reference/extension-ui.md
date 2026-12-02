@@ -1010,6 +1010,7 @@ interface NewRunPrefill {
   repositories?: string[]; // the target repositories, the primary first
   name?: string;           // the Run's name (auto-naming is turned off)
   input?: string;          // the prompt of the entry node
+  origin?: string;         // where the prefill comes from, shown beside the Projet
   extension?: string;      // the caller's id: only its `run/new` sections receive `data`
   data?: unknown;          // handed to those sections as `context.prefill`
 }
@@ -1017,15 +1018,27 @@ function openNewRun(prefill?: NewRunPrefill): boolean;
 ```
 
 - **Partial**: every field is optional, and each one given shows in the form, left editable. A
-  field left out keeps what the core's own New Run would show. Without a prefill (or with an empty
+  field left out keeps what the core's own New Run would show.
+- **Marked**: each field given (Name, Project, Repo, Prompt) wears a ruby edge on its left from
+  the moment it shows the value until its first modification; given back its value, it stays
+  unmarked. A field the form did not take (a Projet it does not offer) is not marked. The focus
+  goes to the first required field left empty, the Pipeline. Without a prefill, nothing is marked
+  and the focus does not move. Without a prefill (or with an empty
   one), the form opens exactly as the core's New Run button opens it.
 - **Projet**: one the form does not offer (unknown, or where the operator may not create a Run) is
   ignored. Without one, the form takes the first Projet offered that holds `repositories[0]`, else
   its default (the last Projet chosen in this browser, else the first one offered). Without
   `repositories`, the repository field follows the Projet as at any open of the form.
 - **Repositories**: `repositories[0]` is the primary repository, the others are writable
-  secondaries. The form validates them as if typed.
-- **Pipeline**: never prefilled; the operator picks it, the menu ordered as usual.
+  secondaries. The form validates them as if typed. Given, they replace the Projet's launch
+  defaults: none of the repositories the Projet includes by default is checked beside them.
+  Without them, the Projet's primary leads and its included repositories are checked, in their
+  mode, as at any open of the form.
+- **Pipeline**: never prefilled, and left empty (« Choose a pipeline »): the form picks no default
+  Pipeline, and Run waits for the operator's choice, the menu ordered as usual.
+- **Origin**: a short text (« From Project · T-12 Fix the login »), shown in a chip beside the
+  Projet, cut to its width, whole in its tooltip. Shown only: the Run does not record it, it is no
+  Provenance (only an extension, server side, stamps one).
 - **Data**: `data` goes to the `run/new` sections of the extension `extension` names, as
   `context.prefill`, and to no other extension's. The section provides it to the creation
   (`form.provide`), and the daemon hands it to the extension's `validate_create`, whose refusal

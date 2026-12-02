@@ -110,6 +110,9 @@ export interface InstanceSettings {
   /** CORE-97: where a repository given by its URL is cloned (`stored → ~/pdo/repos`),
    *  as typed: `~` stands for the daemon's home. Absent from an older daemon. */
   clones_folder?: StringSettingField;
+  /** CORE-383: the Racine des Runs, where a new Run's folder goes (`stored`, else none:
+   *  each Run in its repository). Absent from an older daemon. */
+  runs_root?: StringSettingField;
   default_model: StringSettingField;
   /** #550/ADR-0046: instance-wide default harness (`stored → env → floor claude`).
    *  `effective: null` ⇒ the `claude` floor applies at resolve. */
@@ -278,4 +281,6 @@ export interface AgentProfileReferents {
   runs: { run_id: string; name?: string | null }[];
   projects: { id: string; name: string }[];
   triggers: { id: string; name: string; pipeline_id: string }[];
+  /** CORE-381: how many people chose it as their default (absent from an older daemon). */
+  actor_defaults?: number;
 }

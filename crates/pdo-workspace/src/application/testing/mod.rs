@@ -144,6 +144,7 @@ fn build_with(host: RecordingHost) -> Fixture {
         WorkspacePorts {
             projects: projects.clone(),
             provisioning: provisioning.clone(),
+            declared_env: Arc::new(InMemoryDeclaredEnv::default()),
             recent: recent.clone(),
             events: events.clone(),
             deletions: deletions.clone(),

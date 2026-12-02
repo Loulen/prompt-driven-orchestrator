@@ -16,9 +16,11 @@ use serde_json::{json, Value};
 
 use crate::domain::comments::StateFilter;
 
+mod comment;
 mod diff;
+mod repos;
 
-use diff::{comments_line, patch_text, stat_lines, structured_diff};
+use diff::{patch_text, stat_lines, structured_diff};
 
 #[derive(Subcommand, Debug)]
 pub enum ReviewAction {
@@ -75,6 +77,21 @@ pub enum ReviewAction {
         /// The structured diff (files, hunks, lines) as JSON.
         #[arg(long)]
         json: bool,
+        /// A writable secondary repository of the Run, by its alias (see
+        /// `pdo review repos`); the primary by default.
+        #[arg(long)]
+        repo: Option<String>,
+    },
+    /// The repositories the Run's Review covers: the primary, then each
+    /// writable secondary (its alias is the `--repo` of `diff` and `comment`),
+    /// with its changed files and its comments; the read-only ones are not
+    /// reviewed.
+    Repos {
+        /// The Run; defaults to the session's `PDO_RUN_ID`.
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// Write a comment on a line of the Run's diff and send it, as the Review
     /// page does: the Pipeline Manager receives it (started if it is not
@@ -102,6 +119,10 @@ pub enum ReviewAction {
         run: Option<String>,
         #[arg(long)]
         json: bool,
+        /// The repository the line is in: a writable secondary's alias; the
+        /// primary by default.
+        #[arg(long)]
+        repo: Option<String>,
     },
     /// Send comments the manager never answered again, as written, as the
     /// Review page's « Send again » (started if it is not running).
@@ -229,6 +250,7 @@ fn run_review_page(action: ReviewAction) -> Result<()> {
             to,
             run,
             json,
+            repo,
         } => {
             if git {
                 let run = segment(&run_of(run)?);
@@ -238,7 +260,7 @@ fn run_review_page(action: ReviewAction) -> Result<()> {
             // The structured diff, as the Review page reads it: on a Run in
             // flight it holds the work not committed yet, so the patch and
             // `--stat` count the same lines.
-            let diff = structured_diff(&daemon, &run_of(run)?, from, to)?;
+            let diff = structured_diff(&daemon, &run_of(run)?, repo, from, to)?;
             if json {
                 print_json(&diff);
             } else if stat {
@@ -256,39 +278,24 @@ fn run_review_page(action: ReviewAction) -> Result<()> {
             to,
             run,
             json,
+            repo,
         } => {
-            anyhow::ensure!(!text.trim().is_empty(), "--text must not be empty");
-            let run_id = run_of(run)?;
             let side = match side {
                 Side::New => "new",
                 Side::Old => "old",
             };
-            // The Review page comments only a line it shows (a hunk's, or one
-            // its context expanders reveal): another is refused before
-            // anything is sent.
-            let diff = structured_diff(&daemon, &run_id, from.clone(), to.clone())?;
-            anyhow::ensure!(
-                comments_line(&daemon, &run_id, &diff, &path, side, line)?,
-                "{path}:{line} ({side} side) is not a line of the Run's diff \
-                 (see `pdo review diff`)"
-            );
-            let sent = daemon
-                .post(
-                    &format!("/runs/{}/review/comments/send", segment(&run_id)),
-                    Some(&json!({ "comments": [{
-                        "path": path, "side": side, "line": line,
-                        "from": from, "to": to, "text": text,
-                    }] })),
-                )?
-                .ok()?
-                .json()?;
-            if json {
-                print_json(&sent);
-            } else {
-                let ids = sent_ids(&sent);
-                println!("{} sent · {path}:{line} · run {run_id}", ids.join(", "));
-            }
+            let line = comment::Line {
+                path,
+                line,
+                side,
+                text,
+                from,
+                to,
+                repo,
+            };
+            comment::send(&daemon, &run_of(run)?, line, json)?;
         }
+        ReviewAction::Repos { run, json } => repos::print(&daemon, &run_of(run)?, json)?,
         ReviewAction::Resend { ids, run, json } => {
             let run_id = run_of(run)?;
             let path = format!("/runs/{}/review/comments/resend", segment(&run_id));
@@ -348,7 +355,7 @@ fn decided(id: &str, answer: &Value, json: bool, verb: &str) {
 }
 
 /// The ids of the comments a send recorded.
-fn sent_ids(sent: &Value) -> Vec<String> {
+pub(super) fn sent_ids(sent: &Value) -> Vec<String> {
     sent["sent"]
         .as_array()
         .into_iter()

@@ -90,6 +90,9 @@ impl InstanceSettings for DefaultSettings {
     ) -> BoxFuture<'a, Result<Option<ResolvedCombo>, String>> {
         Box::pin(async { Ok(None) })
     }
+    fn actor_default<'a>(&'a self, _actor: &'a pdo_kernel::Actor) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
+    }
 }
 
 /// The page mounts: none, and every release recorded.

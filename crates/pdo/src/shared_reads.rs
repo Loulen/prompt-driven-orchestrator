@@ -68,7 +68,7 @@ fn shared_read(method: &Method, path: &str) -> Option<ResourceKind> {
         Some(ResourceKind::Skill)
     } else if under("/settings/skill-folders") {
         Some(ResourceKind::SkillFolder)
-    } else if path == "/settings" || under("/settings/provisioning") {
+    } else if path == "/settings" || under("/settings/provisioning") || under("/settings/env") {
         Some(ResourceKind::InstanceSettings)
     } else if under("/audit") {
         Some(ResourceKind::Audit)
@@ -99,6 +99,7 @@ mod tests {
             ("/settings/skill-folders/f1", ResourceKind::SkillFolder),
             ("/settings", ResourceKind::InstanceSettings),
             ("/settings/provisioning", ResourceKind::InstanceSettings),
+            ("/settings/env", ResourceKind::InstanceSettings),
             ("/audit", ResourceKind::Audit),
         ] {
             assert_eq!(shared_read(&get, path), Some(resource), "{path}");

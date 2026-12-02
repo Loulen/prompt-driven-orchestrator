@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crate::application::ports::*;
-use crate::domain::project::{DeletedProject, Project, StoredSetting};
+use crate::domain::declared_env::{DeclaredVar, EnvOwner};
+use crate::domain::launch_defaults::IncludedRepo;
+use crate::domain::project::{DeletedProject, MemberBranch, Project, StoredSetting};
 use crate::domain::provisioning::{ProvisioningRules, ProvisioningScope};
 
 use super::ready;
@@ -103,12 +105,50 @@ impl ProjectRepository for InMemoryProjects {
         self.with(id, |p| p.primary_repo = repo.map(str::to_string));
         ready(Ok(()))
     }
+    fn set_inclusion<'a>(
+        &'a self,
+        id: &'a str,
+        path: &'a str,
+        read_only: Option<bool>,
+    ) -> BoxFuture<'a, StoreResult<()>> {
+        self.with(id, |p| {
+            p.included.retain(|repo| repo.path != path);
+            if let Some(read_only) = read_only {
+                p.included.push(IncludedRepo {
+                    path: path.to_string(),
+                    read_only,
+                });
+            }
+        });
+        ready(Ok(()))
+    }
+    fn set_source_branch<'a>(
+        &'a self,
+        id: &'a str,
+        path: &'a str,
+        branch: Option<&'a str>,
+    ) -> BoxFuture<'a, StoreResult<()>> {
+        self.with(id, |p| {
+            p.source_branches.retain(|fixed| fixed.path != path);
+            if let Some(branch) = branch {
+                p.source_branches.push(MemberBranch {
+                    path: path.to_string(),
+                    branch: branch.to_string(),
+                });
+            }
+        });
+        ready(Ok(()))
+    }
     fn add_member<'a>(&'a self, id: &'a str, path: &'a str) -> BoxFuture<'a, StoreResult<()>> {
         self.with(id, |p| p.members.push(path.to_string()));
         ready(Ok(()))
     }
     fn remove_member<'a>(&'a self, id: &'a str, path: &'a str) -> BoxFuture<'a, StoreResult<()>> {
-        self.with(id, |p| p.members.retain(|m| m != path));
+        self.with(id, |p| {
+            p.members.retain(|m| m != path);
+            p.included.retain(|repo| repo.path != path);
+            p.source_branches.retain(|fixed| fixed.path != path);
+        });
         ready(Ok(()))
     }
     fn delete<'a>(&'a self, id: &'a str) -> BoxFuture<'a, StoreResult<bool>> {
@@ -164,6 +204,29 @@ impl ProvisioningRulesRepository for InMemoryProvisioning {
         rules: &'a ProvisioningRules,
     ) -> BoxFuture<'a, StoreResult<()>> {
         self.put(scope, scope_id, rules.clone());
+        ready(Ok(()))
+    }
+}
+
+#[derive(Default)]
+pub struct InMemoryDeclaredEnv(Mutex<BTreeMap<EnvOwner, Vec<DeclaredVar>>>);
+
+impl DeclaredEnvRepository for InMemoryDeclaredEnv {
+    fn load<'a>(&'a self, owner: &'a EnvOwner) -> BoxFuture<'a, StoreResult<Vec<DeclaredVar>>> {
+        ready(Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .get(owner)
+            .cloned()
+            .unwrap_or_default()))
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a EnvOwner,
+        vars: &'a [DeclaredVar],
+    ) -> BoxFuture<'a, StoreResult<()>> {
+        self.0.lock().unwrap().insert(owner.clone(), vars.to_vec());
         ready(Ok(()))
     }
 }

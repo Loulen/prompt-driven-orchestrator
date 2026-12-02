@@ -346,7 +346,7 @@ impl RunFiles for Files {
         let root = PathBuf::from("/nowhere").join(run_id);
         RunFilesRoots {
             claude_root: root.clone(),
-            repo_root: root.clone(),
+            run_dir: root.clone(),
             stores: HarnessStores::for_run(false, run_id, &root, &root),
         }
     }

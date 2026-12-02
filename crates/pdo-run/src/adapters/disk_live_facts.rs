@@ -43,6 +43,11 @@ impl DiskLiveFacts {
             .unwrap_or_else(|| self.repo_root.clone())
     }
 
+    /// The Run's own folder (CORE-383), where its transcripts are attributed.
+    fn run_dir(&self, run: &RunState) -> PathBuf {
+        crate::application::paths::run_dir_with(&self.repo_root, run)
+    }
+
     /// Where a Run's cost is read from: the transcripts (the staged home while a
     /// sandboxed Run lives, `~/.claude/projects/` otherwise), the reported
     /// stores, and the price table of the HOST home — prices are an instance
@@ -77,7 +82,7 @@ impl DiskLiveFacts {
             events,
             &projects_root,
             &stores,
-            &self.repo_root(run),
+            &self.run_dir(run),
             &run.run_id,
             &prices,
         )
@@ -88,6 +93,7 @@ impl LiveFacts for DiskLiveFacts {
     fn fill<'a>(&'a self, run: &'a mut RunState, events: &'a [Event]) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let repo_root = self.repo_root(run);
+            let run_dir = self.run_dir(run);
             let (projects_root, stores, prices) = self.cost_sources(run);
             augment_run_state_from_disk(
                 self.runner.as_ref(),
@@ -95,7 +101,10 @@ impl LiveFacts for DiskLiveFacts {
                 events,
                 &projects_root,
                 &stores,
-                &repo_root,
+                RunPlaces {
+                    repo_root: &repo_root,
+                    run_dir: &run_dir,
+                },
                 &prices,
             );
         })
@@ -112,7 +121,7 @@ impl LiveFacts for DiskLiveFacts {
                 events,
                 &projects_root,
                 &stores,
-                &self.repo_root(run),
+                &self.run_dir(run),
                 &run.run_id,
                 &prices,
             )
@@ -199,27 +208,38 @@ pub fn compute_run_loc(
     Some(parse_numstat(&stdout))
 }
 
+/// Where a Run is on disk: its repository (its branch, for the LOC) and its
+/// own folder (its transcripts and its pipeline, CORE-383).
+pub struct RunPlaces<'a> {
+    pub repo_root: &'a Path,
+    pub run_dir: &'a Path,
+}
+
 pub fn augment_run_state_from_disk(
     reads: &dyn Reads,
     run_state: &mut RunState,
     events: &[Event],
     projects_root: &Path,
     stores: &HarnessStores,
-    repo_root: &Path,
+    places: RunPlaces<'_>,
     prices: &PriceTable,
 ) {
+    let RunPlaces { repo_root, run_dir } = places;
     // LOC is independent of the run YAML: the run branch lives in `repo_root`, not
     // the run dir, so a missing/unparseable YAML must not suppress an otherwise-valid
     // LOC — hence computing it before the YAML early-return below. The base is
     // resolved into an owned `String` so the immutable borrow of `run_state` ends
     // before the mutable assignment to `.loc`.
-    let base = run_diff_base(run_state).to_string();
-    run_state.loc = compute_run_loc(reads, repo_root, &run_state.run_id, &base);
+    // CORE-383: a Run sans dépôt has no branch, so no LOC.
+    if !run_state.place.no_repo {
+        let base = run_diff_base(run_state).to_string();
+        run_state.loc = compute_run_loc(reads, repo_root, &run_state.run_id, &base);
+    }
     let breakdown = compute_run_cost_breakdown_cached(
         events,
         projects_root,
         stores,
-        repo_root,
+        run_dir,
         &run_state.run_id,
         prices,
     );
@@ -285,7 +305,7 @@ pub fn augment_run_state_from_disk(
         }
     }
 
-    let yaml_path = run_scoped_pipeline_path(repo_root, &run_state.run_id);
+    let yaml_path = run_scoped_pipeline_path(run_dir);
     let Ok(yaml) = std::fs::read_to_string(&yaml_path) else {
         return;
     };

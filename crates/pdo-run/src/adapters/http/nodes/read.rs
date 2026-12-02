@@ -18,7 +18,6 @@ use crate::application::node::io as node_io_resolver;
 use crate::application::node::launch::snapshot_isolation;
 use crate::application::paths::archived_or_live_artifacts_dir;
 use crate::application::paths::archived_or_live_pipeline_yaml;
-use crate::application::paths::effective_repo_root;
 use crate::Runs;
 use pdo_pipeline::domain::pipeline;
 
@@ -38,10 +37,9 @@ pub(in crate::adapters::http) async fn node_prompt(
         return (StatusCode::NOT_FOUND, "node not found in run").into_response();
     }
 
-    let repo_root = effective_repo_root(&state, &run_state);
-    let working_dir = pdo_session::domain::names::working_dir_for_node(
-        &repo_root,
-        &run_id,
+    let working_dir = crate::application::paths::node_working_dir(
+        &state,
+        &run_state,
         &node_id,
         iter,
         // #653: the prompt file lives wherever the NodeRun works. Read from the
@@ -56,8 +54,11 @@ pub(in crate::adapters::http) async fn node_prompt(
         .join(pdo_session::domain::names::prompt_file_name(&node_id, iter));
     // CORE-388: a NodeRun on a provided Runner read its prompt on that
     // Runner's disk; the daemon keeps a copy beside the Run's worktree.
-    let mirrored =
-        pdo_session::domain::names::mirrored_prompt_path(&repo_root, &run_id, &node_id, iter);
+    let mirrored = pdo_session::domain::names::mirrored_prompt_path(
+        &crate::application::paths::run_dir(&state, &run_state),
+        &node_id,
+        iter,
+    );
 
     match std::fs::read_to_string(&prompt_path).or_else(|_| std::fs::read_to_string(&mirrored)) {
         Ok(content) => (

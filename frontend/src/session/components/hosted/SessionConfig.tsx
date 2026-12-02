@@ -7,6 +7,7 @@ import type { HostedConfig } from "../../model/hostedSession";
 import { choiceOf, configOf } from "../../model/hostedConfig";
 import { useHostedSession } from "../../store/useHostedSession";
 import { useInstanceAgent } from "../../store/useInstanceAgent";
+import { useHostedInherited } from "../../store/useHostedInherited";
 import { errorAlreadyShown } from "../../../shared/http/operations";
 import "./hostedSession.css";
 
@@ -25,7 +26,10 @@ const drafts = new Map<string, string>();
 export default function SessionConfig({ session: id }: { session: string }) {
   const { session, configure } = useHostedSession(id);
   const { profiles } = useAgentProfiles();
-  const { catalog, inherited } = useInstanceAgent();
+  const { catalog, inherited, floor } = useInstanceAgent();
+  // CORE-381: « Inherit » names what the session relaunches on — its Projet, then
+  // your default, then the instance — as the daemon resolves it.
+  const { chain, text } = useHostedInherited(session?.project ?? null, profiles, floor);
   const config = session?.config ?? {};
   const [draft, setDraftState] = useState<string | null>(() => drafts.get(id) ?? null);
   const setDraft = (next: string | null) => {
@@ -70,7 +74,9 @@ export default function SessionConfig({ session: id }: { session: string }) {
         onChange={(choice) => save(configOf(choice, config.prompt, profiles, inherited))}
         profiles={profiles}
         catalog={catalog}
-        inherited={inherited}
+        inherited={chain.combination}
+        inheritedSummary={text.summary}
+        inheritedTitle={text.title}
         label="Agent — hosted session"
         showLabel={false}
         testId="hosted-session-agent"

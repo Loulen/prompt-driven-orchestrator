@@ -34,7 +34,10 @@ pub(super) struct Started {
 /// What the payload is built from.
 pub(super) struct Frozen<'a> {
     pub req: &'a CreateRunRequest,
-    pub target: &'a Target,
+    /// Its repositories; `None` for a Run sans dépôt (CORE-383).
+    pub target: Option<&'a Target>,
+    /// Its own folder, decided by the Racine des Runs (CORE-383).
+    pub run_dir: &'a std::path::Path,
     pub launchable: &'a Launchable,
     pub provisioning_rules: &'a [ScopedRules],
     pub sandbox: &'a Sandbox,
@@ -53,6 +56,7 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
     let Frozen {
         req,
         target,
+        run_dir,
         launchable,
         provisioning_rules,
         sandbox,
@@ -92,14 +96,34 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
     }
     // Persist the canonical (trimmed, validated) path, never the raw field. Historical
     // events keep their legitimate `null`; the read side resolves those (ADR-0033).
-    run_payload["target_repo"] = serde_json::json!(target.run_repo_root.to_string_lossy());
+    //
+    // CORE-383: a Run sans dépôt writes none, and says it is one; its run dir
+    // is always written, any other Run's only when the Racine des Runs moved
+    // it out of `<target_repo>/.pdo/runs/<id>/` (every other payload keeps its
+    // historical shape, and is read at that default).
+    match target {
+        Some(target) => {
+            run_payload["target_repo"] = serde_json::json!(target.run_repo_root.to_string_lossy());
+            let default = pdo_workspace::domain::worktree_layout::default_run_dir(
+                &target.run_repo_root,
+                run_id,
+            );
+            if run_dir != default {
+                run_payload["run_dir"] = serde_json::json!(run_dir.to_string_lossy());
+            }
+        }
+        None => {
+            run_payload["no_repo"] = serde_json::json!(true);
+            run_payload["run_dir"] = serde_json::json!(run_dir.to_string_lossy());
+        }
+    }
     // ADR-0087: the Projet the Run is launched in, recorded once. Written even
     // when `null` (no Projet): a `run_started` without the key predates the
     // record, and only those get the one migration of the existing Runs.
     run_payload["project_id"] = serde_json::json!(project);
     // Carry the frozen secondary pins ONLY when there is at least one, so a mono-repo
     // Run's payload stays byte-identical to the historical shape.
-    if !target.secondary_pins.is_empty() {
+    if let Some(target) = target.filter(|t| !t.secondary_pins.is_empty()) {
         run_payload["target_repos"] = serde_json::json!(target.secondary_pins);
     }
     // Carry the RESOLVED isolation mode only when it is NOT `off`, so `off` payloads
@@ -129,7 +153,7 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
             run_payload["sandbox_image"] = serde_json::json!(image);
         }
     }
-    if let Some(ref branch) = target.source_branch {
+    if let Some(branch) = target.and_then(|t| t.source_branch.as_ref()) {
         run_payload["source_branch"] = serde_json::json!(branch);
     }
     // #804 / ADR-0070 §1: the Trigger fire could not refresh the remotes before
@@ -330,6 +354,11 @@ pub(super) async fn run_started(state: &Runs, frozen: Frozen<'_>) -> Started {
         .any(|scoped| !scoped.rules.is_empty())
     {
         run_payload["provisioning_rules"] = serde_json::json!(provisioning_rules);
+    }
+    // CORE-382: the Run layer's names and plain values; never a secret's value.
+    if !req.env.is_empty() {
+        run_payload["env"] =
+            serde_json::json!(pdo_workspace::domain::declared_env::masked(&req.env));
     }
 
     // `mut`: the skill delivery below (#672) appends `skipped_skills` once the

@@ -19,7 +19,7 @@ fn target(root: PathBuf, latest_iter: bool, terminal: bool) -> PaneTarget {
         terminal,
         pending: false,
         interrupted: false,
-        repo_root: root,
+        run_dir: root,
     }
 }
 
@@ -72,7 +72,7 @@ async fn a_live_session_is_captured() {
 #[tokio::test]
 async fn a_terminal_iteration_serves_its_snapshot_and_is_never_resurrected() {
     let root = tempfile::tempdir().unwrap();
-    let snapshot = pane_snapshot_path(root.path(), RUN, "worker", 1);
+    let snapshot = pane_snapshot_path(root.path(), "worker", 1);
     std::fs::create_dir_all(snapshot.parent().unwrap()).unwrap();
     std::fs::write(&snapshot, "the last screen").unwrap();
     let (uc, panes) = read_pane(
@@ -120,7 +120,7 @@ async fn a_dead_latest_session_is_resumed_once_authorized() {
 #[tokio::test]
 async fn an_interrupted_node_serves_its_snapshot_and_is_never_resumed() {
     let root = tempfile::tempdir().unwrap();
-    let snapshot = pane_snapshot_path(root.path(), RUN, "worker", 1);
+    let snapshot = pane_snapshot_path(root.path(), "worker", 1);
     std::fs::create_dir_all(snapshot.parent().unwrap()).unwrap();
     std::fs::write(&snapshot, "the screen before the incident").unwrap();
     let host = Host::allowing();
@@ -231,7 +231,7 @@ async fn every_reattach_outcome_is_rendered_for_the_operator() {
 #[tokio::test]
 async fn a_script_node_without_resume_falls_back_to_its_snapshot() {
     let root = tempfile::tempdir().unwrap();
-    let snapshot = pane_snapshot_path(root.path(), RUN, "worker", 1);
+    let snapshot = pane_snapshot_path(root.path(), "worker", 1);
     std::fs::create_dir_all(snapshot.parent().unwrap()).unwrap();
     std::fs::write(&snapshot, "script output").unwrap();
     let (uc, _) = read_pane(

@@ -1,32 +1,43 @@
 /**
- * Settings › Sandbox & worktrees: the default sandbox (instance form), the staging profiles
- * and the instance's worktree provisioning (each saved at once).
+ * Settings › Sandbox & worktrees: the Runs root and the default sandbox (instance form), the
+ * staging profiles and the instance's worktree provisioning (each saved at once).
  */
 
+import type { ReactNode } from "react";
 import type { SettingsSection } from "../../model/settingsCategories";
+import { previewRepoName } from "../../model/runsRootPreview";
 import { defaultSandboxSourceNote } from "../../model/sourceNotes";
+import type { Project } from "../../../workspace/model/project";
 import StagingProfilesPanel from "../../../sandbox/components/StagingProfilesPanel";
 import { SettingRow } from "./fields";
 import type { FormSectionProps } from "./GeneralSections";
 import ProvisioningRows from "./ProvisioningRows";
+import RunsRootSection from "./RunsRootSection";
 import Section from "./Section";
 
 export default function SandboxSections({
   sections,
-  values,
-  settings,
-  dirty,
-  setField,
+  form,
+  loading,
   missingDefaultProfile,
   onProfilesChanged,
-}: Omit<FormSectionProps, "section"> & {
+  projects,
+}: {
   sections: SettingsSection[];
+  /** The instance form, once `GET /settings` answered: until then, the whole page waits. */
+  form: Omit<FormSectionProps, "section"> | null;
+  loading: ReactNode;
   missingDefaultProfile: boolean;
   onProfilesChanged: () => void;
+  /** CORE-383: the Projets, whose first repository the Runs root's preview names. */
+  projects: Project[];
 }) {
+  if (!form) return loading;
+  const { values, settings, dirty, setField } = form;
   return (
     <>
-      <Section section={sections[0]}>
+      <RunsRootSection section={sections[0]} {...form} repoName={previewRepoName(projects)} />
+      <Section section={sections[1]}>
         {/* Default sandbox (#410/#432): options are DATA — `off` plus the instance's
             staging profiles — and a stored name can dangle. A `PDO_DEFAULT_SANDBOX` naming
             a vanished profile is only visible here (the daemon's `reason`). */}
@@ -66,13 +77,13 @@ export default function SandboxSections({
         </SettingRow>
       </Section>
       <StagingProfilesPanel
-        section={sections[1]}
+        section={sections[2]}
         home={settings.home ?? null}
         // Refetch `GET /settings` so the Default-sandbox select above sees the new name list
         // (and a freshly dangling `reason`) without a reopen, and tell New Run the same.
         onChanged={onProfilesChanged}
       />
-      <ProvisioningRows section={sections[2]} />
+      <ProvisioningRows section={sections[3]} />
     </>
   );
 }

@@ -25,6 +25,9 @@ async fn a_run_reads_the_stored_defaults_and_the_profiles_fresh() {
     let settings = RunInstanceSettings {
         config: Arc::new(SqliteInstanceConfig::new(db.clone())),
         profiles: Arc::new(SqliteAgentProfiles::new(db.clone())),
+        actor_defaults: Arc::new(pdo_settings::adapters::sqlite::SqliteActorDefaults::new(
+            db.clone(),
+        )),
     };
     instance_config::update(
         &db,

@@ -55,6 +55,11 @@ pub fn parse_pipeline(yaml: &str) -> Result<ParseResult, ParseError> {
     // the document is rewritten only when it is saved (or by `pdo migrate`).
     convert_legacy_ports(&mut raw);
 
+    // CORE-382: a node's declared variables never redefine the core's.
+    if let Some(refusal) = super::node_env::refusal(&raw) {
+        return Err(ParseError::InvalidField(refusal));
+    }
+
     let mut pipeline: PipelineDef = serde_yaml::from_value(raw.clone())?;
 
     for node in &mut pipeline.nodes {

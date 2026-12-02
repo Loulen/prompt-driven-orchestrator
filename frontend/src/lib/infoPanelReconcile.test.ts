@@ -107,3 +107,13 @@ describe("toolbar panel buttons (#938)", () => {
     expect(toggleInfoTab({ open: true, tab: "manager" }, run)).toEqual({ open: false, tab: "manager" });
   });
 });
+
+describe("resolveInfoTab on a Run without repository (CORE-383)", () => {
+  it("falls back to Info for Diff, keeps the other Run tabs", () => {
+    const ctx = { hasRun: true, hasAssistant: false, noDiff: true };
+    expect(resolveInfoTab("diff", ctx)).toBe("info");
+    expect(resolveInfoTab("repositories", ctx)).toBe("repositories");
+    expect(resolveInfoTab("manager", ctx)).toBe("manager");
+    expect(resolveInfoTab("diff", { hasRun: true, hasAssistant: false })).toBe("diff");
+  });
+});

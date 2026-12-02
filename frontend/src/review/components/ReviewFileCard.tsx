@@ -5,12 +5,12 @@ import type { DiffFile } from "../../shared/generated/DiffFile";
 import type { ReviewSide } from "../../shared/generated/ReviewSide";
 import { fetchRunFileAtRef } from "../../run/api/artifacts";
 import { fileHunks, filePath, langOf } from "../../run/model/runRefs";
-import type { RefPair, ViewMode } from "../../run/model/runRefs";
-import type { Anchor } from "../model/drafts";
+import type { ViewMode } from "../../run/model/runRefs";
+import type { Anchor, ReviewScope } from "../model/drafts";
 import type { ReviewEntry } from "../model/entries";
 import { stateCounts } from "../model/commentStatus";
 import { anchorCssOf, extendDataOf, orphanDraftsOf } from "../model/fileComments";
-import { wipKey } from "../model/drafts";
+import { repoOf, wipKey } from "../model/drafts";
 import { entryAt } from "../model/entries";
 import type { ReviewCommentsApi } from "../model/commentsApi";
 import CommentEditor from "./CommentEditor";
@@ -58,7 +58,8 @@ import ReviewFileHeader from "./ReviewFileHeader";
 interface Props {
   runId: string;
   file: DiffFile;
-  pair: RefPair;
+  /** The pair on display, in its repository (CORE-384). */
+  pair: ReviewScope;
   view: ViewMode;
   collapsed: boolean;
   onToggle: () => void;
@@ -114,17 +115,18 @@ export default function ReviewFileCard({
   // The page keys each card by (pair, path): a pair change remounts the card,
   // so the lazily fetched content never survives the refs it was fetched at.
 
+  const repo = repoOf(pair);
   const load = useCallback(() => {
     if (!hasBody) return;
     setContents({ kind: "loading" });
     const wantOld = file.old_path && file.status !== "added";
     const wantNew = file.new_path && file.status !== "deleted";
-    const oldP = wantOld ? fetchRunFileAtRef(runId, file.old_path!, pair.from) : Promise.resolve(null);
-    const newP = wantNew ? fetchRunFileAtRef(runId, file.new_path!, pair.to) : Promise.resolve(null);
+    const oldP = wantOld ? fetchRunFileAtRef(runId, file.old_path!, pair.from, ...(repo ? [repo] : [])) : Promise.resolve(null);
+    const newP = wantNew ? fetchRunFileAtRef(runId, file.new_path!, pair.to, ...(repo ? [repo] : [])) : Promise.resolve(null);
     Promise.all([oldP, newP])
       .then(([o, n]) => setContents({ kind: "ready", old: o, new: n }))
       .catch(() => setContents({ kind: "failed" }));
-  }, [hasBody, runId, file.old_path, file.new_path, file.status, pair.from, pair.to]);
+  }, [hasBody, runId, file.old_path, file.new_path, file.status, pair.from, pair.to, repo]);
 
   // Fetch when the card first becomes visible (and only while expanded).
   useEffect(() => {

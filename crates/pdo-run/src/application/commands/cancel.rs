@@ -39,7 +39,7 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
         }
     }
 
-    let repo_root = effective_repo_root(&state, &run_state);
+    let run_dir = crate::application::paths::run_dir(&state, &run_state);
     let sandboxed = !run_state.sandbox.is_off();
     let mut stopped = Vec::new();
     for (node_id, node) in &run_state.nodes {
@@ -47,7 +47,7 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
             continue;
         }
         // The pane is captured before the session dies, as the Stop button does.
-        reap_node_session(&state, &repo_root, &run_id, node_id, node.iter, sandboxed);
+        reap_node_session(&state, &run_dir, &run_id, node_id, node.iter, sandboxed);
         let result = node_primitives::stop_node(&node_primitives::StopNodeParams {
             run_id: &run_id,
             node_id,

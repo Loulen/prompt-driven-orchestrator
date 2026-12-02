@@ -14,6 +14,153 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.105.0
+
+- Your default agent profile: Settings › Agents opens on a new "My default" section (chip
+  "Yours"), where you choose one of the instance's named profiles, or "None · inherit the
+  instance". It applies to your Runs when neither the Run nor its Project names a profile, to the
+  Runs of the Triggers you edited last, and to the hosted sessions you open: the chain is now
+  Instance < You < Project < Run < Node, the first tier that names a profile supplying harness,
+  model and effort. It follows you from one device to another, and a change reaches the nodes
+  started after it, never a started one. A deleted profile reads `deleted` in the selector and
+  the next tier applies. The instance's own row is renamed "Instance default".
+- New Run: the Agent field stays "Inherit" and says what it inherits ("cheap (your default)",
+  "all_purpose (project)"), with a line under it and the whole chain in its tooltip, your default
+  named there even when the Project wins; your default deleted, the line turns amber and the
+  instance applies. The footer names the profile. The support agent's window opens on your
+  default when you have no last choice, and its footer says what Enter opens (the last choice,
+  your default agent, or the agent shown).
+- Inspector › Config: an Agent section shows the profile a node was launched on, the tier that
+  supplied it (`Actor` for your default) and the resolved harness · model · effort. Runs started
+  before read back with their harness alone.
+- Hosted sessions an extension opens without naming a harness now resolve by the full chain
+  (Project, the default of who opens or relaunches them, the instance), model and effort
+  included; a model or an effort the extension gives still applies. Their "Configuration" panel
+  says so ("Inherit · cheap (your default)", "all_purpose (project)"), their header shows the
+  harness the chain gives.
+- New seams: `GET`/`PUT /actors/me/agent-default` (`{ profile_id }`, an unknown profile refused
+  with a 400, only a person keeps one); the `NodeStarted` payload's `agent_tier` and
+  `agent_profile_id`, and `NodeState.agent` (`{ tier, profile_id, model, effort }`); the tier
+  `actor` of the agentic-profile chain.
+- Runs root (Settings › Sandbox & worktrees, first section; `runs_root` in `GET`/`PUT /settings`
+  and `pdo settings set runs_root=<path>`): where a new Run's folders go, its worktree,
+  sub-worktrees, snapshots and copy of its pipeline. Empty, as before, in the repository
+  (`<repo>/.pdo/runs/<id>/`); set (an absolute path or one under `~/`), under
+  `<root>/<repository name>/<id>/`, with a preview of the paths under the field. The root is read
+  when the Run is created and the Run keeps its folder, frozen in its state (`run_dir`): changing
+  the root moves no Run, and teardown, Review, LOC and Diff read that folder, as do the purge of
+  its build caches, the disk health and an extension's `Host::run_worktree`. `.pdo/pipelines/`
+  stays in the repository. A Run assigned to a Runner an extension provides keeps its folder in
+  its repository, where the daemon mirrors that Runner's workspace.
+- Run without repository: New Run › Repo › No repository (its last option), `POST /runs`
+  `no_repo: true`, `pdo run create --no-repo --project <id>`. Its nodes work in a `work/` folder
+  of the Run (under the Runs root, else `~/.pdo/runs/<id>/`), with no git: no branch, commit,
+  merge-back, Diff nor Review, only its artifacts remain; a node's git command fails as outside a
+  repository. It is launched in a Project, mandatory (400 without one), and names no repository
+  nor branch (400 otherwise). A creation that names no repository and does not ask for
+  `no_repo` is still refused, as before.
+  Its run state carries `no_repo: true`; its Diff and Review tabs are absent, and its refs, diff
+  and Review routes answer `409 run_without_repository`, one JSON body and one sentence for all,
+  raw diff included (`pdo review diff|repos` say it has no repository; its Review page, reached
+  by its address, says so too, without asking for refs nor showing a pair to pick). Its Info panel
+  reads "Repo: no repository"; the disk health and the reapable Runs name no repository for it
+  (`effective_repo` empty, "(no repository)" in `pdo disk`), never the daemon's folder. It is
+  never offered to a Runner an extension provides: it runs on the embedded one.
+- Declared environment variables: name = value pairs posed in the environment of a Run's
+  sessions, agents and scripts alike, on four layers merged by name at each session's launch:
+  the instance (Settings › General › Environment variables) < the Project (Edit project ›
+  Environment) < the Run (New Run › Env, `POST /runs` `env`, `pdo run create --env NAME=VALUE`) <
+  the node (its `env:` key in the pipeline YAML). A value may cite `{run_id}`, `{node_id}`,
+  `{iter}`, `{run_dir}`, `{worktree}` and `{repo}`, replaced for each session
+  (`CARGO_TARGET_DIR={run_dir}/target`). `PATH`, `HOME` and `PDO_*` are refused with a 400 naming
+  the variable, at every layer (a node's `env` that names one is a pipeline that does not parse).
+  A value marked secret (the eye) is stored and given to the sessions, never read back: the API,
+  the CLI and the UI mask it. Values reach the session by its launch file, never a command line.
+  A change only reaches the sessions launched after it; the inspector's Config tab
+  shows, under Environment, what a node received at spawn, with its layer, a long value wrapped
+  whole. An inherited variable redefined in Edit project keeps its `+`, which goes to the
+  redefinition.
+- New seams: `GET`/`PUT /settings/env` and `/projects/{id}/env` (`[{ name, value, secret }]`, the
+  whole layer replaced; a secret sent with a `null` value keeps the one stored), `pdo settings env`
+  and `pdo project env <id>` (`--file` replaces), `POST /runs`' `env`, the node's `env` key, and
+  the `NodeStarted` payload's `declared_env` (`NodeState.declared_env`). A declared variable wins
+  over an extension's `node_env` / `session_env` of the same name.
+- Review of several repositories: a Run that writes in writable secondary repositories is reviewed
+  one repository at a time. A selector before the refs (repository icon, name, `1/2`) lists the
+  primary and each writable secondary with its role, its changed files and its comments; a
+  read-only secondary is not reviewed (the tooltip names it). Changing repository changes the file
+  tree, the diff, the refs (`origin/<branch>` by default, the fork point, the snapshot's commits
+  as "Run tip", its working tree) and the comment count of the header; the URL carries
+  `?repo=<alias>`. A Run of one repository shows no selector. The Diff tab of the inspector has
+  the same selector.
+- Review comments are anchored in their repository: each row of COMMENTS carries a grey line
+  `repository · file:line`, those of another repository stay listed, greyed, and a click opens
+  their repository. Comments written before stay on the primary. The message sent to the manager
+  lists the repositories with their folder and names the repository of each comment. The send
+  bar holds the drafts of every repository: a draft of another repository shows its chip as
+  `repository · file:line`, which opens it, and "Send all to manager" sends it with the others.
+- New seams: `GET /runs/<id>/review/repos`; a `repo` query on `GET /runs/<id>/refs`,
+  `/runs/<id>/diff/structured`, `/runs/<id>/file` and `/runs/<id>/review/comments`; `repo` on a
+  sent comment (`review_comment_sent`) and on the send's input. Kit: `Select` gains `meta` (muted
+  text after the value in the trigger) and `title`.
+- Settings › Projects: each repository of a Project has a Role, chosen in a menu on its row in
+  place of the "default" chip and "Make default": Primary (the target New Run preselects, one
+  per Project; the former one becomes Included · read-write), Included · read-write, Included ·
+  read-only, or Not included. The repository list gains its column heads (Repository, Role,
+  Remote). An existing Project includes nothing and launches as before.
+- New Run: the primary repository's chip says `primary`; the repositories the Project includes by
+  default are checked under "Also", each with a Read-write / Read-only menu that changes this Run
+  only, with a note "Checked from <Project>'s defaults (Settings › Projects)". The footer counts
+  the extra repositories (`shop-web@main +2 repos`).
+- `POST /runs` and `pdo run create --project <id>` without a repository launch on the Project's
+  launch defaults, exactly what New Run prechecks: its primary, then its included repositories in
+  their mode. A repository given wins. A Project without a repository is refused with a 400 that
+  names it.
+- New seams: `PATCH /projects/{id}/members` (`{ path, role }`, role `primary`,
+  `included_read_write`, `included_read_only` or `not_included`; the primary cannot be demoted)
+  and `pdo project member role <id> <path> <role>`; the Project's wire form gains `included`
+  (`[{ path, read_only }]`, absent when none), which `pdo project show` prints.
+- New Run opened prefilled by an extension (`openNewRun`): each field given wears a ruby edge until
+  its first modification, the focus goes to the Pipeline, which stays empty (no default Pipeline,
+  Run waits for it), and a repository given replaces the Project's defaults. Without a prefill,
+  nothing changes.
+- Extension UI API (a minor): `NewRunPrefill.origin`, a short text shown in a chip beside the
+  Project (cut, whole in its tooltip), never recorded on the Run. The test extension's `new-run`
+  page sets it.
+- A Run whose launch names no branch starts from the remote: the branch its repository fixes in
+  the Project (cut from its tracking ref, `origin/develop`), else the default branch of the remote
+  (`origin/HEAD`, e.g. `origin/main`), fetched by the daemon just before the cut; without a remote,
+  the local HEAD's branch, which the Run names as its source, saying why ("Started on the local
+  HEAD · no remote"). It holds for New
+  Run, `POST /runs`, `pdo run create --project` and each secondary repository. A branch chosen by
+  hand is still cut as it is, without a fetch; a Trigger keeps its branch, and a Run created from a
+  node session its fetch-free cut.
+- New Run: the Branch field opens on the default (`origin/main`, a globe, `default`), with
+  "Fetching origin…" while the form fetches; how fresh it is and how many commits it has over your
+  local branch are on hover. The quick pick lists it first, under Default, then the local branches,
+  "cut as they are"; each row shows its tip's subject and age. Without a remote: a disk, the local branch and an amber `local` chip, the
+  reason on hover.
+- Settings › Projects: a Source branch column, "remote default" unless a branch is fixed for the
+  repository by exception (`develop`); the Runs' own `pdo/run-…` branches are not offered. A
+  repository without a remote reads its local HEAD instead (`main · local`).
+- Review: the source side opens on `origin/<source branch>` as it is at the moment of the Review,
+  compared like a pull request (from the merge base); the fork point and the local branch stay in
+  the list, under one Other group, which opens on a line saying what the remote source is; the
+  reset button names the refs as the pickers do (`origin/main → Working tree`), behind an arrow
+  that says it goes back. A Run without a tracking branch opens on its fork point as before. The
+  details of the Branch field, the Review's ref pickers and the Agent field's chain show in the
+  design system's tooltip instead of the browser's (kit: `TextTooltip`, one fact per line).
+- New seams: `PATCH /projects/{id}/members` also takes `source_branch` (a branch, or `null` back to
+  the remote's default; `role` becomes optional, a body naming neither is a 400), and
+  `pdo project member branch <id> <path> [<branch>|--clear]`; the Project's wire form gains
+  `source_branches` (`[{ path, branch }]`, absent when none), which `pdo project show` prints.
+  `GET /repos/branches`, `POST /repos/fetch` and `POST /repos/fast-forward` answer
+  `default_source` (`{ name, kind: remote|fixed|local_head, local, ahead_of_local,
+  last_commit_at, last_commit_subject }`), read from
+  the branch given in `?fixed=`. `GET /runs/{id}/refs` lists `upstream` and `source` (the local
+  branch) and makes `upstream` the `default_from` when it resolves; a Run cut on the default
+  branch records it as its `source_branch` (`origin/main`).
+
 ## 2.104.0
 
 - Dates: one Date relative across the interface, the exact instant on hover. A Run's row ends on

@@ -46,6 +46,10 @@ pub struct AgentProfileReferents {
     pub triggers: Vec<TriggerReferent>,
     pub pipelines: Vec<PipelineReferent>,
     pub runs: Vec<serde_json::Value>,
+    /// CORE-381: how many Actors chose it as their Défaut. A delete leaves
+    /// their choice in place (it reads `deleted`); their executions resolve at
+    /// the next tier.
+    pub actor_defaults: usize,
 }
 
 #[cfg(test)]

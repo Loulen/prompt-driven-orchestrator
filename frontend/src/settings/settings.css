@@ -869,14 +869,66 @@
   .set-rrow__path {
     flex: 1 1 auto;
   }
-  /* The remote gives way first, down to a few characters: the repository's
-     name stays whole. */
+  /* The Rôle de dépôt: a small menu at a fixed width, so the column lines up. */
+  .set-rrow__role {
+    flex: none;
+    width: 168px;
+  }
+  .set-rrow__role .d-sel {
+    width: 100%;
+  }
+  /* The source branch (CORE-380): the remote's default unless one is fixed. */
+  .set-rrow__branch {
+    flex: none;
+    width: 150px;
+  }
+  .set-rrow__branch .d-sel {
+    width: 100%;
+  }
+  /* The column heads above the repositories. */
+  .set-rrow--head {
+    height: auto;
+    padding-block: var(--g-1);
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .set-rrow--head:hover {
+    background: none;
+  }
+  .set-rrow--head .set-rrow__path {
+    padding-left: calc(13px + var(--g-3));
+  }
+  /* A Projet's repositories are a table: the path and the remote share what
+     the fixed columns leave, three parts to one, so their widths depend on the
+     row's width alone, never on what a row holds: the Role and Source branch
+     columns line up from one row to the next (and under their heads), and the
+     path keeps the room it is read by. */
+  .set-pdet__repos .set-rrow__path {
+    flex: 3 1 0;
+    min-width: 0;
+  }
   .set-rrow__remote {
-    flex: 0 1000 34%;
-    min-width: 14ch;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 40ch;
     color: var(--text-3);
     font-size: var(--fs-xs);
     text-align: right;
+  }
+  /* Where « +N » (the other Projets holding it) goes, held on every row. */
+  .set-rrow__also {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    width: 28px;
+  }
+  .set-rrow__act {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    width: var(--h-control-sm);
   }
   /* Too narrow for both: the remote goes to the row's tooltip. */
   @container set-repos (max-width: 560px) {
@@ -1148,5 +1200,63 @@
     padding-top: var(--g-2);
     color: var(--text-3);
     font-size: var(--fs-xs);
+  }
+  /* Runs root (CORE-383): where a new Run's folder goes, read under the field. */
+  .set-paths {
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-1);
+  }
+  .set-paths__line {
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
+    min-width: 0;
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+  }
+  .set-paths__line svg {
+    flex: none;
+  }
+  .set-paths__path {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-family: var(--font-code);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@layer components {
+  /* Settings › Agents › My default (CORE-381). */
+  .set-mydef__applies {
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+  }
+  .set-mydef__chain {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-2);
+  }
+  /* The profile's name stays whole; its summary gives way first. */
+  .set-mydef__pick .d-sel__val {
+    flex: 0 1 auto;
+  }
+  .set-mydef__pick .d-sel__meta {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .set-mydef__you {
+    border: 1px solid var(--primary);
+    color: var(--text);
+  }
+  /* A deleted profile: only `deleted`, in amber, its detail on hover. */
+  .set-mydef--deleted .d-sel__val {
+    color: var(--color-st-await);
   }
 }

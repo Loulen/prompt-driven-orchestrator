@@ -23,6 +23,7 @@ use crate::application::paths::{
 };
 use crate::domain::projection::project;
 use crate::Runs;
+use pdo_workspace::domain::worktree_layout::default_run_dir;
 
 impl Runs {
     /// `GET /runs/{run_id}/pipeline`: the pipeline a Run runs (or ran), its
@@ -37,7 +38,7 @@ impl Runs {
         };
         let yaml_path = match &run_state {
             Some(rs) => archived_or_live_pipeline_yaml(state, rs, run_id),
-            None => run_scoped_pipeline_path(&state.repo_root, run_id),
+            None => run_scoped_pipeline_path(&default_run_dir(&state.repo_root, run_id)),
         };
         let yaml = match std::fs::read_to_string(&yaml_path) {
             Ok(y) => y,
@@ -59,7 +60,7 @@ impl Runs {
 
         let prompts_dir = match &run_state {
             Some(rs) => archived_or_live_prompts_dir(state, rs, run_id),
-            None => run_scoped_prompts_dir(&state.repo_root, run_id),
+            None => run_scoped_prompts_dir(&default_run_dir(&state.repo_root, run_id)),
         };
         let mut prompts: HashMap<String, String> = HashMap::new();
         if prompts_dir.is_dir() {
@@ -107,7 +108,7 @@ async fn run_pipeline_for_export(
         .and_then(|events| project(&events));
     let yaml_path = match &run_state {
         Some(run) => archived_or_live_pipeline_yaml(state, run, run_id),
-        None => run_scoped_pipeline_path(&state.repo_root, run_id),
+        None => run_scoped_pipeline_path(&default_run_dir(&state.repo_root, run_id)),
     };
     let yaml = std::fs::read_to_string(&yaml_path)
         .map_err(|_| Box::new((StatusCode::NOT_FOUND, "run pipeline not found").into_response()))?;
@@ -122,7 +123,7 @@ async fn run_pipeline_for_export(
     })?;
     let prompts_dir = match &run_state {
         Some(run) => archived_or_live_prompts_dir(state, run, run_id),
-        None => run_scoped_prompts_dir(&state.repo_root, run_id),
+        None => run_scoped_prompts_dir(&default_run_dir(&state.repo_root, run_id)),
     };
     Ok((
         parsed.pipeline,

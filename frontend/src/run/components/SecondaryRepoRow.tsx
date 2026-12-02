@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GitBranch, Trash2 } from "lucide-react";
-import { IconButton } from "../../shared/ui/kit";
+import { IconButton, Select, type SelectOption } from "../../shared/ui/kit";
 import MidPath from "../../shared/ui/MidPath";
 import { tildify } from "../../lib/homePath";
 import { validateRepo } from "../../workspace/api/repos";
@@ -23,6 +23,12 @@ export interface SecondaryRepo {
   fromProject?: boolean;
 }
 
+/** The access of a Projet's repository in this Run (ADR-0047). */
+const MODES: SelectOption<"rw" | "ro">[] = [
+  { value: "rw", label: "Read-write" },
+  { value: "ro", label: "Read-only" },
+];
+
 interface Props {
   index: number;
   repo: SecondaryRepo;
@@ -37,6 +43,11 @@ interface Props {
   inProject?: boolean;
   /** After the path of a Projet's line: the other Projets that hold it. */
   also?: ReactNode;
+  /**
+   * The branch the Projet fixes for this repository, if any (ADR draft-la-
+   * branche-source-par-defaut-est-distante): its default base branch.
+   */
+  fixedBranch?: string;
 }
 
 /**
@@ -60,6 +71,7 @@ export default function SecondaryRepoRow({
   home,
   inProject = false,
   also,
+  fixedBranch,
 }: Props) {
   const [branchOpen, setBranchOpen] = useState(false);
   // CORE-5, CORE-205: the loupe greyed, with why, when the disk may not be browsed.
@@ -71,6 +83,7 @@ export default function SecondaryRepoRow({
   // primary field — from the same hook, so the two cannot drift (#571's lesson).
   const {
     branches,
+    defaultSource,
     loading: branchesLoading,
     lastFetchAt,
     fetchError,
@@ -110,13 +123,15 @@ export default function SecondaryRepoRow({
           return;
         }
         onChange(index, { valid: true });
-        const list = await load(path.trim());
-        if (cancelled || !list) return;
+        const answer = await load(path.trim(), fixedBranch);
+        if (cancelled || !answer) return;
+        const list = answer.branches;
         // Seed the base branch when the held value is not one THIS repo has
-        // (mirror of the primary's #454 membership test, now on `name`). The
-        // default is locality-aware (#571): never a remote while a local exists.
+        // (mirror of the primary's #454 membership test, now on `name`): the
+        // repository's default branche source, the remote's default after the
+        // fetch, the same the daemon would cut from.
         if (list.length > 0 && !list.some((b) => b.name === repo.baseBranch)) {
-          const def = pickDefaultBranch(list);
+          const def = pickDefaultBranch(list, answer.default_source);
           if (def) onChange(index, { baseBranch: def });
         }
       } catch {
@@ -135,8 +150,9 @@ export default function SecondaryRepoRow({
     };
     // `onChange` is stable (parent useCallback) and `repo.baseBranch` is only read
     // to decide re-seeding — depending on it would re-run on every keystroke.
+    // `fixedBranch`: another Projet fixes another default, read again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, index]);
+  }, [path, index, fixedBranch]);
 
   if (inProject) {
     // ADR-0087: one of the Projet's repositories, checked — its path is the
@@ -154,7 +170,15 @@ export default function SecondaryRepoRow({
           <MidPath path={tildify(path, home)} className="ln-secrow__path" />
           {also}
           <span className="ln-grow" />
-          <AccessSeg index={index} readOnly={repo.readOnly} onChange={(readOnly) => onChange(index, { readOnly })} prefix="project-repo" />
+          <span className="ln-secrow__mode" data-testid={`project-repo-mode-${index}`} data-read-only={repo.readOnly}>
+            <Select<"rw" | "ro">
+              size="sm"
+              value={repo.readOnly ? "ro" : "rw"}
+              options={MODES}
+              label={`Access of ${path} in this Run`}
+              onChange={(mode) => onChange(index, { readOnly: mode === "ro" })}
+            />
+          </span>
           <button
             type="button"
             onClick={() => setBranchOpen((o) => !o)}
@@ -173,6 +197,7 @@ export default function SecondaryRepoRow({
             value={repo.baseBranch}
             onChange={(branch) => onChange(index, { baseBranch: branch })}
             branches={branches}
+            defaultSource={defaultSource}
             loading={branchesLoading}
             fetching={fetching}
             lastFetchAt={lastFetchAt}
@@ -222,6 +247,7 @@ export default function SecondaryRepoRow({
           value={repo.baseBranch}
           onChange={(branch) => onChange(index, { baseBranch: branch })}
           branches={branches}
+          defaultSource={defaultSource}
           loading={branchesLoading}
           fetching={fetching}
           lastFetchAt={lastFetchAt}
@@ -250,7 +276,7 @@ function AccessSeg({
   index: number;
   readOnly: boolean;
   onChange: (readOnly: boolean) => void;
-  prefix: "secondary" | "project-repo";
+  prefix: "secondary";
 }) {
   return (
     <div className="d-seg d-seg--sm ln-access" role="radiogroup" aria-label="Access">

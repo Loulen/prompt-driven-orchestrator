@@ -15,6 +15,9 @@ pub async fn node_diff(state: &Runs, run_id: String, node_id: String) -> Respons
         Ok(t) => t,
         Err(resp) => return *resp,
     };
+    if let Some(refusal) = crate::application::refs::without_repository(&run_state) {
+        return refusal;
+    }
 
     let node = match run_state.nodes.get(&node_id) {
         Some(n) => n,

@@ -14,7 +14,6 @@ use crate::application::events::load_projected;
 use crate::application::gesture;
 use crate::application::node::reap::reap_node_session;
 use crate::application::operations::on_node;
-use crate::application::paths::effective_repo_root;
 use crate::application::scheduler::advance as run_advance;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::supervision::detach_terminal_tail;
@@ -95,7 +94,7 @@ impl Runs {
 
         // Same self-cancellation window as `node_done`: the reap kills `pdo skip`'s own
         // session, so inline the `RunSkipped` append below could be silently dropped.
-        let repo_root = effective_repo_root(state, &pre_run_state);
+        let run_dir = crate::application::paths::run_dir(state, &pre_run_state);
         let tail_state = state.clone();
         let tail_run = run_id.clone();
         let tail_node = node_id.clone();
@@ -104,7 +103,7 @@ impl Runs {
         detach_terminal_tail("node_skip", state.clone(), run_id, node_id, async move {
             reap_node_session(
                 &tail_state,
-                &repo_root,
+                &run_dir,
                 &tail_run,
                 &tail_node,
                 iter,

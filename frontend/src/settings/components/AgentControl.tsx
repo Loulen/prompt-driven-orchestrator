@@ -10,7 +10,7 @@ import ModelPicker from "../../harness/components/ModelPicker";
 import EffortPicker from "../../harness/components/EffortPicker";
 import HarnessLogo from "../../harness/components/HarnessLogo";
 import { AnchoredPanel } from "../../shared/ui/kit/layer";
-import { Button } from "../../shared/ui/kit";
+import { Button, TextTooltip } from "../../shared/ui/kit";
 import { combinationLabel, resolveAgentChoice } from "../model/agentProfiles";
 import { profileLabel } from "../model/profileNames";
 
@@ -31,6 +31,8 @@ export default function AgentControl({
   label = "Agent",
   showLabel = true,
   testId = "agent-control",
+  inheritedSummary,
+  inheritedTitle,
 }: {
   choice?: AgentChoice | null;
   onChange: (choice: AgentChoice) => void;
@@ -42,6 +44,11 @@ export default function AgentControl({
   /** The caps label above the control; off in a label-left form row. */
   showLabel?: boolean;
   testId?: string;
+  /** CORE-381: what « Inherit » says it inherits (« cheap (your default) »), in place
+   *  of the inherited combination, on the trigger and the Inherit row. */
+  inheritedSummary?: string;
+  /** CORE-381: the trigger's tooltip while it inherits: the whole chain. */
+  inheritedTitle?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [customPane, setCustomPane] = useState(false);
@@ -65,7 +72,12 @@ export default function AgentControl({
   // (`[]` included), missing key on the harness's global efforts; authoritative
   // ⇒ a stored effort outside the offer warns instead of silently persisting.
   const effort = effortOffer(harnessOption, custom.model);
-  const summary = broken ? `missing · ${combinationLabel(resolved.combination)}` : combinationLabel(resolved.combination);
+  const inheriting = !broken && (!choice || choice.mode === "inherit");
+  const summary = broken
+    ? `missing · ${combinationLabel(resolved.combination)}`
+    : inheriting && inheritedSummary
+      ? inheritedSummary
+      : combinationLabel(resolved.combination);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -77,35 +89,45 @@ export default function AgentControl({
   return (
     <div className="ln-agent" data-testid={`${testId}-root`}>
       {showLabel && <span className="d-caps ln-agent__label">{label}</span>}
-      <button
-        ref={triggerRef}
-        type="button"
-        data-testid={testId}
-        // #824: what is chosen, machine-readable. The visible label is the
-        // profile's NAME, which is renameable and sits next to a combination
-        // summary in the same text node — nothing an observer can match on. The
-        // id is fixed forever, so `profile:default` says exactly one thing.
-        data-choice={
-          choice?.mode === "profile"
-            ? `profile:${choice.profile_id}`
-            : (choice?.mode ?? "inherit")
+      {/* The detail (the inherited chain) in the design system's bubble, not a native title (CORE-381 FP). */}
+      <TextTooltip
+        text={
+          broken
+            ? `${modeLabel}: missing, resolution continues at the next tier`
+            : inheriting && inheritedTitle
+              ? inheritedTitle
+              : `${modeLabel} · ${summary}`
         }
-        aria-label={showLabel ? undefined : label}
-        aria-expanded={open}
-        aria-invalid={broken || undefined}
-        title={broken ? `${modeLabel}: missing, resolution continues at the next tier` : `${modeLabel} · ${summary}`}
-        onClick={() => (open ? close() : setOpen(true))}
-        className="d-sel ln-agent__field"
       >
-        {broken ? (
-          <TriangleAlert className="d-sel__lead" size={13} strokeWidth={1.5} aria-hidden />
-        ) : (
-          <HarnessLogo className="d-sel__lead" harness={resolved.combination.harness} size={13} />
-        )}
-        <span className="d-sel__val">{modeLabel}</span>
-        <span className="ln-sel__count ln-agent__sum">{summary}</span>
-        <ChevronDown className="d-sel__chev" size={12} strokeWidth={1.5} aria-hidden />
-      </button>
+        <button
+          ref={triggerRef}
+          type="button"
+          data-testid={testId}
+          // #824: what is chosen, machine-readable. The visible label is the
+          // profile's NAME, which is renameable and sits next to a combination
+          // summary in the same text node — nothing an observer can match on. The
+          // id is fixed forever, so `profile:default` says exactly one thing.
+          data-choice={
+            choice?.mode === "profile"
+              ? `profile:${choice.profile_id}`
+              : (choice?.mode ?? "inherit")
+          }
+          aria-label={showLabel ? undefined : label}
+          aria-expanded={open}
+          aria-invalid={broken || undefined}
+          onClick={() => (open ? close() : setOpen(true))}
+          className="d-sel ln-agent__field"
+        >
+          {broken ? (
+            <TriangleAlert className="d-sel__lead" size={13} strokeWidth={1.5} aria-hidden />
+          ) : (
+            <HarnessLogo className="d-sel__lead" harness={resolved.combination.harness} size={13} />
+          )}
+          <span className="d-sel__val">{modeLabel}</span>
+          <span className="ln-sel__count ln-agent__sum">{summary}</span>
+          <ChevronDown className="d-sel__chev" size={12} strokeWidth={1.5} aria-hidden />
+        </button>
+      </TextTooltip>
 
       <AnchoredPanel anchor={triggerRef} open={open} onClose={close} className="d-pop--panel ln-agent__pop">
         <div role="dialog" aria-label={label} data-testid={`${testId}-popover`} className="ln-agent__body">
@@ -169,7 +191,7 @@ export default function AgentControl({
                   testId={`${testId}-choice-inherit`}
                   lead={<HarnessLogo harness={inherited.harness} size={13} />}
                   name="Inherit"
-                  summary={combinationLabel(inherited)}
+                  summary={inheritedSummary ?? combinationLabel(inherited)}
                   selected={!choice || choice.mode === "inherit"}
                   onClick={() => {
                     onChange({ mode: "inherit" });

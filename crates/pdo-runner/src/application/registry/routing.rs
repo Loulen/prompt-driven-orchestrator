@@ -139,20 +139,20 @@ impl Sessions for RunnerRegistry {
         self.of_session(session).paste_message(session, text);
     }
 
-    fn freeze_pane(&self, repo_root: &Path, run_id: &str, node_id: &str, iter: i64) -> bool {
+    fn freeze_pane(&self, run_dir: &Path, run_id: &str, node_id: &str, iter: i64) -> bool {
         self.of_run(run_id)
-            .freeze_pane(repo_root, run_id, node_id, iter)
+            .freeze_pane(run_dir, run_id, node_id, iter)
     }
 
     fn reap_node_session(
         &self,
-        repo_root: &Path,
+        run_dir: &Path,
         run_id: &str,
         node_id: &str,
         iter: i64,
         sandboxed: bool,
     ) -> String {
         self.of_run(run_id)
-            .reap_node_session(repo_root, run_id, node_id, iter, sandboxed)
+            .reap_node_session(run_dir, run_id, node_id, iter, sandboxed)
     }
 }

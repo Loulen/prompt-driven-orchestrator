@@ -45,12 +45,8 @@ pub const RUN_STARTED_FROZEN_KEY: &str = "frozen_skills";
 
 /// Where one Run's frozen skill content lives: beside `worktree/`, under the Run
 /// directory (removed with it at cleanup), never inside a worktree.
-pub fn snapshot_root(run_repo_root: &Path, run_id: &str) -> PathBuf {
-    run_repo_root
-        .join(".pdo")
-        .join("runs")
-        .join(run_id)
-        .join("skills")
+pub fn snapshot_root(run_dir: &Path) -> PathBuf {
+    run_dir.join("skills")
 }
 
 /// A skill the node was promised but that could not be written into the worktree.

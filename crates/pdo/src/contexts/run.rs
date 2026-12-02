@@ -108,6 +108,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             settings: Arc::new(RunInstanceSettings {
                 config: w.stored.config.clone(),
                 profiles: w.stored.profiles.clone(),
+                actor_defaults: w.stored.actor_defaults.clone(),
             }),
             bank: Arc::new(BankOfSkills(w.skills.clone())),
             pages: Arc::new(PlatformPages(w.platform.clone())),

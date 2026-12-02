@@ -15,9 +15,6 @@ use crate::application::gesture;
 use crate::application::node::{primitives as node_primitives, spawn as node_spawn};
 use crate::application::node_known::unknown_node;
 use crate::application::operations::on_node;
-use crate::application::paths::effective_repo_root;
-use crate::application::paths::resolve_pipeline_path;
-use crate::application::paths::run_scoped_pipeline_path;
 use crate::application::reopen::embed_reopen_for_targeted_command;
 use crate::application::scheduler::frontmatter::resolve_run_variables;
 use crate::domain::{graph_resolver, loop_region, retry_verdict, transition_guard};
@@ -25,7 +22,6 @@ use crate::domain::{projection, state};
 use crate::Runs;
 use pdo_kernel::Actor;
 use pdo_pipeline::domain::pipeline;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
 /// `RetryNode`: the operator retries a node (the canvas's Retry button): its
 /// downstream is invalidated and it spawns again, reopening a terminal Run.
@@ -88,7 +84,7 @@ impl Runs {
 
         // An unknown node is refused before the re-open below: a mistyped id must
         // not reopen a finished Run.
-        if let Some(refusal) = unknown_node(state, &run_id, &run_state, &node_id) {
+        if let Some(refusal) = unknown_node(state, &run_state, &node_id) {
             return refusal;
         }
 
@@ -155,15 +151,8 @@ impl Runs {
             );
         }
 
-        let repo_root = effective_repo_root(state, &run_state);
-        let pipeline_path = {
-            let run_scoped = run_scoped_pipeline_path(&repo_root, &run_id);
-            if run_scoped.exists() {
-                run_scoped
-            } else {
-                resolve_pipeline_path(&repo_root, &run_state.pipeline_name)
-            }
-        };
+        let repo_root = crate::application::paths::effective_repo_root(state, &run_state);
+        let pipeline_path = crate::application::paths::resolve_run_pipeline_path(state, &run_state);
         let yaml = match std::fs::read_to_string(&pipeline_path) {
             Ok(yaml) => yaml,
             Err(e) => {
@@ -204,7 +193,7 @@ impl Runs {
             );
         };
 
-        let worktree_dir = worktree_dir_for_run(&repo_root, &run_id);
+        let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
         let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
 
         // FROM HERE ON THERE ARE SIDE EFFECTS: the Run is provably live, the sandbox is

@@ -240,14 +240,13 @@ pub(super) async fn inject_artifact(
     // designed to write the artifact a Run has not produced yet, so a missing
     // projection and a DB error both degrade to the daemon's own repo root and
     // the write proceeds.
-    let repo_root = match load_events(&state, &run_id).await {
+    let worktree_dir = match load_events(&state, &run_id).await {
         Ok(events) => match projection::project(&events) {
-            Some(run_state) => effective_repo_root(&state, &run_state),
-            None => state.repo_root.clone(),
+            Some(run_state) => crate::application::paths::run_worktree(&state, &run_state),
+            None => worktree_dir_for_run(&state.repo_root, &run_id),
         },
-        Err(_) => state.repo_root.clone(),
+        Err(_) => worktree_dir_for_run(&state.repo_root, &run_id),
     };
-    let worktree_dir = worktree_dir_for_run(&repo_root, &run_id);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     let full_path = artifacts_dir.join(requested);
 

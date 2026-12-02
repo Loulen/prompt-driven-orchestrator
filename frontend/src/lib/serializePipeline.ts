@@ -156,6 +156,9 @@ export function pipelineToYamlObject(p: EditorPipelineDef): Record<string, unkno
     if (n.provisioning && hasProvisioningRules(n.provisioning)) {
       node.provisioning = n.provisioning;
     }
+    // CORE-382: the node layer of the declared variables, emitted only when
+    // non-empty. Mirrored in `exportNodeAsYaml`, SEMANTIC in `layoutFields.ts`.
+    if (n.env && Object.keys(n.env).length > 0) node.env = { ...n.env };
     // Legacy `type: loop` nodes (pre-region model, ADR-0011) carry a node-level
     // `max_iter` that the daemon still requires and validates
     // (`pipeline.rs` `NodeType::Loop`). The current model emits `max_iter` on the

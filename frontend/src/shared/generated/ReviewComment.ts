@@ -13,7 +13,14 @@ export type ReviewComment = {
  * `rc-001`, `rc-002`, … — sequential per Run, the id the manager echoes in
  * `pdo review reply`.
  */
-id: string, path: string, side: ReviewSide, line: number, 
+id: string, 
+/**
+ * The repository the comment is anchored in (CORE-384): the alias of a
+ * writable secondary of the Run, `None` for the primary — which is also
+ * what a comment sent before the Review covered several repositories
+ * reads as.
+ */
+repo?: string, path: string, side: ReviewSide, line: number, 
 /**
  * Stable Run ref ids of the pair the comment was written against
  * (`fork`, `tip`, `node:<id>:<iter>:after`, …).

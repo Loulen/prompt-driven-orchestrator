@@ -4,6 +4,8 @@
  * and the folder a new empty repository is created in.
  */
 
+import type { BranchRef } from "../../shared/generated/BranchRef";
+import { groupBranches } from "./branchSelect";
 import type { Project } from "./project";
 
 /**
@@ -129,4 +131,22 @@ export function projectsEntryOf(group: {
 }): ProjectsEntry {
   if (group.kind === "project") return { projectId: group.key.slice("project:".length) };
   return { draft: { name: group.label, members: group.repoPath ? [group.repoPath] : [] } };
+}
+
+/** A Run's own branch (`pdo/run-<id>`): never a branch a Projet starts its Runs from. */
+const RUN_BRANCH_PREFIX = "pdo/run-";
+
+/**
+ * The branches a repository may fix as its branche source in a Projet:
+ * its local branches, then its remote ones by their bare name (`develop`
+ * for `origin/develop`, which the cut prefers anyway), each once, `main` and
+ * `master` first. `HEAD` is no branch, nor is a Run's own branch.
+ */
+export function fixableBranches(branches: BranchRef[]): string[] {
+  const { locals, remotes } = groupBranches(branches);
+  const names = [
+    ...locals.map((b) => b.name),
+    ...remotes.map((b) => b.name.slice(b.name.indexOf("/") + 1)),
+  ].filter((name) => name !== "" && name !== "HEAD" && !name.startsWith(RUN_BRANCH_PREFIX));
+  return [...new Set(names)];
 }

@@ -3,7 +3,20 @@ import { fastForwardBranch, fetchRemotes, listBranches } from "../api/repos";
 import type { BranchFetchError } from "../../shared/generated/BranchFetchError";
 import type { BranchList } from "../../shared/generated/BranchList";
 import type { BranchRef } from "../../shared/generated/BranchRef";
+import type { DefaultSource } from "../../shared/generated/DefaultSource";
 import type { FastForwardOutcome } from "../model/branches";
+
+/**
+ * The repository of a branch verb, then the branch its Projet fixes when it
+ * fixes one (the daemon reads the default branche source from it).
+ */
+function listOf(repoPath: string, fixed: string | undefined) {
+  return fixed ? listBranches(repoPath, fixed) : listBranches(repoPath);
+}
+
+function fetchOf(repoPath: string, fixed: string | undefined) {
+  return fixed ? fetchRemotes(repoPath, fixed) : fetchRemotes(repoPath);
+}
 
 /**
  * One repo's branches and the freshness of the numbers on them (#802, ADR-0070).
@@ -31,6 +44,9 @@ export function useBranchList() {
   const [lastFetchAt, setLastFetchAt] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<BranchFetchError | null>(null);
   const [fetching, setFetching] = useState(false);
+  // The default branche source the daemon reads beside the list (ADR-0117): the remote's default,
+  // the branch the Projet fixes, or the local HEAD without a remote.
+  const [defaultSource, setDefaultSource] = useState<DefaultSource | null>(null);
 
   /**
    * Which repo the answers on screen belong to. A fetch takes seconds and the
@@ -41,14 +57,18 @@ export function useBranchList() {
   const currentRepo = useRef("");
   /** Whether a fetch has already landed for `currentRepo` — see rule 2 above. */
   const fetchLanded = useRef(false);
+  /** The branch the Projet fixes for `currentRepo`, sent with every verb. */
+  const currentFixed = useRef<string | undefined>(undefined);
 
   const clear = useCallback(() => {
     currentRepo.current = "";
     fetchLanded.current = false;
+    currentFixed.current = undefined;
     setBranches([]);
     setLastFetchAt(null);
     setFetchError(null);
     setFetching(false);
+    setDefaultSource(null);
   }, []);
 
   /**
@@ -72,6 +92,8 @@ export function useBranchList() {
     if (from === "list" && fetchLanded.current) return false;
     setBranches(list.branches);
     setLastFetchAt(list.last_fetch_at);
+    // A daemon older than the default branche source omits it: keep none.
+    setDefaultSource(list.default_source ?? null);
     // Only a FETCH may write the fetch verdict. The other two make no attempt, so
     // their unfailing `fetch_error: null` is not a success — and letting one land
     // would erase a real failure whenever it answered second, turning "gap unknown"
@@ -92,7 +114,7 @@ export function useBranchList() {
     async (repoPath: string) => {
       setFetching(true);
       try {
-        apply(repoPath, await fetchRemotes(repoPath), "fetch");
+        apply(repoPath, await fetchOf(repoPath, currentFixed.current), "fetch");
       } catch (e) {
         // The request itself failed (daemon down, repo refused). Same contract as
         // a named fetch failure: say the écart is unknown, change nothing else.
@@ -115,8 +137,9 @@ export function useBranchList() {
    * caller can seed its selection from it.
    */
   const load = useCallback(
-    async (repoPath: string): Promise<BranchRef[] | null> => {
+    async (repoPath: string, fixed?: string): Promise<BranchList | null> => {
       currentRepo.current = repoPath;
+      currentFixed.current = fixed;
       fetchLanded.current = false;
       setLoading(true);
       setFetchError(null);
@@ -124,10 +147,10 @@ export function useBranchList() {
       // numbers land a beat later, in place.
       void sync(repoPath);
       try {
-        const list = await listBranches(repoPath);
+        const list = await listOf(repoPath, fixed);
         if (currentRepo.current !== repoPath) return null;
         apply(repoPath, list, "list");
-        return list.branches;
+        return list;
       } catch {
         if (currentRepo.current === repoPath) setBranches([]);
         return null;
@@ -159,7 +182,7 @@ export function useBranchList() {
   const reread = useCallback(() => {
     const repoPath = currentRepo.current;
     if (!repoPath) return;
-    void listBranches(repoPath)
+    void listOf(repoPath, currentFixed.current)
       .then((list) => apply(repoPath, list, "reread"))
       .catch(() => {});
   }, [apply]);
@@ -191,7 +214,9 @@ export function useBranchList() {
       if (!repoPath || ffInFlight.current) return null;
       ffInFlight.current = true;
       try {
-        const outcome = await fastForwardBranch(repoPath, branch);
+        const outcome = await (currentFixed.current
+          ? fastForwardBranch(repoPath, branch, currentFixed.current)
+          : fastForwardBranch(repoPath, branch));
         if (outcome.kind === "done") apply(repoPath, outcome.list, "fast-forward");
         else if (outcome.kind === "refused" && outcome.list) {
           apply(repoPath, outcome.list, "fast-forward");
@@ -206,6 +231,7 @@ export function useBranchList() {
 
   return {
     branches,
+    defaultSource,
     loading,
     lastFetchAt,
     fetchError,

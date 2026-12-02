@@ -492,6 +492,38 @@
   .ln-access {
     flex: none;
   }
+  /* A field an extension prefilled (API 0.22), until its first modification:
+     the ruby edge on its left. */
+  .ln-prefilled,
+  .ln-prefilled-field .ln-field {
+    box-shadow: inset 2px 0 0 var(--primary);
+  }
+  /* Where the prefill comes from, beside the Projet: shown only. */
+  .ln-origin {
+    display: inline-flex;
+    flex: 0 1 220px;
+    align-items: center;
+    gap: var(--g-1);
+    min-width: 0;
+    max-width: 220px;
+  }
+
+  /* The access of a Projet's repository in this Run: a small menu. */
+  .ln-secrow__mode {
+    flex: none;
+    width: 118px;
+  }
+  .ln-secrow__mode .d-sel {
+    width: 100%;
+  }
+  /* Where the checked repositories come from: the Projet's defaults. */
+  .ln-defaults {
+    display: flex;
+    align-items: center;
+    gap: var(--g-1);
+    min-height: var(--h-control);
+    font-size: var(--fs-xs);
+  }
   .ln-also {
     flex: none;
     font-size: var(--fs-xs);
@@ -545,6 +577,12 @@
   .ln-pp__field {
     flex: 1 1 auto;
     width: 100%;
+  }
+  /* Focused for the operator on a prefilled open (no keyboard, so no
+     `:focus-visible`): the same ring, until it loses the focus. */
+  .ln-pp__field[data-awaiting]:focus {
+    outline: 1px solid var(--focus-ring);
+    outline-offset: -1px;
   }
   .ln-pp__val {
     color: var(--text);
@@ -1408,6 +1446,24 @@
   .ln-branch__field {
     width: 100%;
   }
+  /* CORE-380: no remote, the Run starts from the local HEAD — an amber chip,
+     its explanation on hover only (no help line). */
+  .ln-branch__local {
+    flex: none;
+    padding: 0 5px;
+    border: 1px solid color-mix(in srgb, var(--color-st-await) 45%, transparent);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--color-st-await) 14%, transparent);
+    color: var(--color-st-await);
+    font-family: var(--font-code);
+    font-size: var(--fs-2xs);
+    line-height: 14px;
+  }
+  .ln-branch__fetching {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
   .ln-sync {
     flex: none;
     gap: 3px;
@@ -1440,5 +1496,28 @@
     color: var(--text-3);
     font-family: var(--font-code);
     font-size: var(--fs-xs);
+  }
+
+  /* CORE-383: what « No repository » means, under the Repo field. */
+  .ln-norepo {
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-1);
+    margin-top: var(--g-1);
+    padding: var(--g-2) var(--g-3);
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-ui);
+    color: var(--text-2);
+    font-size: var(--fs-xs);
+  }
+  .ln-norepo p {
+    margin: 0;
+  }
+  .ln-norepo strong {
+    color: var(--text);
+    font-weight: var(--w-medium);
+  }
+  .ln-norepo code {
+    font-family: var(--font-code);
   }
 }

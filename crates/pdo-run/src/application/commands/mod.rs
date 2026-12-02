@@ -46,9 +46,7 @@ use crate::application::node::reap::reap_node_session;
 use crate::application::node::spawn::{spawn_node, SpawnContext, SpawnDeps, SpawnOutcome};
 use crate::application::node_known::unknown_node;
 use crate::application::paths::effective_repo_root;
-use crate::application::paths::resolve_pipeline_path;
 use crate::application::paths::resolve_run_pipeline_path;
-use crate::application::paths::run_scoped_pipeline_path;
 use crate::application::sandbox as run_sandbox;
 use crate::application::sandbox_prep::mark_sandbox_prep_ready;
 use crate::application::scheduler::advance as run_advance;
@@ -115,7 +113,7 @@ impl Runs {
 
         if let Some(node_id) = cmd.target_node() {
             if let Ok((_, run_state)) = load_projected(self, &run_id).await {
-                if let Some(refusal) = unknown_node(self, &run_id, &run_state, node_id) {
+                if let Some(refusal) = unknown_node(self, &run_state, node_id) {
                     return refusal;
                 }
             }
@@ -197,8 +195,10 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         RunCommand::RecoverNode { node_id, iter } => {
             Box::pin(recover::recover_node(state, run_id, node_id, iter)).await
         }
+        // Boxed, like the retry below: a spawn's future is large, and
+        // `dispatch` reserves room for every arm's on a debug build's stack.
         RunCommand::StartNode { node_id, overrides } => {
-            nodes::start_node(state, run_id, node_id, overrides).await
+            Box::pin(nodes::start_node(state, run_id, node_id, overrides)).await
         }
         RunCommand::InjectArtifact { path, content } => {
             lifecycle::inject_artifact(state, run_id, path, content).await
@@ -212,7 +212,12 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
         RunCommand::PurgeCaches => {
             crate::application::purge_caches::purge_caches(&state, &run_id).await
         }
-        RunCommand::RetryAll => crate::application::retry_all::retry_all_run(&state, &run_id).await,
+        RunCommand::RetryAll => {
+            Box::pin(crate::application::retry_all::retry_all_run(
+                &state, &run_id,
+            ))
+            .await
+        }
     }
 }
 

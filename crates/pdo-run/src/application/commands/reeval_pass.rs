@@ -24,15 +24,8 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
         }
     };
 
-    let repo_root = effective_repo_root(state, &run_state);
-    let pipeline_path = {
-        let run_scoped = run_scoped_pipeline_path(&repo_root, run_id);
-        if run_scoped.exists() {
-            run_scoped
-        } else {
-            resolve_pipeline_path(&repo_root, &run_state.pipeline_name)
-        }
-    };
+    let repo_root = crate::application::paths::effective_repo_root(state, &run_state);
+    let pipeline_path = crate::application::paths::resolve_run_pipeline_path(state, &run_state);
     let Ok(yaml) = std::fs::read_to_string(&pipeline_path) else {
         summary.skipped.push("pipeline file unreadable".to_string());
         return summary;
@@ -43,7 +36,7 @@ pub(super) async fn re_evaluate_after_command_inner(state: &Runs, run_id: &str) 
     };
 
     let pipeline = parse_result.pipeline;
-    let worktree_dir = worktree_dir_for_run(&repo_root, run_id);
+    let worktree_dir = crate::application::paths::run_worktree(state, &run_state);
     let artifacts_dir = worktree_dir.join(".pdo").join("artifacts");
     let mut resolved_vars = resolve_run_variables(&pipeline, &events);
 

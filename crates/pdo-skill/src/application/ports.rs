@@ -164,12 +164,8 @@ pub trait SourceScanner: Send + Sync {
 /// The skills of a Run written into the worktrees its nodes work in.
 pub trait SkillDelivery: Send + Sync {
     /// Freeze `skills` into the Run's snapshot, additively, from the bank.
-    fn snapshot(
-        &self,
-        run_repo_root: &Path,
-        run_id: &str,
-        skills: &[ActiveSkill],
-    ) -> anyhow::Result<Vec<SkippedSkill>>;
+    fn snapshot(&self, run_dir: &Path, skills: &[ActiveSkill])
+        -> anyhow::Result<Vec<SkippedSkill>>;
     /// Write `skills` from the Run's snapshot into `worktree`, excluded from git.
     fn deliver(
         &self,

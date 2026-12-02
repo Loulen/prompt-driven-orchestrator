@@ -159,7 +159,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | `GET /settings/agent-profiles…` (0.26) | `agent_profile` × `read`, no target, in no Projet | `403` |
 | `GET /settings/skills…` (0.26) | `skill` × `read`, no target, in no Projet | `403` |
 | `GET /settings/skill-folders…` (0.26) | `skill_folder` × `read`, no target, in no Projet | `403` |
-| `GET /settings`, `/settings/provisioning` (0.26) | `instance_settings` × `read`, no target, in no Projet | `403` |
+| `GET /settings`, `/settings/provisioning` (0.26), `/settings/env` | `instance_settings` × `read`, no target, in no Projet | `403` |
 | `GET /audit` (0.26) | `audit` × `read`, no target, in no Projet | `403` |
 | `/ws`, about a Trigger (0.11) | `trigger` × `read` on the Trigger a message is about (`trigger_created`, `trigger_updated`, `trigger_deleted`, `trigger_fired`, `operation_applied` on it), in its Projet, per connection (answer kept 5 s) | the message is not sent to that connection |
 | `/ws`, an extension's event guarded by a read (0.11) | the read the event carries (`ExtensionEvent::guarded_by`), per connection (answer kept 5 s) | the event is not sent to that connection |
@@ -499,6 +499,11 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
   `PDO_NODE_ITER`, `PDO_DAEMON_URL`, `PDO_SBX_SESSION`, `PDO_SESSION_ID`, the harness's variables, a script's
   `PDO_INPUT_*`/`PDO_OUTPUT_*`/…, the sandbox profile's env). A name that is no shell identifier
   (`[A-Za-z_][A-Za-z0-9_]*`) is refused. Other `PDO_*` names are allowed (`PDO_TOKEN`).
+- **Declared variables** (CORE-382): the instance's, the Projet's, the Run's and the node's
+  `env` key are exported in the same way, over the extensions' variables of the same name (a
+  declared variable is the operator's most specific choice); a name the Run's sandbox profile
+  sets stays the sandbox's. They are frozen on the `NodeStarted` as `declared_env`
+  (`[{name, value, layer, secret}]`, a secret with a `null` value).
 - **`CLAUDE_CONFIG_DIR`**: when a Node gets one, it is frozen on its `NodeStarted`
   (`claude_config_dir`), and the core reads that Node's Claude Code transcripts, for its cost
   and its liveness, under `$CLAUDE_CONFIG_DIR/projects/`.
@@ -1102,7 +1107,7 @@ Who opens and leaves a Run arrives as `presence_arrived` and `presence_left` (0.
 
 | `kind` | `payload` |
 | --- | --- |
-| `review_comment_sent` | the comment: `id`, `path`, `side`, `line`, `from_ref`, `to_ref`, `text`, `excerpt`, `author`, `actor`, `sent_at`, `batch_id` |
+| `review_comment_sent` | the comment: `id`, `repo`, `path`, `side`, `line`, `from_ref`, `to_ref`, `text`, `excerpt`, `author`, `actor`, `sent_at`, `batch_id` |
 | `review_comment_replied` | `id`, `author`, `actor`, `text`, `proposes_resolution` |
 | `review_comment_resolved`, `review_comment_reopened` | `id`, `by`, `actor` |
 | `review_comment_delivery` | `ids`, `state` (`awaiting`, `blocked`, `exited`), `reason`; `actor` on a « Send again » |
@@ -1113,6 +1118,15 @@ the Actor of the request: the person an extension identified, or the one an agen
 for; `{"kind": "local_operator"}` without such an extension. An event recorded before 0.14 has no
 `actor`. `GET /runs/<id>/review/comments` lists the comments with the same `actor`, plus
 `resolved_by_actor`, `reopened_by_actor` and each reply's `actor`.
+
+`repo` names the repository the comment is anchored in: the alias of a writable secondary of the
+Run, absent for the primary (every comment written before the Review covered several
+repositories). The Review's reads take the same `repo` query: `GET /runs/<id>/review/repos` lists
+the repositories it covers (the primary, then each writable secondary, with `files` and
+`comments`, and the read-only ones under `read_only`); `GET /runs/<id>/refs`,
+`/runs/<id>/diff/structured`, `/runs/<id>/file` and `/runs/<id>/review/comments` read the
+repository `?repo=<alias>` names (`404` for a read-only or unknown one); a comment sent with
+`repo` is anchored there.
 
 **Guard what a Reader may not read (0.11).** An event about an entity of a Projet goes, by
 default, to every `/ws` connection. Attach the read that protects it, and the core sends it only to

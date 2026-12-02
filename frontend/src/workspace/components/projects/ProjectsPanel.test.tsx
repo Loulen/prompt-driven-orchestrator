@@ -8,6 +8,9 @@ import type { CloneJob } from "../../../shared/generated/CloneJob";
 const api = vi.hoisted(() => ({
   createProject: vi.fn(),
   updateProject: vi.fn(),
+  setProjectMemberRole: vi.fn(),
+  setProjectMemberBranch: vi.fn(),
+  listBranches: vi.fn(),
   addProjectMember: vi.fn(),
   removeProjectMember: vi.fn(),
   deleteProject: vi.fn(),
@@ -25,12 +28,15 @@ const api = vi.hoisted(() => ({
 vi.mock("../../api/projects", () => ({
   createProject: api.createProject,
   updateProject: api.updateProject,
+  setProjectMemberRole: api.setProjectMemberRole,
+  setProjectMemberBranch: api.setProjectMemberBranch,
   addProjectMember: api.addProjectMember,
   removeProjectMember: api.removeProjectMember,
   deleteProject: api.deleteProject,
 }));
 vi.mock("../../api/repos", () => ({
   createRepo: api.createRepo,
+  listBranches: api.listBranches,
   validateRepo: api.validateRepo,
   fetchRepoRemote: api.fetchRepoRemote,
   fetchRecentRepos: api.fetchRecentRepos,
@@ -105,6 +111,16 @@ beforeEach(() => {
   api.askAuthorization.mockImplementation(async (questions: unknown[]) => questions.map(() => allow));
   api.createProject.mockImplementation(async (name: string, members: string[]) => ({ id: "p9", name, members }));
   api.updateProject.mockResolvedValue({});
+  api.setProjectMemberRole.mockResolvedValue({});
+  api.setProjectMemberBranch.mockResolvedValue({});
+  api.listBranches.mockResolvedValue({
+    branches: [
+      { name: "main", kind: "local", upstream: "origin/main", ahead: 0, behind: 0, head: true, last_commit_at: null, last_commit_subject: null },
+      { name: "origin/develop", kind: "remote", upstream: null, ahead: null, behind: null, head: false, last_commit_at: null, last_commit_subject: null },
+    ],
+    last_fetch_at: null,
+    fetch_error: null,
+  });
   api.addProjectMember.mockResolvedValue({});
   api.removeProjectMember.mockResolvedValue({});
   api.deleteProject.mockResolvedValue(undefined);
@@ -148,7 +164,7 @@ describe("ProjectsPanel", () => {
     // Cut in its middle: the repository's name (the last segment) stays whole.
     expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-path")).toHaveTextContent("~/code/shop-web");
     expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-path-tail")).toHaveTextContent(/^\/shop-web$/);
-    expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-primary")).toBeInTheDocument();
+    expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-role")).toHaveAttribute("data-role", "primary");
     await waitFor(() =>
       expect(within(row("/home/me/code/shop-web")).getByTestId("project-repo-remote")).toHaveTextContent(
         "git@github.com:acme/shop-web.git",
@@ -360,17 +376,60 @@ describe("ProjectsPanel", () => {
     expect(api.addProjectMember).not.toHaveBeenCalled();
   });
 
-  it("makes a repository the default primary, and removes one", async () => {
+  it("sets the role of each repository, and removes one", async () => {
     renderPanel({ entry: { projectId: "p1" } });
-    fireEvent.click(within(row("/home/me/code/shop-api")).getByTestId("project-repo-make-primary"));
+    const role = (path: string) => within(row(path)).getByTestId("project-repo-role");
+    expect(screen.getByTestId("project-repo-head")).toHaveTextContent(/Repository\s*Role\s*Source branch\s*Remote/);
+    expect(role("/home/me/code/shop-web")).toHaveTextContent("Primary");
+    expect(role("/home/me/code/shop-api")).toHaveTextContent("Not included");
+
+    fireEvent.click(within(role("/home/me/code/shop-api")).getByRole("button", { name: "Role of /home/me/code/shop-api" }));
+    expect(screen.getByRole("option", { name: /Primary/ })).toHaveTextContent("target of New Run");
+    fireEvent.click(screen.getByRole("option", { name: /Included · read-write/ }));
     await waitFor(() =>
-      expect(api.updateProject).toHaveBeenCalledWith("p1", { primary_repo: "/home/me/code/shop-api" }),
+      expect(api.setProjectMemberRole).toHaveBeenCalledWith("p1", "/home/me/code/shop-api", "included_read_write"),
+    );
+    fireEvent.click(within(role("/home/me/code/shop-api")).getByRole("button"));
+    fireEvent.click(screen.getByRole("option", { name: /Primary/ }));
+    await waitFor(() =>
+      expect(api.setProjectMemberRole).toHaveBeenCalledWith("p1", "/home/me/code/shop-api", "primary"),
     );
 
     fireEvent.click(within(row("/home/me/code/shop-api")).getByTestId("project-repo-remove"));
     await waitFor(() =>
       expect(api.removeProjectMember).toHaveBeenCalledWith("p1", "/home/me/code/shop-api"),
     );
+  });
+
+  it("fixes the source branch of a repository by exception, the remote's default otherwise (CORE-380)", async () => {
+    renderPanel({ entry: { projectId: "p1" } });
+    const branch = (path: string) => within(row(path)).getByTestId("project-repo-branch");
+    expect(branch("/home/me/code/shop-api")).toHaveTextContent("remote default");
+    const trigger = within(branch("/home/me/code/shop-api")).getByRole("button", {
+      name: "Source branch of /home/me/code/shop-api",
+    });
+    fireEvent.click(trigger);
+    await waitFor(() => expect(screen.getByRole("option", { name: /develop/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("option", { name: /develop/ }));
+    await waitFor(() =>
+      expect(api.setProjectMemberBranch).toHaveBeenCalledWith("p1", "/home/me/code/shop-api", "develop"),
+    );
+  });
+
+  it("says a repository without a remote starts from its local HEAD, not a remote default (CORE-380 FP)", async () => {
+    api.listBranches.mockResolvedValue({
+      branches: [
+        { name: "main", kind: "local", upstream: null, ahead: null, behind: null, head: true, last_commit_at: null, last_commit_subject: null },
+      ],
+      last_fetch_at: null,
+      fetch_error: null,
+      default_source: { name: "main", kind: "local_head", local: null, ahead_of_local: null, last_commit_at: null, last_commit_subject: null },
+    });
+    renderPanel({ entry: { projectId: "p1" } });
+    const branch = within(row("/home/me/code/shop-api")).getByTestId("project-repo-branch");
+    await waitFor(() => expect(branch).toHaveTextContent("main · local"));
+    expect(branch).not.toHaveTextContent("remote default");
+    expect(branch).toHaveAttribute("title", "No remote: Runs of the Project start from the local HEAD (main)");
   });
 
   it("deletes the Projet once confirmed", async () => {
@@ -404,7 +463,9 @@ describe("ProjectsPanel", () => {
     expect(greyed("project-more-settings")).toBe(true);
     expect(greyed("project-add-repo")).toBe(true);
     expect(greyed("project-repo-remove")).toBe(true);
-    expect(greyed("project-repo-make-primary")).toBe(true);
+    expect(
+      screen.getAllByTestId("project-repo-role").every((el) => within(el).getByRole("button").hasAttribute("disabled")),
+    ).toBe(true);
     expect(greyed("projects-new")).toBe(true);
     // Greyed, inert: no rename field opens.
     fireEvent.click(screen.getByTestId("project-rename"));

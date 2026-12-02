@@ -6,12 +6,13 @@ import { updateSettings } from "../../api/settings";
 import type { SettingsSection } from "../../model/settingsCategories";
 import { announceSettingsChanged } from "../../store/useSettings";
 import { RunsSection, SessionsSection, type FormSectionProps } from "./GeneralSections";
+import EnvironmentSection from "./EnvironmentSection";
 import PublicUrlSection from "./PublicUrlSection";
 import Section, { SectionExtra } from "./Section";
 
 /**
  * Settings › General: the instance form's address, limits and Run defaults (once `GET /settings` answered), then the sections that write on their own —
- * Version & update, Tutorials, Stats absorptions.
+ * Environment variables, Version & update, Tutorials, Stats absorptions.
  */
 export default function GeneralCategory({
   sections,
@@ -53,16 +54,18 @@ export default function GeneralCategory({
       ) : (
         loading
       )}
+      {/* CORE-382: its own resource, whatever `GET /settings` said. */}
+      <EnvironmentSection section={sections[3]} />
       <VersionUpdateSection
-        section={sections[3]}
+        section={sections[4]}
         onRequestUpdate={onRequestUpdate}
         active={active}
         onOpenChangelog={onOpenChangelog}
         onToggleCheck={toggleUpdateCheck}
       />
-      <TutorialsSection section={sections[4]} onStartTour={onStartTour} onStartFullTour={onStartFullTour} />
+      <TutorialsSection section={sections[5]} onStartTour={onStartTour} onStartFullTour={onStartFullTour} />
       {/* #891 — Stats absorptions: saved at once, whatever `GET /settings` said. */}
-      <Section section={sections[5]}>
+      <Section section={sections[6]}>
         <SectionExtra>
           <StatsAbsorptionsPanel active={active} />
         </SectionExtra>

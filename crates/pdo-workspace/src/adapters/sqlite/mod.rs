@@ -1,10 +1,12 @@
 //! The SQLite side of the workspace: the Projets, their members, the
-//! provisioning rules, and the recent repositories (read off the Runs' events).
+//! provisioning rules, the declared variables, and the recent repositories (read off the Runs' events).
 
+mod declared_env;
 mod projects;
 mod provisioning_rules;
 mod recent_repositories;
 
+pub use declared_env::*;
 pub use projects::*;
 pub use provisioning_rules::*;
 pub use recent_repositories::*;
@@ -14,6 +16,7 @@ use sqlx::SqlitePool;
 /// Create (or migrate) the workspace's tables. Idempotent.
 pub async fn init(db: &SqlitePool) -> Result<(), sqlx::Error> {
     init_projects(db).await?;
+    init_declared_env(db).await?;
     init_provisioning_rules(db).await
 }
 
@@ -100,6 +103,35 @@ async fn init_projects(db: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(db)
     .await?;
     migrate_members_to_many_projects(db).await?;
+
+    // The Rôle de dépôt of a member (CONTEXT.md): `NULL` is not included,
+    // `rw` / `ro` included by default, writable or read-only. Guarded
+    // `ADD COLUMN`, NULLABLE: an existing Projet includes nothing, and
+    // launches as it did.
+    let has_included =
+        sqlx::query("SELECT 1 FROM pragma_table_info('project_members') WHERE name = 'included'")
+            .fetch_optional(db)
+            .await?
+            .is_some();
+    if !has_included {
+        sqlx::query("ALTER TABLE project_members ADD COLUMN included TEXT")
+            .execute(db)
+            .await?;
+    }
+
+    // The branche source a member fixes (ADR draft-la-branche-source-par-
+    // defaut-est-distante): `NULL` takes the default branch of its remote.
+    let has_source_branch = sqlx::query(
+        "SELECT 1 FROM pragma_table_info('project_members') WHERE name = 'source_branch'",
+    )
+    .fetch_optional(db)
+    .await?
+    .is_some();
+    if !has_source_branch {
+        sqlx::query("ALTER TABLE project_members ADD COLUMN source_branch TEXT")
+            .execute(db)
+            .await?;
+    }
 
     sqlx::query(
         "CREATE INDEX IF NOT EXISTS idx_project_members_project ON project_members(project_id)",

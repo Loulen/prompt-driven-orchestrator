@@ -29,6 +29,9 @@ export interface RunPayloadInput {
   attachments: File[];
   /** #465: `[0]` = primary, `[1..]` = secondaries. Omit / `undefined` for a mono-repo Run. */
   targetRepos?: TargetRepoInput[];
+  /** CORE-383: « No repository »: the repository, its branch and the secondaries are
+   *  left out, whatever the form still holds. */
+  noRepo?: boolean;
 }
 
 export function buildRunPayload({
@@ -45,6 +48,7 @@ export function buildRunPayload({
   skills,
   attachments,
   targetRepos,
+  noRepo = false,
 }: RunPayloadInput): CreateRunRequest {
   const images = attachments.filter(isImageAttachment);
   const files = attachments.filter((f) => !isImageAttachment(f));
@@ -53,13 +57,17 @@ export function buildRunPayload({
     input: input.trim(),
     variables,
     pipeline_id: selectedPipeline.id,
-    target_repo: targetRepo.trim() || undefined,
+    // CORE-383: a Run without repository names none (the daemon refuses one).
+    target_repo: noRepo ? undefined : targetRepo.trim() || undefined,
     // ADR-0087: the Projet the Run is launched in; omitted for none.
     project_id: projectId || undefined,
     // #465: send the full list only when there is ≥1 secondary — a mono-repo Run
     // keeps the request byte-identical (the key is omitted).
-    target_repos: targetRepos,
-    source_branch: sourceBranch || undefined,
+    target_repos: noRepo ? undefined : targetRepos,
+    source_branch: noRepo ? undefined : sourceBranch || undefined,
+    // CORE-383: present only for a Run without repository, so every other request
+    // stays byte-identical.
+    ...(noRepo ? { no_repo: true } : {}),
     name: autoName ? undefined : runName.trim() || undefined,
     // #338: always send the explicit choice so it wins the create-chokepoint
     // resolution (the daemon never has to guess from `name` presence for a UI create).

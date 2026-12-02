@@ -86,6 +86,8 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
                     skills: None,
                     missing_skills: Vec::new(),
                     skipped_skills: Vec::new(),
+                    declared_env: Vec::new(),
+                    agent: None,
                     cost: None,
                     node_id: node_id.clone(),
                     status: done_status.clone(),

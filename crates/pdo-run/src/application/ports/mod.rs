@@ -11,8 +11,10 @@ use pdo_kernel::authorization::Denied;
 use pdo_kernel::Actor;
 use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::{ActiveSkill, SkillRef};
-use pdo_workspace::domain::project::Project;
-use pdo_workspace::domain::provisioning::{ProvisioningRules, ScopedRules};
+
+mod projects;
+
+pub use projects::Projects;
 
 use crate::domain::build_cache::PurgeReport;
 use crate::domain::event::Event;
@@ -239,6 +241,9 @@ pub struct InstanceDefaults {
     pub manager_profile: Option<String>,
     /// The stored Public URL, before the environment tier.
     pub public_url: Option<String>,
+    /// The stored Racine des Runs (CORE-383), as typed (`~` kept): read at a
+    /// Run's creation only, frozen in its run dir.
+    pub runs_root: Option<String>,
 }
 
 /// The instance settings and the agentic profiles, which the settings context
@@ -255,6 +260,9 @@ pub trait InstanceSettings: Send + Sync {
         &'a self,
         name: &'a str,
     ) -> BoxFuture<'a, Result<Option<ResolvedCombo>, String>>;
+    /// CORE-381: the profile id `actor` chose as its Défaut, read live; `None`
+    /// when it chose none or the store cannot be read.
+    fn actor_default<'a>(&'a self, actor: &'a Actor) -> BoxFuture<'a, Option<String>>;
 }
 
 /// The page mounts a Run's agents published (the platform context), which an
@@ -289,35 +297,19 @@ pub trait BuildCaches: Send + Sync {
 pub trait NodeSkills: Send + Sync {
     /// The bank's `id → name`; empty when it cannot be read.
     fn bank_names(&self) -> BoxFuture<'_, BTreeMap<String, String>>;
-    /// Deliver `skills` into the tree a node works in; the skills skipped (a
+    /// Deliver `skills` into the tree a node works in, frozen first in the
+    /// snapshot of the Run whose folder is `run_dir`; the skills skipped (a
     /// versioned homonym) are handed back.
     fn deliver(
         &self,
         worktree: &Path,
-        run_repo_root: &Path,
+        run_dir: &Path,
         run_id: &str,
         skills: &[ActiveSkill],
     ) -> anyhow::Result<Vec<SkippedSkill>>;
     /// Take back what a delivery wrote for `run_id` in `repo_root` (its
     /// exclusions, its snapshot).
     fn withdraw(&self, repo_root: &Path, run_id: &str) -> anyhow::Result<()>;
-}
-
-/// The Projets a Run is launched in (the workspace context, ADR-0087).
-pub trait Projects: Send + Sync {
-    /// The Projet `id`; `None` when there is none.
-    fn project<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Project>, String>>;
-    /// The Projets holding the repository `path` (any of its spellings,
-    /// `/repo/` and `/repo/.` standing for `/repo`), in the order it joined
-    /// them; none when it is no member.
-    fn holding<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<Vec<Project>, String>>;
-    /// The provisioning rules a Run launched in `project` freezes: the
-    /// instance's, the Projet's, then `run`'s own (ADR-0063).
-    fn provisioning_rules<'a>(
-        &'a self,
-        project: Option<&'a str>,
-        run: ProvisioningRules,
-    ) -> BoxFuture<'a, Result<Vec<ScopedRules>, String>>;
 }
 
 /// The declared wait of the session context, as a completion declares it for

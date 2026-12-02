@@ -26,8 +26,6 @@ mod resolve;
 mod warnings;
 mod worktree;
 
-pub(crate) use reserve::freeze_extension_env;
-
 pub struct SpawnContext<'a> {
     pub pipeline: &'a pipeline::PipelineDef,
     pub run_id: &'a str,
@@ -36,6 +34,15 @@ pub struct SpawnContext<'a> {
     pub artifacts_dir: &'a std::path::Path,
     pub resolved_vars: &'a HashMap<String, serde_yaml::Value>,
     pub repo_root: &'a std::path::Path,
+}
+
+impl SpawnContext<'_> {
+    /// The Run's own folder (CORE-383): the parent of its shared tree, which
+    /// always sits right in it (`worktree/`, or `work/` for a Run sans dépôt),
+    /// wherever the Racine des Runs put it.
+    pub fn run_dir(&self) -> &std::path::Path {
+        self.worktree_dir.parent().unwrap_or(self.worktree_dir)
+    }
 }
 
 /// Narrow, hand-buildable bundle of the exactly-six side-effects `spawn_node`
@@ -147,17 +154,25 @@ struct Plan {
     run_sandboxed: bool,
     wt: worktree::Worktree,
     resolved_harness: Option<pdo_harness::agent_choice::ResolvedCombo>,
+    /// CORE-381: the tier that supplied `resolved_harness`, and how.
+    agent_source: Option<(
+        pdo_harness::agent_choice::Tier,
+        pdo_harness::agent_choice::Via,
+    )>,
     resolved_skills: Option<pdo_skill::domain::selection::ResolvedSkills>,
     skipped_skills: Vec<pdo_skill::domain::delivery::SkippedSkill>,
     resolved_model: Option<String>,
     resolved_effort: Option<String>,
     session_id: Option<String>,
     /// What the extensions add to this launch (API 0.8): variables, preamble.
+    /// The declared variables are already in its `env`.
     extension: pdo_kernel::extension_host::NodeContribution,
     /// The Tentative this launch opens (CORE-387).
     attempt: u32,
     /// The Run's secondary repositories, for the Commande de nœud.
     secondary_repos: Vec<std::path::PathBuf>,
+    /// CORE-382: the declared variables this session receives, frozen masked.
+    declared_env: Vec<pdo_workspace::domain::declared_env::ResolvedVar>,
 }
 
 /// Spawn one NodeRun (ADR-0009, layer 2): the guards before any side effect,
@@ -204,7 +219,9 @@ pub async fn spawn_node(
 
     let foreach_context = warnings::find_collection_context(spawn_ctx, &node.id, iter);
 
-    let resolved_harness = resolve::harness(deps, spawn_ctx, node, &loaded).await;
+    let resolved = resolve::harness(deps, spawn_ctx, node, &loaded).await;
+    let agent_source = resolved.as_ref().map(|r| (r.tier, r.via.clone()));
+    let resolved_harness = resolved.map(|r| r.combo);
     let resolved_skills = resolve::skills(deps, spawn_ctx, node, &loaded).await;
     let (harness_descriptor, set_env) = match harness::prepare(
         deps,
@@ -262,7 +279,7 @@ pub async fn spawn_node(
         .map(|_| uuid::Uuid::new_v4().to_string());
 
     use crate::application::node::extension_launch as ext;
-    let extension = match &loaded {
+    let mut extension = match &loaded {
         Some((_, run)) => {
             ext::contribution(
                 deps.runs,
@@ -275,13 +292,38 @@ pub async fn spawn_node(
         }
         None => ext::with_public_url(Default::default(), deps.runs).await,
     };
+    // CORE-382: the four layers read fresh at this launch, the tokens of this
+    // session replaced.
+    let declared_env = match &loaded {
+        Some((_, run)) => {
+            use crate::application::node::declared_env::{apply, session_names, DeclaredLayers};
+            let layers =
+                DeclaredLayers::read(deps.runs, run, &node.id, spawn_ctx.pipeline_path).await;
+            let resolved = layers.resolve(
+                spawn_ctx.run_id,
+                &node.id,
+                iter,
+                &wt.working_dir,
+                spawn_ctx.repo_root,
+            );
+            let taken = session_names(
+                harness_descriptor.as_ref().map(|d| d.env.as_slice()),
+                node.node_type == pipeline::NodeType::Script,
+                &set_env,
+            );
+            apply(&mut extension, &resolved, run, &taken)
+        }
+        None => Vec::new(),
+    };
     let plan = Plan {
         extension,
+        declared_env,
         role_prompt,
         foreach_context,
         run_sandboxed,
         wt,
         resolved_harness,
+        agent_source,
         resolved_skills,
         skipped_skills,
         resolved_model,

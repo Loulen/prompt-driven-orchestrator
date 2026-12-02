@@ -28,6 +28,13 @@ pub struct CreateRunRequest {
     /// a gesture's primary repository must be one of its members.
     #[serde(default)]
     pub project_id: Option<String>,
+    /// A **Run sans dépôt** (CORE-383, ADR-0119): asked
+    /// explicitly, never deduced from a missing repository (that stays a
+    /// `400`, ADR-0033). It names no repository nor branch, and is launched in
+    /// a Projet (the one it names, or its parent Run's): its nodes work in
+    /// `work/` under its run dir, without git.
+    #[serde(default)]
+    pub no_repo: bool,
     /// Secondary repos to associate with this Run (ADR-0042). An omitted field
     /// means "mono-repo". When present, `target_repos[0]` is the **primary** and
     /// must agree with `target_repo`; `[1..]` are the secondaries. An absent list
@@ -88,6 +95,12 @@ pub struct CreateRunRequest {
     /// Run-level provisioning rules, composed and frozen with Instance + Project.
     #[serde(default)]
     pub provisioning: provisioning::ProvisioningRules,
+    /// The Run layer of the declared variables (CORE-382): above the
+    /// instance's and the Projet's, below a node's `env`. A reserved name
+    /// (`PATH`, `HOME`, `PDO_*`) is a `400` before any effect. Stored by the
+    /// workspace (secrets included), recorded masked in `RunStarted`.
+    #[serde(default)]
+    pub env: Vec<pdo_workspace::domain::declared_env::DeclaredVar>,
     /// The data the Run carries for the extensions (API 0.9): extension id →
     /// a JSON value the core never interprets. An id no installed extension
     /// has is a `400`, like an unknown field; the extension checks its value
@@ -143,6 +156,7 @@ pub const CREATE_RUN_FIELDS: &[&str] = &[
     "pipeline_id",
     "target_repo",
     "project_id",
+    "no_repo",
     "target_repos",
     "source_branch",
     "name",
@@ -154,6 +168,7 @@ pub const CREATE_RUN_FIELDS: &[&str] = &[
     "auto_name",
     "auto_fail",
     "provisioning",
+    "env",
     "extensions",
 ];
 

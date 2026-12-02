@@ -7,6 +7,7 @@ import type { RunState } from "../../shared/generated/RunState";
 import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { ProvisioningRules } from "../../shared/generated/ProvisioningRules";
 import type { SkillRef } from "../../shared/generated/SkillRef";
+import type { DeclaredVar } from "../../shared/generated/DeclaredVar";
 import { apiErrorMessage, request } from "../../shared/http/client";
 
 /** One repo line of a multi-repo create (#465, ADR-0042/0047): a path, an optional
@@ -32,6 +33,9 @@ export interface CreateRunRequest {
    *  `target_repo`), `[1..]` are secondaries. Omit for a mono-repo Run. */
   target_repos?: TargetRepoInput[];
   source_branch?: string;
+  /** CORE-383: a Run without repository: it works in `work/` under its folder. Names
+   *  no `target_repo` / `target_repos` / `source_branch`, and needs a `project_id`. */
+  no_repo?: boolean;
   name?: string;
   /** Explicit sandbox (#410/#432): `"off"` or a staging-profile name. Omitted → the
    *  server defers to the trigger/instance default at the create chokepoint. */
@@ -51,6 +55,9 @@ export interface CreateRunRequest {
   /** #779: non-image attachments, sent as the multipart `files` field. */
   files?: File[];
   provisioning?: ProvisioningRules;
+  /** CORE-382: the Run layer of the declared variables (a secret carries its value
+   *  here). Omit for none. */
+  env?: DeclaredVar[];
   /** API 0.9: extension id → the value the Run carries for it (the `run/new`
    *  sections' `provide`). Each extension checks its own before the Run
    *  exists; an id no installed extension has is refused. Omit for none. */
@@ -79,6 +86,7 @@ export function createRun(req: CreateRunRequest): Promise<CreateRunResponse> {
     if (req.target_repos && req.target_repos.length > 0)
       form.append("target_repos", JSON.stringify(req.target_repos));
     if (req.source_branch) form.append("source_branch", req.source_branch);
+    if (req.no_repo) form.append("no_repo", "true");
     if (req.name) form.append("name", req.name);
     if (req.sandbox) form.append("sandbox", req.sandbox);
     if (req.harness) form.append("harness", req.harness);
@@ -86,6 +94,7 @@ export function createRun(req: CreateRunRequest): Promise<CreateRunResponse> {
     if (req.skills && req.skills.length > 0) form.append("skills", JSON.stringify(req.skills));
     if (req.auto_name !== undefined) form.append("auto_name", String(req.auto_name));
     if (req.provisioning) form.append("provisioning", JSON.stringify(req.provisioning));
+    if (req.env && req.env.length > 0) form.append("env", JSON.stringify(req.env));
     if (req.extensions && Object.keys(req.extensions).length > 0)
       form.append("extensions", JSON.stringify(req.extensions));
     for (const file of req.images ?? []) {

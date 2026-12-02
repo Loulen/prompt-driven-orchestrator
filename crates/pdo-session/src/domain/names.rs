@@ -1,8 +1,6 @@
 //! The names of PDO's tmux sessions: how each kind is spelled, and how a name
 //! is read back into its kind (the orphan sweep judges a session by its name).
 
-use std::path::{Path, PathBuf};
-
 use pdo_extension_api::{SessionKind, SessionRef};
 use pdo_kernel::Actor;
 
@@ -276,37 +274,6 @@ pub fn parse_session_name(name: &str) -> Option<ParsedSession> {
     })
 }
 
-/// Where a NodeRun's files live: its own sub-worktree when `isolated`, the Run's
-/// shared worktree otherwise (#653, ADR-0060).
-///
-/// Pre-#653 this keyed off the node *type* string (`code-mutating` ⇒ its own
-/// tree). Isolation is now a per-node choice that the type no longer implies, so
-/// callers pass the answer — frozen from `NodeStarted` for a live iteration,
-/// read off the document otherwise.
-pub fn working_dir_for_node(
-    repo_root: &Path,
-    run_id: &str,
-    node_id: &str,
-    iter: i64,
-    isolated: bool,
-) -> PathBuf {
-    if isolated {
-        repo_root
-            .join(".pdo")
-            .join("runs")
-            .join(run_id)
-            .join("nodes")
-            .join(node_id)
-            .join(format!("iter-{iter}"))
-    } else {
-        repo_root
-            .join(".pdo")
-            .join("runs")
-            .join(run_id)
-            .join("worktree")
-    }
-}
-
 /// The prompt file of a NodeRun, under its working directory's
 /// `.pdo/prompts` (the launch writes it there).
 pub fn prompt_file_name(node_id: &str, iter: i64) -> String {
@@ -314,13 +281,15 @@ pub fn prompt_file_name(node_id: &str, iter: i64) -> String {
 }
 
 /// Where the daemon keeps the prompt a NodeRun on a Runner that does not
-/// share its disk read (CORE-388): beside the Run's worktree, never inside a
+/// share its disk read (CORE-388): in the Run's folder (`run_dir`, wherever
+/// the Racine des Runs put it, CORE-383), beside its worktree, never inside a
 /// working directory (the mirror has no node sub-worktree).
-pub fn mirrored_prompt_path(repo_root: &Path, run_id: &str, node_id: &str, iter: i64) -> PathBuf {
-    repo_root
-        .join(".pdo")
-        .join("runs")
-        .join(run_id)
+pub fn mirrored_prompt_path(
+    run_dir: &std::path::Path,
+    node_id: &str,
+    iter: i64,
+) -> std::path::PathBuf {
+    run_dir
         .join("prompts")
         .join(prompt_file_name(node_id, iter))
 }

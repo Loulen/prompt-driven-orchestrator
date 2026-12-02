@@ -35,13 +35,15 @@ pub struct Execution {
 pub fn collect_executions(
     events: &[crate::domain::event::Event],
     claude_root: &Path,
-    repo_root: &Path,
-    run_id: &str,
+    run_dir: &Path,
 ) -> Vec<Execution> {
-    let node_defs: Vec<&serde_json::Value> = events
+    let started = events
         .iter()
         .find(|event| event.kind == crate::domain::event::EventKind::RunStarted)
-        .and_then(|event| event.payload.as_ref())
+        .and_then(|event| event.payload.as_ref());
+    // CORE-383: every node of a Run sans dépôt works in its `work/`.
+    let no_repo = started.is_some_and(crate::application::paths::no_repo_of_started);
+    let node_defs: Vec<&serde_json::Value> = started
         .and_then(|payload| payload.get("node_defs"))
         .and_then(|value| value.as_array())
         .into_iter()
@@ -147,17 +149,17 @@ pub fn collect_executions(
             continue;
         }
         let is_isolated = isolated(event);
-        let working_dir = if is_isolated {
-            event.node_id.as_deref().map(|node_id| {
-                pdo_workspace::domain::worktree_layout::sub_worktree_path(
-                    repo_root,
-                    run_id,
-                    node_id,
-                    event.iter.unwrap_or(1),
-                )
-            })
-        } else {
-            Some(pdo_workspace::domain::worktree_layout::worktree_dir_for_run(repo_root, run_id))
+        // An isolated execution names its node; a shared one needs none.
+        let working_dir = match event.node_id.as_deref() {
+            Some(node_id) => Some(pdo_workspace::domain::worktree_layout::node_tree_in(
+                run_dir,
+                no_repo,
+                is_isolated,
+                node_id,
+                event.iter.unwrap_or(1),
+            )),
+            None => (!is_isolated || no_repo)
+                .then(|| pdo_workspace::domain::worktree_layout::shared_tree_in(run_dir, no_repo)),
         };
         // API 0.8: a node an extension gave a `CLAUDE_CONFIG_DIR` writes its
         // transcripts under that folder, frozen on its `NodeStarted`.

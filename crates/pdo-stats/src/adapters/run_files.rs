@@ -53,11 +53,9 @@ impl DiskRunFiles {
 impl RunFiles for DiskRunFiles {
     fn roots(&self, run_id: &str, payload: &serde_json::Value) -> RunFilesRoots {
         let (home_root, sandbox_root) = self.home_roots();
-        let repo_root = payload
-            .get("target_repo")
-            .and_then(|v| v.as_str())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.repo_root.clone());
+        // CORE-383: the Run's own folder, as its `run_started` froze it.
+        let run_dir =
+            pdo_run::application::paths::run_dir_of_started(&self.repo_root, run_id, payload);
         // #432: all the folds ever need is the off-ness of the frozen sandbox,
         // read straight off the `run_started` payload — never a decode of the
         // closed enum, never a profile lookup inside a per-Run loop.
@@ -70,7 +68,7 @@ impl RunFiles for DiskRunFiles {
             });
         RunFilesRoots {
             claude_root: transcripts_root(sandboxed, run_id, &home_root, &sandbox_root),
-            repo_root,
+            run_dir,
             stores: HarnessStores::for_run(sandboxed, run_id, &home_root, &sandbox_root),
         }
     }
@@ -86,25 +84,19 @@ impl RunFiles for DiskRunFiles {
             events,
             &roots.claude_root,
             &roots.stores,
-            &roots.repo_root,
+            &roots.run_dir,
             run_id,
             prices,
         )
         .contributions
     }
 
-    fn footprint(&self, events: &[Event], roots: &RunFilesRoots, run_id: &str) -> u64 {
+    fn footprint(&self, events: &[Event], roots: &RunFilesRoots, _run_id: &str) -> u64 {
         let mut hasher = DefaultHasher::new();
         event_fingerprint(events).hash(&mut hasher);
-        max_transcript_mtime_millis(&roots.claude_root, &roots.repo_root, run_id).hash(&mut hasher);
-        reported_stores_mtime_millis(
-            events,
-            &roots.claude_root,
-            &roots.stores,
-            &roots.repo_root,
-            run_id,
-        )
-        .hash(&mut hasher);
+        max_transcript_mtime_millis(&roots.claude_root, &roots.run_dir).hash(&mut hasher);
+        reported_stores_mtime_millis(events, &roots.claude_root, &roots.stores, &roots.run_dir)
+            .hash(&mut hasher);
         hasher.finish()
     }
 

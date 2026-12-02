@@ -63,7 +63,8 @@ pub struct RunFootprint {
     pub run_id: String,
     pub pipeline_name: String,
     pub status: RunStatus,
-    /// The repository its worktrees live under (`effective_repo_root`).
+    /// The repository its worktrees live under (`effective_repo_root`); `""`
+    /// for a Run sans dépôt (CORE-383).
     pub effective_repo: String,
     /// Its worktree, sub-worktrees and secondary repositories, in bytes.
     pub footprint_bytes: u64,

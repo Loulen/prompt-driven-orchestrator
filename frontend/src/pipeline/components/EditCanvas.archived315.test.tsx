@@ -244,6 +244,13 @@ describe("ADR-0085 — a run tab opens in « pilotage », « Edit for this run �
     expect(screen.getByTestId("toolbar-review")).toBeInTheDocument();
   });
 
+  // CORE-383: a Run without repository has no diff, hence no Review quick access.
+  it("offers no Review quick access on a Run without repository", () => {
+    renderCanvas("completed", { no_repo: true });
+    expect(screen.getByTestId("toolbar-reopen")).toBeInTheDocument();
+    expect(screen.queryByTestId("toolbar-review")).toBeNull();
+  });
+
   it("is fully editable once « Edit for this run » is chosen (ADR-0007 hot editing)", () => {
     useEditStore.getState().startRunEditing("__run__r1");
     renderCanvas("completed");

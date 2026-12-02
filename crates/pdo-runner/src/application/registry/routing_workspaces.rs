@@ -131,8 +131,9 @@ impl Workspaces for RunnerRegistry {
         Box::pin(async move { runner.deliver_node(request).await })
     }
 
-    fn remove_run_workspace(&self, repo_root: &Path, run_id: &str) {
-        self.of_run(run_id).remove_run_workspace(repo_root, run_id);
+    fn remove_run_workspace(&self, repo_root: &Path, run_dir: &Path, run_id: &str) {
+        self.of_run(run_id)
+            .remove_run_workspace(repo_root, run_dir, run_id);
     }
 }
 

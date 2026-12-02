@@ -315,24 +315,23 @@ export default function SettingsSurface({
                     loading
                   ))}
 
-                {item.id === "sandbox" &&
-                  (formProps ? (
-                    <SandboxSections
-                      sections={item.sections}
-                      {...formProps}
-                      missingDefaultProfile={form.missingDefaultProfile}
-                      // Refetch `GET /settings` so the Default-sandbox `<select>` sees the new
-                      // name list (and a freshly dangling `reason`) without a reopen, and tell
-                      // New Run (mounted underneath) the same thing.
-                      onProfilesChanged={() => {
-                        void refresh();
-                        announceSettingsChanged();
-                        onSaved?.();
-                      }}
-                    />
-                  ) : (
-                    loading
-                  ))}
+                {item.id === "sandbox" && (
+                  <SandboxSections
+                    sections={item.sections}
+                    form={formProps}
+                    loading={loading}
+                    missingDefaultProfile={form.missingDefaultProfile}
+                    projects={projects?.projects ?? []}
+                    // Refetch `GET /settings` so the Default-sandbox `<select>` sees the new
+                    // name list (and a freshly dangling `reason`) without a reopen, and tell
+                    // New Run (mounted underneath) the same thing.
+                    onProfilesChanged={() => {
+                      void refresh();
+                      announceSettingsChanged();
+                      onSaved?.();
+                    }}
+                  />
+                )}
 
                 {item.id === "projects" && (
                   <ProjectsSections sections={item.sections} source={projects} home={settings?.home ?? null}

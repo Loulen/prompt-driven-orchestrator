@@ -41,6 +41,7 @@ export function cleanPrefill(raw: unknown): NewRunPrefill | undefined {
     ...(repositories.length > 0 ? { repositories } : {}),
     ...(text(r.name) ? { name: text(r.name) } : {}),
     ...(text(r.input) ? { input: text(r.input) } : {}),
+    ...(text(r.origin) ? { origin: text(r.origin)!.trim() } : {}),
     ...(extension && r.data !== undefined ? { extension, data: r.data } : {}),
   };
   return Object.keys(prefill).length > 0 ? prefill : undefined;

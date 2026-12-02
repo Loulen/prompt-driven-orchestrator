@@ -365,7 +365,7 @@ impl NodeDef {
 }
 
 /// The TypeScript shape of a pipeline node over HTTP: the parsed [`NodeDef`] plus
-/// the node's `provisioning` rules, which the YAML carries and `GET
+/// the node's `provisioning` rules and `env`, which the YAML carries and `GET
 /// /pipelines/{id}` copies into the JSON (`pipeline_json_with_node_provisioning`).
 #[derive(TS)]
 #[ts(export, rename = "NodeDef")]
@@ -375,6 +375,9 @@ pub(crate) struct NodeDefWire {
     def: NodeDef,
     #[ts(optional)]
     provisioning: Option<pdo_workspace::domain::provisioning::ProvisioningRules>,
+    /// CORE-382: the Node layer of the declared variables, its `env` key.
+    #[ts(optional)]
+    env: Option<std::collections::BTreeMap<String, String>>,
 }
 
 pub(crate) fn is_false(b: &bool) -> bool {

@@ -5,15 +5,22 @@ import { baseName } from "../../../lib/homePath";
 import type { NewRunForm } from "../../store/newRun/useNewRunForm";
 import { CRON_TIME_ZONE, cronDependsOnZone } from "../../../trigger/model/cronPresets";
 
+/** « +2 repos », the secondaries the Run receives besides its primary; empty without one. */
+function moreRepos(secondaries: { path: string }[]): string {
+  const n = secondaries.filter((repo) => repo.path.trim() !== "").length;
+  return n === 0 ? "" : ` +${n} repo${n === 1 ? "" : "s"}`;
+}
+
 /**
  * Left of the footer: the close warning when attachments would be lost, else
- * what launches, in mono (`4 nodes · claude · shop-api@main`, or the cron and
+ * what launches, in mono (`4 nodes · claude · shop-api@main +2 repos`, or the cron and
  * the pipeline of a Trigger).
  */
 export function NewRunFooterNote({ form }: { form: NewRunForm }) {
   const {
     mode, attachments, closeWarning, attachmentsOverLimit, selectedPipeline, harness,
     instanceDefaultHarness, targetRepo, sourceBranch, resolvedCron, remoteUrl, cloneReused,
+    secondaryRepos, noRepoLaunch, agentChoice, agentProfiles, inheritedAgent,
   } = form;
   if (closeWarning && attachments.length > 0) {
     return (
@@ -29,7 +36,7 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
       </span>
     );
   }
-  if (remoteUrl) {
+  if (remoteUrl && !noRepoLaunch) {
     return (
       <span className="ln-note" data-testid="clone-launch-note">
         {cloneReused ? "Existing clone" : "Clones first"}
@@ -47,8 +54,19 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
     mode === "run"
       ? [
           selectedPipeline ? `${selectedPipeline.node_count} node${selectedPipeline.node_count === 1 ? "" : "s"}` : null,
-          harness || instanceDefaultHarness || "claude",
-          targetRepo.trim() ? `${baseName(targetRepo.trim())}@${sourceBranch || "HEAD"}` : null,
+          // CORE-381: the profile the Run launches on when one is named (its own, or
+          // the one it inherits from its Projet or the caller's default).
+          (agentChoice?.mode === "profile"
+            ? agentProfiles.find((profile) => profile.id === agentChoice.profile_id)?.name
+            : (!agentChoice || agentChoice.mode === "inherit") && inheritedAgent.tier !== "instance"
+              ? inheritedAgent.profileName
+              : undefined) ||
+            harness ||
+            instanceDefaultHarness ||
+            "claude",
+          noRepoLaunch
+            ? "no repository"
+            : targetRepo.trim() ? `${baseName(targetRepo.trim())}@${sourceBranch || "HEAD"}${moreRepos(secondaryRepos)}` : null,
         ]
           .filter(Boolean)
           .join(" · ")
@@ -64,8 +82,10 @@ export function NewRunFooterNote({ form }: { form: NewRunForm }) {
 export default function NewRunFooter({ form }: { form: NewRunForm }) {
   const {
     mode, editingTriggerId, submitting, attachments, requestClose, handleLaunch, canLaunch,
-    launchBlockReason, canCreateTrigger, handleCreateTrigger, remoteUrl, clone, cloning, cloneReused,
+    launchBlockReason, canCreateTrigger, handleCreateTrigger, clone, cloning, cloneReused, noRepoLaunch,
   } = form;
+  // CORE-383: « No repository » chosen, a URL still in the field is not cloned.
+  const remoteUrl = !noRepoLaunch && form.remoteUrl;
   const launchReasonId = useId();
   const kbd = <Kbd>Ctrl ↵</Kbd>;
   return (

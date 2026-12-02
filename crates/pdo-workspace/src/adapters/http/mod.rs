@@ -1,11 +1,13 @@
 //! The workspace's HTTP routes: `/projects*`, `/repos*`, `/fs/browse`,
-//! `/settings/provisioning`, `/projects/{id}/provisioning`.
+//! `/settings/provisioning`, `/projects/{id}/provisioning`, `/settings/env`,
+//! `/projects/{id}/env`.
 //!
 //! The contract is the one the daemon has always spoken: same paths, same
 //! bodies, same statuses. The actor of each request comes from the `identify`
 //! middleware, which the composition root puts in front of every route.
 
 mod browse;
+mod declared_env;
 mod dto;
 mod projects;
 mod provisioning;
@@ -110,6 +112,11 @@ pub fn router<S: ProjectSettings>(workspace: Arc<Workspace>) -> Router {
             "/settings/provisioning",
             get(provisioning::get_instance::<S>).put(provisioning::put_instance::<S>),
         )
+        // The instance layer of the declared variables (CORE-382).
+        .route(
+            "/settings/env",
+            get(declared_env::get_instance::<S>).put(declared_env::put_instance::<S>),
+        )
         // Projets (ADR-0046) — the group-header pencil's CRUD and the middle tier of
         // the harness axis.
         .route(
@@ -126,11 +133,17 @@ pub fn router<S: ProjectSettings>(workspace: Arc<Workspace>) -> Router {
         )
         .route(
             "/projects/{project_id}/members",
-            post(projects::add_member::<S>).delete(projects::remove_member::<S>),
+            post(projects::add_member::<S>)
+                .patch(projects::set_member_role::<S>)
+                .delete(projects::remove_member::<S>),
         )
         .route(
             "/projects/{project_id}/provisioning",
             get(provisioning::get_project::<S>).put(provisioning::put_project::<S>),
+        )
+        .route(
+            "/projects/{project_id}/env",
+            get(declared_env::get_project::<S>).put(declared_env::put_project::<S>),
         )
         .with_state(http)
 }

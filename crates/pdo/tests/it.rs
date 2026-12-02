@@ -32,12 +32,19 @@ mod extension_bug_report;
 #[path = "actor_appearance.rs"]
 mod actor_appearance;
 
+#[path = "actor_agent_default.rs"]
+mod actor_agent_default;
+
 #[path = "cli_operator.rs"]
 mod cli_operator;
 
 #[path = "cli_run_create.rs"]
 mod cli_run_create;
 
+#[path = "default_source_branch.rs"]
+mod default_source_branch;
+#[path = "project_launch_defaults.rs"]
+mod project_launch_defaults;
 #[path = "run_project_of_repository.rs"]
 mod run_project_of_repository;
 
@@ -143,6 +150,11 @@ mod extension_trigger_fire;
 // variables and preamble, `CLAUDE_CONFIG_DIR`, a suspended Trigger.
 #[path = "extension_node_launch.rs"]
 mod extension_node_launch;
+
+// The declared variables (CORE-382): four layers over HTTP, merged by name in
+// a script node's session, tokens, reserved names, secrets.
+#[path = "declared_env.rs"]
+mod declared_env;
 
 // The environment of a network git operation of the daemon: what an extension
 // provides for its Actor, off every argv, and the refusal it names.
@@ -457,6 +469,9 @@ mod run_naming;
 
 #[path = "run_scoped_pipeline.rs"]
 mod run_scoped_pipeline;
+
+#[path = "runs_root.rs"]
+mod runs_root;
 
 #[path = "run_shell.rs"]
 mod run_shell;

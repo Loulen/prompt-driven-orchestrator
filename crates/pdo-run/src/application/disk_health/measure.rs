@@ -12,7 +12,6 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 use crate::adapters::disk_probe::walk_footprint;
-use crate::application::paths::effective_repo_of;
 use crate::domain::disk_health::Footprint;
 use crate::domain::state::RunStatus;
 use crate::Runs;
@@ -68,10 +67,12 @@ impl Runs {
         let dirs: Vec<(String, PathBuf)> = summaries
             .iter()
             .filter(|s| s.status != RunStatus::Archived)
+            // CORE-383: wherever the Racine des Runs put its folder.
             .map(|s| {
-                let repo = effective_repo_of(self, s.target_repo.as_deref());
-                let dir = repo.join(".pdo").join("runs").join(&s.run_id);
-                (s.run_id.clone(), dir)
+                (
+                    s.run_id.clone(),
+                    crate::application::paths::run_dir_of_summary(self, s),
+                )
             })
             .collect();
         let started = std::time::Instant::now();

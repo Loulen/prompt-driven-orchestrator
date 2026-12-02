@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Search, Workflow } from "lucide-react";
 import type { PipelineListEntry } from "../../../shared/generated/PipelineListEntry";
 import type { Project } from "../../../workspace/model/project";
@@ -49,6 +49,7 @@ export default function PipelineSelect({
   onChange,
   disabled,
   placeholder,
+  takeFocus = false,
 }: {
   pipelines: PipelineListEntry[];
   /** The menu's sections for the chosen repository (see `pipelineSections`). */
@@ -60,6 +61,11 @@ export default function PipelineSelect({
   disabled: boolean;
   /** What the trigger reads when there is nothing to pick — it states WHY. */
   placeholder: string;
+  /**
+   * Take the focus once the trigger can hold it (New Run opened prefilled:
+   * the first required field left empty), once per `takeFocus` spell.
+   */
+  takeFocus?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -67,7 +73,24 @@ export default function PipelineSelect({
   // Pipeline unfolds them, so the selected row is never hidden from its own menu.
   const [showTests, setShowTests] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const focused = useRef(false);
+  // The focus given on a prefilled open comes from no keyboard, so `:focus-visible`
+  // stays false: this marks the trigger until it loses it, so the field waiting for
+  // the operator shows its ring all the same.
+  const [awaiting, setAwaiting] = useState(false);
   const selected = pipelines.find((p) => p.id === value);
+
+  useEffect(() => {
+    if (!takeFocus) {
+      focused.current = false;
+      return;
+    }
+    if (focused.current || disabled || !triggerRef.current) return;
+    focused.current = true;
+    triggerRef.current.focus({ preventScroll: true });
+    setAwaiting(document.activeElement === triggerRef.current);
+  }, [takeFocus, disabled]);
 
   // The sections, each narrowed by the fragment. The test section only counts once
   // unfolded; `visible` is the flat order the keyboard walks and Enter takes from.
@@ -211,6 +234,7 @@ export default function PipelineSelect({
       }}
     >
       <DropdownMenuTrigger
+        ref={triggerRef}
         id="pipeline-select"
         data-testid="pipeline-select"
         // #824: the selected id on the trigger, the way each option already
@@ -218,6 +242,12 @@ export default function PipelineSelect({
         // observer that had to match on it would be matching on a string the
         // pipeline is free to change.
         data-pipeline-id={value || undefined}
+        data-awaiting={awaiting || undefined}
+        // The dialog gives its opening focus after this field's own effect ran:
+        // reopened with the Pipelines already in, the trigger is enabled from the
+        // first render, and the dialog would hand that focus to the Name.
+        data-autofocus={takeFocus ? "" : undefined}
+        onBlur={() => setAwaiting(false)}
         disabled={disabled}
         title={selected ? `${selected.name} · ${selected.path}` : placeholder}
         className="d-sel ln-pp__field"

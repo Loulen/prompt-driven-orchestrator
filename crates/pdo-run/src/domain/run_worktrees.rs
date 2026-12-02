@@ -21,6 +21,10 @@ pub struct HeldWorktree {
     /// The repository the Run works in, as its Résumé records it; `None` for
     /// an old Run that recorded none (the daemon's repository, ADR-0033).
     pub target_repo: Option<String>,
+    /// The run dir its Résumé records (CORE-383): `None` in its repository.
+    pub run_dir: Option<String>,
+    /// A Run sans dépôt (CORE-383): no worktree, its nodes work in `work/`.
+    pub no_repo: bool,
     /// Whether the Run is archived: its worktree was deleted.
     pub archived: bool,
 }
@@ -73,6 +77,8 @@ impl RunWorktreeBook {
 fn held_of(summary: &RunSummary) -> HeldWorktree {
     HeldWorktree {
         target_repo: summary.target_repo.clone(),
+        run_dir: summary.run_dir.clone(),
+        no_repo: summary.no_repo,
         archived: summary.status == RunStatus::Archived,
     }
 }
@@ -110,8 +116,36 @@ mod tests {
     fn held(target_repo: Option<&str>, archived: bool) -> HeldWorktree {
         HeldWorktree {
             target_repo: target_repo.map(str::to_owned),
+            run_dir: None,
+            no_repo: false,
             archived,
         }
+    }
+
+    #[test]
+    fn a_run_under_the_racine_des_runs_is_held_with_its_run_dir() {
+        let book = RunWorktreeBook::default();
+        let mut payload = serde_json::json!({
+            "pipeline_name": "p",
+            "no_repo": true,
+            "run_dir": "/runs-root/r1",
+        });
+        payload["target_repo"] = serde_json::Value::Null;
+        book.apply(
+            &summarize(&[Event {
+                id: None,
+                run_id: "r1".into(),
+                ts: "2026-11-30T10:00:00Z".into(),
+                kind: EventKind::RunStarted,
+                node_id: None,
+                iter: None,
+                payload: Some(payload),
+            }])
+            .unwrap(),
+        );
+        let held = book.get("r1").unwrap();
+        assert_eq!(held.run_dir.as_deref(), Some("/runs-root/r1"));
+        assert!(held.no_repo);
     }
 
     #[test]

@@ -4,6 +4,8 @@ import "@git-diff-view/react/styles/diff-view.css";
 import { filePath } from "../../run/model/runRefs";
 import type { RefPair } from "../../run/model/runRefs";
 import { sendDisabledReason as sendReasonOf } from "../model/commentStatus";
+import type { ReviewScope } from "../model/drafts";
+import { isMultiRepo, repoName } from "../model/repos";
 import { treeOrder } from "../model/fileTree";
 import { useReviewCommentState } from "../store/useReviewCommentState";
 import { useReviewDiff } from "../store/useReviewDiff";
@@ -13,6 +15,7 @@ import { useReviewRefusals } from "../store/useReviewRefusals";
 import { useReviewKeyboard } from "../store/useReviewKeyboard";
 import { useReviewLayout } from "../store/useReviewLayout";
 import { useReviewFileLanding } from "../store/useReviewFileLanding";
+import { useReviewFollow } from "../store/useReviewFollow";
 import { useReviewLive } from "../store/useReviewLive";
 import { useReviewRun } from "../store/useReviewRun";
 import { useReviewViewed } from "../store/useReviewViewed";
@@ -72,6 +75,12 @@ import Toaster from "../../shared/ui/Toaster";
  * events (`useReviewLive`), the layout (`useReviewLayout`), the comments'
  * state, list and gestures (`useReviewCommentState`, `useReviewEntries`,
  * `useReviewGestures`).
+ *
+ * Several repositories (CORE-384): a Run that writes in writable secondaries
+ * is reviewed one repository at a time — a selector before the refs
+ * (`?repo=<alias>`), absent for a Run of one repository. Each repository has
+ * its own refs, diff and files; a comment is anchored in its repository, and
+ * those of another one stay listed, greyed, under `repository · file:line`.
  */
 
 interface Props {
@@ -80,7 +89,10 @@ interface Props {
 
 export default function ReviewPage({ runId }: Props) {
   const r = useReviewRun(runId);
-  const { run, refs, pair, defaults } = r;
+  const { run, refs, pair, defaults, repo, repos } = r;
+  /** The pair on display, in its repository: where the comments and drafts live. */
+  const scope = useMemo<ReviewScope>(() => ({ from: pair.from, to: pair.to, repo }), [pair.from, pair.to, repo]);
+  const multiRepo = isMultiRepo(repos);
   const d = useReviewDiff({
     runId,
     run,
@@ -90,6 +102,7 @@ export default function ReviewPage({ runId }: Props) {
     defaults,
     reloadTick: r.reloadTick,
     refsSettled: r.refsSettled,
+    repo,
   });
   const { setTipMoved } = d;
   const onTipMoved = useCallback(() => setTipMoved(true), [setTipMoved]);
@@ -107,7 +120,7 @@ export default function ReviewPage({ runId }: Props) {
   const files = useMemo(() => (shown.kind === "ready" ? treeOrder(shown.diff.files, filePath) : []), [shown]);
   // « Viewed » (the forge's checkbox): a viewed file opens folded; marking a
   // file folds its card, unmarking it unfolds it again.
-  const viewedState = useReviewViewed(runId, pair);
+  const viewedState = useReviewViewed(runId, scope);
   const layout = useReviewLayout(files, viewedState.viewed);
   const {
     narrow,
@@ -137,7 +150,7 @@ export default function ReviewPage({ runId }: Props) {
     hasDirs,
   } = layout;
   useReviewFileLanding(files, landOnFile);
-  const { choosePair } = r;
+  const { choosePair, chooseRepo } = r;
   const { setNodeDelivered } = live;
   const setPair = useCallback(
     (next: RefPair) => {
@@ -150,6 +163,20 @@ export default function ReviewPage({ runId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [choosePair, setNodeDelivered],
   );
+  /** CORE-384: another repository — its default pair, or `nextPair` to follow a comment there. */
+  const setRepo = useCallback(
+    (next: string | null, nextPair?: RefPair) => {
+      chooseRepo(next, nextPair);
+      resetForPair();
+      setNodeDelivered(null);
+      scrollTop();
+    },
+    // `resetForPair` / `scrollTop` only touch setters and a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chooseRepo, setNodeDelivered],
+  );
+
+  const { follow, jumpToDraft, otherRepoOf } = useReviewFollow({ repo, pair, repos, shown, jumpTo, setRepo, setPair });
 
   const c = useReviewCommentState(runId);
   const pathOrder = useMemo(() => files.map(filePath), [files]);
@@ -160,8 +187,9 @@ export default function ReviewPage({ runId }: Props) {
   const entries = useReviewEntries({
     run,
     refs,
-    pair,
+    pair: scope,
     drafts: c.drafts,
+    repos,
     pathOrder,
     mappings: d.activeMappings,
     seen: c.seen,
@@ -174,7 +202,7 @@ export default function ReviewPage({ runId }: Props) {
     runId,
     runRef: r.runRef,
     refreshRun: r.refreshRun,
-    pair,
+    pair: scope,
     state: c,
     entries,
     flashing: live.flashing,
@@ -216,7 +244,7 @@ export default function ReviewPage({ runId }: Props) {
   }
 
   const { toast } = c;
-  const { pairDrafts, sentCount } = entries;
+  const { sendDrafts, sentCount } = entries;
   return (
     <ReviewExtensions run={run}>
     <div className="pdo-review h-[calc(100dvh/var(--app-zoom,1))] bg-surface-0 text-text" data-testid="review-page">
@@ -238,7 +266,7 @@ export default function ReviewPage({ runId }: Props) {
         changeView={changeView}
         collapseAll={collapseAll}
         filesCount={files.length}
-        pairDrafts={pairDrafts}
+        drafts={sendDrafts}
         sentCount={sentCount}
         unreadComments={entries.unreadComments}
         jumpUnread={g.jumpUnread}
@@ -250,6 +278,9 @@ export default function ReviewPage({ runId }: Props) {
         listOpen={listOpen}
         toggleList={toggleList}
         viewedCount={viewedCount}
+        repos={repos}
+        repo={repo}
+        setRepo={setRepo}
       />
 
       <div className={`rv-body ${listOpen ? "grid-cols-[300px_1fr]" : "grid-cols-[0_1fr]"}`} data-testid="review-body">
@@ -270,13 +301,17 @@ export default function ReviewPage({ runId }: Props) {
             counts={entries.counts}
             stateCounts={entries.states}
             outdatedCounts={entries.outdatedCounts}
-            comments={{ current: entries.entries, other: entries.otherEntries.map(({ entry, pair: p }) => ({ entry, pair: p })) }}
+            comments={{
+              current: entries.entries,
+              other: entries.otherEntries.map(({ entry, pair: p, repo: rp }) => ({ entry, pair: p, repo: rp })),
+            }}
+            repoLines={multiRepo ? { current: repo, name: (rp) => repoName(repos, rp) } : undefined}
             onJumpEntry={(e) => jumpTo(e.anchor)}
             onJumpOther={(e) => {
               const o = entries.otherEntries.find((x) => x.entry === e);
               if (!o) return;
-              setPair(o.refPair);
-              window.setTimeout(() => jumpTo(e.anchor), 400);
+              // CORE-384: a comment of another repository opens that repository first.
+              follow(o.repo, o.refPair, e.anchor);
             }}
           />
         ) : (
@@ -300,7 +335,7 @@ export default function ReviewPage({ runId }: Props) {
           />
           <ReviewDiffBody
             runId={runId}
-            pair={pair}
+            pair={scope}
             isArchived={d.isArchived}
             sameRef={d.sameRef}
             current={shown}
@@ -314,12 +349,13 @@ export default function ReviewPage({ runId }: Props) {
             registerEl={registerEl}
             entriesByPath={entries.entriesByPath}
             commentsApi={g.commentsApi}
-            pairDrafts={pairDrafts}
+            sendDrafts={sendDrafts}
             sentCount={sentCount}
             sendingKeys={c.sendingKeys}
             managerRunning={run?.has_manager ?? false}
             sendDisabledReason={sendDisabledReason}
-            jumpTo={jumpTo}
+            otherRepoOf={otherRepoOf}
+            jumpToDraft={jumpToDraft}
             send={g.send}
           />
         </div>
@@ -330,7 +366,7 @@ export default function ReviewPage({ runId }: Props) {
           role="status"
           data-testid="review-toast"
           data-error={toast.error ? "true" : undefined}
-          className={`rv-toast ${pairDrafts.length > 0 ? "bottom-[52px]" : "bottom-3.5"}`}
+          className={`rv-toast ${sendDrafts.length > 0 ? "bottom-[52px]" : "bottom-3.5"}`}
         >
           {toast.text}
         </div>

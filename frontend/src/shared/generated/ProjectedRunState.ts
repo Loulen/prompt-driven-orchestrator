@@ -361,6 +361,25 @@ tree_cost?: TreeCost,
  */
 loop_costs?: { [key in string]: LoopCost }, 
 /**
+ * The Run's own folder, FROZEN from the `RunStarted` payload key
+ * `run_dir`: where its worktree (or `work/`), sub-worktrees, snapshots
+ * and run-scoped pipeline are. Written only when it is not the default
+ * `<target_repo>/.pdo/runs/<id>/`, so every Run created with no Racine
+ * des Runs (every historical one included) keeps its payload
+ * byte-identical and is read at the default. Every reader goes through
+ * `paths::run_dir`, never the instance setting: a Run never moves.
+ */
+run_dir?: string, 
+/**
+ * A **Run sans dépôt** (ADR-0119): launched with no
+ * repository, by choice. Its nodes work in `work/` under its run dir: no
+ * branch, commit, merge-back, delivery, Diff nor Review; only its
+ * artifacts remain. Its `target_repo` is `None` and is NEVER resolved to
+ * the daemon's root. Frozen from the `RunStarted` payload key `no_repo`,
+ * absent (and `false`) for every other Run.
+ */
+no_repo?: boolean, 
+/**
  * The provider's name of the Runner.
  */
 runner?: string, 

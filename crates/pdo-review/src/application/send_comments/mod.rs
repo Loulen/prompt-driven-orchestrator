@@ -4,9 +4,10 @@
 mod prepare;
 mod resend;
 
+use std::collections::HashMap;
+
 use pdo_kernel::Actor;
 use pdo_run::domain::event::{Event, EventKind};
-use pdo_run::domain::run_refs;
 use serde_json::{json, Value};
 use tracing::{error, info};
 
@@ -14,14 +15,18 @@ use super::delivery::{self, Handover};
 use super::failure::{Failure, Outcome};
 use super::operations;
 use super::ports::ReviewedRun;
+use super::repo::folder_name;
 use super::review::Review;
-use crate::domain::comments::message::batch_message;
+use crate::domain::comments::message::{batch_message, RepoMention};
 use crate::domain::comments::{comment_id, ReviewComment};
 
 /// One draft the browser hands over. `from`/`to` are stable Run ref ids
 /// (default `fork` → the destination), never SHAs.
 #[derive(Debug, Clone, Default)]
 pub struct DraftComment {
+    /// CORE-384: the repository the draft is anchored in — a writable
+    /// secondary's alias; `None`, the primary.
+    pub repo: Option<String>,
     pub path: String,
     pub side: String,
     pub line: i64,
@@ -59,10 +64,7 @@ impl Review {
             return Err(Failure::error(400, "no comments to send"));
         }
         self.refuse_gone_branch(run_id, &run)?;
-        let snapshot = run
-            .worktree
-            .as_ref()
-            .map(|dir| self.git.snapshot_worktree(dir).ok());
+        let mut snapshots = HashMap::new();
         let now = pdo_kernel::clock::now_iso();
         let batch_id = uuid::Uuid::new_v4().to_string();
         let mut prepared = self.prepare(
@@ -70,7 +72,7 @@ impl Review {
             run_id,
             &run,
             &drafts,
-            snapshot.clone().flatten().as_deref(),
+            &mut snapshots,
             &now,
             &batch_id,
         )?;
@@ -80,8 +82,16 @@ impl Review {
         for (i, c) in prepared.iter_mut().enumerate() {
             c.id = comment_id(base + i + 1);
         }
+        let first_repo = prepared[0].repo.clone();
+        let snapshot = snapshots.get(&first_repo).cloned().flatten();
         let (from_label, to_label) = labels(self, run_id, &run, snapshot.as_ref(), &prepared[0]);
-        let message = batch_message(run_id, &from_label, &to_label, &prepared);
+        let message = batch_message(
+            run_id,
+            &from_label,
+            &to_label,
+            &prepared,
+            &repo_mentions(&run),
+        );
 
         // 3. Manager on demand — before any event, so a refusal leaves the
         //    drafts intact. Started by the author of the comments (CORE-61),
@@ -151,8 +161,8 @@ impl Review {
     }
 }
 
-/// The labels of the batch's pair, as the Run's refs name them (the UI and the
-/// CLI agree on them).
+/// The labels of the batch's pair, as the refs of the first comment's
+/// repository name them (the UI and the CLI agree on them).
 fn labels(
     review: &Review,
     run_id: &str,
@@ -160,14 +170,10 @@ fn labels(
     snapshot: Option<&Option<String>>,
     first: &ReviewComment,
 ) -> (String, String) {
-    let sha_of = |r: &str| review.git.rev_parse_object(&run.repo, r);
-    let refs = run_refs::collect(
-        run_id,
-        &run.state,
-        &run.events,
-        &sha_of,
-        snapshot.map(Option::as_deref),
-    );
+    let Ok(repo) = review.repo(run, first.repo.as_deref()) else {
+        return (first.from_ref.clone(), first.to_ref.clone());
+    };
+    let refs = review.refs_of(run_id, run, &repo, snapshot.map(Option::as_deref));
     let label_of = |id: &str| -> String {
         refs.refs
             .iter()
@@ -176,4 +182,32 @@ fn labels(
             .unwrap_or_else(|| id.to_string())
     };
     (label_of(&first.from_ref), label_of(&first.to_ref))
+}
+
+/// The repositories a multi-repository Run's message names (CORE-384): the
+/// primary and each writable secondary, with the folder its work lives in.
+/// Empty for a Run of one repository: its message stays as it always was.
+fn repo_mentions(run: &ReviewedRun) -> Vec<RepoMention> {
+    if run.secondaries.is_empty() {
+        return Vec::new();
+    }
+    let primary_dir = run.worktree.as_ref().unwrap_or(&run.repo);
+    std::iter::once(RepoMention {
+        alias: None,
+        name: folder_name(&run.repo),
+        dir: primary_dir.to_string_lossy().into_owned(),
+    })
+    .chain(run.secondaries.iter().map(|s| {
+        RepoMention {
+            alias: Some(s.pin.alias.clone()),
+            name: s.pin.alias.clone(),
+            dir: s
+                .snapshot
+                .as_ref()
+                .unwrap_or(&s.repo)
+                .to_string_lossy()
+                .into_owned(),
+        }
+    }))
+    .collect()
 }

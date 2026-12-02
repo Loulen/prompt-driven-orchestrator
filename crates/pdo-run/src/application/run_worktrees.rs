@@ -6,9 +6,8 @@
 //! [`Runs::forget_run`]; its presence from one look at the disk.
 
 use pdo_extension_api::RunWorktree;
-use pdo_workspace::domain::worktree_layout::worktree_dir_for_run;
 
-use crate::application::paths::effective_repo_of;
+use crate::application::paths::{run_dir_of, shared_tree_in};
 use crate::domain::run_refs::tip_branch;
 use crate::Runs;
 
@@ -20,10 +19,15 @@ impl Runs {
     /// only looks for the worktree's `.git` on disk.
     pub fn run_worktree(&self, run_id: &str) -> Option<RunWorktree> {
         let held = self.run_worktrees.get(run_id)?;
-        let path = worktree_dir_for_run(
-            &effective_repo_of(self, held.target_repo.as_deref()),
+        // CORE-383: in its run dir, wherever the Racine des Runs put it; a Run
+        // sans dépôt's `work/` is no worktree, and answers absent.
+        let run_dir = run_dir_of(
+            &self.repo_root,
             run_id,
+            held.run_dir.as_deref(),
+            held.target_repo.as_deref(),
         );
+        let path = shared_tree_in(&run_dir, held.no_repo);
         let present = !held.archived && path.join(".git").exists();
         Some(RunWorktree::new(path, tip_branch(run_id), present))
     }

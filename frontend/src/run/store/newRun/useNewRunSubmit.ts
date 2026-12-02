@@ -5,12 +5,14 @@ import { testGuard } from "../../../trigger/api/guard";
 import { createRun } from "../../api/createRun";
 import { fetchRun } from "../../api/runs";
 import * as newRunForm from "../../model/newRunForm";
+import { runLaunchGate } from "../../model/runLaunchGate";
 import { EMPTY_PROVISIONING_RULES, hasProvisioningRules } from "../../../workspace/model/provisioning";
 import type { NewRunState } from "./useNewRunState";
 import type { EntityContext } from "../../../shared/extensions/contract";
 import { sectionSaveError } from "../../../shared/extensions/sectionForm";
 import { toast } from "../../../shared/ui/toast";
 import type { Project } from "../../../workspace/model/project";
+import type { DeclaredVar } from "../../../shared/generated/DeclaredVar";
 
 /** ADR-0088: what « Launch » does with a draft that differs from the last version. */
 export type DraftChoice = "save" | "last";
@@ -27,6 +29,8 @@ interface SubmitDeps {
    *  after the save (a renamed draft moves it), `null` when it failed. */
   saveDraftVersion: (tabId: string) => Promise<string | null>;
   attachmentsOverLimit: boolean;
+  /** CORE-382: the Run layer of the declared variables, and whether every name is declarable. */
+  runEnv: DeclaredVar[]; envValid: boolean;
   onCreated: (runId: string) => void;
   onClose: () => void;
   onTriggerSaved?: () => void;
@@ -71,7 +75,7 @@ export async function createdRun(runId: string, runName: string): Promise<Entity
  */
 export function useNewRunSubmit(
   s: NewRunState,
-  { primaryInProject, launchProject, ambiguousReason, draftLaunchOf, saveDraftVersion, attachmentsOverLimit, onCreated, onClose, onTriggerSaved, saveSections, provideSections }: SubmitDeps,
+  { primaryInProject, launchProject, ambiguousReason, draftLaunchOf, saveDraftVersion, attachmentsOverLimit, runEnv, envValid, onCreated, onClose, onTriggerSaved, saveSections, provideSections }: SubmitDeps,
 ) {
   // The Projet as chosen, even one the form does not list (an edited Trigger's
   // hidden one): sending none would take the Run or the Trigger out of it.
@@ -86,6 +90,8 @@ export function useNewRunSubmit(
     setAttachments, setAttachmentError, setAttachmentHint, settings, sandbox, harness,
     agentChoice, skills, setSkills, refreshRecentRepos,
   } = s;
+  // CORE-383: « No repository » is a Run's choice; a Trigger always names a repository.
+  const noRepo = s.noRepo && mode === "run";
 
   // Whether this pipeline may launch with an empty prompt (#158) — see `newRunForm`.
   const promptOptional = newRunForm.promptOptional(selectedPipeline);
@@ -147,7 +153,8 @@ export function useNewRunSubmit(
   const cancelPendingDraft = useCallback(() => setPendingDraft(null), []);
 
   const handleLaunch = useCallback(async (choice?: DraftChoice) => {
-    if (!repoValid || !selectedPipeline || !hasRequiredPrompt) return;
+    if ((!noRepo && !repoValid) || !selectedPipeline || !hasRequiredPrompt) return;
+    if (noRepo && newRunForm.noRepoBlockReason(projectId)) return;
     const draft = draftLaunchOf(selectedPipeline.id);
     if (draft && choice == null) {
       setPendingDraft(draft);
@@ -189,9 +196,12 @@ export function useNewRunSubmit(
           // #465: full list ([0] = primary, [1..] = secondaries), or undefined
           // for a mono-repo Run (keeps the request byte-identical).
           targetRepos: buildTargetRepos(),
+          noRepo,
         }),
         ...(agentChoice.mode === "inherit" ? {} : { agent_choice: agentChoice }),
-        ...(hasProvisioningRules(provisioning) ? { provisioning } : {}),
+        // CORE-383: no worktree to provision without a repository.
+        ...(!noRepo && hasProvisioningRules(provisioning) ? { provisioning } : {}),
+        ...(runEnv.length > 0 ? { env: runEnv } : {}),
         ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
       });
       onCreated(resp.run_id);
@@ -214,33 +224,17 @@ export function useNewRunSubmit(
     } finally {
       setSubmitting(false);
     }
-  }, [saveSections, provideSections, selectedPipeline, input, hasRequiredPrompt, overrides, onCreated, onClose, draftLaunchOf, saveDraftVersion, repoValid, targetRepo, projectId, sourceBranch, buildTargetRepos, autoName, runName, attachments, sandbox, harness, skills, agentChoice, settings, refreshRecentRepos, provisioning, setAttachmentError, setAttachmentHint, setAttachments, setAutoName, setError, setInput, setOverrides, setProvisioning, setRunName, setSkills, setSubmitting]);
+  }, [saveSections, provideSections, selectedPipeline, input, hasRequiredPrompt, overrides, onCreated, onClose, draftLaunchOf, saveDraftVersion, repoValid, noRepo, targetRepo, projectId, sourceBranch, buildTargetRepos, autoName, runName, attachments, sandbox, harness, skills, runEnv, agentChoice, settings, refreshRecentRepos, provisioning, setAttachmentError, setAttachmentHint, setAttachments, setAutoName, setError, setInput, setOverrides, setProvisioning, setRunName, setSkills, setSubmitting]);
 
-  const canLaunch = provisioningValid && !attachmentsOverLimit && newRunForm.canLaunch({
-    repoValid,
-    selectedPipeline,
-    hasRequiredPrompt,
-    missingProfile,
-    sandboxDoomed,
-    // #465: every non-empty secondary must have resolved before Launch.
-    secondariesReady,
-  }) && primaryInProject && !ambiguousReason;
-  // ADR-0087: a Run launched in a Projet works in one of its repositories. An
-  // empty field names no repository: it is not outside the Projet.
-  const outsideProjectReason =
-    launchProject && !primaryInProject && targetRepo.trim() !== ""
-      ? `${targetRepo.trim()} is not a repository of ${launchProject.name}.`
-      : undefined;
-  // Notion #7: the reason the disabled Launch spells out; a path refused on its own gives the field's.
-  const repoReason = repoValid === false && repoError ? repoError : (outsideProjectReason ?? ambiguousReason);
-  const launchBlockReason = repoReason ?? (provisioningValid ? undefined : provisioningBlockReason);
+  // The « Run » gate and its reason (CORE-383: without repository, a Projet is all it needs).
+  const { canLaunch, launchBlockReason, outsideProjectReason, noRepoReason } = runLaunchGate({
+    noRepo, projectId, launchProject, targetRepo, repoValid, repoError, primaryInProject, ambiguousReason,
+    selectedPipeline, hasRequiredPrompt, missingProfile, sandboxDoomed, secondariesReady, provisioningValid,
+    provisioningBlockReason, envValid, attachmentsOverLimit,
+  });
 
-  // The cron the Trigger will be created with: a compiled preset, or the raw escape hatch.
-  // Memoized (like `selectedPipeline`/`overrideCount` above) so the compiler can
-  // keep it as a stable dep of `handleCreateTrigger` — an object-literal call
-  // result is otherwise a fresh value each render, which trips
-  // `react-hooks/preserve-manual-memoization`. Value is byte-identical to the
-  // former inline expression.
+  // The cron the Trigger will be created with: a compiled preset, or the raw escape hatch. Memoized:
+  // a stable dep of `handleCreateTrigger` (`react-hooks/preserve-manual-memoization`).
   const resolvedCron = useMemo(
     () => newRunForm.resolvedCron({ cronPresetId, rawCron, dailyHour, dailyMinute }),
     [cronPresetId, rawCron, dailyHour, dailyMinute],
@@ -391,7 +385,7 @@ export function useNewRunSubmit(
   }, [guardCommand, targetRepo, projectId, setGuardTest, setGuardTestError, setGuardTesting]);
 
   return {
-    promptOptional, hasRequiredPrompt, dockerUnavailable, sandboxReason, sandboxProfiles,
+    noRepoLaunch: noRepo, noRepoReason, promptOptional, hasRequiredPrompt, dockerUnavailable, sandboxReason, sandboxProfiles,
     missingProfile, instanceDefaultSandbox, effectiveSandbox, sandboxDoomed,
     inheritedDefaultReason, harnessCatalog, instanceDefaultHarness, secondariesReady,
     buildTargetRepos, handleLaunch, canLaunch, launchBlockReason, outsideProjectReason, resolvedCron, triggerInputRejectReason,

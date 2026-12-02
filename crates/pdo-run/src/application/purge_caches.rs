@@ -13,18 +13,14 @@ use axum::response::{IntoResponse, Response};
 use tracing::{info, warn};
 
 use crate::application::events::{load_projected, reload_run_state};
-use crate::application::paths::effective_repo_root;
 use crate::domain::build_cache::{purge_refusal, PurgeReport};
 use crate::domain::state::RunState;
 use crate::Runs;
 
 /// The directory that holds a Run's worktree, sub-worktrees and secondary
-/// snapshots: `<repo>/.pdo/runs/<run-id>`.
+/// snapshots: its run dir, wherever the Racine des Runs put it (CORE-383).
 fn run_dir(state: &Runs, run_state: &RunState) -> PathBuf {
-    effective_repo_root(state, run_state)
-        .join(".pdo")
-        .join("runs")
-        .join(&run_state.run_id)
+    crate::application::paths::run_dir(state, run_state)
 }
 
 /// Say in the daemon's log what a purge freed, and where it failed.

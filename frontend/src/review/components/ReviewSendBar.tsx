@@ -11,6 +11,10 @@ import { Refusable, Spinner } from "./commentBits";
  * stopped (or the disabled reason instead), and the primary **Send all to
  * manager**, one message. It disappears once nothing is left to send, so the
  * page is quiet by default.
+ *
+ * CORE-384: in a Review of several repositories, it also holds the drafts of
+ * the other repositories — their chip names the repository (`ext · a.rs:R2`)
+ * and opens it — so « Send all » leaves nothing behind.
  */
 
 interface Props {
@@ -21,11 +25,13 @@ interface Props {
   sendDisabledReason: string | null;
   /** CORE-205: why the caller may not send on this Run: Send all stays, greyed. */
   sendRefused?: string;
+  /** CORE-384: the repository of a draft written in another one than on display; null otherwise. */
+  otherRepoOf?: (draft: ReviewDraft) => string | null;
   onJump: (draft: ReviewDraft) => void;
   onSendAll: () => void;
 }
 
-export default function ReviewSendBar({ drafts, sentCount, sending, managerRunning, sendDisabledReason, sendRefused, onJump, onSendAll }: Props) {
+export default function ReviewSendBar({ drafts, sentCount, sending, managerRunning, sendDisabledReason, sendRefused, otherRepoOf, onJump, onSendAll }: Props) {
   if (drafts.length === 0) return null;
   const refused = sendDisabledReason ? undefined : sendRefused;
   const note = sendDisabledReason ?? (managerRunning ? "" : "starts the manager first");
@@ -34,18 +40,22 @@ export default function ReviewSendBar({ drafts, sentCount, sending, managerRunni
       <span className="d-chip font-mono">{plural(drafts.length, "draft")}</span>
       {sentCount > 0 && <span className="d-meta">{sentCount} already sent</span>}
       <span className="rv-sendbar__chips">
-        {drafts.map((d) => (
+        {drafts.map((d) => {
+          const elsewhere = otherRepoOf?.(d) ?? null;
+          return (
           <button
             key={d.key}
             type="button"
             onClick={() => onJump(d)}
             title={d.text.slice(0, 80)}
             data-testid="review-send-chip"
+            data-repo={elsewhere ?? undefined}
             className="d-chip d-chip--mono cursor-pointer hover:text-text"
           >
-            {anchorLabel(d)}
+            {elsewhere ? `${elsewhere} · ${anchorLabel(d)}` : anchorLabel(d)}
           </button>
-        ))}
+          );
+        })}
       </span>
       <span className="flex-1" />
       <span className="d-meta rv-sendbar__note" title={note || undefined} data-testid="review-send-bar-note">

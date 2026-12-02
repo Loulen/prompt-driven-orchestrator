@@ -365,6 +365,8 @@ mod tests {
         NodeState {
             missing_skills: Vec::new(),
             skipped_skills: Vec::new(),
+            declared_env: Vec::new(),
+            agent: None,
             skills: None,
             isolated_worktree: None,
             harness: None,
@@ -399,6 +401,8 @@ mod tests {
         NodeState {
             missing_skills: Vec::new(),
             skipped_skills: Vec::new(),
+            declared_env: Vec::new(),
+            agent: None,
             skills: None,
             isolated_worktree: None,
             harness: None,
@@ -433,6 +437,8 @@ mod tests {
         NodeState {
             missing_skills: Vec::new(),
             skipped_skills: Vec::new(),
+            declared_env: Vec::new(),
+            agent: None,
             skills: None,
             isolated_worktree: None,
             harness: None,
@@ -500,6 +506,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let result = start_node(&params);
@@ -547,6 +554,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let result = start_node(&params);
@@ -594,6 +602,7 @@ mod tests {
             inject_hook: true,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
         let result = start_node(&params);
         assert_eq!(result.outcome, PrimitiveOutcome::Executed);
@@ -652,6 +661,7 @@ mod tests {
             inject_hook: true,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
         let result = start_node(&params);
 
@@ -717,6 +727,7 @@ mod tests {
             inject_hook: true,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
         let result = start_node(&params);
         assert_eq!(result.outcome, PrimitiveOutcome::Executed);
@@ -771,6 +782,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
         let result = start_node(&params);
         assert_eq!(result.outcome, PrimitiveOutcome::Executed);
@@ -838,6 +850,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let input_paths = resolve_inputs(&params, node);
@@ -904,6 +917,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let input_paths = resolve_inputs(&params, node);
@@ -967,6 +981,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
         let input_paths = resolve_inputs(&params, node);
         assert_eq!(
@@ -1115,6 +1130,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let input_paths = resolve_inputs(&params, node);
@@ -1191,6 +1207,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let input_paths = resolve_inputs(&params, node);
@@ -1203,6 +1220,8 @@ mod tests {
         NodeState {
             missing_skills: Vec::new(),
             skipped_skills: Vec::new(),
+            declared_env: Vec::new(),
+            agent: None,
             skills: None,
             isolated_worktree: None,
             harness: None,
@@ -1303,6 +1322,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let input_paths = resolve_inputs(&params, node);
@@ -1374,6 +1394,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let input_paths = resolve_inputs(&params, node);
@@ -1445,6 +1466,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let input_paths = resolve_inputs(&params, node);
@@ -1697,6 +1719,7 @@ mod tests {
             inject_hook: false,
             harness_registry: None,
             extension: Default::default(),
+            declared_layers: Default::default(),
         };
 
         let result = start_node(&params);

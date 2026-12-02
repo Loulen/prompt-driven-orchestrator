@@ -55,8 +55,9 @@ export function pctLabel(usedPct: number): string {
   return String(Math.round(usedPct));
 }
 
-/** The repository's name: the last segment of its path. */
+/** The repository's name: the last segment of its path; a Run sans dépôt (CORE-383) has none. */
 export function repoName(path: string): string {
+  if (path === "") return "no repository";
   const parts = path.split("/").filter(Boolean);
   return parts[parts.length - 1] ?? path;
 }

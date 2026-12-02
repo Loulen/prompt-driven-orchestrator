@@ -23,6 +23,7 @@ pub fn router(review: Arc<Review>) -> Router {
     Router::new()
         .route("/runs/{run_id}/diff", get(diff::raw))
         .route("/runs/{run_id}/diff/structured", get(diff::structured))
+        .route("/runs/{run_id}/review/repos", get(diff::repos))
         .route("/runs/{run_id}/review/comments", get(comments::list))
         .route(
             "/runs/{run_id}/review/comments/{comment_id}/reply",

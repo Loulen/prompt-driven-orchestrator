@@ -117,7 +117,9 @@ export function copyToClipboard(text: string): Promise<boolean>;
 /** What the core's New Run form opens with (since 0.22): every field optional,
  *  each shown and left editable. A Projet the form does not offer is ignored
  *  (its default applies); `repositories[0]` is the primary repository, the
- *  others its secondaries. The Pipeline stays the operator's choice. */
+ *  others its secondaries. The Pipeline stays the operator's choice: the form
+ *  opens with the focus on it, each field given marked until its first
+ *  modification. */
 export interface NewRunPrefill {
   /** The id of the Projet to launch in. */
   project?: string;
@@ -127,6 +129,10 @@ export interface NewRunPrefill {
   name?: string;
   /** The prompt of the entry node. */
   input?: string;
+  /** Where the prefill comes from, in a few words (« From Project · T-12 »),
+   *  shown beside the Projet (cut, whole in its tooltip). Shown only: the Run
+   *  does not keep it (no Provenance). */
+  origin?: string;
   /** The id of the calling extension: only its `run/new` sections receive `data`
    *  (declared, not checked: its `validate_create` is the boundary). */
   extension?: string;

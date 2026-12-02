@@ -94,5 +94,6 @@ pub fn branch_list(repo: &Path) -> Result<BranchList, String> {
         branches: list_branches(repo)?,
         last_fetch_at: last_fetch_at(repo),
         fetch_error: None,
+        default_source: Some(super::default_source::default_source(repo, None)),
     })
 }

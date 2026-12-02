@@ -741,6 +741,10 @@ mod tests {
             "true",
             "--provisioning",
             r#"{}"#,
+            "--env",
+            "GREETING=run",
+            "--env",
+            "CARGO_TARGET_DIR={run_dir}/target",
             "--ext",
             "test.cle=valeur",
             "--ext",
@@ -763,17 +767,24 @@ mod tests {
             sandbox,
             target_repo,
             project,
+            no_repo,
             target_repos,
             source_branch,
             name,
             auto_name,
             auto_fail,
             provisioning,
+            env,
             ext,
         } = *action
         else {
             panic!("expected `run create`");
         };
+        assert_eq!(
+            env,
+            vec!["GREETING=run", "CARGO_TARGET_DIR={run_dir}/target"],
+            "--env repeats"
+        );
         assert_eq!(ext, vec!["test.cle=valeur", "test2.x=y"], "--ext repeats");
         assert_eq!(pipeline, "my-pipeline");
         assert_eq!(input, "do the work");
@@ -790,6 +801,7 @@ mod tests {
         assert_eq!(sandbox.as_deref(), Some("off"));
         assert_eq!(target_repo.as_deref(), Some("/somewhere/repo"));
         assert_eq!(project.as_deref(), Some("prj-1"));
+        assert!(!no_repo, "a run names its repository unless --no-repo");
         assert_eq!(
             target_repos.as_deref(),
             Some(r#"[{"repo":"/somewhere/other","read_only":true}]"#)
@@ -799,6 +811,45 @@ mod tests {
         assert_eq!(auto_name, Some(false));
         assert_eq!(auto_fail, Some(true));
         assert_eq!(provisioning.as_deref(), Some("{}"));
+    }
+
+    #[test]
+    fn cli_parses_run_create_without_repository() {
+        // CORE-383: `--no-repo` asks for a Run sans dépôt, and names no repository.
+        let cli = Cli::try_parse_from([
+            "pdo",
+            "run",
+            "create",
+            "veille",
+            "--no-repo",
+            "--project",
+            "prj-1",
+        ])
+        .unwrap();
+        let Commands::Run { action } = cli.command else {
+            panic!("expected Run subcommand")
+        };
+        let RunAction::Create {
+            no_repo, project, ..
+        } = *action
+        else {
+            panic!("expected `run create`");
+        };
+        assert!(no_repo);
+        assert_eq!(project.as_deref(), Some("prj-1"));
+        assert!(
+            Cli::try_parse_from([
+                "pdo",
+                "run",
+                "create",
+                "veille",
+                "--no-repo",
+                "--target-repo",
+                "/r",
+            ])
+            .is_err(),
+            "--no-repo and a repository contradict each other"
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! `pdo settings`: the Settings surface of the running daemon, gesture for
 //! gesture, over `/settings*` and the routes its sections call (the
-//! caller's Apparence, the instance's provisioning rules, the telemetry
+//! caller's Apparence and Défaut, the instance's provisioning rules, the telemetry
 //! export, the price table). A thin client: every rule (the ranges, the
 //! references that must resolve, who may) stays behind the route, so a value
 //! the UI refuses is refused here with the same reason.
@@ -12,7 +12,7 @@ mod sandbox_profiles;
 use anyhow::Result;
 use clap::Subcommand;
 use pdo_platform::adapters::cli::daemon::{
-    absolute_path, assignment, print_json, read_json_file, rules_lines, segment, Daemon,
+    absolute_path, assignment, env_lines, print_json, read_json_file, rules_lines, segment, Daemon,
 };
 use serde_json::{json, Map, Value};
 
@@ -67,6 +67,18 @@ pub enum SettingsAction {
         #[command(subcommand)]
         action: ProvisioningAction,
     },
+    /// The instance's declared variables: the lowest layer of the
+    /// environment of every Run's sessions. Shows them, a secret masked, or
+    /// replaces them with `--file`.
+    Env {
+        /// The new layer, as JSON (`-` for the standard input), shaped as
+        /// `--json` prints it: `[{"name", "value", "secret"}]`. A secret given
+        /// with a `null` value keeps the one stored.
+        #[arg(long, value_name = "FILE")]
+        file: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Your Appearance: Theme, Dark mode, Colour-blind friendly status colours, Compact nodes,
     /// hidden elements.
     Appearance {
@@ -74,6 +86,19 @@ pub enum SettingsAction {
         /// input), shaped as `--json` prints it under `appearance`.
         #[arg(long)]
         file: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Your default agent profile (Settings › Agents › My default): the
+    /// named profile your Runs, the Runs of the Triggers you edited last and
+    /// your hosted sessions inherit below their Project. Shows it, or sets
+    /// it to a profile id (`--profile`) or to none (`--none`).
+    MyDefault {
+        #[arg(long, value_name = "PROFILE_ID", conflicts_with = "none")]
+        profile: Option<String>,
+        /// No default: the instance applies.
+        #[arg(long)]
+        none: bool,
         #[arg(long)]
         json: bool,
     },
@@ -198,6 +223,20 @@ pub fn run_settings(action: SettingsAction) -> Result<()> {
             sandbox_profiles::sandbox_profile(&daemon, action)?
         }
         SettingsAction::Provisioning { action } => provisioning(&daemon, action)?,
+        SettingsAction::Env { file, json } => {
+            let vars = match file {
+                Some(file) => daemon
+                    .put("/settings/env", &read_json_file(&file)?)?
+                    .ok()?
+                    .json()?,
+                None => daemon.get("/settings/env")?.ok()?.json()?,
+            };
+            if json {
+                print_json(&vars);
+            } else {
+                print!("{}", env_lines(&vars));
+            }
+        }
         SettingsAction::Appearance { file, json } => {
             let answer = match file {
                 Some(file) => daemon
@@ -210,6 +249,31 @@ pub fn run_settings(action: SettingsAction) -> Result<()> {
                 print_json(&answer);
             } else {
                 print!("{}", render::appearance_lines(&answer["appearance"]));
+            }
+        }
+        SettingsAction::MyDefault {
+            profile,
+            none,
+            json,
+        } => {
+            let answer = if profile.is_some() || none {
+                daemon
+                    .put(
+                        "/actors/me/agent-default",
+                        &json!({ "profile_id": profile }),
+                    )?
+                    .ok()?
+                    .json()?
+            } else {
+                daemon.get("/actors/me/agent-default")?.ok()?.json()?
+            };
+            if json {
+                print_json(&answer);
+            } else {
+                match answer["profile_id"].as_str() {
+                    Some(id) => println!("{id}"),
+                    None => println!("none (the instance applies)"),
+                }
             }
         }
         SettingsAction::Telemetry { test, json } => {

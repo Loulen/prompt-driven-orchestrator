@@ -71,6 +71,12 @@ describe("cleanPrefill", () => {
     ).toEqual({ repositories: ["/r/a", "/r/b"], input: "go" });
   });
 
+  it("keeps an origin, trimmed, and drops a blank one", () => {
+    expect(cleanPrefill({ name: "n", origin: "  From Project · T-1 " })).toEqual({ name: "n", origin: "From Project · T-1" });
+    expect(cleanPrefill({ origin: " " })).toBeUndefined();
+    expect(cleanPrefill({ origin: 3, name: "n" })).toEqual({ name: "n" });
+  });
+
   it("drops data no extension claims", () => {
     expect(cleanPrefill({ data: { cle: 1 } })).toBeUndefined();
     expect(cleanPrefill({ extension: "test" })).toBeUndefined();

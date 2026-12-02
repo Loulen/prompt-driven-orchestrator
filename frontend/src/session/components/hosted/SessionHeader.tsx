@@ -4,6 +4,8 @@ import { Chip } from "../../../shared/ui/kit";
 import { durationSince, isLive, kindLabel, stateLabel, stateSince, stateTone } from "../../model/hostedSession";
 import { useHostedSession } from "../../store/useHostedSession";
 import { useInstanceAgent } from "../../store/useInstanceAgent";
+import { useHostedInherited } from "../../store/useHostedInherited";
+import { useAgentProfiles } from "../../../settings/store/useAgentProfiles";
 import "./hostedSession.css";
 import { relativeLong } from "../../../shared/ui/kit/relativeDateFormat";
 
@@ -39,7 +41,10 @@ export default function SessionHeader({
 }) {
   const { session, events } = useHostedSession(id);
   const now = useNow(TICK_MS);
-  const { inherited } = useInstanceAgent();
+  const { floor } = useInstanceAgent();
+  const { profiles } = useAgentProfiles();
+  // CORE-381: the harness it inherits by the chain (Projet, your default, instance).
+  const { chain } = useHostedInherited(session?.project ?? null, profiles, floor);
   if (!session) {
     return (
       <header className="hs-head" data-testid="hosted-session-header">
@@ -69,7 +74,7 @@ export default function SessionHeader({
         </span>
         {session.kind === "agent" && (
           <span data-testid="hosted-session-harness" title={session.config.harness ? "Harness" : "Harness (inherited)"}>
-            <Chip mono>{session.config.harness ?? inherited.harness}</Chip>
+            <Chip mono>{session.config.harness ?? chain.combination.harness}</Chip>
           </span>
         )}
         <span className="hs-head__fill" />

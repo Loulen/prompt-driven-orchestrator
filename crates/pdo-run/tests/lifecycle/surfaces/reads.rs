@@ -254,6 +254,8 @@ fn run_detail_projects_the_same_cost_onto_its_parent_node() {
         },
     ];
     let mut run_state = event_log::project(&events).unwrap();
+    let run_dir =
+        pdo_workspace::domain::worktree_layout::default_run_dir(repo.path(), &run_state.run_id);
 
     augment_run_state_from_disk(
         pdo_runner::adapters::embedded::testing::reads().as_ref(),
@@ -261,7 +263,10 @@ fn run_detail_projects_the_same_cost_onto_its_parent_node() {
         &events,
         &projects,
         &pdo_sandbox::adapters::staging::stores::HarnessStores::from_home(home.path()),
-        repo.path(),
+        pdo_run::adapters::disk_live_facts::RunPlaces {
+            repo_root: repo.path(),
+            run_dir: &run_dir,
+        },
         &price_table::PriceTable::load(home.path()),
     );
 

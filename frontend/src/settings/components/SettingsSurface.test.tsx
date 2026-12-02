@@ -2589,11 +2589,13 @@ describe("SettingsSurface — full-window shell, categories, sections (#690)", (
       within(screen.getByTestId("settings-subcolumn"))
         .getAllByRole("button")
         .map((button) => button.textContent);
-    // #823 added Tutorials, #891 Stats absorptions; Interface moved to Appearance.
+    // #823 added Tutorials, #891 Stats absorptions, CORE-382 Environment variables;
+    // Interface moved to Appearance.
     expect(entries()).toEqual([
       "Public URL",
       "Runtime limits",
       "Runs",
+      "Environment variables",
       "Version & update",
       "Tutorials",
       "Stats absorptions",
@@ -3094,12 +3096,13 @@ describe("SettingsSurface — Agents and Sandbox & worktrees as inline sections 
       .map((b) => b.textContent?.replace("Unsaved changes", "").trim() ?? "");
   }
 
-  it("Agents lists Harness & models, Agent profiles, Pipeline Manager, Skills and mounts the profiles panel inline", async () => {
+  it("Agents lists My default, Harness & models, Agent profiles, Pipeline Manager, Skills and mounts the profiles panel inline", async () => {
     render(<SettingsSurface open onClose={() => {}} />);
     await screen.findByTestId("setting-session-cap");
     fireEvent.click(screen.getByTestId("settings-category-agents"));
     const page = screen.getByTestId("settings-page-agents");
     expect(sectionLabels(page)).toEqual([
+      "My default",
       "Harness & models",
       "Agent profiles",
       "Pipeline Manager",
@@ -3243,12 +3246,13 @@ describe("SettingsSurface — Agents and Sandbox & worktrees as inline sections 
     );
   });
 
-  it("Sandbox & worktrees lists Default sandbox, Staging profiles, Worktree provisioning, each inline", async () => {
+  it("Sandbox & worktrees lists Runs root, Default sandbox, Staging profiles, Worktree provisioning, each inline", async () => {
     render(<SettingsSurface open onClose={() => {}} />);
     await screen.findByTestId("setting-session-cap");
     fireEvent.click(screen.getByTestId("settings-category-sandbox"));
     const page = screen.getByTestId("settings-page-sandbox");
     expect(sectionLabels(page)).toEqual([
+      "Runs root",
       "Default sandbox",
       "Staging profiles",
       "Worktree provisioning",

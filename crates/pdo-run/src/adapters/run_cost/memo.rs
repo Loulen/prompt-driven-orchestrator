@@ -37,9 +37,8 @@ pub fn max_mtime_recursive(dir: &Path, max_ms: &mut i64) {
 /// `run_id`'s cost — the same recursive glob [`compute_run_cost`] aggregates.
 /// `0` when nothing exists yet, so a later write bumps the key and invalidates
 /// the memo.
-pub fn max_transcript_mtime_millis(projects_root: &Path, repo_root: &Path, run_id: &str) -> i64 {
-    let run_dir = repo_root.join(".pdo").join("runs").join(run_id);
-    let prefix = format!("{}-", cc_project_dirname(&run_dir));
+pub fn max_transcript_mtime_millis(projects_root: &Path, run_dir: &Path) -> i64 {
+    let prefix = format!("{}-", cc_project_dirname(run_dir));
     let Ok(entries) = std::fs::read_dir(projects_root) else {
         return 0;
     };
@@ -73,10 +72,9 @@ pub fn reported_stores_mtime_millis(
     events: &[crate::domain::event::Event],
     claude_root: &Path,
     stores: &HarnessStores,
-    repo_root: &Path,
-    run_id: &str,
+    run_dir: &Path,
 ) -> i64 {
-    collect_executions(events, claude_root, repo_root, run_id)
+    collect_executions(events, claude_root, run_dir)
         .iter()
         .filter_map(|execution| {
             let session_id = execution.session_id.as_deref()?;
@@ -130,7 +128,7 @@ pub fn compute_run_cost_breakdown_cached(
     events: &[crate::domain::event::Event],
     claude_root: &Path,
     stores: &HarnessStores,
-    repo_root: &Path,
+    run_dir: &Path,
     run_id: &str,
     prices: &PriceTable,
 ) -> RunCostBreakdown {
@@ -138,15 +136,15 @@ pub fn compute_run_cost_breakdown_cached(
     claude_root.hash(&mut roots);
     stores.copilot.hash(&mut roots);
     stores.pi.hash(&mut roots);
-    repo_root.hash(&mut roots);
+    run_dir.hash(&mut roots);
     let key = (
         run_id.to_string(),
         claude_roots(events, claude_root)
             .iter()
-            .map(|root| max_transcript_mtime_millis(root, repo_root, run_id))
+            .map(|root| max_transcript_mtime_millis(root, run_dir))
             .max()
             .unwrap_or(0),
-        reported_stores_mtime_millis(events, claude_root, stores, repo_root, run_id),
+        reported_stores_mtime_millis(events, claude_root, stores, run_dir),
         prices.fingerprint(),
         event_fingerprint(events),
         roots.finish(),
@@ -159,7 +157,7 @@ pub fn compute_run_cost_breakdown_cached(
             return hit.clone();
         }
     }
-    let value = compute_run_cost_breakdown(events, claude_root, stores, repo_root, run_id, prices);
+    let value = compute_run_cost_breakdown(events, claude_root, stores, run_dir, prices);
     let mut guard = breakdown_memo()
         .lock()
         .unwrap_or_else(|error| error.into_inner());

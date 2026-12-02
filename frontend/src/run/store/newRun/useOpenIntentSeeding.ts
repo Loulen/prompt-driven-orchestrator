@@ -32,7 +32,7 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     setEditingTriggerId, setTriggerName, setCronPresetId, setDailyHour, setDailyMinute,
     setRawCron, setGuardCommand, setGuardTest, setGuardTestError, setAllowOverlap,
     setMaxConcurrent, setError, setProvisioning, setProvisioningValid, setProvisioningBlockReason,
-    setSecondaryRepos, setProjectId, setProjectChosen, setRunName,
+    setSecondaryRepos, setProjectId, setProjectChosen, setRunName, setNoRepo,
     settings, setSettings, setSettingsFailed, setSandbox, setHarness, setAgentChoice,
     setSkills, setPromptAddedSkills, recentRepos,
   } = s;
@@ -65,6 +65,8 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     setProvisioning(EMPTY_PROVISIONING_RULES);
     setProvisioningValid(true);
     setProvisioningBlockReason(undefined);
+    // CORE-383: every open starts on a repository again.
+    setNoRepo(false);
 
     // One-shot reset: the `openPrefillDone` ref gates this to a single run per
     // open, so the setState cascade is bounded and does not re-fire. The
@@ -96,6 +98,10 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
     };
 
     const applyPrefill = (prefill: NewRunPrefill) => {
+      // The Pipeline stays the operator's choice: the form opens without one.
+      setSelectedPipelineId("");
+      setPipelineChosen(false);
+      setOverrides({});
       const [primary, ...secondaries] = prefill.repositories ?? [];
       if (primary !== undefined) {
         resetRepo(primary);

@@ -8,13 +8,13 @@ use pdo_kernel::Actor;
 use pdo_run::application::events::{append_event, load_events};
 use pdo_run::application::manager::ensure_run_manager;
 use pdo_run::application::paths::effective_repo_root;
-use pdo_run::application::refs::run_worktree_dir;
+use pdo_run::application::refs::{reviewed_secondaries, run_worktree_dir};
 use pdo_run::domain::event::Event;
 use pdo_run::domain::projection::project;
 use pdo_run::domain::state::RunState;
 use pdo_run::Runs;
 
-use crate::application::ports::{BoxFuture, ReviewRuns, ReviewedRun};
+use crate::application::ports::{BoxFuture, ReviewRuns, ReviewedRun, SecondaryRepo};
 
 /// The Runs of the run context, as the review reads and writes them.
 pub struct ContextRuns(pub Arc<Runs>);
@@ -25,9 +25,19 @@ impl ReviewRuns for ContextRuns {
             let events = load_events(&self.0, run_id)
                 .await
                 .map_err(|e| e.to_string())?;
+            // CORE-383: a Run sans dépôt is loaded as it is; the use cases
+            // refuse it by name (`Review::run`), never as an unknown Run.
             Ok(project(&events).map(|state| ReviewedRun {
                 repo: effective_repo_root(&self.0, &state),
-                worktree: run_worktree_dir(&self.0, &state, run_id),
+                worktree: run_worktree_dir(&self.0, &state),
+                secondaries: reviewed_secondaries(&self.0, &state)
+                    .into_iter()
+                    .map(|s| SecondaryRepo {
+                        pin: s.pin,
+                        repo: s.repo,
+                        snapshot: s.snapshot,
+                    })
+                    .collect(),
                 events,
                 state,
             }))

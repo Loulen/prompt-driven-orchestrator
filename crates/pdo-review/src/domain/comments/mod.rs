@@ -108,6 +108,7 @@ pub(crate) mod fixtures {
     pub(crate) fn sent(id: &str, line: i64) -> ReviewComment {
         ReviewComment {
             id: id.into(),
+            repo: None,
             path: "frontend/src/pages/ReviewPage.tsx".into(),
             side: ReviewSide::New,
             line,

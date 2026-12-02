@@ -4,7 +4,7 @@ import { cancelClone } from "../../api/repos";
 import { useClones } from "../../store/useClones";
 import { FolderGit2, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Button, EmptyState, IconButton, TextInput } from "../../../shared/ui/kit";
-import type { Project } from "../../model/project";
+import { memberBranchOf, repoRoleOf, type Project, type RepoRole } from "../../model/project";
 import { alsoIn, recentToAdd, runCount, type ProjectRepository } from "../../model/projectsSettings";
 import FsExplorerModal from "../FsExplorerModal";
 import AddRepositoryMenu, { type AddRepositoryChoice } from "./AddRepositoryMenu";
@@ -25,7 +25,10 @@ export interface ProjectGestures {
   /** A clone of this Projet ended: read the Projets again. */
   refresh: () => void;
   removeRepository: (path: string) => Promise<void>;
-  makePrimary: (path: string) => Promise<void>;
+  /** Sets the Rôle de dépôt of a repository of the Projet. */
+  setRole: (path: string, role: RepoRole) => Promise<void>;
+  /** Fixes the branche source of a repository of the Projet (`null`: the remote's default). */
+  setBranch: (path: string, branch: string | null) => Promise<void>;
   /** Opens the confirmation; the page deletes. */
   askDelete: () => void;
   /** Opens the Projet's other settings (agent, skills, provisioning, extensions). */
@@ -35,7 +38,9 @@ export interface ProjectGestures {
 /**
  * The detail of a Projet in Settings › Projects (CORE-96): its name (the
  * pencil renames it), how many Runs were launched in it, its repositories and
- * its default primary, « Add repository » and « Delete project ». Read-only
+ * the Rôle de dépôt of each (primary, included, not included) and its source
+ * branch, « Add
+ * repository » and « Delete project ». Read-only
  * when the caller may not update the Projet.
  */
 export default function ProjectDetail({
@@ -190,10 +195,19 @@ export default function ProjectDetail({
       </div>
 
       <div className="set-pdet__repos" data-testid="project-detail-repos">
-        {project.members.length === 0 && (
+        {project.members.length === 0 ? (
           <EmptyState icon={FolderGit2} layout="row">
             No repository
           </EmptyState>
+        ) : (
+          <div className="set-rrow set-rrow--head" aria-hidden data-testid="project-repo-head">
+            <span className="set-rrow__path">Repository</span>
+            <span className="set-rrow__role">Role</span>
+            <span className="set-rrow__branch">Source branch</span>
+            <span className="set-rrow__remote">Remote</span>
+            <span className="set-rrow__also" />
+            <span className="set-rrow__act" />
+          </div>
         )}
         {project.members.map((path) => (
           <ProjectRepositoryRow
@@ -202,9 +216,11 @@ export default function ProjectDetail({
             home={home}
             remote={remotes.get(path)}
             alsoIn={alsoIn(projects, project.id, path)}
-            primary={project.primary_repo === path}
+            role={repoRoleOf(project, path) ?? "not_included"}
             editRefused={editRefused}
-            onMakePrimary={() => void attempt(() => gestures.makePrimary(path))}
+            branch={memberBranchOf(project, path)}
+            onRole={(role) => void attempt(() => gestures.setRole(path, role))}
+            onBranch={(branch) => void attempt(() => gestures.setBranch(path, branch))}
             onRemove={() => void attempt(() => gestures.removeRepository(path))}
           />
         ))}

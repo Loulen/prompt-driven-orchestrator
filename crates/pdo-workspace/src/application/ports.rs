@@ -10,6 +10,8 @@ use pdo_kernel::extension_host::GitCredentials;
 use crate::domain::branches::{BranchList, FetchError};
 use crate::domain::browse::{BrowseEntry, BrowseRootError};
 use crate::domain::clone::CloneFailure;
+use crate::domain::declared_env::{DeclaredVar, EnvOwner};
+use crate::domain::default_source::DefaultSource;
 use crate::domain::fast_forward::{FastForwardDone, FastForwardRefused};
 use crate::domain::project::{DeletedProject, Project, StoredSetting};
 use crate::domain::provisioning::{
@@ -69,6 +71,22 @@ pub trait ProjectRepository: Send + Sync {
         id: &'a str,
         repo: Option<&'a str>,
     ) -> BoxFuture<'a, StoreResult<()>>;
+    /// Mark the member `path` included by default, read-only or writable
+    /// (`Some(read_only)`), or not included (`None`).
+    fn set_inclusion<'a>(
+        &'a self,
+        id: &'a str,
+        path: &'a str,
+        read_only: Option<bool>,
+    ) -> BoxFuture<'a, StoreResult<()>>;
+    /// Fix the branche source of the member `path` (`Some(branch)`), or
+    /// leave it to the default branch of its remote (`None`).
+    fn set_source_branch<'a>(
+        &'a self,
+        id: &'a str,
+        path: &'a str,
+        branch: Option<&'a str>,
+    ) -> BoxFuture<'a, StoreResult<()>>;
     /// Attach a path that is not yet a member of this Projet.
     fn add_member<'a>(&'a self, id: &'a str, path: &'a str) -> BoxFuture<'a, StoreResult<()>>;
     /// Detach `path` from the Projet `id`, and from no other.
@@ -90,6 +108,18 @@ pub trait SkillSelections: Send + Sync {
         current: Option<&'a StoredSetting>,
         next: &'a StoredSetting,
     ) -> BoxFuture<'a, StoreResult<Option<String>>>;
+}
+
+/// Where the declared variables of the instance, of each Projet and of each
+/// Run live, values of the secrets included.
+pub trait DeclaredEnvRepository: Send + Sync {
+    /// The stored layer, empty when none is stored.
+    fn load<'a>(&'a self, owner: &'a EnvOwner) -> BoxFuture<'a, StoreResult<Vec<DeclaredVar>>>;
+    fn save<'a>(
+        &'a self,
+        owner: &'a EnvOwner,
+        vars: &'a [DeclaredVar],
+    ) -> BoxFuture<'a, StoreResult<()>>;
 }
 
 /// Where the provisioning rules of each scope live.
@@ -168,6 +198,9 @@ pub trait Git: Send + Sync {
         repo: &'a Path,
         credentials: &'a GitCredentials,
     ) -> BoxFuture<'a, Option<FetchError>>;
+    /// The default branche source of `repo`, `fixed` being the branch it
+    /// fixes in a Projet, read from its local refs.
+    fn default_source(&self, repo: &Path, fixed: Option<&str>) -> DefaultSource;
     /// Whether `branch` is a local branch of `repo`.
     fn is_local_branch(&self, repo: &Path, branch: &str) -> bool;
     fn fast_forward(

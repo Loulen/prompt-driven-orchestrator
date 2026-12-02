@@ -170,8 +170,7 @@ impl Workspaces for EmbeddedRunner {
         })
     }
 
-    fn remove_run_workspace(&self, repo_root: &Path, run_id: &str) {
-        let run_dir = repo_root.join(".pdo").join("runs").join(run_id);
+    fn remove_run_workspace(&self, repo_root: &Path, run_dir: &Path, run_id: &str) {
         let git = |args: &[&str], dir: Option<&Path>| {
             let mut cmd = std::process::Command::new("git");
             cmd.args(args);

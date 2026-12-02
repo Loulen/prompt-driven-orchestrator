@@ -12,7 +12,6 @@ use tracing::{info, warn};
 use super::detector::session_holding_nodes;
 use crate::application::events::{append_event, load_events};
 use crate::application::node::reap::reap_node_session;
-use crate::application::paths::effective_repo_root;
 use crate::application::scheduler::node_completion::retry_waiting_nodes;
 use crate::application::scheduler::stall::reconcile_run_level_stall;
 use crate::domain::attempt::current_attempt;
@@ -107,10 +106,10 @@ pub async fn end_dead_session(runs: &Runs, key: &AttemptKey, reason: &str) -> De
         }
     }
     info!("{key}: session died on its Runner — {reason}");
-    let repo_root = effective_repo_root(runs, &run);
+    let run_dir = crate::application::paths::run_dir(runs, &run);
     reap_node_session(
         runs,
-        &repo_root,
+        &run_dir,
         &key.run_id,
         &key.node_id,
         key.iter,

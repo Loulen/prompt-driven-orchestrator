@@ -126,18 +126,37 @@ async function seedRun(
   return run_id;
 }
 
-/** Open the funnel's menu when it is closed, then the select of `axis`. */
+const AXIS_LABEL = { project: "Project", pipeline: "Pipeline", trigger: "Launched by" } as const;
+
+/**
+ * Open the funnel's menu when it is closed, then the list of `axis`, unless it
+ * is open already. CORE-377: each axis is a multi-select whose list stays open
+ * between choices.
+ */
 async function openFilter(page: Page, axis: "project" | "pipeline" | "trigger") {
   if (!(await page.getByTestId("run-filter-menu").isVisible())) {
     await page.getByTestId("run-filter-funnel").click();
   }
-  await page.getByTestId(`run-filter-${axis}`).getByRole("button").click();
+  const trigger = page.getByTestId(`run-filter-${axis}`).getByRole("button");
+  if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+  await expect(page.getByRole("listbox", { name: AXIS_LABEL[axis] })).toBeVisible();
 }
 
-/** Pick the option named `name` on `axis`. */
+/** Close the list of `axis`, the menu staying open. */
+async function closeFilter(page: Page, axis: "project" | "pipeline" | "trigger") {
+  const trigger = page.getByTestId(`run-filter-${axis}`).getByRole("button");
+  if ((await trigger.getAttribute("aria-expanded")) === "true") await trigger.click();
+  await expect(page.getByRole("listbox", { name: AXIS_LABEL[axis] })).toHaveCount(0);
+}
+
+/** Keep the option named `name` alone on `axis`, then close its list. */
 async function pickFilter(page: Page, axis: "project" | "pipeline" | "trigger", name: string) {
   await openFilter(page, axis);
+  const panel = page.locator(".d-pop").filter({ has: page.getByRole("listbox", { name: AXIS_LABEL[axis] }) });
+  const clear = panel.locator(".d-msel__all");
+  if (await clear.isEnabled()) await clear.click();
   await page.getByRole("option", { name, exact: true }).click();
+  await closeFilter(page, axis);
 }
 
 async function visibleRunNames(page: Page): Promise<string[]> {
@@ -253,6 +272,7 @@ test("the Project filter offers the Projet recorded on each Run, by name", async
   await openFilter(page, "project");
   await expect(page.getByRole("option", { name: `checkout-${TAG}`, exact: true })).toBeVisible();
   await page.getByRole("option", { name: `mobile-${TAG}`, exact: true }).click();
+  await closeFilter(page, "project");
   await expect(page.getByTestId("run-filter-project").getByRole("button")).toHaveText(`mobile-${TAG}`);
   let names = await visibleRunNames(page);
   expect(names).toContain(`in-mobile-${TAG}`);

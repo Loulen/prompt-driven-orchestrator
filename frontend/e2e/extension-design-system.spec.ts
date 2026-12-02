@@ -271,7 +271,8 @@ test("a kit confirmation waits, locked, unless it closes as it is given", async 
   await expect(archive).toBeHidden();
   await expect(page.getByTestId("daemon-ops-ring")).toBeVisible();
   await expect(page.getByTestId("daemon-ops-ring")).toBeHidden({ timeout: 10_000 });
-  await expect(kit.getByText("Archived").first()).toBeVisible();
+  // The row says it (an icon's hidden `<title>` also reads « Archived »: aim at the row).
+  await expect(kit.getByRole("option", { name: /^Archived qa Archived/ })).toBeVisible();
 
   // Without the option, the delete waits in its confirmation, locked.
   await more.click();

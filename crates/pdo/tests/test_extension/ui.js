@@ -697,13 +697,22 @@ export function EntitySection({ context, entity, form }) {
     context.location === "run/new"
       ? `${context.mode} · pipeline ${context.pipeline ?? "none"} · name ${context.name || "none"} · prompt ${context.input ? `${context.input.length} chars` : "empty"}`
       : context.location === "node/config"
-        ? `pipeline ${context.pipeline?.name}`
+        ? `pipeline ${context.pipeline?.name}${context.readOnly ? " · read only" : ""}`
         : null;
+  // API 0.42: the skills of the node's Node tier, as `node/config` hands them over.
+  const skills =
+    context.location === "node/config" &&
+    h(
+      "p",
+      { style: muted, "data-testid": "test-section-node-skills" },
+      context.skills?.length ? `Skills: ${context.skills.map((skill) => skill.name || skill.id).join(", ")}` : "No skill",
+    );
   return h(
     "div",
     { style: { ...box, fontSize: "11px" }, "data-testid": `test-section-${context.location.replace("/", "-")}` },
     h("p", null, describeEntity(entity)),
     extra && h("p", { style: muted }, extra),
+    skills,
     form && h("p", { style: muted }, saved ? `Saved: ${describeEntity(saved)}` : "Takes part in Save"),
     prefill !== undefined &&
       h("p", { style: muted, "data-testid": "test-section-prefill" }, `Prefilled with ${JSON.stringify(prefill)}`),

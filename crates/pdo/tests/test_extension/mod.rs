@@ -59,7 +59,8 @@
 //!   the same function; the one of `run/item/menu` only while the row's Run is
 //!   not archived, and that menu also offers [`FAIL`], a command that throws.
 //!   Since #31, one element at each other location: a tab (`EntityTab`), a
-//!   section (`EntitySection`, which records its host's Save in `/sections`), a
+//!   section (`EntitySection`, which records its host's Save in `/sections`;
+//!   at `node/config`, the skills of the node's Node tier it is handed, 0.42), a
 //!   decoration (`EntityBadge`, in a button that counts its clicks on a
 //!   Trigger's row, `TriggerMark`; plus one that throws, `Exploding`, on the
 //!   status bar) and a list filter (`StartedByFilter`) wherever the catalogue accepts

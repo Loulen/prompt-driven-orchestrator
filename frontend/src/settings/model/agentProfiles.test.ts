@@ -103,6 +103,7 @@ describe("inheritedChain (CORE-381)", () => {
       tier: "actor",
       profileName: "cheap",
       actorDeleted: false,
+      actorProfileName: "cheap",
     });
   });
 
@@ -110,6 +111,8 @@ describe("inheritedChain (CORE-381)", () => {
     const chain = inheritedChain(profiles, {}, { choice: { mode: "profile", profile_id: "all_purpose" } }, "cheap");
     expect(chain.tier).toBe("project");
     expect(chain.profileName).toBe("all_purpose");
+    // The Défaut stays named for the chain's tooltip, beaten.
+    expect(chain.actorProfileName).toBe("cheap");
     expect(inheritedChain(profiles, {}, { harness: "opencode" }, "cheap").tier).toBe("project");
   });
 

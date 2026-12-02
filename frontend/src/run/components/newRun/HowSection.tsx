@@ -68,7 +68,6 @@ export default function HowSection({ form, onManageStagingProfiles }: { form: Ne
             <span
               className={inheritedText.warn ? "ln-faint ln-defaults ln-note--await" : "ln-faint ln-defaults"}
               data-testid="run-agent-inherited"
-              title={inheritedText.title}
             >
               {inheritedText.warn ? (
                 <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />

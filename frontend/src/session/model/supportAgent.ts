@@ -36,16 +36,19 @@ export function isRunnable(choice: AgentChoice | null | undefined, profiles: Age
 }
 
 /** The choice the window opens on: the last one when it still runs here, else
- *  the Default profile, else the first runnable profile, else the first
- *  installed harness; `null` when nothing is installed. */
+ *  the Défaut of the Actor (CORE-381), else the Default profile, else the first
+ *  runnable profile, else the first installed harness; `null` when nothing is
+ *  installed. */
 export function initialChoice(
   last: AgentChoice | null | undefined,
   profiles: AgentProfile[],
   catalog: HarnessCatalog,
+  myDefault: string | null = null,
 ): AgentChoice | null {
   if (last && isRunnable(last, profiles, catalog)) return last;
   const runnable = runnableProfiles(profiles, catalog);
-  const profile = runnable.find((p) => p.id === DEFAULT_PROFILE_ID) ?? runnable[0];
+  const profile =
+    runnable.find((p) => p.id === myDefault) ?? runnable.find((p) => p.id === DEFAULT_PROFILE_ID) ?? runnable[0];
   if (profile) return { mode: "profile", profile_id: profile.id };
   const harness = [...catalog.builtin, ...catalog.descriptors].find((h) => h.installed);
   return harness ? { mode: "custom", harness: harness.name, model: null, effort: null } : null;

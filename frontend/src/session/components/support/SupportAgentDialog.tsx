@@ -4,6 +4,7 @@ import type { AgentChoice } from "../../../shared/generated/AgentChoice";
 import { Banner, Button, TextArea } from "../../../shared/ui/kit";
 import { Modal } from "../../../shared/ui/kit/Modal";
 import AgentControl from "../../../settings/components/AgentControl";
+import { useMyAgentDefault } from "../../../settings/store/useMyAgentDefault";
 import { useAgentProfiles } from "../../../settings/store/useAgentProfiles";
 import { useInstanceAgent } from "../../store/useInstanceAgent";
 import { useSupportAgent } from "../../store/supportAgentStore";
@@ -30,13 +31,15 @@ export default function SupportAgentDialog({ question: initialQuestion }: { ques
   const ask = useSupportAgent((s) => s.ask);
   const { profiles: allProfiles, loaded: profilesLoaded } = useAgentProfiles(true);
   const { catalog: fullCatalog, loaded: catalogLoaded } = useInstanceAgent();
-  // Until both answer, the last choice cannot be told runnable: nothing opens.
-  const loaded = profilesLoaded && catalogLoaded;
+  // CORE-381: without a last choice, the window opens on the Défaut of the Actor.
+  const { profileId: myDefault, loaded: myDefaultLoaded } = useMyAgentDefault();
+  // Until all answer, the last choice cannot be told runnable: nothing opens.
+  const loaded = profilesLoaded && catalogLoaded && myDefaultLoaded;
   const catalog = useMemo(() => installedCatalog(fullCatalog), [fullCatalog]);
   const profiles = useMemo(() => runnableProfiles(allProfiles, fullCatalog), [allProfiles, fullCatalog]);
 
   const [picked, setPicked] = useState<AgentChoice | null>(null);
-  const choice = picked ?? (loaded ? initialChoice(status?.last_choice, allProfiles, fullCatalog) : null);
+  const choice = picked ?? (loaded ? initialChoice(status?.last_choice, allProfiles, fullCatalog, myDefault) : null);
   const [question, setQuestion] = useState(initialQuestion);
   const asking = question.trim().length > 0;
   const openAgent = status?.alive ? status.agent : null;

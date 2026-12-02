@@ -98,6 +98,9 @@ export interface InheritedChain {
   tier: InheritedTier;
   profileName?: string;
   actorDeleted: boolean;
+  /** The Défaut of the Actor's profile, named even when a finer tier wins,
+   *  so the chain's tooltip says it is set (CORE-381). */
+  actorProfileName?: string;
 }
 
 export interface ProjectTier {
@@ -120,26 +123,29 @@ export function inheritedChain(
   const actorProfile = actorDefault ? named(actorDefault) : undefined;
   // Deleted only once the profiles are read: an empty list is « not yet ».
   const actorDeleted = actorDefault !== null && profiles.length > 0 && !actorProfile;
+  const actorProfileName = actorProfile?.name;
   const choice = project?.choice;
   if (choice?.mode === "custom" && choice.harness.trim()) {
     return {
       combination: { harness: choice.harness, model: choice.model ?? null, effort: choice.effort ?? null },
       tier: "project",
       actorDeleted,
+      actorProfileName,
     };
   }
   if (choice?.mode === "profile") {
     const profile = named(choice.profile_id);
-    if (profile) return { combination: of(profile), tier: "project", profileName: profile.name, actorDeleted };
+    if (profile) return { combination: of(profile), tier: "project", profileName: profile.name, actorDeleted, actorProfileName };
   }
   if (project?.harness) {
     return {
       combination: { harness: project.harness, model: instance.defaultModels?.[project.harness] || null, effort: null },
       tier: "project",
       actorDeleted,
+      actorProfileName,
     };
   }
-  if (actorProfile) return { combination: of(actorProfile), tier: "actor", profileName: actorProfile.name, actorDeleted };
+  if (actorProfile) return { combination: of(actorProfile), tier: "actor", profileName: actorProfile.name, actorDeleted, actorProfileName };
   const instanceProfile = instance.choice?.mode === "profile" ? named(instance.choice.profile_id) : undefined;
   return {
     combination: inheritedFloor(profiles, instance),

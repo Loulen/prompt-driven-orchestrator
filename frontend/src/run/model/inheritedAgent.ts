@@ -17,6 +17,14 @@ export interface InheritedAgentText {
   title: string;
 }
 
+/** The chain's « You » line: the Défaut of the Actor, set or not, winning or not. */
+function youLine(chain: InheritedChain, what: string): string {
+  if (chain.tier === "actor") return what;
+  if (chain.actorDeleted) return "deleted profile";
+  if (chain.actorProfileName) return `${chain.actorProfileName} (the Project wins)`;
+  return "none";
+}
+
 export function inheritedAgentText(chain: InheritedChain, projectName: string | null): InheritedAgentText {
   const what = chain.profileName ?? combinationLabel(chain.combination);
   const override = "Choose a profile to override it for this Run only.";
@@ -26,7 +34,7 @@ export function inheritedAgentText(chain: InheritedChain, projectName: string | 
     `Inherits ${what} · ${combinationLabel(chain.combination)}`,
     "Instance < You < Project < Run < Node: the finest tier that names a profile wins.",
     `Project: ${chain.tier === "project" ? what : "none"}`,
-    `You: ${chain.tier === "actor" ? what : chain.actorDeleted ? "deleted profile" : "none"}`,
+    `You: ${youLine(chain, what)}`,
     `Instance: ${chain.tier === "instance" ? what : "—"}`,
   ].join("\n");
   switch (chain.tier) {

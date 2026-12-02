@@ -21,6 +21,16 @@ describe("inheritedAgentText (CORE-381)", () => {
     );
     expect(text.summary).toBe("all_purpose (project)");
     expect(text.help).toContain("from the Project Acogni");
+    expect(text.title).toContain("Project: all_purpose");
+    expect(text.title).toContain("You: none");
+  });
+
+  it("still names the Défaut of the Actor in the chain when the Projet wins (CORE-381 FP)", () => {
+    const text = inheritedAgentText(
+      { combination: cheap, tier: "project", profileName: "all_purpose", actorDeleted: false, actorProfileName: "cheap" },
+      "Acogni",
+    );
+    expect(text.title).toContain("You: cheap (the Project wins)");
   });
 
   it("warns when the Défaut's profile was deleted, the instance applying", () => {

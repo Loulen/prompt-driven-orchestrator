@@ -50,6 +50,14 @@ describe("support agent choices", () => {
     expect(initialChoice(null, [], { builtin: [harness("claude", false)], descriptors: [] })).toBeNull();
   });
 
+  it("without a last choice, opens on the Défaut of the Actor while it runs here (CORE-381 FP)", () => {
+    expect(initialChoice(null, profiles, catalog, "deep")).toEqual({ mode: "profile", profile_id: "deep" });
+    // The last choice still comes first; a Défaut that cannot run here falls to the Default profile.
+    const custom = { mode: "custom", harness: "pi" } as const;
+    expect(initialChoice(custom, profiles, catalog, "deep")).toEqual(custom);
+    expect(initialChoice(null, profiles, catalog, "gpt")).toEqual({ mode: "profile", profile_id: "default" });
+  });
+
   it("names a choice and reads its combination", () => {
     expect(choiceLabel({ mode: "profile", profile_id: "deep" }, profiles)).toBe("Deep");
     expect(choiceLabel({ mode: "custom", harness: "pi" }, profiles)).toBe("pi");

@@ -59,9 +59,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   nor branch (400 otherwise). A creation that names no repository and does not ask for
   `no_repo` is still refused, as before.
   Its run state carries `no_repo: true`; its Diff and Review tabs are absent, and its refs, diff
-  and Review routes answer `409 run_without_repository` (`pdo review diff|repos` say it has no
-  repository; its Review page, reached by its address, says so too). Its Info panel reads "Repo:
-  no repository"; the disk health and the reapable Runs name no repository for it
+  and Review routes answer `409 run_without_repository`, one JSON body and one sentence for all,
+  raw diff included (`pdo review diff|repos` say it has no repository; its Review page, reached
+  by its address, says so too, without asking for refs nor showing a pair to pick). Its Info panel
+  reads "Repo: no repository"; the disk health and the reapable Runs name no repository for it
   (`effective_repo` empty, "(no repository)" in `pdo disk`), never the daemon's folder. It is
   never offered to a Runner an extension provides: it runs on the embedded one.
 - Declared environment variables: name = value pairs posed in the environment of a Run's

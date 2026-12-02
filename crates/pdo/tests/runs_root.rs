@@ -309,6 +309,16 @@ async fn a_run_without_repository_works_in_work_and_ends_with_its_artifacts() {
     .await;
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["error"], "run_without_repository");
+    // The raw diff refuses with the same JSON body, the same sentence.
+    let (status, diff) = send(
+        &daemon,
+        reqwest::Method::GET,
+        &format!("/runs/{run_id}/diff"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 409, "{diff}");
+    assert_eq!(diff, body);
 
     cleanup(&daemon, &run_id).await;
     assert!(!run_dir.exists(), "its folder is gone");

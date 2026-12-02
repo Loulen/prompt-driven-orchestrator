@@ -66,10 +66,7 @@ impl Review {
     /// The Run, or the JSON `500` / `404` / `409` a Run's surfaces answer.
     pub(crate) async fn run(&self, run_id: &str) -> Outcome<ReviewedRun> {
         match self.runs.load(run_id).await {
-            Ok(Some(run)) if run.state.place.no_repo => Err(Failure::Json(
-                409,
-                serde_json::json!({ "error": "run_without_repository", "message": no_repo(run_id) }),
-            )),
+            Ok(Some(run)) if run.state.place.no_repo => Err(no_repo_refusal(run_id)),
             Ok(Some(run)) => Ok(run),
             Ok(None) => Err(Failure::error(404, "run not found")),
             Err(e) => Err(Failure::error(500, format!("error: {e}"))),
@@ -83,10 +80,16 @@ impl Review {
 }
 
 /// CORE-383: a Run sans dépôt exists but has no branch, no diff, nothing to
-/// review: said as such, never as an unknown Run — `409
-/// run_without_repository`, as its refs answer.
-pub(crate) fn no_repo(run_id: &str) -> String {
-    format!("run {run_id} has no repository: it worked in a scratch folder, there is no branch or diff to review")
+/// review: said as such, never as an unknown Run — the `409
+/// run_without_repository` its refs answer, same body, same message.
+pub(crate) fn no_repo_refusal(run_id: &str) -> Failure {
+    Failure::Json(
+        409,
+        serde_json::json!({
+            "error": "run_without_repository",
+            "message": pdo_run::application::refs::no_repository_message(run_id),
+        }),
+    )
 }
 
 /// A sent comment by id, or the `404` the three verbs share.

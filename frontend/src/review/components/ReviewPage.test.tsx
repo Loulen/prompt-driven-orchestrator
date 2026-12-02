@@ -514,10 +514,19 @@ describe("ReviewPage (#749)", () => {
   it("says a Run sans dépôt has nothing to review, without asking for a diff (CORE-383)", async () => {
     mockedRun.mockResolvedValue(makeRun({ no_repo: true }));
     mockedDiff.mockClear();
+    mockedRefs.mockClear();
+    vi.mocked(fetchReviewRepos).mockClear();
     render(<ReviewPage runId={RUN_ID} />);
     await waitFor(() => expect(screen.getByTestId("review-no-repo")).toHaveTextContent("This Run has no repository"));
     expect(screen.queryByTestId("review-error")).toBeNull();
     expect(mockedDiff).not.toHaveBeenCalled();
+    // Nothing a Run sans dépôt would refuse is asked (no 409 in the console), and
+    // no control of a diff is left on the bar: no pair, no swap, no Split/Unified (CORE-383 FP).
+    expect(mockedRefs).not.toHaveBeenCalled();
+    expect(fetchReviewRepos).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("review-refpair")).toBeNull();
+    expect(screen.queryByTestId("review-swap")).toBeNull();
+    expect(screen.queryByTestId("review-view-toggle")).toBeNull();
   });
 
   it("renders binary and pure-rename bodies as words, not tables", async () => {

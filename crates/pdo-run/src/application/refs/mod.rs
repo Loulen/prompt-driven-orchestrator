@@ -26,11 +26,17 @@ pub fn run_worktree_dir(state: &Runs, run_state: &RunState) -> Option<PathBuf> {
     state.runner().is_git_worktree(&dir).then_some(dir)
 }
 
+/// What every surface of a Run sans dépôt says (CORE-383): it exists, it has
+/// no branch, refs nor diff — never « run not found ».
+pub fn no_repository_message(run_id: &str) -> String {
+    format!("run {run_id} has no repository: it worked in a scratch folder, there is no branch, ref or diff to review")
+}
+
 /// The refusal of a git read on a Run sans dépôt (CORE-383): it has no branch,
 /// no refs, no diff. `None` for any other Run.
 pub fn without_repository(run_state: &RunState) -> Option<Response> {
     run_state.place.no_repo.then(|| {
-        let message = "this run has no repository: no branch, refs nor diff";
+        let message = no_repository_message(&run_state.run_id);
         (
             axum::http::StatusCode::CONFLICT,
             axum::Json(serde_json::json!({

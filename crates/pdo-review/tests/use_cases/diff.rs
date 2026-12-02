@@ -42,8 +42,16 @@ async fn an_unknown_run_is_a_plain_404_on_the_raw_diff_and_a_json_one_on_the_str
 async fn a_run_without_repository_is_named_as_such_never_an_unknown_run() {
     let w = World::new();
     w.no_repo_run("r0").await;
+    // The raw diff answers the same JSON refusal as the other surfaces, never
+    // a bare text body.
     match w.review.run_diff("r0").await {
-        Err(Failure::Text(409, body)) => assert!(body.contains("has no repository"), "{body}"),
+        Err(Failure::Json(409, body)) => {
+            assert_eq!(body["error"], "run_without_repository");
+            assert_eq!(
+                body["message"],
+                pdo_run::application::refs::no_repository_message("r0")
+            );
+        }
         other => panic!("{other:?}"),
     }
     match w.review.structured_diff("r0", None, None, None).await {

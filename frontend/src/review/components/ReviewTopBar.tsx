@@ -123,6 +123,9 @@ export default function ReviewTopBar({
   const defaultLabel = `${labelOf(defaults.from)} → ${labelOf(defaults.to)}`;
   const comments = (run?.review_comments ?? []).filter((c) => repoOf(c) === repo);
   const openComments = pairStates.open + pairStates.proposed;
+  // CORE-383: a Run sans dépôt has no refs to pick nor diff to lay out: the bar
+  // keeps none of their controls.
+  const noRepo = run?.no_repo === true;
   return (
     <>
       <header className="rv-head">
@@ -193,47 +196,49 @@ export default function ReviewTopBar({
           onClick={toggleList}
           data-testid={listOpen ? "review-list-toggle" : "review-list-open"}
         />
-        {setRepo && <RepoPicker repos={repos} value={repo} onChange={setRepo} />}
-        <div className="flex items-center gap-1" data-testid="review-refpair">
-          <RefPicker
-            side="from"
-            value={pair.from}
-            other={pair.to}
-            refs={refs}
-            disabled={isArchived}
-            onPick={(id) => setPair({ from: id, to: pair.to })}
-            onPickPair={setPair}
-          />
-          <IconButton
-            icon={ArrowLeftRight}
-            label="Swap source and destination"
-            onClick={() => setPair({ from: pair.to, to: pair.from })}
-            disabled={isArchived}
-            data-testid="review-swap"
-          />
-          <RefPicker
-            side="to"
-            value={pair.to}
-            other={pair.from}
-            refs={refs}
-            disabled={isArchived}
-            onPick={(id) => setPair({ from: pair.from, to: id })}
-            onPickPair={setPair}
-          />
-          {!pairIsDefault && (
-            <button
-              type="button"
-              onClick={() => setPair(defaults)}
-              aria-label={`Back to the default pair · ${defaultLabel}`}
-              data-testid="review-reset"
-              className="d-btn d-btn--ghost d-btn--sm font-mono"
-            >
-              {/* An action, not the pair on display: the arrow says it goes back (CORE-380 FP). */}
-              <RotateCcw size={12} strokeWidth={1.5} aria-hidden />
-              {defaultLabel}
-            </button>
-          )}
-        </div>
+        {setRepo && !noRepo && <RepoPicker repos={repos} value={repo} onChange={setRepo} />}
+        {!noRepo && (
+          <div className="flex items-center gap-1" data-testid="review-refpair">
+            <RefPicker
+              side="from"
+              value={pair.from}
+              other={pair.to}
+              refs={refs}
+              disabled={isArchived}
+              onPick={(id) => setPair({ from: id, to: pair.to })}
+              onPickPair={setPair}
+            />
+            <IconButton
+              icon={ArrowLeftRight}
+              label="Swap source and destination"
+              onClick={() => setPair({ from: pair.to, to: pair.from })}
+              disabled={isArchived}
+              data-testid="review-swap"
+            />
+            <RefPicker
+              side="to"
+              value={pair.to}
+              other={pair.from}
+              refs={refs}
+              disabled={isArchived}
+              onPick={(id) => setPair({ from: pair.from, to: id })}
+              onPickPair={setPair}
+            />
+            {!pairIsDefault && (
+              <button
+                type="button"
+                onClick={() => setPair(defaults)}
+                aria-label={`Back to the default pair · ${defaultLabel}`}
+                data-testid="review-reset"
+                className="d-btn d-btn--ghost d-btn--sm font-mono"
+              >
+                {/* An action, not the pair on display: the arrow says it goes back (CORE-380 FP). */}
+                <RotateCcw size={12} strokeWidth={1.5} aria-hidden />
+                {defaultLabel}
+              </button>
+            )}
+          </div>
+        )}
         {remapNote && (
           <span className="rv-note" title={remapNote} data-testid="review-remap-note" role="status">
             {remapNote}
@@ -259,33 +264,35 @@ export default function ReviewTopBar({
             {viewedCount}/{filesCount} viewed
           </span>
         )}
-        <div
-          className="d-seg d-seg--sm rv-seg"
-          title={narrow ? "Unified on narrow windows; your preference is kept" : "Remembered on this browser"}
-          role="group"
-          aria-label="View"
-          data-testid="review-view-toggle"
-          data-view={effectiveView}
-        >
-          <button
-            type="button"
-            onClick={() => changeView("split")}
-            aria-pressed={effectiveView === "split"}
-            data-testid="review-view-split"
-            className="d-seg__btn"
+        {!noRepo && (
+          <div
+            className="d-seg d-seg--sm rv-seg"
+            title={narrow ? "Unified on narrow windows; your preference is kept" : "Remembered on this browser"}
+            role="group"
+            aria-label="View"
+            data-testid="review-view-toggle"
+            data-view={effectiveView}
           >
-            <Columns2 size={12} strokeWidth={1.5} aria-hidden /> Split
-          </button>
-          <button
-            type="button"
-            onClick={() => changeView("unified")}
-            aria-pressed={effectiveView === "unified"}
-            data-testid="review-view-unified"
-            className="d-seg__btn"
-          >
-            <Rows3 size={12} strokeWidth={1.5} aria-hidden /> Unified
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => changeView("split")}
+              aria-pressed={effectiveView === "split"}
+              data-testid="review-view-split"
+              className="d-seg__btn"
+            >
+              <Columns2 size={12} strokeWidth={1.5} aria-hidden /> Split
+            </button>
+            <button
+              type="button"
+              onClick={() => changeView("unified")}
+              aria-pressed={effectiveView === "unified"}
+              data-testid="review-view-unified"
+              className="d-seg__btn"
+            >
+              <Rows3 size={12} strokeWidth={1.5} aria-hidden /> Unified
+            </button>
+          </div>
+        )}
         <IconButton
           icon={ChevronsDownUp}
           label="Collapse all / expand all"

@@ -7,11 +7,12 @@ use super::review::Review;
 
 impl Review {
     /// The raw `git diff` of the Run: its errors are plain text, as they always
-    /// were.
+    /// were — save a Run sans dépôt, refused with the JSON `409
+    /// run_without_repository` every surface of the Run answers (CORE-383).
     pub async fn run_diff(&self, run_id: &str) -> Outcome<String> {
         let run = match self.runs.load(run_id).await {
             Ok(Some(run)) if run.state.place.no_repo => {
-                return Err(Failure::Text(409, super::review::no_repo(run_id)))
+                return Err(super::review::no_repo_refusal(run_id))
             }
             Ok(Some(run)) => run,
             Ok(None) => return Err(Failure::Text(404, "run not found".into())),

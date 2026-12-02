@@ -75,6 +75,18 @@ export function useReviewRun(runId: string) {
       .catch((e: unknown) => {
         if (!stale) setRunError(e instanceof Error ? e.message : String(e));
       });
+    return () => {
+      stale = true;
+    };
+  }, [runId, reloadTick, setRun]);
+
+  // CORE-383: the refs and the repositories are read once the Run says it has a
+  // repository — a Run sans dépôt would refuse both (`409`), it has nothing to
+  // pick from. `null` until the Run is in.
+  const hasRepo = run === null ? null : run.no_repo !== true;
+  useEffect(() => {
+    if (!hasRepo) return;
+    let stale = false;
     fetchRunRefs(runId, ...(repo ? [repo] : []))
       .then((r) => {
         if (stale) return;
@@ -90,11 +102,12 @@ export function useReviewRun(runId: string) {
     return () => {
       stale = true;
     };
-  }, [runId, repo, reloadTick, setRun]);
+  }, [runId, repo, reloadTick, hasRepo]);
 
   // The repositories the Review covers, and their counts (CORE-384).
   const commentCount = run?.review_comments?.length ?? 0;
   useEffect(() => {
+    if (!hasRepo) return;
     let stale = false;
     fetchReviewRepos(runId)
       .then((r) => {
@@ -106,7 +119,7 @@ export function useReviewRun(runId: string) {
     return () => {
       stale = true;
     };
-  }, [runId, reloadTick, commentCount]);
+  }, [runId, reloadTick, commentCount, hasRepo]);
 
   useEffect(() => {
     if (run) document.title = `Review · ${run.pipeline_name} · ${runId}`;

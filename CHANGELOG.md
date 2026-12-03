@@ -37,6 +37,16 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   image; zoom out stops at the fitted view, zoom in at 8 ×. **Breaking** (behaviour): a click on the image no longer closes it; Escape, ✕ or
   a click on the backdrop made without dragging do, and the focus goes back to the opener (the images
   of an `image` / `image_list` output and of a markdown output are now buttons, reachable with Tab).
+## 2.107.0
+
+- Dropdowns, menus and popovers opened in a Modal: a click on a trigger hidden under the Modal's
+  foot scrolls it into view and the panel stays open, instead of closing at once. The panel opens
+  on the side where it fits within the Modal's body, so it no longer covers the foot; it flips up
+  when there is no room below. A scroll that moves the trigger still closes it.
+- Settings › System › Disk shows the disk of the runs at every level, below the warning threshold
+  too: an administrator reads each filesystem's use and free space, the thresholds and the largest
+  runs; anyone else reads the level. The banner and the status bar still speak only from the
+  warning threshold on.
 
 ## 2.106.0
 

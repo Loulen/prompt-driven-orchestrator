@@ -1,4 +1,4 @@
-import { Activity, Bell, Bot, Briefcase, Container, Palette, Puzzle, RadioTower, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Activity, Bell, Bot, Briefcase, Container, Palette, Puzzle, RadioTower, Server, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** The icon of each core category on the rail. */
@@ -10,6 +10,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   sandbox: Container,
   projects: Briefcase,
   telemetry: RadioTower,
+  system: Server,
   diagnostics: Activity,
   extensions: Puzzle,
 };

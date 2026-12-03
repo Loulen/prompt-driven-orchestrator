@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.107.0
 
 - Settings › System › Disk shows the disk of the runs at every level, below the warning threshold
   too: an administrator reads each filesystem's use and free space, the thresholds and the largest

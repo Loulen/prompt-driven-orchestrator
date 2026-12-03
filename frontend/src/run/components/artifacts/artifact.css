@@ -55,26 +55,37 @@
     container: art-head / inline-size;
   }
   /* A narrowed modal keeps every tool whole and inside its border: the path
-     gives way first, then the port's name; under 320 px, with a pager, the
-     title and the pagers' labels leave, the arrows stay. */
+     gives way first, then the port's name, in an ellipsis; when the title has
+     room for a few letters only, the icon leaves them to the name; under
+     336 px, with a pager, the title and the pagers' labels leave, the arrows
+     stay. The title takes the free space (its own container, so it can size
+     its icon by its width); its content stays left, the tools right. */
   .art__head > * {
     flex-shrink: 0;
   }
   .art__head > .art__title {
     display: inline-flex;
-    flex: 0 1 auto;
+    flex: 1000 1 0;
     align-items: center;
     gap: var(--g-3);
     min-width: 0;
     overflow: hidden;
+    container: art-title / inline-size;
   }
   .art__title > svg {
     flex: none;
     color: var(--text-3);
   }
+  @container art-title (width < 64px) {
+    .art__title > svg,
+    .art__path {
+      display: none;
+    }
+  }
   .art__port {
-    flex: none;
-    max-width: min(260px, 100%);
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 260px;
     overflow: hidden;
     font-family: var(--font-code);
     font-size: var(--fs-md);
@@ -83,6 +94,7 @@
     white-space: nowrap;
   }
   .art__path {
+    flex: 0 1000 auto;
     min-width: 0;
     overflow: hidden;
     color: var(--text-3);
@@ -102,7 +114,7 @@
     font-size: var(--fs-xs);
     white-space: nowrap;
   }
-  @container art-head (width < 320px) {
+  @container art-head (width < 336px) {
     .art__head:has(> .art__pager) > .art__title,
     .art__pagerlabel {
       display: none;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
+import { Expand, Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { IconButton, Kbd } from "./kit";
 import { MermaidFallback } from "./MermaidDiagram";
 import { useMermaidSvg } from "./useMermaidSvg";
@@ -8,18 +8,32 @@ import { useVisualZoom, type ContentSize } from "./useVisualZoom";
 import { appZoom } from "./zoom";
 
 /**
+ * The diagram's place in its document's series (`useVisualSeries`): `register`
+ * enrols it (returns its removal), `open` opens the Visionneuse on it.
+ */
+export interface SeriesSlot {
+  register: () => () => void;
+  open: () => void;
+}
+
+/**
  * A ```mermaid fence of the markdown preview, zoomable in place (CONTEXT.md:
  * a Visuel). The render is `MermaidDiagram`'s, `useMermaidSvg` (`strict`, live Theme); an
- * invalid diagram keeps the raw-code fallback, with no frame and no bar.
+ * invalid diagram keeps the raw-code fallback, with no frame and no bar, and
+ * never joins the series. With a `series`, the bar ends on Expand, which opens
+ * the Visionneuse on the diagram.
  */
-export default function ZoomableMermaid({ source }: { source: string }) {
+export default function ZoomableMermaid({ source, series }: { source: string; series?: SeriesSlot }) {
   const rendered = useMermaidSvg(source);
+  // In the series from the start, so the order holds while it renders; out of it once it fails.
+  const failed = rendered.status === "failed";
+  useLayoutEffect(() => (failed ? undefined : series?.register()), [series, failed]);
   if (rendered.status === "failed") return <MermaidFallback source={source} />;
   if (rendered.status === "pending") return <div className="mermaid-block" aria-busy="true" />;
   const natural = svgNaturalSize(rendered.svg);
   // Mermaid always sizes its SVG by a viewBox; without one, the plain diagram.
   if (!natural) return <div className="mermaid-block" data-testid="mermaid-diagram" dangerouslySetInnerHTML={{ __html: rendered.svg }} />;
-  return <ZoomFrame svg={rendered.svg} natural={natural} />;
+  return <ZoomFrame svg={rendered.svg} natural={natural} series={series} />;
 }
 
 /**
@@ -33,7 +47,7 @@ export default function ZoomableMermaid({ source }: { source: string }) {
  * Visionneuse's: the pointer and the transform share screen pixels at any UI
  * scale.
  */
-function ZoomFrame({ svg, natural }: { svg: string; natural: ContentSize }) {
+function ZoomFrame({ svg, natural, series }: { svg: string; natural: ContentSize; series?: SeriesSlot }) {
   const { stageRef, transform: t, measured, setContentSize, zoomIn, zoomOut, fit, canZoomIn, canZoomOut, isFit, dragging } =
     useVisualZoom({ profile: "inline", maxFactor: MAX_FACTOR, padding: PADDING });
 
@@ -147,6 +161,19 @@ function ZoomFrame({ svg, natural }: { svg: string; natural: ContentSize }) {
           disabledReason={canZoomOut ? undefined : "The whole diagram is shown."}
           data-testid="mermaid-zoom-out"
         />
+        {series && (
+          <>
+            <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
+            <IconButton
+              icon={Expand}
+              label="Expand"
+              description="Open in the viewer"
+              size="sm"
+              onClick={series.open}
+              data-testid="mermaid-expand"
+            />
+          </>
+        )}
       </div>
 
       {/* Always mounted: a live region announces the text it receives. */}

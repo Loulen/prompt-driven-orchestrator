@@ -16,6 +16,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- A mermaid diagram of a markdown output opens large: Expand, last in its block's bar, opens it in
+  the viewer, fitted, redrawn from its source as a vector in the current Theme and mode (sharp at
+  any zoom) on a card, with the same zoom, pan and closing as an image. The images and diagrams of
+  a markdown output form one series in the order of the document: Expand on a diagram or a click
+  on an image opens the viewer on it, ‹ › and ← → go through the others, "N of M" counts them
+  (two identical ones stay two). An invalid diagram has no Expand and is left out of the series.
 - A mermaid diagram of a markdown output zooms in place: its block keeps the diagram's natural
   height, capped at 420 px, and opens fitted (a small diagram stays at its natural size). Ctrl +
   wheel or a pinch zooms toward the pointer without zooming the page, a drag pans, and a bar shown

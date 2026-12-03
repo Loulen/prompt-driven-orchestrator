@@ -50,6 +50,7 @@ nodes:
       - name: xss
       - name: plain
       - name: tall
+      - name: series
     view: { x: 200, y: 200 }
   - id: end
     name: End
@@ -115,6 +116,21 @@ ${Array.from({ length: 24 }, (_, i) => `  N${i}[Step ${i}] --> N${i + 1}[Step ${
 ${"Text after the diagram.\n\n".repeat(30)}
 \`\`\`mermaid
 this is not ::: valid mermaid @@@ ->> nonsense
+\`\`\`
+`,
+  // CORE-422: the series of a document, mermaid / image / mermaid.
+  series: `## Series
+
+\`\`\`mermaid
+graph LR;
+  A[First diagram] --> B[Its end];
+\`\`\`
+
+![shot](/e2e-series.png)
+
+\`\`\`mermaid
+graph TD;
+  C[Second diagram] --> D[Its end];
 \`\`\`
 `,
   plain: `## Plain
@@ -442,5 +458,68 @@ test("zooms a mermaid block in place: wheel scrolls, Ctrl + wheel zooms, drag pa
   await expect(bar).toHaveCSS("opacity", "1");
   // A focused button shows its tooltip, which a first Escape would close: blur, then close.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await closeModal(page);
+});
+
+// A 1 × 1 PNG, served for the image of the series.
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+test("Expand opens a diagram in the Visionneuse, among the document's series; the wheel zooms it", async ({
+  page,
+  baseURL,
+}) => {
+  await page.route("**/e2e-series.png", (route) => route.fulfill({ body: PNG, contentType: "image/png" }));
+  await createRunAndSeedArtifacts(baseURL!);
+  await openNode(page);
+  await openPort(page, "series");
+
+  const blocks = page.locator('[data-testid="mermaid-zoom"]');
+  await expect(blocks).toHaveCount(2);
+  await expect(blocks.first().locator('[data-testid="mermaid-diagram"] svg')).toBeVisible({ timeout: 10_000 });
+
+  // Expand, last in the bar shown on hover, opens the Visionneuse on the first diagram.
+  await blocks.first().locator('[data-testid="mermaid-zoom-stage"]').hover();
+  const bar = blocks.first().getByRole("toolbar", { name: "Diagram zoom" });
+  await expect(bar).toHaveCSS("opacity", "1");
+  await bar.getByRole("button", { name: "Expand" }).click();
+
+  const viewer = page.getByTestId("viewer");
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByTestId("viewer-counter")).toHaveText("1 of 3");
+  const svg = viewer.locator('[data-testid="viewer-mermaid-svg"] svg');
+  await expect(svg).toBeVisible({ timeout: 10_000 });
+  await expectNonZeroBBox(svg);
+  await expect(svg).toContainText("First diagram");
+  await expect(viewer.getByTestId("viewer-fit")).toBeDisabled();
+
+  // The wheel alone zooms in the Visionneuse.
+  const content = viewer.getByTestId("viewer-content");
+  const zoomOf = async () => Number(await content.getAttribute("data-zoom"));
+  const fitted = await zoomOf();
+  const box = (await svg.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -400);
+  await expect.poll(zoomOf).toBeGreaterThan(fitted);
+  await expect(viewer.getByTestId("viewer-fit")).toBeEnabled();
+
+  // → the image, → the second diagram, each fitted again.
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer.getByTestId("viewer-counter")).toHaveText("2 of 3");
+  await expect(viewer.getByTestId("viewer-image")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer.getByTestId("viewer-counter")).toHaveText("3 of 3");
+  await expect(viewer.locator('[data-testid="viewer-mermaid-svg"] svg')).toContainText("Second diagram");
+  await expect(viewer.getByTestId("viewer-fit")).toBeDisabled();
+
+  // Escape closes the Visionneuse only; a click on the image opens the series at « 2 of 3 ».
+  await page.keyboard.press("Escape");
+  await expect(viewer).not.toBeVisible();
+  await expect(page.locator(".artifact-markdown")).toBeVisible();
+  await page.getByRole("button", { name: "Open shot" }).click();
+  await expect(page.getByTestId("viewer-counter")).toHaveText("2 of 3");
+  await page.keyboard.press("Escape");
   await closeModal(page);
 });

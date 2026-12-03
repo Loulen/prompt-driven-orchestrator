@@ -155,6 +155,63 @@ describe("ZoomableMermaid", () => {
     expect(screen.getByTestId("mermaid-zoom-hint")).toHaveTextContent("");
   });
 
+  it("ends the bar on Expand, after a separator, when the diagram belongs to a series", () => {
+    stageSize(600, MAX_BLOCK_HEIGHT);
+    const open = vi.fn();
+    render(<ZoomableMermaid source="graph TD; A-->B" series={{ register: () => () => {}, open }} />);
+    const bar = screen.getByRole("toolbar", { name: "Diagram zoom" });
+    expect([...bar.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Fit",
+      "Zoom in",
+      "Zoom out",
+      "Expand",
+    ]);
+    const expand = screen.getByRole("button", { name: "Expand" });
+    expand.focus();
+    expect(document.activeElement).toBe(expand);
+    fireEvent.click(expand);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("joins the series while it renders, stays once rendered, and leaves it when gone", () => {
+    const leave = vi.fn();
+    const register = vi.fn(() => leave);
+    const series = { register, open: () => {} };
+    rendered = { status: "pending" };
+    const { rerender, unmount } = render(<ZoomableMermaid source="graph TD; A-->B" series={series} />);
+    expect(register).toHaveBeenCalledTimes(1);
+    rendered = { status: "ok", svg: SVG };
+    rerender(<ZoomableMermaid source="graph TD; A-->B" series={series} />);
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(leave).not.toHaveBeenCalled();
+    unmount();
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the series when the render fails", () => {
+    const leave = vi.fn();
+    const series = { register: vi.fn(() => leave), open: () => {} };
+    rendered = { status: "pending" };
+    const { rerender } = render(<ZoomableMermaid source="graph TD; A-->B" series={series} />);
+    rendered = { status: "failed" };
+    rerender(<ZoomableMermaid source="graph TD; A-->B" series={series} />);
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Expand" })).not.toBeInTheDocument();
+  });
+
+  it("never joins the series nor offers Expand when the diagram is invalid", () => {
+    rendered = { status: "failed" };
+    const register = vi.fn(() => () => {});
+    render(<ZoomableMermaid source="not ::: mermaid" series={{ register, open: () => {} }} />);
+    expect(register).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Expand" })).not.toBeInTheDocument();
+  });
+
+  it("offers no Expand outside a series", () => {
+    render(<ZoomableMermaid source="graph TD; A-->B" />);
+    expect(screen.queryByRole("button", { name: "Expand" })).not.toBeInTheDocument();
+  });
+
   it("draws a diagram without a viewBox as the plain, unzoomable diagram", () => {
     rendered = { status: "ok", svg: "<svg><g/></svg>" };
     render(<ZoomableMermaid source="graph TD; A-->B" />);

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { X, ChevronLeft, ChevronRight, Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { IconButton } from "./kit";
-import MermaidDiagram from "./MermaidDiagram";
+import { MermaidFallback } from "./MermaidDiagram";
+import { svgNaturalSize } from "./mermaidBlock";
+import { useMermaidSvg } from "./useMermaidSvg";
 import { CLICK_DISTANCE, useVisualZoom, type ContentSize } from "./useVisualZoom";
 import type { Visual } from "./visual";
 import { registerTransientOverlay } from "../../lib/overlays";
@@ -230,25 +232,7 @@ export default function Viewer({ visuals, index, onClose }: Props) {
 
 /** One visual at its natural size; reports it once known. */
 function VisualBody({ visual, onSize }: { visual: Visual; onSize: (size: ContentSize) => void }) {
-  const card = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (visual.kind !== "mermaid") return;
-    const el = card.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      if (el.offsetWidth > 0 && el.offsetHeight > 0) onSize({ width: el.offsetWidth, height: el.offsetHeight });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [visual, onSize]);
-
-  if (visual.kind === "mermaid") {
-    return (
-      <div ref={card} className="rounded-[var(--radius-ui)] border border-line bg-surface-1 p-6" data-testid="viewer-mermaid">
-        <MermaidDiagram source={visual.source} />
-      </div>
-    );
-  }
+  if (visual.kind === "mermaid") return <MermaidCard source={visual.source} onSize={onSize} />;
   return (
     <img
       src={visual.src}
@@ -260,6 +244,59 @@ function VisualBody({ visual, onSize }: { visual: Visual; onSize: (size: Content
       onError={(e) => onSize({ width: e.currentTarget.offsetWidth || 64, height: e.currentTarget.offsetHeight || 64 })}
       data-testid="viewer-image"
     />
+  );
+}
+
+/** Padding of the mermaid card, in CSS pixels. */
+const CARD_PADDING = 24;
+/** Border of the mermaid card (`border-line`), in CSS pixels. */
+const CARD_BORDER = 1;
+
+/**
+ * A mermaid diagram redrawn from its source (`useMermaidSvg`: `strict`, the
+ * current Theme and mode), as a vector at the size of its viewBox, so it stays
+ * sharp at any zoom. It sits on a `surface-1` card, the background its palette
+ * is computed for, legible over the dark backdrop.
+ */
+function MermaidCard({ source, onSize }: { source: string; onSize: (size: ContentSize) => void }) {
+  const rendered = useMermaidSvg(source);
+  const svg = rendered.status === "ok" ? rendered.svg : null;
+  const natural = useMemo(() => (svg ? svgNaturalSize(svg) : null), [svg]);
+  const fallback = useRef<HTMLDivElement>(null);
+  // A passive effect: it runs after the Viewer's layout effect that forgets the
+  // previous visual's size on every change of visual.
+  useEffect(() => {
+    if (natural) {
+      const edge = 2 * (CARD_PADDING + CARD_BORDER);
+      onSize({ width: natural.width + edge, height: natural.height + edge });
+    } else if (rendered.status === "failed" || (svg && !natural)) {
+      // Nothing to size by: the card as laid out.
+      const el = fallback.current;
+      onSize({ width: el?.offsetWidth || 320, height: el?.offsetHeight || 120 });
+    }
+  }, [natural, svg, rendered.status, onSize]);
+
+  return (
+    <div
+      ref={fallback}
+      className="rounded-[var(--radius-ui)] border border-line bg-surface-1"
+      style={{ padding: CARD_PADDING }}
+      data-testid="viewer-mermaid"
+    >
+      {rendered.status === "failed" ? (
+        <MermaidFallback source={source} />
+      ) : svg ? (
+        <div
+          className="mermaid-zoom__content"
+          style={natural ? { width: natural.width, height: natural.height } : undefined}
+          data-testid="viewer-mermaid-svg"
+          // Sanitized by mermaid under `strict` (see `useMermaidSvg`).
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+      ) : (
+        <div aria-busy="true" />
+      )}
+    </div>
   );
 }
 

@@ -8,7 +8,7 @@
 import type { OtlpHeaderEdit } from "../../shared/generated/OtlpHeaderEdit";
 import type { UpdateSettingsRequest } from "../../shared/generated/UpdateSettingsRequest";
 import type { InstanceSettings } from "./settings";
-import type { SettingsFieldId } from "./settingsCategories";
+import type { SettingsFieldId } from "./settingsFields";
 
 export interface TelemetryHeaderDraft {
   name: string;

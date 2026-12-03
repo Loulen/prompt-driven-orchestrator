@@ -638,6 +638,9 @@ describe("primitives", () => {
     // A list that shrinks under a choice clamps its scroll: the trigger does not move.
     fireEvent.scroll(screen.getByTestId("list"));
     expect(screen.getByRole("dialog", { name: "Filters" })).toBeInTheDocument();
+    // The page scrolls: the trigger moves up.
+    const trigger = screen.getByRole("button", { name: "Filter" }).parentElement!;
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({ ...trigger.getBoundingClientRect(), top: -40 });
     fireEvent.scroll(screen.getByTestId("page"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });

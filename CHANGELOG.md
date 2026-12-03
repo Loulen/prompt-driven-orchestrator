@@ -25,6 +25,16 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   its circle.
 - In the Runs list, a row's status icon is named by its status ("Failed", "Awaiting you"), no longer
   by the failure or awaiting reason; the reason stays in the mark's tooltip.
+## 2.107.0
+
+- Dropdowns, menus and popovers opened in a Modal: a click on a trigger hidden under the Modal's
+  foot scrolls it into view and the panel stays open, instead of closing at once. The panel opens
+  on the side where it fits within the Modal's body, so it no longer covers the foot; it flips up
+  when there is no room below. A scroll that moves the trigger still closes it.
+- Settings › System › Disk shows the disk of the runs at every level, below the warning threshold
+  too: an administrator reads each filesystem's use and free space, the thresholds and the largest
+  runs; anyone else reads the level. The banner and the status bar still speak only from the
+  warning threshold on.
 
 ## 2.106.0
 

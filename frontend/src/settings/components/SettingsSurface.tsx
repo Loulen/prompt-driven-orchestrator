@@ -21,6 +21,7 @@ import CategoryPage from "./settingsSurface/CategoryPage";
 import GeneralCategory from "./settingsSurface/GeneralCategory";
 import NotificationsCategory from "./settingsSurface/NotificationsCategory";
 import { DiagnosticsCategory } from "./settingsSurface/DiagnosticsRows";
+import SystemCategory from "./settingsSurface/SystemCategory";
 import { ConfirmCloseDialog } from "./settingsSurface/overlays";
 import SandboxSections from "./settingsSurface/SandboxSections";
 import ExtensionPanels from "./settingsSurface/ExtensionPanels";
@@ -341,6 +342,8 @@ export default function SettingsSurface({
 
                 {item.id === "telemetry" &&
                   (formProps ? <TelemetrySections sections={item.sections} active={shownCategory === item.id} {...formProps} /> : loading)}
+
+                {item.id === "system" && <SystemCategory sections={item.sections} />}
 
                 {item.id === "diagnostics" && (
                   <DiagnosticsCategory sections={item.sections} settings={settings} onOpenStats={onOpenStats} loading={loading} />

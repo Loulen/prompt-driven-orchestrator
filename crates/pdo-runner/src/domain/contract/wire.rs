@@ -9,11 +9,13 @@
 
 use std::path::PathBuf;
 
-use pdo_workspace::domain::commit_identity::CommitIdentity;
 use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, ScopedRules};
 use serde::{Deserialize, Serialize};
 
 pub use super::codec::{b64, from_frame, to_frame};
+pub use super::workspace::{
+    ConversationQuery, PrepareRun, RunPrepared, WireDeliver, WireEnsured, WireSubWorktreeState,
+};
 use super::{AttemptKey, EventSeq, Hello, NodeCommand, ResumeCommand, Sequenced};
 
 /// What a Commande de nœud says in place of the daemon's URL: the Runner
@@ -150,6 +152,10 @@ pub enum RunnerRequest {
     LaunchInfra(NodeCommand),
     /// Re-enter a Tentative's session.
     ResumeNode(ResumeCommand),
+    /// Where the Runner keeps the conversation a resume of a Tentative
+    /// would re-enter; answered with its path on the Runner, or null when
+    /// none is written there.
+    Conversation(ConversationQuery),
     /// Make an isolated node's sub-worktree usable; answered with
     /// [`WireEnsured`].
     EnsureSubWorktree {
@@ -253,86 +259,6 @@ pub enum SessionOp {
     },
 }
 
-/// Everything a Runner needs to clone a Run's workspace.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrepareRun {
-    pub run_id: String,
-    /// Where the Run's branch was pushed, and where it is pushed again after
-    /// each node.
-    pub clone_url: String,
-    /// The Run's branch (`pdo/run-<id>`).
-    pub branch: String,
-    /// The commit the Run forked from.
-    #[serde(default)]
-    pub fork_sha: Option<String>,
-    /// The environment of the network git operations (credentials).
-    #[serde(default)]
-    pub git_env: Vec<(String, String)>,
-    /// Who signs the commits the Runner makes.
-    #[serde(default)]
-    pub identity: CommitIdentity,
-    /// On a relaunch after the Run's Runner was lost: the last commit pushed
-    /// on the Run's branch, the daemon's mirror reset to it. A clone the
-    /// Runner kept is reset to it too, dropping what was never pushed; a
-    /// fresh clone is already there. `None` at the Run's creation.
-    #[serde(default)]
-    pub reset_to: Option<String>,
-}
-
-/// The Runner's answer to [`PrepareRun`]: where it put the Run. Every path
-/// of the Run on the Runner is this root joined with the path relative to
-/// the daemon's repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunPrepared {
-    pub workspace_root: PathBuf,
-}
-
-/// A delivery, as it travels.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WireDeliver {
-    pub key: AttemptKey,
-    pub run_worktree: PathBuf,
-    pub node_worktree: PathBuf,
-    pub isolated: bool,
-    pub sub_branch: String,
-    #[serde(default)]
-    pub spawn_base: Option<String>,
-    #[serde(default)]
-    pub identity: CommitIdentity,
-    /// The harness's conversation, to ship its transcript with the Fin de
-    /// nœud.
-    #[serde(default)]
-    pub session_id: Option<String>,
-}
-
-/// What `ensure_sub_worktree` settled on, as it travels.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WireEnsured {
-    pub entry_state: WireSubWorktreeState,
-    pub created: bool,
-    #[serde(default)]
-    pub base_sha: Option<String>,
-}
-
-/// A sub-worktree's state, as it travels.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum WireSubWorktreeState {
-    Absent,
-    Reusable {
-        has_work: bool,
-        base_moved: bool,
-        #[serde(default)]
-        interrupted_git_ops: Vec<String>,
-    },
-    Recyclable {
-        detail: String,
-    },
-    Occupied {
-        detail: String,
-    },
-}
-
 /// One file shipped across the link: its path relative to the root the
 /// message names, its content, or the target of a symbolic link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -398,6 +324,7 @@ pub struct SessionProbe {
 mod tests {
     use super::*;
     use crate::domain::contract::{NodeTail, RunnerEvent};
+    use pdo_workspace::domain::commit_identity::CommitIdentity;
 
     fn key() -> AttemptKey {
         AttemptKey::new("r", "n", 1, 1)
@@ -476,6 +403,13 @@ mod tests {
             RunnerRequest::Inventory {
                 candidates: vec![(key(), "pdo-r-n-iter-1".into())],
             },
+            RunnerRequest::Conversation(ConversationQuery {
+                run_id: "r".into(),
+                harness: "claude".into(),
+                working_dir: "/w/a".into(),
+                claude_root: None,
+                session_id: Some("sid".into()),
+            }),
             RunnerRequest::TerminalOpen {
                 stream: 3,
                 session: "pdo-r-n-iter-1".into(),

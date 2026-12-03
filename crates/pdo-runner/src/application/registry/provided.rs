@@ -7,7 +7,7 @@ use pdo_extension_api::RunnerId;
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 
 use crate::application::{BoxFuture, Runner};
-use crate::domain::contract::Sequenced;
+use crate::domain::contract::{ConversationQuery, Sequenced};
 
 /// A Runner an extension provides, as the registry drives it: the [`Runner`]
 /// port, plus what only a Runner outside the daemon has — a cloned workspace
@@ -71,6 +71,11 @@ pub trait ProvidedRunner: Runner {
         daemon_root: &Path,
         secondaries: &[(PathBuf, PathBuf, String)],
     ) -> anyhow::Result<()>;
+
+    /// Where the Runner keeps the conversation `query` names (its paths the
+    /// daemon's, translated on the way): its path there, `None` when none is
+    /// written there; `Err` when the Runner could not be asked.
+    fn conversation(&self, query: &ConversationQuery) -> anyhow::Result<Option<PathBuf>>;
 
     /// Reset the mirror of a Run (under the daemon's repository
     /// `daemon_root`) to the last commit the Runner pushed. The commit, `None`

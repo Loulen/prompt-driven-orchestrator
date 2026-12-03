@@ -130,6 +130,11 @@ mod provided_runner_creation;
 #[path = "provided_runner_deaths.rs"]
 mod provided_runner_deaths;
 
+// `recover_node` resumes the conversation on the Runner still connected
+// (CORE-401).
+#[path = "provided_runner_recover.rs"]
+mod provided_runner_recover;
+
 // A push the remote refuses at a node's delivery names the push (CORE-405).
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;

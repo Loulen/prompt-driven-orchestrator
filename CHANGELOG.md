@@ -14,6 +14,17 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- The image lightbox becomes a zoomable viewer: an image opened large (an `image` / `image_list`
+  output, a node's thumbnails, the Start's input images, an image of a markdown output) zooms with
+  the wheel or a pinch toward the pointer, without zooming the page, and pans by dragging anywhere.
+  A bar at the bottom holds Zoom out, the zoom in % of the natural size, Zoom in, Fit and "N of M".
+  It opens fitted to the screen within a 48 px margin, never past the image's natural size, at any
+  UI scale (100 % is one screen pixel per image pixel), and comes back fitted on every change of
+  image; zoom out stops at the fitted view, zoom in at 8 ×. **Breaking** (behaviour): a click on the image no longer closes it; Escape, ✕ or
+  a click on the backdrop made without dragging do, and the focus goes back to the opener.
+
 ## 2.106.0
 
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period

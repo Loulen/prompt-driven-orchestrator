@@ -5,7 +5,8 @@ import ExtensionDecorations from "../../../shared/extensions/ExtensionDecoration
 import type { PortItemContext } from "../../../shared/extensions/contract";
 import { artifactDownloadUrl, artifactUrl, fetchArtifact } from "../../api/artifacts";
 import type { PortIO } from "../../api/nodes";
-import ImageLightbox from "../../../shared/ui/ImageLightbox";
+import Viewer from "../../../shared/ui/Viewer";
+import { imageVisuals } from "../../../shared/ui/visual";
 import { formatSize, isImageFile } from "../../model/nodeDetailFormat";
 import CopyButton from "../artifacts/CopyButton";
 import FrontmatterView from "../artifacts/FrontmatterView";
@@ -52,8 +53,8 @@ export default function PortRow({
     [nodeId, port.port, runId, kind, portType],
   );
   // The ordered image list + clicked index currently shown fullscreen in the
-  // lightbox, or null when it is closed (#312).
-  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
+  // Visionneuse, or null when it is closed (#312).
+  const [viewer, setViewer] = useState<{ images: string[]; index: number } | null>(null);
   const isImage = portType === "image" || portType === "image_list";
   // #333: an html port shows a type badge for parity with image ports (its
   // artifact is otherwise a single markdown-like file row).
@@ -111,11 +112,11 @@ export default function PortRow({
     .filter(Boolean)
     .join(" · ");
 
-  const lightboxEl = lightbox && (
-    <ImageLightbox
-      images={lightbox.images}
-      index={lightbox.index}
-      onClose={() => setLightbox(null)}
+  const viewerEl = viewer && (
+    <Viewer
+      visuals={imageVisuals(viewer.images)}
+      index={viewer.index}
+      onClose={() => setViewer(null)}
     />
   );
 
@@ -221,7 +222,7 @@ export default function PortRow({
                 // Open this thumbnail fullscreen. Snapshot the FULL imageFiles
                 // list (not the four shown) so arrows reach images behind the
                 // +N; a snapshot at click time is immune to poll churn.
-                setLightbox({
+                setViewer({
                   images: imageFiles.map((im) => artifactUrl(runId, im.path)),
                   index: i,
                 });
@@ -258,7 +259,7 @@ export default function PortRow({
           ))}
         </div>
       )}
-      {lightboxEl}
+      {viewerEl}
     </div>
   );
 }

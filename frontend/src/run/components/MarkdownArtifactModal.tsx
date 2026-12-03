@@ -5,7 +5,8 @@ import { fetchNodeIO, type FileInfo } from "../api/nodes";
 import { registerTransientOverlay } from "../../lib/overlays";
 import type { IterationInfo } from "../../shared/generated/IterationInfo";
 import type { PortType } from "../../shared/generated/PortType";
-import ImageLightbox from "../../shared/ui/ImageLightbox";
+import Viewer from "../../shared/ui/Viewer";
+import { imageVisuals } from "../../shared/ui/visual";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 import { stripFrontmatter } from "../model/frontmatter";
 import { filesPreviewKind } from "../model/nodeDetailFormat";
@@ -160,8 +161,8 @@ export default function MarkdownArtifactModal({
   const staleText = filePreview === "text" && fetchedPath !== file?.path && !!file?.exists;
   const loading = isInline ? inlineLoading : !skipFetch && (fetchedLoading || staleText);
   // The ordered image list + clicked index currently shown fullscreen in the
-  // lightbox, or null when it is closed (#312).
-  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
+  // Visionneuse, or null when it is closed (#312).
+  const [viewer, setViewer] = useState<{ images: string[]; index: number } | null>(null);
 
   useEffect(() => {
     if (skipFetch || isInline) return;
@@ -209,11 +210,11 @@ export default function MarkdownArtifactModal({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      // While the lightbox is open it owns Escape (close lightbox, not the
+      // While the viewer is open it owns Escape (close viewer, not the
       // modal) and the arrow keys (page images, not files/iters) — this guard
       // is the ONLY thing preventing double-navigation: both listeners are on
       // `window`, where stopPropagation between them is a no-op.
-      if (lightbox !== null) return;
+      if (viewer !== null) return;
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowLeft") {
         if (isRepeated && fileIndex > 0) setFileIndex(fileIndex - 1);
@@ -224,7 +225,7 @@ export default function MarkdownArtifactModal({
         else goNextIter();
       }
     },
-    [lightbox, onClose, isRepeated, fileIndex, total, goPrevIter, goNextIter],
+    [viewer, onClose, isRepeated, fileIndex, total, goPrevIter, goNextIter],
   );
 
   useEffect(() => {
@@ -240,7 +241,7 @@ export default function MarkdownArtifactModal({
   const backdrop = useBackdropDismiss(onClose);
 
   const zoom = useCallback(
-    (images: string[], index: number) => setLightbox({ images, index }),
+    (images: string[], index: number) => setViewer({ images, index }),
     [],
   );
   const markdownComponents = useMarkdownComponents(zoom);
@@ -363,11 +364,11 @@ export default function MarkdownArtifactModal({
         )}
       </div>
 
-      {lightbox && (
-        <ImageLightbox
-          images={lightbox.images}
-          index={lightbox.index}
-          onClose={() => setLightbox(null)}
+      {viewer && (
+        <Viewer
+          visuals={imageVisuals(viewer.images)}
+          index={viewer.index}
+          onClose={() => setViewer(null)}
         />
       )}
     </div>

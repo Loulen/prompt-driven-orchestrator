@@ -25,17 +25,21 @@ export function useMarkdownComponents(
       img: ({ src, alt }) => {
         const url = typeof src === "string" ? src : undefined;
         return (
-          <img
-            src={url}
-            alt={alt ?? ""}
-            className="cursor-zoom-in rounded transition-opacity hover:opacity-90"
+          // A button, so the image takes the focus and gets it back when the
+          // Visionneuse closes.
+          <button
+            type="button"
+            className="cursor-zoom-in rounded border-0 bg-transparent p-0"
+            aria-label={alt ? `Open ${alt}` : "Open image"}
             onClick={() => {
               // A markdown-embedded <img> is rendered in isolation by
               // react-markdown — there is no collected list to page through, so it
               // is an honest single-image set.
               if (url) onZoom([url], 0);
             }}
-          />
+          >
+            <img src={url} alt={alt ?? ""} className="rounded transition-opacity hover:opacity-90" />
+          </button>
         );
       },
       // A ```mermaid fenced block parses to

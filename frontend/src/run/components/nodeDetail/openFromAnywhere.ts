@@ -7,7 +7,7 @@ const CONTROL = "a, button, input, select, textarea, label, [role='button'], [ro
  * The click handler of an I/O row or card that opens its artifact from
  * anywhere on it: a click on one of its controls (a frontmatter value that
  * copies, the chevron, ↗, the tools, a thumbnail) keeps its own action, and a
- * click in a layer the row renders elsewhere (a lightbox, a tooltip) does not
+ * click in a layer the row renders elsewhere (the Visionneuse, a tooltip) does not
  * reach it, nor does the end of a drag that selected text.
  */
 export function openFromAnywhere(open: () => void) {

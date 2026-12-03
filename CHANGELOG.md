@@ -37,6 +37,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   resolved (the Projet, the default of whoever starts it, the instance), on every path: `POST
   /runs`, `pdo run create`, a Trigger's fire, Retry all, a waiting Run asked again, a relaunch
   after a lost Runner. A provider can set aside the Runners that do not carry that harness.
+- Extension API: `RunNewContext.agent`, the harness the field Agent of New Run names, "Inherit"
+  resolved through the Projet, the caller's default and the instance (`null` when it cannot be
+  told). A `run/new` section receives a new context at each change of the field, so it can say
+  where the Run will go.
 
 ## 2.107.0
 

@@ -153,7 +153,7 @@ describe("rendering in both themes", () => {
 });
 
 describe("primitives", () => {
-  it("StatusIcon draws a tone's fixed shape in the tone's colour, never spinning (API 0.20)", () => {
+  it("StatusIcon draws a tone's fixed shape in the tone's colour, never turning (API 0.20)", () => {
     const shapes = ["todo", "doing", "review", "done"] as const;
     const { container } = render(
       <>
@@ -167,8 +167,12 @@ describe("primitives", () => {
     expect(icons.map((i) => i.getAttribute("aria-label"))).toEqual([...shapes, "Running"]);
     expect(new Set(icons.slice(0, 4).map((i) => i.getAttribute("class"))).size).toBe(4);
     expect(icons.every((i) => i.getAttribute("stroke") === "var(--color-st-running)")).toBe(true);
-    expect(icons.slice(0, 4).some((i) => i.classList.contains("d-spin"))).toBe(false);
-    expect(icons[4].classList.contains("d-spin")).toBe(true);
+    // A fixed shape keeps its circle; a tone without one wears the tone's gear (CORE-318).
+    expect(icons.slice(0, 4).some((i) => i.hasAttribute("data-status-glyph") || i.querySelector(".d-status-spin, .d-spin"))).toBe(
+      false,
+    );
+    expect(icons[4]).toHaveAttribute("data-status-glyph", "hub");
+    expect(icons[4].querySelector(".d-status-spin")).not.toBeNull();
   });
 
   it("Button and IconButton are named buttons; the icon one shows its name and shortcut", async () => {

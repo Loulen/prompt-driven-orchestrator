@@ -14,6 +14,16 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- The status icon of a Run, a node or a Trigger is a gear in the status's colour, with the status's
+  shape in its centre: a check, a question mark, a cross, a pause, a square… A pending node's gear
+  is empty. Only a running gear turns, slowly (one turn in 4 s) and in step with the others; it
+  stays still when the system asks for reduced motion and shows its hub instead. Operation and
+  loading spinners, the selection control of a list (still round) and Acogni's gear in Settings do
+  not change. Extensions drawing `StatusIcon` get the gears with no change; a fixed `shape` keeps
+  its circle.
+
 ## 2.106.0
 
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period

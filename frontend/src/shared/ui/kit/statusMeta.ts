@@ -1,56 +1,49 @@
-/** The status of a Run or of a node as the core draws it: its word, its tone, its icon. */
-import {
-  Archive,
-  Circle,
-  CircleArrowRight,
-  CircleCheck,
-  CircleHelp,
-  CirclePause,
-  CircleSlash,
-  CircleStop,
-  CircleX,
-  Clock,
-  Hourglass,
-  LoaderCircle,
-  type LucideIcon,
-} from "lucide-react";
+/**
+ * The status of a Run or of a node as the core draws it: its word, its tone, and
+ * the glyph in the centre of its gear (`StatusGear`, CORE-318).
+ */
 import type { NodeStatus } from "../../generated/NodeStatus";
 import type { RunStatus } from "../../generated/RunStatus";
 import type { StatusTone } from "./tones";
+import type { StatusGlyph } from "./statusGlyph";
 
 export interface StatusMeta {
   label: string;
   tone: StatusTone;
-  icon: LucideIcon;
+  glyph: StatusGlyph;
 }
 
-export const statusMeta = (label: string, tone: StatusTone, icon: LucideIcon): StatusMeta => ({ label, tone, icon });
+export const statusMeta = (label: string, tone: StatusTone, glyph: StatusGlyph): StatusMeta => ({
+  label,
+  tone,
+  glyph,
+});
 const meta = statusMeta;
 
 export const RUN_STATUS: Record<RunStatus | "stalled", StatusMeta> = {
-  running: meta("Running", "running", LoaderCircle),
-  awaiting_user: meta("Awaiting you", "awaiting", CircleHelp),
-  completed: meta("Completed", "done", CircleCheck),
-  failed: meta("Failed", "failed", CircleX),
-  skipped: meta("Skipped", "skipped", CircleArrowRight),
-  halted: meta("Halted", "blocked", CircleStop),
-  paused: meta("Paused", "blocked", CirclePause),
-  archived: meta("Archived", "skipped", Archive),
-  stalled: meta("Stalled", "skipped", Hourglass),
+  running: meta("Running", "running", "hub"),
+  awaiting_user: meta("Awaiting you", "awaiting", "question"),
+  completed: meta("Completed", "done", "check"),
+  failed: meta("Failed", "failed", "cross"),
+  skipped: meta("Skipped", "skipped", "arrow"),
+  halted: meta("Halted", "blocked", "stop"),
+  paused: meta("Paused", "blocked", "pause"),
+  archived: meta("Archived", "skipped", "archive"),
+  stalled: meta("Stalled", "skipped", "hourglass"),
 };
 
 export const NODE_STATUS: Record<NodeStatus, StatusMeta> = {
-  pending: meta("Pending", "skipped", Circle),
-  waiting: meta("Waiting", "skipped", Hourglass),
-  running: meta("Running", "running", LoaderCircle),
-  awaiting_user: meta("Awaiting you", "awaiting", CircleHelp),
-  completed: meta("Completed", "done", CircleCheck),
-  skipped: meta("Skipped", "skipped", CircleArrowRight),
-  failed: meta("Failed", "failed", CircleX),
-  stopped: meta("Stopped", "skipped", CircleStop),
-  stale: meta("Stale", "skipped", Clock),
+  pending: meta("Pending", "skipped", "none"),
+  waiting: meta("Waiting", "skipped", "hourglass"),
+  running: meta("Running", "running", "hub"),
+  awaiting_user: meta("Awaiting you", "awaiting", "question"),
+  completed: meta("Completed", "done", "check"),
+  skipped: meta("Skipped", "skipped", "arrow"),
+  failed: meta("Failed", "failed", "cross"),
+  stopped: meta("Stopped", "skipped", "stop"),
+  stale: meta("Stale", "skipped", "clock"),
   // A person has to act: the awaiting colour.
-  interrupted: meta("Interrupted", "awaiting", CircleSlash),
+  interrupted: meta("Interrupted", "awaiting", "slash"),
 };
 
 /** The tone a node's status is drawn in. */

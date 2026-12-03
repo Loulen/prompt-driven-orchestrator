@@ -280,10 +280,11 @@ describe("CommandPalette", () => {
       "var(--color-st-done)",
       "var(--color-st-running)",
     ]);
-    // Four distinct shapes, none spinning; a tone without shape keeps the tone's icon.
+    // Four distinct shapes, none turning; a tone without shape wears the tone's gear (CORE-318).
     expect(new Set(marks.slice(0, 4).map((m) => m.getAttribute("class"))).size).toBe(4);
-    expect(marks.slice(0, 4).some((m) => m.classList.contains("d-spin"))).toBe(false);
-    expect(marks[4].classList.contains("d-spin")).toBe(true);
+    expect(marks.slice(0, 4).some((m) => m.querySelector(".d-status-spin, .d-spin"))).toBe(false);
+    expect(marks[4]).toHaveAttribute("data-status-glyph", "hub");
+    expect(marks[4].querySelector(".d-status-spin")).not.toBeNull();
   });
 
   it("shows a global Action's counter, and nothing at zero", async () => {

@@ -55,6 +55,9 @@ describe("Settings › System › Disk", () => {
     const run = screen.getByTestId("setting-disk-run-20261201-155306-a41c2e7");
     expect(run).toHaveTextContent("demo-app a41c2e7 · implement-ticket · 48 GB build caches");
     expect(run).toHaveTextContent("50 GB");
+    expect(
+      within(run).getByTitle("demo-app 20261201-155306-a41c2e7 · implement-ticket · 48 GB build caches · 50 GB"),
+    ).toBeInTheDocument();
     expect(screen.getByTestId("setting-disk")).toHaveTextContent("pdo disk lists every run.");
   });
 
@@ -67,6 +70,7 @@ describe("Settings › System › Disk", () => {
     expect(run).toHaveTextContent("demo-app a41c2e7 · implement-ticket");
     expect(run).not.toHaveTextContent("build caches");
     expect(within(run).getByTestId("setting-disk-run-size")).toHaveTextContent("50 GB");
+    expect(within(run).getByTitle("demo-app 20261201-155306-a41c2e7 · implement-ticket · 50 GB")).toBeInTheDocument();
   });
 
   it("colours the level and the gauge from warn on", async () => {

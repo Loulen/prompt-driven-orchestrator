@@ -1,6 +1,7 @@
 import type { DiskFilesystem } from "../../../shared/generated/DiskFilesystem";
 import type { DiskHealth } from "../../../shared/generated/DiskHealth";
 import type { DiskLevel } from "../../../shared/generated/DiskLevel";
+import type { RunFootprint } from "../../../shared/generated/RunFootprint";
 import { formatDiskBytes } from "../../../shared/lib/formatDiskBytes";
 import { StatusIcon, type StatusTone } from "../../../shared/ui/kit";
 import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
@@ -72,6 +73,7 @@ function DiskFigures({ health }: { health: DiskHealth }) {
             <KeyValueRow
               key={run.run_id}
               label={index === 0 ? "Largest runs" : ""}
+              title={runRowDescription(run)}
               testId={`setting-disk-run-${run.run_id}`}
             >
               <StatusIcon kind="run" status={run.status} size="sm" />
@@ -80,7 +82,7 @@ function DiskFigures({ health }: { health: DiskHealth }) {
                 <span className="set-faint">
                   {" "}
                   · {run.pipeline_name}
-                  {run.build_cache_bytes > 0 && ` · ${formatDiskBytes(run.build_cache_bytes)} build caches`}
+                  {cachesMention(run)}
                 </span>
               </span>
               <span className="set-mono ml-auto shrink-0" data-testid="setting-disk-run-size">
@@ -101,6 +103,16 @@ function DiskFigures({ health }: { health: DiskHealth }) {
       )}
     </>
   );
+}
+
+/** The whole line of a Run, read on hover when a narrow window cuts it: its full id, its size. */
+function runRowDescription(run: RunFootprint): string {
+  return `${repoName(run.effective_repo)} ${run.run_id} · ${run.pipeline_name}${cachesMention(run)} · ${formatDiskBytes(run.footprint_bytes)}`;
+}
+
+/** « · 48 GB build caches », nothing for a Run without any. */
+function cachesMention(run: RunFootprint): string {
+  return run.build_cache_bytes > 0 ? ` · ${formatDiskBytes(run.build_cache_bytes)} build caches` : "";
 }
 
 const EVERY_RUN = "Caches are purged when a run ends. pdo disk lists every run.";

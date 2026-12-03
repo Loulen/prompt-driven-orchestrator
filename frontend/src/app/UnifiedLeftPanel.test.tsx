@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { useState } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
@@ -697,12 +699,31 @@ describe("UnifiedLeftPanel run status dot", () => {
     const mark = screen.getByTestId("run-status-dot");
     expect(mark).toHaveAttribute("data-status", "stalled");
     expect(within(mark).getByRole("img")).toHaveAccessibleName("Stalled");
-    expect(mark.querySelector(".d-spin")).toBeNull();
+    expect(mark.querySelector("[data-status-glyph]")).toHaveAttribute("data-status-glyph", "hourglass");
+    expect(mark.querySelector(".d-status-spin, .d-spin")).toBeNull();
   });
 
-  it("spins the mark of a genuinely-running run", () => {
+  it("turns the gear of a genuinely-running run (CORE-318)", () => {
     renderPanel({ runs: run({ status: "running", stalled: false }) });
-    expect(screen.getByTestId("run-status-dot").querySelector(".d-spin")).not.toBeNull();
+    const gear = screen.getByTestId("run-status-dot").querySelector("svg.d-status-gear")!;
+    expect(gear).toHaveAttribute("data-status-glyph", "hub");
+    expect(gear.querySelector(".d-status-spin")).not.toBeNull();
+    // An operation's spinner is another thing: the status never wears it.
+    expect(gear.querySelector(".d-spin")).toBeNull();
+  });
+
+  it("leads a Run's row with its status gear, and the select control that replaces it stays round (CORE-318)", () => {
+    renderPanel({ runs: run({ status: "completed" }) });
+    const control = screen.getByTestId("run-select-control");
+    const gear = within(control).getByRole("img", { name: "Completed" });
+    expect(gear).toHaveClass("d-status-gear");
+    expect(gear).toHaveAttribute("data-status-glyph", "check");
+    expect(gear).toHaveAttribute("stroke", "var(--color-st-done)");
+    // The ring shown on hover is the control's own box, no gear: leftList.css draws it round.
+    const box = control.querySelector(".lp-mark__box")!;
+    expect(box.querySelector("svg")).toBeNull();
+    const boxRule = /\.lp-mark__box \{[^}]*\}/.exec(readFileSync(join(import.meta.dirname, "leftList.css"), "utf8"))?.[0];
+    expect(boxRule).toMatch(/border-radius: 50%/);
   });
 
   // #503: the mark was the whole failure signal — a Run that had actually shipped
@@ -718,9 +739,8 @@ describe("UnifiedLeftPanel run status dot", () => {
     expect(screen.getByTestId("run-select-control").getAttribute("title")).toContain(
       "Failed: merge conflict on ship: 20 conflicting file(s)",
     );
-    expect(within(screen.getByTestId("run-status-dot")).getByRole("img")).toHaveAccessibleName(
-      "merge conflict on ship: 20 conflicting file(s)",
-    );
+    // CORE-423: the Status icon itself stays named by the status's word.
+    expect(within(screen.getByTestId("run-status-dot")).getByRole("img")).toHaveAccessibleName("Failed");
   });
 
   // #588: an awaiting mark says why — the agent's question, or the awaiting child.

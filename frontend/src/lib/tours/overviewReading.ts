@@ -97,7 +97,7 @@ export const STATUS_ICONS: TourIllustration = {
   kind: "rows",
   rows: [
     { status: "completed", label: "a check: finished" },
-    { status: "running", label: "a turning circle: running" },
+    { status: "running", label: "a turning gear: running" },
     { status: "awaiting_user", label: "a question mark: waits for you" },
     { status: "failed", label: "a cross: failed" },
   ],

@@ -7,7 +7,7 @@ import * as React from "react";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { greyedFor } from "./greyed";
 import { Tooltip } from "./tip";
-import { ToneIcon } from "./tone";
+import { ToneSymbol } from "./tone";
 import { toneColor, type Icon, type StatusTone, type Tone } from "./tones";
 import { cx } from "./util";
 
@@ -156,7 +156,7 @@ export interface ChipProps {
 export function Chip({ children, tone = "neutral", icon: Icon, mono, title, onRemove, removeLabel = "Remove" }: ChipProps) {
   return (
     <span className={cx("d-chip", mono && "d-chip--mono")} title={title}>
-      {Icon ? <Icon size={11} strokeWidth={1.75} aria-hidden /> : tone !== "neutral" && <ToneIcon tone={tone} size={11} />}
+      {Icon ? <Icon size={11} strokeWidth={1.75} aria-hidden /> : tone !== "neutral" && <ToneSymbol tone={tone} size={11} />}
       <span className="d-chip__t">{children}</span>
       {onRemove && (
         <button type="button" className="d-chip__x" aria-label={removeLabel} title={removeLabel} onClick={onRemove}>
@@ -222,7 +222,7 @@ export function Banner({ tone, title, text, actions, icon: BannerIcon, detail, d
       {BannerIcon ? (
         <BannerIcon size={14} strokeWidth={1.5} className="d-banner__icon" aria-hidden />
       ) : (
-        <ToneIcon tone={tone} size={14} />
+        <ToneSymbol tone={tone} size={14} />
       )}
       <strong className="d-banner__title">{title}</strong>
       {text && <span className="d-banner__text">{text}</span>}

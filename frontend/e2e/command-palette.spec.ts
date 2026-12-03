@@ -297,7 +297,9 @@ test("fixed status shapes, an Action's counter, groups by rank, the facts beside
     "To do",
     "In review",
   ]);
-  expect(await marks.evaluateAll((svgs) => svgs.filter((s) => s.classList.contains("d-spin")).length)).toBe(0);
+  expect(
+    await marks.evaluateAll((svgs) => svgs.filter((s) => s.matches(".d-spin") || s.querySelector(".d-status-spin")).length),
+  ).toBe(0);
 
   // A 200-character title without a space: the title ends in an ellipsis, the facts stay whole.
   const long = results.filter({ hasText: "N-5" });

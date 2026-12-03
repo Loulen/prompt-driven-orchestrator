@@ -644,7 +644,7 @@ export function EmptyState(props: {
   spin?: boolean;
 }): ReactNode;
 
-/** A neutral chip; a tone shows as its status icon. */
+/** A neutral chip; a tone shows its symbol (no gear: a chip is no status icon). */
 export function Chip(props: {
   children: ReactNode;
   tone?: Tone;
@@ -655,7 +655,10 @@ export function Chip(props: {
   removeLabel?: string;
 }): ReactNode;
 
-/** A Run's or a node's status as the core draws it, or a tone with its name. */
+/**
+ * A Run's or a node's status as the core draws it (a gear in its tone, the status's glyph in the
+ * centre; running turns), or a tone with its name. A fixed `shape` keeps its circle.
+ */
 export function StatusIcon(
   props: { size?: "sm" | "md" | number; title?: string } & (
     | { kind: "run"; status: "running" | "awaiting_user" | "completed" | "failed" | "skipped" | "halted" | "paused" | "archived" | "stalled" }

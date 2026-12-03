@@ -376,7 +376,7 @@ describe("the popover", () => {
           kind: "rows",
           rows: [
             { status: "completed", label: "a check: finished" },
-            { status: "running", label: "a turning circle: running" },
+            { status: "running", label: "a turning gear: running" },
             { status: "awaiting_user", label: "a question mark: waits for you" },
           ],
         },
@@ -392,7 +392,7 @@ describe("the popover", () => {
     ]);
     expect(rows.map((r) => r.textContent?.replace(/^(Completed|Running|Awaiting you)/, ""))).toEqual([
       "a check: finished",
-      "a turning circle: running",
+      "a turning gear: running",
       "a question mark: waits for you",
     ]);
     // No colour dot any more: the shape carries the status.

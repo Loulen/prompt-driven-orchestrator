@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ToneIcon } from "../../../shared/ui/kit/tone";
+import { ToneSymbol } from "../../../shared/ui/kit/tone";
 import { toneColor, type StatusTone } from "../../../shared/ui/kit/tones";
 
 /**
@@ -49,7 +49,7 @@ export default function NodeBanner({
       {...data}
     >
       <div className="d-banner" data-wrap={wrapText ? "true" : undefined}>
-        <ToneIcon tone={tone} size={14} />
+        <ToneSymbol tone={tone} size={14} />
         <strong className="d-banner__title" title={text != null && text !== "" ? undefined : tooltip} data-testid={testId ? `${testId}-title` : undefined}>
           {title}
         </strong>

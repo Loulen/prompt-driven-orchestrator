@@ -14,6 +14,17 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.108.0
+
+- The status icon of a Run, a node or a Trigger is a gear in the status's colour, with the status's
+  shape in its centre: a check, a question mark, a cross, a pause, a square… A pending node's gear
+  is empty. Only a running gear turns, slowly (one turn in 4 s) and in step with the others; it
+  stays still when the system asks for reduced motion and shows its hub instead. Operation and
+  loading spinners, the selection control of a list (still round) and Acogni's gear in Settings do
+  not change. Extensions drawing `StatusIcon` get the gears with no change; a fixed `shape` keeps
+  its circle.
+- In the Runs list, a row's status icon is named by its status ("Failed", "Awaiting you"), no longer
+  by the failure or awaiting reason; the reason stays in the mark's tooltip.
 ## 2.107.0
 
 - Dropdowns, menus and popovers opened in a Modal: a click on a trigger hidden under the Modal's

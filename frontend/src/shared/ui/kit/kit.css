@@ -58,6 +58,23 @@
     animation: d-spin 1.4s linear infinite;
     transform-origin: center;
   }
+  /* A running Status icon's gear (CORE-318): slow, its own keyframe, so the
+     spinner of an operation (d-spin) never reads as a status. The delay set by
+     StatusGear keeps every running gear in phase. */
+  @keyframes d-status-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  .d-status-spin {
+    animation: d-status-spin 4s linear infinite;
+    transform-origin: 12px 12px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .d-status-spin {
+      animation: none;
+    }
+  }
   .d-row {
     display: flex;
     align-items: center;

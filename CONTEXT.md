@@ -697,6 +697,7 @@ _Éviter_ : « le log » sans qualifier lequel des trois.
 ### UI — onglet Triggers
 
 - **Run now** (ADR-0027) = un **fire de première classe** partageant verbatim le chemin cron : guard exécuté, overlap honoré, ligne d'audit écrite, `next_fire_at` intact (le heartbeat possède le planning). Un skip guard/overlap est un 200 honnête (ADR-0025).
+- **Filtre d'outcome** (CORE-368) : l'historique des Fires d'un Trigger se restreint à un ou plusieurs outcomes. Le filtre s'applique **avant** le plafond des derniers Fires lus, si bien qu'un `fired` noyé sous des `skipped-overlap` reste trouvable. « Aucun outcome choisi » veut dire « tous ». À distinguer de la provenance (`manual` / `cron`), qui ne se filtre pas.
 - **Tester le guard (dry-run)** (#350/#351) : exécute la commande de guard **sans aucun effet de bord** — aucun Run, aucune ligne d'audit. À distinguer de Run now (fire réel).
 - **Trigger désactivé** (par-ligne) : grisé, ne fire pas ; la ré-activation repart au prochain slot.
 - **Trigger suspendu** (par une Extension, CORE-4) : interrupteur éteint, puce ambre « suspended », raison en infobulle et dans le détail ; ne fire pas tant que l'Extension le suspend. Le Dernier éditeur s'affiche dans le détail.

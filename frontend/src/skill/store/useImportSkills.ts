@@ -19,6 +19,7 @@ import {
   type ScanError,
   type Step,
 } from "../model/importRows";
+import { escapeForALayer } from "../../shared/ui/escapeForALayer";
 
 /**
  * The state of "Import skills from a source" (#670): the typed source, the
@@ -264,6 +265,7 @@ export function useImportSkills({
     const onKey = (event: KeyboardEvent) => {
       if (browsing) return; // the explorer owns Escape
       if (event.key === "Escape") {
+        if (escapeForALayer(event)) return; // a popover over it closes first
         event.stopPropagation();
         requestClose();
         return;

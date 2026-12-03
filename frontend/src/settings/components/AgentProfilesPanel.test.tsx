@@ -5,6 +5,9 @@ import AgentProfilesPanel from "./AgentProfilesPanel";
 import { createAgentProfile, fetchAgentProfileReferents, updateAgentProfile } from "../api/agentProfiles";
 import type { AgentProfile } from "../../shared/generated/AgentProfile";
 import { SETTINGS_CATEGORIES } from "../model/settingsCategories";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
+
+forgetModalFrames();
 
 const SECTION = SETTINGS_CATEGORIES.flatMap((c) => c.sections).find((s) => s.id === "agent-profiles")!;
 
@@ -276,13 +279,23 @@ describe("AgentProfilesPanel — the Edit button opens the editor in a modal (#8
 
     const modal = screen.getByTestId("agent-profile-modal");
     // The kit's frame: bounded to the window, a scrolling body between the bars.
-    expect(modal).toHaveClass("d-frame");
+    expect(modal).toHaveClass("d-dlg");
+    expect(modal.querySelector(":scope > .d-frame")).toContainElement(screen.getByTestId("agent-profile-body"));
     const body = screen.getByTestId("agent-profile-body");
     expect(body).toHaveClass("d-frame__body");
     expect(body).toContainElement(within(modal).getByLabelText("Name"));
     expect(body).not.toContainElement(screen.getByTestId("agent-profile-save"));
     expect(body).not.toContainElement(screen.getByTestId("agent-profile-cancel"));
     expect(body).not.toHaveTextContent("New agent profile");
+  });
+
+  it("opens in the cadre de modale at the reading width, remembered as its own kind (CORE-419)", async () => {
+    const user = userEvent.setup();
+    render(<AgentProfilesPanel section={SECTION} profiles={[DAILY]} onChanged={onChanged} />);
+    await user.click(screen.getByTestId("agent-profile-new"));
+    const modal = screen.getByTestId("agent-profile-modal");
+    expectModalFrame(modal, "l");
+    expectRememberedAs(modal, "agent-profile");
   });
 
   it("New profile opens the same modal, empty, with Create; creating calls createAgentProfile", async () => {

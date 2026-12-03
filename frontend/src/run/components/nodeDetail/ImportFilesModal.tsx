@@ -18,6 +18,8 @@ import { useFileDropTarget } from "../../../skill/store/useFileDropTarget";
 import { DropOverlay } from "../../../skill/components/SkillFileDropZone";
 import ImportedText from "./ImportedText";
 import { useBackdropDismiss } from "../../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../../shared/ui/FramedDialog";
+import { escapeForALayer } from "../../../shared/ui/escapeForALayer";
 
 interface Props {
   runId: string;
@@ -111,7 +113,7 @@ export default function ImportFilesModal({
   // terminal's own handler.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || importing) return;
+      if (event.key !== "Escape" || importing || escapeForALayer(event)) return;
       event.stopImmediatePropagation();
       event.preventDefault();
       onClose();
@@ -179,41 +181,87 @@ export default function ImportFilesModal({
       {...backdrop}
       data-testid="import-files-backdrop"
     >
-      <div
-        className={`relative flex max-h-[calc(86vh/var(--app-zoom,1))] w-[560px] max-w-[calc(94vw/var(--app-zoom,1))] flex-col rounded-lg border bg-surface-2 shadow-xl ${
-          droppable ? "border-primary" : "border-line"
-        }`}
+      <FramedDialog
+        size="l"
+        frameKey="import-files"
+        className={droppable ? "border-primary" : undefined}
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-label="Import files into this node"
         aria-busy={importing || undefined}
         data-testid="import-files-modal"
         {...(imported === null ? handlers : {})}
-      >
-        {droppable && (
-          <DropOverlay
-            count={dragging}
-            title={`Drop to add ${dragging} file${dragging === 1 ? "" : "s"}`}
-            hint="Nothing is written before Import"
-          />
-        )}
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h3 className="flex items-center gap-2 font-semibold text-text text-lg">
-            <FileUp size={14} className="text-text-3" />
+        overlay={
+          droppable && (
+            <DropOverlay
+              count={dragging}
+              title={`Drop to add ${dragging} file${dragging === 1 ? "" : "s"}`}
+              hint="Nothing is written before Import"
+            />
+          )
+        }
+        icon={<FileUp size={14} strokeWidth={1.5} className="ln-faint" aria-hidden />}
+        title={
+          <>
             Import files into <span className="font-mono">{nodeId}</span>
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={importing}
-            aria-label="Close import"
-            className="grid h-6 w-6 place-items-center rounded text-text-3 hover:bg-active hover:text-text disabled:opacity-30"
-          >
-            <X size={14} />
-          </button>
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 text-xs">
+          </>
+        }
+        titleText={`Import files into ${nodeId}`}
+        onClose={onClose}
+        closeLabel="Close import"
+        closeDisabledReason={importing ? "Wait for the import" : undefined}
+        bodyClassName="flex flex-col gap-3 text-xs"
+        actions={
+          <>
+            {imported === null ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  disabled={importing}
+                  className="rounded-md px-3 py-1.5 text-text-3 hover:bg-active hover:text-text text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void runImport()}
+                  disabled={!canImport}
+                  className="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink hover:opacity-90 disabled:opacity-40 text-sm"
+                  data-testid="import-submit"
+                >
+                  {importing ? "Importing…" : staged.length > 1 ? `Import ${staged.length} files` : "Import"}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-md px-3 py-1.5 text-text-3 hover:bg-active hover:text-text text-sm"
+                  data-testid="import-close"
+                >
+                  Done
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyAndSend()}
+                  disabled={send.kind === "sending"}
+                  title={
+                    sendBlockedReason ??
+                    "Writes the text into the agent's input without submitting it, and copies it"
+                  }
+                  className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink hover:opacity-90 disabled:opacity-40 text-sm"
+                  data-testid="import-send"
+                >
+                  <Send size={12} />
+                  Copy &amp; send to terminal
+                </button>
+              </>
+            )}
+          </>
+        }
+      >
           {blockedReason && (
             <div
               className="flex items-start gap-2 rounded-md border border-st-failed/50 bg-st-failed/14 px-3 py-2 text-st-failed"
@@ -319,57 +367,7 @@ export default function ImportFilesModal({
               )}
             </>
           )}
-        </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-3">
-          {imported === null ? (
-            <>
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={importing}
-                className="rounded-md px-3 py-1.5 text-text-3 hover:bg-active hover:text-text text-sm"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void runImport()}
-                disabled={!canImport}
-                className="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink hover:opacity-90 disabled:opacity-40 text-sm"
-                data-testid="import-submit"
-              >
-                {importing ? "Importing…" : staged.length > 1 ? `Import ${staged.length} files` : "Import"}
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-md px-3 py-1.5 text-text-3 hover:bg-active hover:text-text text-sm"
-                data-testid="import-close"
-              >
-                Done
-              </button>
-              <button
-                type="button"
-                onClick={() => void copyAndSend()}
-                disabled={send.kind === "sending"}
-                title={
-                  sendBlockedReason ??
-                  "Writes the text into the agent's input without submitting it, and copies it"
-                }
-                className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink hover:opacity-90 disabled:opacity-40 text-sm"
-                data-testid="import-send"
-              >
-                <Send size={12} />
-                Copy &amp; send to terminal
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+      </FramedDialog>
     </div>
   );
 }

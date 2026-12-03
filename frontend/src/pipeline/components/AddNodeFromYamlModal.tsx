@@ -7,6 +7,7 @@ import { generateNodeId } from "../../lib/nanoid";
 import { foldHarnessOntoNode } from "../../harness/model/nodeHarness";
 import type { EditorNodeDef } from "../model/pipeline";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 /**
  * Add a node to the canvas from YAML (#345): paste a node definition OR upload a
@@ -109,12 +110,37 @@ export default function AddNodeFromYamlModal({
       data-testid="add-node-yaml-backdrop"
       {...backdrop}
     >
-      <div
-        className="w-[440px] max-w-[calc(90vw/var(--app-zoom,1))] rounded-lg border border-line bg-surface-2 p-4 text-sm"
+      <FramedDialog
+        size="m"
+        frameKey="add-node-yaml"
+        role="dialog"
+        aria-label="Add node from YAML"
         data-testid="add-node-yaml-modal"
         onClick={(e) => e.stopPropagation()}
+        title="Add node from YAML"
+        onClose={onClose}
+        bodyClassName="text-sm"
+        actions={
+          <>
+            <button
+              onClick={onClose}
+              className="rounded border border-line-strong bg-surface-2 px-3 py-1 text-text-3 transition-colors hover:text-text"
+            >
+              {warnings ? "Done" : "Cancel"}
+            </button>
+            {!warnings && (
+              <button
+                onClick={handleSubmit}
+                disabled={!yaml.trim() || submitting}
+                data-testid="add-node-yaml-submit"
+                className="rounded bg-primary px-3 py-1 font-medium text-surface-0 transition-colors hover:bg-primary-hi disabled:opacity-50"
+              >
+                {submitting ? "Adding…" : "Add node"}
+              </button>
+            )}
+          </>
+        }
       >
-        <div className="mb-1 font-medium text-text">Add node from YAML</div>
         <p className="mb-3 text-text-3 text-xs">
           Paste a node definition or load a <code>.yaml</code> file. It is
           validated by the daemon, then added to the canvas with a fresh id and
@@ -171,26 +197,7 @@ export default function AddNodeFromYamlModal({
             </ul>
           </div>
         )}
-
-        <div className="flex justify-end gap-2">
-          <button
-            onClick={onClose}
-            className="rounded border border-line-strong bg-surface-2 px-3 py-1 text-text-3 transition-colors hover:text-text"
-          >
-            {warnings ? "Done" : "Cancel"}
-          </button>
-          {!warnings && (
-            <button
-              onClick={handleSubmit}
-              disabled={!yaml.trim() || submitting}
-              data-testid="add-node-yaml-submit"
-              className="rounded bg-primary px-3 py-1 font-medium text-surface-0 transition-colors hover:bg-primary-hi disabled:opacity-50"
-            >
-              {submitting ? "Adding…" : "Add node"}
-            </button>
-          )}
-        </div>
-      </div>
+      </FramedDialog>
     </div>
   );
 }

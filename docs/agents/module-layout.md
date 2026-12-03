@@ -31,8 +31,9 @@ Shared crates:
   context.
 
 Frontend: `frontend/src/<context>/{api,model,store,components}/`, plus `shared/` (`ui/` for shadcn,
-`http/`, `generated/` for ts-rs types that you never edit by hand, `extensions/`, `lib/`) and
-`app/`. No barrel files: import from the file that owns the symbol.
+`http/`, `generated/` for ts-rs types that you never edit by hand, `extensions/`, `lib/`),
+`i18n/` (the Fichiers de textes, `locales/<language>/<module>.json`, see
+`docs/reference/i18n.md`) and `app/`. No barrel files: import from the file that owns the symbol.
 
 ## Where does my change go?
 

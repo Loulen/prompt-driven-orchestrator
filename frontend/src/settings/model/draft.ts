@@ -9,7 +9,7 @@ import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { SkillRef } from "../../shared/generated/SkillRef";
 import type { UpdateSettingsRequest } from "../../shared/generated/UpdateSettingsRequest";
 import type { InstanceSettings } from "./settings";
-import type { SettingsFieldId } from "./settingsCategories";
+import type { SettingsFieldId } from "./settingsFields";
 import { seedTelemetry, telemetryDirty, telemetryPatch, type TelemetryDraft } from "./telemetryDraft";
 
 /** The editable instance form, as strings/values the inputs hold. */

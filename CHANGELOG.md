@@ -14,6 +14,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Settings › System › Disk shows the disk of the runs at every level, below the warning threshold
+  too: an administrator reads each filesystem's use and free space, the thresholds and the largest
+  runs; anyone else reads the level. The banner and the status bar still speak only from the
+  warning threshold on.
+
 ## 2.106.0
 
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period

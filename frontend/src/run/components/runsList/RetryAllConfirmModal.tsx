@@ -15,6 +15,7 @@ export default function RetryAllConfirmModal({
 }) {
   return (
     <ConfirmDialog
+      frameKey="retry-all-confirm"
       title="Retry all nodes?"
       consequence="Archives this run, starts a fresh one"
       actionLabel="Retry all"

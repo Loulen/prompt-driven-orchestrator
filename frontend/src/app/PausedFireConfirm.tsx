@@ -6,6 +6,7 @@ export default function PausedFireConfirm({ launch }: { launch: ReturnType<typeo
   if (!launch.pausedFire) return null;
   return (
     <ConfirmDialog
+      frameKey="paused-fire-confirm"
       title={`Fire ${launch.pausedFire.name}?`}
       consequence="Triggers are paused"
       actionLabel="Run now"

@@ -1,5 +1,6 @@
 import { Button, Modal } from "../../../shared/ui/kit";
-import { SETTINGS_CATEGORIES, type DirtyRollup } from "../../model/settingsCategories";
+import { SETTINGS_CATEGORIES } from "../../model/settingsCategories";
+import type { DirtyRollup } from "../../model/settingsFields";
 
 /** Closing Settings with an unsaved draft: keep editing, discard it, or save and close. */
 export function ConfirmCloseDialog({

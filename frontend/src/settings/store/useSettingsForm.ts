@@ -9,7 +9,7 @@ import {
   type DraftValues,
 } from "../model/draft";
 import type { InstanceSettings } from "../model/settings";
-import { rollupDirty, type DirtyRollup } from "../model/settingsCategories";
+import { rollupDirty, type DirtyRollup } from "../model/settingsFields";
 import { announceSettingsChanged } from "./useSettings";
 import { useRefusal } from "../../shared/authorization/useRefusals";
 

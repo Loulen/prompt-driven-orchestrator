@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.108.0
 
 - A Run can wait for a Runner: when every Runner that could carry it is full, it is created but
   nothing of it starts. The list of the Runs shows it under a neutral hourglass, "waiting for a

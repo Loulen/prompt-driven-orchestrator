@@ -14,10 +14,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pdo_extension_api::{AssignmentRefusal, AssignmentRequest, RunnerId};
-use pdo_kernel::Actor;
 use pdo_runner::application::registry::Placed;
 use tracing::{error, info, warn};
 
+use crate::application::create_run::CreateRunRequest;
 use crate::application::events::{append_event, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::admission::node_holds_session;
@@ -41,24 +41,36 @@ pub(crate) struct Assigned {
     pub waits: bool,
 }
 
-/// Ask the provider (if any) where the new Run `run_id` runs. Before any of
-/// its workspace exists: the registry routes its creation there. `Err`: the
-/// provider refuses the Run (API 0.46), which is not created.
-pub(crate) fn assign_new_run(
+/// Ask the provider (if any) where the new Run `run_id` runs, as `req` asks
+/// for it in `project`. Before any of its workspace exists: the registry
+/// routes its creation there. `Err`: the provider refuses the Run (API 0.46),
+/// which is not created.
+pub(crate) async fn assign_new_run(
     runs: &Runs,
     run_id: &str,
     repo: &Path,
     project: Option<&str>,
-    actor: Option<&Actor>,
+    req: &CreateRunRequest,
     sandboxed: bool,
 ) -> Result<Assigned, AssignmentRefusal> {
     if !runs.runners().has_provider() {
         return Ok(Assigned::default());
     }
+    // CORE-432: the harness its Agent resolves to, the Défaut being its
+    // author's (the Trigger's last editor for a fired Run).
+    let harness = crate::application::agent_chain::run_harness(
+        runs,
+        project,
+        req.trigger_editor.as_ref().or(req.created_by.as_ref()),
+        req.agent_choice.as_ref(),
+        req.harness.as_deref(),
+    )
+    .await;
     let request = AssignmentRequest::new(run_id)
         .in_project(project.map(String::from))
-        .by(actor.cloned())
-        .sandboxed(sandboxed);
+        .by(req.created_by.clone())
+        .sandboxed(sandboxed)
+        .on_harness(harness);
     match runs.runners().assign(&request, repo) {
         Placed::On(affectation) => Ok(Assigned {
             runner: affectation.runner,

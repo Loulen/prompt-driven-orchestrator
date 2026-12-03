@@ -33,6 +33,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   provider that matches `Assignment` exhaustively. The Run status `waiting_for_runner`, the event
   `run_waiting_for_runner`, the `queue_rank` of `POST /runs`, `GET /runs` and `GET /runs/{id}`,
   and the `never_had_a_runner` of `GET /runs/{id}` are new on the wire.
+- Extension API: `AssignmentRequest::harness`, the harness the Run runs on, its inherited Agent
+  resolved (the Projet, the default of whoever starts it, the instance), on every path: `POST
+  /runs`, `pdo run create`, a Trigger's fire, Retry all, a waiting Run asked again, a relaunch
+  after a lost Runner. A provider can set aside the Runners that do not carry that harness.
 
 ## 2.107.0
 

@@ -137,6 +137,10 @@ mod provided_runner_queue;
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
 
+// The Affectation is asked with the harness the Run runs on (CORE-432).
+#[path = "provided_runner_harness.rs"]
+mod provided_runner_harness;
+
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]

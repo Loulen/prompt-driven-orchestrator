@@ -184,7 +184,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `Extension::runner_transport`, `Host::runner_lost` and the types of
 /// the [`RunnerProvider`] seam; 0.46 only added the waiting and the refusal of
 /// an Affectation: `Assignment::Wait`, `Assignment::Refused`,
-/// `AssignmentRefusal`, `AssignmentRequest::waiting` and
-/// `Host::runner_place_freed`, which break only a provider matching
-/// `Assignment` exhaustively).
+/// `AssignmentRefusal`, `AssignmentRequest::waiting`,
+/// `AssignmentRequest::harness` and `Host::runner_place_freed`, which break
+/// only a provider matching `Assignment` exhaustively).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

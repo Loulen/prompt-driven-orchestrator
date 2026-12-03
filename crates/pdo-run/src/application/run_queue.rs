@@ -155,7 +155,8 @@ impl Runs {
         let request = AssignmentRequest::new(run_id)
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
-            .waiting(true);
+            .waiting(true)
+            .on_harness(crate::application::agent_chain::run_harness_of(self, &state).await);
         let runners = self.runners().clone();
         let placed = {
             let (runners, repo) = (runners.clone(), repo.clone());

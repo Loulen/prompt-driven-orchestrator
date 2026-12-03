@@ -241,9 +241,10 @@ impl Runs {
                 &run_id,
                 &target.run_repo_root,
                 project.as_deref(),
-                req.created_by.as_ref(),
+                &req,
                 !sandbox.mode.is_off(),
             )
+            .await
             .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?,
             None => Default::default(),
         };

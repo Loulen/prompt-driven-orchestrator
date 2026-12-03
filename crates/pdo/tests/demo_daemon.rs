@@ -58,7 +58,9 @@
 //!   every new Run wait for a Runner, `{"answer": "refuse", "reason": …,
 //!   "remedy": …}` refuses it, `{"answer": "runner"}` goes back to the above;
 //!   `POST /ext/test/runners/place-freed` signals that a place freed, and the
-//!   waiting Runs are asked again, oldest first.
+//!   waiting Runs are asked again, oldest first. `GET
+//!   /ext/test/runners/requests` lists every Affectation asked, with the
+//!   harness of the Run (`harness`), whether it waited and its relaunch.
 //! - `PDO_TEST_RUNNER_ANSWER`: what the provider answers when the daemon
 //!   starts (`wait`, `refuse`, `runner` by default), so a restart keeps every
 //!   Runner full; `PDO_TEST_RUNNER_REASON` / `PDO_TEST_RUNNER_REMEDY` word a

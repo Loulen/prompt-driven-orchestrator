@@ -11,7 +11,8 @@
 //! - in the daemon, a [`RunnerProvider`]: it answers the **Affectation** of a
 //!   Run ([`Assignment`]) and opens a [`FrameLink`] to a Runner it named;
 //!   since API 0.46 it may also have the Run **wait** for a place
-//!   ([`Assignment::Wait`]) or **refuse** it ([`Assignment::Refused`]);
+//!   ([`Assignment::Wait`]) or **refuse** it ([`Assignment::Refused`]),
+//!   knowing the harness the Run runs on ([`AssignmentRequest::harness`]);
 //! - in the `pdo runner` process, the outbound [`FrameLink`] of
 //!   [`Extension::runner_transport`](crate::Extension::runner_transport).
 //!
@@ -93,6 +94,12 @@ pub struct AssignmentRequest {
     /// again after [`Host::runner_place_freed`](crate::Host::runner_place_freed)
     /// or a restart of the daemon.
     pub waiting: bool,
+    /// The harness the Run runs on (API 0.46): the one its Agent names, an
+    /// inherited choice resolved as its nodes resolve it (the Projet, the
+    /// default of whoever starts it, the instance). A node pinned to another
+    /// harness may still run on that one. Set by the core on every request;
+    /// `None` only from a request built without it.
+    pub harness: Option<String>,
 }
 
 impl AssignmentRequest {
@@ -104,6 +111,7 @@ impl AssignmentRequest {
             sandboxed: false,
             relaunch_of: None,
             waiting: false,
+            harness: None,
         }
     }
 
@@ -129,6 +137,11 @@ impl AssignmentRequest {
 
     pub fn waiting(mut self, waiting: bool) -> Self {
         self.waiting = waiting;
+        self
+    }
+
+    pub fn on_harness(mut self, harness: impl Into<String>) -> Self {
+        self.harness = Some(harness.into());
         self
     }
 }

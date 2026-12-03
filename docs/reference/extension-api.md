@@ -1057,7 +1057,10 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   - `assign(&AssignmentRequest) -> Assignment`: where a Run runs, `Embedded` or
     `Runner(RunnerId)`, or since 0.46 nowhere yet (`Wait`) or nowhere (`Refused`), see
     [below](#a-run-that-waits-a-run-refused-046). The request carries the Run, its Projet, who starts it, whether it is
-    sandboxed and, on a relaunch, the Runner that was lost (`relaunch_of`). Asked once per Run,
+    sandboxed, since 0.46 the harness it runs on (`harness`: the one its Agent names, an inherited
+    choice resolved through the Projet, the default of whoever starts it and the instance, as a
+    free node of the Run resolves it; a node pinned to another harness may still run on that one)
+    and, on a relaunch, the Runner that was lost (`relaunch_of`). Asked once per Run,
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
     `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.

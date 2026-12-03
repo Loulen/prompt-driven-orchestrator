@@ -57,7 +57,8 @@ impl Runs {
             .in_project(self.run_project(run_id))
             .by(actor.cloned())
             .sandboxed(!state.sandbox.is_off())
-            .relaunching(Some(lost_id.clone()));
+            .relaunching(Some(lost_id.clone()))
+            .on_harness(crate::application::agent_chain::run_harness_of(self, &state).await);
         // A relaunch cannot wait: the node stays interrupted, and the next
         // relaunch asks again.
         let affectation = match runners.assign(&request, &repo) {

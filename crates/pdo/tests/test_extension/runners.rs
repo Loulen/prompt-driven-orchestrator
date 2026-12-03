@@ -11,7 +11,9 @@
 //!   [`Runners::place_freed`] signals a place through its
 //!   `Host::runner_place_freed`. `PUT /ext/test/runners {"answer": "runner" |
 //!   "wait" | "refuse", "reason"?, "remedy"?}` and `POST
-//!   /ext/test/runners/place-freed` do the same while a daemon runs.
+//!   /ext/test/runners/place-freed` do the same while a daemon runs; `GET
+//!   /ext/test/runners/requests` lists the requests it was asked, with the
+//!   harness of each (API 0.46).
 //! - **`open_link`**: spawns that Runner — `pdo runner` in a **child process**
 //!   (this test binary, re-run on [`runner_child`] alone, which calls
 //!   `pdo::main_from(["pdo", "runner", …])` with the test extension) — and
@@ -38,7 +40,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pdo::extension_api::axum::routing::{post, put};
+use pdo::extension_api::axum::routing::{get, post, put};
 use pdo::extension_api::axum::{Json, Router};
 use pdo::extension_api::{
     Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, Host, LinkDown,
@@ -360,7 +362,27 @@ impl RunnerProvider for Provider {
 /// /ext/test/runners/place-freed` signals a place.
 pub(super) fn routes(runners: Runners) -> Router {
     let signal = runners.clone();
+    let journal = runners.clone();
     Router::new()
+        .route(
+            "/runners/requests",
+            get(move || {
+                let asked: Vec<serde_json::Value> = journal
+                    .requests()
+                    .into_iter()
+                    .map(|r| {
+                        serde_json::json!({
+                            "run_id": r.run_id,
+                            "harness": r.harness,
+                            "waiting": r.waiting,
+                            "sandboxed": r.sandboxed,
+                            "relaunch_of": r.relaunch_of.map(|id| id.0),
+                        })
+                    })
+                    .collect();
+                async move { Json(asked) }
+            }),
+        )
         .route(
             "/runners",
             put(move |Json(body): Json<serde_json::Value>| {

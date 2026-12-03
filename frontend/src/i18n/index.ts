@@ -5,9 +5,18 @@ import i18next, { type i18n as I18n } from "i18next";
 import { initReactI18next } from "react-i18next";
 import { DEFAULT_LANGUAGE, DEFAULT_NAMESPACE, resources } from "./resources";
 
-/** A missing key renders raw; in development it also warns, so it shows in review. */
-function warnMissingKey(_lngs: readonly string[], ns: string, key: string) {
-  console.warn(`[i18n] missing key "${ns}:${key}"`);
+/**
+ * A missing key renders raw; in development it also warns, so it shows in
+ * review. Once per key and instance: a component re-renders often.
+ */
+function missingKeyWarner() {
+  const warned = new Set<string>();
+  return (_lngs: readonly string[], ns: string, key: string) => {
+    const id = `${ns}:${key}`;
+    if (warned.has(id)) return;
+    warned.add(id);
+    console.warn(`[i18n] missing key "${id}"`);
+  };
 }
 
 /**
@@ -28,7 +37,7 @@ export function createI18n({ react = false }: { react?: boolean } = {}): I18n {
     // React already escapes what it renders.
     interpolation: { escapeValue: false },
     saveMissing: import.meta.env.DEV,
-    missingKeyHandler: import.meta.env.DEV ? warnMissingKey : false,
+    missingKeyHandler: import.meta.env.DEV ? missingKeyWarner() : false,
   });
   return instance;
 }

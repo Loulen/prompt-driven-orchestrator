@@ -101,4 +101,17 @@ describe("the i18n module", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("app:daemon.status.notAKey"));
     warn.mockRestore();
   });
+
+  it("warns once per missing key, not on every render", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const t = createI18n().getFixedT("en", "app");
+    for (let i = 0; i < 3; i++) {
+      // @ts-expect-error an unknown key does not compile
+      t("daemon.status.onceAKey");
+      // @ts-expect-error an unknown key does not compile
+      t("daemon.status.otherKey");
+    }
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
 });

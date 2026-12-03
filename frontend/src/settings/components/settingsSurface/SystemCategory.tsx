@@ -79,14 +79,17 @@ function DiskFigures({ health }: { health: DiskHealth }) {
                 {repoName(run.effective_repo)} <span className="set-mono set-faint">{shortRunId(run.run_id)}</span>
                 <span className="set-faint">
                   {" "}
-                  · {run.pipeline_name} · {formatDiskBytes(run.build_cache_bytes)} build caches
+                  · {run.pipeline_name}
+                  {run.build_cache_bytes > 0 && ` · ${formatDiskBytes(run.build_cache_bytes)} build caches`}
                 </span>
               </span>
-              <span className="set-mono">{formatDiskBytes(run.footprint_bytes)}</span>
+              <span className="set-mono ml-auto shrink-0" data-testid="setting-disk-run-size">
+                {formatDiskBytes(run.footprint_bytes)}
+              </span>
             </KeyValueRow>
           ))}
-          <KeyValueRow label="Every run">
-            <span className="set-faint">
+          <KeyValueRow label="Every run" title={EVERY_RUN}>
+            <span className="set-faint set-ellipsis">
               Caches are purged when a run ends. <code className="set-mono">pdo disk</code> lists every run.
             </span>
           </KeyValueRow>
@@ -100,11 +103,16 @@ function DiskFigures({ health }: { health: DiskHealth }) {
   );
 }
 
-/** One filesystem of the Runs: its mount, a gauge in its level's colour, the free space. */
+const EVERY_RUN = "Caches are purged when a run ends. pdo disk lists every run.";
+
+/**
+ * One filesystem of the Runs: its mount, a gauge in its level's colour, the free space.
+ * The free space comes first: in a narrow window the end of the line is cut, not it.
+ */
 function FilesystemRow({ fs }: { fs: DiskFilesystem }) {
-  const pct = pctLabel(fs.used_pct);
+  const figures = `${formatDiskBytes(fs.available_bytes)} free of ${formatDiskBytes(fs.total_bytes)} · ${pctLabel(fs.used_pct)} % used`;
   return (
-    <KeyValueRow label={fs.mount} title={fs.mount} testId={`setting-disk-fs-${fs.mount}`}>
+    <KeyValueRow label={fs.mount} title={figures} testId={`setting-disk-fs-${fs.mount}`}>
       <span
         className="inline-block h-1 w-24 shrink-0 overflow-hidden rounded-full bg-line-strong"
         role="meter"
@@ -119,9 +127,7 @@ function FilesystemRow({ fs }: { fs: DiskFilesystem }) {
           style={{ width: `${Math.min(100, fs.used_pct)}%`, background: LEVEL_LOOK[fs.level].color }}
         />
       </span>
-      <span>
-        {pct} % used · {formatDiskBytes(fs.available_bytes)} free of {formatDiskBytes(fs.total_bytes)}
-      </span>
+      <span className="set-ellipsis">{figures}</span>
     </KeyValueRow>
   );
 }

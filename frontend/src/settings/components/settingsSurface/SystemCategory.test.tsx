@@ -45,7 +45,8 @@ describe("Settings › System › Disk", () => {
     answer.mockResolvedValue(full("ok", 52.4));
     render(<SystemCategory sections={sections} />);
     const fs = await screen.findByTestId("setting-disk-fs-/home");
-    expect(fs).toHaveTextContent("52 % used · 140 GB free of 300 GB");
+    expect(fs).toHaveTextContent("140 GB free of 300 GB · 52 % used");
+    expect(within(fs).getByTitle("140 GB free of 300 GB · 52 % used")).toBeInTheDocument();
     expect(within(fs).getByRole("meter")).toHaveAttribute("aria-valuenow", "52.4");
     expect(screen.getByTestId("setting-disk-gauge-/home")).toHaveStyle({ background: "var(--text-3)" });
     expect(screen.getByTestId("setting-disk-level")).toHaveTextContent("Healthy");
@@ -55,6 +56,17 @@ describe("Settings › System › Disk", () => {
     expect(run).toHaveTextContent("demo-app a41c2e7 · implement-ticket · 48 GB build caches");
     expect(run).toHaveTextContent("50 GB");
     expect(screen.getByTestId("setting-disk")).toHaveTextContent("pdo disk lists every run.");
+  });
+
+  it("names the build caches of a run only when it has some", async () => {
+    const health = full("ok", 52.4);
+    health.runs = [{ ...health.runs![0], build_cache_bytes: 0 }];
+    answer.mockResolvedValue(health);
+    render(<SystemCategory sections={sections} />);
+    const run = await screen.findByTestId("setting-disk-run-20261201-155306-a41c2e7");
+    expect(run).toHaveTextContent("demo-app a41c2e7 · implement-ticket");
+    expect(run).not.toHaveTextContent("build caches");
+    expect(within(run).getByTestId("setting-disk-run-size")).toHaveTextContent("50 GB");
   });
 
   it("colours the level and the gauge from warn on", async () => {

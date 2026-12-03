@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clickBackdrop } from "../../../test/clickBackdrop";
@@ -324,6 +324,17 @@ describe("the cadre de modale on the kit's Modal", () => {
     await user.click(within(panel).getByTestId("modal-zoom-in"));
     // 160 is between two presets: it gets a segment of its own.
     expect(within(panel).getByRole("radio", { name: "160%" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("opens the Modal zoom popover without the tooltip of the control it focuses", async () => {
+    const user = userEvent.setup();
+    render(<ConfirmDialog title="Delete pipeline grill?" actionLabel="Delete" onConfirm={() => {}} onClose={() => {}} data-testid="delete-pipeline" />);
+    await user.click(screen.getByRole("button", { name: "Modal zoom 100%" }));
+    const panel = await screen.findByRole("dialog", { name: "Modal zoom" });
+    await waitFor(() => expect(within(panel).getByTestId("modal-zoom-out")).toHaveFocus());
+    // Past the tooltip's delay: the focus the popover moved by code opens no bubble.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByText(/^Zoom out/)).toBeNull();
   });
 
   it("opens a Select in a zoomed body into the dialog, outside the zoom", async () => {

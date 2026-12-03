@@ -14,6 +14,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Developers: the front's interface texts gain a translation seam (react-i18next, one file of
+  texts per module, typed keys). The daemon indicator of the status bar uses it first; nothing
+  changes on screen. See `docs/reference/i18n.md`.
+
 ## 2.106.0
 
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period

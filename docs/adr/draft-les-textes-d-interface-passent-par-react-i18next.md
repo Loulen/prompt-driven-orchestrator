@@ -35,6 +35,9 @@ ensuite : le changer après une migration large coûte une réécriture de toute
 7. **Hors périmètre** : les Extensions (`@pdo/extension-ui` est une API publique semver ; leur
    accès à la langue sera une décision à part) et les messages renvoyés par le daemon.
 
+Convention au quotidien (où ranger un texte, nommer la clé, pluriel, interpolation, clé absente,
+test de parité) : [docs/reference/i18n.md](../reference/i18n.md).
+
 ## Alternatives écartées
 
 - **Lingui** : extraction des messages par macro, qui ajoute babel-plugin-macros ou un plugin de

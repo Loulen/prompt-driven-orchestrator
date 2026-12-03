@@ -1,0 +1,28 @@
+/**
+ * The artifact modal in the cadre de modale (CORE-418): resize, Expand, the
+ * Zoom de modale of its body, remembered per kind of modal (every artifact
+ * under one key, so the size and the zoom hold across iterations, files and
+ * outputs). The modal takes the focus, so Ctrl+= / − / 0 reach its zoom, and
+ * gives it back to its opener.
+ */
+import { useEffect, useRef } from "react";
+import { markFocusGivenBack } from "../../../shared/ui/kit/focusGivenBack";
+import { useModalFrame, type ModalFrameSize } from "../../../shared/ui/kit/modalFrame";
+
+/** Controls whose arrow keys are their own (the zoom popover's steps, a field), not a page of files or iterations. */
+export const ARROW_KEY_OWNERS =
+  'input, textarea, select, [contenteditable="true"], [role="radio"], [role="radiogroup"], [role="slider"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"]';
+
+export function useArtifactFrame(size: ModalFrameSize, frameKey: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  const frame = useModalFrame(ref, { size, frameKey });
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    ref.current?.focus({ preventScroll: true });
+    return () => {
+      markFocusGivenBack(opener);
+      opener?.focus?.({ preventScroll: true });
+    };
+  }, []);
+  return { ref, frame };
+}

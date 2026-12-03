@@ -1,8 +1,9 @@
 /*
  * The artifact viewer (and « What's new », which reads in it): a centred
  * modal, one 32 px header bar with the port, its path, the pagers and the
- * tools; the body at its reading size (13 px, 76 characters); a 28 px meta
- * footer. Tokens only (`public/shared/tokens.css`), like the kit.
+ * tools; the body at its reading size (13 px), its text as wide as the
+ * modal (CORE-418); a 28 px meta footer. Tokens only
+ * (`public/shared/tokens.css`), like the kit.
  */
 
 @layer components {
@@ -13,13 +14,15 @@
     place-items: center;
     background: var(--dim-soft);
   }
+  /* In the cadre de modale (CORE-418): the reading width, min(1280px, 85vw),
+     comes from `.d-framed--l` (kit.css), as the size the user left it at. Not
+     clipped: the grips stand over the border, mostly outside; the bars round
+     their own corners instead. */
   .art {
     display: flex;
     flex-direction: column;
-    width: 900px;
     max-width: calc((100vw / var(--app-zoom, 1)) - 32px);
     max-height: calc((100dvh / var(--app-zoom, 1)) - 66px);
-    overflow: hidden;
     border: 1px solid var(--line);
     border-radius: var(--radius-ui);
     background: var(--surface-0);
@@ -27,7 +30,15 @@
     color: var(--text);
     font-size: var(--fs-md);
   }
-  .art--m {
+  .art:focus {
+    outline: none;
+  }
+  /* The Modale agrandie: the window with its 16 px margin (`.d-framed--max`). */
+  .art.d-framed--max {
+    max-height: none;
+  }
+  /* « What's new » keeps its compact reading width. */
+  .art--m.d-framed--m:not(.d-framed--max) {
     width: 680px;
   }
   .art__head {
@@ -39,7 +50,10 @@
     height: var(--h-bar);
     padding: 0 var(--g-2) 0 var(--g-5);
     border-bottom: 1px solid var(--line);
+    border-radius: calc(var(--radius-ui) - 1px) calc(var(--radius-ui) - 1px) 0 0;
     background: var(--surface-1);
+    /* A modal narrowed to its minimum keeps its tools inside its border. */
+    overflow: hidden;
   }
   .art__title {
     display: inline-flex;
@@ -98,10 +112,6 @@
   .art__body > :first-child:not(.fmv--band) {
     margin-top: var(--g-5);
   }
-  /* The long read: 13 px at 1.6, 76 characters, headings on the type scale. */
-  .art__read {
-    max-width: 76ch;
-  }
   .art__state {
     color: var(--text-3);
     font-size: var(--fs-sm);
@@ -128,6 +138,7 @@
     min-height: 28px;
     padding: 0 var(--g-5);
     border-top: 1px solid var(--line);
+    border-radius: 0 0 calc(var(--radius-ui) - 1px) calc(var(--radius-ui) - 1px);
     background: var(--surface-1);
     color: var(--text-3);
     font-size: var(--fs-xs);

@@ -7,10 +7,12 @@ import type { IterationInfo } from "../../shared/generated/IterationInfo";
 import type { PortType } from "../../shared/generated/PortType";
 import ImageLightbox from "../../shared/ui/ImageLightbox";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { cx } from "../../shared/ui/kit/util";
 import { stripFrontmatter } from "../model/frontmatter";
 import { filesPreviewKind } from "../model/nodeDetailFormat";
 import ArtifactBody from "./artifacts/ArtifactBody";
 import ArtifactHeader from "./artifacts/ArtifactHeader";
+import { ARROW_KEY_OWNERS, useArtifactFrame } from "./artifacts/useArtifactFrame";
 import CopyButton from "./artifacts/CopyButton";
 import DownloadButton from "./artifacts/DownloadButton";
 import { useCopyToClipboard } from "../store/useCopyToClipboard";
@@ -45,11 +47,15 @@ interface Props {
   banner?: ReactNode;
   /** #698: a fixed bar under the scrolling body, in place of the file's meta line. */
   footer?: ReactNode;
-  /** #698: `l` 900 px for an artifact, `m` 680 px for « What's new ». */
+  /** `l` the reading width, min(1280px, 85vw), for an artifact (CORE-418); `m` 680 px for « What's new ». */
   size?: "m" | "l";
   /** #825: an artifact modal is a *targetable* surface now — the *First run*
    *  tour ends on "open `out`", and « the file opened » is what says it did. */
   testId?: string;
+  /** The kind of modal for the cadre de modale's memory (CORE-418): every
+   *  artifact shares `artifact`, so its size and zoom hold across files,
+   *  iterations and outputs; « What's new » passes its own. */
+  frameKey?: string;
 }
 
 export default function MarkdownArtifactModal({
@@ -64,7 +70,9 @@ export default function MarkdownArtifactModal({
   footer,
   size = "l",
   testId = "artifact-modal",
+  frameKey = "artifact",
 }: Props) {
+  const { ref, frame } = useArtifactFrame(size, frameKey);
   const isInline = source.kind === "inline";
   const inlineContent = source.kind === "inline" ? source.content : null;
   const inlineLoading = source.kind === "inline" ? !!source.loading : false;
@@ -215,6 +223,8 @@ export default function MarkdownArtifactModal({
       // `window`, where stopPropagation between them is a no-op.
       if (lightbox !== null) return;
       if (e.key === "Escape") onClose();
+      // An arrow key a control uses is that control's.
+      if (e.target instanceof Element && e.target.closest(ARROW_KEY_OWNERS)) return;
       if (e.key === "ArrowLeft") {
         if (isRepeated && fileIndex > 0) setFileIndex(fileIndex - 1);
         else goPrevIter();
@@ -278,7 +288,10 @@ export default function MarkdownArtifactModal({
       {...backdrop}
     >
       <div
-        className={`art ${size === "m" ? "art--m" : ""}`}
+        ref={ref}
+        tabIndex={-1}
+        {...frame.rootProps}
+        className={cx("art", size === "m" && "art--m", frame.rootProps.className)}
         data-testid={testId}
         data-port={portName}
         // #825: `role="dialog"` is what makes this modal an Escape *owner* while
@@ -328,9 +341,12 @@ export default function MarkdownArtifactModal({
             ) : undefined
           }
           onClose={onClose}
+          headProps={frame.headProps}
+          frameControls={frame.controls}
         />
 
         <ArtifactBody
+          style={frame.bodyStyle}
           runId={runId}
           portName={portName}
           portType={portType}
@@ -361,6 +377,7 @@ export default function MarkdownArtifactModal({
             </footer>
           )
         )}
+        {frame.handles}
       </div>
 
       {lightbox && (

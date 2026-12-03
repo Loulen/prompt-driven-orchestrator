@@ -90,6 +90,7 @@ export default function ChangelogModal({
       onClose={onClose}
       size="m"
       testId="changelog-modal"
+      frameKey="whats-new"
       header={
         <span className="art__title" data-testid="changelog-header">
           <span className="font-medium text-text">What's new</span>

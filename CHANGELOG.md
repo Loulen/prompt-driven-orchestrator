@@ -23,6 +23,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   loading spinners, the selection control of a list (still round) and Acogni's gear in Settings do
   not change. Extensions drawing `StatusIcon` get the gears with no change; a fixed `shape` keeps
   its circle.
+- In the Runs list, a row's status icon is named by its status ("Failed", "Awaiting you"), no longer
+  by the failure or awaiting reason; the reason stays in the mark's tooltip.
 
 ## 2.106.0
 

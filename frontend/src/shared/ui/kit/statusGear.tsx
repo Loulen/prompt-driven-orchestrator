@@ -8,7 +8,7 @@
  * Distinct from Acogni's gear (the logo, Settings' icon): no triangle here.
  */
 import { useCallback, type ReactNode } from "react";
-import { gearPhaseDelay, statusStroke, type StatusGlyph } from "./statusGlyph";
+import { listenGearStarts, statusStroke, syncGearPhase, type StatusGlyph } from "./statusGlyph";
 
 /** The outline of lucide's `Settings` (1.14), its first path. */
 const GEAR =
@@ -67,10 +67,12 @@ export function StatusGear({
   label?: string;
 }) {
   const spinning = glyph === "hub";
-  // Set on the element, not in render: the phase is the clock's at the moment
-  // the gear starts turning, and a render stays pure.
+  // Set on the element, not in render: the phase is set on the running
+  // animation itself, and a render stays pure.
   const syncPhase = useCallback((g: SVGGElement | null) => {
-    if (g) g.style.animationDelay = gearPhaseDelay(Date.now());
+    if (!g) return;
+    listenGearStarts(g.ownerDocument);
+    syncGearPhase(g);
   }, []);
   return (
     <svg

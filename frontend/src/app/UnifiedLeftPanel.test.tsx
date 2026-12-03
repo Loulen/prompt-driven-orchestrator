@@ -739,9 +739,8 @@ describe("UnifiedLeftPanel run status dot", () => {
     expect(screen.getByTestId("run-select-control").getAttribute("title")).toContain(
       "Failed: merge conflict on ship: 20 conflicting file(s)",
     );
-    expect(within(screen.getByTestId("run-status-dot")).getByRole("img")).toHaveAccessibleName(
-      "merge conflict on ship: 20 conflicting file(s)",
-    );
+    // CORE-423: the Status icon itself stays named by the status's word.
+    expect(within(screen.getByTestId("run-status-dot")).getByRole("img")).toHaveAccessibleName("Failed");
   });
 
   // #588: an awaiting mark says why — the agent's question, or the awaiting child.

@@ -117,6 +117,39 @@ describe("StatusIcon — a gear (CORE-318)", () => {
     expect(gearPhaseDelay(GEAR_TURN_MS * 3 + 5)).toBe("-5ms");
   });
 
+  it("starts every running gear's animation at the timeline's origin, however late it actually started", () => {
+    const spins: { animationName: string; startTime: number | null }[] = [];
+    type Spin = { animationName: string; startTime: number | null };
+    const getAnimations = vi.fn(function (this: Element): Spin[] {
+      const a: Spin = { animationName: this.classList.contains("d-status-spin") ? "d-status-spin" : "other", startTime: 812 };
+      spins.push(a);
+      return [a];
+    });
+    Object.defineProperty(Element.prototype, "getAnimations", { value: getAnimations, configurable: true });
+    try {
+      const { container } = render(
+        <>
+          <StatusIcon kind="run" status="running" />
+          <StatusIcon kind="node" status="running" size={13} />
+        </>,
+      );
+      const gears = [...container.querySelectorAll<SVGGElement>(".d-status-spin")];
+      expect(gears).toHaveLength(2);
+      expect(spins.map((a) => a.startTime)).toEqual([0, 0]);
+      expect(gears.map((g) => g.style.animationDelay)).toEqual(["", ""]);
+
+      // Its animation restarts later (shown again after display: none): back to the shared angle.
+      const late: Spin = { animationName: "d-status-spin", startTime: 4321 };
+      getAnimations.mockImplementation(() => [late]);
+      const start = new Event("animationstart", { bubbles: true });
+      Object.defineProperty(start, "animationName", { value: "d-status-spin" });
+      gears[0].dispatchEvent(start);
+      expect(late.startTime).toBe(0);
+    } finally {
+      delete (Element.prototype as { getAnimations?: unknown }).getAnimations;
+    }
+  });
+
   it("stops dead when the status changes", () => {
     const { container, rerender } = render(<StatusIcon kind="run" status="running" />);
     rerender(<StatusIcon kind="run" status="completed" />);

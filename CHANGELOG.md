@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.107.1
+
+- `node recover` of a node that ran on a Runner an extension provides resumes its conversation when
+  that Runner is still connected: the daemon asks the Runner where the conversation is and resumes
+  the same harness session there, in the Runner's clone, instead of restarting it with "no
+  conversation to resume". A node whose Runner was lost still starts again from the last commit
+  that Runner pushed, without its conversation.
+
 ## 2.107.0
 
 - Dropdowns, menus and popovers opened in a Modal: a click on a trigger hidden under the Modal's

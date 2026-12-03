@@ -17,7 +17,7 @@
 
 mod default_branch;
 pub mod freeze;
-mod launch;
+pub(crate) mod launch;
 mod materialize;
 pub mod naming;
 mod payload;
@@ -229,6 +229,8 @@ impl Runs {
         // frozen and before any of it exists: the Runner it is assigned to
         // makes its workspace. A Run sans dépôt has no git to clone: it stays
         // on the embedded Runner.
+        // API 0.46: a refused Run is not created (nothing of it exists yet);
+        // a Run no Runner has a place for is created, and waits.
         let assigned = match &target {
             Some(target) => crate::application::affectation::assign_new_run(
                 self,
@@ -237,11 +239,9 @@ impl Runs {
                 project.as_deref(),
                 req.created_by.as_ref(),
                 !sandbox.mode.is_off(),
-            ),
-            None => crate::application::affectation::Assigned {
-                runner: None,
-                name: None,
-            },
+            )
+            .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?,
+            None => Default::default(),
         };
         let run_dir = target::run_dir(self, &defaults, target.as_ref(), &assigned, &run_id)?;
         let mut started = payload::run_started(
@@ -344,6 +344,14 @@ impl Runs {
                 Some(serde_json::json!({ "reason": reason })),
             )
             .await;
+        } else if assigned.waits {
+            // API 0.46: nothing starts; the walk of the waiting Runs does.
+            emit_run_event(self, &run_id, EventKind::RunWaitingForRunner, None).await;
+            info!("Run {run_id} waits for a Runner");
+            // A place freed while it was made would have found it not waiting yet.
+            let runs = self.clone();
+            tokio::spawn(async move { runs.walk_waiting_runs().await });
+            return Ok(run_id);
         } else {
             launch::launch(
                 self,

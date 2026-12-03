@@ -1,0 +1,31 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { TriggerFire } from "../../../shared/generated/TriggerFire";
+import LastFireRefused from "./LastFireRefused";
+
+let fires: Partial<TriggerFire>[] = [];
+vi.mock("../../api/triggers", () => ({ fetchTriggerFires: async () => fires }));
+
+describe("a Trigger whose last fire was refused", () => {
+  it("says when and why, in red", async () => {
+    fires = [
+      {
+        id: 2,
+        ts: "2026-12-03T18:00:00.000Z",
+        outcome: "refused",
+        reason: "the Run is refused: no Runner carries it. Add one.",
+      },
+    ];
+    render(<LastFireRefused triggerId="t1" />);
+    const banner = await screen.findByTestId("trigger-last-fire-refused");
+    expect(banner.textContent).toContain("Last fire refused · Dec 3, 18:00 UTC");
+    expect(banner.textContent).toContain("no Runner carries it. Add one.");
+    expect(banner.querySelector("[role=alert]")).not.toBeNull();
+  });
+
+  it("says nothing when the last fire was not refused", async () => {
+    fires = [{ id: 3, ts: "2026-12-03T18:05:00.000Z", outcome: "fired" }];
+    render(<LastFireRefused triggerId="t2" />);
+    await waitFor(() => expect(screen.queryByTestId("trigger-last-fire-refused")).toBeNull());
+  });
+});

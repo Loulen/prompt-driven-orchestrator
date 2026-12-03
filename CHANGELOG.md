@@ -14,6 +14,24 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- A Run can wait for a Runner: when every Runner that could carry it is full, it is created but
+  nothing of it starts. The list of the Runs shows it under a neutral hourglass, "waiting for a
+  Runner · 1st" in place of its pipeline; its view says "Waiting for a Runner · 1st in line",
+  with Stop, which ends it without starting anything. It starts by itself, in order of creation,
+  when a place frees, and still waits after a restart of the daemon.
+- A Run no Runner can carry is refused at its creation, with the reason and the remedy: `POST
+  /runs` answers `409` (`code: run_refused`), `pdo run create` exits `5`, and a Trigger's fire is
+  recorded "Refused", its view showing "Last fire refused" in red. No Run is created, no branch
+  is pushed.
+- Extension API: `Assignment::Wait` and `Assignment::Refused(AssignmentRefusal)` (a stable code, a
+  reason, a remedy), `AssignmentRequest::waiting`, and `Host::runner_place_freed`, which has the
+  core ask again for the Affectation of the waiting Runs, oldest first. **Breaking** only for a
+  provider that matches `Assignment` exhaustively. The Run status `waiting_for_runner`, the event
+  `run_waiting_for_runner` and the `queue_rank` of `GET /runs` and `GET /runs/{id}` are new on
+  the wire.
+
 ## 2.107.0
 
 - Dropdowns, menus and popovers opened in a Modal: a click on a trigger hidden under the Modal's

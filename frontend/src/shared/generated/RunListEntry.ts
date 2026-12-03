@@ -102,4 +102,9 @@ nodes?: Array<NodeProgress>,
  * The entity attributes the extensions stamped on it (CONTEXT.md §
  * *Extensions*); absent when none.
  */
-attributes?: { [key in string]: string }, };
+attributes?: { [key in string]: string }, 
+/**
+ * A waiting Run's place in the queue (API 0.46), `1` for the next to
+ * leave it, counted over every Run; absent for any other Run.
+ */
+queue_rank?: number, };

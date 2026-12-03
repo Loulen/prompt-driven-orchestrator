@@ -131,6 +131,9 @@ mod provided_runner_creation;
 mod provided_runner_deaths;
 
 // A push the remote refuses at a node's delivery names the push (CORE-405).
+#[path = "provided_runner_queue.rs"]
+mod provided_runner_queue;
+
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
 

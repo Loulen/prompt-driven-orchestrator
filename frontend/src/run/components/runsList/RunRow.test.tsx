@@ -139,6 +139,13 @@ describe("a Run's row", () => {
     expect(pips).toHaveTextContent("+2");
   });
 
+  it("waiting for a Runner, says its place in the queue instead of its pipeline, under the hourglass", () => {
+    mount([entry({ status: "waiting_for_runner", queue_rank: 2, completed_at: undefined })]);
+    expect(within(row("r1")).getByTestId("run-queue-place")).toHaveTextContent("waiting for a Runner · 2nd");
+    expect(within(row("r1")).queryByTestId("run-pipeline-name")).toBeNull();
+    expect(row("r1")).toHaveAttribute("aria-label", "Add a product search, Waiting for a Runner");
+  });
+
   it("is named by its name and its status alone", () => {
     mount([entry({ status: "failed", nodes: [{ id: "a", status: "failed" }] })]);
     expect(row("r1")).toHaveAccessibleName("Add a product search, Failed");

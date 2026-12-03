@@ -26,6 +26,7 @@ import { useElementMarks, type ElementMarks } from "../../hooks/useElementMarks"
 import { RunSection, type Marks } from "./RunInfoRunSection";
 import { RUN_INFO } from "../model/runInfoElements";
 import { BudgetReachedBanner } from "./BudgetReachedBanner";
+import WaitingForRunnerBanner from "../../run/components/WaitingForRunnerBanner";
 import { budgetReachedRegion } from "./loopRegionCost";
 import "./inspect.css";
 
@@ -206,6 +207,7 @@ export function InfoTab({
         ) : (
           <Chip>template</Chip>
         )}
+        {run?.status === "waiting_for_runner" && <Chip>Waiting for a Runner</Chip>}
         {/* #315: a Run's settings are read-only; canvas edits apply to it only. */}
         {run && note && (
           <span className="pi-head__note" data-testid="run-info-note" {...note}>
@@ -223,6 +225,8 @@ export function InfoTab({
         )}
       </div>
       <InfoVersionLine run={run} pipelineId={pipelineId} />
+      {/* API 0.46: a Run en attente, nothing started yet; Stop ends it. */}
+      <WaitingForRunnerBanner run={run} />
 
       {/* #752: the failure / awaiting reason (#503, #598) first: clicking a red
           dot lands on this tab. */}

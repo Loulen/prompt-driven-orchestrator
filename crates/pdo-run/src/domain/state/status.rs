@@ -18,12 +18,20 @@ pub enum RunStatus {
     Halted,
     Paused,
     Archived,
+    /// A **Run en attente** (API 0.46): created, but no Runner that can carry
+    /// it has a free place yet. Nothing of it starts (no node, no Pipeline
+    /// Manager) until a new Affectation puts it on a Runner, in order of
+    /// creation; then it is `Running`. Live: it blocks an overlapping fire,
+    /// and stopping it (`cancel_run`) ends it `Halted` without starting
+    /// anything.
+    WaitingForRunner,
 }
 
 impl RunStatus {
-    /// A Run is "live" while it is `Running`, `AwaitingUser`, or `Paused`. While
-    /// live, its session-holding nodes still consume an admission slot and a new
-    /// trigger fire is blocked by an overlapping run.
+    /// A Run is "live" while it is `Running`, `AwaitingUser`, `Paused` or
+    /// `WaitingForRunner`. While live, its session-holding nodes still consume
+    /// an admission slot and a new trigger fire is blocked by an overlapping
+    /// run.
     ///
     /// `Completed`/`Failed`/`Skipped`/`Halted`/`Archived` are terminal: such a
     /// run spawns no new work, so its nodes hold no live session (#215).
@@ -32,7 +40,10 @@ impl RunStatus {
     pub fn is_live(&self) -> bool {
         matches!(
             self,
-            RunStatus::Running | RunStatus::AwaitingUser | RunStatus::Paused
+            RunStatus::Running
+                | RunStatus::AwaitingUser
+                | RunStatus::Paused
+                | RunStatus::WaitingForRunner
         )
     }
 

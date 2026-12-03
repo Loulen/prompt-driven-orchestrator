@@ -1217,6 +1217,10 @@
     min-height: 0;
     overflow-y: auto;
   }
+  /* API 0.46: the last fire was refused, above the tabs. */
+  .tg-detail__refused {
+    flex: none;
+  }
   .tg-suspended {
     display: flex;
     flex: none;

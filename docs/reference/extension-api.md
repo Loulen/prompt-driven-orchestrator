@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041)). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046)). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks
@@ -1055,7 +1055,8 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
 - **`Extension::runner_provider`** answers a `RunnerProvider`, asked once when the daemon wires its
   contexts; the first registered extension that provides one answers for all.
   - `assign(&AssignmentRequest) -> Assignment`: where a Run runs, `Embedded` or
-    `Runner(RunnerId)`. The request carries the Run, its Projet, who starts it, whether it is
+    `Runner(RunnerId)`, or since 0.46 nowhere yet (`Wait`) or nowhere (`Refused`), see
+    [below](#a-run-that-waits-a-run-refused-046). The request carries the Run, its Projet, who starts it, whether it is
     sandboxed and, on a relaunch, the Runner that was lost (`relaunch_of`). Asked once per Run,
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
@@ -1119,6 +1120,39 @@ What a Run on a provided Runner does differently:
 
 Sessions outside a Run (a Session hébergée, the library assistant, the support agent) always run
 in the daemon.
+
+### A Run that waits, a Run refused (0.46)
+
+`assign` has two more answers, for a provider that knows when its Runners are full or when none
+of them can carry a Run. A provider that never gives them behaves as before; one that matches
+`Assignment` exhaustively adds the two arms.
+
+- **`Assignment::Wait`**: every Runner that could carry the Run is full or away. At its creation
+  the Run is created (its journal, its branch in the daemon's repository, its mirror worktree, its
+  `run_waiting_for_runner` event) and **waits**: status `waiting_for_runner`, nothing of it starts,
+  no node, no Pipeline Manager. Reserve nothing for it. The Run waits as long as it takes (no
+  timeout), through a restart of the daemon, and stopping it (`cancel_run`) ends it `halted`
+  without starting anything. `GET /runs` and `GET /runs/{id}` give its place in the queue,
+  `queue_rank` (`1` for the next to leave it).
+- **`Host::runner_place_freed()`**: a place on one of your Runners may have freed (a Run ended,
+  a Runner connected). The core asks again for the Affectation of the waiting Runs, oldest first
+  (`AssignmentRequest::waiting` set), up to the first one that still waits: the next ones wait
+  behind it. One that gets a Runner leaves the queue (`run_assigned`; its branch pushed and cloned
+  there, provisioned as at a creation) and starts as its creation would have; one on the embedded
+  Runner starts there. Cheap and idempotent: call it whenever in doubt. The daemon walks the
+  queue once at its start, and after each Run that starts waiting, too. A new Run is asked
+  directly at its creation (`waiting` unset): to keep a Run you made wait ahead of it, answer
+  `Wait` to new Runs while some of yours still wait.
+- **`Assignment::Refused(AssignmentRefusal { code, reason, remedy })`**: no Runner can carry the
+  Run. At its creation the Run is **not created**, nothing is pushed: `POST /runs` answers `409`
+  `{"error": "the Run is refused: <reason>. <remedy>", "code": "run_refused", "refusal": {"code",
+  "reason", "remedy"}}`, `pdo run create` exits `5` with the reason and the remedy, and a Trigger's
+  fire is recorded `refused` with that sentence (its view says « Last fire refused »). `code` is
+  yours, stable, for a program to branch on; `reason` and `remedy` are read by people. A waiting
+  Run refused when asked again fails with that sentence.
+- A sandboxed Run stays on the embedded Runner whatever the answer, as before. On a relaunch
+  after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
+  stays interrupted and can be relaunched again later.
 
 ## The credentials of a git operation of the daemon
 

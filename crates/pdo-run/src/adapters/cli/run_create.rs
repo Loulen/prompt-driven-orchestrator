@@ -1,6 +1,6 @@
 //! `pdo run create` (#721, ADR-0064): the thin CLI client of the daemon's
-//! `POST /runs`. Blocking `reqwest`, no tokio runtime; plain `Result` →
-//! `0`/`1` exit mapping.
+//! `POST /runs`. Blocking `reqwest`, no tokio runtime; `0`/`1` exit mapping,
+//! and `5` for a Run the Runner provider refused ([`run_create_exit`]).
 
 use std::time::Duration;
 
@@ -75,6 +75,66 @@ pub(crate) fn parse_env_args(raw: &[String]) -> Result<serde_json::Value> {
     Ok(serde_json::json!(vars))
 }
 
+/// Exit code of `pdo run create` when the Runner provider refused the Run
+/// (API 0.46): no Run exists, no branch is left.
+pub const EXIT_RUN_REFUSED: u8 = 5;
+
+/// A creation the Runner provider refused (`code: run_refused`): why, and
+/// what to do about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunRefused {
+    pub reason: String,
+    pub remedy: Option<String>,
+}
+
+impl RunRefused {
+    /// The refusal a `POST /runs` answer carries, if it is one.
+    fn from_body(raw: &str) -> Option<Self> {
+        let body: serde_json::Value = serde_json::from_str(raw).ok()?;
+        if body["code"] != crate::application::run_queue::RUN_REFUSED {
+            return None;
+        }
+        let refusal = &body["refusal"];
+        Some(Self {
+            reason: refusal["reason"]
+                .as_str()
+                .or_else(|| body["error"].as_str())?
+                .to_string(),
+            remedy: refusal["remedy"].as_str().map(str::to_string),
+        })
+    }
+}
+
+impl std::fmt::Display for RunRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the Run is refused: {}", self.reason)?;
+        if let Some(remedy) = &self.remedy {
+            write!(f, "\n  {remedy}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for RunRefused {}
+
+/// The exit code of `pdo run create`: `0`, `5` for a refused Run (its reason
+/// and remedy on stderr), `1` for any other failure.
+pub fn run_create_exit(result: Result<()>) -> std::process::ExitCode {
+    match result {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => match e.downcast_ref::<RunRefused>() {
+            Some(refused) => {
+                eprintln!("error: {refused}");
+                std::process::ExitCode::from(EXIT_RUN_REFUSED)
+            }
+            None => {
+                eprintln!("Error: {e:?}");
+                std::process::ExitCode::FAILURE
+            }
+        },
+    }
+}
+
 /// The flag a refusal naming the Projets of the repository asks for (its
 /// `projects`, a repository in several of them and none named): ` Pass
 /// --project <id>: <name> (<id>), …`. `None` for any other refusal.
@@ -93,8 +153,8 @@ fn project_hint(raw: &str) -> Option<String> {
 
 /// One-shot `pdo run create` (issue #721, ADR-0064): the thin CLI client of the
 /// daemon's `POST /runs`. Like the other one-shots, blocking `reqwest` and no
-/// tokio runtime (see `crates/pdo/src/entry.rs`); plain `Result` → `0`/`1` exit mapping — only
-/// `pdo complete` owns an exit-code contract (#490).
+/// tokio runtime (see `crates/pdo/src/entry.rs`); `Result` → `0`/`1` exit mapping, `5` for a
+/// refused Run ([`run_create_exit`]).
 ///
 /// The body is built field by field rather than by serialising a struct, so the
 /// pass-through stays visibly in lock-step with the daemon's
@@ -240,6 +300,11 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         let detail = super::run_list::daemon_sentence(&raw).unwrap_or_else(|| {
             intermediary_refusal_detail(&url, status.as_u16(), attachment_bytes, &raw)
         });
+        // API 0.46: the Runner provider refused the Run, which was not
+        // created: its reason and its remedy, and the exit code `5`.
+        if let Some(refused) = RunRefused::from_body(&raw) {
+            return Err(refused.into());
+        }
         let hint = project_hint(&raw).unwrap_or_default();
         anyhow::bail!("daemon refused run creation ({status}): {detail}{hint}");
     }
@@ -263,6 +328,26 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_run_reads_its_reason_and_its_remedy() {
+        let raw = r#"{"error":"the Run is refused: this harness is on no Runner. Install it.",
+            "code":"run_refused",
+            "refusal":{"code":"no_runner","reason":"this harness is on no Runner","remedy":"Install it."}}"#;
+        let refused = RunRefused::from_body(raw).expect("a refusal");
+        assert_eq!(
+            refused.to_string(),
+            "the Run is refused: this harness is on no Runner\n  Install it."
+        );
+        assert_eq!(
+            RunRefused::from_body(r#"{"error":"unknown pipeline"}"#),
+            None
+        );
+        assert_eq!(
+            run_create_exit(Err(refused.into())),
+            std::process::ExitCode::from(EXIT_RUN_REFUSED)
+        );
+    }
 
     #[test]
     fn a_refusal_naming_the_projets_of_the_repository_asks_for_one() {

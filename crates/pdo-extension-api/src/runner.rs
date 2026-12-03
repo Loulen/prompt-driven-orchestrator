@@ -10,6 +10,8 @@
 //!
 //! - in the daemon, a [`RunnerProvider`]: it answers the **Affectation** of a
 //!   Run ([`Assignment`]) and opens a [`FrameLink`] to a Runner it named;
+//!   since API 0.46 it may also have the Run **wait** for a place
+//!   ([`Assignment::Wait`]) or **refuse** it ([`Assignment::Refused`]);
 //! - in the `pdo runner` process, the outbound [`FrameLink`] of
 //!   [`Extension::runner_transport`](crate::Extension::runner_transport).
 //!
@@ -21,6 +23,14 @@
 //! A Runner the provider declares lost ([`Host::runner_lost`](crate::Host::runner_lost))
 //! interrupts every live node of the Runs assigned to it; their relaunch asks
 //! for a new Affectation.
+//!
+//! A **Run en attente** (API 0.46) is created (its journal, its branch, its
+//! mirror worktree) but nothing of it starts: no node, no Pipeline Manager.
+//! When the provider signals that a place may have freed
+//! ([`Host::runner_place_freed`](crate::Host::runner_place_freed)), the core
+//! asks again for the Affectation of the waiting Runs, oldest first, up to the
+//! first one that still waits. A provider that never answers `Wait` nor
+//! `Refused` behaves as before.
 
 use std::sync::Arc;
 
@@ -79,6 +89,10 @@ pub struct AssignmentRequest {
     /// The Runner the Run was on, when the request is a relaunch after that
     /// Runner was lost.
     pub relaunch_of: Option<RunnerId>,
+    /// Whether the Run already waits for a place (API 0.46): the core asks
+    /// again after [`Host::runner_place_freed`](crate::Host::runner_place_freed)
+    /// or a restart of the daemon.
+    pub waiting: bool,
 }
 
 impl AssignmentRequest {
@@ -89,6 +103,7 @@ impl AssignmentRequest {
             actor: None,
             sandboxed: false,
             relaunch_of: None,
+            waiting: false,
         }
     }
 
@@ -111,6 +126,11 @@ impl AssignmentRequest {
         self.relaunch_of = lost;
         self
     }
+
+    pub fn waiting(mut self, waiting: bool) -> Self {
+        self.waiting = waiting;
+        self
+    }
 }
 
 /// Where a Run runs.
@@ -120,6 +140,50 @@ pub enum Assignment {
     Embedded,
     /// On one of the provider's Runners.
     Runner(RunnerId),
+    /// Nowhere yet (API 0.46): every Runner that could carry the Run is full
+    /// or away. At its creation, the Run is created and waits; its
+    /// Affectation is asked again, in order of creation, after
+    /// [`Host::runner_place_freed`](crate::Host::runner_place_freed). The
+    /// provider reserves nothing for it. A new Run is asked at its creation
+    /// whatever waits: to keep the order of creation, answer `Wait` to new
+    /// Runs while some still wait. Ignored for a sandboxed Run, which
+    /// stays on the embedded Runner, and on a relaunch after a loss, which
+    /// is refused for now (the node can be relaunched again later).
+    Wait,
+    /// Nowhere, ever (API 0.46): no Runner can carry the Run. At its
+    /// creation, the Run is not created: the caller gets the refusal (`409`,
+    /// its reason and its remedy). A waiting Run refused later fails with
+    /// that reason. Ignored for a sandboxed Run.
+    Refused(AssignmentRefusal),
+}
+
+/// Why a provider refuses a Run (API 0.46): a stable code a program branches
+/// on, the reason a person reads, and what they can do about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AssignmentRefusal {
+    /// A stable code (`snake_case`), chosen by the provider.
+    pub code: String,
+    /// Why, in a sentence a person reads where the creation was asked (an
+    /// error of `pdo run create`, a fire of a Trigger, the New Run form).
+    pub reason: String,
+    /// What to do about it, if anything can be done.
+    pub remedy: Option<String>,
+}
+
+impl AssignmentRefusal {
+    pub fn new(code: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            reason: reason.into(),
+            remedy: None,
+        }
+    }
+
+    pub fn with_remedy(mut self, remedy: impl Into<String>) -> Self {
+        self.remedy = Some(remedy.into());
+        self
+    }
 }
 
 /// Why a frame could not be sent: the link is down.
@@ -170,8 +234,10 @@ pub trait FrameSink: Send + Sync {
 pub trait RunnerProvider: Send + Sync {
     /// Where the Run of `request` runs. Called once when a Run is created
     /// (after its target and sandbox are frozen, before anything of it is
-    /// executed) and once per relaunch after its Runner was lost. Keep it
-    /// quick: it is on the creation's path. A panic is [`Assignment::Embedded`].
+    /// executed), once per relaunch after its Runner was lost, and again for
+    /// a Run that waits ([`AssignmentRequest::waiting`]) each time the core
+    /// walks the waiting Runs. Keep it quick: it is on the creation's path.
+    /// A panic is [`Assignment::Embedded`].
     fn assign(&self, request: &AssignmentRequest) -> Assignment;
 
     /// How people read `runner`: the name the core shows wherever it names
@@ -278,6 +344,16 @@ mod tests {
             Unnamed.runner_name(&RunnerId::new("8f1c-uuid")),
             "8f1c-uuid"
         );
+    }
+
+    #[test]
+    fn a_refusal_carries_its_code_its_reason_and_its_remedy() {
+        let refusal = AssignmentRefusal::new("no_runner", "nobody carries it")
+            .with_remedy("install it on a Runner");
+        assert_eq!(refusal.code, "no_runner");
+        assert_eq!(refusal.reason, "nobody carries it");
+        assert_eq!(refusal.remedy.as_deref(), Some("install it on a Runner"));
+        assert!(AssignmentRequest::new("r").waiting(true).waiting);
     }
 
     #[test]

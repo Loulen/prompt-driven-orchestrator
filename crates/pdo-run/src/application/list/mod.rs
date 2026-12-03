@@ -143,6 +143,11 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Attributes::is_empty")]
     #[ts(as = "Option<Attributes>", optional)]
     pub attributes: Attributes,
+    /// A waiting Run's place in the queue (API 0.46), `1` for the next to
+    /// leave it, counted over every Run; absent for any other Run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub queue_rank: Option<u32>,
 }
 
 /// The header of `GET /runs` that gives how many Runs the query keeps, before
@@ -192,6 +197,8 @@ impl Runs {
         };
         // #588 / ADR-0069 §4: a child awaiting its user lifts its parent on read.
         child_awaiting::overlay(&mut summaries);
+        // API 0.46: the queue of the waiting Runs, over every Run.
+        let mut ranks = crate::application::run_queue::queue_ranks(&summaries);
         // Over every Run, before the reads the Actor may not see are dropped.
         let mut roots = run_root::root_run_ids(
             summaries
@@ -248,6 +255,7 @@ impl Runs {
                     None => (None, None),
                 };
                 RunListEntry {
+                    queue_rank: ranks.remove(&summary.run_id),
                     run_id: summary.run_id,
                     pipeline_name: summary.pipeline_name,
                     status: summary.status,

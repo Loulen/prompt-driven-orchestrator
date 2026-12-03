@@ -28,7 +28,7 @@ use crate::test_extension::{Control, Refusal, TestExtension};
 pub(crate) const PIPELINE: &str = "two-on-runner";
 
 /// `start → a → b → end`, both scripts.
-const YAML: &str = r#"name: two-on-runner
+pub(crate) const YAML: &str = r#"name: two-on-runner
 version: "1.0"
 nodes:
   - id: start

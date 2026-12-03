@@ -118,6 +118,20 @@ impl Runs {
     }
 }
 
+/// The create path's name_hint discipline, reconstructed from the projected
+/// state: a placeholder name still carries its rename instruction, a named
+/// Run is left alone, and a nameless Run derives from its input.
+pub(crate) fn name_hint_of(run_state: &RunState) -> RunNameHint {
+    match run_state.name.as_deref() {
+        Some(name) if name.starts_with("Untitled run") => RunNameHint::Placeholder,
+        Some(_) => RunNameHint::UserProvided,
+        None => match run_state.input.as_deref() {
+            Some(input) if !input.trim().is_empty() => RunNameHint::DeriveFromInput,
+            _ => RunNameHint::Placeholder,
+        },
+    }
+}
+
 /// Make sure the Run's Pipeline Manager session is up, spawning it on demand
 /// (manager on demand; #750 reuses it for "send to manager"), started by
 /// `actor`, whose gesture asks for it (CORE-61). A manager this call spawns
@@ -145,6 +159,15 @@ pub async fn ensure_run_manager(
     if runner.session_alive(&session_name) {
         return Ok(false);
     }
+    // API 0.46: nothing of a waiting Run starts before a Runner takes it.
+    if run_state.status == crate::domain::state::RunStatus::WaitingForRunner {
+        return Err((
+            StatusCode::CONFLICT,
+            serde_json::json!({
+                "error": "this run waits for a Runner: nothing starts before a Runner takes it"
+            }),
+        ));
+    }
 
     // The manager works in the Run's worktree; an archived/cleaned Run has none
     // left, and a session spawned into a dead cwd would only fail at tmux.
@@ -162,14 +185,7 @@ pub async fn ensure_run_manager(
     // state: a placeholder name still carries its rename instruction, a named
     // Run is left alone, and a nameless Run derives from its input. The FIRST
     // start (manual or automatic) names the Run best-effort, exactly as before.
-    let name_hint = match run_state.name.as_deref() {
-        Some(name) if name.starts_with("Untitled run") => RunNameHint::Placeholder,
-        Some(_) => RunNameHint::UserProvided,
-        None => match run_state.input.as_deref() {
-            Some(input) if !input.trim().is_empty() => RunNameHint::DeriveFromInput,
-            _ => RunNameHint::Placeholder,
-        },
-    };
+    let name_hint = name_hint_of(run_state);
 
     spawn_manager_session(
         state,

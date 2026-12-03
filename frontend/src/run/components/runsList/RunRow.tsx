@@ -19,6 +19,7 @@ import { useAppearancePreview, useElementMarks, useElementShown } from "../../..
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
 import { useRowArchiving } from "../../store/runsList/archivingRuns";
 import { rowStatus } from "../../model/runStatusWord";
+import { waitingLine } from "../../model/runStatus";
 
 /** What a row reads of the Runs tab's state. */
 export type RunRowPane = Pick<
@@ -310,7 +311,12 @@ export default function RunRow({
       </span>
       {(secondLine || ghostLine) && (
         <span className="lp-l2">
-          {pipelineMarks && (
+          {/* API 0.46: a waiting Run says its place in the queue instead. */}
+          {pipelineMarks && run.status === "waiting_for_runner" ? (
+            <span className="lp-pipe" title={run.pipeline_name} data-testid="run-queue-place" {...pipelineMarks}>
+              {waitingLine(run.queue_rank)}
+            </span>
+          ) : pipelineMarks && (
             <span className="lp-pipe" title={run.pipeline_name} data-testid="run-pipeline-name" {...pipelineMarks}>
               <Highlighted text={run.pipeline_name} hits={hits?.pipeline} />
             </span>

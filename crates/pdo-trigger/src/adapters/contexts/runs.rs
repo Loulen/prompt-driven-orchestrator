@@ -13,7 +13,11 @@ use pdo_run::Runs;
 use pdo_workspace::domain::provisioning::ProvisioningRules;
 use tracing::warn;
 
-use crate::application::ports::{BoxFuture, RunFromTrigger, TriggerProjects, TriggerRuns};
+use pdo_run::application::run_queue::RUN_REFUSED;
+
+use crate::application::ports::{
+    BoxFuture, RunFromTrigger, RunNotStarted, TriggerProjects, TriggerRuns,
+};
 use crate::domain::trigger::Trigger;
 
 /// The Runs of the run context.
@@ -40,17 +44,25 @@ impl TriggerRuns for RunsOfTriggers {
         })
     }
 
-    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, String>> {
+    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, RunNotStarted>> {
         Box::pin(async move {
             // `start_run` stamps the Run with its `created_by`, the Trigger,
             // before its first Node.
             match self.0.start_run(request(fire), Vec::new(), None).await {
                 Ok(run_id) => Ok(run_id),
-                Err((_, body)) => Err(body
-                    .get("error")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("run creation failed")
-                    .to_string()),
+                Err((_, body)) => {
+                    let reason = body
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("run creation failed")
+                        .to_string();
+                    // API 0.46: the Runner provider refused it.
+                    Err(if body["code"] == RUN_REFUSED {
+                        RunNotStarted::refused(reason)
+                    } else {
+                        RunNotStarted::error(reason)
+                    })
+                }
             }
         })
     }

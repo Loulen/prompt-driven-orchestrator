@@ -54,6 +54,11 @@
 //!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
 //!   the embedded Runner. Kill the child (`pgrep -f runner_child`) to lose it.
 //!   Unset, every Run stays on the embedded Runner.
+//!   Set or not (API 0.46), `PUT /ext/test/runners {"answer": "wait"}` has
+//!   every new Run wait for a Runner, `{"answer": "refuse", "reason": …,
+//!   "remedy": …}` refuses it, `{"answer": "runner"}` goes back to the above;
+//!   `POST /ext/test/runners/place-freed` signals that a place freed, and the
+//!   waiting Runs are asked again, oldest first.
 //!
 //! Its Destinations de bug report (API 0.28): « Test inbox » (accepts the
 //! prompts) and « Test board »; a report sent there is readable at `GET

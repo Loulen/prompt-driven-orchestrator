@@ -6,6 +6,7 @@ import { humanizeCron } from "../model/cronPresets";
 import { NOT_SCHEDULED_HINT, fireRefusalOf, formatFireTs, lastOutcomeTooltip, outcomeTone, overlapLabel } from "../model/outcome";
 import { tildify } from "../../lib/homePath";
 import FireHistory from "./triggerDetail/FireHistory";
+import LastFireRefused from "./triggerDetail/LastFireRefused";
 import GuardSection from "./triggerDetail/GuardSection";
 import ExtensionDetailTab from "../../shared/extensions/ExtensionDetailTab";
 import { useDetailTabs } from "../../shared/extensions/catalogue";
@@ -198,6 +199,7 @@ export default function TriggerDetailPanel({
           <span className="tg-suspended__word">Suspended · does not fire</span>
         </div>
       )}
+      {trigger.last_outcome === "refused" && <LastFireRefused triggerId={trigger.id} refreshKey={refreshKey} />}
 
       {tabs.length > 0 && (
         <div className="d-tabs tg-detail__tabs" role="tablist" aria-label="Trigger">

@@ -13,6 +13,7 @@ use pdo_skill::domain::selection::SkillRef;
 use pdo_workspace::domain::branches::FetchError;
 
 use crate::domain::fire_decision::GuardResult;
+use crate::domain::fire_outcome::OutcomeFilter;
 use crate::domain::trigger::{FireRecord, NewTrigger, Trigger, TriggerFire, UpdateTrigger};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -54,8 +55,13 @@ pub trait TriggerRepository: Send + Sync {
     ) -> BoxFuture<'a, Stored<()>>;
     /// Record a fire of `id` and roll its outcome up onto the Trigger.
     fn record_fire<'a>(&'a self, id: &'a str, record: &'a FireRecord) -> BoxFuture<'a, Stored<()>>;
-    /// The recent fires of `id`, newest first.
-    fn fires<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Stored<Vec<TriggerFire>>>;
+    /// The recent fires of `id` the filter keeps, newest first; the cap on
+    /// how many applies after the filter.
+    fn fires<'a>(
+        &'a self,
+        id: &'a str,
+        filter: &'a OutcomeFilter,
+    ) -> BoxFuture<'a, Stored<Vec<TriggerFire>>>;
 }
 
 /// Runs a guard command: `sh -c`, in `cwd`, with `env` added to its

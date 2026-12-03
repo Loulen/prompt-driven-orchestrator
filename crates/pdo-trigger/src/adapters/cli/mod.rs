@@ -119,6 +119,11 @@ pub enum TriggerAction {
     /// when, how (`manual`, `cron`), the outcome, the Run, the reason.
     Fires {
         id: String,
+        /// Keep only these outcomes, comma-separated (`fired,error`): fired,
+        /// skipped-overlap, skipped-suspended, guard-exit-nonzero, guard-error,
+        /// error.
+        #[arg(long, value_name = "OUTCOMES")]
+        outcome: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -270,9 +275,13 @@ pub fn run_trigger(action: TriggerAction) -> Result<()> {
         }
         TriggerAction::Pause { id, all, json } => switch(&daemon, id, all, true, json)?,
         TriggerAction::Resume { id, all, json } => switch(&daemon, id, all, false, json)?,
-        TriggerAction::Fires { id, json } => {
+        TriggerAction::Fires { id, outcome, json } => {
             let fires = daemon
-                .get(&format!("/triggers/{}/fires", segment(&id)))?
+                .get(&format!(
+                    "/triggers/{}/fires?{}",
+                    segment(&id),
+                    fires_query(outcome.as_deref())
+                ))?
                 .ok()?
                 .json()?;
             if json {
@@ -363,4 +372,23 @@ fn switch(daemon: &Daemon, id: Option<String>, all: bool, pause: bool, json: boo
     // the global switch's word (CORE-232).
     done(&trigger, json, if pause { "disabled" } else { "enabled" });
     Ok(())
+}
+
+/// The query of `/triggers/{id}/fires`: the outcomes to keep, when some are
+/// given.
+fn fires_query(outcome: Option<&str>) -> String {
+    outcome
+        .map(|outcome| format!("outcome={}", segment(outcome)))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fires_query;
+
+    #[test]
+    fn the_fires_query_carries_the_outcomes_only_when_given() {
+        assert_eq!(fires_query(None), "");
+        assert_eq!(fires_query(Some("fired,error")), "outcome=fired%2Cerror");
+    }
 }

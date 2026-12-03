@@ -1,9 +1,11 @@
 import { Fragment, useState } from "react";
-import { ChevronDown, ChevronRight, Clock, Hand } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, Hand, X } from "lucide-react";
 import type { TriggerFire } from "../../../shared/generated/TriggerFire";
-import { Section } from "../../../shared/ui/kit";
+import { Button, Section, type Icon, type SelectOption } from "../../../shared/ui/kit";
+import { MultiSelect } from "../../../shared/ui/kit/MultiSelect";
 import { ToneIcon } from "../../../shared/ui/kit/tone";
-import { formatFireTs, outcomeTone, outcomeWord } from "../../model/outcome";
+import { FIRE_OUTCOMES, formatFireTs, outcomeTone, outcomeWord, type FireOutcome } from "../../model/outcome";
+import { useFireOutcomeFilter } from "../../store/fireOutcomeFilter";
 import { useTriggerFires } from "../../store/useTriggerFires";
 import GuardOutput from "../GuardOutput";
 
@@ -12,6 +14,10 @@ import GuardOutput from "../GuardOutput";
  * it fire last night?". Each row: the outcome's icon, when, how (the schedule
  * or Run now), the outcome and its reason, the Run it created, the guard's
  * exit code; a guard that skipped unfolds its output.
+ *
+ * The « Outcome » menu of its head keeps only some outcomes, filtered by the
+ * daemon before its cap of 200 rows; the choice is this browser's, the same
+ * for every Trigger. The count is the rows shown.
  */
 export default function FireHistory({
   triggerId,
@@ -22,18 +28,31 @@ export default function FireHistory({
   refreshKey?: number;
   onSelectRun: (runId: string) => void;
 }) {
-  const { fires, loading } = useTriggerFires(triggerId, refreshKey);
+  const [outcomes, setOutcomes] = useFireOutcomeFilter();
+  const { fires, loading, stale } = useTriggerFires(triggerId, outcomes, refreshKey);
 
   return (
-    <Section title="Fires" count={loading ? undefined : fires.length} flush>
+    <Section
+      title="Fires"
+      count={loading ? undefined : fires.length}
+      aside={<OutcomeFilter values={outcomes} onChange={setOutcomes} />}
+      flush
+    >
       {loading ? (
         <div className="d-empty--row tg-empty">Loading…</div>
+      ) : fires.length === 0 && outcomes.length > 0 ? (
+        <div className="d-empty--row tg-empty" data-testid="fire-history-filtered-empty" data-stale={stale || undefined}>
+          <span className="d-empty__t">No fire matches the filter</span>
+          <Button size="sm" tone="ghost" icon={X} onClick={() => setOutcomes([])} data-testid="fire-history-clear-filter">
+            Clear filter
+          </Button>
+        </div>
       ) : fires.length === 0 ? (
-        <div className="d-empty--row tg-empty" data-testid="fire-history-empty">
+        <div className="d-empty--row tg-empty" data-testid="fire-history-empty" data-stale={stale || undefined}>
           No fire
         </div>
       ) : (
-        <table className="tg-fires" data-testid="fire-history">
+        <table className="tg-fires" data-testid="fire-history" data-stale={stale || undefined}>
           <thead>
             <tr>
               <th aria-label="Outcome icon" />
@@ -52,6 +71,41 @@ export default function FireHistory({
         </table>
       )}
     </Section>
+  );
+}
+
+/** Each outcome's tone icon, as the kit's menus take an icon. */
+const OUTCOME_ICONS = Object.fromEntries(
+  FIRE_OUTCOMES.map((o) => {
+    const OutcomeIcon = ({ size }: { size?: number | string }) => (
+      <ToneIcon tone={outcomeTone(o) ?? "skipped"} size={typeof size === "number" ? size : undefined} />
+    );
+    OutcomeIcon.displayName = `OutcomeIcon(${o})`;
+    return [o, OutcomeIcon];
+  }),
+) as Record<FireOutcome, Icon>;
+
+const OUTCOME_OPTIONS: SelectOption<FireOutcome>[] = FIRE_OUTCOMES.map((o) => ({
+  value: o,
+  label: outcomeWord(o),
+  icon: OUTCOME_ICONS[o],
+}));
+
+/** The « Outcome » menu: the six outcomes; none ticked is every outcome. */
+function OutcomeFilter({ values, onChange }: { values: FireOutcome[]; onChange: (values: FireOutcome[]) => void }) {
+  return (
+    <span className="tg-outcome-filter" data-testid="fire-outcome-filter">
+      <MultiSelect
+        size="sm"
+        align="end"
+        label="Outcome"
+        plural="outcomes"
+        all="All outcomes"
+        values={values}
+        options={OUTCOME_OPTIONS}
+        onChange={onChange}
+      />
+    </span>
   );
 }
 

@@ -21,6 +21,7 @@ use pdo_trigger::application::ports::{
     TriggerSettings, TriggerSkills,
 };
 use pdo_trigger::domain::fire_decision::GuardResult;
+use pdo_trigger::domain::fire_outcome::OutcomeFilter;
 use pdo_trigger::domain::trigger::{FireRecord, NewTrigger, Trigger, TriggerFire, UpdateTrigger};
 use pdo_trigger::{Triggers, TriggersOptions, TriggersPorts};
 use pdo_workspace::domain::branches::FetchError;
@@ -222,8 +223,14 @@ impl TriggerRepository for InMemoryTriggers {
         ready(Ok(()))
     }
 
-    fn fires<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Stored<Vec<TriggerFire>>> {
-        ready(Ok(self.fires_of(id)))
+    fn fires<'a>(
+        &'a self,
+        id: &'a str,
+        filter: &'a OutcomeFilter,
+    ) -> BoxFuture<'a, Stored<Vec<TriggerFire>>> {
+        let mut fires = self.fires_of(id);
+        fires.retain(|f| filter.keeps(&f.outcome));
+        ready(Ok(fires))
     }
 }
 

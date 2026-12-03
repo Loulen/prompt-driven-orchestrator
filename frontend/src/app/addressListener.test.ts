@@ -3,7 +3,7 @@
 // and a traversal of the history fire `popstate`, then `hashchange`): the
 // second is an echo of the first, which the links already followed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listenToAddress } from "./addressListener";
+import { arrivedFrom, listenToAddress } from "./addressListener";
 
 let stop: () => void = () => {};
 
@@ -13,8 +13,8 @@ beforeEach(() => {
 
 afterEach(() => stop());
 
-function hashChange(newURL?: string): HashChangeEvent {
-  return new HashChangeEvent("hashchange", newURL === undefined ? {} : { newURL });
+function hashChange(newURL?: string, oldURL?: string): HashChangeEvent {
+  return new HashChangeEvent("hashchange", { ...(newURL === undefined ? {} : { newURL }), ...(oldURL === undefined ? {} : { oldURL }) });
 }
 
 describe("listenToAddress", () => {
@@ -59,5 +59,27 @@ describe("listenToAddress", () => {
     window.dispatchEvent(new PopStateEvent("popstate"));
     window.dispatchEvent(hashChange());
     expect(follow).not.toHaveBeenCalled();
+  });
+});
+
+describe("arrivedFrom", () => {
+  it("tells the address the browser last left for a hash, a node's link included", () => {
+    const base = window.location.origin + "/";
+    window.dispatchEvent(hashChange(`${base}#/pipelines/delivery`, `${base}#/runs/r-1/nodes/work`));
+    expect(arrivedFrom("#/pipelines/delivery")).toBe("#/runs/r-1/nodes/work");
+    window.dispatchEvent(hashChange(`${base}#/pipelines/delivery`, `${base}#/runs/r-2`));
+    expect(arrivedFrom("#/pipelines/delivery")).toBe("#/runs/r-2");
+  });
+
+  it("says nothing of a hash no move reached", () => {
+    expect(arrivedFrom("#/pipelines/never")).toBeNull();
+  });
+
+  it("keeps what it knew through a move dispatched without its URLs", () => {
+    const base = window.location.origin + "/";
+    window.dispatchEvent(hashChange(`${base}#/pipelines/kept`, `${base}#/runs/r-3`));
+    window.history.replaceState(null, "", "#/pipelines/kept");
+    window.dispatchEvent(hashChange());
+    expect(arrivedFrom("#/pipelines/kept")).toBe("#/runs/r-3");
   });
 });

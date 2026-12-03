@@ -39,10 +39,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Pipeline by link: `#/pipelines/<name>` opens the Pipeline's template with Pipeline info, from the
   address bar, a markdown link or an extension; the open page and Stats close. Followed from a
   screen of the app, "Back to <screen>" leads the editor's toolbar and returns to it ("Back to
-  <tab>" from an extension's tab of Stats, reopened through its deep link over the Run or the home
-  it was open on; "Back" alone from a core tab of Stats; from a Run's view, that Run selected
-  again, as with the browser's Back). Once the Pipeline opens, its own address `#/pipelines/<scope>/<id>` takes the
-  link's place, in the same history entry. A name the library does not hold shows the warning
+  <tab>" from an extension's tab of Stats, reopened through its deep link over the Run, the node or
+  the home it was open on, however the link was followed; "Back" alone from a core tab of Stats;
+  from a Run's view, that Run selected again, as with the browser's Back). Once the Pipeline opens,
+  its own address `#/pipelines/<scope>/<id>` takes the link's place, in the same history entry. A name the library does not hold shows the warning
   toast "Pipeline not found" and the screen stays, its address too.
 - Extension UI: `@pdo/extension-ui` writes that link, `pipelineLink(name)` (since 0.45), the name
   percent-encoded, and says whether the library still holds the Pipeline, `usePipelineKnown(name)`.

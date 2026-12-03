@@ -11,7 +11,7 @@ import { addressShows, addressUnder } from "./selection";
 import { takeFollowedFrom } from "../shared/extensions/linkFollowed";
 import { restorePipelineReturn, showPendingScreen, usePipelineLinkReturn } from "../shared/extensions/pipelineLinkReturn";
 import { showToast } from "../shared/ui/toast";
-import { listenToAddress } from "./addressListener";
+import { arrivedFrom, listenToAddress } from "./addressListener";
 
 /**
  * Follow the deep links toward a Pipeline of the library by its name
@@ -52,7 +52,7 @@ export function usePipelineLink(
       if (name === null) {
         // « Back » (or any other link) left the Pipeline: its way back is
         // gone, the screen it was followed from shows again.
-        if (fromApp) restorePipelineReturn();
+        if (fromApp) restorePipelineReturn(arrivedFrom);
         return;
       }
       const attempt = ++latest;
@@ -61,6 +61,8 @@ export function usePipelineLink(
       // The entry the link was followed from: « Back » shows its screen again there only.
       const followedFrom = takeFollowedFrom();
       const at = followedFrom ?? addressRef.current();
+      // Not followed by the app: the browser tells where it came from, once it announces the move.
+      const followedLink = followedFrom === null ? window.location.hash : undefined;
       let found: PipelineListEntry | null = null;
       let failure: { title: string; message: string } | null = null;
       try {
@@ -95,7 +97,7 @@ export function usePipelineLink(
           .then(() => {
             requestInfoTab("info");
             usePipelineLinkReturn.setState({
-              back: fromApp ? { tabId: pipeline.id, label: screen?.label ?? null, link: screen?.link ?? null, from, at } : null,
+              back: fromApp ? { tabId: pipeline.id, label: screen?.label ?? null, link: screen?.link ?? null, from, at, followedLink } : null,
             });
           });
       });

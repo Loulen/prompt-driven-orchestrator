@@ -15,6 +15,13 @@
 
 let poppedTo: string | null = null;
 const echoes = new WeakSet<Event>();
+/** The address each of the last addresses reached was left for, by the browser's own moves (`hashchange`). */
+const arrivals = new Map<string, string>();
+const ARRIVALS_KEPT = 20;
+
+function hashOf(url: string): string {
+  return new URL(url).hash;
+}
 
 if (typeof window !== "undefined") {
   window.addEventListener("popstate", () => {
@@ -25,6 +32,12 @@ if (typeof window !== "undefined") {
     if (!event.newURL) return;
     if (event.newURL === poppedTo) echoes.add(event);
     poppedTo = null;
+    if (event.oldURL) {
+      const to = hashOf(event.newURL);
+      arrivals.delete(to);
+      arrivals.set(to, hashOf(event.oldURL));
+      if (arrivals.size > ARRIVALS_KEPT) arrivals.delete(arrivals.keys().next().value as string);
+    }
   });
 }
 
@@ -39,4 +52,13 @@ export function listenToAddress(follow: (event: Event) => void): () => void {
     window.removeEventListener("hashchange", onMove);
     window.removeEventListener("popstate", onMove);
   };
+}
+
+/**
+ * The address the browser last left for `hash` (a link followed by an
+ * `<a href>` or `location.hash`, which the app did not follow itself and whose
+ * `popstate` does not say where it came from): `null` when no move reached it.
+ */
+export function arrivedFrom(hash: string): string | null {
+  return arrivals.get(hash) ?? null;
 }

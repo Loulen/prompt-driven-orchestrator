@@ -31,7 +31,17 @@ export interface PipelineLinkWayBack {
   from?: string | null;
   /** The address of the entry the link was followed from: the screen comes back there only. */
   at?: string;
+  /**
+   * The link's own address, when the app did not follow it (an `<a href>`,
+   * `location.hash`): the entry it was followed from is then the one the
+   * browser left for it (`arrivedFrom`), `at` (the Sélection's address) when
+   * the browser did not say.
+   */
+  followedLink?: string;
 }
+
+/** The address the browser last left for `hash`, `null` when it did not say. */
+export type ArrivedFrom = (hash: string) => string | null;
 
 /** A screen a Pipeline link can return to: its label, and the deep link that shows it again. */
 export interface LinkedScreen {
@@ -82,8 +92,9 @@ export function forgetPipelineReturn(): void {
 /**
  * The history left the Pipeline a link opened from the app (« Back », the
  * browser's Back, or any other link): forget the way back and, on the entry
- * the link was followed from (`at`), show again the screen it was followed
- * from. The entry reached holds the Sélection's
+ * the link was followed from (`at`; for a link the browser followed, the
+ * address it left for the link, `arrivedFrom`: a node's link under Stats
+ * included), show again the screen it was followed from. The entry reached holds the Sélection's
  * address (ADR « l'adresse suit la Sélection »), whose own route selects it
  * again (the Run, the other template, the home). A screen declared with its
  * link (Stats on an extension's tab) keeps nothing in the URL: it is left
@@ -92,14 +103,15 @@ export function forgetPipelineReturn(): void {
  * holding no link while the template still covers it (a document's tab, which
  * has no address) shows that tab again, or the Run's through its deep link.
  */
-export function restorePipelineReturn(): void {
+export function restorePipelineReturn(arrivedFrom: ArrivedFrom): void {
   const { back, returning } = usePipelineLinkReturn.getState();
   const way = returning ?? back;
   forgetPipelineReturn();
   if (!way) return;
   const at = window.location.hash;
   // Another link followed from the template, or « Forward »: not the way back.
-  if (way.at !== undefined && at !== way.at) return;
+  const entry = (way.followedLink !== undefined ? arrivedFrom(way.followedLink) : null) ?? way.at;
+  if (entry !== undefined && at !== entry) return;
   const edit = useEditStore.getState();
   if (at === "" && edit.activeTabId === way.tabId) {
     const tab = way.from && way.from !== way.tabId ? edit.openTabs.find((t) => t.id === way.from) : undefined;

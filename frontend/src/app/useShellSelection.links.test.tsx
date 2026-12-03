@@ -225,6 +225,23 @@ describe("« Back to <tab> » from a Pipeline a link opened on Stats", () => {
     expect(window.location.hash).toBe("");
   });
 
+  it("over a node, the Pipeline's link followed by the browser (`location.hash`, an `<a href>`): shows Stats again over the node", async () => {
+    await mountOn("/#/runs/r-1/nodes/work", RUN_TAB);
+    await follow(STATS_LINK);
+    expect(window.location.hash).toBe("#/runs/r-1/nodes/work");
+    act(() => {
+      window.location.hash = "#/pipelines/delivery";
+    });
+    await settle();
+    const back = await screen.findByRole("button", { name: "Back to Test stats" });
+    fireEvent.click(back);
+    await waitFor(() => expect(screen.getByTestId("stats")).toHaveTextContent("foo/bar"));
+    await settle();
+    expect(screen.getByTestId("stats")).toHaveTextContent("foo/bar");
+    expect(useEditStore.getState().activeTabId).toBe("__run__r-1");
+    expect(window.location.hash).toBe("#/runs/r-1/nodes/work");
+  });
+
   it("the browser's Back does the same", async () => {
     await mountOn("/#/runs/r-1", RUN_TAB);
     await follow(STATS_LINK);
@@ -253,6 +270,37 @@ describe("« Back to <tab> » from a Pipeline a link opened on Stats", () => {
     await follow("#/pipelines/delivery");
     await screen.findByRole("button", { name: "Back to Test stats" });
     await follow("#/runs/r-1/nodes/work");
+    expect(useEditStore.getState().activeTabId).toBe("__run__r-1");
+    expect(screen.queryByTestId("stats")).toBeNull();
+  });
+});
+
+describe("« Back to <tab> » when the browser followed the Pipeline's link (`location.hash`)", () => {
+  async function followByBrowser(link: string) {
+    act(() => {
+      window.location.hash = link;
+    });
+    await settle();
+  }
+
+  it("is forgotten once the person chose another Sélection", async () => {
+    await mountOn("/#/runs/r-1/nodes/work", RUN_TAB);
+    await follow(STATS_LINK);
+    await followByBrowser("#/pipelines/delivery");
+    await screen.findByRole("button", { name: "Back to Test stats" });
+    fireEvent.click(screen.getByTestId("home"));
+    await settle();
+    await follow("#/runs/r-1/nodes/work");
+    expect(useEditStore.getState().activeTabId).toBe("__run__r-1");
+    expect(screen.queryByTestId("stats")).toBeNull();
+  });
+
+  it("does not follow another link left from the template", async () => {
+    await mountOn("/#/runs/r-1/nodes/work", RUN_TAB);
+    await follow(STATS_LINK);
+    await followByBrowser("#/pipelines/delivery");
+    await screen.findByRole("button", { name: "Back to Test stats" });
+    await followByBrowser("#/runs/r-1");
     expect(useEditStore.getState().activeTabId).toBe("__run__r-1");
     expect(screen.queryByTestId("stats")).toBeNull();
   });

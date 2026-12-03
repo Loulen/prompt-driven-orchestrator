@@ -215,6 +215,27 @@ describe("Viewer", () => {
       expect(isDisabled("viewer-zoom-out")).toBe(true);
     });
 
+    it("keeps the focus in the Visionneuse when the focused button turns disabled", () => {
+      render(<Viewer visuals={images("/a.png")} index={0} onClose={() => {}} />);
+      fireEvent.click(screen.getByTestId("viewer-zoom-in"));
+      const fit = screen.getByTestId("viewer-fit");
+      fit.focus();
+      fireEvent.click(fit);
+      expect(isDisabled("viewer-fit")).toBe(true);
+      expect(document.activeElement).toBe(screen.getByTestId("viewer"));
+    });
+
+    it("takes the focus back when the browser drops it on the body as Zoom out turns disabled", () => {
+      render(<Viewer visuals={images("/a.png")} index={0} onClose={() => {}} />);
+      fireEvent.click(screen.getByTestId("viewer-zoom-in"));
+      // Chrome blurs a focused button that turns disabled: the focus lands on <body>.
+      (document.activeElement as HTMLElement).blur();
+      expect(document.activeElement).toBe(document.body);
+      fireEvent.click(screen.getByTestId("viewer-zoom-out"));
+      expect(isDisabled("viewer-zoom-out")).toBe(true);
+      expect(document.activeElement).toBe(screen.getByTestId("viewer"));
+    });
+
     it("caps the zoom at 8 × the fitted view", () => {
       render(<Viewer visuals={images("/a.png")} index={0} onClose={() => {}} />);
       for (let i = 0; i < 20; i++) fireEvent.click(screen.getByTestId("viewer-zoom-in"));

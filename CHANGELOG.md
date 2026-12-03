@@ -23,7 +23,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   It opens fitted to the screen within a 48 px margin, never past the image's natural size, at any
   UI scale (100 % is one screen pixel per image pixel), and comes back fitted on every change of
   image; zoom out stops at the fitted view, zoom in at 8 ×. **Breaking** (behaviour): a click on the image no longer closes it; Escape, ✕ or
-  a click on the backdrop made without dragging do, and the focus goes back to the opener.
+  a click on the backdrop made without dragging do, and the focus goes back to the opener (the images
+  of an `image` / `image_list` output and of a markdown output are now buttons, reachable with Tab).
 
 ## 2.106.0
 

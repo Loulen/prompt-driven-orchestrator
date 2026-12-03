@@ -428,6 +428,52 @@ describe("MarkdownArtifactModal", () => {
       expect(screen.getByTestId("viewer-image").getAttribute("src")).toContain("a.png");
     });
 
+    it("gives the focus back to the gallery image that opened the Visionneuse", () => {
+      render(
+        <MarkdownArtifactModal
+          runId="run-1"
+          portName="diagrams"
+          portType="image_list"
+          source={{
+            kind: "static",
+            files: [
+              makeFile("artifacts/node/iter-1/diagrams/a.png"),
+              makeFile("artifacts/node/iter-1/diagrams/b.jpg"),
+            ],
+          }}
+          onClose={() => {}}
+        />,
+      );
+
+      const opener = screen.getByRole("button", { name: "Open b.jpg" });
+      opener.focus();
+      fireEvent.click(opener);
+      expect(screen.getByTestId("viewer-counter").textContent).toBe("2 of 2");
+      fireEvent.keyDown(window, { key: "Escape" });
+
+      expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it("gives the focus back to the single image that opened the Visionneuse", () => {
+      render(
+        <MarkdownArtifactModal
+          runId="run-1"
+          portName="screenshot"
+          portType="image"
+          source={{ kind: "static", files: [makeFile("artifacts/node/iter-1/screenshot/capture.png")] }}
+          onClose={() => {}}
+        />,
+      );
+
+      const opener = screen.getByRole("button", { name: "Open capture.png" });
+      opener.focus();
+      fireEvent.click(opener);
+      fireEvent.keyDown(window, { key: "Escape" });
+
+      expect(document.activeElement).toBe(opener);
+    });
+
     it("opens the Visionneuse when the single image viewer is clicked", () => {
       render(
         <MarkdownArtifactModal

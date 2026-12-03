@@ -3,6 +3,7 @@ import type { Components } from "react-markdown";
 import type { Element } from "hast";
 import MermaidDiagram from "../../../shared/ui/MermaidDiagram";
 import MarkdownLink from "../../../shared/markdown/MarkdownLink";
+import ZoomButton from "./ZoomButton";
 
 /**
  * The markdown overrides of the artifact viewer: external links open a new tab,
@@ -25,12 +26,9 @@ export function useMarkdownComponents(
       img: ({ src, alt }) => {
         const url = typeof src === "string" ? src : undefined;
         return (
-          // A button, so the image takes the focus and gets it back when the
-          // Visionneuse closes.
-          <button
-            type="button"
-            className="cursor-zoom-in rounded border-0 bg-transparent p-0"
-            aria-label={alt ? `Open ${alt}` : "Open image"}
+          <ZoomButton
+            name={alt || undefined}
+            className="rounded"
             onClick={() => {
               // A markdown-embedded <img> is rendered in isolation by
               // react-markdown — there is no collected list to page through, so it
@@ -39,7 +37,7 @@ export function useMarkdownComponents(
             }}
           >
             <img src={url} alt={alt ?? ""} className="rounded transition-opacity hover:opacity-90" />
-          </button>
+          </ZoomButton>
         );
       },
       // A ```mermaid fenced block parses to

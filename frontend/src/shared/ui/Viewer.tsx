@@ -107,6 +107,16 @@ export default function Viewer({ visuals, index, onClose }: Props) {
     };
   }, []);
 
+  // A focused button that turns disabled (Fit, Zoom out at the floor, a
+  // chevron at an end) drops the focus out of the dialog: take it back.
+  useEffect(() => {
+    const active = document.activeElement;
+    const disabledInside =
+      active instanceof HTMLButtonElement && active.disabled && !!dialog.current?.contains(active);
+    const dropped = active === document.body || disabledInside;
+    if (dropped) dialog.current?.focus({ preventScroll: true });
+  }, [canZoomIn, canZoomOut, isFit, hasPrev, hasNext]);
+
   const dismiss = useStageDismiss(onClose);
   const percent = Math.round(t.k * 100);
 

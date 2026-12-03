@@ -190,6 +190,7 @@ export default function ProjectsPanel({
 
       {confirmDelete && (
         <ConfirmDialog
+          frameKey="project-confirm"
           title={`Delete project ${confirmDelete.name}?`}
           consequence="Runs keep it, marked deleted"
           target={`${confirmDelete.members.length} repositor${confirmDelete.members.length === 1 ? "y stays" : "ies stay"} on disk`}

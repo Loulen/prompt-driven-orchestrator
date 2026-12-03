@@ -245,6 +245,7 @@ export default function ProjectEditModal({
   const memberCount = checked.size;
   return (
     <Modal
+      frameKey="project-edit"
       size="l"
       icon={<FolderGit2 size={14} strokeWidth={1.5} className="ln-faint" aria-hidden />}
       title={

@@ -14,6 +14,19 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Modals: every modal of the kit, the core's and the extensions', resizes by its edges and corners
+  (centred, within the window), expands to the window with a 16 px margin (the button left of ✕,
+  or a double-click on the title bar), and zooms its body from 50 to 200 % (− % + in the title
+  bar, a % chip on a narrow modal, Ctrl+wheel, Ctrl+= / − / 0 while the focus is in it). Size,
+  expanded state and zoom are remembered per kind of modal, in this browser. A large modal (the
+  bug report, a Projet's edit) opens at min(1280px, 85 % of the window) instead of 680 px.
+- Extension UI API: `Modal` and `ConfirmDialog` carry these gestures by default and gain two
+  optional props: `gestures={false}` to remove them, `frameKey` to name the kind of modal for the
+  memory (default: the `data-testid`; neither: not remembered). `size="l"` opens at the reading
+  width. The kit's cadre de modale (`useModalFrame`) frames any other dialog of the core.
+
 ## 2.106.0
 
 - Stats by link: `#/ext/<extension>/stats/tab/<path>` opens Stats on the extension's tab, period

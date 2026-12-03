@@ -1,0 +1,15 @@
+# Le Status icon est un engrenage générique, distinct de celui d'Acogni
+
+Amende ADR-0103 : l'engrenage n'est plus réservé à la Marque et à Settings.
+
+Le **Status icon** d'un Run, d'un nœud ou d'un Trigger est un **engrenage** : quelque chose qui s'exécute. La **forme du statut** s'inscrit au centre de l'engrenage, à la place du moyeu : une coche pour terminé, un point d'interrogation pour en attente de l'utilisateur, une croix pour échoué, etc. Running garde l'engrenage avec son moyeu et **tourne**, lentement ; un engrenage vide et immobile dit qu'un nœud n'a pas encore démarré. La forme porte toujours le statut ; la couleur des tonalités de statut et la Palette daltonienne ne changent pas, et sous `prefers-reduced-motion` rien ne tourne. Une forme fixe d'Extension (statut de ce qui n'est pas un Run : à faire, en cours, en revue, terminé) garde son cercle : l'engrenage est réservé à ce qui s'exécute.
+
+L'engrenage du Status icon est **générique** (le `Cog` de lucide). L'engrenage d'**Acogni**, avec son triangle rubis, reste le logo de l'éditeur et l'icône de Settings, et ne sert à rien d'autre.
+
+## Considered Options
+
+- **Le contour de l'engrenage d'Acogni, sans son triangle** : tous les statuts de la barre et des listes auraient ressemblé à l'icône de Settings et au logo. Un logo répété sur chaque ligne n'est plus un logo.
+- **Un engrenage dessiné pour PDO** : un dessin à maintenir à toutes les tailles sans rien apporter par rapport à un engrenage générique.
+- **Running en rubis, comme la maquette** : rubis se lit comme échoué et comme le triangle de Settings, et l'accent change avec le Thème. Les tonalités de statut restent celles de la palette.
+- **Seul running en engrenage** : deux familles de glyphes (engrenage, cercles) pour une même correspondance statut -> glyphe.
+- **Tout ce qui tourne en engrenage** (spinners d'opération et de chargement) : un retour d'opération n'est pas un statut. L'engrenage dirait « un Run s'exécute » sur un bouton qui enregistre un formulaire.

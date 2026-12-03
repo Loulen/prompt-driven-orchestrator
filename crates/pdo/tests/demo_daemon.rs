@@ -59,6 +59,10 @@
 //!   "remedy": …}` refuses it, `{"answer": "runner"}` goes back to the above;
 //!   `POST /ext/test/runners/place-freed` signals that a place freed, and the
 //!   waiting Runs are asked again, oldest first.
+//! - `PDO_TEST_RUNNER_ANSWER`: what the provider answers when the daemon
+//!   starts (`wait`, `refuse`, `runner` by default), so a restart keeps every
+//!   Runner full; `PDO_TEST_RUNNER_REASON` / `PDO_TEST_RUNNER_REMEDY` word a
+//!   refusal. `PUT /ext/test/runners` changes it afterwards.
 //!
 //! Its Destinations de bug report (API 0.28): « Test inbox » (accepts the
 //! prompts) and « Test board »; a report sent there is readable at `GET
@@ -127,7 +131,7 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use crate::test_extension::hosted::{ContributorB, HostA};
 use crate::test_extension::interop::Peer;
-use crate::test_extension::runners::RunnerSetup;
+use crate::test_extension::runners::{Answer, RunnerSetup};
 use crate::test_extension::{Refusal, SecondTestExtension, TestExtension};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -174,6 +178,15 @@ async fn demo_daemon() {
             setup.home = home.into();
         }
         control.runners.enable(setup);
+    }
+    if let Ok(name) = std::env::var("PDO_TEST_RUNNER_ANSWER") {
+        let reason = std::env::var("PDO_TEST_RUNNER_REASON").ok();
+        let remedy = std::env::var("PDO_TEST_RUNNER_REMEDY").ok();
+        control.runners.answer(Answer::named(
+            name.trim(),
+            reason.as_deref(),
+            remedy.as_deref(),
+        ));
     }
     let mut extensions = ext.boxed();
     extensions.push(Box::new(SecondTestExtension));

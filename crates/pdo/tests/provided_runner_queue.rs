@@ -65,6 +65,8 @@ async fn post_run(daemon: &TestDaemon, root: &Path) -> (u16, Value) {
 async fn waiting_run(daemon: &TestDaemon, root: &Path) -> String {
     let (status, body) = post_run(daemon, root).await;
     assert_eq!(status, 201, "a waiting Run is created: {body}");
+    // Its creation says it waits, and where in line.
+    assert!(body["queue_rank"].as_u64().is_some(), "{body}");
     body["run_id"].as_str().unwrap().to_string()
 }
 
@@ -213,6 +215,8 @@ async fn stopping_a_waiting_run_ends_it_without_starting_anything() {
     let run = run_state(&f.daemon, &stopped).await;
     assert_eq!(run["status"], "halted", "{run:#}");
     assert!(never_started(&run, "a"), "{run:#}");
+    // Its view says so: the UI greys its Reopen with why.
+    assert_eq!(run["never_had_a_runner"], true, "{run:#}");
     // The one behind it moves up.
     assert_eq!(run_state(&f.daemon, &next).await["queue_rank"], 1);
     // Never had a Runner: it cannot be driven again in place.
@@ -326,12 +330,8 @@ async fn a_refused_fire_of_a_trigger_is_refused_with_its_reason() {
     assert_eq!(fired["fired"], false, "{fired}");
     let fires = f.daemon.get_json(&format!("/triggers/{id}/fires")).await;
     assert_eq!(fires[0]["outcome"], "refused", "{fires}");
-    assert!(
-        fires[0]["reason"]
-            .as_str()
-            .unwrap_or_default()
-            .contains(REASON),
-        "{fires}"
-    );
+    // The provider's reason and remedy, not `the Run is refused: …`: the
+    // outcome already says refused.
+    assert_eq!(fires[0]["reason"], format!("{REASON}. {REMEDY}"), "{fires}");
     assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
 }

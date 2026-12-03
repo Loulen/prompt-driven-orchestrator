@@ -19,8 +19,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - A Run can wait for a Runner: when every Runner that could carry it is full, it is created but
   nothing of it starts. The list of the Runs shows it under a neutral hourglass, "waiting for a
   Runner · 1st" in place of its pipeline; its view says "Waiting for a Runner · 1st in line",
-  with Stop, which ends it without starting anything. It starts by itself, in order of creation,
-  when a place frees, and still waits after a restart of the daemon.
+  with Stop, which ends it without starting anything; its duration does not run and its Info says
+  "Created" until it starts. `pdo run create` says it waits, and where in line. It starts by
+  itself, in order of creation, when a place frees, and still waits after a restart of the daemon.
+  A Run stopped while it waited has its Reopen greyed, with why: Retry all asks for a Runner again.
 - A Run no Runner can carry is refused at its creation, with the reason and the remedy: `POST
   /runs` answers `409` (`code: run_refused`), `pdo run create` exits `5`, and a Trigger's fire is
   recorded "Refused", its view showing "Last fire refused" in red. No Run is created, no branch
@@ -29,8 +31,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   reason, a remedy), `AssignmentRequest::waiting`, and `Host::runner_place_freed`, which has the
   core ask again for the Affectation of the waiting Runs, oldest first. **Breaking** only for a
   provider that matches `Assignment` exhaustively. The Run status `waiting_for_runner`, the event
-  `run_waiting_for_runner` and the `queue_rank` of `GET /runs` and `GET /runs/{id}` are new on
-  the wire.
+  `run_waiting_for_runner`, the `queue_rank` of `POST /runs`, `GET /runs` and `GET /runs/{id}`,
+  and the `never_had_a_runner` of `GET /runs/{id}` are new on the wire.
 
 ## 2.107.0
 

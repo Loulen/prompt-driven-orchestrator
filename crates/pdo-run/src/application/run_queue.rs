@@ -197,6 +197,13 @@ impl Runs {
         Departure::Left
     }
 
+    /// The place in the queue of `run_id`, just created, if it waits: read
+    /// over every Run only then, so a Run that started costs one projection.
+    pub(crate) async fn created_queue_rank(&self, run_id: &str) -> Option<u32> {
+        self.waiting_state(run_id).await?;
+        self.queue_ranks().await.remove(run_id)
+    }
+
     /// The projected state of `run_id`, if it still waits.
     async fn waiting_state(&self, run_id: &str) -> Option<RunState> {
         let events = load_events(self, run_id).await.ok()?;

@@ -7,8 +7,8 @@ use super::{NodeState, RunState};
 
 /// The TypeScript shape of `GET /runs/{id}`: the projected [`RunState`] plus what
 /// `get_run` adds to the JSON on the way out (`has_manager`, the entity
-/// attributes the extensions stamped on the Run when it carries some, and a
-/// waiting Run's `queue_rank`).
+/// attributes the extensions stamped on the Run when it carries some, a
+/// waiting Run's `queue_rank`, and `never_had_a_runner`).
 #[derive(TS)]
 #[ts(export, rename = "RunState")]
 #[allow(dead_code)]
@@ -23,6 +23,10 @@ pub(super) struct RunStateView {
     /// leave it; absent for any other Run.
     #[ts(optional)]
     queue_rank: Option<u32>,
+    /// A Run stopped while it waited for a Runner (API 0.46): nothing of it
+    /// ever started, it cannot be reopened in place; absent for any other Run.
+    #[ts(optional)]
+    never_had_a_runner: Option<bool>,
 }
 
 /// The TypeScript shape of one node of `GET /runs/{id}`: the projected

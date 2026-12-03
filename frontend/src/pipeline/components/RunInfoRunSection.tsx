@@ -107,8 +107,9 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
       tip: [run.runner_name, run.runner, run.runner_workspace].filter(Boolean).join(" · "),
     })),
     // CORE-378: Dates relatives, long, exact on hover.
+    // API 0.46: a Run waiting for a Runner was created, nothing of it started.
     ...row(RUN_INFO.started, run.started_at, () => ({
-      k: "Started",
+      k: run.status === "waiting_for_runner" ? "Created" : "Started",
       v: <RelativeDate at={run.started_at} form="long" focusable fallback={run.started_at} data-testid="run-started" />,
       tip: "",
     })),

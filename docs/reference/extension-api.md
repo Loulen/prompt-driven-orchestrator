@@ -1132,8 +1132,10 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   `run_waiting_for_runner` event) and **waits**: status `waiting_for_runner`, nothing of it starts,
   no node, no Pipeline Manager. Reserve nothing for it. The Run waits as long as it takes (no
   timeout), through a restart of the daemon, and stopping it (`cancel_run`) ends it `halted`
-  without starting anything. `GET /runs` and `GET /runs/{id}` give its place in the queue,
-  `queue_rank` (`1` for the next to leave it).
+  without starting anything. `POST /runs` (its `201`), `GET /runs` and `GET /runs/{id}` give its
+  place in the queue, `queue_rank` (`1` for the next to leave it), and `pdo run create` says it
+  waits. A Run stopped while it waited never had a Runner: it cannot be reopened in place
+  (`409`, `GET /runs/{id}` gives `never_had_a_runner: true`); Retry all asks again.
 - **`Host::runner_place_freed()`**: a place on one of your Runners may have freed (a Run ended,
   a Runner connected). The core asks again for the Affectation of the waiting Runs, oldest first
   (`AssignmentRequest::waiting` set), up to the first one that still waits: the next ones wait
@@ -1147,9 +1149,9 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   Run. At its creation the Run is **not created**, nothing is pushed: `POST /runs` answers `409`
   `{"error": "the Run is refused: <reason>. <remedy>", "code": "run_refused", "refusal": {"code",
   "reason", "remedy"}}`, `pdo run create` exits `5` with the reason and the remedy, and a Trigger's
-  fire is recorded `refused` with that sentence (its view says « Last fire refused »). `code` is
-  yours, stable, for a program to branch on; `reason` and `remedy` are read by people. A waiting
-  Run refused when asked again fails with that sentence.
+  fire is recorded `refused` with your `reason` and `remedy` (its view says « Last fire refused »).
+  `code` is yours, stable, for a program to branch on; `reason` and `remedy` are read by people.
+  A waiting Run refused when asked again fails with the `error` sentence.
 - A sandboxed Run stays on the embedded Runner whatever the answer, as before. On a relaunch
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.

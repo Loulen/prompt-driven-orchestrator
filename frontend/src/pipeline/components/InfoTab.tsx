@@ -81,7 +81,7 @@ const STATS = [RUN_INFO.duration, RUN_INFO.sessions, RUN_INFO.changes, RUN_INFO.
 function RunStats({ run, onOpenDiff, marks }: { run: RunState; onOpenDiff?: () => void; marks: Marks }) {
   const durationMs = useRunDuration(run.started_at, run.completed_at, run.status);
   const durationLabel = formatDuration(durationMs);
-  const ticking = run.completed_at == null && isLiveRun(run.status);
+  const ticking = run.completed_at == null && isLiveRun(run.status) && run.status !== "waiting_for_runner";
   // Shared honesty helper (#272/#377): same vocabulary as the aggregated Stats
   // charts. #553: « — » and a reason when a node ran on a harness with no cost
   // source, never a misleading $0; #615: a mixed Run's total by harness.

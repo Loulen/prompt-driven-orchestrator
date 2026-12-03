@@ -29,15 +29,20 @@ import type { TreeCost } from "./TreeCost";
 /**
  * The TypeScript shape of `GET /runs/{id}`: the projected [`RunState`] plus what
  * `get_run` adds to the JSON on the way out (`has_manager`, the entity
- * attributes the extensions stamped on the Run when it carries some, and a
- * waiting Run's `queue_rank`).
+ * attributes the extensions stamped on the Run when it carries some, a
+ * waiting Run's `queue_rank`, and `never_had_a_runner`).
  */
 export type RunState = { has_manager?: boolean, attributes?: { [key in string]: string }, 
 /**
  * A waiting Run's place in the queue (API 0.46), `1` for the next to
  * leave it; absent for any other Run.
  */
-queue_rank?: number, run_id: string, status: RunStatus, pipeline_name: string, name?: string, input: string | null, 
+queue_rank?: number, 
+/**
+ * A Run stopped while it waited for a Runner (API 0.46): nothing of it
+ * ever started, it cannot be reopened in place; absent for any other Run.
+ */
+never_had_a_runner?: boolean, run_id: string, status: RunStatus, pipeline_name: string, name?: string, input: string | null, 
 /**
  * The values the Run was launched with for the pipeline's variables, as
  * its `run_started` froze them: only the ones the launch set, a variable

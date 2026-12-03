@@ -13,7 +13,7 @@ describe("a Trigger whose last fire was refused", () => {
         id: 2,
         ts: "2026-12-03T18:00:00.000Z",
         outcome: "refused",
-        reason: "the Run is refused: no Runner carries it. Add one.",
+        reason: "no Runner carries it. Add one.",
       },
     ];
     render(<LastFireRefused triggerId="t1" />);

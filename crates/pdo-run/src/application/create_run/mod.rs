@@ -147,7 +147,11 @@ impl Runs {
         session: Option<SessionClaim>,
     ) -> Response {
         match self.start_run(req, attachments, session).await {
-            Ok(run_id) => (StatusCode::CREATED, Json(CreateRunResponse { run_id })).into_response(),
+            Ok(run_id) => {
+                let queue_rank = self.created_queue_rank(&run_id).await;
+                let created = CreateRunResponse { run_id, queue_rank };
+                (StatusCode::CREATED, Json(created)).into_response()
+            }
             Err((status, body)) => (status, Json(body)).into_response(),
         }
     }

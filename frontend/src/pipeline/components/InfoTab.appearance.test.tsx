@@ -157,6 +157,16 @@ describe("a Run's Info tab, with an Apparence", () => {
     expect(screen.queryByTestId("run-ended")).toBeNull();
   });
 
+  it("dates a Run waiting for a Runner as created, with no duration ticking (API 0.46)", async () => {
+    appearance({});
+    draw({ ...RUN, status: "waiting_for_runner", completed_at: null, queue_rank: 1 } as unknown as RunState);
+    await screen.findByTestId("run-source-block");
+    expect(rowKeys()).toContain("Created");
+    expect(rowKeys()).not.toContain("Started");
+    expect(screen.getByTestId("stat-duration")).toHaveTextContent("—");
+    expect(screen.queryByTestId("stat-duration-live")).toBeNull();
+  });
+
   it("shows the External source of a Run an extension created: its label links, then the extension's id", async () => {
     appearance({});
     const provenance = { label: "Demo", link: "#/ext/test/topbar/end/demo", extension: "test" };

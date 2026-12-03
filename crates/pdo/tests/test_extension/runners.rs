@@ -102,6 +102,27 @@ pub enum Answer {
     Refuse(AssignmentRefusal),
 }
 
+impl Answer {
+    /// The answer named `wait`, `refuse` (with its reason, a default one
+    /// otherwise, and its remedy) or anything else for [`Answer::Runner`].
+    pub fn named(name: &str, reason: Option<&str>, remedy: Option<&str>) -> Self {
+        match name {
+            "wait" => Answer::Wait,
+            "refuse" => {
+                let refusal = AssignmentRefusal::new(
+                    REFUSAL_CODE,
+                    reason.unwrap_or("no test Runner carries this Run"),
+                );
+                Answer::Refuse(match remedy {
+                    Some(remedy) => refusal.with_remedy(remedy),
+                    None => refusal,
+                })
+            }
+            _ => Answer::Runner,
+        }
+    }
+}
+
 /// The code of the test extension's refusals.
 pub const REFUSAL_CODE: &str = "test_no_runner";
 
@@ -343,21 +364,11 @@ pub(super) fn routes(runners: Runners) -> Router {
         .route(
             "/runners",
             put(move |Json(body): Json<serde_json::Value>| {
-                let answer = match body["answer"].as_str() {
-                    Some("wait") => Answer::Wait,
-                    Some("refuse") => {
-                        let reason = body["reason"]
-                            .as_str()
-                            .unwrap_or("no test Runner carries this Run");
-                        let refusal = AssignmentRefusal::new(REFUSAL_CODE, reason);
-                        Answer::Refuse(match body["remedy"].as_str() {
-                            Some(remedy) => refusal.with_remedy(remedy),
-                            None => refusal,
-                        })
-                    }
-                    _ => Answer::Runner,
-                };
-                runners.answer(answer);
+                runners.answer(Answer::named(
+                    body["answer"].as_str().unwrap_or_default(),
+                    body["reason"].as_str(),
+                    body["remedy"].as_str(),
+                ));
                 async move { Json(body) }
             }),
         )

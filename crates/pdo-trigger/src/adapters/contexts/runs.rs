@@ -56,9 +56,11 @@ impl TriggerRuns for RunsOfTriggers {
                         .and_then(|v| v.as_str())
                         .unwrap_or("run creation failed")
                         .to_string();
-                    // API 0.46: the Runner provider refused it.
+                    // API 0.46: the Runner provider refused it. The fire keeps
+                    // its reason and remedy, not « the Run is refused: »: the
+                    // outcome already says it.
                     Err(if body["code"] == RUN_REFUSED {
-                        RunNotStarted::refused(reason)
+                        RunNotStarted::refused(refusal_of(&body["refusal"]).unwrap_or(reason))
                     } else {
                         RunNotStarted::error(reason)
                     })
@@ -161,4 +163,14 @@ fn request(fire: RunFromTrigger) -> CreateRunRequest {
 /// request's shape; an empty/invalid value yields no overrides.
 fn variables(trigger: &Trigger) -> HashMap<String, serde_yaml::Value> {
     serde_json::from_value(trigger.variables.clone()).unwrap_or_default()
+}
+
+/// The refusal of a `409 run_refused` as a fire records it: its reason, then
+/// its remedy.
+fn refusal_of(refusal: &serde_json::Value) -> Option<String> {
+    let reason = refusal["reason"].as_str()?;
+    Some(match refusal["remedy"].as_str() {
+        Some(remedy) => format!("{reason}. {remedy}"),
+        None => reason.to_string(),
+    })
 }

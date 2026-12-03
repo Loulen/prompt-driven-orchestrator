@@ -322,12 +322,65 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         }
         None => println!("Run {run_id} created (root run)."),
     }
+    if let Some(waiting) = waiting_line(&parsed) {
+        println!("{waiting}");
+    }
     Ok(())
+}
+
+/// The line saying a created Run waits for a Runner (API 0.46): nothing of it
+/// has started, it starts by itself in order of creation. `None` for a Run
+/// that started.
+fn waiting_line(created: &serde_json::Value) -> Option<String> {
+    let rank = created.get("queue_rank")?.as_u64()?;
+    Some(format!(
+        "It is waiting for a Runner · {} in line: nothing has started yet, it starts by itself, in order of creation, when a Runner that can carry it has a free place.",
+        ordinal(rank)
+    ))
+}
+
+/// `1st`, `2nd`, `3rd`, `4th`, … `11th`, `12th`, `13th`, `21st`, …
+fn ordinal(n: u64) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_created_run_that_waits_says_its_place_in_line() {
+        let waiting = waiting_line(&serde_json::json!({"run_id": "r", "queue_rank": 2}));
+        assert!(
+            waiting
+                .as_deref()
+                .is_some_and(|line| line.starts_with("It is waiting for a Runner · 2nd in line")),
+            "{waiting:?}"
+        );
+        assert_eq!(waiting_line(&serde_json::json!({"run_id": "r"})), None);
+    }
+
+    #[test]
+    fn ordinals_read_as_english() {
+        let read: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 101, 111]
+            .into_iter()
+            .map(ordinal)
+            .collect();
+        assert_eq!(
+            read,
+            [
+                "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "101st",
+                "111th"
+            ]
+        );
+    }
 
     #[test]
     fn a_refused_run_reads_its_reason_and_its_remedy() {

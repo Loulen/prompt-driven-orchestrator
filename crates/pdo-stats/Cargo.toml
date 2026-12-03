@@ -19,6 +19,7 @@ name = "pdo_stats"
 path = "src/lib.rs"
 
 [dependencies]
+pdo-extension-api.workspace = true
 pdo-kernel.workspace = true
 pdo-harness.workspace = true
 pdo-pipeline.workspace = true
@@ -47,7 +48,6 @@ name = "adapters"
 path = "tests/adapters/main.rs"
 
 [dev-dependencies]
-pdo-extension-api.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
 filetime = "0.2"

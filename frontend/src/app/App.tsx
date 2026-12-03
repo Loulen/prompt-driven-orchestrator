@@ -187,7 +187,7 @@ export default function App() {
   const { selected, handleHome } = useShellSelection({
     editTab, pageShown: activePage != null, selectedTriggerId, triggerOpenedTabId, selectedRunId,
     setSelectedRunId, setSelectedTriggerId, setSelectedNodeId, selectRun,
-    closeSurfaces: surfaces.closeSurfaces, handleSelectRun, setInfoPanelOpen,
+    closeSurfaces: surfaces.closeSurfaces, openStats, handleSelectRun, setInfoPanelOpen,
   });
   const guideNavigation = useGuideNavigation(runs, handleSelectRun);
 

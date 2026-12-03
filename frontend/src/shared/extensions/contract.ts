@@ -29,6 +29,8 @@ export type * from "./pageContract";
 export type * from "./newRunContract";
 // API 0.32: the Start and End markers of a Run, `marker/item` and `marker/detail`.
 export type * from "./markerContract";
+// The canvas inspectors' sections: `node/config`, `pipeline/config`.
+export type * from "./inspectorContract";
 
 /** Who the element belongs to. */
 export interface ExtensionRef {
@@ -58,11 +60,20 @@ export interface StatsPeriod {
   bucket: "day" | "week" | "month";
 }
 
-/** `stats/tab`: the period on screen, and the count of the header's Refresh. */
+/**
+ * `stats/tab`: the period on screen, the count of the header's Refresh, and
+ * the path of the deep link that opened the tab.
+ */
 export interface StatsTabContext extends LocationContext {
   period: StatsPeriod;
   /** Bumped by each click on Refresh: a tab reloads what it shows when it changes. */
   refresh: number;
+  /**
+   * Since 0.45: the `<path>` of the deep link `#/ext/<extension>/stats/tab/<path>`
+   * that opened Stats on this tab (`""` for a link without one). Absent when
+   * Stats was opened otherwise, or once the person left the tab.
+   */
+  path?: string;
 }
 
 export type StatsTabProps = ContributionProps<StatsTabContext>;
@@ -150,19 +161,6 @@ export interface RunNewContext extends LocationContext {
    * value at Launch as usual (`SectionForm.provide`).
    */
   prefill?: unknown;
-}
-
-/** `node/config`: the node of a pipeline the inspector shows. */
-export interface NodeConfigContext extends LocationContext {
-  entity: EntityContext;
-  pipeline: { id: string; name: string };
-  /** The inspector shows a node of a Run: nothing may change. */
-  readOnly: boolean;
-}
-
-/** `pipeline/config`: the template the Info tab of Pipeline info shows. */
-export interface PipelineConfigContext extends LocationContext {
-  entity: EntityContext;
 }
 
 /** `run/info`: the Run the Info tab shows. */
@@ -374,8 +372,8 @@ export interface CommandHost {
   /** Tell the operator, in a toast. */
   notify(message: string, kind?: "info" | "error"): void;
   /**
-   * Follow a deep link: an extension's page (`#/ext/<extension>/<location>/<path>`)
-   * or a Run (`#/runs/<run_id>`, which closes the open page and selects it).
+   * Follow a deep link: an extension's page (`#/ext/…/<location>/<path>`), a Run
+   * (`#/runs/<run_id>`, selected) or a Pipeline (`#/pipelines/<name>`, its template).
    */
   open(link: string): void;
   /**

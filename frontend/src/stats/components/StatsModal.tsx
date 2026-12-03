@@ -3,9 +3,9 @@ import { Blocks, Coins, Cpu, Gauge, Play, Receipt, RotateCw, Timer, type LucideI
 import FullWindowShell from "../../shared/ui/FullWindowShell";
 import { Button, IconButton } from "../../shared/ui/kit";
 import { StatsIcon } from "../../shared/ui/brand/AccentIcons";
-import { useLocationContext, useStatsTabs } from "../../shared/extensions/catalogue";
-import type { StatsTabContext } from "../../shared/extensions/contract";
+import { useStatsTabs } from "../../shared/extensions/catalogue";
 import ExtensionStatsTab from "../../shared/extensions/ExtensionStatsTab";
+import { useStatsTabContext } from "../../shared/extensions/useStatsTabContext";
 import { fetchStatsAbsorptions } from "../api/absorptions";
 import { syncCostPrices } from "../api/prices";
 import { useStats } from "../store/useStats";
@@ -22,6 +22,7 @@ import {
   type PerformanceBand,
 } from "../model/statsFilters";
 import { useRefusal } from "../../shared/authorization/useRefusals";
+import { useStatsScreen } from "./useStatsScreen";
 
 /** The Operation behind « Sync costs » (`POST /stats/prices/sync`). */
 const SYNC_PRICES = { resource: "price_table", verb: { action: "sync" } } as const;
@@ -39,6 +40,8 @@ interface Props {
    */
   initialTab?: StatsTab;
   initialPricingOpen?: boolean;
+  /** `#/ext/<extension>/stats/tab/<path>`: the tab's rail key, and the path its context carries. */
+  initialExtensionTab?: { key: string; path: string };
 }
 
 const TABS: { id: StatsTab; label: string; icon: LucideIcon }[] = [
@@ -73,11 +76,14 @@ function StatsSurface({
   onClose,
   initialTab = "runs",
   initialPricingOpen = false,
+  initialExtensionTab,
 }: Omit<Props, "open">) {
   const [preset, setPreset] = useState<Preset>("30d");
   // The rail entry on screen: a core tab, or the key (`<extension>:<id>`) of a
   // tab the `stats/tab` location adds after Performance.
-  const [active, setActive] = useState<string>(initialTab);
+  const [active, setActive] = useState<string>(initialExtensionTab?.key ?? initialTab);
+  // The deep link's path, until the person moves to another tab.
+  const [linkPath, setLinkPath] = useState<string | undefined>(initialExtensionTab?.path);
   const extensionTabs = useStatsTabs();
   const extensionTab = extensionTabs.find((item) => item.key === active) ?? null;
   // A core tab, else none: an extension's tab, or one whose extension left
@@ -126,11 +132,7 @@ function StatsSurface({
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const period = useMemo(() => presetPeriod(preset), [preset]);
-  const extensionExtra = useMemo(
-    () => ({ period: { preset, ...period }, refresh: reloadKey }),
-    [preset, period, reloadKey],
-  );
-  const extensionContext = useLocationContext<StatsTabContext>("stats/tab", extensionExtra);
+  const extensionContext = useStatsTabContext(preset, period, reloadKey, linkPath);
 
   const {
     overview,
@@ -216,6 +218,7 @@ function StatsSurface({
     })),
   ];
   const railLabel = rail.find((item) => item.id === (tab ?? active))?.label;
+  useStatsScreen(railLabel, extensionTab, linkPath);
   const days = periodDays(preset, period);
 
   // CORE-205: Sync costs greyed, with why, when the caller may not sync the price table.
@@ -263,6 +266,7 @@ function StatsSurface({
       }
       activeRail={tab ?? active}
       onRailChange={(id) => {
+        if (id !== active) setLinkPath(undefined);
         setActive(id);
         if (id !== "cost") setPricingOpen(false);
       }}

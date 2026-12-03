@@ -4,5 +4,6 @@
 
 mod absorptions;
 mod fakes;
+mod history;
 mod prices;
 mod reads;

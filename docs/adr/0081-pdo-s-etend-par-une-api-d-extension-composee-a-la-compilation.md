@@ -240,6 +240,15 @@ des *contribution points* de VS Code : peu de types de contribution, beaucoup d'
   commentaires de Review, `SKILL.md`, notes de version), écrits en lien ou en texte brut. Un lien
   vers une extension absente, non chargée ou sans Page à cet emplacement affiche un toast
   d'erreur, jamais une page blanche.
+- **Lien profond vers un Pipeline** : `#/pipelines/<nom>`, le nom percent-encodé en un
+  seul segment, est un lien du core comme `#/runs/<id>` : le shell le suit, ferme la Page et les
+  surfaces ouvertes, ouvre la template du Pipeline (id de la bibliothèque, sinon nom) et Pipeline
+  info, puis le lien quitte la barre d'adresse ; suivi depuis l'app, l'éditeur offre « Back to
+  <écran> » (retour à l'entrée précédente, qui remontre l'onglet Stats d'une extension par son
+  lien profond, sinon le Run ou la template d'où le lien a été suivi ; « Back » seul quand
+  l'écran n'a pas de lien qui le remontre, un onglet Stats du core par exemple). Un nom inconnu affiche un toast d'avertissement
+  « Pipeline not found » et l'écran courant reste. L'UI d'une extension l'écrit avec
+  `pipelineLink(name)` de `@pdo/extension-ui` (0.45) ; cliquable dans tout rendu markdown du core.
 - **Rétrocompatibilité** : `Slot` et `UiSlot` restent acceptés ; le daemon convertit chaque slot
   0.1 vers son emplacement (`UiSlot::contribution`) et le front ne connaît plus que le
   catalogue. Les composants 0.1 reçoivent toujours leurs props (`entity`, `filter`,
@@ -914,3 +923,71 @@ core porterait un vocabulaire de fichiers et la Page perdrait sa maquette ; une 
 la Page lève par `shell.close()` : le geste d'origine (ouvrir les Settings) serait perdu ;
 intercepter le ✕ dans le DOM depuis l'extension : dépend du balisage du core. Le libellé anglais
 « Close » du kit reste hors de cet amendement (IIP-9, langue des libellés).
+
+## Amendement : l'historique des Runs lu par une extension
+
+Une extension qui construit une vue historique (un relevé sur une période, par exemple) n'avait
+que deux voies : accumuler le flux `on_event` dans sa propre base, ce qui perd tout ce qui précède
+son installation, les événements perdus quand le bus déborde, et le pilotage, qui vient des
+transcripts ; ou appeler les routes HTTP du core, hors semver. Le `Host` reçoit trois
+lectures génériques, sans compteur métier : le calcul reste à l'extension.
+
+- **`Host::runs(actor, RunPeriod)`** : les Runs démarrés dans `[from, to)` que l'Acteur peut lire
+  (`run` × `read`, dans le Projet du lancement), du plus ancien au plus récent. Chaque
+  `HistoricRun` porte le Pipeline **après absorption** (ADR-0077, comme Stats) et la clé du
+  lancement, la version de Pipeline (ADR-0088), l'état **avant archivage** (un Run archivé garde
+  l'état où il s'est terminé, et le dit), le Run parent et le Projet. Les Runs enfants sont listés,
+  chacun pour son propre Pipeline. Une période qui n'en est pas une (une borne qui n'est pas un
+  instant RFC 3339, `from` après `to`) est refusée en `400`, jamais lue comme une période vide.
+- **`Host::run_events(actor, run_id)`** : les événements d'un Run au format gelé de `/ws`
+  (`RunEvent`), `kind` en nom de fil, jamais l'enum `EventKind` du core ; l'Acteur d'un geste est
+  dans `payload.actor`.
+- **`Host::run_steering(actor, run_id)`** : les Messages de pilotage de chaque tentative d'un Node
+  agent (`NodeSteering`), dérivés des transcripts comme Stats › Performance (#790). Un harnais sans
+  source, ou un transcript illisible, répond « illisible » avec sa raison, jamais `0` : la
+  couverture se compte harnais par harnais.
+- **Calculé à la lecture** (esprit de l'ADR-0029) : rien n'est stocké ni gardé en mémoire ; le coût
+  croît avec la période. Un Run inconnu et un Run illisible pour l'Acteur reçoivent la même réponse
+  (`404`). Le daemon branche ces lectures sur le contexte stats, qui détient déjà les absorptions,
+  le journal et les transcripts.
+- **Version** : mineure, par ajout (trois méthodes de `Host` au défaut neutre `503`, cinq types) ;
+  le numéro est posé à la fusion vers `main` (ADR-0095). Une extension antérieure compile et tourne
+  sans changement.
+
+Écartés : des compteurs métier dans le core (Runs pilotés, Complétions forcées), qui auraient figé
+dans l'API une définition propre à une extension ; une accumulation `on_event` par l'extension
+(historique incomplet, pilotage invisible) ; l'exposition de l'enum `EventKind`, qui aurait lié
+chaque ajout d'événement du core à une rupture de l'API.
+
+## Amendement : l'État de fusion d'un Run vu par une extension
+
+Une extension qui mesure ce que les Runs livrent doit savoir si le travail d'un Run est arrivé dans
+sa branche source et quand. Le core connaît le point de fork, la branche source et la tête de chaque
+Run ; une extension devrait sinon rejouer git elle-même, sans connaître les dépôts secondaires ni la
+tête d'un Run dont la branche est nettoyée.
+
+- **Lecture `Host::run_merge_state`** : `RunMergeState { run_id, status, merged_at, archived,
+  repos }`, un `RepoMergeState { repo, source_branch, status, merged_at, reason }` par dépôt où le
+  Run a des commits depuis son point de fork (le primaire, puis chaque secondaire modifiable). Un
+  dépôt est `merged` par ascendance, sinon par équivalence de patch (`git patch-id --stable` : un
+  commit de squash qui porte tout le travail, ou un équivalent pour chaque commit après un rebase),
+  avec sa **Date de fusion** (date de commit du premier commit intégrateur) ; `unreadable` avec sa
+  raison quand git ne peut pas répondre, jamais `not_merged`. Le Run est `no_deliverable` sans
+  dépôt, `not_merged` dès qu'un dépôt l'est, sinon `unreadable` dès qu'un dépôt l'est, sinon
+  `merged` à la plus tardive des dates. `archived` dit qu'il est rangé.
+- **Calculée à la lecture, rien de stocké, aucune action** (ADR-0012) : ni événement `RunMerged`,
+  ni forge, ni geste « marquer fusionné ». Lecture coûteuse (git), à attendre depuis une route ou une
+  tâche, jamais depuis un hook ; elle ne demande aucun Acteur, le filtrage par `run` × `read` reste
+  à l'appelant.
+- **Tête d'un Run rangé** : l'archivage lit, avant de nettoyer, la tête du Run dans chaque dépôt et
+  la garde dans le payload de `RunArchived` (`heads`, par dépôt) ; un Run archivé avant cela retombe
+  sur la dernière livraison de son event log (`NodeDelivered.after`). Les commits restent lisibles
+  tant que git les garde ; collectés, le dépôt devient `unreadable`.
+- **Version** : mineure, par ajout (une méthode de `Host` au défaut neutre, quatre types) ; le
+  numéro est posé à la fusion vers `main` (ADR-0095). Une extension antérieure compile et tourne
+  sans changement.
+
+Écartés : un événement `RunMerged` écrit par un geste ou un nœud (un état à tenir à jour, faux dès
+qu'une fusion se fait hors de PDO) ; l'état de PR de la forge (une forge par dépôt, et une PR
+fermée sans merge ne dit pas ce que contient la branche) ; une référence git gardée pour chaque Run
+nettoyé (le nettoyage ne laisserait plus rien derrière lui).

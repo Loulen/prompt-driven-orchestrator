@@ -2,7 +2,8 @@ use crate::{
     Actor, ActorDisplay, Attributes, Authorization, EntityRef, ExtensionEvent, HostedConfig,
     HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite,
     NodeWriting, OpenSession, OperationApplied, Presence, PublicUrlRead, Resource, RunCostRead,
-    RunCreation, RunNames, RunNotCreated, RunWorktree, DEFAULT_PUBLIC_URL,
+    RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
+    RunSteeringRead, RunWorktree, RunsRead, DEFAULT_PUBLIC_URL,
 };
 
 /// What the core offers an extension for its **own** mutations (ADR-0081,
@@ -140,6 +141,22 @@ pub trait Host: Send + Sync {
         Box::pin(std::future::ready(None))
     }
 
+    /// The **État de fusion** of the Run `run_id`: for each repository where
+    /// it has commits since its fork point, whether its source branch holds
+    /// them (by ancestry, else by patch equivalence after a squash or a
+    /// rebase) and their **Date de fusion**; « no deliverable » for a Run
+    /// without commit (or without repository), « unreadable » (never « not
+    /// merged ») where git cannot tell; and whether the Run is archived, its
+    /// head then the last one its event log knows.
+    ///
+    /// Read in git at each call, stored nowhere, changing nothing: a costly
+    /// read, to await from a route or a task, never from a hook. It asks no
+    /// Actor: hiding a Run from who may not read it (`run` × `read`) is the
+    /// caller's job. `None` for a Run the core does not know, and by default.
+    fn run_merge_state(&self, _run_id: &str) -> RunMergeStateRead {
+        Box::pin(std::future::ready(None))
+    }
+
     /// How people name the Run `run_id` and its Nodes (API 0.37): its display
     /// name (its `name`, else its Pipeline's name) and, by Node id, the name
     /// its pipeline gives each Node that has one, as `GET /runs/{id}` reads
@@ -150,6 +167,43 @@ pub trait Host: Send + Sync {
     /// it (`run` × `read`) is the caller's job.
     fn run_names(&self, _run_id: &str) -> Option<RunNames> {
         None
+    }
+
+    /// The Runs started in `period` that `actor` may read (`run` × `read`, in
+    /// the Projet recorded at their launch), oldest first: each with its
+    /// Pipeline **absorptions applied** (ADR-0077 of the core), the version
+    /// of the Pipeline it launched, its state and its parent Run.
+    /// Child Runs are listed, each for its own Pipeline; archived Runs too,
+    /// with the state they ended in. Derived at each read from the event log,
+    /// never stored: the whole history, from before the extension was
+    /// installed. A period that is none (a bound that is no RFC 3339 instant,
+    /// `from` after `to`) is refused with `400`. Await it from a route or a
+    /// task. By default (and with the [`NeutralHost`]), `503`.
+    fn runs(&self, _actor: &Actor, _period: RunPeriod) -> RunsRead {
+        crate::run_history::no_history()
+    }
+
+    /// Every event of the Run `run_id`, in append order, in the frozen
+    /// shape `/ws` carries ([`RunEvent`](crate::RunEvent)): its `kind` is the
+    /// wire name, and the Actor of a gesture is in its `payload.actor`
+    /// ([`RunEvent::actor`](crate::RunEvent::actor)). `404` for a Run the core
+    /// does not know and for one `actor` may not read. By default, `503`.
+    fn run_events(&self, _actor: &Actor, _run_id: &str) -> RunEventsRead {
+        crate::run_history::no_history()
+    }
+
+    /// The Messages de pilotage of each attempt of an agent Node of the Run
+    /// `run_id`, one [`NodeSteering`](crate::NodeSteering) per
+    /// `NodeStarted`, in start order (a script Node has none, a re-attach that
+    /// resumes the same session is one): read from the harness's transcript
+    /// as Stats › Performance reads them. An attempt
+    /// whose harness has no steering source, or whose transcript cannot be
+    /// read, says so (`messages: None` and the reason), never `0`. `404` for
+    /// a Run the core does not know and for one `actor` may not read. Reads
+    /// the transcripts on disk: await it from a route or a task. By default,
+    /// `503`.
+    fn run_steering(&self, _actor: &Actor, _run_id: &str) -> RunSteeringRead {
+        crate::run_history::no_history()
     }
 
     /// Where the files of the Run `run_id` are (API 0.38): the worktree of
@@ -170,8 +224,7 @@ pub trait Host: Send + Sync {
     /// The instance's Public URL (API 0.40): the address at which people
     /// open this PDO, to write absolute links into the app
     /// (`format!("{url}/{}", run_link(id))`, see [`run_link`](crate::run_link)).
-    /// An origin with its scheme,
-    /// `http(s)://host[:port]`, without a trailing `/`.
+    /// An origin with its scheme, `http(s)://host[:port]`, without a trailing `/`.
     ///
     /// The core resolves it as everywhere else: the stored setting, else the
     /// environment variable `PDO_PUBLIC_URL`, else the address of the machine
@@ -201,7 +254,7 @@ pub trait Host: Send + Sync {
     /// is published ([`HostedSessionChanged`](crate::HostedSessionChanged)).
     /// By default (and with the [`NeutralHost`]), `503`: nothing is opened.
     fn open_session(&self, _actor: &Actor, _open: OpenSession) -> HostedGesture {
-        no_hosted_session()
+        crate::hosted::no_hosted_session()
     }
 
     /// The Session hébergée the calling extension opened under `key` (API
@@ -224,7 +277,7 @@ pub trait Host: Send + Sync {
     /// is answered as it is; `404` for a key it never gave. By default,
     /// `503`.
     fn terminate_session(&self, _actor: &Actor, _key: &str) -> HostedGesture {
-        no_hosted_session()
+        crate::hosted::no_hosted_session()
     }
 
     /// Relaunch the ended Session hébergée `key` of the calling extension on
@@ -240,7 +293,7 @@ pub trait Host: Send + Sync {
     /// Answers the session, `running`; `409` for a session that is not
     /// `ended`, `404` for a key it never gave. By default, `503`.
     fn relaunch_session(&self, _actor: &Actor, _key: &str) -> HostedGesture {
-        no_hosted_session()
+        crate::hosted::no_hosted_session()
     }
 
     /// Change the configuration (harness, model, effort, initial prompt) of
@@ -257,7 +310,7 @@ pub trait Host: Send + Sync {
         _key: &str,
         _config: HostedConfig,
     ) -> HostedGesture {
-        no_hosted_session()
+        crate::hosted::no_hosted_session()
     }
 
     /// Set the Zoom du terminal of the Session hébergée `key` of the calling
@@ -270,7 +323,7 @@ pub trait Host: Send + Sync {
     /// for a zoom out of that range, `404` for a key it never gave. By
     /// default, `503`.
     fn zoom_session(&self, _actor: &Actor, _key: &str, _zoom: u16) -> HostedGesture {
-        no_hosted_session()
+        crate::hosted::no_hosted_session()
     }
 
     /// Lay `text` in the input of the live Session hébergée `key` of the
@@ -280,7 +333,7 @@ pub trait Host: Send + Sync {
     /// session; `400` for an empty text, `409` for a session that is not
     /// running, `404` for a key it never gave. By default, `503`.
     fn type_in_session(&self, _actor: &Actor, _key: &str, _text: &str) -> HostedGesture {
-        no_hosted_session()
+        crate::hosted::no_hosted_session()
     }
 
     /// Forget the ended Session hébergée `key` of the calling extension on
@@ -290,7 +343,7 @@ pub trait Host: Send + Sync {
     /// as it was last recorded; `409` for a session that is not `ended`,
     /// `404` for a key it never gave. By default, `503`.
     fn forget_session(&self, _actor: &Actor, _key: &str) -> HostedGesture {
-        no_hosted_session()
+        crate::hosted::no_hosted_session()
     }
 
     /// The Artefacts live of the Session hébergée `key` of the calling
@@ -298,7 +351,7 @@ pub trait Host: Send + Sync {
     /// `PDO_LIVE_DIR`, by path. `404` for a key it never gave. By default,
     /// `503`. Synchronous and quick.
     fn live_artifacts(&self, _key: &str) -> Result<Vec<LiveArtifact>, HostedRefusal> {
-        Err(HostedRefusal::unavailable(NO_HOSTED_SESSION))
+        Err(HostedRefusal::unavailable(crate::hosted::NO_HOSTED_SESSION))
     }
 
     /// The content of the Artefact live `path` (as
@@ -307,7 +360,7 @@ pub trait Host: Send + Sync {
     /// file that is not there, `400` for a path that leaves `PDO_LIVE_DIR`.
     /// By default, `503`. Synchronous.
     fn live_artifact(&self, _key: &str, _path: &str) -> Result<Vec<u8>, HostedRefusal> {
-        Err(HostedRefusal::unavailable(NO_HOSTED_SESSION))
+        Err(HostedRefusal::unavailable(crate::hosted::NO_HOSTED_SESSION))
     }
 
     /// Write `write.text` into the session of a Node that waits for a person
@@ -344,38 +397,10 @@ pub trait Host: Send + Sync {
     fn runner_lost(&self, _runner: &crate::RunnerId, _detail: &str) {}
 }
 
-const NO_HOSTED_SESSION: &str = "this host holds no hosted session";
-
-/// The answer of a gesture on a Session hébergée of a host that holds none.
-fn no_hosted_session() -> HostedGesture {
-    Box::pin(std::future::ready(Err(HostedRefusal::unavailable(
-        NO_HOSTED_SESSION,
-    ))))
-}
-
-/// The host of an extension alone: everything allowed, events go nowhere, no
-/// attribute. The one an [`ExtensionContext`](crate::ExtensionContext) holds
-/// until the core gives its own, and a stand-in for an extension's tests.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct NeutralHost;
-
-impl Host for NeutralHost {
-    fn authorize(&self, _actor: &Actor, _operation: &crate::Operation) -> Authorization {
-        Authorization::Allow
-    }
-
-    fn publish(&self, _event: ExtensionEvent) {}
-
-    fn applied(&self, _applied: OperationApplied) {}
-
-    fn on_create(&self, _actor: &Actor, _entity: &EntityRef) -> Attributes {
-        Attributes::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NeutralHost;
     use crate::{Operation, ResourceKind, Verb};
 
     #[test]
@@ -446,6 +471,7 @@ mod tests {
         assert!(NeutralHost.presences("r1").is_empty());
         assert_eq!(NeutralHost.run_cost("r1").await, None);
         assert_eq!(NeutralHost.run_names("r1"), None);
+        assert_eq!(NeutralHost.run_merge_state("r1").await, None);
     }
 
     #[tokio::test]
@@ -488,6 +514,32 @@ mod tests {
         );
         assert_eq!(
             NeutralHost.live_artifact("s", "a.md").unwrap_err().status,
+            503
+        );
+    }
+
+    #[tokio::test]
+    async fn the_neutral_host_keeps_no_history() {
+        let actor = Actor::LocalOperator;
+        let period = RunPeriod::new("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z");
+        assert_eq!(
+            NeutralHost.runs(&actor, period).await.unwrap_err().status,
+            503
+        );
+        assert_eq!(
+            NeutralHost
+                .run_events(&actor, "r1")
+                .await
+                .unwrap_err()
+                .status,
+            503
+        );
+        assert_eq!(
+            NeutralHost
+                .run_steering(&actor, "r1")
+                .await
+                .unwrap_err()
+                .status,
             503
         );
     }

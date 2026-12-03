@@ -3,18 +3,20 @@
 //! an extension sees it (API 0.12): its Presences, and its cost as its Info
 //! tab shows it, the cost of its tree of child Runs included, (API 0.36)
 //! the Projet it was launched in, how it and its Nodes are named
-//! (API 0.37), and where its worktree is (API 0.38).
+//! (API 0.37), where its worktree is (API 0.38), and its État de fusion.
 
 use std::sync::{Arc, Weak};
 
 use pdo_extension_api::{
-    NewRun, Presence, RunCost, RunCostRead, RunCreation, RunDepthCost, RunNames, RunNotCreated,
-    RunTreeCost, RunWorktree,
+    NewRun, Presence, RepoMergeState, RunCost, RunCostRead, RunCreation, RunDepthCost,
+    RunMergeState, RunMergeStateRead, RunNames, RunNotCreated, RunTreeCost, RunWorktree,
 };
 use pdo_kernel::extension_host::{RunCreator, RunViews};
 use pdo_kernel::Actor;
+use pdo_workspace::domain::integration::Integration;
 
 use crate::application::create_run::{reject_unknown_create_run_fields, CreateRunRequest};
+use crate::application::merge_state::{RepoMerge, RunMerge};
 use crate::application::tree_cost::TreeCosts;
 use crate::domain::projection::project;
 use crate::domain::provenance::RunProvenance;
@@ -94,6 +96,16 @@ impl RunViews for ExtensionRuns {
         self.0.upgrade().and_then(|runs| runs.run_project(run_id))
     }
 
+    /// The État de fusion of the Run, read in git.
+    fn run_merge_state(&self, run_id: &str) -> RunMergeStateRead {
+        let runs = self.0.upgrade();
+        let run_id = run_id.to_string();
+        Box::pin(async move {
+            let merge = runs?.run_merge_state(&run_id).await?;
+            Some(run_merge_state_of(&run_id, merge))
+        })
+    }
+
     fn run_worktree(&self, run_id: &str) -> Option<RunWorktree> {
         self.0.upgrade()?.run_worktree(run_id)
     }
@@ -122,6 +134,28 @@ impl RunViews for ExtensionRuns {
                 None => cost,
             })
         })
+    }
+}
+
+/// A Run's État de fusion as the extension API carries it.
+fn run_merge_state_of(run_id: &str, merge: RunMerge) -> RunMergeState {
+    RunMergeState::new(
+        run_id,
+        merge.archived,
+        merge.repos.into_iter().map(repo_merge_state_of).collect(),
+    )
+}
+
+fn repo_merge_state_of(repo: RepoMerge) -> RepoMergeState {
+    match repo.integration {
+        Ok(Integration::Integrated { at }) => {
+            RepoMergeState::merged(repo.repo, repo.source_branch, at)
+        }
+        // A repository without commit is left out before it gets here.
+        Ok(Integration::NotIntegrated | Integration::NoCommits) => {
+            RepoMergeState::not_merged(repo.repo, repo.source_branch)
+        }
+        Err(reason) => RepoMergeState::unreadable(repo.repo, repo.source_branch, reason),
     }
 }
 
@@ -186,6 +220,43 @@ mod tests {
         }));
         assert_eq!(unknown.usd, None, "« — », never $0");
         assert_eq!(unknown.uncosted_harnesses, ["opencode"]);
+    }
+
+    #[test]
+    fn a_merge_reads_each_repository_as_git_answered_it() {
+        let repo = |repo: &str, integration| RepoMerge {
+            repo: repo.into(),
+            source_branch: "main".into(),
+            integration,
+        };
+        let state = run_merge_state_of(
+            "r1",
+            RunMerge {
+                archived: true,
+                repos: vec![
+                    repo(
+                        "/a",
+                        Ok(Integration::Integrated {
+                            at: "2026-11-02T10:00:00Z".into(),
+                        }),
+                    ),
+                    repo("/b", Ok(Integration::NotIntegrated)),
+                    repo("/c", Err("repository /c not found".into())),
+                ],
+            },
+        );
+        assert_eq!(
+            state,
+            RunMergeState::new(
+                "r1",
+                true,
+                vec![
+                    RepoMergeState::merged("/a", "main", "2026-11-02T10:00:00Z"),
+                    RepoMergeState::not_merged("/b", "main"),
+                    RepoMergeState::unreadable("/c", "main", "repository /c not found"),
+                ],
+            )
+        );
     }
 
     #[test]

@@ -11,6 +11,8 @@ import Toaster from "../shared/ui/Toaster";
 import { addressOf, HOME, type Selection } from "./selection";
 import { useAddressFollowsSelection, useSelectionLinks } from "./useSelectionAddress";
 import { useRunLink } from "./useRunLink";
+import { usePipelineLink } from "./usePipelineLink";
+import { useEditStore } from "../pipeline/store/editStore";
 
 /** The Pipelines the daemon lists: two share an id, in two scopes. */
 const LISTED = ["instance/deploy", "repo/deploy", "library/deploy"];
@@ -19,6 +21,11 @@ function Shell({ onOpenPipeline }: { onOpenPipeline?: (target: PipelineTarget) =
   const [selection, setSelection] = useState<Selection>(HOME);
   const [pageOpen, setPageOpen] = useState(false);
   const address = addressOf(selection);
+  // `#/pipelines/<name>` opens through the editor's store: its tab is the Sélection.
+  useEditStore.setState({
+    openPipeline: async (id, scope) => setSelection({ kind: "pipeline", scope: scope ?? "instance", id }),
+  });
+  usePipelineLink((then) => then?.(), () => address);
   useRunLink(
     (runId) => setSelection({ kind: "run", runId }),
     undefined,
@@ -64,6 +71,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string) => {
       if (url === "/runs/r1") return Response.json({ run_id: "r1", nodes: {}, node_defs: [] });
+      if (url === "/pipelines") return Response.json([{ id: "deploy", name: "Deploy", scope: "instance" }]);
       return Response.json({ error: "run not found" }, { status: 404 });
     }),
   );
@@ -164,5 +172,24 @@ describe("#/pipelines/<scope>/<id>", () => {
     );
     expect(selection()).toBe("home");
     expect(window.location.hash).toBe("");
+  });
+});
+
+describe("#/pipelines/<name>, beside the Sélection's address", () => {
+  it("takes the Pipeline's Sélection address in place: « Back » returns to the Run it was followed from", async () => {
+    render(<Shell />);
+    fireEvent.click(screen.getByText("open r1"));
+    expect(window.location.hash).toBe("#/runs/r1");
+    act(() => {
+      window.location.hash = "#/pipelines/Deploy";
+    });
+    const entries = window.history.length;
+    await waitFor(() => expect(selection()).toBe("pipeline:instance/deploy"));
+    expect(window.location.hash).toBe("#/pipelines/instance/deploy");
+    expect(window.history.length).toBe(entries);
+
+    act(() => window.history.back());
+    await waitFor(() => expect(selection()).toBe("run:r1"));
+    expect(window.location.hash).toBe("#/runs/r1");
   });
 });

@@ -339,7 +339,9 @@ export default function NodeInspector({
         nodeName={node.name ?? null}
         pipelineId={tab.id}
         pipelineName={tab.pipeline.name}
-        readOnly={readOnly === true}
+        readOnly={readOnly === true || tab.scope === "run"}
+        ownSkills={node.skills}
+        frozenSkills={runNode?.skills}
       />
 
       {/* Inputs — emergent (#149): derived from incoming edges, read-only.

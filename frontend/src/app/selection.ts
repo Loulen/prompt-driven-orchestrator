@@ -107,3 +107,13 @@ export function addressShows(hash: string, address: string): boolean {
   const shown = parsePipelineLink(hash);
   return pipeline != null && shown != null && pipeline.scope === shown.scope && pipeline.id === shown.id;
 }
+
+/**
+ * The address of the Sélection `address` under a link that gives the address
+ * bar back to the screen it was followed from: the address it was followed
+ * from (`from`) when that one says the Sélection (a node's link,
+ * `#/runs/<id>/nodes/<node>`, keeps its node), else `address`.
+ */
+export function addressUnder(from: string | null, address: string): string {
+  return from !== null && addressShows(from, address) ? from : address;
+}

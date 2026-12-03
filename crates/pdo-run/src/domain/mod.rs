@@ -16,6 +16,7 @@
 //!   [`run_root`]: the Run at the top of a chain of parents.
 //! - [`harness_dialog`]: a node blocked on its harness's dialog (CORE-400).
 //! - [`live_session`]: a node's facts for the gestures that speak to its agent.
+//! - [`merge_state`]: where the État de fusion of a Run is read.
 //! - [`presence`]: who has a Run open in a browser (API 0.12).
 //! - [`run_projects`]: the Projet of each Run, in memory (API 0.36).
 //! - [`run_worktrees`]: the repository of each Run and whether it is
@@ -44,6 +45,7 @@ pub mod input_resolution;
 pub mod live_session;
 pub mod loop_region;
 pub mod merge_action;
+pub mod merge_state;
 pub mod on_demand;
 pub mod presence;
 pub mod prices;

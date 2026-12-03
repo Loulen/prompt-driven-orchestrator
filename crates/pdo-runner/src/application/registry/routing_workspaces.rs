@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, ScopedRules};
 
 use super::RunnerRegistry;
-use crate::application::reads::{GitError, Reads};
+use crate::application::reads::{GitError, Integration, Reads};
 use crate::application::sandboxes::{
     SandboxPrepError, SandboxRequest, Sandboxes, TranscriptLocations,
 };
@@ -250,5 +250,23 @@ impl Reads for RunnerRegistry {
 
     fn validate_source_branch(&self, repo: &Path, branch: &str) -> Result<(), String> {
         self.embedded.validate_source_branch(repo, branch)
+    }
+
+    fn integration(
+        &self,
+        repo: &Path,
+        fork: &str,
+        head: &str,
+        source: &str,
+    ) -> Result<Integration, String> {
+        self.embedded.integration(repo, fork, head, source)
+    }
+
+    fn merge_base(&self, repo: &Path, a: &str, b: &str) -> Option<String> {
+        self.embedded.merge_base(repo, a, b)
+    }
+
+    fn current_branch(&self, repo: &Path) -> Option<String> {
+        self.embedded.current_branch(repo)
     }
 }

@@ -8,6 +8,7 @@ import { formatDeepLink, parseRunLink, parseRunTarget, usePages } from "../share
 import { ApiError } from "../shared/http/client";
 import { toast } from "../shared/ui/toast";
 import { writeAddress } from "./useSelectionAddress";
+import { listenToAddress } from "./addressListener";
 
 /**
  * Follow the deep links toward a Run (`#/runs/<run_id>`, CORE-1), whoever wrote
@@ -71,12 +72,10 @@ export function useRunLink(
       writeAddress(back, "replace");
     };
     void follow();
-    window.addEventListener("hashchange", follow);
-    window.addEventListener("popstate", follow);
+    const stop = listenToAddress(follow);
     return () => {
       latest = -1;
-      window.removeEventListener("hashchange", follow);
-      window.removeEventListener("popstate", follow);
+      stop();
     };
   }, []);
 }

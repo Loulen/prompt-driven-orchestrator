@@ -11,6 +11,7 @@ pub mod clone;
 pub mod default_source;
 pub mod fast_forward;
 pub mod fetch;
+pub mod integration;
 pub mod manifest;
 pub mod repository;
 pub mod revisions;

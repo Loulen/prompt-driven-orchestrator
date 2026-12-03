@@ -309,6 +309,18 @@ impl From<Denied> for HostedRefusal {
 pub type HostedGesture =
     Pin<Box<dyn Future<Output = Result<HostedSession, HostedRefusal>> + Send + 'static>>;
 
+/// Why a host that holds no Session hébergée refuses a gesture on one.
+pub(crate) const NO_HOSTED_SESSION: &str = "this host holds no hosted session";
+
+/// The answer of a gesture on a Session hébergée of a host that holds none:
+/// the default of [`Host::open_session`](crate::Host::open_session) and its
+/// siblings.
+pub(crate) fn no_hosted_session() -> HostedGesture {
+    Box::pin(std::future::ready(Err(HostedRefusal::unavailable(
+        NO_HOSTED_SESSION,
+    ))))
+}
+
 /// One Artefact live of a Session hébergée: a file its agent wrote in its
 /// `PDO_LIVE_DIR`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

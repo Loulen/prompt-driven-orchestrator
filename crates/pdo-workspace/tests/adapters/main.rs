@@ -12,6 +12,7 @@ mod git_credentials;
 mod git_fast_forward;
 mod git_fetch;
 mod git_http;
+mod git_integration;
 mod git_repository;
 mod git_scaffold;
 mod git_worktrees;

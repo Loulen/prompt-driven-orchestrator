@@ -1,13 +1,19 @@
 import { useEffect, useRef } from "react";
 import { DEEP_LINK_PREFIX, parsePipelineLink, type PipelineTarget } from "../shared/extensions/deepLink";
+import { forgetPipelineReturn } from "../shared/extensions/pipelineLinkReturn";
 import { toast } from "../shared/ui/toast";
 import { addressShows, isBareAddress } from "./selection";
+import { listenToAddress } from "./addressListener";
 
 /** Point the address bar at `address` (`""`: the bare address), as a new entry or in place. */
 export function writeAddress(address: string, mode: "push" | "replace"): void {
   const { pathname, search } = window.location;
   const next = address || `${pathname}${search}`;
-  if (mode === "push") window.history.pushState(window.history.state, "", next);
+  if (mode === "push") {
+    // A new Sélection, chosen in the app: a way back from a Pipeline link no longer leads anywhere.
+    forgetPipelineReturn();
+    window.history.pushState(window.history.state, "", next);
+  }
   else window.history.replaceState(window.history.state, "", next);
 }
 
@@ -96,12 +102,10 @@ export function useSelectionLinks({
       }
     };
     void follow();
-    window.addEventListener("hashchange", follow);
-    window.addEventListener("popstate", follow);
+    const stop = listenToAddress(follow);
     return () => {
       latest = -1;
-      window.removeEventListener("hashchange", follow);
-      window.removeEventListener("popstate", follow);
+      stop();
     };
   }, []);
 }

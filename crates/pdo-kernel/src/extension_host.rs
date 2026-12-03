@@ -34,6 +34,7 @@ mod port;
 mod public_url;
 mod registry;
 mod relay;
+mod run_history;
 mod run_view;
 mod runners;
 mod skills;
@@ -51,6 +52,7 @@ pub use pdo_extension_api::{GitOperation, GitOperationKind, GuardEnd, GuardOutco
 pub use port::ExtensionHost;
 pub use public_url::{unplugged_public_url, PublicUrls};
 use registry::{Registered, Registry};
+pub use run_history::RunHistory;
 pub use run_view::RunViews;
 pub use runners::RunnerLosses;
 pub use skills::ProvidedSkills;
@@ -363,6 +365,7 @@ mod tests {
     use crate::{ResourceKind, Verb};
     use pdo_extension_api::axum::http::Request;
     use pdo_extension_api::{ExtensionEvent, ExtensionSkill, Manifest, OperationApplied};
+    use std::path::PathBuf;
 
     fn parts(headers: &[(&str, &str)]) -> RequestParts {
         let mut builder = Request::builder().uri("/runs");

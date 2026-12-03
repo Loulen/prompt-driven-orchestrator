@@ -247,7 +247,10 @@ async fn the_performance_memo_folds_again_only_when_a_footprint_moves() {
 #[tokio::test]
 async fn an_unreadable_transcript_source_fails_the_whole_read() {
     let mut build = Build {
-        transcripts: Transcripts { unreadable: true },
+        transcripts: Transcripts {
+            unreadable: true,
+            ..Transcripts::default()
+        },
         ..Build::default()
     };
     build.events.run_starts = vec![run_start("r1", "p")];

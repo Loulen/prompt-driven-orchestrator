@@ -697,13 +697,22 @@ export function EntitySection({ context, entity, form }) {
     context.location === "run/new"
       ? `${context.mode} · pipeline ${context.pipeline ?? "none"} · name ${context.name || "none"} · prompt ${context.input ? `${context.input.length} chars` : "empty"}`
       : context.location === "node/config"
-        ? `pipeline ${context.pipeline?.name}`
+        ? `pipeline ${context.pipeline?.name}${context.readOnly ? " · read only" : ""}`
         : null;
+  // API 0.45: the skills of the node's Node tier, as `node/config` hands them over.
+  const skills =
+    context.location === "node/config" &&
+    h(
+      "p",
+      { style: muted, "data-testid": "test-section-node-skills" },
+      context.skills?.length ? `Skills: ${context.skills.map((skill) => skill.name || skill.id).join(", ")}` : "No skill",
+    );
   return h(
     "div",
     { style: { ...box, fontSize: "11px" }, "data-testid": `test-section-${context.location.replace("/", "-")}` },
     h("p", null, describeEntity(entity)),
     extra && h("p", { style: muted }, extra),
+    skills,
     form && h("p", { style: muted }, saved ? `Saved: ${describeEntity(saved)}` : "Takes part in Save"),
     prefill !== undefined &&
       h("p", { style: muted, "data-testid": "test-section-prefill" }, `Prefilled with ${JSON.stringify(prefill)}`),
@@ -802,8 +811,8 @@ export function TriggerMark({ entity, context }) {
   );
 }
 
-// Tab of `stats/tab` (0.9): the period of the Stats header and the Refresh
-// count, as its context hands them over.
+// Tab of `stats/tab` (0.9): the period of the Stats header, the Refresh
+// count and the path of its deep link (0.45), as its context hands them over.
 export function StatsTab({ context }) {
   const period = context?.period;
   return h(
@@ -812,6 +821,7 @@ export function StatsTab({ context }) {
     h("h2", { style: { fontSize: "15px", fontWeight: 600 } }, "Stats of the test extension"),
     h("p", { "data-testid": "test-stats-period" }, period ? `Period: ${period.preset} (${period.bucket})` : "No period"),
     h("p", { "data-testid": "test-stats-refresh" }, `Refreshed ${context?.refresh ?? 0} times`),
+    h("p", { "data-testid": "test-stats-path" }, context?.path === undefined ? "No path" : `Path: ${context.path || "(empty)"}`),
   );
 }
 

@@ -12,8 +12,11 @@ use crate::application::create_run::repos::secondary_repos_dir;
 use crate::application::events::append_event;
 use crate::application::paths::{durable_run_dir, effective_repo_root, run_dir, run_worktree};
 use crate::domain::event::{Event, EventKind};
+use crate::domain::merge_state::ARCHIVED_HEADS;
+use crate::domain::run_refs::tip_branch;
 use crate::domain::state::RunState;
 use crate::Runs;
+use pdo_workspace::domain::worktree_layout::secondary_snapshot_in;
 
 /// Tear ONE run down and mark it `Archived`: kill its tmux sessions, merge and
 /// purge its sandbox, preserve its outputs to the durable store, remove its
@@ -74,9 +77,15 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
         // A Run sans dépôt has no git to take back: no worktree, branch,
         // exclusion nor snapshot. Its folder goes, its outputs preserved.
         remove_run_dir(&run_dir, run_id);
-        return append_archived(state, run_id).await;
+        return append_archived(state, run_id, serde_json::Map::new()).await;
     }
     let repo_root = effective_repo_root(state, run_state);
+
+    // The heads the Run has in each repository, read BEFORE the Runner removes
+    // its workspace (a provided Runner forgets the Run) and before its branch
+    // and its snapshots go: `RunArchived` keeps them, so its État de fusion
+    // stays readable once they are cleaned.
+    let heads = heads_before_teardown(runner, &repo_root, &run_dir, run_state);
 
     // Its worktrees — the sub-worktrees (nodes/) before the main one.
     runner.remove_run_workspace(&repo_root, &run_dir, run_id);
@@ -128,7 +137,7 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
         // `<root>/<repository>/<id>/`; its repository's folder goes with its last Run.
         prune_empty_parent(&run_dir);
     }
-    append_archived(state, run_id).await
+    append_archived(state, run_id, heads).await
 }
 
 /// Remove the folder holding `run_dir` if nothing else is left in it.
@@ -174,8 +183,13 @@ fn remove_run_dir(run_dir: &std::path::Path, run_id: &str) {
 /// What the durable store keeps of a Run (ADR-0020).
 const DURABLE_ENTRIES: [&str; 3] = ["artifacts", "pipeline.yaml", "pipeline.prompts"];
 
-/// Append the Run's `RunArchived`, its teardown done.
-async fn append_archived(state: &Runs, run_id: &str) -> Result<(), Box<Response>> {
+/// Append the Run's `RunArchived`, its teardown done, with the `heads` it had
+/// in each repository (none: no payload).
+async fn append_archived(
+    state: &Runs,
+    run_id: &str,
+    heads: serde_json::Map<String, serde_json::Value>,
+) -> Result<(), Box<Response>> {
     let archived_event = Event {
         id: None,
         run_id: run_id.to_string(),
@@ -183,7 +197,12 @@ async fn append_archived(state: &Runs, run_id: &str) -> Result<(), Box<Response>
         kind: EventKind::RunArchived,
         node_id: None,
         iter: None,
-        payload: None,
+        payload: (!heads.is_empty()).then(|| {
+            serde_json::Value::Object(serde_json::Map::from_iter([(
+                ARCHIVED_HEADS.to_string(),
+                serde_json::Value::Object(heads),
+            )]))
+        }),
     };
     if let Err(e) = append_event(state, &archived_event).await {
         error!("failed to append run_archived: {e}");
@@ -194,6 +213,35 @@ async fn append_archived(state: &Runs, run_id: &str) -> Result<(), Box<Response>
 
     info!("Run {run_id} archived (cleanup complete)");
     Ok(())
+}
+
+/// The head of `run_state` in its primary repository (its branch) and in each
+/// writable secondary (its snapshot in `run_dir`, the frozen one, wherever the
+/// Racine des Runs put it), by repository, those that resolve.
+pub(crate) fn heads_before_teardown(
+    git: &dyn pdo_runner::application::Runner,
+    repo_root: &std::path::Path,
+    run_dir: &std::path::Path,
+    run_state: &RunState,
+) -> serde_json::Map<String, serde_json::Value> {
+    let run_id = run_state.run_id.as_str();
+    let primary = git
+        .rev_parse(repo_root, &format!("refs/heads/{}", tip_branch(run_id)))
+        .map(|sha| (repo_root.to_string_lossy().into_owned(), sha));
+    let secondaries = run_state
+        .target_repos
+        .iter()
+        .filter(|pin| !pin.read_only)
+        .filter_map(|pin| {
+            let snapshot = secondary_snapshot_in(run_dir, &pin.alias);
+            snapshot.is_dir().then_some(())?;
+            Some((pin.repo.clone(), git.rev_parse(&snapshot, "HEAD")?))
+        });
+    primary
+        .into_iter()
+        .chain(secondaries)
+        .map(|(repo, sha)| (repo, serde_json::Value::String(sha)))
+        .collect()
 }
 
 /// Recursively copy `src` into `dst`. Plain files and subdirectories ONLY — sound

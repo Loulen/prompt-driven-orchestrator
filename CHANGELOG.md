@@ -16,6 +16,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- A mermaid diagram of a markdown output zooms in place: its block keeps the diagram's natural
+  height, capped at 420 px, and opens fitted (a small diagram stays at its natural size). Ctrl +
+  wheel or a pinch zooms toward the pointer without zooming the page, a drag pans, and a bar shown
+  on hover or keyboard focus holds Fit, Zoom in and Zoom out; zoom out stops at the fitted view,
+  zoom in at 4 ×. The wheel alone still scrolls the document and shows, for a moment, "Pinch or
+  Ctrl + scroll to zoom". An invalid diagram stays raw code, with no bar.
 - The image lightbox becomes a zoomable viewer: an image opened large (an `image` / `image_list`
   output, a node's thumbnails, the Start's input images, an image of a markdown output) zooms with
   the wheel or a pinch toward the pointer, without zooming the page, and pans by dragging anywhere.

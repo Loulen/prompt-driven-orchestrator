@@ -145,10 +145,13 @@ describe("QuestionCard", () => {
       await user.click(screen.getByTestId("question-submit"));
       await waitFor(() => expect(screen.getByTestId("question-status")).toHaveTextContent("Sent"));
       expect(screen.queryByTestId("question-stale")).toBeNull();
+      // The grace timer is armed by an effect of the « Sent » render: flushed
+      // first, so the clock never moves before it exists (a loaded machine).
+      await act(async () => {});
       await act(async () => {
         vi.advanceTimersByTime(SENT_GRACE_MS);
       });
-      await user.click(screen.getByTestId("question-stale-terminal"));
+      await user.click(await screen.findByTestId("question-stale-terminal"));
       expect(onOpenTerminal).toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

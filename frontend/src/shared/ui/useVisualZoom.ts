@@ -7,7 +7,8 @@
  * Two gesture profiles:
  * - `viewer`: the wheel zooms toward the pointer, pinch zooms, a drag pans.
  * - `inline`: the wheel alone is left to the page (it scrolls the document),
- *   Ctrl + wheel and pinch zoom, a drag pans.
+ *   Ctrl + wheel and pinch zoom, a mouse drag pans; a one-finger swipe is
+ *   left to the page too (it scrolls), two fingers pinch.
  * In both, a pinch / Ctrl + wheel never reaches the browser's page zoom, and a
  * double-click does not zoom.
  *
@@ -95,18 +96,26 @@ export function useVisualZoom({ profile, maxFactor, padding = 0, maxFitScale = 1
   const [content, setContent] = useState<ContentSize | null>(null);
   const [transform, setTransform] = useState<ZoomTransform>({ x: 0, y: 0, k: 1 });
   const [fitted, setFitted] = useState<ZoomTransform>({ x: 0, y: 0, k: 1 });
+  // The content the view was last fitted to: drawn only once fitted, never a frame at 100 %.
+  const [fittedFor, setFittedFor] = useState<ContentSize | null>(null);
   const [dragging, setDragging] = useState(false);
   const panZoom = useRef<PanZoomInstance | null>(null);
 
   useEffect(() => {
     if (!stage) return;
+    // d3 ends a wheel gesture on a 150 ms timer that `destroy` does not clear:
+    // once torn down, its late callbacks must not set the state of a gone hook.
+    let alive = true;
+    const setDraggingAlive = (d: boolean) => {
+      if (alive) setDragging(d);
+    };
     const instance = XYPanZoom({
       domNode: stage,
       minZoom: EPS,
       maxZoom: 1 / EPS,
       translateExtent: INFINITE_EXTENT,
       viewport: { x: 0, y: 0, zoom: 1 },
-      onDraggingChange: setDragging,
+      onDraggingChange: setDraggingAlive,
     });
     instance.update({
       noWheelClassName: "nowheel",
@@ -122,7 +131,9 @@ export function useVisualZoom({ profile, maxFactor, padding = 0, maxFitScale = 1
       zoomOnDoubleClick: false,
       zoomActivationKeyPressed: false,
       lib: "pdo",
-      onTransformChange: ([x, y, k]) => setTransform({ x, y, k }),
+      onTransformChange: ([x, y, k]) => {
+        if (alive) setTransform({ x, y, k });
+      },
       connectionInProgress: false,
       paneClickDistance: CLICK_DISTANCE,
     });
@@ -131,7 +142,15 @@ export function useVisualZoom({ profile, maxFactor, padding = 0, maxFitScale = 1
     const stopGesture = (e: Event) => e.preventDefault();
     stage.addEventListener("gesturestart", stopGesture);
     stage.addEventListener("gesturechange", stopGesture);
+    // Inline, a one-finger swipe scrolls the page: kept from d3 (whose touchmove
+    // cancels the scroll) in the capture phase, which runs before its listener.
+    const leaveSwipe = (e: TouchEvent) => {
+      if (e.touches.length < 2) e.stopImmediatePropagation();
+    };
+    if (profile === "inline") stage.addEventListener("touchmove", leaveSwipe, { capture: true });
     return () => {
+      alive = false;
+      stage.removeEventListener("touchmove", leaveSwipe, { capture: true });
       stage.removeEventListener("gesturestart", stopGesture);
       stage.removeEventListener("gesturechange", stopGesture);
       instance.destroy();
@@ -144,6 +163,7 @@ export function useVisualZoom({ profile, maxFactor, padding = 0, maxFitScale = 1
     if (!instance || !stage) return;
     const next = fitTransform({ width: stage.clientWidth, height: stage.clientHeight }, content, padding, maxFitScale);
     setFitted(next);
+    setFittedFor(content);
     instance.setScaleExtent([next.k, next.k * maxFactor]);
     void instance.setViewport({ x: next.x, y: next.y, zoom: next.k });
   }, [stage, content, padding, maxFitScale, maxFactor]);
@@ -174,6 +194,15 @@ export function useVisualZoom({ profile, maxFactor, padding = 0, maxFitScale = 1
     return () => ro.disconnect();
   }, [stage, content, padding, maxFitScale, maxFactor]);
 
+  // The same size again (a re-measure, a re-render) keeps the person's zoom: only a new size refits.
+  const setContentSize = useCallback(
+    (size: ContentSize | null) =>
+      setContent((prev) =>
+        prev && size && prev.width === size.width && prev.height === size.height ? prev : size,
+      ),
+    [],
+  );
+
   const zoomIn = useCallback(() => void panZoom.current?.scaleBy(STEP), []);
   const zoomOut = useCallback(() => void panZoom.current?.scaleBy(1 / STEP), []);
 
@@ -181,8 +210,8 @@ export function useVisualZoom({ profile, maxFactor, padding = 0, maxFitScale = 1
     () => ({
       stageRef: setStage,
       transform,
-      measured: content !== null,
-      setContentSize: setContent,
+      measured: content !== null && fittedFor === content,
+      setContentSize,
       zoomIn,
       zoomOut,
       fit: applyFit,
@@ -191,7 +220,7 @@ export function useVisualZoom({ profile, maxFactor, padding = 0, maxFitScale = 1
       isFit: sameTransform(transform, fitted),
       dragging,
     }),
-    [transform, content, zoomIn, zoomOut, applyFit, fitted, maxFactor, dragging],
+    [transform, content, fittedFor, setContentSize, zoomIn, zoomOut, applyFit, fitted, maxFactor, dragging],
   );
 }
 

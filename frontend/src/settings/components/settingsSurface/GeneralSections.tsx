@@ -6,7 +6,8 @@
 import SessionCounter from "../../../run/components/SessionCounter";
 import type { DraftValues } from "../../model/draft";
 import type { InstanceSettings } from "../../model/settings";
-import type { SettingsFieldId, SettingsSection } from "../../model/settingsCategories";
+import type { SettingsSection } from "../../model/settingsCategories";
+import type { SettingsFieldId } from "../../model/settingsFields";
 import {
   autocompleteSourceNote,
   defaultAutoNameSourceNote,

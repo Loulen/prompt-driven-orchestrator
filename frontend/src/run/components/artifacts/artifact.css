@@ -55,11 +55,13 @@
     container: art-head / inline-size;
   }
   /* A narrowed modal keeps every tool whole and inside its border: the path
-     gives way first, then the port's name, in an ellipsis; when the title has
-     room for a few letters only, the icon leaves them to the name; under
+     gives way first, alone, then the port's name, in an ellipsis; under
+     120 px of title, the icon and the path leave their room to the name (a
+     name of a dozen letters stays whole while the modal widens back); under
      336 px, with a pager, the title and the pagers' labels leave, the arrows
-     stay. The title takes the free space (its own container, so it can size
-     its icon by its width); its content stays left, the tools right. */
+     stay. The title takes the free space (its own container: the name is
+     bounded by the title's width, so it never shrinks while the path still
+     shows); its content stays left, the tools right. */
   .art__head > * {
     flex-shrink: 0;
   }
@@ -76,16 +78,19 @@
     flex: none;
     color: var(--text-3);
   }
-  @container art-title (width < 64px) {
+  @container art-title (width < 120px) {
     .art__title > svg,
     .art__path {
       display: none;
     }
+    .art__title > .art__port {
+      max-width: min(260px, 100cqi);
+    }
   }
   .art__port {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 260px;
+    flex: none;
+    /* 14 px: the type icon, then the gap before the name. */
+    max-width: min(260px, calc(100cqi - 14px - var(--g-3)));
     overflow: hidden;
     font-family: var(--font-code);
     font-size: var(--fs-md);
@@ -94,7 +99,7 @@
     white-space: nowrap;
   }
   .art__path {
-    flex: 0 1000 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     color: var(--text-3);

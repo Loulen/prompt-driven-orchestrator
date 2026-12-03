@@ -12,7 +12,7 @@ import { stripFrontmatter } from "../model/frontmatter";
 import { filesPreviewKind } from "../model/nodeDetailFormat";
 import ArtifactBody from "./artifacts/ArtifactBody";
 import ArtifactHeader from "./artifacts/ArtifactHeader";
-import { ARROW_KEY_OWNERS, useArtifactFrame } from "./artifacts/useArtifactFrame";
+import { ARROW_KEY_OWNERS, useArtifactFrame, useFocusKeptOnPaging } from "./artifacts/useArtifactFrame";
 import CopyButton from "./artifacts/CopyButton";
 import DownloadButton from "./artifacts/DownloadButton";
 import { useCopyToClipboard } from "../store/useCopyToClipboard";
@@ -135,6 +135,8 @@ export default function MarkdownArtifactModal({
       cancelled = true;
     };
   }, [isIterNav, navNodeId, navPortKind, runId, iter, portName]);
+
+  useFocusKeptOnPaging(ref, `${iter}:${fileIndex}`);
 
   const file = files[fileIndex];
   const total = files.length;

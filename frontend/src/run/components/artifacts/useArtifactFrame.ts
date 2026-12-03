@@ -5,7 +5,7 @@
  * outputs). The modal takes the focus, so Ctrl+= / − / 0 reach its zoom, and
  * gives it back to its opener.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { markFocusGivenBack } from "../../../shared/ui/kit/focusGivenBack";
 import { useModalFrame, type ModalFrameSize } from "../../../shared/ui/kit/modalFrame";
 
@@ -25,4 +25,17 @@ export function useArtifactFrame(size: ModalFrameSize, frameKey: string) {
     };
   }, []);
   return { ref, frame };
+}
+
+/** A pager arrow clicked to the first or last page (iteration, file) turns
+ *  disabled under the focus, which the browser drops to <body>: the modal
+ *  takes it back on each new `page`, so Ctrl+= / − / 0 keep reaching its zoom. */
+export function useFocusKeptOnPaging(ref: RefObject<HTMLElement | null>, page: string) {
+  useLayoutEffect(() => {
+    const root = ref.current;
+    const active = document.activeElement;
+    if (!root) return;
+    if (active == null || active === document.body || (root.contains(active) && active.matches(":disabled")))
+      root.focus({ preventScroll: true });
+  }, [ref, page]);
 }

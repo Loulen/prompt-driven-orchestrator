@@ -52,15 +52,21 @@
     border-bottom: 1px solid var(--line);
     border-radius: calc(var(--radius-ui) - 1px) calc(var(--radius-ui) - 1px) 0 0;
     background: var(--surface-1);
-    /* A modal narrowed to its minimum keeps its tools inside its border. */
-    overflow: hidden;
+    container: art-head / inline-size;
   }
-  .art__title {
+  /* A narrowed modal keeps every tool whole and inside its border: the path
+     gives way first, then the port's name; under 320 px, with a pager, the
+     title and the pagers' labels leave, the arrows stay. */
+  .art__head > * {
+    flex-shrink: 0;
+  }
+  .art__head > .art__title {
     display: inline-flex;
     flex: 0 1 auto;
     align-items: center;
     gap: var(--g-3);
     min-width: 0;
+    overflow: hidden;
   }
   .art__title > svg {
     flex: none;
@@ -68,7 +74,7 @@
   }
   .art__port {
     flex: none;
-    max-width: 260px;
+    max-width: min(260px, 100%);
     overflow: hidden;
     font-family: var(--font-code);
     font-size: var(--fs-md);
@@ -87,7 +93,6 @@
   }
   .art__pager {
     display: inline-flex;
-    flex: none;
     align-items: center;
     gap: var(--g-1);
     padding: 0 var(--g-2);
@@ -96,6 +101,16 @@
     font-family: var(--font-code);
     font-size: var(--fs-xs);
     white-space: nowrap;
+  }
+  @container art-head (width < 320px) {
+    .art__head:has(> .art__pager) > .art__title,
+    .art__pagerlabel {
+      display: none;
+    }
+    .art__title + .art__pager {
+      padding-left: 0;
+      border-left: 0;
+    }
   }
   .art__sep {
     flex: none;

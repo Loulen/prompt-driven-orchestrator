@@ -98,6 +98,37 @@ describe("the artifact modal in the cadre de modale", () => {
     opener.remove();
   });
 
+  it("takes the focus back when a pager arrow clicked to the first or last iteration turns disabled", async () => {
+    fetchNodeIOMock.mockImplementation((_run: string, _node: string, iter: number) =>
+      Promise.resolve({ inputs: [], outputs: [{ port: "out", files: [file(`/a/iter-${iter}/out.md`)] }] }),
+    );
+    const iterations = [1, 2].map((iter) => ({ iter, status: "completed" as const, started_at: null, completed_at: null }));
+    const source = { kind: "iter-nav" as const, nodeId: "n1", portKind: "output" as const, iterations, initialIter: 2 };
+    const user = userEvent.setup();
+    render(<MarkdownArtifactModal runId="run-1" portName="out" source={source} onClose={vi.fn()} />);
+    const modal = screen.getByTestId("artifact-modal");
+    await screen.findByText("# Hello");
+    const prev = screen.getByTestId("iter-prev");
+    await user.click(prev);
+    await waitFor(() => expect(prev).toBeDisabled());
+    expect(modal).toHaveFocus();
+    // The Zoom de modale's shortcut still reaches it.
+    fireEvent.keyDown(document.activeElement!, { key: "=", ctrlKey: true });
+    expect(zoomOf(modal)).toBe("1.1");
+
+    // A browser that already dropped the focus to <body>: the modal takes it back too.
+    const next = screen.getByTestId("iter-next");
+    next.focus();
+    await user.click(next);
+    await waitFor(() => expect(next).toBeDisabled());
+    expect(modal).toHaveFocus();
+    modal.blur();
+    expect(document.activeElement).toBe(document.body);
+    await user.click(screen.getByTestId("iter-prev"));
+    await waitFor(() => expect(fetchNodeIOMock).toHaveBeenLastCalledWith("run-1", "n1", 1));
+    expect(modal).toHaveFocus();
+  });
+
   it("toggles agrandie by double-clicking the title bar, not its buttons", async () => {
     const { modal } = openStatic();
     await screen.findByText("# Hello");

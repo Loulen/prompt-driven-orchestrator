@@ -84,7 +84,7 @@ export default function ArtifactHeader({
             disabled={iterIndex <= 0}
             data-testid="iter-prev"
           />
-          <span>
+          <span className="art__pagerlabel">
             iter {iter} of {iterNumbers[iterNumbers.length - 1]}
           </span>
           <IconButton
@@ -108,7 +108,7 @@ export default function ArtifactHeader({
             disabled={fileIndex === 0}
             data-testid="file-prev"
           />
-          <span>
+          <span className="art__pagerlabel">
             file {fileIndex + 1} of {total}
           </span>
           <IconButton

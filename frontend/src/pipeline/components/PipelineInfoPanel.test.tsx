@@ -137,6 +137,20 @@ describe("PipelineInfoPanel — Affectation (CORE-388)", () => {
     expect(runner.closest("[title]")?.getAttribute("title") ?? "").toContain("/srv/runner/run-1");
   });
 
+  it("says how long the Runner took to clone the Run, its reference repository in the tip", () => {
+    renderPanel(
+      makeRun({ runner: "test-runner", runner_prepared_in_ms: 740, runner_reference: "fetched" }),
+    );
+    expect(screen.getByTestId("run-cloned")).toHaveTextContent("cloned in 0.74 s");
+    const tip = screen.getByTestId("run-runner").closest("[title]")?.getAttribute("title") ?? "";
+    expect(tip).toContain("reference repository fetched");
+  });
+
+  it("says nothing of a clone the Runner did not time", () => {
+    renderPanel(makeRun({ runner: "test-runner" }));
+    expect(screen.queryByTestId("run-cloned")).toBeNull();
+  });
+
   // CORE-405: the Runner's name for people, not its id (a UUID).
   it("names the Runner as its provider does, its id in the tip", () => {
     renderPanel(makeRun({ runner: "8f1c2a7e-uuid", runner_name: "docker-1" }));

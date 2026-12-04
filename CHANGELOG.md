@@ -16,13 +16,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
-- Extension API: the Affectation of a Run names, for each harness other than the Run's, the
+- Extension API (0.51): the Affectation of a Run names, for each harness other than the Run's, the
   nodes that run on it (`AssignmentRequest::harness_nodes`, each node by its id and name), so a
   provider of Runners can say which node a Runner cannot carry. And an extension reads the
   harnesses a pipeline would launch before its Run exists (`Host::pipeline_harnesses`): the same
   harnesses and nodes, resolved for the person who asks as the core resolves the Run they create
   (their Projet, their default, the agentic profiles), and refused where they may not read the
   pipeline or the Projet. No more reading the pipeline's file to preview it.
+
 ## 2.116.0
 
 - A Run on a Runner an extension provides is answered as soon as it is assigned, without waiting

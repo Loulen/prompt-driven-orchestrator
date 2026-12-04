@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.109.0
 
 - A Run whose clone the remote refuses the credentials of, on a Runner an extension provides (its
   repository, a secondary one, the push of its branch), is refused at its creation instead of

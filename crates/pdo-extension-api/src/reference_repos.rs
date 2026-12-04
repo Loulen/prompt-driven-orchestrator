@@ -1,4 +1,4 @@
-//! The Dépôts de référence of a provided Runner (API 0.48): what `pdo runner`
+//! The Dépôts de référence of a provided Runner: what `pdo runner`
 //! keeps of each repository it clones, so that the next Run of that
 //! repository fetches what changed instead of cloning it whole.
 //!

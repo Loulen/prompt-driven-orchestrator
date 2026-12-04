@@ -1127,7 +1127,7 @@ What a Run on a provided Runner does differently:
 - **Its branch is pushed.** The daemon pushes `pdo/run-<id>` to the `origin` of the Run's
   repository; the Runner clones it (and the secondary repositories at their pins) under its root
   and pushes again after every node. Each repository is cloned through the Runner's **Dépôt de
-  référence** of its `origin` (0.48): a bare repository under `<root>/.reference/`, created by the
+  référence** of its `origin`: a bare repository under `<root>/.reference/`, created by the
   first Run, then updated by an incremental fetch, from which the clone is made locally. The
   access to the `origin` is checked with the Run's credentials first: refused, nothing is served
   and the clone fails as before. The Runner removes those unused for longer than

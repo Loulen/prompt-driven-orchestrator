@@ -54,7 +54,7 @@ runner viendra s'y ajouter, cette décision n'en dépend pas.
 **6. Un réglage par Runner, « sans partage ».** `pdo runner --reference off` : chaque Run se
 clone depuis son `origin` comme avant, et le Runner supprime au démarrage tout Dépôt de référence
 qu'il avait gardé. Le réglage se lit sur la ligne de commande du Runner par une fonction de l'API
-d'extension (`RunnerModeArgs::reference_repos`, API 0.47) : le Runner et l'extension qui porte
+d'extension (`RunnerModeArgs::reference_repos`) : le Runner et l'extension qui porte
 son lien le lisent avec les mêmes valeurs par défaut, et l'extension peut l'afficher dans la fiche
 du Runner.
 

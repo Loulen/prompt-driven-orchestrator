@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::wire::{AgentCall, FileBlob, SessionProbe};
 use super::AttemptKey;
+use crate::domain::disk::DiskReport;
 
 /// A Runner's own counter of the events it emits, from 1. The decision side
 /// acknowledges a reliable event by its number.
@@ -162,6 +163,9 @@ pub enum RunnerEvent {
     Heartbeat,
     /// The probes of the Runner's sessions, sent with its heartbeat.
     SessionsProbe { sessions: Vec<SessionProbe> },
+    /// The *Santé du disque* of the Runner, sent with its heartbeat.
+    /// Protocol 3: never sent on a link that settled on 2.
+    DiskReport(DiskReport),
 }
 
 impl RunnerEvent {
@@ -180,7 +184,8 @@ impl RunnerEvent {
             | RunnerEvent::SessionState { .. }
             | RunnerEvent::LiveArtifacts { .. }
             | RunnerEvent::Heartbeat
-            | RunnerEvent::SessionsProbe { .. } => DeliveryClass::BestEffort,
+            | RunnerEvent::SessionsProbe { .. }
+            | RunnerEvent::DiskReport(_) => DeliveryClass::BestEffort,
         }
     }
 
@@ -199,7 +204,8 @@ impl RunnerEvent {
             RunnerEvent::NodeEnded(ended) => Some(&ended.key),
             RunnerEvent::Inventory { .. }
             | RunnerEvent::Heartbeat
-            | RunnerEvent::SessionsProbe { .. } => None,
+            | RunnerEvent::SessionsProbe { .. }
+            | RunnerEvent::DiskReport(_) => None,
         }
     }
 
@@ -219,6 +225,7 @@ impl RunnerEvent {
             RunnerEvent::LiveArtifacts { .. } => "live_artifacts",
             RunnerEvent::Heartbeat => "heartbeat",
             RunnerEvent::SessionsProbe { .. } => "sessions_probe",
+            RunnerEvent::DiskReport(_) => "disk_report",
         }
     }
 }
@@ -311,6 +318,11 @@ mod tests {
                     closed_ms: None,
                 }],
             },
+            RunnerEvent::DiskReport(DiskReport {
+                filesystems: vec![],
+                runs: vec![],
+                measured_at: None,
+            }),
         ]
     }
 
@@ -351,6 +363,7 @@ mod tests {
                 ("live_artifacts", BestEffort),
                 ("heartbeat", BestEffort),
                 ("sessions_probe", BestEffort),
+                ("disk_report", BestEffort),
             ]
         );
     }

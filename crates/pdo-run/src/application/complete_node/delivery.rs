@@ -15,7 +15,7 @@ use pdo_workspace::domain::worktree_layout::{
 };
 
 use super::*;
-use crate::application::node::launch::find_launch_session_id;
+use crate::application::node::launch::{find_launch_harness, find_launch_session_id};
 use crate::application::node::reap::short;
 use crate::domain::{completion_refusal, event, merge_action, state};
 use crate::Runs;
@@ -154,8 +154,7 @@ pub async fn deliver_node_run(
     if crate::domain::attempt::settled_in_log(events, node_id, iter) {
         return Ok(None);
     }
-    // The Runner delivers under its merge lock (ADR-0060) and answers with the
-    // Fin de nœud of this Tentative (CORE-387).
+    // Delivered under the Runner's merge lock (ADR-0060), answered by a Fin de nœud (CORE-387).
     let key = crate::domain::attempt::current_key(events, run_id, node_id, iter);
     let delivery = runner
         .deliver_node(DeliverRequest {
@@ -167,6 +166,7 @@ pub async fn deliver_node_run(
             spawn_base: spawn_base.clone(),
             identity,
             session_id: find_launch_session_id(events, node_id, iter),
+            harness: find_launch_harness(events, node_id, iter),
         })
         .await;
 

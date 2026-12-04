@@ -32,6 +32,66 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `live/` folder, compressed, and the ones gone). `POST /pages` takes the page's `files`, and
   `POST /ext-cli/{id}` the `files` its arguments name, each `{path, content}` in base64; both
   routes take a body up to about 75 MB.
+
+## 2.114.0
+
+- A provided Runner clones the second Run of a repository in seconds: it keeps a reference
+  repository per `origin` under its root (`.reference/`), updates it by an incremental fetch and
+  clones the Run from it locally, secondary repositories included. Before serving it, it checks
+  the access to the `origin` with the Run's credentials: someone the `origin` refuses gets nothing
+  from it, and the Run is refused with git's cause as before. The Runner removes those unused for
+  7 days and the least recently used past 10 GiB (`pdo runner --reference-max-age`,
+  `--reference-max-size`); `--reference off` clones every Run as before and keeps none. A Runner of
+  an earlier version clones as before. The Run's journal says how long the clone took on the
+  Runner and what it did with the reference repository (`pdo run events`, the `run_assigned`
+  line), and the Run's Info tab shows the duration beside its Runner.
+- Extension API: `ReferenceRepos` and `RunnerModeArgs::reference_repos()`, the Runner's setting of
+  its reference repositories read from its command line as the core reads it, to show in the
+  Runner's card.
+
+## 2.113.0
+
+- A Run on a Runner an extension provides has its build caches purged there too: at its end, and
+  with `pdo run purge-caches`, which says what it freed on that Runner, or why it could not (a
+  Runner of the previous protocol, lost or unreachable). The daemon's copy of the Run is purged as
+  before.
+- The disk health is per Runner: `GET /disk/health` lists every Runner under `runners` (the
+  daemon's own first), `pdo disk` gives each provided Runner its block with the age of its last
+  report, and Settings › System › Disk shows them under the daemon's disk. The level, and so the
+  banner and the status bar, is the worst of every Runner.
+- A node on a provided Runner gets `RUSTC_WRAPPER=sccache` when sccache is on that Runner's
+  `PATH`.
+- The runner contract speaks protocol 3 (the purge of the caches, the disk report with the
+  heartbeat) and still 2: a `pdo runner` of the previous version links and does without them.
+
+## 2.112.0
+
+- Extensions (API 0.48): `Host::run_names(run_id)` names an archived Run too, though `GET /runs`
+  leaves it out; it answers `None` only for a Run the core does not know or forgot. A Run archived
+  before the upgrade is named as well, from its summary.
+  **Breaking** for an extension that read `None` as "archived": read the Run's status instead
+  (`GET /runs/<id>`). The memory this costs is one entry per Run of the log, under 1 KiB each.
+
+## 2.111.0
+
+- The cost of a Run on a provided Runner rises while its nodes run: `pdo run status`, the node
+  header and the cost cap of a loop read the transcript the Runner relays, a replayed message
+  counting once. The cost stays once the Run is done or the daemon restarted, and Stats count the
+  Run like one on the embedded Runner. `pi` sessions are relayed and shipped with the node's end
+  too. After a cut of the link, the daemon tells the Runner how much it holds, and the Runner
+  resends at once what went unanswered.
+- A loop whose cost cap you removed for a Run (`pdo run region <run> <region> --max-cost none`)
+  no longer shows the pipeline's cap in its corner, written without its dollar sign.
+
+## 2.110.0
+
+- The transcript of a node on a provided Runner reads while the node runs: the Transcript panel,
+  `pdo node transcript` and the search in a Run's transcripts show what the session wrote,
+  including while an interactive node waits for you, instead of nothing until the node ends.
+  The Runner relays what the transcript gains every 2 seconds (`pdo runner --transcript-ms`),
+  without a hole or a duplicate across a cut of its link; the node's end still brings the whole
+  transcript. A Runner or a daemon of an earlier version relays nothing, as before.
+
 ## 2.109.0
 
 - A Run whose clone the remote refuses the credentials of, on a Runner an extension provides (its

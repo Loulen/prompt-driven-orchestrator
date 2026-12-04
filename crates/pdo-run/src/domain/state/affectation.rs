@@ -26,6 +26,17 @@ pub struct RunAffectation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub runner_workspace: Option<String>,
+    /// How long that Runner took to clone the Run, in milliseconds; absent
+    /// from a Runner that does not say, and from an older journal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub runner_prepared_in_ms: Option<u64>,
+    /// What that clone did with the Dépôt de référence of the Run's
+    /// repository (`created`, `fetched`, `recreated`); absent when the Runner
+    /// keeps none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub runner_reference: Option<String>,
     /// When a Run that waited for a Runner (API 0.46) left the queue and
     /// started: its execution runs from here, its `started_at` staying the
     /// moment it was created. Absent for a Run that never waited, and for one

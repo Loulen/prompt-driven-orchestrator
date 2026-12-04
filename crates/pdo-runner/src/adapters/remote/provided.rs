@@ -9,13 +9,14 @@ use pdo_extension_api::{Actor, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 use tracing::{info, warn};
 
-use super::{RemoteRunner, RunOnRunner};
+use super::runs::RunOnRunner;
+use super::RemoteRunner;
 use crate::adapters::files;
 use crate::application::registry::ProvidedRunner;
-use crate::application::BoxFuture;
+use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
 use crate::domain::contract::{
-    AgentReply, ConversationQuery, PrepareRun, RunPrepared, RunnerEvent, RunnerRequest, Sequenced,
-    ToRunner,
+    carries_disk, AgentReply, ConversationQuery, PrepareRun, PurgeReport, RunPrepared, RunnerEvent,
+    RunnerRequest, Sequenced, ToRunner,
 };
 use crate::domain::placement::Placement;
 
@@ -84,6 +85,10 @@ impl ProvidedRunner for RemoteRunner {
 
     fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {
         self.placement(run_id).ok().map(|p| p.runner_root)
+    }
+
+    fn prepared(&self, run_id: &str) -> Option<RunPrepared> {
+        self.state().runs.get(run_id)?.prepared.clone()
     }
 
     fn apply_completion(&self, event: &Sequenced) -> BoxFuture<'_, Option<u16>> {
@@ -229,12 +234,19 @@ impl ProvidedRunner for RemoteRunner {
             self.wiring.timeouts.long,
         )?;
         let prepared: RunPrepared = serde_json::from_value(value)?;
-        let placement = Placement::new(daemon_root, prepared.workspace_root);
+        info!(
+            "run {run_id}: cloned again on Runner `{}` under {}{}",
+            self.name,
+            prepared.workspace_root.display(),
+            prepared.how()
+        );
+        let placement = Placement::new(daemon_root, &prepared.workspace_root);
         {
             let mut state = self.state();
             let run = state.runs.entry(run_id.to_string()).or_default();
             run.placement = Some(placement.clone());
             run.url = Some(url);
+            run.prepared = Some(prepared);
         }
         for (repo, snapshot, sha) in secondaries {
             let url = files::secondary_url(repo, sha);
@@ -249,6 +261,53 @@ impl ProvidedRunner for RemoteRunner {
             )?;
         }
         Ok(())
+    }
+
+    fn purge_caches(&self, run_id: &str) -> RunnerPurge {
+        let not_done = |reason: String| RunnerPurge::not_done(&self.name, reason);
+        // Opening the link (if it is down) tells which version it speaks.
+        let protocol = match self.link() {
+            Ok(link) => match self.protocol_of(&link) {
+                Some(protocol) => protocol,
+                None => return not_done("the link to the Runner closed while it opened".into()),
+            },
+            Err(e) => return not_done(format!("{e:#}")),
+        };
+        if !carries_disk(protocol) {
+            return not_done(format!(
+                "the Runner `{}` speaks protocol {protocol}, which has no purge of the caches",
+                self.name
+            ));
+        }
+        let asked = self.request(
+            RunnerRequest::PurgeCaches {
+                run_id: run_id.to_string(),
+            },
+            self.wiring.timeouts.long,
+        );
+        match asked.and_then(|v| Ok(serde_json::from_value::<PurgeReport>(v)?)) {
+            Ok(report) => RunnerPurge::done(&self.name, report),
+            Err(e) => not_done(self.as_shown(&format!("{e:#}"))),
+        }
+    }
+
+    fn disk(&self) -> ProvidedDisk {
+        let state = self.state();
+        let (report, received_at, age) = match &state.disk {
+            Some((report, at, instant)) => (
+                Some(report.clone()),
+                Some(at.clone()),
+                Some(instant.elapsed()),
+            ),
+            None => (None, None, None),
+        };
+        ProvidedDisk {
+            runner: self.name.clone(),
+            report,
+            received_at,
+            age,
+            lost: state.lost.is_some(),
+        }
     }
 
     fn take_waiting(

@@ -86,13 +86,15 @@ impl Workspaces for RemoteRunner {
         match prepared {
             Ok((url, prepared)) => {
                 info!(
-                    "run {run_id}: cloned on Runner `{}` under {}",
+                    "run {run_id}: cloned on Runner `{}` under {}{}",
                     self.name,
-                    prepared.workspace_root.display()
+                    prepared.workspace_root.display(),
+                    prepared.how()
                 );
                 let mut state = self.state();
                 let run = state.runs.entry(run_id).or_default();
-                run.placement = Some(Placement::new(repo_root, prepared.workspace_root));
+                run.placement = Some(Placement::new(repo_root, &prepared.workspace_root));
+                run.prepared = Some(prepared);
                 run.url = Some(url);
                 Ok(())
             }
@@ -325,6 +327,7 @@ impl Workspaces for RemoteRunner {
                 spawn_base: request.spawn_base.clone(),
                 identity: request.identity.clone(),
                 session_id: request.session_id.clone(),
+                harness: request.harness.clone(),
             };
             let value = self
                 .request_async(RunnerRequest::DeliverNode(wire), self.wiring.timeouts.long)
@@ -340,6 +343,9 @@ impl Workspaces for RemoteRunner {
     }
 
     fn remove_run_workspace(&self, repo_root: &Path, run_dir: &Path, run_id: &str) {
+        self.state()
+            .transcripts_ended
+            .retain(|key| key.run_id != run_id);
         self.wiring
             .local
             .remove_run_workspace(repo_root, run_dir, run_id);

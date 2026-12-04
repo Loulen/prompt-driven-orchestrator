@@ -174,7 +174,7 @@ async fn a_renaming_is_followed_and_an_empty_name_falls_back_to_the_pipeline() {
 }
 
 #[tokio::test]
-async fn an_unnamed_run_is_named_by_its_pipeline_and_an_archived_one_not_at_all() {
+async fn an_unnamed_run_is_named_by_its_pipeline_and_keeps_it_once_archived() {
     let w = world();
     let append = w.runs.append_event();
     append
@@ -185,7 +185,10 @@ async fn an_unnamed_run_is_named_by_its_pipeline_and_an_archived_one_not_at_all(
     for kind in [EventKind::RunCompleted, EventKind::RunArchived] {
         append.execute(&event("r1", kind, None)).await.unwrap();
     }
-    assert_eq!(w.runs.run_names("r1"), None);
+    assert_eq!(
+        w.runs.run_names("r1"),
+        Some(RunNames::new("p").with_node("worker", "Assistant"))
+    );
 }
 
 #[tokio::test]
@@ -223,5 +226,9 @@ async fn the_names_are_loaded_from_the_summaries_at_boot() {
         w.runs.run_names("r1"),
         Some(RunNames::new("Relu").with_node("worker", "Assistant"))
     );
-    assert_eq!(w.runs.run_names("r2"), None, "archived");
+    assert_eq!(
+        w.runs.run_names("r2").map(|names| names.name).as_deref(),
+        Some("p"),
+        "archived, still named"
+    );
 }

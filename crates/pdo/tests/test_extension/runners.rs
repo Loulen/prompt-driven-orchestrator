@@ -76,6 +76,10 @@ pub struct RunnerSetup {
     pub writer_task: bool,
     /// More environment of the Runner's process (its `PATH` of harnesses).
     pub env: Vec<(String, String)>,
+    /// Variables the Runner's process does not inherit from the test's.
+    pub env_remove: Vec<String>,
+    /// More arguments of `pdo runner` (its `--reference` setting).
+    pub args: Vec<String>,
 }
 
 impl RunnerSetup {
@@ -88,6 +92,8 @@ impl RunnerSetup {
             completion_wait_ms: 120_000,
             writer_task: false,
             env: Vec::new(),
+            env_remove: Vec::new(),
+            args: Vec::new(),
         }
     }
 }
@@ -174,9 +180,14 @@ impl Runners {
     }
 
     /// Drop every frame both ways (`true`) or carry them again (`false`).
-    pub fn cut(&self, runner: &str, cut: bool) {
-        if let Some(spawned) = self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
-            spawned.cut.store(cut, Ordering::SeqCst);
+    /// `false` when this provider never started that Runner.
+    pub fn cut(&self, runner: &str, cut: bool) -> bool {
+        match self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
+            Some(spawned) => {
+                spawned.cut.store(cut, Ordering::SeqCst);
+                true
+            }
+            None => false,
         }
     }
 
@@ -257,13 +268,18 @@ impl RunnerProvider for Provider {
             "500".to_string(),
             "--reconnect-ms".to_string(),
             "1000".to_string(),
+            "--transcript-ms".to_string(),
+            "200".to_string(),
             "--completion-wait-ms".to_string(),
             setup.completion_wait_ms.to_string(),
+            "--disk-measure-ms".to_string(),
+            "500".to_string(),
         ];
         if let Some(tail) = &setup.tmux_cmd {
             args.push("--tmux-cmd".to_string());
             args.push(tail.clone());
         }
+        args.extend(setup.args.iter().cloned());
         std::fs::create_dir_all(&setup.home).map_err(|e| e.to_string())?;
         // The Runner's machine has its git identity, as a developer's has: a
         // HOME that has one (the demo daemon's) keeps it.
@@ -286,6 +302,9 @@ impl RunnerProvider for Provider {
             if key.to_string_lossy().starts_with("PDO_") {
                 cmd.env_remove(key);
             }
+        }
+        for key in &setup.env_remove {
+            cmd.env_remove(key);
         }
         cmd.envs(setup.env.iter().cloned());
         cmd.env(ARGS_ENV, args.join("\x1f"))

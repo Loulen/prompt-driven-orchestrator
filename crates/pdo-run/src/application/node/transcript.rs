@@ -269,9 +269,11 @@ impl RunTranscripts {
         if let Err(e) = state.runner().home_roots() {
             return Err(Box::new(internal(format!("{e:#}"))));
         }
-        let roots = state
-            .runner()
-            .transcript_locations(run_id, !run_state.sandbox.is_off());
+        let roots = crate::application::paths::transcript_locations(
+            state.runner(),
+            &crate::application::paths::effective_repo_root(state, &run_state),
+            &run_state,
+        );
         let run_dir = run_dir(state, &run_state);
         Ok(RunTranscripts {
             events,

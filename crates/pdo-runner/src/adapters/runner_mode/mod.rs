@@ -10,17 +10,24 @@
 //! launches know as `PDO_DAEMON_URL`; a `pdo complete` is also kept in its
 //! outbox and sent again until the daemon applied it. A terminal opened in
 //! the browser is attached here and piped through the link ([`terminal`]).
+//! The transcript of every live Tentative is relayed to the daemon while it
+//! runs ([`transcripts`]). Each repository a Run clones goes through its
+//! Dépôt de référence under the root, unless `--reference off`
+//! ([`reference`]).
 
 mod clone;
 mod conversation;
 mod deliver;
+mod disk;
 mod handle;
 mod link;
 mod live;
 mod liveness;
+mod reference;
 mod relay;
 mod sent;
 mod terminal;
+mod transcripts;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -41,7 +48,8 @@ use crate::adapters::embedded::{EmbeddedOptions, EmbeddedRunner};
 use crate::application::Runner;
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{AgentReply, AttemptKey, FromRunner, ToRunner};
-use link::{reconnect, CurrentLink, Inbound, LinkSink};
+pub(crate) use link::CurrentLink;
+use link::{reconnect, Inbound, LinkSink};
 
 /// What `pdo runner` reads from its command line.
 #[derive(Debug, Clone)]
@@ -63,12 +71,22 @@ pub struct RunnerModeOptions {
     /// How long the Runner tries to link again once its link closed, its
     /// sessions running on, before it stops and ends them.
     pub reconnect: Duration,
+    /// How often the Runner measures the *Empreinte disque* of its Runs (its
+    /// filesystem is read at every beat).
+    pub disk_measure: Duration,
+    /// How often the transcripts of the live Tentatives are relayed: at most
+    /// one delta per Tentative per period.
+    pub transcript: Duration,
+    /// Its Dépôts de référence (`--reference`, `--reference-max-size`,
+    /// `--reference-max-age`).
+    pub reference: pdo_extension_api::ReferenceRepos,
 }
 
 impl RunnerModeOptions {
     /// The options `args` names (`--root`, `--name`, `--tmux-cmd`,
-    /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`), with their
-    /// defaults.
+    /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`,
+    /// `--reconnect-ms`, `--disk-measure-ms`, `--transcript-ms`, and the
+    /// Dépôts de référence's `--reference…`), with their defaults.
     pub fn from_args(args: &RunnerModeArgs) -> anyhow::Result<Self> {
         let ms = |name: &str, default: u64| -> anyhow::Result<Duration> {
             Ok(Duration::from_millis(match args.value(name) {
@@ -97,6 +115,9 @@ impl RunnerModeOptions {
             resend: ms("resend-ms", 15_000)?,
             completion_wait: ms("completion-wait-ms", 120_000)?,
             reconnect: ms("reconnect-ms", 600_000)?,
+            disk_measure: ms("disk-measure-ms", 300_000)?,
+            transcript: ms("transcript-ms", 2_000)?,
+            reference: args.reference_repos().map_err(|e| anyhow!(e))?,
         })
     }
 }
@@ -139,7 +160,8 @@ pub(crate) struct RunnerSide {
     pub options: RunnerModeOptions,
     pub embedded: Arc<EmbeddedRunner>,
     pub tmux: Arc<dyn Tmux>,
-    pub link: Arc<dyn FrameLink>,
+    /// The link to the daemon and the version it settled on.
+    pub link: Arc<CurrentLink>,
     pub runs: Mutex<HashMap<String, ClonedRun>>,
     /// The newest Tentative launched per `(run, node)`: what a `pdo
     /// complete` from that node completes.
@@ -164,6 +186,12 @@ pub(crate) struct RunnerSide {
     /// collects and sends the iteration: a report never leaves after the
     /// completion of its Tentative, with older files.
     pub live_gate: Mutex<()>,
+    /// The last measurement of the footprints of its Runs.
+    pub disk: Mutex<disk::Measured>,
+    /// The transcripts relayed while their Tentative runs.
+    pub transcripts: transcripts::TranscriptRelay,
+    /// The Dépôts de référence the Runs are cloned through.
+    pub references: reference::ReferenceStore,
 }
 
 impl RunnerSide {
@@ -273,7 +301,7 @@ pub async fn serve(
         options: options.clone(),
         embedded,
         tmux,
-        link,
+        link: current.clone(),
         runs: Mutex::default(),
         launched: Mutex::default(),
         sessions: Mutex::default(),
@@ -285,11 +313,15 @@ pub async fn serve(
         home,
         live_reported: Mutex::default(),
         live_gate: Mutex::default(),
+        disk: Mutex::default(),
+        transcripts: transcripts::TranscriptRelay::default(),
+        references: reference::ReferenceStore::new(&options.root, options.reference),
     });
     info!(
-        "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}",
+        "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}, {}",
         options.name,
-        options.root.display()
+        options.root.display(),
+        reference::describe(options.reference)
     );
 
     let relay = tokio::spawn(relay::serve(side.clone(), listener));
@@ -298,6 +330,11 @@ pub async fn serve(
         tokio::spawn(async move {
             let mut beat = tokio::time::interval(side.options.heartbeat);
             let mut resend = tokio::time::interval(side.options.resend);
+            let mut measure = tokio::time::interval(side.options.disk_measure);
+            let mut transcript = tokio::time::interval(side.options.transcript);
+            transcript.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut sweep = tokio::time::interval(side.references.sweep_period());
+            sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             resend.tick().await;
             loop {
                 tokio::select! {
@@ -310,6 +347,24 @@ pub async fn serve(
                         .await;
                     }
                     _ = resend.tick() => side.embedded.resend_unacknowledged(),
+                    _ = measure.tick() => {
+                        let side = side.clone();
+                        let _ = tokio::task::spawn_blocking(move || side.measure_disk()).await;
+                    }
+                    _ = transcript.tick() => {
+                        let side = side.clone();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            side.transcripts.beat(&side.home, &|m| side.send(m))
+                        })
+                        .await;
+                    }
+                    // Not awaited: a long sweep never delays the beat.
+                    _ = sweep.tick() => {
+                        let side = side.clone();
+                        drop(tokio::task::spawn_blocking(move || {
+                            side.references.sweep(std::time::SystemTime::now())
+                        }));
+                    }
                 }
             }
         })
@@ -327,6 +382,8 @@ pub async fn serve(
             handle::dispatch(&side, message);
         }
         current.set(None);
+        // The next link says again whether its daemon takes the relay.
+        side.transcripts.enable(false);
         side.terminals.close_all();
         if !reconnect(&mut transport, &tx, &current, &side).await {
             break;

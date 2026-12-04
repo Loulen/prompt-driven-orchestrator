@@ -110,9 +110,11 @@ impl EmbeddedRunner {
 impl Runner for EmbeddedRunner {
     fn hello(&self, hello: &Hello) -> Result<Welcome, ProtocolMismatch> {
         let protocol = negotiate(hello, &[PROTOCOL_VERSION])?;
+        // The embedded Runner shares the daemon's disk: it relays nothing.
         Ok(Welcome {
             protocol,
             runner: EMBEDDED_RUNNER.to_string(),
+            revision: 0,
         })
     }
 

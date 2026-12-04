@@ -13,8 +13,9 @@ use crate::application::workspaces::Workspaces;
 use crate::application::{LaunchError, Runner};
 use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
-    negotiate, FromRunner, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
-    Welcome, PROTOCOL_VERSION,
+    negotiate, negotiate_revision, FromRunner, NodeTail, PrepareRun, Reply, RunPrepared,
+    RunnerRequest, SessionOp, ToRunner, Welcome, PROTOCOL_REVISION, SPOKEN_PROTOCOLS,
+    TRANSCRIPT_RELAY_REVISION,
 };
 
 /// One message of the daemon: a request runs on a blocking thread and is
@@ -54,16 +55,25 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
             side.terminals.resize(stream, cols, rows)
         }
         ToRunner::TerminalClose { stream } => side.terminals.close(stream),
+        ToRunner::TranscriptLength(answer) => side.transcripts.told(&answer),
     }
 }
 
 fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
     match request {
-        RunnerRequest::Hello(hello) => match negotiate(&hello, &[PROTOCOL_VERSION]) {
-            Ok(protocol) => Reply::ok(Welcome {
-                protocol,
-                runner: side.options.name.clone(),
-            }),
+        RunnerRequest::Hello(hello) => match negotiate(&hello, SPOKEN_PROTOCOLS) {
+            Ok(protocol) => {
+                // The Welcome already goes in that version.
+                side.link.settle(protocol);
+                let revision = negotiate_revision(&hello, PROTOCOL_REVISION);
+                side.transcripts
+                    .enable(revision >= TRANSCRIPT_RELAY_REVISION);
+                Reply::ok(Welcome {
+                    protocol,
+                    runner: side.options.name.clone(),
+                    revision,
+                })
+            }
             Err(mismatch) => Reply::err(mismatch),
         },
         RunnerRequest::PrepareRun(prepare) => Reply::from_result(prepare_run(side, prepare)),
@@ -72,7 +82,13 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             dest,
             sha,
             git_env,
-        } => Reply::from_result(super::clone::clone_secondary(&url, &dest, &sha, &git_env)),
+        } => Reply::from_result(super::clone::clone_secondary(
+            &side.references,
+            &url,
+            &dest,
+            &sha,
+            &git_env,
+        )),
         RunnerRequest::RemoveSecondarySnapshot { dest } => {
             let _ = std::fs::remove_dir_all(&dest);
             Reply::ok(())
@@ -106,6 +122,19 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 // pane (`remain-on-exit`) until the next beat reads it.
                 Ok(launched) => {
                     side.track(&command.session, &command.key);
+                    if let NodeTail::Agent {
+                        harness,
+                        session_id,
+                        ..
+                    } = &command.tail
+                    {
+                        side.transcripts.follow(
+                            &command.key,
+                            &harness.name,
+                            &command.working_dir,
+                            session_id.as_deref(),
+                        );
+                    }
                     Reply::ok(launched)
                 }
                 Err(LaunchError::AlreadyLaunched { reason }) => {
@@ -135,6 +164,12 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             let resumed = side.embedded.resume_node(&command);
             if resumed.is_ok() {
                 side.track(&command.session, &command.key);
+                side.transcripts.follow(
+                    &command.key,
+                    &command.harness.name,
+                    &command.working_dir,
+                    command.session_id.as_deref(),
+                );
             }
             Reply::from_result(resumed)
         }
@@ -200,12 +235,14 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::Session { session, op } => session_op(side, &session, op),
         RunnerRequest::Inventory { candidates } => Reply::ok(side.embedded.inventory(&candidates)),
         RunnerRequest::Release { key } => {
+            side.transcripts.unfollow(&key);
             side.untrack_key(&key);
             side.embedded.release(&key);
             Reply::ok(())
         }
         RunnerRequest::ForgetRun { run_id } => {
             side.embedded.forget_run(&run_id);
+            side.transcripts.unfollow_run(&run_id);
             side.end_sessions(Some(&run_id));
             let removed = side
                 .runs
@@ -218,6 +255,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             }
             Reply::ok(())
         }
+        RunnerRequest::PurgeCaches { run_id } => Reply::ok(side.purge_caches(&run_id)),
         RunnerRequest::ResendUnacknowledged => {
             side.embedded.resend_unacknowledged();
             Reply::ok(())
@@ -236,7 +274,10 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
 
 /// Clone the Run ([`clone_run`]) and hold it.
 fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Result<RunPrepared> {
-    let workspace_root = super::clone::clone_run(&side.options.root, &prepare)?;
+    let started = std::time::Instant::now();
+    let (workspace_root, served) =
+        super::clone::clone_run(&side.options.root, &side.references, &prepare)?;
+    let took = started.elapsed();
     side.runs.lock().unwrap_or_else(|e| e.into_inner()).insert(
         prepare.run_id.clone(),
         ClonedRun {
@@ -246,12 +287,21 @@ fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Result<RunPrep
         },
     );
     info!(
-        "run {}: cloned from {} under {}",
+        "run {}: cloned from {} under {} in {:.2} s{}",
         prepare.run_id,
-        prepare.clone_url,
-        workspace_root.display()
+        super::reference::redact(&prepare.clone_url),
+        workspace_root.display(),
+        took.as_secs_f64(),
+        served.map_or(String::new(), |s| format!(
+            ", its reference repository {}",
+            s.as_str()
+        ))
     );
-    Ok(RunPrepared { workspace_root })
+    Ok(RunPrepared {
+        workspace_root,
+        took_ms: Some(took.as_millis() as u64),
+        reference: served.map(|s| s.as_str().to_string()),
+    })
 }
 
 fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {

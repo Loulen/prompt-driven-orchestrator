@@ -82,6 +82,8 @@ pub struct RunnerSetup {
     pub env: Vec<(String, String)>,
     /// Variables the Runner's process does not inherit from the test's.
     pub env_remove: Vec<String>,
+    /// More arguments of `pdo runner` (its `--reference` setting).
+    pub args: Vec<String>,
 }
 
 impl RunnerSetup {
@@ -95,6 +97,7 @@ impl RunnerSetup {
             writer_task: false,
             env: Vec::new(),
             env_remove: Vec::new(),
+            args: Vec::new(),
         }
     }
 }
@@ -300,6 +303,7 @@ impl RunnerProvider for Provider {
             args.push("--tmux-cmd".to_string());
             args.push(tail.clone());
         }
+        args.extend(setup.args.iter().cloned());
         std::fs::create_dir_all(&setup.home).map_err(|e| e.to_string())?;
         // The Runner's machine has its git identity, as a developer's has: a
         // HOME that has one (the demo daemon's) keeps it.

@@ -82,7 +82,13 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             dest,
             sha,
             git_env,
-        } => Reply::from_result(super::clone::clone_secondary(&url, &dest, &sha, &git_env)),
+        } => Reply::from_result(super::clone::clone_secondary(
+            &side.references,
+            &url,
+            &dest,
+            &sha,
+            &git_env,
+        )),
         RunnerRequest::RemoveSecondarySnapshot { dest } => {
             let _ = std::fs::remove_dir_all(&dest);
             Reply::ok(())
@@ -268,7 +274,10 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
 
 /// Clone the Run ([`clone_run`]) and hold it.
 fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Result<RunPrepared> {
-    let workspace_root = super::clone::clone_run(&side.options.root, &prepare)?;
+    let started = std::time::Instant::now();
+    let (workspace_root, served) =
+        super::clone::clone_run(&side.options.root, &side.references, &prepare)?;
+    let took = started.elapsed();
     side.runs.lock().unwrap_or_else(|e| e.into_inner()).insert(
         prepare.run_id.clone(),
         ClonedRun {
@@ -278,12 +287,21 @@ fn prepare_run(side: &RunnerSide, prepare: PrepareRun) -> anyhow::Result<RunPrep
         },
     );
     info!(
-        "run {}: cloned from {} under {}",
+        "run {}: cloned from {} under {} in {:.2} s{}",
         prepare.run_id,
-        prepare.clone_url,
-        workspace_root.display()
+        super::reference::redact(&prepare.clone_url),
+        workspace_root.display(),
+        took.as_secs_f64(),
+        served.map_or(String::new(), |s| format!(
+            ", its reference repository {}",
+            s.as_str()
+        ))
     );
-    Ok(RunPrepared { workspace_root })
+    Ok(RunPrepared {
+        workspace_root,
+        took_ms: Some(took.as_millis() as u64),
+        reference: served.map(|s| s.as_str().to_string()),
+    })
 }
 
 fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {

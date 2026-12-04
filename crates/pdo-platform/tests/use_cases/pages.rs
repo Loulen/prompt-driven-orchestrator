@@ -18,6 +18,7 @@ use crate::fakes::{Audit, FakeRuns, Files, Host, Pages};
 
 struct World {
     pages: Arc<Pages>,
+    files: Arc<Files>,
     runs: Arc<FakeRuns>,
     audit: Arc<Audit>,
     host: Arc<Host>,
@@ -28,6 +29,7 @@ impl World {
     fn new(runs: FakeRuns, host: Arc<Host>) -> Self {
         Self {
             pages: Arc::new(Pages::default()),
+            files: Arc::new(Files::default()),
             runs: Arc::new(runs),
             audit: Arc::new(Audit::default()),
             host,
@@ -40,13 +42,17 @@ impl World {
     }
 
     fn mount(&self) -> MountPage {
-        self.mount_over(Files::default())
+        self.mount_with(self.files.clone())
     }
 
     fn mount_over(&self, files: Files) -> MountPage {
+        self.mount_with(Arc::new(files))
+    }
+
+    fn mount_with(&self, files: Arc<Files>) -> MountPage {
         MountPage::new(
             self.pages.clone(),
-            Arc::new(files),
+            files,
             self.runs.clone(),
             RecordAudit::new(self.audit.clone()),
             self.host.clone() as Arc<dyn ExtensionHost>,
@@ -62,6 +68,7 @@ impl World {
     fn unmount(&self) -> UnmountPage {
         UnmountPage::new(
             self.pages.clone(),
+            self.files.clone(),
             self.runs.clone(),
             RecordAudit::new(self.audit.clone()),
             self.host.clone() as Arc<dyn ExtensionHost>,
@@ -78,6 +85,7 @@ fn command(name: &str, directory: &str) -> MountPageCommand {
         guide: None,
         hint: ActorHint::Cli,
         project_id: None,
+        files: None,
     }
 }
 
@@ -101,7 +109,7 @@ fn guided_world() -> (World, Files) {
         .collect(),
         ..FakeRuns::default()
     };
-    let files = Files(
+    let files = Files::of(
         [
             ("/srv/demo/index.html".to_string(), b"i".to_vec()),
             ("/srv/demo/sub/b.html".to_string(), b"b".to_vec()),
@@ -415,7 +423,7 @@ async fn archiving_a_run_releases_its_pages_only() {
         .execute(&Actor::LocalOperator, command("theirs", "/srv/b"))
         .await
         .unwrap();
-    let release = ReleaseRunPages::new(w.pages.clone(), w.lock.clone());
+    let release = ReleaseRunPages::new(w.pages.clone(), w.files.clone(), w.lock.clone());
     let guard = release.hold().await;
     assert_eq!(release.execute("r1").await.unwrap(), 1);
     drop(guard);
@@ -430,7 +438,7 @@ async fn files_are_read_beneath_their_mount_only() {
         .execute(&Actor::LocalOperator, command("demo", "/srv/demo"))
         .await
         .unwrap();
-    let files = Files(
+    let files = Files::of(
         [("/srv/demo/a.html".to_string(), b"a".to_vec())]
             .into_iter()
             .collect(),
@@ -534,7 +542,7 @@ async fn a_page_is_read_in_its_projet_and_listed_only_to_who_may_read_it() {
         .execute(&agent(), command("demo", "/srv/demo"))
         .await
         .unwrap();
-    let files = Files(
+    let files = Files::of(
         [("/srv/demo/index.html".to_string(), b"i".to_vec())]
             .into_iter()
             .collect(),
@@ -745,4 +753,85 @@ async fn a_page_without_a_guide_has_none() {
         .await
         .unwrap();
     assert_eq!((mount.guide, mount.node_id), (None, None));
+}
+
+fn sent(path: &str) -> pdo_kernel::sent_files::SentFile {
+    pdo_kernel::sent_files::SentFile {
+        path: path.into(),
+        content: b"x".to_vec(),
+    }
+}
+
+/// A page whose files are sent with its mount (a node on a Runner
+/// whose disk the daemon does not share) is mounted from the daemon's copy,
+/// which goes when it is unmounted, or when its Run is archived.
+#[tokio::test]
+async fn a_page_sent_with_its_mount_is_served_from_the_daemons_copy_until_unmounted() {
+    let runs = FakeRuns {
+        live_sessions: vec![("r1".into(), "n1".into())],
+        ..FakeRuns::default()
+    };
+    let w = World::new(runs, Host::allowing());
+    let proto = MountPageCommand {
+        files: Some(vec![sent("index.html")]),
+        ..command("proto", "/on/the/runner")
+    };
+    let mount = w.mount().execute(&agent(), proto).await.unwrap();
+    assert_eq!(mount.directory, "/sent/proto");
+    assert_eq!(mount.run_id.as_deref(), Some("r1"));
+
+    w.unmount()
+        .execute(&agent(), "proto", ActorHint::Cli)
+        .await
+        .unwrap();
+    assert_eq!(w.files.discarded(), ["/sent/proto"]);
+
+    let again = MountPageCommand {
+        files: Some(vec![sent("index.html")]),
+        ..command("again", "/on/the/runner")
+    };
+    w.mount().execute(&agent(), again).await.unwrap();
+    let release = ReleaseRunPages::new(w.pages.clone(), w.files.clone(), w.lock.clone());
+    assert_eq!(release.execute("r1").await.unwrap(), 1);
+    assert_eq!(w.files.discarded(), ["/sent/proto", "/sent/again"]);
+}
+
+#[tokio::test]
+async fn a_page_sent_whose_mount_is_refused_leaves_no_copy() {
+    let w = World::allowing();
+    w.mount()
+        .execute(&Actor::LocalOperator, command("taken", "/srv/a"))
+        .await
+        .unwrap();
+    let duplicate = MountPageCommand {
+        files: Some(vec![sent("index.html")]),
+        ..command("taken", "/on/the/runner")
+    };
+    assert!(matches!(
+        w.mount().execute(&Actor::LocalOperator, duplicate).await,
+        Err(MountPageError::Invalid(MountError::Duplicate(_)))
+    ));
+    assert_eq!(w.files.discarded(), ["/sent/taken"]);
+}
+
+#[tokio::test]
+async fn a_page_sent_too_large_is_refused_with_both_sizes() {
+    let w = World::allowing();
+    let big = pdo_kernel::sent_files::SentFile {
+        path: "index.html".into(),
+        content: vec![0; pdo_kernel::sent_files::MAX_SENT_BYTES as usize + 1],
+    };
+    let command = MountPageCommand {
+        files: Some(vec![big]),
+        ..command("big", "/on/the/runner")
+    };
+    match w.mount().execute(&Actor::LocalOperator, command).await {
+        Err(MountPageError::Invalid(MountError::Invalid(m))) => {
+            assert!(
+                m.contains("the page `big` holds 50.0 MB, more than the 50 MB"),
+                "{m}"
+            )
+        }
+        other => panic!("{other:?}"),
+    }
 }

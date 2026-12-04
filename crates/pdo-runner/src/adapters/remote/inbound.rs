@@ -76,6 +76,11 @@ impl RemoteRunner {
             RunnerEvent::SessionsProbe { sessions } => {
                 self.state().probes.report(sessions.clone(), Instant::now());
             }
+            RunnerEvent::LiveArtifacts {
+                key,
+                files,
+                removed,
+            } => self.mirror_live(key, files, removed),
             RunnerEvent::DiskReport(report) => {
                 self.state().disk =
                     Some((report.clone(), pdo_kernel::clock::now_iso(), Instant::now()));

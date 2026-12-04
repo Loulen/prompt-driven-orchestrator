@@ -160,6 +160,12 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
                     .get("workspace_root")
                     .and_then(|v| v.as_str())
                     .map(String::from);
+                state.affectation.runner_prepared_in_ms =
+                    payload.get("prepared_in_ms").and_then(|v| v.as_u64());
+                state.affectation.runner_reference = payload
+                    .get("reference")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
             }
         }
         EventKind::RunReposEdited => {

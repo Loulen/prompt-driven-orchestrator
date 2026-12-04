@@ -30,6 +30,41 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - A Run stopped while it is prepared ends without starting anything; a daemon restarted during a
   preparation resumes it. A Run that leaves the queue for a Runner and whose clone is refused now
   says so with the named refusal too.
+## 2.115.0
+
+- A node on a Runner an extension provides publishes its live artifacts: the files it writes in
+  the `live/` folder of its iteration reach the daemon within a beat of the Runner (5 s by
+  default) and follow each rewrite, a rename included, so the node panel, `pdo node io` and `GET
+  /runs/{id}/nodes/{node}/io` show them with their `updated_at` instead of "not produced". Only
+  what changed travels, at most 4 MB per node and per beat (a larger file goes alone) and never a
+  file over 8 MB; the daemon writes each file whole. A Runner older than the daemon relays nothing
+  and nothing breaks.
+- `pdo page mount` from a node on such a Runner sends the page's folder: the daemon mounts its
+  own copy, kept under `.pdo/pages/` of its repository, served under `/pages/<name>/` after the
+  node ended and removed when the page is unmounted or its Run archived. `pdo ext <id>` sends the
+  files its arguments name, and the extension reads its copy of them. Past 50 MB for one command,
+  the command is refused before it leaves, naming the file or the folder and its size.
+- Runner contract: the best-effort event `live_artifacts` (the files written in a Tentative's
+  `live/` folder, compressed, and the ones gone). `POST /pages` takes the page's `files`, and
+  `POST /ext-cli/{id}` the `files` its arguments name, each `{path, content}` in base64; both
+  routes take a body up to about 75 MB.
+
+## 2.114.0
+
+- A provided Runner clones the second Run of a repository in seconds: it keeps a reference
+  repository per `origin` under its root (`.reference/`), updates it by an incremental fetch and
+  clones the Run from it locally, secondary repositories included. Before serving it, it checks
+  the access to the `origin` with the Run's credentials: someone the `origin` refuses gets nothing
+  from it, and the Run is refused with git's cause as before. The Runner removes those unused for
+  7 days and the least recently used past 10 GiB (`pdo runner --reference-max-age`,
+  `--reference-max-size`); `--reference off` clones every Run as before and keeps none. A Runner of
+  an earlier version clones as before. The Run's journal says how long the clone took on the
+  Runner and what it did with the reference repository (`pdo run events`, the `run_assigned`
+  line), and the Run's Info tab shows the duration beside its Runner.
+- Extension API: `ReferenceRepos` and `RunnerModeArgs::reference_repos()`, the Runner's setting of
+  its reference repositories read from its command line as the core reads it, to show in the
+  Runner's card.
+
 ## 2.113.0
 
 - A Run on a Runner an extension provides has its build caches purged there too: at its end, and

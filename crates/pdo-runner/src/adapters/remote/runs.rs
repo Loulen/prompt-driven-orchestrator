@@ -10,7 +10,21 @@ use pdo_workspace::domain::clone::is_remote_credential_refusal;
 use pdo_workspace::domain::remote::remote_host;
 
 use super::RemoteRunner;
+use crate::domain::contract::RunPrepared;
 use crate::domain::placement::Placement;
+
+/// What the daemon knows of one Run on the Runner.
+#[derive(Debug, Clone, Default)]
+pub(super) struct RunOnRunner {
+    pub(super) actor: Option<Actor>,
+    /// The daemon's repository and the Runner's workspace root, once cloned.
+    pub(super) placement: Option<Placement>,
+    /// Where the Run's branch is pushed.
+    pub(super) url: Option<String>,
+    /// How its last clone on the Runner went; `None` before it, and after a
+    /// daemon restart.
+    pub(super) prepared: Option<RunPrepared>,
+}
 
 impl RemoteRunner {
     /// The Run's placement: the daemon's repository and the Runner's root.

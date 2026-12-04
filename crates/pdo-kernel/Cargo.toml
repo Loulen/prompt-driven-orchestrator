@@ -12,6 +12,8 @@ publish = false
 pdo-extension-api.workspace = true
 chrono.workspace = true
 form_urlencoded = "1"
+# The files a command sends the daemon travel in base64 (`sent_files`).
+base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true }

@@ -148,6 +148,17 @@ pub enum RunnerEvent {
         key: AttemptKey,
         gauge: SessionGauge,
     },
+    /// What changed in the `live/` folder of a live Tentative since the last
+    /// report, from a Runner that does not share the daemon's disk: the files
+    /// written (paths relative to that folder) and the ones gone. A lost one
+    /// is superseded: the Runner sends a file again until a report of it left.
+    LiveArtifacts {
+        key: AttemptKey,
+        #[serde(default)]
+        files: Vec<FileBlob>,
+        #[serde(default)]
+        removed: Vec<String>,
+    },
     /// The Runner is alive.
     Heartbeat,
     /// The probes of the Runner's sessions, sent with its heartbeat.
@@ -171,6 +182,7 @@ impl RunnerEvent {
             RunnerEvent::TerminalOutput { .. }
             | RunnerEvent::TokenUsage { .. }
             | RunnerEvent::SessionState { .. }
+            | RunnerEvent::LiveArtifacts { .. }
             | RunnerEvent::Heartbeat
             | RunnerEvent::SessionsProbe { .. }
             | RunnerEvent::DiskReport(_) => DeliveryClass::BestEffort,
@@ -187,7 +199,8 @@ impl RunnerEvent {
             | RunnerEvent::CompletionRequested { key, .. }
             | RunnerEvent::TerminalOutput { key, .. }
             | RunnerEvent::TokenUsage { key, .. }
-            | RunnerEvent::SessionState { key, .. } => Some(key),
+            | RunnerEvent::SessionState { key, .. }
+            | RunnerEvent::LiveArtifacts { key, .. } => Some(key),
             RunnerEvent::NodeEnded(ended) => Some(&ended.key),
             RunnerEvent::Inventory { .. }
             | RunnerEvent::Heartbeat
@@ -209,6 +222,7 @@ impl RunnerEvent {
             RunnerEvent::TerminalOutput { .. } => "terminal_output",
             RunnerEvent::TokenUsage { .. } => "token_usage",
             RunnerEvent::SessionState { .. } => "session_state",
+            RunnerEvent::LiveArtifacts { .. } => "live_artifacts",
             RunnerEvent::Heartbeat => "heartbeat",
             RunnerEvent::SessionsProbe { .. } => "sessions_probe",
             RunnerEvent::DiskReport(_) => "disk_report",
@@ -283,6 +297,18 @@ mod tests {
                 key: key(),
                 gauge: SessionGauge::BlockedOnLimit,
             },
+            RunnerEvent::LiveArtifacts {
+                key: key(),
+                files: vec![FileBlob {
+                    path: "status.md".into(),
+                    bytes: b"# up".to_vec(),
+                    gzip: false,
+                    link: None,
+                    overwrite: true,
+                    dir: false,
+                }],
+                removed: vec!["old.md".into()],
+            },
             RunnerEvent::Heartbeat,
             RunnerEvent::SessionsProbe {
                 sessions: vec![SessionProbe {
@@ -334,6 +360,7 @@ mod tests {
                 ("terminal_output", BestEffort),
                 ("token_usage", BestEffort),
                 ("session_state", BestEffort),
+                ("live_artifacts", BestEffort),
                 ("heartbeat", BestEffort),
                 ("sessions_probe", BestEffort),
                 ("disk_report", BestEffort),

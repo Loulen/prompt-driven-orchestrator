@@ -16,7 +16,8 @@ use super::run_render::{
 pub enum RunRead {
     /// The Run's event log, one line per event: when, kind, node, iteration,
     /// and who made it (its display name, else its id; empty when no Actor
-    /// did).
+    /// did). A `run_assigned` adds how its Runner cloned the Run (duration,
+    /// reference repository).
     Events {
         run_id: String,
         #[arg(long)]

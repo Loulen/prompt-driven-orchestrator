@@ -72,6 +72,7 @@ mod neutral_host;
 mod node_write;
 mod operation;
 mod public_url;
+mod reference_repos;
 mod run_creation;
 mod run_history;
 mod run_view;
@@ -116,6 +117,7 @@ pub use node_write::{
 };
 pub use operation::{Operation, ResourceKind, Verb};
 pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
+pub use reference_repos::ReferenceRepos;
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
 pub use run_history::{
     HistoricRun, HistoryRead, HistoryUnread, NodeSteering, RunEvent, RunEventsRead, RunPeriod,
@@ -189,5 +191,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// only a provider matching `Assignment` exhaustively; 0.47 only added
 /// `GitEnv::hint` and `AssignmentRequest::harnesses`; 0.48 only made
 /// `Host::run_names` name an archived Run too, `None` only for a Run unknown
-/// or forgotten).
+/// or forgotten; 0.49 only added `ReferenceRepos` and
+/// `RunnerModeArgs::reference_repos`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

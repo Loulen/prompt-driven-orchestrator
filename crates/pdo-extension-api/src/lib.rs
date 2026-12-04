@@ -71,6 +71,7 @@ mod merge_state;
 mod neutral_host;
 mod node_write;
 mod operation;
+mod pipeline_harnesses;
 mod public_url;
 mod run_creation;
 mod run_history;
@@ -115,6 +116,9 @@ pub use node_write::{
     NODE_WRITE_REFUSED, NODE_WRITE_UNAVAILABLE,
 };
 pub use operation::{Operation, ResourceKind, Verb};
+pub use pipeline_harnesses::{
+    HarnessesQuery, HarnessesUnread, PipelineHarnesses, PipelineHarnessesRead, RunAgentChoice,
+};
 pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
 pub use run_history::{
@@ -126,8 +130,8 @@ pub use run_view::{
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
 pub use runner::{
-    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame,
-    RunnerId, RunnerModeArgs, RunnerProvider,
+    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, PipelineNode,
+    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider,
 };
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
@@ -187,5 +191,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `AssignmentRefusal`, `AssignmentRequest::waiting`,
 /// `AssignmentRequest::harness` and `Host::runner_place_freed`, which break
 /// only a provider matching `Assignment` exhaustively; 0.47 only added
-/// `GitEnv::hint` and `AssignmentRequest::harnesses`).
+/// `GitEnv::hint` and `AssignmentRequest::harnesses`; 0.48 only added
+/// `AssignmentRequest::harness_nodes`, `PipelineNode`,
+/// `Host::pipeline_harnesses` and the types of its query and answer).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

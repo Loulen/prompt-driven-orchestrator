@@ -6,11 +6,12 @@ use std::sync::Weak;
 use std::sync::Arc;
 
 use pdo_extension_api::{
-    ActorDisplay, Attributes, Authorization, EntityRef, ExtensionData, ExtensionEvent, Host,
-    HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
-    NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied, Presence, PublicUrlRead,
-    Resource, RunCostRead, RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated,
-    RunPeriod, RunSteeringRead, RunWorktree, RunsRead,
+    ActorDisplay, Attributes, Authorization, EntityRef, ExtensionData, ExtensionEvent,
+    HarnessesQuery, HarnessesUnread, Host, HostedConfig, HostedGesture, HostedRefusal,
+    HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting, OpenSession,
+    OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead,
+    RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
+    RunSteeringRead, RunWorktree, RunsRead,
 };
 
 use super::{ExtensionHost, Extensions, HostedSessions, Registry};
@@ -179,6 +180,20 @@ impl Host for ExtensionHostOf {
             .upgrade()
             .and_then(|registry| registry.run_views.get().cloned())
             .and_then(|views| views.run_worktree(run_id))
+    }
+
+    fn pipeline_harnesses(&self, actor: &Actor, query: HarnessesQuery) -> PipelineHarnessesRead {
+        let views = self
+            .registry
+            .upgrade()
+            .and_then(|registry| registry.run_views.get().cloned());
+        match views {
+            Some(views) => views.pipeline_harnesses(actor.clone(), query),
+            None => HarnessesUnread::unavailable(
+                "the daemon resolves no pipeline yet (starting or stopping)",
+            )
+            .into_read(),
+        }
     }
 
     fn runs(&self, actor: &Actor, period: RunPeriod) -> RunsRead {

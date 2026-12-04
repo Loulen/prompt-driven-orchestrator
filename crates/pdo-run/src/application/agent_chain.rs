@@ -4,12 +4,12 @@
 //! spawn. A node's spawn lays its Node and Run tiers over them; a Session
 //! hébergée resolves on them alone.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use pdo_extension_api::AssignmentRequest;
+use pdo_extension_api::{AssignmentRequest, PipelineHarnesses, PipelineNode};
 use pdo_harness::agent_choice::{self, AgentChoice, ResolvedCombo};
 use pdo_kernel::Actor;
-use pdo_pipeline::domain::pipeline::{NodeType, PipelineDef};
+use pdo_pipeline::domain::pipeline::{NodeDef, NodeType, PipelineDef};
 use tracing::warn;
 
 use crate::application::settings::{stored_default_harness, stored_default_harness_models};
@@ -109,17 +109,49 @@ pub struct RunHarnesses {
     /// else the Projet's, the Défaut of its author, the instance's — as a
     /// free node of the Run resolves it.
     pub harness: String,
-    /// Every harness its nodes can launch (CORE-444): [`Self::harness`]
-    /// first, then each other one an agent node of its pipeline resolves to
-    /// over the same tiers (its own Agent, the harness it pins), once each,
-    /// in name order.
-    pub all: Vec<String>,
+    /// Each other harness an agent node of its pipeline resolves to over the
+    /// same tiers (its own Agent, the harness it pins, CORE-444), in name
+    /// order, with the nodes that run on it, in pipeline order (API 0.48).
+    pub nodes: BTreeMap<String, Vec<PipelineNode>>,
 }
 
 impl RunHarnesses {
+    /// Every harness its nodes can launch: [`Self::harness`] first, then
+    /// each other one, once each, in name order.
+    pub fn all(&self) -> Vec<String> {
+        std::iter::once(self.harness.clone())
+            .chain(self.nodes.keys().cloned())
+            .collect()
+    }
+
     /// `request`, asked with these harnesses.
     pub fn asked_in(self, request: AssignmentRequest) -> AssignmentRequest {
-        request.on_harness(self.harness).launching(self.all)
+        let all = self.all();
+        request
+            .on_harness(self.harness)
+            .launching(all)
+            .with_harness_nodes(self.nodes)
+    }
+
+    /// These harnesses, as an extension previews them (API 0.48).
+    pub fn previewed(self) -> PipelineHarnesses {
+        let mut preview = PipelineHarnesses::new(self.harness);
+        for (harness, nodes) in self.nodes {
+            for node in nodes {
+                preview = preview.with_node_on(harness.clone(), node);
+            }
+        }
+        preview
+    }
+}
+
+/// A node of `pipeline` as people name it: its id, and its name when it has
+/// one that is not blank.
+fn pipeline_node(node: &NodeDef) -> PipelineNode {
+    let named = PipelineNode::new(node.id.clone());
+    match node.name.trim() {
+        "" => named,
+        name => named.named(name),
     }
 }
 
@@ -140,26 +172,27 @@ pub async fn run_harnesses(
         ..coarse.tiers()
     };
     let harness = coarse.resolve(&run_tiers).combo.harness;
-    let pinned: BTreeSet<String> = pipeline
+    let mut nodes: BTreeMap<String, Vec<PipelineNode>> = BTreeMap::new();
+    for node in pipeline
         .map(|pipeline| pipeline.nodes.as_slice())
         .unwrap_or_default()
         .iter()
         .filter(|node| node.node_type == NodeType::Agent)
-        .map(|node| {
-            coarse
-                .resolve(&agent_choice::Tiers {
-                    node_choice: node.agent_choice.as_ref(),
-                    node_pin: node.pin_harness.as_deref(),
-                    node_harnesses: Some(&node.harnesses),
-                    ..run_tiers.clone()
-                })
-                .combo
-                .harness
-        })
-        .filter(|pinned| *pinned != harness)
-        .collect();
-    let all = std::iter::once(harness.clone()).chain(pinned).collect();
-    RunHarnesses { harness, all }
+    {
+        let resolved = coarse
+            .resolve(&agent_choice::Tiers {
+                node_choice: node.agent_choice.as_ref(),
+                node_pin: node.pin_harness.as_deref(),
+                node_harnesses: Some(&node.harnesses),
+                ..run_tiers.clone()
+            })
+            .combo
+            .harness;
+        if resolved != harness {
+            nodes.entry(resolved).or_default().push(pipeline_node(node));
+        }
+    }
+    RunHarnesses { harness, nodes }
 }
 
 /// [`run_harnesses`] of the Run `run_id` already created, from what its

@@ -4,12 +4,15 @@
 //! tab shows it, the cost of its tree of child Runs included, (API 0.36)
 //! the Projet it was launched in, how it and its Nodes are named
 //! (API 0.37), where its worktree is (API 0.38), and its État de fusion.
+//! And the harnesses a pipeline would launch, before its Run exists (API
+//! 0.48).
 
 use std::sync::{Arc, Weak};
 
 use pdo_extension_api::{
-    NewRun, Presence, RepoMergeState, RunCost, RunCostRead, RunCreation, RunDepthCost,
-    RunMergeState, RunMergeStateRead, RunNames, RunNotCreated, RunTreeCost, RunWorktree,
+    HarnessesQuery, NewRun, PipelineHarnessesRead, Presence, RepoMergeState, RunCost, RunCostRead,
+    RunCreation, RunDepthCost, RunMergeState, RunMergeStateRead, RunNames, RunNotCreated,
+    RunTreeCost, RunWorktree,
 };
 use pdo_kernel::extension_host::{RunCreator, RunViews};
 use pdo_kernel::Actor;
@@ -108,6 +111,19 @@ impl RunViews for ExtensionRuns {
 
     fn run_worktree(&self, run_id: &str) -> Option<RunWorktree> {
         self.0.upgrade()?.run_worktree(run_id)
+    }
+
+    /// The harnesses a pipeline would launch, resolved for `actor`.
+    fn pipeline_harnesses(&self, actor: Actor, query: HarnessesQuery) -> PipelineHarnessesRead {
+        let runs = self.0.upgrade();
+        Box::pin(async move {
+            let Some(runs) = runs else {
+                return Err(pdo_extension_api::HarnessesUnread::unavailable(
+                    "the daemon is stopping",
+                ));
+            };
+            runs.pipeline_harnesses(&actor, query).await
+        })
     }
 
     /// The cost `GET /runs/{id}` serves the Info tab, read the same way: the

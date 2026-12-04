@@ -9,6 +9,11 @@
 //!   them;
 //! - `GET /ext/test/runs/<id>/merge`: `{"merge": <RunMergeState | null>}`,
 //!   as `Host::run_merge_state` answers it (also `pdo ext test merge <id>`);
+//! - `POST /ext/test/pipeline-harnesses` `{"pipeline_id", "project_id"?,
+//!   "harness"?, "agent_choice"?}`: the harnesses that pipeline would launch
+//!   for the caller, as `Host::pipeline_harnesses` answers them (API 0.48):
+//!   `{"harness", "harnesses", "harness_nodes"}`, or the refusal's status and
+//!   `{"error"}`;
 //! - `GET /ext/test/act-as?actor=<id>`: signs the browser in as the Actor
 //!   `<id>` (the cookie [`ACTOR_COOKIE`], read by `identify` like the
 //!   [`ACTOR_HEADER`](super::ACTOR_HEADER)), then back to `/`: two browsers,
@@ -19,9 +24,9 @@
 use pdo::extension_api::axum::extract::{Path, Query};
 use pdo::extension_api::axum::http::{header, StatusCode};
 use pdo::extension_api::axum::response::{IntoResponse, Response};
-use pdo::extension_api::axum::routing::get;
-use pdo::extension_api::axum::{Json, Router};
-use pdo::extension_api::RequestParts;
+use pdo::extension_api::axum::routing::{get, post};
+use pdo::extension_api::axum::{Extension, Json, Router};
+use pdo::extension_api::{Actor, HarnessesQuery, RequestParts};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -37,7 +42,34 @@ struct ActAs {
 
 pub(super) fn routes(creation: Creation) -> Router {
     let merges = creation.clone();
+    let previews = creation.clone();
     Router::new()
+        .route(
+            "/pipeline-harnesses",
+            post(
+                move |Extension(actor): Extension<Actor>, Json(query): Json<HarnessesQuery>| {
+                    let host = previews.host();
+                    async move {
+                        let Some(host) = host else {
+                            return (
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                Json(json!({ "error": "the test extension has no Host yet" })),
+                            )
+                                .into_response();
+                        };
+                        match host.pipeline_harnesses(&actor, query).await {
+                            Ok(read) => Json(read).into_response(),
+                            Err(unread) => (
+                                StatusCode::from_u16(unread.status)
+                                    .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                                Json(json!({ "error": unread.message })),
+                            )
+                                .into_response(),
+                        }
+                    }
+                },
+            ),
+        )
         .route(
             "/runs/{id}/merge",
             get(move |Path(id): Path<String>| {

@@ -14,6 +14,16 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Extension API: the Affectation of a Run names, for each harness other than the Run's, the
+  nodes that run on it (`AssignmentRequest::harness_nodes`, each node by its id and name), so a
+  provider of Runners can say which node a Runner cannot carry. And an extension reads the
+  harnesses a pipeline would launch before its Run exists (`Host::pipeline_harnesses`): the same
+  harnesses and nodes, resolved for the person who asks as the core resolves the Run they create
+  (their Projet, their default, the agentic profiles), and refused where they may not read the
+  pipeline or the Projet. No more reading the pipeline's file to preview it.
+
 ## 2.111.0
 
 - The cost of a Run on a provided Runner rises while its nodes run: `pdo run status`, the node

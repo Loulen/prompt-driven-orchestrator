@@ -16,8 +16,10 @@ mod conversation;
 mod deliver;
 mod handle;
 mod link;
+mod live;
 mod liveness;
 mod relay;
+mod sent;
 mod terminal;
 
 use std::collections::{HashMap, HashSet};
@@ -156,6 +158,12 @@ pub(crate) struct RunnerSide {
     pub terminals: terminal::Terminals,
     /// `$HOME` of the sessions: where `claude` writes its transcripts.
     pub home: PathBuf,
+    /// What was relayed of each live Tentative's `live/` folder.
+    pub live_reported: Mutex<HashMap<AttemptKey, crate::domain::live_relay::Reported>>,
+    /// Held while a live report is read and sent, and while a completion
+    /// collects and sends the iteration: a report never leaves after the
+    /// completion of its Tentative, with older files.
+    pub live_gate: Mutex<()>,
 }
 
 impl RunnerSide {
@@ -275,6 +283,8 @@ pub async fn serve(
         next_call: std::sync::atomic::AtomicU64::new(1),
         terminals: terminal::Terminals::default(),
         home,
+        live_reported: Mutex::default(),
+        live_gate: Mutex::default(),
     });
     info!(
         "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}",
@@ -293,7 +303,11 @@ pub async fn serve(
                 tokio::select! {
                     _ = beat.tick() => {
                         let side = side.clone();
-                        let _ = tokio::task::spawn_blocking(move || side.beat()).await;
+                        let _ = tokio::task::spawn_blocking(move || {
+                            side.beat();
+                            side.relay_live();
+                        })
+                        .await;
                     }
                     _ = resend.tick() => side.embedded.resend_unacknowledged(),
                 }

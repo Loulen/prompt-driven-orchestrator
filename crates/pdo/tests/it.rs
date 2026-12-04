@@ -130,6 +130,11 @@ mod provided_runner_creation;
 #[path = "provided_runner_deaths.rs"]
 mod provided_runner_deaths;
 
+// A node there publishes its live artifacts to the daemon, and mounts a page
+// and hands a file to an extension's command line from the Runner's disk.
+#[path = "provided_runner_files.rs"]
+mod provided_runner_files;
+
 // `recover_node` resumes the conversation on the Runner still connected
 // (CORE-401).
 #[path = "provided_runner_recover.rs"]

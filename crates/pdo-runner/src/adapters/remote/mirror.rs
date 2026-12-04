@@ -5,12 +5,12 @@
 use std::path::Path;
 
 use anyhow::Context;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::RemoteRunner;
 use crate::adapters::files;
 use crate::application::workspaces::DeliverRequest;
-use crate::domain::contract::{NodeCommand, NodeEnded, RunnerRequest};
+use crate::domain::contract::{AttemptKey, FileBlob, NodeCommand, NodeEnded, RunnerRequest};
 
 impl RemoteRunner {
     /// The files the daemon wrote for a launch that the Runner must have:
@@ -111,6 +111,47 @@ impl RemoteRunner {
         }
         Ok(())
     }
+}
+
+impl RemoteRunner {
+    /// What changed in the `live/` folder of Tentative `key` on the Runner,
+    /// into the mirror, where the node's live artifacts are read: each file
+    /// whole (written aside, then renamed), confined to that folder. A Run
+    /// this Runner does not carry is left alone. Best-effort: logged.
+    pub(super) fn mirror_live(&self, key: &AttemptKey, blobs: &[FileBlob], removed: &[String]) {
+        let Ok(placement) = self.placement(&key.run_id) else {
+            debug!(
+                "{key}: live artifacts of a Run not placed on `{}`",
+                self.name
+            );
+            return;
+        };
+        let live = live_of(key);
+        let blobs: Vec<FileBlob> = blobs
+            .iter()
+            .map(|blob| FileBlob {
+                path: live.join(&blob.path).to_string_lossy().into_owned(),
+                overwrite: true,
+                ..blob.clone()
+            })
+            .collect();
+        if let Err(e) = files::write_confined(&placement.daemon_root, &live, &blobs) {
+            warn!("{key}: live artifacts not mirrored: {e:#}");
+        }
+        for path in removed {
+            if let Err(e) = files::remove_confined(&placement.daemon_root, &live, path) {
+                warn!("{key}: live/{path} not removed from the mirror: {e:#}");
+            }
+        }
+    }
+}
+
+/// The `live/` folder of Tentative `key` in the daemon's repository.
+pub(super) fn live_of(key: &AttemptKey) -> std::path::PathBuf {
+    artifacts_of(&key.run_id)
+        .join(&key.node_id)
+        .join(format!("iter-{}", key.iter))
+        .join("live")
 }
 
 /// Where a Runner may write in the daemon's repository for a Run: its

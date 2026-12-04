@@ -2198,6 +2198,7 @@ dependencies = [
 name = "pdo-kernel"
 version = "2.108.2"
 dependencies = [
+ "base64",
  "chrono",
  "form_urlencoded",
  "pdo-extension-api",

@@ -100,8 +100,9 @@ impl EmbeddedRunner {
     }
 
     /// Number `event` and keep it when reliable, without sending it: the
-    /// caller answers with it directly (the reply of a command).
-    fn record(&self, event: RunnerEvent) -> Sequenced {
+    /// caller answers with it directly (the reply of a command), or sends it
+    /// itself to learn whether it left (a live report).
+    pub(crate) fn record(&self, event: RunnerEvent) -> Sequenced {
         self.outbox().push(event)
     }
 }

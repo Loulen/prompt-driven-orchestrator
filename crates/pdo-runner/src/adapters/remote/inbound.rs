@@ -66,6 +66,11 @@ impl RemoteRunner {
             RunnerEvent::SessionsProbe { sessions } => {
                 self.state().probes.report(sessions.clone(), Instant::now());
             }
+            RunnerEvent::LiveArtifacts {
+                key,
+                files,
+                removed,
+            } => self.mirror_live(key, files, removed),
             RunnerEvent::TerminalOutput { .. }
             | RunnerEvent::TokenUsage { .. }
             | RunnerEvent::SessionState { .. } => {

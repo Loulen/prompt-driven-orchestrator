@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.112.0
+
+- Extensions (API 0.48): `Host::run_names(run_id)` names an archived Run too, though `GET /runs`
+  leaves it out; it answers `None` only for a Run the core does not know or forgot. A Run archived
+  before the upgrade is named as well, from its summary.
+  **Breaking** for an extension that read `None` as "archived": read the Run's status instead
+  (`GET /runs/<id>`). The memory this costs is one entry per Run of the log, under 1 KiB each.
+
 ## 2.111.0
 
 - The cost of a Run on a provided Runner rises while its nodes run: `pdo run status`, the node

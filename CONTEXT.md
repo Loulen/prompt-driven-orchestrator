@@ -760,6 +760,8 @@ Toutes les transitions d'état d'un Pipeline Run sont des **événements append-
 
 **Résumé de Run** *(terme, ADR-0084)* : la projection persistée de ce que les listes et les contrôles d'accès lisent d'un Run (statut, nom, pipeline, parent, dépôt principal, Projet, activité), écrite dans la même transaction que l'événement qui la change. Jamais en retard sur l'event log, qui reste la seule source de vérité et le reconstruit entièrement. Le détail d'un Run, lui, projette toujours ses événements. _Éviter_ : « cache » (rien ne l'invalide, il n'est jamais périmé), « état du Run » (c'est la projection complète).
 
+**Noms d'un Run** *(terme, API 0.37, 0.48)* : comment les personnes lisent un Run et ses Nodes, son nom d'affichage (son `name`, sinon celui de son Pipeline) et le nom de chaque Node que son pipeline nomme, tirés de son **Résumé de Run** et tenus en mémoire par le daemon (`Host::run_names`). Un Run **archivé** garde ses noms : une extension nomme un Run dont elle parle longtemps après sa fin, même absent de `GET /runs`. Seuls un Run oublié (`forget`) et un Run inconnu n'en ont pas : on montre alors son id. Une entrée par Run du journal, moins de 1 Kio chacune, mesuré sur la plus grosse entrée d'une instance réelle (ADR-0125). _Éviter_ : « titre du Run », « label ».
+
 **Activité d'un Run** *(terme)* : les moments où il s'est passé quelque chose dans le Run (un nœud lancé ou fini, une réponse, sa fin) ; une prise de main n'en est pas une, une prise de parole si. Le filtre de date des listes retient un Run **actif** dans la plage (défaut) ou **démarré** dans la plage. _Éviter_ : « dernière modification » (un Run actif mercredi puis vendredi l'est aussi mercredi).
 
 ### Daemon PDO

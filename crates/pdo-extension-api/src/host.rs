@@ -157,7 +157,8 @@ pub trait Host: Send + Sync {
     /// How people name the Run `run_id` and its Nodes (API 0.37): its display
     /// name (its `name`, else its Pipeline's name) and, by Node id, the name
     /// its pipeline gives each Node that has one, as `GET /runs/{id}` reads
-    /// them. `None` for a Run the core does not know, an archived Run, a
+    /// them. An archived Run is named too (since 0.48), though `GET /runs` no
+    /// longer lists it. `None` only for a Run the core does not know, a
     /// forgotten Run, and by default: show the ids then. Synchronous and
     /// quick, from memory: a renaming is answered before its `run_renamed` is
     /// announced. It asks no Actor: hiding a Run's name from who may not read

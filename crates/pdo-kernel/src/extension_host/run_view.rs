@@ -27,8 +27,9 @@ pub trait RunViews: Send + Sync {
     /// and quick: answered from memory, never from the store.
     fn run_project(&self, run_id: &str) -> Option<String>;
 
-    /// How `run_id` and its Nodes are named, from memory (API 0.37); `None` for a Run
-    /// the daemon does not know, an archived or a forgotten one.
+    /// How `run_id` and its Nodes are named, from memory (API 0.37), an
+    /// archived Run included (0.48); `None` for a Run the daemon does not
+    /// know or forgot.
     fn run_names(&self, run_id: &str) -> Option<RunNames>;
 
     /// The worktree of `run_id`'s primary repository and its branch (API

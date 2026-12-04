@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.115.0
 
 - A node on a Runner an extension provides publishes its live artifacts: the files it writes in
   the `live/` folder of its iteration reach the daemon within a beat of the Runner (5 s by

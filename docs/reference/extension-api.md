@@ -1087,9 +1087,15 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   besides. The core reads `--root <dir>` (where Runs are cloned, `~/.pdo/runner` by default),
   `--name <name>`, `--reconnect-ms <ms>` and `--transcript-ms <ms>` (how often the transcript of
   each live node is relayed to the daemon, 2 seconds by default); every argument reaches the
-  extension. When the link closes (`FrameSink::closed`), `runner_transport` is asked again until
-  a link opens or `--reconnect-ms` runs out (10 minutes by default); the sessions keep running meanwhile, and are
-  ended when the process stops. Hand the frames you receive from a thread of your own.
+  extension. Since 0.48 it reads the Runner's Dépôts de référence too: `--reference on|off` (on by
+  default), `--reference-max-size <size>` (`10G` by default; `K`, `M`, `G`, `T` are powers of
+  1024) and `--reference-max-age <duration>` (`7d` by default; `s`, `m`, `h`, `d`).
+  `RunnerModeArgs::reference_repos()` reads them as the core does, defaults included, into a
+  `ReferenceRepos { enabled, max_bytes, max_age }`, or the refusal naming the argument it cannot
+  read: use it to show the setting in the Runner's card. When the link closes
+  (`FrameSink::closed`), `runner_transport` is asked again until a link opens or `--reconnect-ms`
+  runs out (10 minutes by default); the sessions keep running meanwhile, and are ended when the
+  process stops. Hand the frames you receive from a thread of your own.
 - **What a Runner sends is not trusted with the daemon's disk.** The daemon writes the files a
   Runner ships only under the Run's artifacts and its transcripts, never through a symbolic link.
 - **`RunnerFrame { protocol, body }`** is what travels. The extension carries it as it is (one
@@ -1115,8 +1121,15 @@ What a Run on a provided Runner does differently:
 
 - **Its branch is pushed.** The daemon pushes `pdo/run-<id>` to the `origin` of the Run's
   repository; the Runner clones it (and the secondary repositories at their pins) under its root
-  and pushes again after every node. The credentials are those `git_env` gives the Run's creator
-  (`clone` for the clones, `fetch` for the push and the fetch), and travel to the Runner.
+  and pushes again after every node. Each repository is cloned through the Runner's **Dépôt de
+  référence** of its `origin` (0.48): a bare repository under `<root>/.reference/`, created by the
+  first Run, then updated by an incremental fetch, from which the clone is made locally. The
+  access to the `origin` is checked with the Run's credentials first: refused, nothing is served
+  and the clone fails as before. The Runner removes those unused for longer than
+  `--reference-max-age` and the least recently used past `--reference-max-size`; `--reference off`
+  clones every Run straight from its `origin` and removes what it kept. The credentials are those
+  `git_env` gives the Run's creator (`clone` for the clones, `fetch` for the push and the fetch),
+  and travel to the Runner.
 - **The daemon keeps a mirror.** Its own worktree of the Run, moved to the pushed branch after each
   node: the review, the diffs and the reads work as for any Run. The outputs and the `claude`
   transcript of a node come back with its end, so validation, the inspector and the cost read the

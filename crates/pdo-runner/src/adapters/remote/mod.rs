@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail};
-use pdo_extension_api::{Actor, FrameLink, RunnerId, RunnerProvider};
+use pdo_extension_api::{FrameLink, RunnerId, RunnerProvider};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::info;
 
@@ -36,8 +36,8 @@ use crate::domain::contract::{
     AttemptKey, Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome,
 };
 use crate::domain::guarantees::ProbeCache;
-use crate::domain::placement::Placement;
 use crate::domain::session_end::naming_the_runner;
+use runs::RunOnRunner;
 
 pub use tmux::RemoteTmux;
 
@@ -108,16 +108,6 @@ impl Pending {
             }
         }
     }
-}
-
-/// What the daemon knows of one Run on the Runner.
-#[derive(Debug, Clone, Default)]
-struct RunOnRunner {
-    actor: Option<Actor>,
-    /// The daemon's repository and the Runner's workspace root, once cloned.
-    placement: Option<Placement>,
-    /// Where the Run's branch is pushed.
-    url: Option<String>,
 }
 
 struct State {

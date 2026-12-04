@@ -14,6 +14,22 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- A provided Runner clones the second Run of a repository in seconds: it keeps a reference
+  repository per `origin` under its root (`.reference/`), updates it by an incremental fetch and
+  clones the Run from it locally, secondary repositories included. Before serving it, it checks
+  the access to the `origin` with the Run's credentials: someone the `origin` refuses gets nothing
+  from it, and the Run is refused with git's cause as before. The Runner removes those unused for
+  7 days and the least recently used past 10 GiB (`pdo runner --reference-max-age`,
+  `--reference-max-size`); `--reference off` clones every Run as before and keeps none. A Runner of
+  an earlier version clones as before. The Run's journal says how long the clone took on the
+  Runner and what it did with the reference repository (`pdo run events`, the `run_assigned`
+  line), and the Run's Info tab shows the duration beside its Runner.
+- Extension API: `ReferenceRepos` and `RunnerModeArgs::reference_repos()`, the Runner's setting of
+  its reference repositories read from its command line as the core reads it, to show in the
+  Runner's card.
+
 ## 2.110.0
 
 - Extensions (API 0.47): `Host::run_names(run_id)` names an archived Run too, though `GET /runs`

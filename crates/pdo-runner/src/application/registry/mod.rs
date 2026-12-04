@@ -19,7 +19,7 @@ pub use placed::{Affectation, Placed};
 pub use provided::{refused_by_runner, ProvidedRunner, RunnerConnector, RunnerRefusedRun};
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use pdo_extension_api::{Assignment, AssignmentRequest, RunnerId, RunnerProvider};
@@ -28,7 +28,7 @@ use pdo_session::domain::names::{parse_session_name, ParsedSession};
 use tracing::warn;
 
 use super::{BoxFuture, Runner};
-use crate::domain::contract::{ConversationQuery, Sequenced};
+use crate::domain::contract::Sequenced;
 use crate::domain::placement::run_of_path;
 
 /// The daemon's Runners and the Affectation of every Run.
@@ -225,22 +225,6 @@ impl RunnerRegistry {
     /// The provided Runner a Run is on, `None` for the embedded one.
     pub fn runner_of(&self, run_id: &str) -> Option<RunnerId> {
         self.assignments().get(run_id).cloned()
-    }
-
-    /// Where a Run is cloned on its provided Runner.
-    pub fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {
-        self.provided_for(run_id)?.workspace_root(run_id)
-    }
-
-    /// Where the provided Runner of the Run `query` names keeps that
-    /// conversation (CORE-401): `None` when the Run is on the embedded
-    /// Runner, whose conversations are on the daemon's disk; else the
-    /// Runner's answer ([`ProvidedRunner::conversation`]).
-    pub fn conversation_on_runner(
-        &self,
-        query: &ConversationQuery,
-    ) -> Option<anyhow::Result<Option<PathBuf>>> {
-        Some(self.provided_for(&query.run_id)?.conversation(query))
     }
 
     /// The Runs assigned to `runner`.

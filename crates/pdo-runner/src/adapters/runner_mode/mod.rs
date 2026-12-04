@@ -11,7 +11,9 @@
 //! outbox and sent again until the daemon applied it. A terminal opened in
 //! the browser is attached here and piped through the link ([`terminal`]).
 //! The transcript of every live Tentative is relayed to the daemon while it
-//! runs ([`transcripts`]).
+//! runs ([`transcripts`]). Each repository a Run clones goes through its
+//! Dépôt de référence under the root, unless `--reference off`
+//! ([`reference`]).
 
 mod clone;
 mod conversation;
@@ -19,6 +21,7 @@ mod deliver;
 mod handle;
 mod link;
 mod liveness;
+mod reference;
 mod relay;
 mod terminal;
 mod transcripts;
@@ -67,12 +70,16 @@ pub struct RunnerModeOptions {
     /// How often the transcripts of the live Tentatives are relayed: at most
     /// one delta per Tentative per period.
     pub transcript: Duration,
+    /// Its Dépôts de référence (`--reference`, `--reference-max-size`,
+    /// `--reference-max-age`).
+    pub reference: pdo_extension_api::ReferenceRepos,
 }
 
 impl RunnerModeOptions {
     /// The options `args` names (`--root`, `--name`, `--tmux-cmd`,
     /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`,
-    /// `--reconnect-ms`, `--transcript-ms`), with their defaults.
+    /// `--reconnect-ms`, `--transcript-ms`, and the Dépôts de référence's
+    /// `--reference…`), with their defaults.
     pub fn from_args(args: &RunnerModeArgs) -> anyhow::Result<Self> {
         let ms = |name: &str, default: u64| -> anyhow::Result<Duration> {
             Ok(Duration::from_millis(match args.value(name) {
@@ -102,6 +109,7 @@ impl RunnerModeOptions {
             completion_wait: ms("completion-wait-ms", 120_000)?,
             reconnect: ms("reconnect-ms", 600_000)?,
             transcript: ms("transcript-ms", 2_000)?,
+            reference: args.reference_repos().map_err(|e| anyhow!(e))?,
         })
     }
 }
@@ -165,6 +173,8 @@ pub(crate) struct RunnerSide {
     pub home: PathBuf,
     /// The transcripts relayed while their Tentative runs.
     pub transcripts: transcripts::TranscriptRelay,
+    /// The Dépôts de référence the Runs are cloned through.
+    pub references: reference::ReferenceStore,
 }
 
 impl RunnerSide {
@@ -285,11 +295,13 @@ pub async fn serve(
         terminals: terminal::Terminals::default(),
         home,
         transcripts: transcripts::TranscriptRelay::default(),
+        references: reference::ReferenceStore::new(&options.root, options.reference),
     });
     info!(
-        "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}",
+        "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}, {}",
         options.name,
-        options.root.display()
+        options.root.display(),
+        reference::describe(options.reference)
     );
 
     let relay = tokio::spawn(relay::serve(side.clone(), listener));
@@ -300,6 +312,8 @@ pub async fn serve(
             let mut resend = tokio::time::interval(side.options.resend);
             let mut transcript = tokio::time::interval(side.options.transcript);
             transcript.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut sweep = tokio::time::interval(side.references.sweep_period());
+            sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             resend.tick().await;
             loop {
                 tokio::select! {
@@ -308,6 +322,13 @@ pub async fn serve(
                         let _ = tokio::task::spawn_blocking(move || side.beat()).await;
                     }
                     _ = resend.tick() => side.embedded.resend_unacknowledged(),
+                    // Not awaited: a long sweep never delays the beat.
+                    _ = sweep.tick() => {
+                        let side = side.clone();
+                        drop(tokio::task::spawn_blocking(move || {
+                            side.references.sweep(std::time::SystemTime::now())
+                        }));
+                    }
                     _ = transcript.tick() => {
                         let side = side.clone();
                         let _ = tokio::task::spawn_blocking(move || {

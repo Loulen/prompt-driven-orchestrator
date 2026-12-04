@@ -75,13 +75,15 @@ impl Workspaces for RemoteRunner {
         match prepared {
             Ok((url, prepared)) => {
                 info!(
-                    "run {run_id}: cloned on Runner `{}` under {}",
+                    "run {run_id}: cloned on Runner `{}` under {}{}",
                     self.name,
-                    prepared.workspace_root.display()
+                    prepared.workspace_root.display(),
+                    prepared.how()
                 );
                 let mut state = self.state();
                 let run = state.runs.entry(run_id).or_default();
-                run.placement = Some(Placement::new(repo_root, prepared.workspace_root));
+                run.placement = Some(Placement::new(repo_root, &prepared.workspace_root));
+                run.prepared = Some(prepared);
                 run.url = Some(url);
                 Ok(())
             }

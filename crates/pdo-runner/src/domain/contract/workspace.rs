@@ -38,9 +38,34 @@ pub struct PrepareRun {
 /// The Runner's answer to [`PrepareRun`]: where it put the Run. Every path
 /// of the Run on the Runner is this root joined with the path relative to
 /// the daemon's repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunPrepared {
     pub workspace_root: PathBuf,
+    /// How long the preparation took on the Runner, in milliseconds; absent
+    /// from a Runner that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub took_ms: Option<u64>,
+    /// What the clone did with the Dépôt de référence of the Run's `origin`
+    /// (`created`, `fetched`, `recreated`); absent when the Runner keeps
+    /// none, or cloned nothing (a clone it already held).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+}
+
+impl RunPrepared {
+    /// How the preparation went, as the daemon's log says it after « cloned
+    /// under … »: ` in 1.20 s, its reference repository fetched`; nothing
+    /// from a Runner that does not say.
+    pub fn how(&self) -> String {
+        let mut how = String::new();
+        if let Some(ms) = self.took_ms {
+            how.push_str(&format!(" in {:.2} s", ms as f64 / 1000.0));
+        }
+        if let Some(reference) = &self.reference {
+            how.push_str(&format!(", its reference repository {reference}"));
+        }
+        how
+    }
 }
 
 /// A delivery, as it travels.

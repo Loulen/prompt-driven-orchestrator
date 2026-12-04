@@ -11,6 +11,7 @@
 
 mod inbound;
 mod mirror;
+mod off_workers;
 mod passthrough;
 mod port;
 mod provided;
@@ -19,7 +20,7 @@ mod workspaces;
 pub(crate) use port::{ALREADY_LAUNCHED, HARNESS_MISSING};
 mod tmux;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -32,7 +33,9 @@ use crate::application::registry::{runner_name, ProvidedRunner, RunnerConnector}
 use crate::application::relay::{AgentApi, NetworkGit};
 use crate::application::Runner;
 use crate::domain::contract::wire::{to_frame, RequestId, StreamId};
-use crate::domain::contract::{Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome};
+use crate::domain::contract::{
+    AttemptKey, Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome,
+};
 use crate::domain::guarantees::ProbeCache;
 use crate::domain::placement::Placement;
 use crate::domain::session_end::naming_the_runner;
@@ -40,6 +43,7 @@ use crate::domain::session_end::naming_the_runner;
 pub use tmux::RemoteTmux;
 
 use inbound::{answer, Inbound};
+use off_workers::off_the_workers;
 
 /// How long the daemon waits on a Runner.
 #[derive(Debug, Clone, Copy)]
@@ -135,6 +139,13 @@ struct State {
     /// How the Runner names itself (its `--name`, said at the handshake):
     /// what its own causes say, rewritten to [`RemoteRunner::name`].
     own_name: Option<String>,
+    /// The Tentatives whose Fin de nœud wrote the whole transcript into the
+    /// mirror: a delta of them is late, and left out.
+    transcripts_ended: HashSet<AttemptKey>,
+    /// The file the mirror took a delta of, per live Tentative (its
+    /// conversation folder, its name): its length is what the daemon says
+    /// at a new link.
+    relayed: HashMap<AttemptKey, (std::path::PathBuf, String)>,
 }
 
 /// The daemon's end of one provided Runner.
@@ -147,6 +158,8 @@ pub struct RemoteRunner {
     state: Mutex<State>,
     /// Serializes the opening of the link.
     opening: Mutex<()>,
+    /// Serializes the writes of the mirror's transcripts (deltas, Fin de nœud).
+    transcripts: Mutex<()>,
     me: Weak<RemoteRunner>,
 }
 
@@ -170,8 +183,11 @@ impl RemoteRunner {
                 next_stream: 1,
                 lost: None,
                 own_name: None,
+                transcripts_ended: HashSet::new(),
+                relayed: HashMap::new(),
             }),
             opening: Mutex::new(()),
+            transcripts: Mutex::new(()),
             me: me.clone(),
         })
     }
@@ -238,8 +254,8 @@ impl RemoteRunner {
             );
         }
         info!(
-            "runner link open: `{}` ({}) speaks protocol {}",
-            self.name, welcome.runner, welcome.protocol
+            "runner link open: `{}` ({}) speaks protocol {} revision {}",
+            self.name, welcome.runner, welcome.protocol, welcome.revision
         );
         {
             let mut state = self.state();
@@ -255,6 +271,9 @@ impl RemoteRunner {
         }
         // What the Runner still holds unacknowledged comes again.
         self.notify(&link, RunnerRequest::ResendUnacknowledged);
+        if welcome.revision >= crate::domain::contract::TRANSCRIPT_RELAY_REVISION {
+            self.tell_mirror_lengths(&link);
+        }
         Ok(link)
     }
 
@@ -369,23 +388,6 @@ impl RemoteRunner {
             }
         }
         sent
-    }
-}
-
-/// Run `wait` (a send, then a wait for the reply on this thread) without
-/// holding a worker of a multi-thread tokio runtime: a link whose
-/// [`FrameLink::send`] wakes a task of that runtime (its writer) would
-/// otherwise leave the task queued behind the very worker that waits for its
-/// reply, until the timeout. Every caller should already be off the workers
-/// (`spawn_blocking`); this is the net for one that is not. Elsewhere (a
-/// thread of its own, a blocking thread) it simply runs `wait`.
-fn off_the_workers<T>(wait: impl FnOnce() -> T) -> T {
-    let multi_thread = tokio::runtime::Handle::try_current()
-        .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
-    if multi_thread {
-        tokio::task::block_in_place(wait)
-    } else {
-        wait()
     }
 }
 

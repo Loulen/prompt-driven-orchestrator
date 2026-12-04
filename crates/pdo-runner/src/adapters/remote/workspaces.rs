@@ -325,6 +325,7 @@ impl Workspaces for RemoteRunner {
                 spawn_base: request.spawn_base.clone(),
                 identity: request.identity.clone(),
                 session_id: request.session_id.clone(),
+                harness: request.harness.clone(),
             };
             let value = self
                 .request_async(RunnerRequest::DeliverNode(wire), self.wiring.timeouts.long)
@@ -340,6 +341,9 @@ impl Workspaces for RemoteRunner {
     }
 
     fn remove_run_workspace(&self, repo_root: &Path, run_dir: &Path, run_id: &str) {
+        self.state()
+            .transcripts_ended
+            .retain(|key| key.run_id != run_id);
         self.wiring
             .local
             .remove_run_workspace(repo_root, run_dir, run_id);

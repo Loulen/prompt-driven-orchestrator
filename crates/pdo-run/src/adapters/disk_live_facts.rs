@@ -48,8 +48,9 @@ impl DiskLiveFacts {
         crate::application::paths::run_dir_with(&self.repo_root, run)
     }
 
-    /// Where a Run's cost is read from: the transcripts (the staged home while a
-    /// sandboxed Run lives, `~/.claude/projects/` otherwise), the reported
+    /// Where a Run's cost is read from: the transcripts (the mirror of a Run on
+    /// a provided Runner, the staged home while a sandboxed Run lives,
+    /// `~/.claude/projects/` otherwise), the reported
     /// stores, and the price table of the HOST home — prices are an instance
     /// concept. Resolved per read, never cached: a price edit needs no restart
     /// (ADR-0034). HOME absent → the host root degrades; never fail a read.
@@ -57,9 +58,11 @@ impl DiskLiveFacts {
         let TranscriptLocations {
             projects_root,
             stores,
-        } = self
-            .runner
-            .transcript_locations(&run.run_id, !run.sandbox.is_off());
+        } = crate::application::paths::transcript_locations(
+            self.runner.as_ref(),
+            &self.repo_root(run),
+            run,
+        );
         (
             projects_root,
             stores,

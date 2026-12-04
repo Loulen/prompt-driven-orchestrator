@@ -122,6 +122,14 @@ mod provided_runner;
 #[path = "provided_runner_sessions.rs"]
 mod provided_runner_sessions;
 
+// The transcript of a node there, read while it runs (CORE-439).
+#[path = "provided_runner_transcript.rs"]
+mod provided_runner_transcript;
+
+// The cost of a node there, read while it runs (CORE-440).
+#[path = "provided_runner_cost.rs"]
+mod provided_runner_cost;
+
 // Creating a Run there safely: a link written from a tokio task, a refused
 // clone with its cause, a relaunch from the last pushed commit (CORE-391).
 #[path = "provided_runner_creation.rs"]

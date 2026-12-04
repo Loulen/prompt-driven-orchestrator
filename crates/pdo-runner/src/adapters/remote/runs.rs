@@ -86,11 +86,7 @@ impl RemoteRunner {
     /// Where the mirror keeps the Run's transcripts (the projects root of
     /// `claude`).
     pub(super) fn mirror_transcripts(daemon_root: &Path, run_id: &str) -> PathBuf {
-        daemon_root
-            .join(".pdo")
-            .join("runs")
-            .join(run_id)
-            .join("transcripts")
+        crate::application::sandboxes::mirror_transcripts_root(daemon_root, run_id)
     }
 
     /// Move the mirror to the Runner's branch of the Run.

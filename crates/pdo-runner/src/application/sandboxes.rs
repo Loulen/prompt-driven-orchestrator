@@ -33,6 +33,29 @@ pub struct TranscriptLocations {
     pub stores: HarnessStores,
 }
 
+impl TranscriptLocations {
+    /// The **mirror** of a Run that ran on a provided Runner: what the
+    /// Runner relayed and its Fins de nœud carried, kept by the daemon in
+    /// the Run's folder of its repository. `None` when the Run has none (it
+    /// ran on the embedded Runner): it outlives the Runner's knowledge of the
+    /// Run, so a Run's cost, Stats and Transcript read the same once it is
+    /// done or the daemon restarted.
+    pub fn mirrored(repo_root: &Path, run_id: &str) -> Option<Self> {
+        let root = mirror_transcripts_root(repo_root, run_id);
+        root.is_dir().then(|| Self {
+            stores: HarnessStores::from_home(&root),
+            projects_root: root,
+        })
+    }
+}
+
+/// Where the daemon keeps the transcripts of a Run on a provided Runner
+/// (the projects root of `claude`, the home of the other harnesses' stores):
+/// `<repository>/.pdo/runs/<run>/transcripts`.
+pub fn mirror_transcripts_root(repo_root: &Path, run_id: &str) -> PathBuf {
+    pdo_workspace::domain::worktree_layout::default_run_dir(repo_root, run_id).join("transcripts")
+}
+
 /// Why a Run's container is not up, in two categories the decision side
 /// treats apart (ADR-0031 §7).
 #[derive(Debug)]

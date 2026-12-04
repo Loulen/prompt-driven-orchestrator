@@ -198,9 +198,14 @@ impl Runners {
     }
 
     /// Drop every frame both ways (`true`) or carry them again (`false`).
-    pub fn cut(&self, runner: &str, cut: bool) {
-        if let Some(spawned) = self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
-            spawned.cut.store(cut, Ordering::SeqCst);
+    /// `false` when this provider never started that Runner.
+    pub fn cut(&self, runner: &str, cut: bool) -> bool {
+        match self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
+            Some(spawned) => {
+                spawned.cut.store(cut, Ordering::SeqCst);
+                true
+            }
+            None => false,
         }
     }
 
@@ -281,6 +286,8 @@ impl RunnerProvider for Provider {
             "500".to_string(),
             "--reconnect-ms".to_string(),
             "1000".to_string(),
+            "--transcript-ms".to_string(),
+            "200".to_string(),
             "--completion-wait-ms".to_string(),
             setup.completion_wait_ms.to_string(),
         ];

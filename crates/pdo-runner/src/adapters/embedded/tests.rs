@@ -131,6 +131,7 @@ fn the_link_opens_on_the_protocol_both_speak() {
     let refused = runner
         .hello(&Hello {
             protocols: vec![99],
+            revision: 0,
         })
         .unwrap_err();
     assert!(refused.to_string().contains("[99]"));

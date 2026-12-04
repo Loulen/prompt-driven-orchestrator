@@ -33,6 +33,7 @@ pub(super) fn router(control: Control) -> Router {
     let gate_read = control.clone();
     let gate_write = control.clone();
     let launch = control.launch.clone();
+    let runners = control.runners.clone();
     Router::new()
         .merge(launch_routes(launch, control.creation.clone()))
         .merge(super::creation::routes(control.creation.clone()))
@@ -159,6 +160,25 @@ pub(super) fn router(control: Control) -> Router {
             .post(move |Json(body): Json<Value>| {
                 saved.record_section(body);
                 async move { Json(json!({ "recorded": true })) }
+            }),
+        )
+        // Cut the link of a provided Runner (frames dropped both ways, the
+        // link kept open) or restore it: `{"cut": true|false}`.
+        .route(
+            "/runners/{id}/cut",
+            post(move |Path(id): Path<String>, Json(body): Json<Value>| {
+                let cut = body["cut"].as_bool().unwrap_or(true);
+                let known = runners.cut(&id, cut);
+                async move {
+                    if known {
+                        (StatusCode::OK, Json(json!({ "runner": id, "cut": cut })))
+                    } else {
+                        (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({ "error": format!("no Runner `{id}` was started") })),
+                        )
+                    }
+                }
             }),
         )
         .route(

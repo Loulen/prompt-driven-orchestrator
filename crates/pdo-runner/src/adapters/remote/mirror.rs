@@ -235,15 +235,17 @@ impl RemoteRunner {
                 continue;
             };
             // In the version the link settled on, like every frame it sends.
-            let _ = link.send(self.frame(
-                &crate::domain::contract::ToRunner::TranscriptLength(TranscriptLength {
-                    key,
-                    file,
-                    length,
-                    accepted: false,
-                    restart: false,
-                }),
-            ));
+            let _ = link.send(
+                self.frame(&crate::domain::contract::ToRunner::TranscriptLength(
+                    TranscriptLength {
+                        key,
+                        file,
+                        length,
+                        accepted: false,
+                        restart: false,
+                    },
+                )),
+            );
         }
     }
 }

@@ -448,6 +448,8 @@ mod tests {
                 id: 1,
                 reply: Reply::ok(RunPrepared {
                     workspace_root: "/runner/r".into(),
+                    took_ms: Some(1200),
+                    reference: Some("fetched".into()),
                 }),
             },
             FromRunner::Reply {

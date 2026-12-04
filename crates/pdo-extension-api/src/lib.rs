@@ -73,6 +73,7 @@ mod node_write;
 mod operation;
 mod pipeline_harnesses;
 mod public_url;
+mod reference_repos;
 mod run_creation;
 mod run_history;
 mod run_view;
@@ -120,6 +121,7 @@ pub use pipeline_harnesses::{
     HarnessesQuery, HarnessesUnread, PipelineHarnesses, PipelineHarnessesRead, RunAgentChoice,
 };
 pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
+pub use reference_repos::ReferenceRepos;
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
 pub use run_history::{
     HistoricRun, HistoryRead, HistoryUnread, NodeSteering, RunEvent, RunEventsRead, RunPeriod,
@@ -193,7 +195,9 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// only a provider matching `Assignment` exhaustively; 0.47 only added
 /// `GitEnv::hint` and `AssignmentRequest::harnesses`; 0.48 only made
 /// `Host::run_names` name an archived Run too, `None` only for a Run unknown
-/// or forgotten; 0.49 only added `AssignmentRequest::harness_nodes`,
+/// or forgotten; 0.49 only added `ReferenceRepos` and
+/// `RunnerModeArgs::reference_repos`; 0.50 only added the `preparing` status
+/// of a Run, on the wire; 0.51 only added `AssignmentRequest::harness_nodes`,
 /// `PipelineNode`, `Host::pipeline_harnesses` and the types of its query and
 /// answer).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

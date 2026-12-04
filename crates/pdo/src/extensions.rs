@@ -233,7 +233,13 @@ fn entries(extensions: &Extensions) -> Vec<ExtensionEntry> {
 pub fn router(extensions: Extensions) -> Router {
     Router::new()
         .route("/ext", get(index))
-        .route("/ext-cli/{id}", post(extension_cli::run))
+        .route(
+            "/ext-cli/{id}",
+            // The files a call from a Runner sends, in base64, in its JSON.
+            post(extension_cli::run).route_layer(axum::extract::DefaultBodyLimit::max(
+                pdo_kernel::sent_files::MAX_SENT_BODY_BYTES,
+            )),
+        )
         .route("/resources", get(resources))
         .with_state(extensions)
 }

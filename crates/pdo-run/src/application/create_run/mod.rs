@@ -13,7 +13,9 @@
 //! pipeline, the Projet ([`project`], ADR-0087), the provisioning and the isolation ([`freeze`]), the `RunStarted`
 //! payload ([`payload`]), the Run on disk ([`materialize`]), the extensions'
 //! attributes, then its start ([`launch`]), or its failure when nothing would
-//! start it (CORE-241).
+//! start it (CORE-241). A Run its Affectation puts on a provided Runner is
+//! answered before that Runner clones it: it is **en préparation**
+//! (CORE-441, `crate::application::preparation`).
 
 mod default_branch;
 pub mod freeze;
@@ -24,6 +26,7 @@ mod payload;
 pub(crate) mod project;
 pub mod repos;
 pub mod request;
+mod response;
 pub mod target;
 
 use std::sync::Arc;
@@ -138,24 +141,6 @@ impl Runs {
         attributes::stamp_with(self.extensions(), actor, entity, data).await
     }
 
-    /// [`Self::start_run`], answered as `POST /runs` answers it: `201` and the
-    /// new id, or the refusal's status and body.
-    pub(crate) async fn create_run_response(
-        self: &Arc<Self>,
-        req: CreateRunRequest,
-        attachments: Vec<InputFile>,
-        session: Option<SessionClaim>,
-    ) -> Response {
-        match self.start_run(req, attachments, session).await {
-            Ok(run_id) => {
-                let queue_rank = self.created_queue_rank(&run_id).await;
-                let created = CreateRunResponse { run_id, queue_rank };
-                (StatusCode::CREATED, Json(created)).into_response()
-            }
-            Err((status, body)) => (status, Json(body)).into_response(),
-        }
-    }
-
     /// Create and start a Run, returning its id or the `(status, body)` of the
     /// refusal. A caller that has passed its own gate calls this directly: the
     /// Trigger fire reads the id for its `triggered_by` provenance, with
@@ -249,7 +234,14 @@ impl Runs {
             .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?,
             None => Default::default(),
         };
+        // CORE-441: a Run on a provided Runner is made on the daemon only, as
+        // a waiting Run is; its Runner gets its workspace after the answer
+        // (`preparation`). Until then, every operation on it stays here.
         let run_dir = target::run_dir(self, &defaults, target.as_ref(), &assigned, &run_id)?;
+        let prepared_on = assigned.runner.clone();
+        if prepared_on.is_some() {
+            self.runners().record(&run_id, None);
+        }
         let mut started = payload::run_started(
             self,
             payload::Frozen {
@@ -286,6 +278,10 @@ impl Runs {
         {
             Ok(dir) => dir,
             Err(refusal) => {
+                // The provider is told, and frees the place it reserved.
+                if prepared_on.is_some() {
+                    self.runners().record(&run_id, prepared_on.clone());
+                }
                 if let Some(target) = &target {
                     crate::application::affectation::forget_assignment(
                         self,
@@ -297,23 +293,23 @@ impl Runs {
                 return Err(refusal);
             }
         };
-        Box::pin(crate::application::affectation::record_assignment(
-            self, &run_id, &assigned, None,
-        ))
-        .await;
         // The Run layer is stored once the Run exists, before any of its
         // sessions can launch: a refused creation leaves no secret behind.
         if !env.is_empty() {
-            self.projects
-                .save_run_env(&run_id, env)
-                .await
-                .map_err(|e| {
-                    tracing::error!("failed to store the variables of run {run_id}: {e}");
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        serde_json::json!({ "error": "variables store unavailable" }),
-                    )
-                })?;
+            let saved = self.projects.save_run_env(&run_id, env).await;
+            if let (Err(_), Some(runner), Some(target)) = (&saved, &prepared_on, &target) {
+                // Never prepared: its Runner frees the place.
+                self.runners().record(&run_id, Some(runner.clone()));
+                let repo = &target.run_repo_root;
+                crate::application::affectation::forget_assignment(self, &run_id, repo).await;
+            }
+            saved.map_err(|e| {
+                tracing::error!("failed to store the variables of run {run_id}: {e}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    serde_json::json!({ "error": "variables store unavailable" }),
+                )
+            })?;
         }
 
         // Manager on demand: the automatic spawn is GATED on the instance
@@ -343,6 +339,16 @@ impl Runs {
         if let Some(reason) =
             pdo_pipeline::domain::pipeline::start_leads_nowhere(&launchable.pipeline)
         {
+            // Nothing is prepared for it: its Runner frees the place.
+            if let (Some(runner), Some(target)) = (&prepared_on, &target) {
+                self.runners().record(&run_id, Some(runner.clone()));
+                crate::application::affectation::forget_assignment(
+                    self,
+                    &run_id,
+                    &target.run_repo_root,
+                )
+                .await;
+            }
             emit_run_event(
                 self,
                 &run_id,
@@ -357,6 +363,12 @@ impl Runs {
             // A place freed while it was made would have found it not waiting yet.
             let runs = self.clone();
             tokio::spawn(async move { runs.walk_waiting_runs().await });
+            return Ok(run_id);
+        } else if let Some(runner) = prepared_on {
+            // CORE-441: the creation answers now; the Runner clones it, then
+            // its first node starts, or it fails with the cause of the clone.
+            let name = assigned.name.clone().unwrap_or_else(|| runner.to_string());
+            self.begin_preparation(&run_id, runner, name).await;
             return Ok(run_id);
         } else {
             launch::launch(

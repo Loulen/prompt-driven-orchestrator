@@ -154,12 +154,8 @@ pub async fn ensure_run_manager(
     actor: &Actor,
     first_message: Option<&str>,
 ) -> Result<bool, (StatusCode, serde_json::Value)> {
-    let session_name = pdo_session::domain::names::manager_session_name(run_id);
-    let runner = state.runner();
-    if runner.session_alive(&session_name) {
-        return Ok(false);
-    }
-    // API 0.46: nothing of a waiting Run starts before a Runner takes it.
+    // API 0.46: nothing of a waiting Run starts before a Runner takes it;
+    // CORE-441: nor of a Run before its Runner has prepared it.
     if run_state.status == crate::domain::state::RunStatus::WaitingForRunner {
         return Err((
             StatusCode::CONFLICT,
@@ -167,6 +163,19 @@ pub async fn ensure_run_manager(
                 "error": "this run waits for a Runner: nothing starts before a Runner takes it"
             }),
         ));
+    }
+    if run_state.status == crate::domain::state::RunStatus::Preparing {
+        return Err((
+            StatusCode::CONFLICT,
+            serde_json::json!({
+                "error": "this run is being prepared on its Runner: nothing starts before it is cloned there"
+            }),
+        ));
+    }
+    let session_name = pdo_session::domain::names::manager_session_name(run_id);
+    let runner = state.runner();
+    if runner.session_alive(&session_name) {
+        return Ok(false);
     }
 
     // The manager works in the Run's worktree; an archived/cleaned Run has none

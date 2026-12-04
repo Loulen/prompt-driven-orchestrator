@@ -23,6 +23,57 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   harnesses and nodes, resolved for the person who asks as the core resolves the Run they create
   (their Projet, their default, the agentic profiles), and refused where they may not read the
   pipeline or the Projet. No more reading the pipeline's file to preview it.
+## 2.116.0
+
+- A Run on a Runner an extension provides is answered as soon as it is assigned, without waiting
+  for that Runner to clone it: `POST /runs`, `pdo run create` and a Trigger's fire return in under a
+  second, the Run **preparing** (new status `preparing`, with its Runner and its phase, `cloning`
+  then `provisioning`) in its detail, the Runs list and `pdo run status`. Its first node starts once
+  the clone is done; nothing starts before, not even its Pipeline Manager.
+- A clone that fails on that Runner fails the Run at once with the cause, in its journal and
+  `pdo run status`, instead of answering `502`; one whose remote refuses the credentials fails it
+  with the named refusal (host, whose credentials, remedy). **Breaking**: `POST /runs` no longer
+  answers `409` `git_credentials_refused` nor `502` for a clone on a provided Runner: read the
+  Run's status, or pass `pdo run create --wait-prepared`, which waits for the preparation (exit `1`
+  for a failed clone, `5` for a refused one).
+- A Run stopped while it is prepared ends without starting anything; a daemon restarted during a
+  preparation resumes it. A Run that leaves the queue for a Runner and whose clone is refused now
+  says so with the named refusal too.
+
+## 2.115.0
+
+- A node on a Runner an extension provides publishes its live artifacts: the files it writes in
+  the `live/` folder of its iteration reach the daemon within a beat of the Runner (5 s by
+  default) and follow each rewrite, a rename included, so the node panel, `pdo node io` and `GET
+  /runs/{id}/nodes/{node}/io` show them with their `updated_at` instead of "not produced". Only
+  what changed travels, at most 4 MB per node and per beat (a larger file goes alone) and never a
+  file over 8 MB; the daemon writes each file whole. A Runner older than the daemon relays nothing
+  and nothing breaks.
+- `pdo page mount` from a node on such a Runner sends the page's folder: the daemon mounts its
+  own copy, kept under `.pdo/pages/` of its repository, served under `/pages/<name>/` after the
+  node ended and removed when the page is unmounted or its Run archived. `pdo ext <id>` sends the
+  files its arguments name, and the extension reads its copy of them. Past 50 MB for one command,
+  the command is refused before it leaves, naming the file or the folder and its size.
+- Runner contract: the best-effort event `live_artifacts` (the files written in a Tentative's
+  `live/` folder, compressed, and the ones gone). `POST /pages` takes the page's `files`, and
+  `POST /ext-cli/{id}` the `files` its arguments name, each `{path, content}` in base64; both
+  routes take a body up to about 75 MB.
+
+## 2.114.0
+
+- A provided Runner clones the second Run of a repository in seconds: it keeps a reference
+  repository per `origin` under its root (`.reference/`), updates it by an incremental fetch and
+  clones the Run from it locally, secondary repositories included. Before serving it, it checks
+  the access to the `origin` with the Run's credentials: someone the `origin` refuses gets nothing
+  from it, and the Run is refused with git's cause as before. The Runner removes those unused for
+  7 days and the least recently used past 10 GiB (`pdo runner --reference-max-age`,
+  `--reference-max-size`); `--reference off` clones every Run as before and keeps none. A Runner of
+  an earlier version clones as before. The Run's journal says how long the clone took on the
+  Runner and what it did with the reference repository (`pdo run events`, the `run_assigned`
+  line), and the Run's Info tab shows the duration beside its Runner.
+- Extension API: `ReferenceRepos` and `RunnerModeArgs::reference_repos()`, the Runner's setting of
+  its reference repositories read from its command line as the core reads it, to show in the
+  Runner's card.
 
 ## 2.113.0
 

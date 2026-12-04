@@ -7,9 +7,11 @@ use std::sync::Arc;
 use anyhow::{anyhow, Context};
 use pdo_extension_api::{Actor, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
+use pdo_workspace::domain::remote::shown_remote;
 use tracing::{info, warn};
 
-use super::{RemoteRunner, RunOnRunner};
+use super::runs::RunOnRunner;
+use super::RemoteRunner;
 use crate::adapters::files;
 use crate::application::registry::ProvidedRunner;
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
@@ -84,6 +86,10 @@ impl ProvidedRunner for RemoteRunner {
 
     fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {
         self.placement(run_id).ok().map(|p| p.runner_root)
+    }
+
+    fn prepared(&self, run_id: &str) -> Option<RunPrepared> {
+        self.state().runs.get(run_id)?.prepared.clone()
     }
 
     fn apply_completion(&self, event: &Sequenced) -> BoxFuture<'_, Option<u16>> {
@@ -216,37 +222,56 @@ impl ProvidedRunner for RemoteRunner {
         // The mirror was reset to the last pushed commit: the Runner starts
         // from it too, even from a clone it kept.
         let head = self.wiring.local.rev_parse(&worktree, "HEAD");
-        let value = self.request(
-            RunnerRequest::PrepareRun(PrepareRun {
-                run_id: run_id.to_string(),
-                clone_url: url.clone(),
-                branch,
-                fork_sha: head.clone(),
-                git_env: self.git_env(run_id, &url, true),
-                identity: Default::default(),
-                reset_to: head,
-            }),
-            self.wiring.timeouts.long,
-        )?;
+        let clone = self.git_credentials(run_id, &url, true);
+        let value = self
+            .request(
+                RunnerRequest::PrepareRun(PrepareRun {
+                    run_id: run_id.to_string(),
+                    clone_url: url.clone(),
+                    branch,
+                    fork_sha: head.clone(),
+                    git_env: clone.env.clone().into_iter().collect(),
+                    identity: Default::default(),
+                    reset_to: head,
+                }),
+                self.wiring.timeouts.long,
+            )
+            // Its remote refusing the credentials is named (CORE-444).
+            .map_err(|e| {
+                let doing = format!("cloning {}", shown_remote(&url));
+                Self::naming_refusal(&url, &clone, &doing, e)
+            })?;
         let prepared: RunPrepared = serde_json::from_value(value)?;
-        let placement = Placement::new(daemon_root, prepared.workspace_root);
+        info!(
+            "run {run_id}: cloned again on Runner `{}` under {}{}",
+            self.name,
+            prepared.workspace_root.display(),
+            prepared.how()
+        );
+        let placement = Placement::new(daemon_root, &prepared.workspace_root);
         {
             let mut state = self.state();
             let run = state.runs.entry(run_id.to_string()).or_default();
             run.placement = Some(placement.clone());
             run.url = Some(url);
+            run.prepared = Some(prepared);
         }
         for (repo, snapshot, sha) in secondaries {
             let url = files::secondary_url(repo, sha);
+            let clone = self.git_credentials(run_id, &url, true);
             self.request(
                 RunnerRequest::CreateSecondarySnapshot {
-                    git_env: self.git_env(run_id, &url, true),
-                    url,
+                    git_env: clone.env.clone().into_iter().collect(),
+                    url: url.clone(),
                     dest: placement.to_runner(snapshot),
                     sha: sha.clone(),
                 },
                 self.wiring.timeouts.long,
-            )?;
+            )
+            .map_err(|e| {
+                let doing = format!("cloning the secondary repository {}", shown_remote(&url));
+                Self::naming_refusal(&url, &clone, &doing, e)
+            })?;
         }
         Ok(())
     }
@@ -313,9 +338,14 @@ impl ProvidedRunner for RemoteRunner {
         let branch = format!("pdo/run-{run_id}");
         let worktree =
             pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
-        let env = self.git_env(run_id, &url, false);
+        let push = self.git_credentials(run_id, &url, false);
+        let env: Vec<_> = push.env.clone().into_iter().collect();
         files::push_branch(&worktree, &url, &branch, &env)
-            .context("push the Run's branch for its Runner")?;
+            .context("push the Run's branch for its Runner")
+            .map_err(|e| {
+                let doing = format!("pushing the Run's branch to {}", shown_remote(&url));
+                Self::naming_refusal(&url, &push, &doing, e)
+            })?;
         // Pushed: a failure from here deletes it again (`unpush_run`).
         self.state().runs.entry(run_id.to_string()).or_default().url = Some(url);
         self.take_over(run_id, daemon_root, secondaries)

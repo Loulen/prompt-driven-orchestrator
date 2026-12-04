@@ -5,7 +5,7 @@
 import type { RunStatus } from "../../shared/generated/RunStatus";
 
 export function isLiveRun(status: RunStatus): boolean {
-  return status === "running" || status === "awaiting_user" || status === "paused" || status === "waiting_for_runner";
+  return status === "running" || status === "awaiting_user" || status === "paused" || status === "waiting_for_runner" || status === "preparing";
 }
 
 /** A Run en attente (API 0.46): created, nothing started until a Runner takes it. */

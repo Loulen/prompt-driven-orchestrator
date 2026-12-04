@@ -66,6 +66,7 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::RunReposEdited
             | EventKind::RunAssigned
             | EventKind::RunWaitingForRunner
+            | EventKind::RunPreparing
             | EventKind::RunArchived
             | EventKind::RunInterrupted
             | EventKind::SandboxPrepStarted
@@ -2920,6 +2921,32 @@ mod tests {
         );
         let state = project(&[started, older]).unwrap();
         assert_eq!(state.affectation.runner_name, None);
+        assert_eq!(state.affectation.runner_prepared_in_ms, None);
+        assert_eq!(state.affectation.runner_reference, None);
+    }
+
+    #[test]
+    fn run_assigned_projects_how_the_runner_cloned_the_run() {
+        let started = make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({ "pipeline_name": "p", "input": "i" }),
+        );
+        let assigned = make_event_with_payload(
+            EventKind::RunAssigned,
+            None,
+            serde_json::json!({
+                "runner": "8f1c",
+                "prepared_in_ms": 740,
+                "reference": "fetched",
+            }),
+        );
+        let state = project(&[started, assigned]).unwrap();
+        assert_eq!(state.affectation.runner_prepared_in_ms, Some(740));
+        assert_eq!(
+            state.affectation.runner_reference.as_deref(),
+            Some("fetched")
+        );
     }
 
     #[test]
@@ -2965,6 +2992,73 @@ mod tests {
         // A Run placed at once never waited: it starts at its creation.
         let at_once = project(&[started, leaves]).unwrap();
         assert_eq!(at_once.affectation.left_queue_at, None);
+    }
+
+    #[test]
+    fn a_run_in_preparation_starts_once_its_runner_holds_its_workspace() {
+        let started = make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({ "pipeline_name": "p", "input": "i" }),
+        );
+        let preparing = |phase: &str| {
+            make_event_with_payload(
+                EventKind::RunPreparing,
+                None,
+                serde_json::json!({ "runner": "8f1c", "runner_name": "Box 1", "phase": phase }),
+            )
+        };
+        let state = project(&[started.clone(), preparing("cloning")]).unwrap();
+        assert_eq!(state.status, RunStatus::Preparing);
+        assert!(state.status.is_live());
+        assert!(state.status.before_first_node());
+        let preparation = state.affectation.preparation.clone().unwrap();
+        assert_eq!(preparation.runner_name, "Box 1");
+        assert_eq!(preparation.phase, PreparationPhase::Cloning);
+
+        // A new phase, the same Run en préparation.
+        let state = project(&[
+            started.clone(),
+            preparing("cloning"),
+            preparing("provisioning"),
+        ])
+        .unwrap();
+        assert_eq!(state.status, RunStatus::Preparing);
+        assert_eq!(
+            state.affectation.preparation.unwrap().phase,
+            PreparationPhase::Provisioning
+        );
+
+        // Cloned there: running, prepared nowhere; started at its creation.
+        let assigned = make_event_with_payload(
+            EventKind::RunAssigned,
+            None,
+            serde_json::json!({ "runner": "8f1c", "runner_name": "Box 1" }),
+        );
+        let state = project(&[started.clone(), preparing("cloning"), assigned.clone()]).unwrap();
+        assert_eq!(state.status, RunStatus::Running);
+        assert_eq!(state.affectation.preparation, None);
+        assert_eq!(state.affectation.left_queue_at, None);
+        assert_eq!(state.affectation.runner.as_deref(), Some("8f1c"));
+
+        // Its clone failed: failed with the cause, prepared nowhere.
+        let failed = make_event_with_payload(
+            EventKind::RunFailed,
+            None,
+            serde_json::json!({ "reason": "the Runner could not take the Run: gone" }),
+        );
+        let state = project(&[started.clone(), preparing("cloning"), failed]).unwrap();
+        assert_eq!(state.status, RunStatus::Failed);
+        assert_eq!(state.affectation.preparation, None);
+        assert_eq!(
+            state.failure_reason.as_deref(),
+            Some("the Runner could not take the Run: gone")
+        );
+
+        // Inert on a Run that already runs or ended.
+        let state = project(&[started.clone(), assigned, preparing("cloning")]).unwrap();
+        assert_eq!(state.status, RunStatus::Running);
+        assert_eq!(state.affectation.preparation, None);
     }
 
     #[test]

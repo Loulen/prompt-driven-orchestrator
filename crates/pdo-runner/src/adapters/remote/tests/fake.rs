@@ -67,6 +67,7 @@ impl FakeEnd {
             }),
             RunnerRequest::PrepareRun(p) => Reply::ok(RunPrepared {
                 workspace_root: PathBuf::from("/runner").join(&p.run_id),
+                ..Default::default()
             }),
             RunnerRequest::LaunchNode(c) => Reply::ok(Sequenced {
                 seq: 1,

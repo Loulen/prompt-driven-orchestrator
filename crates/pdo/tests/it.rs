@@ -138,6 +138,11 @@ mod provided_runner_creation;
 #[path = "provided_runner_deaths.rs"]
 mod provided_runner_deaths;
 
+// A node there publishes its live artifacts to the daemon, and mounts a page
+// and hands a file to an extension's command line from the Runner's disk.
+#[path = "provided_runner_files.rs"]
+mod provided_runner_files;
+
 // `recover_node` resumes the conversation on the Runner still connected
 // (CORE-401).
 #[path = "provided_runner_recover.rs"]
@@ -155,14 +160,23 @@ mod provided_runner_push;
 #[path = "provided_runner_disk.rs"]
 mod provided_runner_disk;
 
+// A Run cloned through the Runner's Dépôt de référence (CORE-443).
+#[path = "provided_runner_reference.rs"]
+mod provided_runner_reference;
+
 // The Affectation is asked with the harness the Run runs on (CORE-432).
 #[path = "provided_runner_harness.rs"]
 mod provided_runner_harness;
 
-// A clone the remote refuses the credentials of refuses the Run, by name
+// A clone the remote refuses the credentials of fails the Run, by name
 // (CORE-444).
 #[path = "provided_runner_git_refusal.rs"]
 mod provided_runner_git_refusal;
+
+// A Run on a provided Runner is answered at its Affectation, then prepared
+// there: it starts once cloned, or fails with the cause (CORE-441).
+#[path = "provided_runner_preparation.rs"]
+mod provided_runner_preparation;
 
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).

@@ -1159,6 +1159,19 @@ impl Extension for TestExtension {
                 CliOutput::success(format!("{}\n", words.join(" "))).with_stderr(actor)
             }
             ["cat"] => CliOutput::success(invocation.stdin.clone()).with_stderr(actor),
+            // A file the command names, read where the daemon finds it.
+            ["read", path] => {
+                let path = match &invocation.cwd {
+                    Some(cwd) => cwd.join(path),
+                    None => std::path::PathBuf::from(path),
+                };
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => CliOutput::success(format!("{}\n{text}", path.display())),
+                    Err(e) => {
+                        CliOutput::failure(1, format!("cannot read {}: {e}\n", path.display()))
+                    }
+                }
+            }
             ["exit", code] => match code.parse() {
                 Ok(code) => CliOutput::failure(code, actor),
                 Err(_) => CliOutput::failure(2, format!("`{code}` is not an exit code\n")),

@@ -1,4 +1,4 @@
-//! The harnesses a pipeline would launch (API 0.49), read before any Run
+//! The harnesses a pipeline would launch (API 0.51), read before any Run
 //! exists: what [`Host::pipeline_harnesses`](crate::Host::pipeline_harnesses)
 //! answers for a Run about to be created, resolved as the core resolves the
 //! Run it would create. A preview of the Affectation: the same

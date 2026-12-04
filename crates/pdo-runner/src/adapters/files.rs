@@ -172,11 +172,48 @@ pub fn write_all(root: &Path, blobs: &[FileBlob]) -> anyhow::Result<usize> {
             if exists && std::fs::symlink_metadata(&dest).is_ok_and(|m| m.is_symlink()) {
                 let _ = std::fs::remove_file(&dest);
             }
-            std::fs::write(&dest, bytes).with_context(|| format!("write {}", dest.display()))?;
+            write_whole(&dest, &bytes)?;
         }
         written += 1;
     }
     Ok(written)
+}
+
+/// Write `bytes` to `dest` whole: aside first (a hidden sibling a reader
+/// leaves out), then renamed onto it, so that nobody reads it half-written.
+fn write_whole(dest: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let aside = dest.with_file_name(format!(".{name}.{}.part", std::process::id()));
+    std::fs::write(&aside, bytes).with_context(|| format!("write {}", aside.display()))?;
+    std::fs::rename(&aside, dest).map_err(|e| {
+        let _ = std::fs::remove_file(&aside);
+        anyhow::anyhow!("write {}: {e}", dest.display())
+    })
+}
+
+/// Remove the file `path` (relative to `within`, itself relative to `root`)
+/// a Runner said is gone: never outside `within`, never through a link, never
+/// a directory. A file already missing is no error.
+pub fn remove_confined(root: &Path, within: &Path, path: &str) -> anyhow::Result<()> {
+    let rel = within.join(safe_relative(path)?);
+    let mut at = root.to_path_buf();
+    for component in rel.components() {
+        at.push(component);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => {
+                bail!("refusing to remove through the link {}", at.display())
+            }
+            Ok(_) => {}
+            Err(_) => return Ok(()),
+        }
+    }
+    if std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_file()) {
+        std::fs::remove_file(&at).with_context(|| format!("remove {}", at.display()))?;
+    }
+    Ok(())
 }
 
 /// Write what a Runner sent the daemon under `root`, confined to `within`
@@ -416,6 +453,44 @@ mod tests {
             let through = blob(".pdo/runs/r/worktree/.pdo/artifacts/planted/evil", None);
             assert!(write_confined(root.path(), within, &[through]).is_err());
         }
+    }
+
+    #[test]
+    fn a_file_written_again_is_replaced_whole_and_leaves_nothing_aside() {
+        let root = tempfile::tempdir().unwrap();
+        let blob = |text: &str| FileBlob {
+            path: "live/status.md".into(),
+            bytes: text.as_bytes().to_vec(),
+            gzip: false,
+            link: None,
+            overwrite: true,
+            dir: false,
+        };
+        write_all(root.path(), &[blob("one")]).unwrap();
+        write_all(root.path(), &[blob("two")]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("live/status.md")).unwrap(),
+            "two"
+        );
+        let names: Vec<String> = std::fs::read_dir(root.path().join("live"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["status.md"]);
+    }
+
+    #[test]
+    fn a_file_said_gone_is_removed_only_within_its_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let within = Path::new("a/live");
+        std::fs::create_dir_all(root.path().join(within)).unwrap();
+        std::fs::write(root.path().join("a/live/old.md"), "x").unwrap();
+        std::fs::write(root.path().join("a/kept.md"), "x").unwrap();
+        remove_confined(root.path(), within, "old.md").unwrap();
+        assert!(!root.path().join("a/live/old.md").exists());
+        assert!(remove_confined(root.path(), within, "../kept.md").is_err());
+        assert!(root.path().join("a/kept.md").exists());
+        remove_confined(root.path(), within, "never.md").unwrap();
     }
 
     #[test]

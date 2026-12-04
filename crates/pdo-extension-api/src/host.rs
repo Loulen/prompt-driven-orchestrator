@@ -203,7 +203,7 @@ pub trait Host: Send + Sync {
         crate::run_history::no_history()
     }
 
-    /// The harnesses the Run `query` describes would launch, before it exists (API 0.49),
+    /// The harnesses the Run `query` describes would launch, before it exists (API 0.51),
     /// resolved for `actor` as its creation would be, refused where `actor` may not read
     /// ([`HarnessesQuery`]). By default (and with the [`NeutralHost`]), `503`.
     fn pipeline_harnesses(&self, _actor: &Actor, _query: HarnessesQuery) -> PipelineHarnessesRead {

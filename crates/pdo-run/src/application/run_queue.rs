@@ -98,7 +98,30 @@ pub fn refusal_text(reason: &str, remedy: Option<&str>) -> String {
     }
 }
 
+/// Why a Run could not go to its provided Runner, in one sentence: a remote
+/// that refused the credentials of its clone or its push is named as the
+/// refused creation names it (CORE-444); any other failure says its chain.
+pub fn failure_sentence(error: &anyhow::Error) -> String {
+    match error.downcast_ref::<GitRefusal>() {
+        Some(refusal) => refused_sentence(
+            &AssignmentRefusal::new(GIT_CREDENTIALS_REFUSED, &refusal.reason)
+                .with_remedy(&refusal.remedy),
+        ),
+        None => format!("{error:#}"),
+    }
+}
+
 pub use crate::domain::state::never_left_queue;
+
+/// The first preparation `events` record (CORE-441), if the Run was prepared.
+fn first_preparation(
+    events: &[crate::domain::event::Event],
+) -> Option<crate::domain::state::RunPreparation> {
+    events
+        .iter()
+        .find(|e| e.kind == EventKind::RunPreparing)
+        .and_then(|e| crate::domain::state::RunPreparation::of_payload(e.payload.as_ref()))
+}
 
 /// The waiting Runs among `summaries`, oldest first: the order they leave
 /// the queue in.
@@ -205,7 +228,7 @@ impl Runs {
                 let (runners, run, root) = (runners.clone(), run_id.to_string(), repo.clone());
                 let _ = tokio::task::spawn_blocking(move || runners.abandon_creation(&run, &root))
                     .await;
-                self.fail_waiting(run_id, format!("{e:#}")).await;
+                self.fail_waiting(run_id, failure_sentence(&e)).await;
                 return Departure::Left;
             }
         }
@@ -224,11 +247,27 @@ impl Runs {
         Departure::Left
     }
 
-    /// The place in the queue of `run_id`, just created, if it waits: read
-    /// over every Run only then, so a Run that started costs one projection.
-    pub(crate) async fn created_queue_rank(&self, run_id: &str) -> Option<u32> {
-        self.waiting_state(run_id).await?;
-        self.queue_ranks().await.remove(run_id)
+    /// Where `run_id`, just created, stands: its place in the queue if it
+    /// waits (read over every Run only then, so a Run that started costs one
+    /// projection), its preparation if it is prepared on a Runner (CORE-441).
+    pub(crate) async fn created_standing(
+        &self,
+        run_id: &str,
+    ) -> (Option<u32>, Option<crate::domain::state::RunPreparation>) {
+        let Ok(events) = load_events(self, run_id).await else {
+            return (None, None);
+        };
+        let Some(state) = projection::project(&events) else {
+            return (None, None);
+        };
+        match state.status {
+            RunStatus::WaitingForRunner => (self.queue_ranks().await.remove(run_id), None),
+            RunStatus::Preparing => (None, state.affectation.preparation),
+            // Its preparation already ended (a clone refused at once): the
+            // answer still says it was prepared, so a caller waiting for the
+            // end reads how it ended.
+            _ => (None, first_preparation(&events)),
+        }
     }
 
     /// The projected state of `run_id`, if it still waits.
@@ -246,34 +285,8 @@ impl Runs {
         state: &RunState,
         repo: PathBuf,
     ) -> anyhow::Result<()> {
-        let secondaries: Vec<(PathBuf, PathBuf, String)> = state
-            .target_repos
-            .iter()
-            .map(|pin| {
-                (
-                    PathBuf::from(&pin.repo),
-                    pdo_workspace::domain::worktree_layout::secondary_snapshot_path(
-                        &repo, run_id, &pin.alias,
-                    ),
-                    pin.sha.clone(),
-                )
-            })
-            .collect();
-        let rules = state.provisioning_rules.clone();
-        let git_ref = state.fork_sha.clone().unwrap_or_else(|| "HEAD".to_string());
-        let (runners, run) = (self.runners().clone(), run_id.to_string());
-        tokio::task::spawn_blocking(move || {
-            use pdo_runner::application::workspaces::Workspaces;
-            runners.take_waiting(&run, &repo, &secondaries)?;
-            if rules.iter().any(|scoped| !scoped.rules.is_empty()) {
-                let plan = runners.resolve_provisioning(&repo, &rules, &git_ref)?;
-                let worktree =
-                    pdo_workspace::domain::worktree_layout::worktree_dir_for_run(&repo, &run);
-                runners.provision_missing(&repo, &worktree, &plan)?;
-            }
-            anyhow::Ok(())
-        })
-        .await?
+        self.clone_on_runner(run_id, state, repo.clone()).await?;
+        self.provision_on_runner(run_id, state, repo).await
     }
 
     /// Record that the Run left the queue for its Runner (`RunAssigned`,
@@ -302,7 +315,7 @@ impl Runs {
 
     /// Start the Run that left the queue, as its creation would have.
     /// `false` when it is no longer `Running` (stopped meanwhile).
-    async fn start_after_wait(self: &Arc<Self>, run_id: &str) -> bool {
+    pub(crate) async fn start_after_wait(self: &Arc<Self>, run_id: &str) -> bool {
         let Some(state) = load_events(self, run_id)
             .await
             .ok()

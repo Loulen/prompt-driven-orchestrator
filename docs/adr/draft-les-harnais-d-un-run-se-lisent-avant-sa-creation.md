@@ -1,6 +1,6 @@
 # Les harnais d'un Run nomment leurs nœuds, et se lisent avant sa création
 
-> Statut : draft (seams des nœuds par harnais et des harnais d'un pipeline, API 0.49). Vocabulaire : CONTEXT.md § « Runners », termes *Affectation*, *Refus d'Affectation*, *Harnais d'un Run*. Prolonge le draft « un clone refusé refuse le Run, par son nom » (les harnais d'une Affectation, API 0.47).
+> Statut : draft (seams des nœuds par harnais et des harnais d'un pipeline, API 0.51). Vocabulaire : CONTEXT.md § « Runners », termes *Affectation*, *Refus d'Affectation*, *Harnais d'un Run*. Prolonge le draft « un clone refusé refuse le Run, par son nom » (les harnais d'une Affectation, API 0.47).
 
 Depuis l'API 0.47, la demande d'Affectation porte tous les harnais que les nœuds d'un Run peuvent lancer, mais pas les nœuds qui les demandent. Un fournisseur de Runners qui refuse un Run faute de Runner portant l'un d'eux ne pouvait dire que « un nœud de son pipeline l'épingle », sans le nommer. Et pour nommer ce nœud avant la création (un aperçu, le formulaire New Run), une extension devait lire le fichier du pipeline dans le dossier du daemon et refaire une partie de la résolution des Agents, sans les profils : un couplage à un stockage et à un schéma que l'API ne garantit pas, et une résolution fausse dès qu'un profil entre en jeu.
 

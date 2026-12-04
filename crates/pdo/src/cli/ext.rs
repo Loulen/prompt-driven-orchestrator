@@ -124,6 +124,9 @@ fn relay(daemon: &Daemon, id: &str, args: Vec<String>) -> ExitCode {
         cwd: std::env::current_dir()
             .ok()
             .map(|dir| dir.display().to_string()),
+        // The daemon reads the files on its own disk; a Runner's relay joins
+        // them when it does not share that disk.
+        files: Vec::new(),
     };
     let response = daemon
         .identified(daemon.client.post(format!("{}/ext-cli/{id}", daemon.url)))

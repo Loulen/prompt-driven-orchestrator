@@ -67,6 +67,7 @@ pub mod paths;
 pub mod pipeline_harnesses;
 pub mod pipeline_modified;
 pub mod ports;
+pub mod preparation;
 pub mod presence;
 pub mod projections;
 pub mod purge_caches;

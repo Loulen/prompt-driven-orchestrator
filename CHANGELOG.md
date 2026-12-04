@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.113.0
 
 - A Run on a Runner an extension provides has its build caches purged there too: at its end, and
   with `pdo run purge-caches`, which says what it freed on that Runner, or why it could not (a

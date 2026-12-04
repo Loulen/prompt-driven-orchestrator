@@ -135,8 +135,9 @@ impl GuardEnd {
 
 /// What an extension gives a network git operation
 /// ([`Extension::git_env`](crate::Extension::git_env)): the environment
-/// variables git runs with, and a short text naming what they provide, which
-/// the failure message quotes when the remote refuses them.
+/// variables git runs with, a short text naming what they provide, which
+/// the failure message quotes when the remote refuses them, and the sentence
+/// the core ends that message with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GitEnv {
@@ -144,12 +145,21 @@ pub struct GitEnv {
     /// `alice's token for git.example.com`; `None` names nothing more than the
     /// Actor.
     pub label: Option<String>,
+    /// The sentence that follows the failure message when the remote refuses
+    /// the credentials (API 0.47): `Store a token in your profile.`. Read even
+    /// when no variable is given, so it can follow a refusal of the daemon's
+    /// own credentials. `None`: the message ends with git's words.
+    pub hint: Option<String>,
 }
 
 impl GitEnv {
     /// These variables, labelled with nothing.
     pub fn new(env: NodeEnv) -> Self {
-        Self { env, label: None }
+        Self {
+            env,
+            label: None,
+            hint: None,
+        }
     }
 
     /// The same variables, named by `label` in a failure message.
@@ -158,7 +168,13 @@ impl GitEnv {
         self
     }
 
-    /// Whether it gives no variable.
+    /// The same answer, its refusal message followed by `hint` (API 0.47).
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// Whether it gives no variable (a hint alone is no variable).
     pub fn is_empty(&self) -> bool {
         self.env.is_empty()
     }
@@ -221,5 +237,12 @@ mod tests {
         assert!(!env.is_empty());
         assert_eq!(env.label.as_deref(), Some("a token"));
         assert!(GitEnv::default().is_empty());
+    }
+
+    #[test]
+    fn a_hint_alone_gives_no_variable() {
+        let env = GitEnv::default().hint("Store a token in your profile.");
+        assert!(env.is_empty());
+        assert_eq!(env.hint.as_deref(), Some("Store a token in your profile."));
     }
 }

@@ -242,6 +242,7 @@ impl Runs {
                 &target.run_repo_root,
                 project.as_deref(),
                 &req,
+                &launchable.pipeline,
                 !sandbox.mode.is_off(),
             )
             .await

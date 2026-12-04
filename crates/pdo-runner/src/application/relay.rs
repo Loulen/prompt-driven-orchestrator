@@ -3,6 +3,7 @@
 //! and the credentials of the git operations a cloned workspace makes.
 
 use pdo_extension_api::Actor;
+use pdo_kernel::extension_host::GitCredentials;
 
 use super::BoxFuture;
 use crate::domain::contract::{AgentCall, AgentReply};
@@ -13,11 +14,21 @@ pub trait AgentApi: Send + Sync {
     fn call(&self, call: AgentCall) -> BoxFuture<'static, AgentReply>;
 }
 
-/// The environment of a network git operation on `url` for `actor` (the
-/// extensions' credentials), the push and the fetch of a Run's branch, the
-/// clone of its repositories.
+/// The credentials of a network git operation on `url` for `actor` (the
+/// extensions', else the daemon's): the push and the fetch of a Run's
+/// branch, the clone of its repositories.
 pub trait NetworkGit: Send + Sync {
-    fn env(&self, url: &str, actor: Option<&Actor>, clone: bool) -> Vec<(String, String)>;
+    /// Its credentials, with whose they are and the hint its refusal ends
+    /// with.
+    fn credentials(&self, url: &str, actor: Option<&Actor>, clone: bool) -> GitCredentials;
+
+    /// Its environment alone.
+    fn env(&self, url: &str, actor: Option<&Actor>, clone: bool) -> Vec<(String, String)> {
+        self.credentials(url, actor, clone)
+            .env
+            .into_iter()
+            .collect()
+    }
 }
 
 /// No credentials: git's own.
@@ -25,7 +36,7 @@ pub trait NetworkGit: Send + Sync {
 pub struct DaemonCredentials;
 
 impl NetworkGit for DaemonCredentials {
-    fn env(&self, _url: &str, _actor: Option<&Actor>, _clone: bool) -> Vec<(String, String)> {
-        Vec::new()
+    fn credentials(&self, _url: &str, _actor: Option<&Actor>, _clone: bool) -> GitCredentials {
+        GitCredentials::daemon()
     }
 }

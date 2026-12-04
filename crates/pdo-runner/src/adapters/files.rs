@@ -233,7 +233,8 @@ fn safe_relative(path: &str) -> anyhow::Result<PathBuf> {
     Ok(p.to_path_buf())
 }
 
-/// `git -C dir <args>` with `env` added, its stdout trimmed, or its stderr.
+/// `git -C dir <args>` with `env` added, its stdout trimmed, or its stderr,
+/// in English: the daemon reads a refusal in it.
 pub fn git(dir: &Path, args: &[&str], env: &[(String, String)]) -> anyhow::Result<String> {
     let out = Command::new("git")
         .arg("-C")
@@ -241,6 +242,7 @@ pub fn git(dir: &Path, args: &[&str], env: &[(String, String)]) -> anyhow::Resul
         .args(args)
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
         .output()
         .with_context(|| format!("run git {}", args.join(" ")))?;
     if !out.status.success() {

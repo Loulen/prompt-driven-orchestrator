@@ -14,6 +14,20 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.109.0
+
+- A Run whose clone the remote refuses the credentials of, on a Runner an extension provides (its
+  repository, a secondary one, the push of its branch), is refused at its creation instead of
+  failing with an opaque `500` or `502`: `POST /runs` answers `409` `run_refused` with the host,
+  whose credentials it refused (the ones provided for the person, or the daemon's) and what to do,
+  `refusal.code` `git_credentials_refused`; `pdo run create` exits `5` and a Trigger's fire is
+  recorded refused. Nothing of the Run is created.
+- Extension API: `GitEnv::hint`, the sentence that ends the message of a refused git operation,
+  read even when the extension gives no variable; it is the remedy of a Run refused that way.
+  Without it, the message is unchanged.
+- Extension API: `AssignmentRequest::harnesses`, every harness the nodes of a Run can launch: its
+  own harness first, then the ones its agent nodes pin or name, once each.
+
 ## 2.108.2
 
 - "What's new": the **Update** button asks first whether the caller may apply an update. Refused,

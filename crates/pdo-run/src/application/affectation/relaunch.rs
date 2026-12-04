@@ -53,12 +53,14 @@ impl Runs {
             Ok(None) => {}
             Err(e) => return Err(format!("the mirror could not be reset: {e:#}")),
         }
+        let harnesses =
+            crate::application::agent_chain::run_harnesses_of(self, run_id, &state).await;
         let request = AssignmentRequest::new(run_id)
             .in_project(self.run_project(run_id))
             .by(actor.cloned())
             .sandboxed(!state.sandbox.is_off())
-            .relaunching(Some(lost_id.clone()))
-            .on_harness(crate::application::agent_chain::run_harness_of(self, &state).await);
+            .relaunching(Some(lost_id.clone()));
+        let request = harnesses.asked_in(request);
         // A relaunch cannot wait: the node stays interrupted, and the next
         // relaunch asks again.
         let affectation = match runners.assign(&request, &repo) {

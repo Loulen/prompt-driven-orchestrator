@@ -13,7 +13,7 @@
 //!   "wait" | "refuse", "reason"?, "remedy"?}` and `POST
 //!   /ext/test/runners/place-freed` do the same while a daemon runs; `GET
 //!   /ext/test/runners/requests` lists the requests it was asked, with the
-//!   harness of each (API 0.46).
+//!   harness of each (API 0.46) and every harness it can launch (API 0.47).
 //! - **`open_link`**: spawns that Runner — `pdo runner` in a **child process**
 //!   (this test binary, re-run on [`runner_child`] alone, which calls
 //!   `pdo::main_from(["pdo", "runner", …])` with the test extension) — and
@@ -374,6 +374,7 @@ pub(super) fn routes(runners: Runners) -> Router {
                         serde_json::json!({
                             "run_id": r.run_id,
                             "harness": r.harness,
+                            "harnesses": r.harnesses,
                             "waiting": r.waiting,
                             "sandboxed": r.sandboxed,
                             "relaunch_of": r.relaunch_of.map(|id| id.0),

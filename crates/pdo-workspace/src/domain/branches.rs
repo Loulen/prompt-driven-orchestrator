@@ -106,11 +106,10 @@ impl FetchError {
     /// The same failure, its message led by whose credentials the host of
     /// `url` refused, when it refused them (`kind` is
     /// [`FetchErrorKind::Auth`]): the ones provided for an Actor, or the
-    /// daemon's.
+    /// daemon's; the extension's hint ends it.
     pub fn naming_credentials(mut self, url: &str, credentials: &GitCredentials) -> Self {
         if self.kind == FetchErrorKind::Auth {
-            let refused = credentials.refused_by(&remote_host(url));
-            self.message = format!("{refused}: {}", self.message);
+            self.message = credentials.refusal(&remote_host(url), &self.message);
         }
         self
     }
@@ -330,6 +329,21 @@ mod tests {
             offline.clone().naming_credentials("https://h/a", &provided),
             offline
         );
+        let hinted = GitCredentials::daemon().with_hint(Some("Store a token.".into()));
+        assert_eq!(
+            refused_auth()
+                .naming_credentials("https://h/a", &hinted)
+                .message,
+            "The daemon's git credentials were refused for h: fatal: Authentication failed. \
+             Store a token."
+        );
+    }
+
+    fn refused_auth() -> FetchError {
+        FetchError {
+            kind: FetchErrorKind::Auth,
+            message: "fatal: Authentication failed".into(),
+        }
     }
 
     #[test]

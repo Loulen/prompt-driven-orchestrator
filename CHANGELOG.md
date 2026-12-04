@@ -14,11 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## 2.109.0
+## 2.109.1
 
 - The *Overview* tour: its card "Archive this Run" advances as soon as the Run is archived, instead
   of waiting until Skip, and points at the Archived section the Run moved to (it no longer
   promises an archive icon the row does not show). Its recap says the Run is archived.
+
+## 2.109.0
+
 - Extension API: `AssignmentRequest::harness`, the harness the Run runs on, its inherited Agent
   resolved (the Projet, the default of whoever starts it, the instance), on every path: `POST
   /runs`, `pdo run create`, a Trigger's fire, Retry all, a waiting Run asked again, a relaunch

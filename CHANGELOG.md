@@ -26,6 +26,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   optional props: `gestures={false}` to remove them, `frameKey` to name the kind of modal for the
   memory (default: the `data-testid`; neither: not remembered). `size="l"` opens at the reading
   width. The kit's cadre de modale (`useModalFrame`) frames any other dialog of the core.
+- Artifacts and New Run: a node's output (and any artifact) and New Run open at min(1280px, 85 %
+  of the window) instead of 900 px, and resize, expand and zoom like the other modals; the zoom
+  enlarges the artifact's text, images and diagrams, not its title bar. The artifact's text
+  follows the modal's width (no 76-character cap). The artifact modal and New Run each remember
+  their own size, expanded state and zoom, kept across iterations and files; What's new too.
 - Modals: the core's own dialogs carry the same gestures. The agent profile, the skill import and
   paste, the file import into a node, the file explorer and a node's YAML export open at the
   reading width; the Pipeline's confirmations (validate, run a draft, overwrite the default

@@ -1,8 +1,9 @@
 /*
  * The artifact viewer (and « What's new », which reads in it): a centred
  * modal, one 32 px header bar with the port, its path, the pagers and the
- * tools; the body at its reading size (13 px, 76 characters); a 28 px meta
- * footer. Tokens only (`public/shared/tokens.css`), like the kit.
+ * tools; the body at its reading size (13 px), its text as wide as the
+ * modal (CORE-418); a 28 px meta footer. Tokens only
+ * (`public/shared/tokens.css`), like the kit.
  */
 
 @layer components {
@@ -13,13 +14,15 @@
     place-items: center;
     background: var(--dim-soft);
   }
+  /* In the cadre de modale (CORE-418): the reading width, min(1280px, 85vw),
+     comes from `.d-framed--l` (kit.css), as the size the user left it at. Not
+     clipped: the grips stand over the border, mostly outside; the bars round
+     their own corners instead. */
   .art {
     display: flex;
     flex-direction: column;
-    width: 900px;
     max-width: calc((100vw / var(--app-zoom, 1)) - 32px);
     max-height: calc((100dvh / var(--app-zoom, 1)) - 66px);
-    overflow: hidden;
     border: 1px solid var(--line);
     border-radius: var(--radius-ui);
     background: var(--surface-0);
@@ -27,7 +30,15 @@
     color: var(--text);
     font-size: var(--fs-md);
   }
-  .art--m {
+  .art:focus {
+    outline: none;
+  }
+  /* The Modale agrandie: the window with its 16 px margin (`.d-framed--max`). */
+  .art.d-framed--max {
+    max-height: none;
+  }
+  /* « What's new » keeps its compact reading width. */
+  .art--m.d-framed--m:not(.d-framed--max) {
     width: 680px;
   }
   .art__head {
@@ -39,22 +50,47 @@
     height: var(--h-bar);
     padding: 0 var(--g-2) 0 var(--g-5);
     border-bottom: 1px solid var(--line);
+    border-radius: calc(var(--radius-ui) - 1px) calc(var(--radius-ui) - 1px) 0 0;
     background: var(--surface-1);
+    container: art-head / inline-size;
   }
-  .art__title {
+  /* A narrowed modal keeps every tool whole and inside its border: the path
+     gives way first, alone, then the port's name, in an ellipsis; under
+     120 px of title, the icon and the path leave their room to the name (a
+     name of a dozen letters stays whole while the modal widens back); under
+     336 px, with a pager, the title and the pagers' labels leave, the arrows
+     stay. The title takes the free space (its own container: the name is
+     bounded by the title's width, so it never shrinks while the path still
+     shows); its content stays left, the tools right. */
+  .art__head > * {
+    flex-shrink: 0;
+  }
+  .art__head > .art__title {
     display: inline-flex;
-    flex: 0 1 auto;
+    flex: 1000 1 0;
     align-items: center;
     gap: var(--g-3);
     min-width: 0;
+    overflow: hidden;
+    container: art-title / inline-size;
   }
   .art__title > svg {
     flex: none;
     color: var(--text-3);
   }
+  @container art-title (width < 120px) {
+    .art__title > svg,
+    .art__path {
+      display: none;
+    }
+    .art__title > .art__port {
+      max-width: min(260px, 100cqi);
+    }
+  }
   .art__port {
     flex: none;
-    max-width: 260px;
+    /* 14 px: the type icon, then the gap before the name. */
+    max-width: min(260px, calc(100cqi - 14px - var(--g-3)));
     overflow: hidden;
     font-family: var(--font-code);
     font-size: var(--fs-md);
@@ -63,6 +99,7 @@
     white-space: nowrap;
   }
   .art__path {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     color: var(--text-3);
@@ -73,7 +110,6 @@
   }
   .art__pager {
     display: inline-flex;
-    flex: none;
     align-items: center;
     gap: var(--g-1);
     padding: 0 var(--g-2);
@@ -82,6 +118,16 @@
     font-family: var(--font-code);
     font-size: var(--fs-xs);
     white-space: nowrap;
+  }
+  @container art-head (width < 336px) {
+    .art__head:has(> .art__pager) > .art__title,
+    .art__pagerlabel {
+      display: none;
+    }
+    .art__title + .art__pager {
+      padding-left: 0;
+      border-left: 0;
+    }
   }
   .art__sep {
     flex: none;
@@ -97,10 +143,6 @@
   }
   .art__body > :first-child:not(.fmv--band) {
     margin-top: var(--g-5);
-  }
-  /* The long read: 13 px at 1.6, 76 characters, headings on the type scale. */
-  .art__read {
-    max-width: 76ch;
   }
   .art__state {
     color: var(--text-3);
@@ -128,6 +170,7 @@
     min-height: 28px;
     padding: 0 var(--g-5);
     border-top: 1px solid var(--line);
+    border-radius: 0 0 calc(var(--radius-ui) - 1px) calc(var(--radius-ui) - 1px);
     background: var(--surface-1);
     color: var(--text-3);
     font-size: var(--fs-xs);

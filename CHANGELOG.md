@@ -27,6 +27,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Without it, the message is unchanged.
 - Extension API: `AssignmentRequest::harnesses`, every harness the nodes of a Run can launch: its
   own harness first, then the ones its agent nodes pin or name, once each.
+## Unreleased
+
+- The transcript of a node on a provided Runner reads while the node runs: the Transcript panel,
+  `pdo node transcript` and the search in a Run's transcripts show what the session wrote,
+  including while an interactive node waits for you, instead of nothing until the node ends.
+  The Runner relays what the transcript gains every 2 seconds (`pdo runner --transcript-ms`),
+  without a hole or a duplicate across a cut of its link; the node's end still brings the whole
+  transcript. A Runner or a daemon of an earlier version relays nothing, as before.
 
 ## 2.108.2
 

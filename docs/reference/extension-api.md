@@ -1083,15 +1083,19 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
   its extensions; with none answering, it refuses to start. Only `manifest` is called there
   besides. The core reads `--root <dir>` (where Runs are cloned, `~/.pdo/runner` by default),
-  `--name <name>` and `--reconnect-ms <ms>`; every argument reaches the extension. When the link
-  closes (`FrameSink::closed`), `runner_transport` is asked again until a link opens or
-  `--reconnect-ms` runs out (10 minutes by default); the sessions keep running meanwhile, and are
+  `--name <name>`, `--reconnect-ms <ms>` and `--transcript-ms <ms>` (how often the transcript of
+  each live node is relayed to the daemon, 2 seconds by default); every argument reaches the
+  extension. When the link closes (`FrameSink::closed`), `runner_transport` is asked again until
+  a link opens or `--reconnect-ms` runs out (10 minutes by default); the sessions keep running meanwhile, and are
   ended when the process stops. Hand the frames you receive from a thread of your own.
 - **What a Runner sends is not trusted with the daemon's disk.** The daemon writes the files a
   Runner ships only under the Run's artifacts and its transcripts, never through a symbolic link.
 - **`RunnerFrame { protocol, body }`** is what travels. The extension carries it as it is (one
   JSON line per frame, for instance) and never reads `body`: both ends are the core's, and the
   core resends what must arrive (a node end, a completion) until the other end acknowledges it.
+  While a node runs, its transcript travels too, in compressed pieces, at most one per
+  `--transcript-ms` and per node: count it in the link's traffic. A Runner and a daemon of
+  different builds agree at the opening on what both speak; an older one relays nothing.
   `FrameLink::send` must not block for long; answer `Err(LinkDown)` when the link is down. The
   core never calls it from a worker of the daemon's tokio runtime while it waits for the reply
   on the same thread: a `send` that hands the frame to a task of that runtime (a writer task fed

@@ -51,6 +51,7 @@ impl FakeEnd {
             RunnerRequest::Hello(_) => Reply::ok(Welcome {
                 protocol: PROTOCOL_VERSION,
                 runner: "fake".into(),
+                revision: 0,
             }),
             RunnerRequest::PrepareRun(p) => Reply::ok(RunPrepared {
                 workspace_root: PathBuf::from("/runner").join(&p.run_id),

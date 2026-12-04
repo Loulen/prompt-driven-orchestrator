@@ -70,7 +70,8 @@ A journey on a **provided Runner** (CORE-388) adds `DEMO_ENV='PDO_DEMO_RUNNER=/t
 extension then assigns every Run whose target repo has an `origin` (a local bare repo is enough) to
 its Runner `test-runner`, a `pdo runner` child process cloning under `/tmp/<dir>/runner-root` with
 the demo `HOME`. Kill that child (`pgrep -f runner_child`) to play a lost Runner; the relaunch goes
-to the embedded Runner.
+to the embedded Runner. To play a cut link instead (frames dropped both ways, the link kept open,
+then back), `POST /ext/test/runners/test-runner/cut` with `{"cut": true}`, then `{"cut": false}`.
 
 Drive it with the printed `PDO=` binary and `PDO_DAEMON_URL=`. Inside a PDO node, drop the node's
 own variables, every `PDO_*`, so the CLI does not act as the node of another daemon (the printed

@@ -20,6 +20,8 @@ pub(super) async fn deliver_node(
     deliver: WireDeliver,
 ) -> anyhow::Result<Sequenced> {
     let run = side.run(&deliver.key.run_id)?;
+    // The Fin de nœud carries the whole transcript: no delta after it.
+    side.transcripts.unfollow(&deliver.key);
     let request = DeliverRequest {
         key: deliver.key.clone(),
         run_worktree: deliver.run_worktree.clone(),

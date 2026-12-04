@@ -399,6 +399,7 @@ mod tests {
                 spawn_base: None,
                 identity: CommitIdentity::default(),
                 session_id: Some("sid".into()),
+                harness: Some("pi".into()),
             }),
             RunnerRequest::Session {
                 session: "pdo-r-n-iter-1".into(),

@@ -58,6 +58,7 @@ décompressé au-delà de 1 Mio est refusé, et seul un Run placé sur ce Runner
 
 - Le trafic du lien grandit avec les transcripts, borné par l'intervalle et la taille d'un delta.
 - Seuls les harnais dont le transcript vit sous le dossier de conversation du répertoire de
-  travail sont relayés (celui de `claude`) ; un harnais rangé ailleurs garde la Fin de nœud seule.
-- Le coût et le Plafond d'un Run sur un Runner fourni se lisent sur ce miroir pendant le nœud ;
-  leur suivi en direct est l'étape suivante.
+  travail sont relayés (`claude`, et `pi` depuis CORE-440) ; un harnais rangé ailleurs garde la
+  Fin de nœud seule.
+- Le coût et le Plafond d'un Run sur un Runner fourni se lisent sur ce miroir pendant le nœud :
+  draft « le coût d'un Run distant se lit sur le miroir » (CORE-440).

@@ -251,7 +251,9 @@ impl Runner for RemoteRunner {
                 },
             );
         }
-        self.state().runs.remove(run_id);
+        let mut state = self.state();
+        state.runs.remove(run_id);
+        state.relayed.retain(|key, _| key.run_id != run_id);
     }
 
     fn unacknowledged(&self) -> Vec<Sequenced> {

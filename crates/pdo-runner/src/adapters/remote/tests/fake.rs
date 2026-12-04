@@ -36,6 +36,8 @@ pub(super) struct FakeEnd {
     /// The link hands every frame to a tokio task that answers it, as a
     /// provider with a writer task does.
     pub(super) through_tokio: Mutex<bool>,
+    /// The protocol revision the fake Runner says it speaks.
+    pub(super) revision: Mutex<u32>,
 }
 
 impl FakeEnd {
@@ -51,7 +53,7 @@ impl FakeEnd {
             RunnerRequest::Hello(_) => Reply::ok(Welcome {
                 protocol: PROTOCOL_VERSION,
                 runner: "fake".into(),
-                revision: 0,
+                revision: *self.revision.lock().unwrap(),
             }),
             RunnerRequest::PrepareRun(p) => Reply::ok(RunPrepared {
                 workspace_root: PathBuf::from("/runner").join(&p.run_id),
@@ -74,6 +76,12 @@ impl FakeEnd {
             ),
             _ => Reply::ok(()),
         }
+    }
+
+    /// The fake Runner goes away: the link closes.
+    pub(super) fn close_link(&self) {
+        let inbound = self.inbound.lock().unwrap().clone().unwrap();
+        inbound.closed("the fake Runner went away");
     }
 
     pub(super) fn send_from_runner(&self, message: FromRunner) {

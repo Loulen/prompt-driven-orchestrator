@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use pdo_harness::domain::claude_transcript::encode_working_dir;
 use pdo_sandbox::adapters::staging::stores::HarnessStores;
 use tracing::{debug, info};
 
@@ -39,8 +38,17 @@ pub(crate) struct TranscriptRelay {
 }
 
 impl TranscriptRelay {
-    /// Relay (`true`) to the daemon of the current link, or not.
+    /// Relay (`true`) to the daemon of the current link, or not. A new
+    /// link sends again at once what the old one left unanswered
+    /// ([`Cursor::relink`]).
     pub(crate) fn enable(&self, on: bool) {
+        if on {
+            for f in self.followed().values_mut() {
+                if let Some((_, cursor)) = &mut f.file {
+                    cursor.relink();
+                }
+            }
+        }
         self.on.store(on, Ordering::SeqCst);
     }
 
@@ -156,9 +164,10 @@ impl TranscriptRelay {
 }
 
 /// The file the harness resolves for `f`, and its name relative to the
-/// conversation directory of its working directory; `None` when it is not
-/// written yet, or lives elsewhere (a harness whose store does not follow
-/// the working directory: not relayed).
+/// conversation directory of its working directory (`claude`'s project
+/// directory, `pi`'s session folder); `None` when it is not written yet, or
+/// lives elsewhere (a harness whose store does not follow the working
+/// directory: not relayed).
 fn resolve(home: &Path, f: &Followed) -> Option<(PathBuf, String)> {
     let claude_root = home.join(".claude").join("projects");
     let stores = HarnessStores::from_home(home);
@@ -169,7 +178,10 @@ fn resolve(home: &Path, f: &Followed) -> Option<(PathBuf, String)> {
         &f.working_dir,
         f.session_id.as_deref(),
     )?;
-    let conversation = store.join(encode_working_dir(&f.working_dir));
+    let conversation = store.join(pdo_harness::adapters::transcripts::conversation_dir_name(
+        &f.harness,
+        &f.working_dir,
+    )?);
     let name = path
         .strip_prefix(&conversation)
         .ok()?
@@ -203,6 +215,8 @@ fn read_range(path: &Path, from: u64, to: u64) -> std::io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+
+    use pdo_harness::domain::claude_transcript::encode_working_dir;
 
     use super::*;
 
@@ -343,5 +357,25 @@ mod tests {
         std::fs::create_dir_all(events.parent().unwrap()).unwrap();
         std::fs::write(events, "{}\n").unwrap();
         assert!(f.beat().is_empty());
+    }
+
+    #[test]
+    fn a_pi_session_is_relayed_from_its_folder_named_after_the_working_directory() {
+        let f = Fixture::new();
+        f.relay.follow(&key(), "pi", &f.working_dir, Some("sid"));
+        let folder = pdo_harness::domain::pi_session::session_dir_name(&f.working_dir);
+        let session = f
+            .home
+            .path()
+            .join(".pi/agent/sessions")
+            .join(&folder)
+            .join("2026-12-04T10-00-00-000Z_sid.jsonl");
+        std::fs::create_dir_all(session.parent().unwrap()).unwrap();
+        std::fs::write(&session, "{\"type\":\"session\"}\n").unwrap();
+        let sent = f.beat();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].harness, "pi");
+        assert_eq!(sent[0].file, "2026-12-04T10-00-00-000Z_sid.jsonl");
+        assert_eq!(text(&sent[0]), "{\"type\":\"session\"}\n");
     }
 }

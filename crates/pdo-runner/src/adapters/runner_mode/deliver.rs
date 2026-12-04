@@ -31,6 +31,7 @@ pub(super) async fn deliver_node(
         spawn_base: deliver.spawn_base.clone(),
         identity: deliver.identity.clone(),
         session_id: deliver.session_id.clone(),
+        harness: deliver.harness.clone(),
     };
     let mut sequenced = side.embedded.deliver_node(request).await?;
     let RunnerEvent::NodeEnded(ended) = &mut sequenced.event else {
@@ -89,25 +90,48 @@ fn outputs_of(workspace_root: &Path, deliver: &WireDeliver) -> Vec<FileBlob> {
     files::collect(workspace_root, &dir, &|_| true)
 }
 
-/// The Tentative's `claude` transcript and its subagents', compressed,
-/// relative to its conversation directory.
+/// The Tentative's transcript (and its subagents' for `claude`),
+/// compressed, relative to its harness's conversation directory: `claude`'s
+/// project directory, `pi`'s session folder. Nothing for a harness whose
+/// conversation does not follow the working directory.
 fn transcripts_of(home: &Path, deliver: &WireDeliver) -> Vec<FileBlob> {
     let Some(sid) = &deliver.session_id else {
         return Vec::new();
     };
-    let project = home.join(".claude").join("projects").join(
-        pdo_harness::domain::claude_transcript::cc_project_dirname(&deliver.node_worktree),
-    );
+    let harness = deliver
+        .harness
+        .as_deref()
+        .unwrap_or(pdo_harness::registry::CLAUDE);
+    let Some(folder) =
+        pdo_harness::adapters::transcripts::conversation_dir_name(harness, &deliver.node_worktree)
+    else {
+        return Vec::new();
+    };
+    let claude_root = home.join(".claude").join("projects");
+    let stores = pdo_sandbox::adapters::staging::stores::HarnessStores::from_home(home);
+    let store = stores.root_for(harness, &claude_root);
+    let project = store.join(folder);
     let mut blobs: Vec<FileBlob> = Vec::new();
-    let main = project.join(format!("{sid}.jsonl"));
-    if let Some(blob) = files::gzip_blob(&main, &format!("{sid}.jsonl")) {
-        blobs.push(blob);
-    }
-    let sub = project.join(sid);
-    for file in walk(&sub) {
-        if let Ok(rel) = file.strip_prefix(&project) {
-            if let Some(blob) = files::gzip_blob(&file, &rel.to_string_lossy()) {
+    let main = pdo_harness::adapters::transcripts::resolve_transcript(
+        harness,
+        store,
+        &deliver.node_worktree,
+        Some(sid),
+    );
+    if let Some(main) = main {
+        if let Ok(rel) = main.strip_prefix(&project) {
+            if let Some(blob) = files::gzip_blob(&main, &rel.to_string_lossy()) {
                 blobs.push(blob);
+            }
+        }
+    }
+    if harness == pdo_harness::registry::CLAUDE {
+        let sub = project.join(sid);
+        for file in walk(&sub) {
+            if let Ok(rel) = file.strip_prefix(&project) {
+                if let Some(blob) = files::gzip_blob(&file, &rel.to_string_lossy()) {
+                    blobs.push(blob);
+                }
             }
         }
     }
@@ -130,4 +154,59 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
 /// Whether a delivery put work on the Run's branch.
 fn delivered(delivery: &Delivery) -> bool {
     !matches!(delivery, Delivery::Conflict { .. } | Delivery::NotDelivered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::contract::AttemptKey;
+
+    fn deliver(harness: Option<&str>, worktree: &Path) -> WireDeliver {
+        WireDeliver {
+            key: AttemptKey::new("r", "n", 1, 1),
+            run_worktree: worktree.to_path_buf(),
+            node_worktree: worktree.to_path_buf(),
+            isolated: false,
+            sub_branch: String::new(),
+            spawn_base: None,
+            identity: Default::default(),
+            session_id: Some("sid".into()),
+            harness: harness.map(String::from),
+        }
+    }
+
+    fn names(blobs: &[FileBlob]) -> Vec<&str> {
+        blobs.iter().map(|b| b.path.as_str()).collect()
+    }
+
+    #[test]
+    fn the_fin_de_noeud_ships_the_transcript_from_its_harness_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let worktree = home.path().join("runs/r/worktree");
+        let claude = home.path().join(".claude/projects").join(
+            pdo_harness::claude_transcript::encode_working_dir(&worktree),
+        );
+        std::fs::create_dir_all(claude.join("sid/subagents")).unwrap();
+        std::fs::write(claude.join("sid.jsonl"), "c\n").unwrap();
+        std::fs::write(claude.join("sid/subagents/a.jsonl"), "s\n").unwrap();
+        let pi = home
+            .path()
+            .join(".pi/agent/sessions")
+            .join(pdo_harness::pi_session::session_dir_name(&worktree));
+        std::fs::create_dir_all(&pi).unwrap();
+        std::fs::write(pi.join("2026-12-04T10-00-00-000Z_sid.jsonl"), "p\n").unwrap();
+
+        // No harness said: `claude`, as an older daemon asks.
+        let mut shipped = transcripts_of(home.path(), &deliver(None, &worktree));
+        shipped.sort_by(|a, b| a.path.cmp(&b.path));
+        assert_eq!(names(&shipped), vec!["sid.jsonl", "sid/subagents/a.jsonl"]);
+        assert_eq!(
+            names(&transcripts_of(
+                home.path(),
+                &deliver(Some("pi"), &worktree)
+            )),
+            vec!["2026-12-04T10-00-00-000Z_sid.jsonl"]
+        );
+        assert!(transcripts_of(home.path(), &deliver(Some("copilot"), &worktree)).is_empty());
+    }
 }

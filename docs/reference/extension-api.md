@@ -1138,9 +1138,9 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   without starting anything. `POST /runs` (its `201`), `GET /runs` and `GET /runs/{id}` give its
   place in the queue, `queue_rank` (`1` for the next to leave it), and `pdo run create` says it
   waits. A Run stopped while it waited never had a Runner: it cannot be reopened in place
-  (`409`, `GET /runs/{id}` gives `never_had_a_runner: true`); Retry all asks again. A Run that
-  left the queue started then: `GET /runs/{id}` gives that moment, `left_queue_at`, its
-  `started_at` staying its creation.
+  (`409`, `GET /runs` and `GET /runs/{id}` give `never_had_a_runner: true`); Retry all asks
+  again. A Run that left the queue started then: `GET /runs` and `GET /runs/{id}` give that
+  moment, `left_queue_at`, its `started_at` staying its creation.
 - **`Host::runner_place_freed()`**: a place on one of your Runners may have freed (a Run ended,
   a Runner connected). The core asks again for the Affectation of the waiting Runs, oldest first
   (`AssignmentRequest::waiting` set), up to the first one that still waits: the next ones wait

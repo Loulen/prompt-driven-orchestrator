@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::domain::event::{Event, EventKind};
+
 /// The Affectation of a Run. Both absent: the Runner embedded in the daemon
 /// (every Run without a provider, and every journal written before
 /// Affectations existed).
@@ -31,4 +33,19 @@ pub struct RunAffectation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub left_queue_at: Option<String>,
+}
+
+/// Whether the Run of `events` waited for a Runner and never left the queue
+/// (no `RunAssigned` after its `RunWaitingForRunner`): stopped while waiting,
+/// it never had a Runner, and cannot be resumed or reopened in place.
+pub fn never_left_queue(events: &[Event]) -> bool {
+    let mut waited = false;
+    for event in events {
+        match event.kind {
+            EventKind::RunWaitingForRunner => waited = true,
+            EventKind::RunAssigned => waited = false,
+            _ => {}
+        }
+    }
+    waited
 }

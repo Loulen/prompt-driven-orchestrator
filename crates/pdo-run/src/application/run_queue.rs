@@ -81,20 +81,7 @@ pub fn refusal_text(reason: &str, remedy: Option<&str>) -> String {
     }
 }
 
-/// Whether the Run of `events` waited for a Runner and never left the queue
-/// (no `RunAssigned` after its `RunWaitingForRunner`): stopped while waiting,
-/// it never had a Runner, and cannot be resumed or reopened in place.
-pub fn never_left_queue(events: &[crate::domain::event::Event]) -> bool {
-    let mut waited = false;
-    for event in events {
-        match event.kind {
-            EventKind::RunWaitingForRunner => waited = true,
-            EventKind::RunAssigned => waited = false,
-            _ => {}
-        }
-    }
-    waited
-}
+pub use crate::domain::state::never_left_queue;
 
 /// The waiting Runs among `summaries`, oldest first: the order they leave
 /// the queue in.

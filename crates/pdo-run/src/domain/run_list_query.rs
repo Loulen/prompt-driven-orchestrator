@@ -246,6 +246,8 @@ mod tests {
             name: None,
             started_at: Some("2026-11-20T10:00:00Z".to_string()),
             completed_at: None,
+            left_queue_at: None,
+            never_had_a_runner: false,
             archived_at: None,
             archived_from: None,
             failure_reason: None,

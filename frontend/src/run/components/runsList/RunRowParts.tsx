@@ -12,6 +12,7 @@ import StatusMark from "../../../shared/ui/leftList/StatusMark";
 import { fmtCost } from "../../../shared/ui/leftList/format";
 import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 import { lastActivityOf } from "../../model/runLastActivity";
+import { runStart } from "../../model/runDuration";
 import type { ChildCounts } from "../../model/orchestration";
 import { useRunCost } from "../../store/runCosts";
 
@@ -222,7 +223,9 @@ export function ExternalSourceChip({ source, marks }: { source: RunProvenance; m
 /**
  * Its date and its cost, at the end of line 2; `null` marks leave one out
  * (hidden by the Apparence). The date is its last activity, a Date relative
- * whose tooltip gives the last activity, the start and the end, exact; an
+ * whose tooltip gives the last activity, the start and the end, exact (a Run
+ * that waited for a Runner starts when it left the queue; one nothing of which
+ * started says when it was created); an
  * archived Run says when it was archived, the order of its section (CORE-377).
  * A Run being archived says so instead. A sample Run says its own cost
  * (`sampleCost`) and asks the daemon for none.
@@ -245,10 +248,11 @@ export function RunFigures({
   const usd = sampleCost ?? told;
   const isArchived = run.status === "archived";
   const lastActivity = lastActivityOf(run);
+  const start = runStart(run);
   const dates = [
     ...(isArchived ? [{ label: "Archived", at: run.archived_at }] : []),
     { label: "Last activity", at: lastActivity },
-    { label: "Started", at: run.started_at },
+    { label: start.label, at: start.at },
     { label: "Ended", at: run.completed_at },
   ];
   return (

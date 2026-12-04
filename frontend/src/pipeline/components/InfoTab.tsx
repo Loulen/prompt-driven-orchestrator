@@ -30,6 +30,16 @@ import WaitingForRunnerBanner from "../../run/components/WaitingForRunnerBanner"
 import { budgetReachedRegion } from "./loopRegionCost";
 import "./inspect.css";
 
+/**
+ * The title of the Banner of a Run cut from local state (#804): « Started on
+ * … » once it started, « Cut from … » while nothing of it did (waiting for a
+ * Runner, or stopped while it waited).
+ */
+function sourceFetchTitle(kind: string, start: "Created" | "Started"): string {
+  const verb = start === "Started" ? "Started on" : "Cut from";
+  return kind === "no_remote" ? `${verb} the local HEAD · no remote` : `${verb} local state · fetch failed`;
+}
+
 /** The `run/info` sections of the extensions (ADR-0081, #31), after the Run's stats. */
 function RunInfoSections({ run }: { run: RunState }) {
   const extra = useMemo(
@@ -264,16 +274,14 @@ export function InfoTab({
           branche source — that could not refresh the remotes before cutting.
           Not a failure — the Run ran, from the last state known locally.
           Without a remote, it says so: the local HEAD was the default. git's
-          own words in full on hover. */}
+          own words in full on hover. A Run nothing of which started yet
+          (waiting for a Runner, or stopped while it waited) says where it
+          was cut from, never that it started. */}
       {run?.source_fetch_error && (
         <div data-testid="run-source-fetch-error">
           <Banner
             tone="skipped"
-            title={
-              run.source_fetch_error.kind === "no_remote"
-                ? "Started on the local HEAD · no remote"
-                : "Started on local state · fetch failed"
-            }
+            title={sourceFetchTitle(run.source_fetch_error.kind, runStart(run).label)}
             text={run.source_branch ?? "source ref"}
           />
           <div className="ei-idline" title={run.source_fetch_error.message} data-testid="run-source-fetch-stderr">

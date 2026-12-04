@@ -19,6 +19,15 @@ stalled: boolean, started_at: string | null,
  */
 completed_at?: string, 
 /**
+ * When a Run that waited for a Runner left the queue and started (API
+ * 0.46): its start, `started_at` staying its creation.
+ */
+left_queue_at?: string, 
+/**
+ * Stopped while it waited for a Runner: nothing of it ever started.
+ */
+never_had_a_runner?: boolean, 
+/**
  * Why the Run ended non-green. Carried on the *list* entry so the red dot has
  * something to say.
  */

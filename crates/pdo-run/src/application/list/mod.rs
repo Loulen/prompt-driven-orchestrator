@@ -45,6 +45,15 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub completed_at: Option<String>,
+    /// When a Run that waited for a Runner left the queue and started (API
+    /// 0.46): its start, `started_at` staying its creation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub left_queue_at: Option<String>,
+    /// Stopped while it waited for a Runner: nothing of it ever started.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub never_had_a_runner: bool,
     /// Why the Run ended non-green. Carried on the *list* entry so the red dot has
     /// something to say.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -262,6 +271,8 @@ impl Runs {
                     stalled: summary.stalled,
                     started_at: summary.started_at,
                     completed_at: summary.completed_at,
+                    left_queue_at: summary.left_queue_at,
+                    never_had_a_runner: summary.never_had_a_runner,
                     failure_reason: summary.failure_reason,
                     awaiting_reason: summary.awaiting_reason,
                     awaiting_reason_code: summary.awaiting_reason_code,

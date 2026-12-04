@@ -134,6 +134,11 @@ mod provided_runner_deaths;
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
 
+// The caches of a Run purged on its provided Runner, and that Runner's Santé
+// du disque per Runner (CORE-397).
+#[path = "provided_runner_disk.rs"]
+mod provided_runner_disk;
+
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]

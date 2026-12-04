@@ -24,7 +24,7 @@ use pdo_session::application::ports::{RemoteTerminal, RemoteTerminals, Tmux};
 use pdo_session::domain::names::{parse_session_name, ParsedSession};
 use tracing::warn;
 
-use super::{BoxFuture, Runner};
+use super::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
 use crate::domain::contract::Sequenced;
 use crate::domain::placement::run_of_path;
 
@@ -253,6 +253,21 @@ impl RunnerRegistry {
             Some(provided) => provided.reset_mirror(run_id, daemon_root),
             None => Ok(None),
         }
+    }
+
+    /// Purge the *Caches de build* of a Run on its provided Runner (the
+    /// daemon's mirror is the embedded Runner's to purge); `None` for a Run on
+    /// the embedded Runner. Blocking: the Runner answers over its link.
+    pub fn purge_caches(&self, run_id: &str) -> Option<RunnerPurge> {
+        Some(self.provided_for(run_id)?.purge_caches(run_id))
+    }
+
+    /// The last *Santé du disque* of every provided Runner this daemon
+    /// reached, by name.
+    pub fn provided_disks(&self) -> Vec<ProvidedDisk> {
+        let mut disks: Vec<ProvidedDisk> = self.every_provided().iter().map(|p| p.disk()).collect();
+        disks.sort_by(|a, b| a.runner.cmp(&b.runner));
+        disks
     }
 
     /// Whether `runner` was declared lost since this daemon reached it.

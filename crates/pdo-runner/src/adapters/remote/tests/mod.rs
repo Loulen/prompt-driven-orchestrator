@@ -1,6 +1,7 @@
 //! The daemon's end of a provided Runner, and the registry routing to it,
 //! against a fake Runner end that answers the wire in process.
 
+mod disk;
 mod fake;
 mod reconciled;
 

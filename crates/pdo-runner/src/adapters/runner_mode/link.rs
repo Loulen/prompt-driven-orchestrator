@@ -1,6 +1,7 @@
 //! The `pdo runner` end of the link: the frames handed to the main loop, the
 //! current link (replaced when opened again), the events onto it.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use super::RunnerSide;
 use crate::application::transport::EventSink;
 use crate::application::Runner;
 use crate::domain::contract::wire::to_frame;
-use crate::domain::contract::{FromRunner, Sequenced};
+use crate::domain::contract::{FromRunner, Sequenced, OLDEST_PROTOCOL};
 
 /// The inbound frames, handed to the main loop.
 pub(super) struct Inbound(pub(super) UnboundedSender<Option<RunnerFrame>>);
@@ -28,19 +29,46 @@ impl FrameSink for Inbound {
     }
 }
 
-/// The link to the daemon, replaced when it is opened again.
-#[derive(Default)]
-pub(super) struct CurrentLink(Mutex<Option<Arc<dyn FrameLink>>>);
+/// The link to the daemon, replaced when it is opened again, and the version
+/// it settled on: every frame sent says it, so a daemon of an older spoken
+/// version reads them.
+pub(crate) struct CurrentLink {
+    link: Mutex<Option<Arc<dyn FrameLink>>>,
+    protocol: AtomicU32,
+}
+
+impl Default for CurrentLink {
+    fn default() -> Self {
+        Self {
+            link: Mutex::default(),
+            protocol: AtomicU32::new(OLDEST_PROTOCOL),
+        }
+    }
+}
 
 impl CurrentLink {
+    /// A new link (or none) speaks the oldest version until the daemon's
+    /// `Hello` settles one.
     pub(super) fn set(&self, link: Option<Arc<dyn FrameLink>>) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = link;
+        *self.link.lock().unwrap_or_else(|e| e.into_inner()) = link;
+        self.protocol.store(OLDEST_PROTOCOL, Ordering::SeqCst);
+    }
+
+    /// The daemon's `Hello` settled the link on `protocol`.
+    pub(crate) fn settle(&self, protocol: u32) {
+        self.protocol.store(protocol, Ordering::SeqCst);
+    }
+
+    /// The version the link settled on.
+    pub(crate) fn protocol(&self) -> u32 {
+        self.protocol.load(Ordering::SeqCst)
     }
 }
 
 impl FrameLink for CurrentLink {
-    fn send(&self, frame: RunnerFrame) -> Result<(), pdo_extension_api::LinkDown> {
-        let link = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    fn send(&self, mut frame: RunnerFrame) -> Result<(), pdo_extension_api::LinkDown> {
+        let link = self.link.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        frame.protocol = self.protocol();
         match link {
             Some(link) => link.send(frame),
             None => Err(pdo_extension_api::LinkDown(

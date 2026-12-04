@@ -1,37 +1,13 @@
-//! The *Cache de build* and the *Purge des caches* (CONTEXT.md, ADR draft « le
-//! runtime purge les caches de build d'un Run terminé »): what marks a
-//! directory as a cache, what a purge reports, and which Runs a `purge_caches`
-//! command may purge. Pure: the walk of the disk is the Runner's
-//! ([`crate::application::ports::BuildCaches`]).
+//! The *Cache de build* and the *Purge des caches* (CONTEXT.md, ADR-0112): what
+//! marks a cache and what a purge reports are the runner contract's
+//! ([`pdo_runner::domain::build_cache`]); which Runs a `purge_caches` command
+//! may purge is the decision's. Pure.
 
-use std::path::PathBuf;
-
-use serde::Serialize;
+pub use pdo_runner::domain::build_cache::{
+    is_valid_cachedir_tag, PurgeReport, CACHEDIR_TAG, CACHEDIR_TAG_SIGNATURE,
+};
 
 use crate::domain::state::RunStatus;
-
-/// The file that marks a directory as a cache (Cache Directory Tagging,
-/// <https://bford.info/cachedir/>).
-pub const CACHEDIR_TAG: &str = "CACHEDIR.TAG";
-
-/// What a valid `CACHEDIR.TAG` begins with, byte for byte. The norm says
-/// nothing of what follows (Cargo writes a comment line).
-pub const CACHEDIR_TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
-
-/// Whether the first bytes of a `CACHEDIR.TAG` carry the norm's signature. A tag
-/// without it marks nothing: its directory is not a *Cache de build*.
-pub fn is_valid_cachedir_tag(head: &[u8]) -> bool {
-    head.starts_with(CACHEDIR_TAG_SIGNATURE)
-}
-
-/// What one purge did: the caches removed, the bytes they held, and the
-/// directories it could not remove or read (the purge goes on past them).
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
-pub struct PurgeReport {
-    pub bytes_freed: u64,
-    pub purged: Vec<PathBuf>,
-    pub errors: Vec<String>,
-}
 
 /// Why a `purge_caches` command is refused, `None` when it may purge. A
 /// `running` Run is building: its caches are its own. An `archived` Run has no
@@ -50,28 +26,6 @@ pub fn purge_refusal(status: &RunStatus) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_tag_with_the_signature_marks_a_cache_whatever_follows() {
-        assert!(is_valid_cachedir_tag(
-            b"Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n"
-        ));
-        assert!(is_valid_cachedir_tag(CACHEDIR_TAG_SIGNATURE));
-    }
-
-    #[test]
-    fn a_tag_without_the_exact_signature_marks_nothing() {
-        assert!(!is_valid_cachedir_tag(b""));
-        assert!(!is_valid_cachedir_tag(b"not a cache"));
-        // One hex digit off, a leading blank, a truncated signature.
-        assert!(!is_valid_cachedir_tag(
-            b"Signature: 8a477f597d28d172789f06886806bc56"
-        ));
-        assert!(!is_valid_cachedir_tag(
-            b" Signature: 8a477f597d28d172789f06886806bc55"
-        ));
-        assert!(!is_valid_cachedir_tag(b"Signature: 8a477f597d28d172789f"));
-    }
 
     #[test]
     fn only_a_running_or_archived_run_refuses_the_purge() {

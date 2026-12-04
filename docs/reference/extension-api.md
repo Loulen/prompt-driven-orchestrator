@@ -140,7 +140,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | Read | Operation | Refused |
 | --- | --- | --- |
 | `GET /runs`, `/runs/reapable`, `/runs/costs`, `/runs/{id}/children` | `run` × `read`, targeted, per Run listed | the Run is absent |
-| `GET /disk/health`, and so `pdo disk` (CORE-396) | `instance_settings` × `update`, no target, for the figures; then `run` × `read`, targeted, per Run listed | refused `instance_settings` × `update`: only `level`, `thresholds` and `measured_at` (no `filesystems`, no `runs`); refused `run` × `read`: the Run is absent |
+| `GET /disk/health`, and so `pdo disk` (CORE-396) | `instance_settings` × `update`, no target, for the figures; then `run` × `read`, targeted, per Run listed | refused `instance_settings` × `update`: only `level`, `thresholds` and `measured_at` (no `filesystems`, no `runs`, no `runners`); refused `run` × `read`: the Run is absent |
 | any `GET /runs/{id}…` (detail, events, nodes, artifacts, diff, review comments, a node's pane…) | `run` × `read` on `{id}` | `403` `operation_refused` |
 | `/ws` | `run` × `read`, per Run a message is about (its events, `run_forgotten`, `operation_applied` on it or its nodes, its creation included), per connection (answer kept 5 s) | the message is not sent to that connection; a `trigger_fired` is sent without its `run_id` |
 | `GET /projects` | `project` × `read`, per Projet | the Projet is absent |
@@ -1090,6 +1090,9 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   core never calls it from a worker of the daemon's tokio runtime while it waits for the reply
   on the same thread: a `send` that hands the frame to a task of that runtime (a writer task fed
   by a channel) is safe.
+  `protocol` is the version of the runner contract the link settled on at its opening: this
+  core speaks 3 and 2, so a `pdo runner` of the previous version still links (and does without
+  what 3 adds: the purge of the caches there and the disk report).
 - **`Host::runner_lost(&RunnerId, detail)`**: the Runner is gone (its machine, its process). Every
   live node of the Runs on it is interrupted with the reason code `runner_lost`, and each of its
   Runs records the loss (`run_assigned` with `lost`); nothing is relaunched by itself, and the next
@@ -1116,6 +1119,16 @@ What a Run on a provided Runner does differently:
   the link is back.
 - **The terminal is relayed.** The browser's terminal of such a session is attached on the Runner
   and piped through the link; the pilot and the spectators are still decided by the daemon.
+- **Its build caches are purged there.** At the end of the Run, and on `purge_caches`, the Runner
+  removes the caches of its clone (directories with a valid `CACHEDIR.TAG`), as the daemon does
+  for its mirror. A Runner of protocol 2, lost or unreachable leaves its purge undone: the daemon's
+  log says so, and `purge_caches` answers it under `runner` (`done: false`, `reason`).
+- **Its disk is reported.** With its heartbeat, the Runner sends the filesystem that holds its
+  root and the footprint of each clone (measured every `--disk-measure-ms`, 5 minutes by
+  default, and after a purge): `GET /disk/health` and `pdo disk` show it per Runner, and its
+  level counts in the global one.
+- **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
+  sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 
 Sessions outside a Run (a Session hébergée, the library assistant, the support agent) always run
 in the daemon.

@@ -10,6 +10,7 @@
 //! - [`transport::EventSink`]: how a Runner's events travel to the decision
 //!   side.
 
+pub mod disk;
 pub mod link;
 pub mod reads;
 pub mod registry;
@@ -20,6 +21,7 @@ pub mod sessions;
 pub mod transport;
 pub mod workspaces;
 
+pub use disk::{ProvidedDisk, RunnerPurge};
 pub use link::RunnerLink;
 pub use registry::{ProvidedRunner, RunnerConnector, RunnerRegistry};
 pub use runner::{LaunchError, Runner};

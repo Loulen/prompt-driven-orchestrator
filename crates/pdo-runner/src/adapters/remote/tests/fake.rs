@@ -16,8 +16,8 @@ use crate::application::transport::Discard;
 use crate::application::{BoxFuture, Runner, RunnerConnector, RunnerRegistry};
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{
-    AgentCall, AgentReply, AttemptKey, FromRunner, NodeCommand, NodeTail, Reply, RunPrepared,
-    RunnerEvent, RunnerRequest, Sequenced, ToRunner, Welcome, PROTOCOL_VERSION,
+    AgentCall, AgentReply, AttemptKey, FromRunner, NodeCommand, NodeTail, PurgeReport, Reply,
+    RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner, Welcome, PROTOCOL_VERSION,
 };
 
 /// What the fake Runner received, and the sink it answers through.
@@ -34,6 +34,11 @@ pub(super) struct FakeEnd {
     /// The link hands every frame to a tokio task that answers it, as a
     /// provider with a writer task does.
     pub(super) through_tokio: Mutex<bool>,
+    /// The version the fake Runner settles on (this build's newest unless a
+    /// test sets an older one).
+    pub(super) protocol: Mutex<Option<u32>>,
+    /// The version each frame from the daemon said.
+    pub(super) stamps: Mutex<Vec<u32>>,
 }
 
 impl FakeEnd {
@@ -47,8 +52,13 @@ impl FakeEnd {
     fn answer(&self, request: &RunnerRequest) -> Reply {
         match request {
             RunnerRequest::Hello(_) => Reply::ok(Welcome {
-                protocol: PROTOCOL_VERSION,
+                protocol: self.protocol.lock().unwrap().unwrap_or(PROTOCOL_VERSION),
                 runner: "fake".into(),
+            }),
+            RunnerRequest::PurgeCaches { run_id } => Reply::ok(PurgeReport {
+                bytes_freed: 42,
+                purged: vec![PathBuf::from("/runner").join(run_id).join("target")],
+                errors: vec![],
             }),
             RunnerRequest::PrepareRun(p) => Reply::ok(RunPrepared {
                 workspace_root: PathBuf::from("/runner").join(&p.run_id),
@@ -83,6 +93,7 @@ pub(super) struct FakeLink(Arc<FakeEnd>);
 
 impl FrameLink for FakeLink {
     fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
+        self.0.stamps.lock().unwrap().push(frame.protocol);
         match from_frame::<ToRunner>(frame) {
             Ok(ToRunner::Request { id, request }) => {
                 let reply = self.0.answer(&request);

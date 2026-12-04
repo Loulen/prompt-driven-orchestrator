@@ -66,6 +66,10 @@ impl RemoteRunner {
             RunnerEvent::SessionsProbe { sessions } => {
                 self.state().probes.report(sessions.clone(), Instant::now());
             }
+            RunnerEvent::DiskReport(report) => {
+                self.state().disk =
+                    Some((report.clone(), pdo_kernel::clock::now_iso(), Instant::now()));
+            }
             RunnerEvent::TerminalOutput { .. }
             | RunnerEvent::TokenUsage { .. }
             | RunnerEvent::SessionState { .. } => {

@@ -13,7 +13,7 @@ use crate::application::{LaunchError, Runner};
 use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
     negotiate, FromRunner, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
-    Welcome, PROTOCOL_VERSION,
+    Welcome, SPOKEN_PROTOCOLS,
 };
 
 /// One message of the daemon: a request runs on a blocking thread and is
@@ -58,11 +58,15 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
 
 fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
     match request {
-        RunnerRequest::Hello(hello) => match negotiate(&hello, &[PROTOCOL_VERSION]) {
-            Ok(protocol) => Reply::ok(Welcome {
-                protocol,
-                runner: side.options.name.clone(),
-            }),
+        RunnerRequest::Hello(hello) => match negotiate(&hello, SPOKEN_PROTOCOLS) {
+            Ok(protocol) => {
+                // The Welcome already goes in that version.
+                side.link.settle(protocol);
+                Reply::ok(Welcome {
+                    protocol,
+                    runner: side.options.name.clone(),
+                })
+            }
             Err(mismatch) => Reply::err(mismatch),
         },
         RunnerRequest::PrepareRun(prepare) => Reply::from_result(prepare_run(side, prepare)),
@@ -213,6 +217,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             }
             Reply::ok(())
         }
+        RunnerRequest::PurgeCaches { run_id } => Reply::ok(side.purge_caches(&run_id)),
         RunnerRequest::ResendUnacknowledged => {
             side.embedded.resend_unacknowledged();
             Reply::ok(())

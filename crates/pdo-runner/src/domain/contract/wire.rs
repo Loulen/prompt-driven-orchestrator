@@ -13,7 +13,7 @@ use pdo_workspace::domain::commit_identity::CommitIdentity;
 use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, ScopedRules};
 use serde::{Deserialize, Serialize};
 
-pub use super::codec::{b64, from_frame, to_frame};
+pub use super::codec::{b64, from_frame, to_frame, to_frame_in};
 use super::{AttemptKey, EventSeq, Hello, NodeCommand, ResumeCommand, Sequenced};
 
 /// What a Commande de nœud says in place of the daemon's URL: the Runner
@@ -200,6 +200,10 @@ pub enum RunnerRequest {
     Release { key: AttemptKey },
     /// Forget a Run (archived, forgotten) and remove its workspace.
     ForgetRun { run_id: String },
+    /// Remove the *Caches de build* of a Run's cloned workspace; answered
+    /// with its [`PurgeReport`](crate::domain::build_cache::PurgeReport), in
+    /// the Runner's paths. Protocol 3: never sent on a link that settled on 2.
+    PurgeCaches { run_id: String },
     /// Send every reliable event not yet acknowledged again.
     ResendUnacknowledged,
     /// Attach a terminal stream to a session.
@@ -482,6 +486,7 @@ mod tests {
                 cols: 80,
                 rows: 24,
             },
+            RunnerRequest::PurgeCaches { run_id: "r".into() },
         ]
     }
 
@@ -603,5 +608,15 @@ mod tests {
         };
         let err = from_frame::<ToRunner>(old).unwrap_err();
         assert!(err.contains("protocol 1"), "{err}");
+    }
+
+    #[test]
+    fn a_frame_of_the_previous_version_is_read_and_one_is_written_in_it() {
+        let frame = to_frame_in(2, &ToRunner::Ack { seq: 3 });
+        assert_eq!(frame.protocol, 2);
+        assert_eq!(
+            from_frame::<ToRunner>(frame).unwrap(),
+            ToRunner::Ack { seq: 3 }
+        );
     }
 }

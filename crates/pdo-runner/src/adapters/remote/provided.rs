@@ -12,9 +12,10 @@ use tracing::{info, warn};
 use super::{RemoteRunner, RunOnRunner};
 use crate::adapters::files;
 use crate::application::registry::ProvidedRunner;
-use crate::application::BoxFuture;
+use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
 use crate::domain::contract::{
-    AgentReply, PrepareRun, RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner,
+    carries_disk, AgentReply, PrepareRun, PurgeReport, RunPrepared, RunnerEvent, RunnerRequest,
+    Sequenced, ToRunner,
 };
 use crate::domain::placement::Placement;
 
@@ -232,6 +233,53 @@ impl ProvidedRunner for RemoteRunner {
             )?;
         }
         Ok(())
+    }
+
+    fn purge_caches(&self, run_id: &str) -> RunnerPurge {
+        let not_done = |reason: String| RunnerPurge::not_done(&self.name, reason);
+        // Opening the link (if it is down) tells which version it speaks.
+        let protocol = match self.link() {
+            Ok(link) => match self.protocol_of(&link) {
+                Some(protocol) => protocol,
+                None => return not_done("the link to the Runner closed while it opened".into()),
+            },
+            Err(e) => return not_done(format!("{e:#}")),
+        };
+        if !carries_disk(protocol) {
+            return not_done(format!(
+                "the Runner `{}` speaks protocol {protocol}, which has no purge of the caches",
+                self.name
+            ));
+        }
+        let asked = self.request(
+            RunnerRequest::PurgeCaches {
+                run_id: run_id.to_string(),
+            },
+            self.wiring.timeouts.long,
+        );
+        match asked.and_then(|v| Ok(serde_json::from_value::<PurgeReport>(v)?)) {
+            Ok(report) => RunnerPurge::done(&self.name, report),
+            Err(e) => not_done(self.as_shown(&format!("{e:#}"))),
+        }
+    }
+
+    fn disk(&self) -> ProvidedDisk {
+        let state = self.state();
+        let (report, received_at, age) = match &state.disk {
+            Some((report, at, instant)) => (
+                Some(report.clone()),
+                Some(at.clone()),
+                Some(instant.elapsed()),
+            ),
+            None => (None, None, None),
+        };
+        ProvidedDisk {
+            runner: self.name.clone(),
+            report,
+            received_at,
+            age,
+            lost: state.lost.is_some(),
+        }
     }
 
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {

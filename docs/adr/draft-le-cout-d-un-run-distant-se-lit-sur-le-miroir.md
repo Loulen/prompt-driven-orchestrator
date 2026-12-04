@@ -68,3 +68,10 @@ au plus un intervalle de plus après la reprise du lien.
   redémarrage du daemon.
 - Le miroir d'un Run est un dossier de son dossier de Run : l'archivage qui supprime ce dossier
   supprime aussi son coût, comme les transcripts de l'hôte le feraient s'ils étaient supprimés.
+- La Fin de nœud livre le transcript tel qu'il est au moment de la livraison, avant que la
+  session soit tuée. Ce que le harnais écrit en s'arrêtant (un enregistrement d'état, sans usage)
+  n'atteint pas le miroir. Aucun message assistant ne s'écrit dans cette fenêtre : l'agent attend
+  la réponse de `pdo complete`, et la session est tuée juste après. Le coût final n'en dépend pas.
+- L'interface relit le détail d'un Run vivant sur son filet de sécurité (30 s, ADR-0084), comme
+  sur l'embarqué : aucun événement n'annonce qu'un coût a monté. `pdo run status` et l'API lisent
+  le miroir à chaque appel.

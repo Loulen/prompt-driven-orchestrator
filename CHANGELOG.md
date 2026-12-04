@@ -28,6 +28,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Run like one on the embedded Runner. `pi` sessions are relayed and shipped with the node's end
   too. After a cut of the link, the daemon tells the Runner how much it holds, and the Runner
   resends at once what went unanswered.
+- A loop whose cost cap you removed for a Run (`pdo run region <run> <region> --max-cost none`)
+  no longer shows the pipeline's cap in its corner, written without its dollar sign.
 
 ## 2.109.0
 

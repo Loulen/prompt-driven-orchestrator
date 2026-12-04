@@ -30,6 +30,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - A Run stopped while it is prepared ends without starting anything; a daemon restarted during a
   preparation resumes it. A Run that leaves the queue for a Runner and whose clone is refused now
   says so with the named refusal too.
+
 ## 2.115.0
 
 - A node on a Runner an extension provides publishes its live artifacts: the files it writes in

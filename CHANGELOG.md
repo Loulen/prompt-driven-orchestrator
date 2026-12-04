@@ -23,6 +23,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   harnesses and nodes, resolved for the person who asks as the core resolves the Run they create
   (their Projet, their default, the agentic profiles), and refused where they may not read the
   pipeline or the Projet. No more reading the pipeline's file to preview it.
+
 ## 2.113.0
 
 - A Run on a Runner an extension provides has its build caches purged there too: at its end, and

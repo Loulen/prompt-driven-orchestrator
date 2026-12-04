@@ -105,7 +105,8 @@ fn filesystems(root: &Path) -> Vec<FilesystemUsage> {
 }
 
 /// The footprint of each clone under `root` (one directory per Run), its
-/// repository included; by run id.
+/// repository included; by run id. A hidden directory is not a Run: the
+/// Dépôts de référence ([`super::reference::REFERENCE_DIR`]) are left out.
 fn measure_clones(root: &Path) -> Vec<RunDisk> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
@@ -113,6 +114,7 @@ fn measure_clones(root: &Path) -> Vec<RunDisk> {
     let mut runs: Vec<RunDisk> = entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|e| {
             let run_id = e.file_name().to_string_lossy().into_owned();
             let footprint = walk_footprint(&e.path())?;
@@ -147,6 +149,9 @@ mod tests {
         std::fs::write(root.path().join("r1/README"), [0u8; 10]).unwrap();
         std::fs::create_dir_all(root.path().join("r0")).unwrap();
         std::fs::write(root.path().join("stray-file"), b"x").unwrap();
+        let reference = root.path().join(super::super::reference::REFERENCE_DIR);
+        std::fs::create_dir_all(&reference).unwrap();
+        std::fs::write(reference.join("pack"), [0u8; 50]).unwrap();
 
         let runs = measure_clones(root.path());
 

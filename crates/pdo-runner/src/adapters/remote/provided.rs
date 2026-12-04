@@ -9,7 +9,8 @@ use pdo_extension_api::{Actor, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 use tracing::{info, warn};
 
-use super::{RemoteRunner, RunOnRunner};
+use super::runs::RunOnRunner;
+use super::RemoteRunner;
 use crate::adapters::files;
 use crate::application::registry::ProvidedRunner;
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
@@ -84,6 +85,10 @@ impl ProvidedRunner for RemoteRunner {
 
     fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {
         self.placement(run_id).ok().map(|p| p.runner_root)
+    }
+
+    fn prepared(&self, run_id: &str) -> Option<RunPrepared> {
+        self.state().runs.get(run_id)?.prepared.clone()
     }
 
     fn apply_completion(&self, event: &Sequenced) -> BoxFuture<'_, Option<u16>> {
@@ -229,12 +234,19 @@ impl ProvidedRunner for RemoteRunner {
             self.wiring.timeouts.long,
         )?;
         let prepared: RunPrepared = serde_json::from_value(value)?;
-        let placement = Placement::new(daemon_root, prepared.workspace_root);
+        info!(
+            "run {run_id}: cloned again on Runner `{}` under {}{}",
+            self.name,
+            prepared.workspace_root.display(),
+            prepared.how()
+        );
+        let placement = Placement::new(daemon_root, &prepared.workspace_root);
         {
             let mut state = self.state();
             let run = state.runs.entry(run_id.to_string()).or_default();
             run.placement = Some(placement.clone());
             run.url = Some(url);
+            run.prepared = Some(prepared);
         }
         for (repo, snapshot, sha) in secondaries {
             let url = files::secondary_url(repo, sha);

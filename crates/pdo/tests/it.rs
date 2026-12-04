@@ -155,6 +155,10 @@ mod provided_runner_push;
 #[path = "provided_runner_disk.rs"]
 mod provided_runner_disk;
 
+// A Run cloned through the Runner's Dépôt de référence (CORE-443).
+#[path = "provided_runner_reference.rs"]
+mod provided_runner_reference;
+
 // The Affectation is asked with the harness the Run runs on (CORE-432).
 #[path = "provided_runner_harness.rs"]
 mod provided_runner_harness;

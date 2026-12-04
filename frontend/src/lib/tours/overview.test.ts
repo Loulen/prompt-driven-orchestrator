@@ -667,7 +667,7 @@ describe("gestures advance only on the observed state", () => {
     expect(needsConfirm(TOUR, entered, fake.obs())).toBe(true);
   });
 
-  it("re-aims the archive step onto the confirmation, then waits for Next on the archive icon", () => {
+  it("re-aims the archive step onto the confirmation, then waits for Next on the Archived section", () => {
     const fake = new FakeApp();
     const step = stepById("archive-run");
     const run = at("archive-run", fake);
@@ -690,7 +690,7 @@ describe("gestures advance only on the observed state", () => {
     fake.show(RUN_ROW);
     expect(step.target(fake.obs()), "the section open, the row itself").toEqual([RUN_ROW]);
     expect(stepBody(step, fake.obs())).toMatch(/Archived section/);
-    expect(stepBody(step, fake.obs())).toMatch(/archive icon/);
+    expect(stepBody(step, fake.obs()), "the row shows no archive icon").not.toMatch(/archive icon/);
     expect(stepBody(step, fake.obs())).not.toMatch(/grey|dot/);
   });
 

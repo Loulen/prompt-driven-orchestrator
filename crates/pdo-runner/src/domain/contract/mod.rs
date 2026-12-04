@@ -12,6 +12,7 @@ mod codec;
 mod command;
 mod event;
 pub mod wire;
+mod workspace;
 
 pub use attempt::AttemptKey;
 pub use command::{NodeCommand, NodeTail, ResumeCommand, SandboxSpec};
@@ -20,8 +21,8 @@ pub use event::{
     SessionGauge,
 };
 pub use wire::{
-    AgentCall, AgentReply, FileBlob, FromRunner, PrepareRun, Reply, RunPrepared, RunnerRequest,
-    SessionOp, SessionProbe, ToRunner, WireDeliver,
+    AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, Reply, RunPrepared,
+    RunnerRequest, SessionOp, SessionProbe, ToRunner, WireDeliver,
 };
 
 use serde::{Deserialize, Serialize};

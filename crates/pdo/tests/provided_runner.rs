@@ -448,6 +448,13 @@ async fn a_runner_lost_mid_node_interrupts_it_and_its_relaunch_restarts_from_the
     let body: Value = resp.json().await.unwrap_or(Value::Null);
     assert!(status.is_success(), "{status}: {body}");
     assert_eq!(body["mechanism"], "restart_with_artifacts", "{body}");
+    // Its conversation stayed on the lost Runner: said, never resumed.
+    assert!(
+        body["reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("the conversation stayed on the Runner that was lost")),
+        "{body}"
+    );
 
     let run = wait_for(
         &f.daemon,

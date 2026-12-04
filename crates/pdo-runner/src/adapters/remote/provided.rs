@@ -14,13 +14,30 @@ use crate::adapters::files;
 use crate::application::registry::ProvidedRunner;
 use crate::application::BoxFuture;
 use crate::domain::contract::{
-    AgentReply, PrepareRun, RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner,
+    AgentReply, ConversationQuery, PrepareRun, RunPrepared, RunnerEvent, RunnerRequest, Sequenced,
+    ToRunner,
 };
 use crate::domain::placement::Placement;
 
 impl ProvidedRunner for RemoteRunner {
     fn id(&self) -> &RunnerId {
         &self.id
+    }
+
+    /// Asked as a probe: a Runner that does not know the request (an older
+    /// build) leaves it unanswered, and the caller cannot tell.
+    fn conversation(&self, query: &ConversationQuery) -> anyhow::Result<Option<PathBuf>> {
+        let p = self.placement(&query.run_id)?;
+        let mut on_runner = query.clone();
+        on_runner.working_dir = p.to_runner(&query.working_dir);
+        on_runner.claude_root = query.claude_root.as_deref().map(|root| p.to_runner(root));
+        let timeout = self
+            .wiring
+            .timeouts
+            .probe
+            .max(std::time::Duration::from_secs(10));
+        let answer = self.request(RunnerRequest::Conversation(on_runner), timeout)?;
+        Ok(serde_json::from_value(answer)?)
     }
 
     fn can_host(&self, repo: &Path) -> Result<(), String> {

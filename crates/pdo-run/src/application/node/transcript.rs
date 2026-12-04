@@ -41,6 +41,66 @@ pub enum TranscriptSource {
     File { harness: String, path: PathBuf },
 }
 
+/// What the transcript of a node iteration is looked up by: its frozen
+/// launch's harness, where its session worked (a path of the daemon), the
+/// `projects/` root its launch named and its pinned conversation id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptLookup {
+    pub harness: String,
+    pub working_dir: PathBuf,
+    /// The launch's `CLAUDE_CONFIG_DIR`'s `projects/`, `None` for the
+    /// store's own.
+    pub claude_root: Option<PathBuf>,
+    pub session_id: Option<String>,
+}
+
+/// What to look the transcript of `(node_id, iter)` up by, or, when there is
+/// nothing to look up (no agent, no launch, no reader), what PDO can tell.
+pub fn lookup(
+    events: &[event::Event],
+    run_state: &state::RunState,
+    run_dir: &Path,
+    node_id: &str,
+    iter: i64,
+) -> Result<TranscriptLookup, TranscriptSource> {
+    if matches!(find_node_type(run_state, node_id), Some(kind) if kind != "agent") {
+        return Err(TranscriptSource::Unavailable { harness: None });
+    }
+    if find_launch_node_started_payload(events, node_id, iter).is_none() {
+        let harness = run_state
+            .nodes
+            .get(node_id)
+            .and_then(|node| node.harness.clone());
+        return Err(match harness {
+            Some(h) if !pdo_harness::probes::can_read_transcript(&h) => {
+                TranscriptSource::Unavailable { harness: Some(h) }
+            }
+            harness => TranscriptSource::NotWritten { harness },
+        });
+    }
+    // The floor of a launch that named no harness (ADR-0046).
+    let harness = find_launch_harness(events, node_id, iter)
+        .unwrap_or_else(|| pdo_harness::registry::CLAUDE.to_string());
+    if !pdo_harness::probes::can_read_transcript(&harness) {
+        return Err(TranscriptSource::Unavailable {
+            harness: Some(harness),
+        });
+    }
+    let working_dir = pdo_workspace::domain::worktree_layout::node_tree_in(
+        run_dir,
+        run_state.place.no_repo,
+        node_run_isolation(events, run_state, node_id, iter),
+        node_id,
+        iter,
+    );
+    Ok(TranscriptLookup {
+        harness,
+        working_dir,
+        claude_root: find_launch_claude_root(events, node_id, iter),
+        session_id: find_launch_session_id(events, node_id, iter),
+    })
+}
+
 /// Resolve the transcript of `(node_id, iter)` from the Run's events.
 pub fn locate(
     events: &[event::Event],
@@ -50,49 +110,25 @@ pub fn locate(
     iter: i64,
     roots: &TranscriptLocations,
 ) -> TranscriptSource {
-    if matches!(find_node_type(run_state, node_id), Some(kind) if kind != "agent") {
-        return TranscriptSource::Unavailable { harness: None };
-    }
-    if find_launch_node_started_payload(events, node_id, iter).is_none() {
-        let harness = run_state
-            .nodes
-            .get(node_id)
-            .and_then(|node| node.harness.clone());
-        return match harness {
-            Some(h) if !pdo_harness::probes::can_read_transcript(&h) => {
-                TranscriptSource::Unavailable { harness: Some(h) }
-            }
-            harness => TranscriptSource::NotWritten { harness },
-        };
-    }
-    // The floor of a launch that named no harness (ADR-0046).
-    let harness = find_launch_harness(events, node_id, iter)
-        .unwrap_or_else(|| pdo_harness::registry::CLAUDE.to_string());
-    if !pdo_harness::probes::can_read_transcript(&harness) {
-        return TranscriptSource::Unavailable {
-            harness: Some(harness),
-        };
-    }
-    let working_dir = pdo_workspace::domain::worktree_layout::node_tree_in(
-        run_dir,
-        run_state.place.no_repo,
-        node_run_isolation(events, run_state, node_id, iter),
-        node_id,
-        iter,
-    );
-    let claude_root = find_launch_claude_root(events, node_id, iter)
+    let wanted = match lookup(events, run_state, run_dir, node_id, iter) {
+        Ok(wanted) => wanted,
+        Err(source) => return source,
+    };
+    let claude_root = wanted
+        .claude_root
         .unwrap_or_else(|| roots.projects_root.clone());
-    let stores = &roots.stores;
-    let session_id = find_launch_session_id(events, node_id, iter);
     match pdo_harness::adapters::transcripts::resolve_transcript(
-        &harness,
-        stores.root_for(&harness, &claude_root),
-        &working_dir,
-        session_id.as_deref(),
+        &wanted.harness,
+        roots.stores.root_for(&wanted.harness, &claude_root),
+        &wanted.working_dir,
+        wanted.session_id.as_deref(),
     ) {
-        Some(path) => TranscriptSource::File { harness, path },
+        Some(path) => TranscriptSource::File {
+            harness: wanted.harness,
+            path,
+        },
         None => TranscriptSource::NotWritten {
-            harness: Some(harness),
+            harness: Some(wanted.harness),
         },
     }
 }

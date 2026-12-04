@@ -9,25 +9,27 @@
 //! business. A Run assigned nowhere (no provider, an old journal) is on the
 //! embedded Runner.
 
+mod disk;
 mod placed;
 mod provided;
 mod queue;
 mod routing;
 mod routing_workspaces;
+mod sessions;
 
 pub use placed::{Affectation, Placed};
 pub use provided::{refused_by_runner, ProvidedRunner, RunnerConnector, RunnerRefusedRun};
+pub use sessions::run_of_session;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use pdo_extension_api::{Assignment, AssignmentRequest, RunnerId, RunnerProvider};
-use pdo_session::application::ports::{RemoteTerminal, RemoteTerminals, Tmux};
-use pdo_session::domain::names::{parse_session_name, ParsedSession};
+use pdo_session::application::ports::Tmux;
 use tracing::warn;
 
-use super::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
+use super::{BoxFuture, Runner};
 use crate::domain::contract::{ConversationQuery, Sequenced};
 use crate::domain::placement::run_of_path;
 
@@ -273,21 +275,6 @@ impl RunnerRegistry {
         }
     }
 
-    /// Purge the *Caches de build* of a Run on its provided Runner (the
-    /// daemon's mirror is the embedded Runner's to purge); `None` for a Run on
-    /// the embedded Runner. Blocking: the Runner answers over its link.
-    pub fn purge_caches(&self, run_id: &str) -> Option<RunnerPurge> {
-        Some(self.provided_for(run_id)?.purge_caches(run_id))
-    }
-
-    /// The last *Santé du disque* of every provided Runner this daemon
-    /// reached, by name.
-    pub fn provided_disks(&self) -> Vec<ProvidedDisk> {
-        let mut disks: Vec<ProvidedDisk> = self.every_provided().iter().map(|p| p.disk()).collect();
-        disks.sort_by(|a, b| a.runner.cmp(&b.runner));
-        disks
-    }
-
     /// Whether `runner` was declared lost since this daemon reached it.
     pub fn is_lost(&self, runner: &RunnerId) -> bool {
         self.provided_map().get(runner).is_some_and(|p| p.is_lost())
@@ -393,23 +380,5 @@ pub fn runner_name(provider: &dyn RunnerProvider, id: &RunnerId) -> String {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.runner_name(id))) {
         Ok(name) if !name.trim().is_empty() => name,
         _ => id.to_string(),
-    }
-}
-
-/// The Run a session belongs to: a node's, a Pipeline Manager's, a Run
-/// shell's. `None` for the sessions outside any Run.
-pub fn run_of_session(session: &str) -> Option<String> {
-    match parse_session_name(session)? {
-        ParsedSession::NodeRun { run_id, .. }
-        | ParsedSession::Manager { run_id }
-        | ParsedSession::Shell { run_id } => Some(run_id),
-        _ => None,
-    }
-}
-
-impl RemoteTerminals for RunnerRegistry {
-    fn open(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal> {
-        let run = run_of_session(session)?;
-        self.provided_for(&run)?.open_terminal(session, cols, rows)
     }
 }

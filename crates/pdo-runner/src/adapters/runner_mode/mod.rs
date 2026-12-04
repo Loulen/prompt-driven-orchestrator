@@ -10,6 +10,8 @@
 //! launches know as `PDO_DAEMON_URL`; a `pdo complete` is also kept in its
 //! outbox and sent again until the daemon applied it. A terminal opened in
 //! the browser is attached here and piped through the link ([`terminal`]).
+//! The transcript of every live Tentative is relayed to the daemon while it
+//! runs ([`transcripts`]).
 
 mod clone;
 mod conversation;
@@ -19,6 +21,7 @@ mod link;
 mod liveness;
 mod relay;
 mod terminal;
+mod transcripts;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -61,12 +64,15 @@ pub struct RunnerModeOptions {
     /// How long the Runner tries to link again once its link closed, its
     /// sessions running on, before it stops and ends them.
     pub reconnect: Duration,
+    /// How often the transcripts of the live Tentatives are relayed: at most
+    /// one delta per Tentative per period.
+    pub transcript: Duration,
 }
 
 impl RunnerModeOptions {
     /// The options `args` names (`--root`, `--name`, `--tmux-cmd`,
-    /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`), with their
-    /// defaults.
+    /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`,
+    /// `--reconnect-ms`, `--transcript-ms`), with their defaults.
     pub fn from_args(args: &RunnerModeArgs) -> anyhow::Result<Self> {
         let ms = |name: &str, default: u64| -> anyhow::Result<Duration> {
             Ok(Duration::from_millis(match args.value(name) {
@@ -95,6 +101,7 @@ impl RunnerModeOptions {
             resend: ms("resend-ms", 15_000)?,
             completion_wait: ms("completion-wait-ms", 120_000)?,
             reconnect: ms("reconnect-ms", 600_000)?,
+            transcript: ms("transcript-ms", 2_000)?,
         })
     }
 }
@@ -156,6 +163,8 @@ pub(crate) struct RunnerSide {
     pub terminals: terminal::Terminals,
     /// `$HOME` of the sessions: where `claude` writes its transcripts.
     pub home: PathBuf,
+    /// The transcripts relayed while their Tentative runs.
+    pub transcripts: transcripts::TranscriptRelay,
 }
 
 impl RunnerSide {
@@ -275,6 +284,7 @@ pub async fn serve(
         next_call: std::sync::atomic::AtomicU64::new(1),
         terminals: terminal::Terminals::default(),
         home,
+        transcripts: transcripts::TranscriptRelay::default(),
     });
     info!(
         "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}",
@@ -288,6 +298,8 @@ pub async fn serve(
         tokio::spawn(async move {
             let mut beat = tokio::time::interval(side.options.heartbeat);
             let mut resend = tokio::time::interval(side.options.resend);
+            let mut transcript = tokio::time::interval(side.options.transcript);
+            transcript.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             resend.tick().await;
             loop {
                 tokio::select! {
@@ -296,6 +308,13 @@ pub async fn serve(
                         let _ = tokio::task::spawn_blocking(move || side.beat()).await;
                     }
                     _ = resend.tick() => side.embedded.resend_unacknowledged(),
+                    _ = transcript.tick() => {
+                        let side = side.clone();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            side.transcripts.beat(&side.home, &|m| side.send(m))
+                        })
+                        .await;
+                    }
                 }
             }
         })
@@ -313,6 +332,8 @@ pub async fn serve(
             handle::dispatch(&side, message);
         }
         current.set(None);
+        // The next link says again whether its daemon takes the relay.
+        side.transcripts.enable(false);
         side.terminals.close_all();
         if !reconnect(&mut transport, &tx, &current, &side).await {
             break;

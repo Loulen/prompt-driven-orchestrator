@@ -19,7 +19,7 @@ mod workspaces;
 pub(crate) use port::{ALREADY_LAUNCHED, HARNESS_MISSING};
 mod tmux;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -32,7 +32,9 @@ use crate::application::registry::{runner_name, ProvidedRunner, RunnerConnector}
 use crate::application::relay::{AgentApi, NetworkGit};
 use crate::application::Runner;
 use crate::domain::contract::wire::{to_frame, RequestId, StreamId};
-use crate::domain::contract::{Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome};
+use crate::domain::contract::{
+    AttemptKey, Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome,
+};
 use crate::domain::guarantees::ProbeCache;
 use crate::domain::placement::Placement;
 use crate::domain::session_end::naming_the_runner;
@@ -135,6 +137,9 @@ struct State {
     /// How the Runner names itself (its `--name`, said at the handshake):
     /// what its own causes say, rewritten to [`RemoteRunner::name`].
     own_name: Option<String>,
+    /// The Tentatives whose Fin de nœud wrote the whole transcript into the
+    /// mirror: a delta of them is late, and left out.
+    transcripts_ended: HashSet<AttemptKey>,
 }
 
 /// The daemon's end of one provided Runner.
@@ -147,6 +152,8 @@ pub struct RemoteRunner {
     state: Mutex<State>,
     /// Serializes the opening of the link.
     opening: Mutex<()>,
+    /// Serializes the writes of the mirror's transcripts (deltas, Fin de nœud).
+    transcripts: Mutex<()>,
     me: Weak<RemoteRunner>,
 }
 
@@ -170,8 +177,10 @@ impl RemoteRunner {
                 next_stream: 1,
                 lost: None,
                 own_name: None,
+                transcripts_ended: HashSet::new(),
             }),
             opening: Mutex::new(()),
+            transcripts: Mutex::new(()),
             me: me.clone(),
         })
     }
@@ -238,8 +247,8 @@ impl RemoteRunner {
             );
         }
         info!(
-            "runner link open: `{}` ({}) speaks protocol {}",
-            self.name, welcome.runner, welcome.protocol
+            "runner link open: `{}` ({}) speaks protocol {} revision {}",
+            self.name, welcome.runner, welcome.protocol, welcome.revision
         );
         {
             let mut state = self.state();

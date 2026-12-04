@@ -174,9 +174,35 @@ describe("a Run's row", () => {
         completed_at: undefined,
       }),
     ]);
-    expect(within(row("r1")).getByTestId("run-preparation")).toHaveTextContent("Preparing on box-1 · cloning…");
+    const line = within(row("r1")).getByTestId("run-preparation");
+    expect(line).toHaveTextContent("Preparing on box-1 · cloning…");
+    expect(line).toHaveAttribute("title", "Preparing on box-1 · cloning…");
     expect(within(row("r1")).queryByTestId("run-pipeline-name")).toBeNull();
     expect(row("r1")).toHaveAttribute("aria-label", "Add a product search, Preparing");
+  });
+
+  it("failed while prepared, says which step failed and why instead of its pipeline (CORE-442)", () => {
+    mount([
+      entry({
+        status: "failed",
+        preparation_failure: {
+          runner: "8f1c",
+          runner_name: "box-1",
+          phase: "cloning",
+          cause: "no token for git.example.com",
+        },
+      }),
+    ]);
+    const line = within(row("r1")).getByTestId("run-preparation-failure");
+    expect(line).toHaveTextContent("failed · clone failed: no token for git.example.com");
+    expect(line).toHaveAttribute("title", "failed · clone failed: no token for git.example.com");
+    expect(within(row("r1")).queryByTestId("run-pipeline-name")).toBeNull();
+  });
+
+  it("failed once running, keeps its pipeline", () => {
+    mount([entry({ status: "failed", failure_reason: "node crashed" })]);
+    expect(within(row("r1")).queryByTestId("run-preparation-failure")).toBeNull();
+    expect(within(row("r1")).getByTestId("run-pipeline-name")).toBeInTheDocument();
   });
 
   it("on the embedded Runner, says no preparation", () => {

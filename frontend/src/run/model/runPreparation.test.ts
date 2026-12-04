@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isPreparing,
   preparationFailureDetail,
+  preparationFailureLine,
   preparationFailureTitle,
   preparationLine,
   preparationTitle,
@@ -51,5 +52,13 @@ describe("the words of an Échec de préparation", () => {
       "Cause: no token for git.example.com\nRemedy: Add one, then start again.",
     );
     expect(preparationFailureDetail({ ...failure, remedy: undefined })).toBe("Cause: no token for git.example.com");
+  });
+
+  it("says on a Failed row which step failed and why", () => {
+    const failure = { runner: "8f1c", runner_name: "box-1", phase: "cloning" as const, cause: "no token for git.example.com" };
+    expect(preparationFailureLine(failure)).toBe("failed · clone failed: no token for git.example.com");
+    expect(preparationFailureLine({ ...failure, phase: "provisioning", cause: "disk full" })).toBe(
+      "failed · provisioning failed: disk full",
+    );
   });
 });

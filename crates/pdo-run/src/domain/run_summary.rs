@@ -21,7 +21,9 @@ use crate::domain::event::{Event, EventKind};
 use crate::domain::projection::{is_stalled, project};
 use crate::domain::provenance::RunProvenance;
 use crate::domain::run_activity::{activity_of, ActivitySpan};
-use crate::domain::state::{never_left_queue, NodeStatus, RunPreparation, RunState, RunStatus};
+use crate::domain::state::{
+    never_left_queue, NodeStatus, PreparationFailure, RunPreparation, RunState, RunStatus,
+};
 
 /// The shape of [`RunSummary`]: the Résumés written under another version
 /// are rebuilt from the event log at boot. Bump it with any change of the
@@ -50,6 +52,10 @@ pub struct RunSummary {
     /// A Run en préparation (CORE-441): where, and its phase.
     #[serde(default)]
     pub preparation: Option<RunPreparation>,
+    /// Why its preparation failed (CORE-442): the Runner, the phase, the
+    /// cause, for the Failed row's second line.
+    #[serde(default)]
+    pub preparation_failure: Option<Box<PreparationFailure>>,
     /// When it was last archived: the instant of its last `RunArchived`
     /// (CONTEXT.md « Archivés à la demande »); `None` for a Run not archived.
     #[serde(default)]
@@ -164,6 +170,7 @@ impl RunSummary {
             left_queue_at: run.affectation.left_queue_at.clone(),
             never_had_a_runner: run.status.is_terminal() && never_left_queue(events),
             preparation: run.affectation.preparation.clone(),
+            preparation_failure: run.affectation.preparation_failure.clone(),
             archived_at: archived_at(run, events),
             archived_from: archived_from(run, events),
             failure_reason: run.failure_reason.clone(),
@@ -309,6 +316,29 @@ mod tests {
         assert_eq!(summary.target_repo.as_deref(), Some("/repo"));
         assert_eq!(summary.project_id, None);
         assert!(!summary.stalled);
+    }
+
+    #[test]
+    fn a_summary_carries_why_a_preparation_failed() {
+        let preparing = ev(
+            "r",
+            EventKind::RunPreparing,
+            None,
+            serde_json::json!({ "runner": "8f1c", "runner_name": "Box 1", "phase": "cloning" }),
+        );
+        let failed = ev(
+            "r",
+            EventKind::RunFailed,
+            None,
+            serde_json::json!({ "reason": "refused", "cause": "no token for git.example.com" }),
+        );
+        let summary = summarize(&[started("r", None), preparing, failed]).unwrap();
+        let failure = summary.preparation_failure.expect("its failed preparation");
+        assert_eq!(failure.runner_name, "Box 1");
+        assert_eq!(failure.cause, "no token for git.example.com");
+
+        let running = summarize(&[started("r", None)]).unwrap();
+        assert_eq!(running.preparation_failure, None);
     }
 
     #[test]

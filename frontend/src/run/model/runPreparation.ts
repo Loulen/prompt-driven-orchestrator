@@ -48,6 +48,12 @@ export function preparationFailureTitle(failure: PreparationFailure): string {
   return `${what} failed on ${failure.runner_name}`;
 }
 
+/** A Failed row's second line: « failed · clone failed: no token for git.example.com ». */
+export function preparationFailureLine(failure: PreparationFailure): string {
+  const what = failure.phase === "cloning" ? "clone failed" : "provisioning failed";
+  return `failed · ${what}: ${failure.cause}`;
+}
+
 /** The cause, then the remedy when the failure gives one, a line each. */
 export function preparationFailureDetail(failure: PreparationFailure): string {
   return failure.remedy ? `Cause: ${failure.cause}\nRemedy: ${failure.remedy}` : `Cause: ${failure.cause}`;

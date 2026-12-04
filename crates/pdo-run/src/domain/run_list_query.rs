@@ -249,6 +249,7 @@ mod tests {
             left_queue_at: None,
             never_had_a_runner: false,
             preparation: None,
+            preparation_failure: None,
             archived_at: None,
             archived_from: None,
             failure_reason: None,

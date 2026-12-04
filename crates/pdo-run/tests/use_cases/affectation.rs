@@ -1,11 +1,14 @@
 //! Where a Run runs (CORE-388): a Runner declared lost interrupts the live
 //! nodes of the Runs on it and of no other; the Affectation is read back
-//! from the journal; a Run without one is on the embedded Runner.
+//! from the journal; a Run without one is on the embedded Runner; a Run en
+//! préparation (CORE-441) is left to its preparation by a lost Runner, and a
+//! restart without a provider fails it with why.
 
 use pdo_extension_api::RunnerId;
 use pdo_run::application::affectation::{runner_lost_since_assignment, RUNNER_LOST};
+use pdo_run::application::preparation::NO_PROVIDER_ANY_MORE;
 use pdo_run::domain::event::EventKind;
-use pdo_run::domain::state::NodeStatus;
+use pdo_run::domain::state::{NodeStatus, RunStatus};
 
 use crate::fakes::*;
 
@@ -104,4 +107,46 @@ async fn without_a_provider_no_affectation_is_asked_nor_loaded_and_a_relaunch_mo
     assert_eq!(w.runs.runners().runner_of("plain"), None);
     assert_eq!(w.runs.relaunch_elsewhere("plain", None).await, Ok(()));
     assert!(!kinds(&w, "plain").contains(&EventKind::RunAssigned));
+}
+
+/// A Run en préparation (CORE-441) on the Runner `r1`, nothing started.
+async fn preparing(w: &World, run_id: &str) {
+    seed_relay(w, run_id).await;
+    let mut prepared = event(run_id, EventKind::RunPreparing, None);
+    prepared.payload = Some(serde_json::json!({
+        "runner": "r1",
+        "runner_name": "Box 1",
+        "phase": "cloning",
+    }));
+    w.runs.append_event().execute(&prepared).await.unwrap();
+    assert_eq!(state(w, run_id).status, RunStatus::Preparing);
+}
+
+#[tokio::test]
+async fn a_lost_runner_leaves_a_run_in_preparation_to_its_preparation() {
+    // Nothing of it is there yet: its preparation fails by itself, saying the
+    // link went down; the loss does not make it `running`.
+    let w = world();
+    preparing(&w, "prep").await;
+    let r1 = RunnerId::new("r1");
+    w.runs.runners().record("prep", Some(r1.clone()));
+    w.runs.runner_lost(&r1, "gone").await;
+    assert_eq!(state(&w, "prep").status, RunStatus::Preparing);
+    assert!(!kinds(&w, "prep").contains(&EventKind::RunAssigned));
+}
+
+#[tokio::test]
+async fn a_restart_without_a_provider_fails_a_run_in_preparation_with_why() {
+    let w = world();
+    preparing(&w, "prep").await;
+    seed_relay(&w, "other").await;
+    assert!(!w.runs.runners().has_provider());
+
+    w.runs.resume_preparing_runs().await;
+
+    let failed = state(&w, "prep");
+    assert_eq!(failed.status, RunStatus::Failed, "none is left preparing");
+    assert_eq!(failed.failure_reason.as_deref(), Some(NO_PROVIDER_ANY_MORE));
+    assert_eq!(failed.affectation.preparation, None);
+    assert_eq!(state(&w, "other").status, RunStatus::Running, "untouched");
 }

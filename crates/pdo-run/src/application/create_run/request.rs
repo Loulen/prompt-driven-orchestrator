@@ -243,6 +243,12 @@ pub struct CreateRunResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub queue_rank: Option<u32>,
+    /// The Run is prepared on a provided Runner (CORE-441): which, and its
+    /// phase. Its first node starts once that Runner has cloned it. Absent
+    /// for any other Run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub preparation: Option<crate::domain::state::RunPreparation>,
 }
 
 /// One attachment of a `POST /runs` multipart body (#779): an image (the

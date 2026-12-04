@@ -72,6 +72,12 @@ impl Runs {
             });
         }
 
+        // CORE-441: its Runner clones the list it read when the preparation
+        // began; an edit meanwhile would never reach it.
+        if run_state.status == crate::domain::state::RunStatus::Preparing {
+            return repo_edit_refusal_response(&RepoEditRefusal::RunPreparing);
+        }
+
         // CORE-383: a Run sans dépôt has no primary to pin secondaries beside.
         if run_state.place.no_repo {
             return repo_edit_refusal_response(&RepoEditRefusal::RunWithoutRepository);

@@ -219,6 +219,11 @@ impl Runs {
             active_runs(runs.iter().map(|(_, state)| &state.status))
         );
         for (run_id, state) in runs {
+            // CORE-441: a Run en préparation has nothing there yet; its
+            // preparation fails by itself, saying the link went down.
+            if state.status == crate::domain::state::RunStatus::Preparing {
+                continue;
+            }
             let live: Vec<(String, i64)> = state
                 .nodes
                 .iter()

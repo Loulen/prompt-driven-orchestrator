@@ -36,6 +36,7 @@ pub(crate) fn reap_status_label(status: &RunStatus) -> &'static str {
         RunStatus::Paused => "paused",
         RunStatus::Archived => "archived",
         RunStatus::WaitingForRunner => "waiting_for_runner",
+        RunStatus::Preparing => "preparing",
     }
 }
 

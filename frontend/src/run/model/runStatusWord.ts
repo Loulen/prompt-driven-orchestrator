@@ -11,6 +11,7 @@ export const RUN_STATUS_WORD: Record<RunListEntry["status"] | "stalled", string>
   paused: "Paused",
   archived: "Archived",
   waiting_for_runner: "Waiting for a Runner",
+  preparing: "Preparing",
   stalled: "Stalled",
 };
 

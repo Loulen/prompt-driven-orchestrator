@@ -5,7 +5,7 @@
 //! - two Runs of one repository share one Dépôt de référence, which holds the
 //!   second Run's branch; each clone pushes to the real remote; the Run's
 //!   journal says how long each clone took and what it did with the Dépôt;
-//! - once the remote refuses the Runner, a Run is refused with git's cause,
+//! - once the remote refuses the Runner, a Run fails with git's cause,
 //!   though the Dépôt de référence holds the repository: nothing is served;
 //! - `--reference off`, the Runs are cloned as before and no Dépôt de
 //!   référence is left on the Runner.
@@ -116,11 +116,22 @@ async fn a_runner_the_remote_refuses_serves_nothing_from_its_reference_repositor
         .unwrap();
     let status = resp.status();
     let body: Value = resp.json().await.unwrap();
-    assert_eq!(status, 502, "{body}");
-    let error = body["error"].as_str().unwrap_or_default();
+    // Answered at its Affectation, the Run fails once its clone is refused.
+    assert_eq!(status, 201, "{body}");
+    let run_id = body["run_id"].as_str().unwrap();
+    let run = wait_for(
+        &f.daemon,
+        run_id,
+        "the preparation to end",
+        Duration::from_secs(60),
+        |r| r["status"] != "preparing",
+    )
+    .await;
+    assert_eq!(run["status"], "failed", "{run:#}");
+    let error = run["failure_reason"].as_str().unwrap_or_default();
     assert!(
         error.contains("transport 'file' not allowed"),
-        "the refusal carries git's cause: {error}"
+        "the failure carries git's cause: {error}"
     );
     let asked = f.control.runners.requests();
     let refused = &asked.last().unwrap().run_id;

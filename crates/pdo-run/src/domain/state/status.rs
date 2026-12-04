@@ -25,11 +25,20 @@ pub enum RunStatus {
     /// and stopping it (`cancel_run`) ends it `Halted` without starting
     /// anything.
     WaitingForRunner,
+    /// A **Run en préparation** (CORE-441): its Affectation put it on a
+    /// provided Runner, and its creation answered at once; that Runner is
+    /// getting its workspace (its branch pushed, cloned there, provisioned).
+    /// Nothing of it starts (no node, no Pipeline Manager) until the
+    /// preparation ends: then it is `Running` (its `RunAssigned`), or
+    /// `Failed` with the cause of the clone. Live, as a waiting Run: it
+    /// blocks an overlapping fire, and stopping it ends it `Halted` without
+    /// starting anything.
+    Preparing,
 }
 
 impl RunStatus {
-    /// A Run is "live" while it is `Running`, `AwaitingUser`, `Paused` or
-    /// `WaitingForRunner`. While live, its session-holding nodes still consume
+    /// A Run is "live" while it is `Running`, `AwaitingUser`, `Paused`,
+    /// `WaitingForRunner` or `Preparing`. While live, its session-holding nodes still consume
     /// an admission slot and a new trigger fire is blocked by an overlapping
     /// run.
     ///
@@ -44,7 +53,15 @@ impl RunStatus {
                 | RunStatus::AwaitingUser
                 | RunStatus::Paused
                 | RunStatus::WaitingForRunner
+                | RunStatus::Preparing
         )
+    }
+
+    /// Whether nothing of the Run has started yet, and nothing may: it waits
+    /// for a Runner, or its Runner is preparing its workspace. No node, no
+    /// Pipeline Manager starts before it leaves this state.
+    pub fn before_first_node(&self) -> bool {
+        matches!(self, RunStatus::WaitingForRunner | RunStatus::Preparing)
     }
 
     /// A Run is terminal exactly when it is not live — the total complement of

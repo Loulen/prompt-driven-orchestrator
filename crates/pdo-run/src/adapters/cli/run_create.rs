@@ -192,6 +192,7 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         provisioning,
         env,
         ext,
+        wait_prepared,
     } = action
     else {
         anyhow::bail!("`pdo run create` only: `wait` and `list` have their own entry points");
@@ -326,6 +327,9 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         .to_string();
 
     println!("{}", created_lines(&run_id, session.as_ref(), &parsed));
+    if wait_prepared && parsed.get("preparation").is_some_and(|p| !p.is_null()) {
+        return super::run_create_wait::wait_for_preparation(&url, &run_id);
+    }
     Ok(())
 }
 
@@ -338,9 +342,15 @@ fn created_lines(
     created: &serde_json::Value,
 ) -> String {
     let rank = created.get("queue_rank").and_then(|v| v.as_u64());
-    let state = match rank {
-        Some(rank) => format!("created, waiting for a Runner · {} in line", ordinal(rank)),
-        None => "created".to_string(),
+    let preparation = &created["preparation"];
+    let preparing_on = preparation["runner_name"].as_str();
+    let state = match (rank, preparing_on) {
+        (Some(rank), _) => format!("created, waiting for a Runner · {} in line", ordinal(rank)),
+        (None, Some(runner)) => format!(
+            "created, preparing on {runner} · {}",
+            preparation["phase"].as_str().unwrap_or("cloning")
+        ),
+        (None, None) => "created".to_string(),
     };
     let origin = match session {
         Some((parent_run, parent_node)) => {
@@ -352,6 +362,10 @@ fn created_lines(
     if rank.is_some() {
         lines.push_str(
             "\nNothing has started yet: it starts by itself, in order of creation, when a Runner that can carry it has a free place.",
+        );
+    } else if preparing_on.is_some() {
+        lines.push_str(
+            "\nIts first node starts once its Runner has cloned it; a failed clone fails the Run with its cause (`pdo run status`).",
         );
     }
     lines
@@ -410,6 +424,23 @@ mod tests {
             created_lines("r", Some(&parent), &serde_json::json!({"run_id": "r"})),
             "Run r created — child of run p (node n)."
         );
+    }
+
+    #[test]
+    fn a_created_run_in_preparation_names_its_runner_and_its_phase() {
+        let created = serde_json::json!({
+            "run_id": "r",
+            "preparation": {"runner": "r1", "runner_name": "Box 1", "phase": "cloning"},
+        });
+        let lines = created_lines("r", None, &created);
+        let mut lines = lines.lines();
+        assert_eq!(
+            lines.next(),
+            Some("Run r created, preparing on Box 1 · cloning (root run).")
+        );
+        assert!(lines
+            .next()
+            .is_some_and(|l| l.starts_with("Its first node starts once its Runner has cloned it")));
     }
 
     #[test]

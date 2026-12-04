@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use pdo_extension_api::RunnerId;
+
 use super::RunnerRegistry;
 
 impl RunnerRegistry {
@@ -20,5 +22,22 @@ impl RunnerRegistry {
             .provided_for(run_id)
             .ok_or_else(|| anyhow::anyhow!("run {run_id} is on no provided Runner"))?;
         provided.take_waiting(run_id, daemon_root, secondaries)
+    }
+}
+
+impl RunnerRegistry {
+    /// A Run en préparation (CORE-441) whose daemon restarted: it is assigned
+    /// to `runner` again, `actor` running it (its git credentials), before
+    /// its preparation resumes with [`Self::take_waiting`].
+    pub fn resume_preparation(
+        &self,
+        run_id: &str,
+        runner: &RunnerId,
+        actor: Option<pdo_extension_api::Actor>,
+    ) {
+        if let Some(provided) = self.fresh(runner) {
+            provided.adopt(run_id, actor);
+        }
+        self.record(run_id, Some(runner.clone()));
     }
 }

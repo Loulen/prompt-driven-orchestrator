@@ -1135,14 +1135,22 @@ What a Run on a provided Runner does differently:
   clones every Run straight from its `origin` and removes what it kept. The credentials are those
   `git_env` gives the Run's creator (`clone` for the clones, `fetch` for the push and the fetch),
   and travel to the Runner.
-- **A refused clone refuses the Run (0.47).** When the remote refuses those credentials (the clone
-  of the Run's repository or of a secondary one, the push of its branch), the Run is not created:
-  `POST /runs` answers `409` `run_refused` as for a [refused Affectation](#a-run-that-waits-a-run-refused-046),
-  `refusal.code` `git_credentials_refused`, its reason naming whose credentials which host refused
-  while doing what (« the daemon's git credentials were refused for git.example.com while cloning
-  the secondary repository https://git.example.com/acme/lib.git »), its remedy the `hint` of
-  `git_env`, else the core's own. `pdo run create` exits `5`, a Trigger's fire is `refused`, the
-  provider is told to `forget` the Run.
+- **It is prepared after its creation.** Its creation answers as soon as `assign` named the
+  Runner: the Run is **preparing** (status `preparing`, `run_preparing` event, `preparation:
+  {runner, runner_name, phase}` in `POST /runs`, `GET /runs` and `GET /runs/{id}`, phase `cloning`
+  then `provisioning`) while its branch is pushed and the Runner clones and provisions it; nothing
+  of it starts meanwhile. Then `run_assigned` makes it `running` and its first nodes start. A clone
+  that fails fails the Run (`run_failed` with the cause) and the provider is told to `forget` it;
+  stopping it ends it `halted` and the Runner frees its place; a restart of the daemon resumes the
+  preparation on the same Runner. `pdo run create --wait-prepared` waits for the end of it.
+- **A refused clone fails the Run by name (0.47).** When the remote refuses those credentials (the
+  clone of the Run's repository or of a secondary one, the push of its branch), the Run fails with
+  the sentence of a [refused Affectation](#a-run-that-waits-a-run-refused-046), its reason naming
+  whose credentials which host refused while doing what (« The Run is refused: the daemon's git
+  credentials were refused for git.example.com while cloning the secondary repository
+  https://git.example.com/acme/lib.git. … »), its remedy the `hint` of `git_env`, else the core's
+  own. `pdo run create --wait-prepared` exits `5` with it; the provider is told to `forget` the
+  Run. The same sentence fails a waiting Run whose clone is refused when it leaves the queue.
 - **The daemon keeps a mirror.** Its own worktree of the Run, moved to the pushed branch after each
   node: the review, the diffs and the reads work as for any Run. The outputs and the `claude`
   transcript of a node come back with its end, so validation, the inspector and the cost read the

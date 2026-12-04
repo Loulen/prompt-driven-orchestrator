@@ -8,7 +8,7 @@ use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
 use super::page_journal::{journal, PageMountLock, SessionClaim};
 use super::place_page_mount::PlacePageMount;
-use super::ports::{PageMountRepository, Runs, StorageError};
+use super::ports::{PageFiles, PageMountRepository, Runs, StorageError};
 use super::record_audit::RecordAudit;
 use crate::domain::audit::ActorHint;
 use crate::domain::page_mount::PageMount;
@@ -26,6 +26,7 @@ pub enum UnmountPageError {
 
 pub struct UnmountPage {
     pages: Arc<dyn PageMountRepository>,
+    files: Arc<dyn PageFiles>,
     runs: Arc<dyn Runs>,
     audit: RecordAudit,
     host: Arc<dyn ExtensionHost>,
@@ -36,6 +37,7 @@ pub struct UnmountPage {
 impl UnmountPage {
     pub fn new(
         pages: Arc<dyn PageMountRepository>,
+        files: Arc<dyn PageFiles>,
         runs: Arc<dyn Runs>,
         audit: RecordAudit,
         host: Arc<dyn ExtensionHost>,
@@ -44,6 +46,7 @@ impl UnmountPage {
     ) -> Self {
         Self {
             pages,
+            files,
             runs,
             audit,
             host,
@@ -104,6 +107,9 @@ impl UnmountPage {
             }
             return Err(UnmountPageError::Journal(error));
         }
+        // The copy of a page sent with its mount goes with it.
+        self.files
+            .discard_sent(std::path::Path::new(&mount.directory));
         Ok(mount)
     }
 }

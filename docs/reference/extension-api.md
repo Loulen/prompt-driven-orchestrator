@@ -1146,7 +1146,16 @@ What a Run on a provided Runner does differently:
 - **The daemon keeps a mirror.** Its own worktree of the Run, moved to the pushed branch after each
   node: the review, the diffs and the reads work as for any Run. The outputs and the `claude`
   transcript of a node come back with its end, so validation, the inspector and the cost read the
-  daemon's disk as before.
+  daemon's disk as before. While a node runs, the files of its `live/` folder are relayed at each
+  beat of the Runner (what changed only, written whole into the mirror), so its live artifacts
+  read there too.
+- **The files a command names travel with it.** `pdo page mount` sends the page's folder and `pdo
+  ext <id>` the files its arguments name (50 MB per command at most): the daemon mounts its own
+  copy of the page, and runs the extension's command line in a copy of the caller's working
+  directory holding those files, an absolute argument moved there. An extension reads a path it
+  is handed as it always did. Only whole arguments naming a regular file are sent (not
+  `--flag=path`), and a file the command writes under its working directory lands in that copy,
+  removed once it answered.
 - **The agent's API is relayed.** `pdo runner` serves the daemon's API on its loopback and hands
   it to the sessions as `PDO_DAEMON_URL`; each call goes through the link and is answered by the
   daemon's router (identification, admission and authorization unchanged), exit codes included.

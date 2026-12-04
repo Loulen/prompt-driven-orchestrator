@@ -18,7 +18,7 @@ use axum::body::{to_bytes, Body};
 use axum::http::{HeaderName, HeaderValue, Request, Response, StatusCode};
 use tracing::{info, warn};
 
-use super::RunnerSide;
+use super::{sent, RunnerSide};
 use crate::adapters::files;
 use crate::domain::contract::{AgentCall, AgentReply, FromRunner, RunnerEvent};
 
@@ -44,15 +44,46 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
         Ok(b) => b.to_vec(),
         Err(e) => return plain(StatusCode::BAD_REQUEST, &format!("unreadable body: {e}")),
     };
+    let path_and_query = parts
+        .uri
+        .path_and_query()
+        .map(|p| p.to_string())
+        .unwrap_or_else(|| parts.uri.path().to_string());
+    // The daemon does not share this disk: the files the call names go with it.
+    let (joined, body) = {
+        let (method, path) = (parts.method.to_string(), path_and_query.clone());
+        // Up to 50 MB read from the disk: off the runtime's workers.
+        match tokio::task::spawn_blocking(move || (sent::join_files(&method, &path, &body), body))
+            .await
+        {
+            Ok(joined) => joined,
+            Err(e) => {
+                return plain(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("the files of the call could not be read: {e}"),
+                )
+            }
+        }
+    };
+    let body = match joined {
+        sent::Joined::Unchanged => body,
+        sent::Joined::Body(joined) => joined,
+        sent::Joined::TooLarge(message) => {
+            let body = serde_json::json!({ "error": "too_large", "message": message });
+            let mut response = Response::new(Body::from(body.to_string()));
+            *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
+            response.headers_mut().insert(
+                axum::http::header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
+            return response;
+        }
+    };
     let id = side.next_call.fetch_add(1, Ordering::Relaxed);
     let call = AgentCall {
         id,
         method: parts.method.to_string(),
-        path: parts
-            .uri
-            .path_and_query()
-            .map(|p| p.to_string())
-            .unwrap_or_else(|| parts.uri.path().to_string()),
+        path: path_and_query,
         headers: parts
             .headers
             .iter()
@@ -85,6 +116,10 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
                 .cloned();
             match key {
                 Some(key) => {
+                    // No live report crosses the completion: one read before
+                    // leaves before it, none leaves after (it carries the
+                    // whole iteration, `live/` included).
+                    let gate = side.live_gate.lock().unwrap_or_else(|e| e.into_inner());
                     let outputs = side
                         .run(run_id)
                         .map(|run| {
@@ -117,6 +152,7 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
                         call: Some(call),
                         files: outputs,
                     });
+                    drop(gate);
                     side.options.completion_wait
                 }
                 None => {

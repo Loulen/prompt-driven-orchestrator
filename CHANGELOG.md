@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.111.0
 
 - A provided Runner clones the second Run of a repository in seconds: it keeps a reference
   repository per `origin` under its root (`.reference/`), updates it by an incremental fetch and

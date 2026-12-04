@@ -1,4 +1,4 @@
-//! The Runner's Dépôts de référence (CORE-443, ADR draft-le-runner-garde-un-depot-de-reference-par-depot):
+//! The Runner's Dépôts de référence (CORE-443, ADR-0124):
 //! one bare repository per `origin`, under `<root>/.reference/`, from which a
 //! Run's clone is made locally instead of downloaded whole.
 //!

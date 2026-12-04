@@ -76,6 +76,8 @@ pub struct RunnerSetup {
     pub writer_task: bool,
     /// More environment of the Runner's process (its `PATH` of harnesses).
     pub env: Vec<(String, String)>,
+    /// Variables the Runner's process does not inherit from the test's.
+    pub env_remove: Vec<String>,
 }
 
 impl RunnerSetup {
@@ -88,6 +90,7 @@ impl RunnerSetup {
             completion_wait_ms: 120_000,
             writer_task: false,
             env: Vec::new(),
+            env_remove: Vec::new(),
         }
     }
 }
@@ -266,6 +269,8 @@ impl RunnerProvider for Provider {
             "200".to_string(),
             "--completion-wait-ms".to_string(),
             setup.completion_wait_ms.to_string(),
+            "--disk-measure-ms".to_string(),
+            "500".to_string(),
         ];
         if let Some(tail) = &setup.tmux_cmd {
             args.push("--tmux-cmd".to_string());
@@ -293,6 +298,9 @@ impl RunnerProvider for Provider {
             if key.to_string_lossy().starts_with("PDO_") {
                 cmd.env_remove(key);
             }
+        }
+        for key in &setup.env_remove {
+            cmd.env_remove(key);
         }
         cmd.envs(setup.env.iter().cloned());
         cmd.env(ARGS_ENV, args.join("\x1f"))

@@ -205,11 +205,29 @@ pub(super) fn retry_preview_line(node_id: &str, preview: &Value) -> String {
 }
 
 /// What a `purge_caches` freed, then one line per directory it could not
-/// remove.
+/// remove; for a Run on a provided Runner, the same there, or why it was not
+/// done.
 pub(super) fn purged_line(run_id: &str, report: &Value) -> String {
+    let mut line = format!("{run_id}: {}", freed(report));
+    if let Some(runner) = report.get("runner").filter(|r| r.is_object()) {
+        let name = runner["runner"].as_str().unwrap_or_default();
+        if runner["done"].as_bool().unwrap_or(false) {
+            line.push_str(&format!("\non Runner `{name}`: {}", freed(runner)));
+        } else {
+            line.push_str(&format!(
+                "\non Runner `{name}`: not purged ({})",
+                runner["reason"].as_str().unwrap_or("no reason given")
+            ));
+        }
+    }
+    line
+}
+
+/// What one purge freed, then one line per directory it could not remove.
+fn freed(report: &Value) -> String {
     let bytes = report["bytes_freed"].as_u64().unwrap_or(0);
     let mut line = format!(
-        "{run_id}: {} freed in {} build cache(s)",
+        "{} freed in {} build cache(s)",
         super::reap::human_bytes(bytes),
         items(&report["purged"]).len()
     );
@@ -258,6 +276,29 @@ mod tests {
                 &json!({ "bytes_freed": 0, "purged": [], "errors": [] })
             ),
             "r1: 0 B freed in 0 build cache(s)"
+        );
+    }
+
+    #[test]
+    fn a_purge_on_a_provided_runner_says_what_it_freed_there_or_why_not() {
+        let mut report = json!({
+            "bytes_freed": 0, "purged": [], "errors": [],
+            "runner": {
+                "runner": "Test Runner", "done": true,
+                "bytes_freed": 2048, "purged": ["/clone/target"], "errors": []
+            }
+        });
+        assert_eq!(
+            purged_line("r1", &report),
+            "r1: 0 B freed in 0 build cache(s)\non Runner `Test Runner`: 2.0 KB freed in 1 build cache(s)"
+        );
+        report["runner"] = json!({
+            "runner": "Test Runner", "done": false,
+            "reason": "it speaks protocol 2", "bytes_freed": 0, "purged": [], "errors": []
+        });
+        assert_eq!(
+            purged_line("r1", &report),
+            "r1: 0 B freed in 0 build cache(s)\non Runner `Test Runner`: not purged (it speaks protocol 2)"
         );
     }
 

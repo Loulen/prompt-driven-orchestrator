@@ -285,3 +285,17 @@ et la session reste morte quand les rapports suivants ne la listent plus.
   sur la taille par le daemon, mais le client `tmux attach` du Runner ne la bascule pas.
 - Hors périmètre (story CORE-386) : gestion de plusieurs Runners (inscription, liste, jetons),
   Sandbox sur un Runner fourni, politique automatique d'Affectation.
+
+## Amendement CORE-397 : protocole 3, négocié
+
+**25. Le protocole 3 ajoute le disque ; le 2 reste parlé.** Le daemon offre `[3, 2]` à l'ouverture
+et le Runner répond la plus haute version qu'il parle ; chaque trame porte ensuite la version
+négociée (l'ouverture elle-même, la plus ancienne), pour qu'un pair de protocole 2 les lise
+toutes. Le protocole 3 ajoute la requête `purge_caches` et l'événement au mieux `disk_report`,
+envoyé avec le battement ; un lien négocié en 2 s'en passe (ADR-0112, points 6 à 8). Un pair qui
+ne parle que le protocole 1 reste refusé.
+
+**26. Version et révision se négocient indépendamment.** La révision additive (ADR-0123, le relais
+de transcript) vaut quelle que soit la version négociée : `Hello` offre `[3, 2]` à la révision
+courante, le Runner répond la version la plus haute et la révision la plus basse des deux. Les trames
+du relais portent elles aussi la version négociée.

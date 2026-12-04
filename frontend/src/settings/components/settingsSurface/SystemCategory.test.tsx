@@ -89,6 +89,52 @@ describe("Settings › System › Disk", () => {
     expect(screen.queryByTestId("setting-disk-thresholds")).toBeNull();
   });
 
+  it("shows each provided Runner's disk after the daemon's: level, age of its report, filesystem, largest runs", async () => {
+    const health = full("critical", 40);
+    const run = { ...health.runs![0], footprint_bytes: 3 * GB, build_cache_bytes: 0 };
+    health.runners = [
+      {
+        runner: "embedded",
+        embedded: true,
+        lost: false,
+        level: "ok",
+        filesystems: health.filesystems!,
+        runs: health.runs!,
+        measured_at: health.measured_at,
+        age_secs: 0,
+      },
+      {
+        runner: "Test Runner",
+        embedded: false,
+        lost: false,
+        level: "critical",
+        filesystems: [{ mount: "/", total_bytes: 100 * GB, available_bytes: 5 * GB, used_pct: 95, level: "critical" }],
+        runs: [run],
+        measured_at: health.measured_at,
+        age_secs: 4,
+      },
+      {
+        runner: "Old Runner",
+        embedded: false,
+        lost: true,
+        level: "ok",
+        filesystems: [],
+        runs: [],
+        measured_at: null,
+        age_secs: null,
+      },
+    ];
+    answer.mockResolvedValue(health);
+    render(<SystemCategory sections={sections} />);
+    const runner = await screen.findByTestId("setting-disk-runner-Test Runner");
+    expect(runner).toHaveTextContent("Critical· reported 4 s ago");
+    expect(screen.getByTestId("setting-disk-runner-fs-Test Runner-/")).toHaveTextContent("5.0 GB free of 100 GB · 95 % used");
+    expect(screen.getByTestId(`setting-disk-runner-run-Test Runner-${run.run_id}`)).toHaveTextContent("3.0 GB");
+    expect(screen.getByTestId("setting-disk-runner-Old Runner")).toHaveTextContent("lost, no disk report");
+    // The embedded Runner is the daemon's disk, read above: no row of its own.
+    expect(screen.queryByTestId("setting-disk-runner-embedded")).toBeNull();
+  });
+
   it("says it is reading before the first answer", () => {
     answer.mockReturnValue(new Promise(() => {}));
     render(<SystemCategory sections={sections} />);

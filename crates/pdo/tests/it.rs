@@ -150,6 +150,11 @@ mod provided_runner_queue;
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
 
+// The caches of a Run purged on its provided Runner, and that Runner's Santé
+// du disque per Runner (CORE-397).
+#[path = "provided_runner_disk.rs"]
+mod provided_runner_disk;
+
 // The Affectation is asked with the harness the Run runs on (CORE-432).
 #[path = "provided_runner_harness.rs"]
 mod provided_runner_harness;

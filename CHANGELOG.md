@@ -14,6 +14,23 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.109.3
+
+- A Run that waited for a Runner starts when it leaves the queue: its Info says "Started" at
+  that moment, "waited 1m 53s for a Runner" beside it, and its duration counts its execution
+  only. `GET /runs/{id}` carries its `left_queue_at`; `started_at` stays its creation. A Run
+  stopped while it waited shows neither "Started" nor a duration: it was only "Created". The
+  same holds for the tooltip of its row in the list (`GET /runs` carries `left_queue_at` and
+  `never_had_a_runner` too), the duration of a bug report, and the Banner of a Run cut from local
+  state, which says "Cut from …" until it starts.
+- A refused Run reads "The Run is refused: <reason>. <remedy>" with one full stop, whether the
+  reason ends with one or not, in New Run, the `error` of the `409` and `pdo run create`, which
+  prints that same sentence. A Trigger's "Last fire refused" shows the reason alone.
+- New Run: a refusal at the launch shows whole right above Run, whatever the form's scroll, and
+  no toast covers Cancel and Run.
+- `pdo run create` says on its first line that the Run waits: "Run … created, waiting for a
+  Runner · 2nd in line".
+
 ## 2.109.2
 
 - Pipeline editor: the condition and the outputs set on an edge are no longer lost at a reload
@@ -36,23 +53,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   resolved through the Projet, the caller's default and the instance (`null` when it cannot be
   told). A `run/new` section receives a new context at each change of the field, so it can say
   where the Run will go.
-
-### Fixed
-
-- A Run that waited for a Runner starts when it leaves the queue: its Info says "Started" at
-  that moment, "waited 1m 53s for a Runner" beside it, and its duration counts its execution
-  only. `GET /runs/{id}` carries its `left_queue_at`; `started_at` stays its creation. A Run
-  stopped while it waited shows neither "Started" nor a duration: it was only "Created". The
-  same holds for the tooltip of its row in the list (`GET /runs` carries `left_queue_at` and
-  `never_had_a_runner` too), the duration of a bug report, and the Banner of a Run cut from local
-  state, which says "Cut from …" until it starts.
-- A refused Run reads "The Run is refused: <reason>. <remedy>" with one full stop, whether the
-  reason ends with one or not, in New Run, the `error` of the `409` and `pdo run create`, which
-  prints that same sentence. A Trigger's "Last fire refused" shows the reason alone.
-- New Run: a refusal at the launch shows whole right above Run, whatever the form's scroll, and
-  no toast covers Cancel and Run.
-- `pdo run create` says on its first line that the Run waits: "Run … created, waiting for a
-  Runner · 2nd in line".
 
 ## 2.108.0
 

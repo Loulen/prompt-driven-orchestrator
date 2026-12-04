@@ -23,6 +23,7 @@ mod handle;
 mod link;
 mod live;
 mod liveness;
+mod options;
 mod reference;
 mod relay;
 mod sent;
@@ -35,7 +36,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context};
-use pdo_extension_api::{FrameLink, FrameSink, RunnerModeArgs};
+use pdo_extension_api::{FrameLink, FrameSink};
 use pdo_sandbox::application::ports::{BoxFuture, SandboxProfileRepository, StoreError};
 use pdo_sandbox::domain::profile::draft::ProfileDraft;
 use pdo_sandbox::domain::profile::ProfileDiff;
@@ -50,77 +51,7 @@ use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{AgentReply, AttemptKey, FromRunner, ToRunner};
 pub(crate) use link::CurrentLink;
 use link::{reconnect, Inbound, LinkSink};
-
-/// What `pdo runner` reads from its command line.
-#[derive(Debug, Clone)]
-pub struct RunnerModeOptions {
-    /// Where the Runs are cloned: `<root>/<run id>/`.
-    pub root: PathBuf,
-    /// How the Runner names itself on the link.
-    pub name: String,
-    /// Replaces the harness tail of a node session (a test seam, as the
-    /// daemon's).
-    pub tmux_cmd_override: Option<String>,
-    /// How often the Runner says it is alive, with its sessions' probes.
-    pub heartbeat: Duration,
-    /// How often the reliable events not yet acknowledged are sent again.
-    pub resend: Duration,
-    /// How long an agent's `pdo complete` waits for the daemon before it is
-    /// answered « accepted, applied when the link is back ».
-    pub completion_wait: Duration,
-    /// How long the Runner tries to link again once its link closed, its
-    /// sessions running on, before it stops and ends them.
-    pub reconnect: Duration,
-    /// How often the Runner measures the *Empreinte disque* of its Runs (its
-    /// filesystem is read at every beat).
-    pub disk_measure: Duration,
-    /// How often the transcripts of the live Tentatives are relayed: at most
-    /// one delta per Tentative per period.
-    pub transcript: Duration,
-    /// Its Dépôts de référence (`--reference`, `--reference-max-size`,
-    /// `--reference-max-age`).
-    pub reference: pdo_extension_api::ReferenceRepos,
-}
-
-impl RunnerModeOptions {
-    /// The options `args` names (`--root`, `--name`, `--tmux-cmd`,
-    /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`,
-    /// `--reconnect-ms`, `--disk-measure-ms`, `--transcript-ms`, and the
-    /// Dépôts de référence's `--reference…`), with their defaults.
-    pub fn from_args(args: &RunnerModeArgs) -> anyhow::Result<Self> {
-        let ms = |name: &str, default: u64| -> anyhow::Result<Duration> {
-            Ok(Duration::from_millis(match args.value(name) {
-                Some(v) => v
-                    .parse()
-                    .with_context(|| format!("--{name} must be milliseconds, not `{v}`"))?,
-                None => default,
-            }))
-        };
-        let root = match args.value("root") {
-            Some(root) => PathBuf::from(root),
-            None => std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .ok_or_else(|| anyhow!("no --root and no HOME to put the Runs under"))?
-                .join(".pdo")
-                .join("runner"),
-        };
-        Ok(Self {
-            root,
-            name: args
-                .value("name")
-                .map(String::from)
-                .unwrap_or_else(|| format!("runner-{}", std::process::id())),
-            tmux_cmd_override: args.value("tmux-cmd").map(String::from),
-            heartbeat: ms("heartbeat-ms", 5_000)?,
-            resend: ms("resend-ms", 15_000)?,
-            completion_wait: ms("completion-wait-ms", 120_000)?,
-            reconnect: ms("reconnect-ms", 600_000)?,
-            disk_measure: ms("disk-measure-ms", 300_000)?,
-            transcript: ms("transcript-ms", 2_000)?,
-            reference: args.reference_repos().map_err(|e| anyhow!(e))?,
-        })
-    }
-}
+pub use options::RunnerModeOptions;
 
 /// A Runner hosts no sandbox: no staging profile.
 struct NoProfiles;

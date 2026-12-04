@@ -2,6 +2,7 @@
 import type { ActivitySpan } from "./ActivitySpan";
 import type { Actor } from "./Actor";
 import type { NodeProgress } from "./NodeProgress";
+import type { RunPreparation } from "./RunPreparation";
 import type { RunProvenance } from "./RunProvenance";
 import type { RunStatus } from "./RunStatus";
 
@@ -27,6 +28,11 @@ left_queue_at?: string,
  * Stopped while it waited for a Runner: nothing of it ever started.
  */
 never_had_a_runner?: boolean, 
+/**
+ * A Run en préparation (CORE-441): the Runner it is prepared on, and
+ * its phase; absent for any other Run.
+ */
+preparation?: RunPreparation, 
 /**
  * Why the Run ended non-green. Carried on the *list* entry so the red dot has
  * something to say.

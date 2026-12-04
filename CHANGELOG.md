@@ -14,6 +14,23 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- A Run on a Runner an extension provides is answered as soon as it is assigned, without waiting
+  for that Runner to clone it: `POST /runs`, `pdo run create` and a Trigger's fire return in under a
+  second, the Run **preparing** (new status `preparing`, with its Runner and its phase, `cloning`
+  then `provisioning`) in its detail, the Runs list and `pdo run status`. Its first node starts once
+  the clone is done; nothing starts before, not even its Pipeline Manager.
+- A clone that fails on that Runner fails the Run at once with the cause, in its journal and
+  `pdo run status`, instead of answering `502`; one whose remote refuses the credentials fails it
+  with the named refusal (host, whose credentials, remedy). **Breaking**: `POST /runs` no longer
+  answers `409` `git_credentials_refused` nor `502` for a clone on a provided Runner: read the
+  Run's status, or pass `pdo run create --wait-prepared`, which waits for the preparation (exit `1`
+  for a failed clone, `5` for a refused one).
+- A Run stopped while it is prepared ends without starting anything; a daemon restarted during a
+  preparation resumes it. A Run that leaves the queue for a Runner and whose clone is refused now
+  says so with the named refusal too.
+
 ## 2.109.0
 
 - A Run whose clone the remote refuses the credentials of, on a Runner an extension provides (its

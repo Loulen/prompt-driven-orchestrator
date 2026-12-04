@@ -53,7 +53,8 @@ fn never_had_a_runner(run_id: &str, events: &[event::Event]) -> Option<Response>
             Json(serde_json::json!({
                 "error": "never_had_a_runner",
                 "message": format!(
-                    "run {run_id} was stopped while it waited for a Runner: nothing of it \
+                    "run {run_id} never got to its Runner (stopped while it waited for one, \
+                     or while it was prepared there, or its preparation failed): nothing of it \
                      ever started. Retry it whole instead."
                 ),
             })),

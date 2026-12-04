@@ -749,6 +749,7 @@ mod tests {
             "test.cle=valeur",
             "--ext",
             "test2.x=y",
+            "--wait-prepared",
         ])
         .unwrap();
         let Commands::Run { action } = cli.command else {
@@ -776,10 +777,12 @@ mod tests {
             provisioning,
             env,
             ext,
+            wait_prepared,
         } = *action
         else {
             panic!("expected `run create`");
         };
+        assert!(wait_prepared, "--wait-prepared waits for the preparation");
         assert_eq!(
             env,
             vec!["GREETING=run", "CARGO_TARGET_DIR={run_dir}/target"],

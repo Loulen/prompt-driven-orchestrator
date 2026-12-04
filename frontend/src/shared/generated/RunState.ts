@@ -14,6 +14,7 @@ import type { NodeState } from "./NodeState";
 import type { PipelineVersionRef } from "./PipelineVersionRef";
 import type { RepoPin } from "./RepoPin";
 import type { ReviewComment } from "./ReviewComment";
+import type { RunPreparation } from "./RunPreparation";
 import type { RunProvenance } from "./RunProvenance";
 import type { RunStatus } from "./RunStatus";
 import type { SandboxMode } from "./SandboxMode";
@@ -415,4 +416,10 @@ runner_workspace?: string,
  * moment it was created. Absent for a Run that never waited, and for one
  * that is still waiting or was stopped while it waited.
  */
-left_queue_at?: string, };
+left_queue_at?: string, 
+/**
+ * A **Run en préparation** (CORE-441): where it is being prepared and
+ * how far. Present while its status is `preparing`, absent once its
+ * Runner holds its workspace or the Run ended.
+ */
+preparation?: RunPreparation, };

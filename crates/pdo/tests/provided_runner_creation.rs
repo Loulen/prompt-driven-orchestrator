@@ -3,9 +3,9 @@
 //! - a provider whose link writes from a task of the daemon's tokio runtime
 //!   (its `send` only wakes that task) gets its frames while a Run is
 //!   created, on a multi-thread runtime;
-//! - a clone the Runner refuses refuses the Run (`502`) with the cause git
-//!   gave, naming the Runner; the provider is told to forget its Affectation
-//!   and the branch pushed for it is deleted from the remote;
+//! - a clone the Runner refuses fails the Run en préparation (CORE-441) with
+//!   the cause git gave, naming the Runner; the provider is told to forget
+//!   its Affectation and the branch pushed for it is deleted from the remote;
 //! - a node relaunched on the same Runner, come back with its disk, starts
 //!   again from the last pushed commit, not from what it committed unpushed.
 
@@ -37,7 +37,7 @@ async fn a_link_written_from_a_task_of_the_daemons_runtime_carries_the_creation_
 }
 
 #[tokio::test]
-async fn a_clone_the_runner_refuses_refuses_the_run_with_its_cause_and_forgets_its_affectation() {
+async fn a_clone_the_runner_refuses_fails_the_run_with_its_cause_and_forgets_its_affectation() {
     let f = fixture([script("a"), script("b")], |setup| {
         // The Runner's git refuses every local repository: its clone fails.
         std::fs::create_dir_all(&setup.home).unwrap();
@@ -77,19 +77,35 @@ async fn a_clone_the_runner_refuses_refuses_the_run_with_its_cause_and_forgets_i
         .unwrap();
     let status = resp.status();
     let body: Value = resp.json().await.unwrap();
-    // The Runner refused, the daemon did not break (CORE-405).
-    assert_eq!(status, 502, "{body}");
-    let error = body["error"].as_str().unwrap_or_default();
+    // Answered at its Affectation (CORE-441); the Runner refused its clone
+    // afterwards, and the Run failed with why (CORE-405).
+    assert_eq!(status, 201, "{body}");
+    let run_id = body["run_id"].as_str().unwrap().to_string();
+    let run = wait_for(
+        &f.daemon,
+        &run_id,
+        "the preparation to fail",
+        Duration::from_secs(60),
+        |r| r["status"] != "preparing",
+    )
+    .await;
+    assert_eq!(run["status"], "failed", "{run:#}");
+    let error = run["failure_reason"].as_str().unwrap_or_default();
     assert!(
         error.contains(&format!(
             "the Runner `{RUNNER_NAME}` could not take the Run"
         )) && error.contains("transport 'file' not allowed"),
-        "the refusal names the Runner and carries git's cause: {error}"
+        "the failure names the Runner and carries git's cause: {error}"
     );
+    let started = events(&f.daemon, &run_id)
+        .await
+        .iter()
+        .any(|e| e["kind"] == "node_started");
+    assert!(!started, "no node started");
 
     let asked = f.control.runners.requests();
     assert_eq!(asked.len(), 1, "{asked:?}");
-    let run_id = asked[0].run_id.clone();
+    assert_eq!(asked[0].run_id, run_id);
     assert_eq!(
         f.control.runners.forgotten(),
         vec![run_id.clone()],

@@ -146,10 +146,15 @@ mod provided_runner_push;
 #[path = "provided_runner_harness.rs"]
 mod provided_runner_harness;
 
-// A clone the remote refuses the credentials of refuses the Run, by name
+// A clone the remote refuses the credentials of fails the Run, by name
 // (CORE-444).
 #[path = "provided_runner_git_refusal.rs"]
 mod provided_runner_git_refusal;
+
+// A Run on a provided Runner is answered at its Affectation, then prepared
+// there: it starts once cloned, or fails with the cause (CORE-441).
+#[path = "provided_runner_preparation.rs"]
+mod provided_runner_preparation;
 
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).

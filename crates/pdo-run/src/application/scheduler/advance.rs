@@ -616,6 +616,17 @@ mod tests {
     }
 
     #[test]
+    fn a_run_before_its_first_node_never_completes() {
+        // CORE-441: a Run en préparation (or waiting for a Runner) is not
+        // advanced by the scheduler, whatever its nodes say.
+        for status in [RunStatus::Preparing, RunStatus::WaitingForRunner] {
+            let s = state_with(status.clone(), &[("a", completed_node("a"))]);
+            let expected = vec!["a".to_string()];
+            assert!(!should_complete_run(&s, &expected, true), "{status:?}");
+        }
+    }
+
+    #[test]
     fn awaiting_user_does_not_complete_by_default() {
         let s = state_with(RunStatus::AwaitingUser, &[("a", completed_node("a"))]);
         let expected = vec!["a".to_string()];

@@ -61,6 +61,10 @@
 //!   waiting Runs are asked again, oldest first. `GET
 //!   /ext/test/runners/requests` lists every Affectation asked, with the
 //!   harness of the Run (`harness`), whether it waited and its relaunch.
+//!   `PUT /ext/test/runners/clone {"delay_ms": 10000, "fail": "fatal: …"|null}`
+//!   has the Runner's next clones wait, then fail with those words of git
+//!   when `fail` is given (CORE-441: a Run en préparation, its failed clone);
+//!   `{"delay_ms": 0}` puts them back.
 //! - `PDO_TEST_RUNNER_ANSWER`: what the provider answers when the daemon
 //!   starts (`wait`, `refuse`, `runner` by default), so a restart keeps every
 //!   Runner full; `PDO_TEST_RUNNER_REASON` / `PDO_TEST_RUNNER_REMEDY` word a

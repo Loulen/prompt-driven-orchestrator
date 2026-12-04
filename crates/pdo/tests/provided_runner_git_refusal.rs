@@ -1,24 +1,26 @@
-//! A clone a remote refuses the credentials of, at the creation of a Run on
-//! a Runner an extension provides (CORE-444): the Run is refused (`409`,
-//! `run_refused`), naming the host, whose credentials and the remedy, and
-//! nothing of it is created.
+//! A clone a remote refuses the credentials of, at the preparation of a Run
+//! on a Runner an extension provides (CORE-444, CORE-441): the Run, created
+//! at once, fails with the refusal's sentence, naming the host, whose
+//! credentials and the remedy; no node starts and the provider frees its
+//! place.
 //!
 //! The secondary repository's `origin` is `https://git.example.test/…`; the
 //! Runner's git sends that host to a remote helper that refuses as a host
 //! asking for a username does.
 //!
 //! - the daemon's credentials refused: the extension's hint is the remedy,
-//!   `pdo run create` exits `5` with the same sentence;
+//!   `pdo run create --wait-prepared` exits `5` with the same sentence;
 //! - the credentials an extension provides refused, without a hint: they are
 //!   named with their label, the core's remedy follows.
 
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use crate::common::flow::git;
-use crate::provided_runner::{fixture, script, Fixture, PIPELINE};
+use crate::provided_runner::{events, fixture, script, wait_for, Fixture, PIPELINE};
 
 /// The host of the secondary's `origin`.
 const HOST: &str = "git.example.test";
@@ -100,19 +102,28 @@ async fn post_run(f: &Fixture, lib: &Path) -> (u16, Value) {
     (resp.status().as_u16(), resp.json().await.unwrap())
 }
 
-/// No Run is listed: nothing of a refused one was created.
-async fn no_run(f: &Fixture) {
-    let runs = f.daemon.get_json("/runs").await;
-    let listed = runs
-        .as_array()
-        .or_else(|| runs["runs"].as_array())
-        .cloned()
-        .unwrap_or_default();
-    assert!(listed.is_empty(), "{runs:#}");
+/// The Run `run_id`, once its preparation ended: failed with `sentence`,
+/// no node started.
+async fn failed_with(f: &Fixture, run_id: &str, sentence: &str) {
+    let run = wait_for(
+        &f.daemon,
+        run_id,
+        "the preparation to end",
+        Duration::from_secs(60),
+        |r| r["status"] != "preparing",
+    )
+    .await;
+    assert_eq!(run["status"], "failed", "{run:#}");
+    assert_eq!(run["failure_reason"], sentence, "{run:#}");
+    let started = events(&f.daemon, run_id)
+        .await
+        .iter()
+        .any(|e| e["kind"] == "node_started");
+    assert!(!started, "no node started: {run:#}");
 }
 
 #[tokio::test]
-async fn a_secondary_whose_clone_refuses_the_daemons_credentials_refuses_the_run_by_name() {
+async fn a_secondary_whose_clone_refuses_the_daemons_credentials_fails_the_run_by_name() {
     let f = refusing_fixture().await;
     let libs = tempfile::tempdir().unwrap();
     let lib = libs.path().join("lib");
@@ -123,24 +134,21 @@ async fn a_secondary_whose_clone_refuses_the_daemons_credentials_refuses_the_run
     );
 
     let (status, body) = post_run(&f, &lib).await;
-    assert_eq!(status, 409, "{body:#}");
-    assert_eq!(body["code"], "run_refused");
-    assert_eq!(body["refusal"]["code"], "git_credentials_refused");
+    assert_eq!(status, 201, "answered at its Affectation: {body:#}");
+    let run_id = body["run_id"].as_str().unwrap().to_string();
     let expected = format!(
         "The Run is refused: the daemon's git credentials were refused for {HOST} while \
          cloning the secondary repository https://{HOST}/acme/lib.git. Store a token in your \
          profile."
     );
-    assert_eq!(body["error"], expected.as_str(), "{body:#}");
-    no_run(&f).await;
-    let asked = f.control.runners.requests();
+    failed_with(&f, &run_id, &expected).await;
     assert_eq!(
         f.control.runners.forgotten(),
-        vec![asked[0].run_id.clone()],
+        vec![run_id.clone()],
         "the provider frees the Run's place"
     );
 
-    // The CLI exits 5 with the same sentence.
+    // The CLI, waiting for the preparation, exits 5 with the same sentence.
     let (url, primary, lib_arg) = (
         f.daemon.url().to_string(),
         f.daemon.target_repo().to_string(),
@@ -148,7 +156,14 @@ async fn a_secondary_whose_clone_refuses_the_daemons_credentials_refuses_the_run
     );
     let output = tokio::task::spawn_blocking(move || {
         Command::new(env!("CARGO_BIN_EXE_pdo"))
-            .args(["run", "create", PIPELINE, "--input", "hello"])
+            .args([
+                "run",
+                "create",
+                PIPELINE,
+                "--input",
+                "hello",
+                "--wait-prepared",
+            ])
             .args(["--target-repo", &primary, "--target-repos", &lib_arg])
             .env("PDO_DAEMON_URL", url)
             .env_remove("PDO_RUN_ID")
@@ -161,7 +176,6 @@ async fn a_secondary_whose_clone_refuses_the_daemons_credentials_refuses_the_run
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(5), "{stderr}");
     assert!(stderr.contains(&expected), "{stderr}");
-    no_run(&f).await;
 }
 
 #[tokio::test]
@@ -177,17 +191,13 @@ async fn credentials_an_extension_provides_refused_are_named_with_the_cores_reme
     );
 
     let (status, body) = post_run(&f, &lib).await;
-    assert_eq!(status, 409, "{body:#}");
-    assert_eq!(
-        body["error"],
-        format!(
-            "The Run is refused: the credentials provided for the local operator (a test \
-             token) were refused for {HOST} while cloning the secondary repository \
-             https://{HOST}/acme/lib.git. Check that they still give access to {HOST}, then \
-             try again."
-        )
-        .as_str(),
-        "{body:#}"
+    assert_eq!(status, 201, "{body:#}");
+    let run_id = body["run_id"].as_str().unwrap();
+    let expected = format!(
+        "The Run is refused: the credentials provided for the local operator (a test \
+         token) were refused for {HOST} while cloning the secondary repository \
+         https://{HOST}/acme/lib.git. Check that they still give access to {HOST}, then \
+         try again."
     );
-    no_run(&f).await;
+    failed_with(&f, run_id, &expected).await;
 }

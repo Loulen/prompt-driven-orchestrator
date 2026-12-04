@@ -34,7 +34,8 @@ pub struct PurgeReport {
 }
 
 /// Why a `purge_caches` command is refused, `None` when it may purge. A
-/// `running` Run is building: its caches are its own. An `archived` Run has no
+/// `running` Run is building: its caches are its own. A Run en préparation
+/// (CORE-441) is being cloned on its Runner. An `archived` Run has no
 /// worktree left. Every other status (`awaiting_user`, `paused`, a terminal
 /// one) may purge, as the ticket asks: a Run that waits on its user or is
 /// paused is taken as idle, though a Node already launched may still finish
@@ -42,6 +43,7 @@ pub struct PurgeReport {
 pub fn purge_refusal(status: &RunStatus) -> Option<&'static str> {
     match status {
         RunStatus::Running => Some("run is running: its build caches are in use"),
+        RunStatus::Preparing => Some("run is being prepared: its Runner is cloning it"),
         RunStatus::Archived => Some("run is archived: its worktrees are gone"),
         _ => None,
     }
@@ -74,8 +76,9 @@ mod tests {
     }
 
     #[test]
-    fn only_a_running_or_archived_run_refuses_the_purge() {
+    fn only_a_running_preparing_or_archived_run_refuses_the_purge() {
         assert!(purge_refusal(&RunStatus::Running).is_some());
+        assert!(purge_refusal(&RunStatus::Preparing).is_some());
         assert!(purge_refusal(&RunStatus::Archived).is_some());
         for status in [
             RunStatus::AwaitingUser,

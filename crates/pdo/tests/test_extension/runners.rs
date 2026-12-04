@@ -30,6 +30,10 @@
 //!   only wakes that task.
 //! - **`runner_transport`** (in the child): connects to the address
 //!   `--connect` names.
+//! - **Slow or failing clones** (CORE-441): the Runner's `PATH` starts with a
+//!   `git` that, for a clone, waits then fails as [`Runners::clone_as`] (or
+//!   `PUT /ext/test/runners/clone {"delay_ms", "fail"}`) says, then runs the
+//!   real git.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -158,9 +162,29 @@ impl Runners {
         }
     }
 
-    /// Assign every Run to [`RUNNER`], started as `setup` says.
-    pub fn enable(&self, setup: RunnerSetup) {
+    /// Assign every Run to [`RUNNER`], started as `setup` says. Its git
+    /// clones as [`Runners::clone_as`] says (CORE-441).
+    pub fn enable(&self, mut setup: RunnerSetup) {
+        install_clone_control(&mut setup);
         *self.setup.lock().unwrap() = Some(setup);
+    }
+
+    /// How the Runner's next clones go (CORE-441): each one first waits
+    /// `delay_ms`, then fails saying `fail` (git's words on its stderr) when
+    /// there is one. Applies to a Runner already started too.
+    pub fn clone_as(&self, delay_ms: u64, fail: Option<&str>) {
+        let Some(setup) = self.setup.lock().unwrap().clone() else {
+            return;
+        };
+        let dir = clone_control_dir(&setup);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("delay-ms"), delay_ms.to_string()).unwrap();
+        match fail {
+            Some(said) => std::fs::write(dir.join("fail"), said).unwrap(),
+            None => {
+                let _ = std::fs::remove_file(dir.join("fail"));
+            }
+        }
     }
 
     /// Every Affectation the core asked, in order.
@@ -358,12 +382,79 @@ impl RunnerProvider for Provider {
     }
 }
 
+/// Where the Runner's git reads how its clones go: under its `$HOME`.
+fn clone_control_dir(setup: &RunnerSetup) -> PathBuf {
+    setup.home.join(".pdo-test-clone")
+}
+
+/// A `git` first on the Runner's `PATH` that, for a clone, waits and fails as
+/// [`Runners::clone_as`] says, then runs the real git.
+fn install_clone_control(setup: &mut RunnerSetup) {
+    let bin = setup.home.join(".pdo-test-bin");
+    let real = which_git();
+    if std::fs::create_dir_all(&bin).is_err() || real.is_none() {
+        return;
+    }
+    let script = format!(
+        "#!/usr/bin/env bash
+         for arg in \"$@\"; do
+           if [ \"$arg\" = clone ]; then
+             ctl=\"$HOME/.pdo-test-clone\"
+             if [ -s \"$ctl/delay-ms\" ]; then sleep \"$(awk \"BEGIN {{ print $(cat \"$ctl/delay-ms\") / 1000 }}\")\"; fi
+             if [ -f \"$ctl/fail\" ]; then cat \"$ctl/fail\" >&2; echo >&2; exit 128; fi
+             break
+           fi
+         done
+         exec {} \"$@\"
+",
+        real.unwrap().display()
+    );
+    let git = bin.join("git");
+    if std::fs::write(&git, script).is_err() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755));
+    }
+    let inherited = std::env::var("PATH").unwrap_or_default();
+    match setup.env.iter_mut().find(|(key, _)| key == "PATH") {
+        Some((_, path)) => *path = format!("{}:{path}", bin.display()),
+        None => setup
+            .env
+            .push(("PATH".into(), format!("{}:{inherited}", bin.display()))),
+    }
+}
+
+/// The real `git` on the test's `PATH`.
+fn which_git() -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|dir| dir.join("git"))
+            .find(|git| git.is_file())
+    })
+}
+
 /// `PUT /ext/test/runners` sets what the provider answers; `POST
-/// /ext/test/runners/place-freed` signals a place.
+/// /ext/test/runners/place-freed` signals a place; `PUT
+/// /ext/test/runners/clone {"delay_ms": n, "fail": "…"|null}` sets how the
+/// Runner's next clones go (CORE-441).
 pub(super) fn routes(runners: Runners) -> Router {
     let signal = runners.clone();
     let journal = runners.clone();
+    let clones = runners.clone();
     Router::new()
+        .route(
+            "/runners/clone",
+            put(move |Json(body): Json<serde_json::Value>| {
+                clones.clone_as(
+                    body["delay_ms"].as_u64().unwrap_or_default(),
+                    body["fail"].as_str(),
+                );
+                async move { Json(body) }
+            }),
+        )
         .route(
             "/runners/requests",
             get(move || {

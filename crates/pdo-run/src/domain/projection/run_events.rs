@@ -118,6 +118,20 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
                 state.status = RunStatus::WaitingForRunner;
             }
         }
+        EventKind::RunPreparing => {
+            // CORE-441: only a Run just started (on no Runner yet, no node
+            // started), or already in preparation (a new phase), is prepared:
+            // inert on any other (#221).
+            let just_started = state.status == RunStatus::Running
+                && state.affectation.runner.is_none()
+                && state.nodes.is_empty();
+            if just_started || state.status == RunStatus::Preparing {
+                if let Some(preparation) = RunPreparation::of_payload(event.payload.as_ref()) {
+                    state.status = RunStatus::Preparing;
+                    state.affectation.preparation = Some(preparation);
+                }
+            }
+        }
         EventKind::RunAssigned => {
             // Metadata, the last one wins; inert on a terminal Run (#221).
             if state.status.is_terminal() {
@@ -128,6 +142,11 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
                 state.status = RunStatus::Running;
                 state.affectation.left_queue_at = Some(event.ts.clone());
             }
+            // CORE-441: its Runner holds its workspace, its nodes may start.
+            if state.status == RunStatus::Preparing {
+                state.status = RunStatus::Running;
+            }
+            state.affectation.preparation = None;
             if let Some(ref payload) = event.payload {
                 state.affectation.runner = payload
                     .get("runner")

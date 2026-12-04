@@ -38,6 +38,8 @@ export const RUN_STATUS: Record<RunStatus | "stalled", StatusMeta> = {
   // API 0.46: the same drawing as a node that waits for a place (the session
   // cap), neutral: nobody has to act.
   waiting_for_runner: meta("Waiting for a Runner", "skipped", Hourglass),
+  // CORE-441: its Runner clones it; neutral too, nobody has to act.
+  preparing: meta("Preparing", "skipped", LoaderCircle),
   archived: meta("Archived", "skipped", Archive),
   stalled: meta("Stalled", "skipped", Hourglass),
 };

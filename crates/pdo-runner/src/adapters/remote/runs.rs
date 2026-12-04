@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::anyhow;
 use pdo_extension_api::Actor;
+use pdo_kernel::extension_host::GitCredentials;
+use pdo_workspace::domain::clone::is_remote_credential_refusal;
+use pdo_workspace::domain::remote::remote_host;
 
 use super::RemoteRunner;
 use crate::domain::placement::Placement;
@@ -39,9 +42,35 @@ impl RemoteRunner {
     }
 
     pub(super) fn git_env(&self, run_id: &str, url: &str, clone: bool) -> Vec<(String, String)> {
+        self.git_credentials(run_id, url, clone)
+            .env
+            .into_iter()
+            .collect()
+    }
+
+    /// The credentials of a git operation on `url` for the Run's creator
+    /// (`clone` ones, else those of a push or a fetch).
+    pub(super) fn git_credentials(&self, run_id: &str, url: &str, clone: bool) -> GitCredentials {
         self.wiring
             .git
-            .env(url, self.run_actor(run_id).as_ref(), clone)
+            .credentials(url, self.run_actor(run_id).as_ref(), clone)
+    }
+
+    /// `error`, when git's words in it say the host of `url` refused
+    /// `credentials`: the Run's named refusal as its context (CORE-444),
+    /// `doing` saying what the creation was doing. Any other failure as it
+    /// is.
+    pub(super) fn naming_refusal(
+        url: &str,
+        credentials: &GitCredentials,
+        doing: &str,
+        error: anyhow::Error,
+    ) -> anyhow::Error {
+        if !is_remote_credential_refusal(&format!("{error:#}")) {
+            return error;
+        }
+        let refusal = credentials.refused_run(&remote_host(url), doing);
+        error.context(refusal)
     }
 
     /// The mirror of a Run's worktree, on the daemon.
@@ -57,11 +86,7 @@ impl RemoteRunner {
     /// Where the mirror keeps the Run's transcripts (the projects root of
     /// `claude`).
     pub(super) fn mirror_transcripts(daemon_root: &Path, run_id: &str) -> PathBuf {
-        daemon_root
-            .join(".pdo")
-            .join("runs")
-            .join(run_id)
-            .join("transcripts")
+        crate::application::sandboxes::mirror_transcripts_root(daemon_root, run_id)
     }
 
     /// Move the mirror to the Runner's branch of the Run.

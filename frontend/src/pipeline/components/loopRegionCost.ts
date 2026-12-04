@@ -93,13 +93,16 @@ export function deriveRegionCost(
     byId.get(id)?.name ?? runState?.node_defs?.find((d) => d.id === id)?.name ?? id;
   const cost = loopCost ? loopCostLabel(loopCost, loopCostWindow(collection, currentIter), memberName) : null;
   const capUsd = regionCapUsd(region, pipeline, runState, editing);
+  // Only a `$var` nothing resolves is named verbatim: a cap the Run removed
+  // (its override is `null`) is no cap, whatever the YAML says.
   const capRaw = region.max_cost_usd;
+  const removed = !editing && runState?.region_max_cost_overrides?.[region.id] === null;
   const cap = collection
     ? null
     : capUsd != null
       ? { text: formatCostCap(capUsd), usd: capUsd }
-      : capRaw != null && capRaw !== ""
-        ? { text: String(capRaw), usd: null }
+      : !removed && typeof capRaw === "string" && capRaw.startsWith("$")
+        ? { text: capRaw, usd: null }
         : null;
   const spent = loopCost?.usd ?? null;
   const budgetReached =

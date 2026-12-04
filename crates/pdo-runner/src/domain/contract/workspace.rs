@@ -59,6 +59,10 @@ pub struct WireDeliver {
     /// nœud.
     #[serde(default)]
     pub session_id: Option<String>,
+    /// The harness of that conversation (absent: `claude`), whose folder
+    /// the transcript is shipped from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
 }
 
 /// What the conversation of a Tentative is looked up by, where its session

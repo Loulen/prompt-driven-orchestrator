@@ -41,6 +41,8 @@ pub(super) struct FakeEnd {
     pub(super) protocol: Mutex<Option<u32>>,
     /// The version each frame from the daemon said.
     pub(super) stamps: Mutex<Vec<u32>>,
+    /// The protocol revision the fake Runner says it speaks.
+    pub(super) revision: Mutex<u32>,
 }
 
 impl FakeEnd {
@@ -56,6 +58,7 @@ impl FakeEnd {
             RunnerRequest::Hello(_) => Reply::ok(Welcome {
                 protocol: self.protocol.lock().unwrap().unwrap_or(PROTOCOL_VERSION),
                 runner: "fake".into(),
+                revision: *self.revision.lock().unwrap(),
             }),
             RunnerRequest::PurgeCaches { run_id } => Reply::ok(PurgeReport {
                 bytes_freed: 42,
@@ -83,6 +86,12 @@ impl FakeEnd {
             ),
             _ => Reply::ok(()),
         }
+    }
+
+    /// The fake Runner goes away: the link closes.
+    pub(super) fn close_link(&self) {
+        let inbound = self.inbound.lock().unwrap().clone().unwrap();
+        inbound.closed("the fake Runner went away");
     }
 
     pub(super) fn send_from_runner(&self, message: FromRunner) {

@@ -10,4 +10,5 @@ pub mod in_memory_transport;
 pub mod remote;
 pub mod routed_tmux;
 pub mod runner_mode;
+pub mod transcript_files;
 pub mod worktree_wire;

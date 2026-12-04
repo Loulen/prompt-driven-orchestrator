@@ -40,7 +40,7 @@ mod runners;
 mod skills;
 pub use bug_report::{BugReportNotReceived, OfferedDestination};
 pub use creation::{CreationRefusal, RunCreator};
-pub use git::{actor_in_sentence, GitCredentials, ProvidedFor, CORE_GIT_VARIABLES};
+pub use git::{actor_in_sentence, GitCredentials, GitRefusal, ProvidedFor, CORE_GIT_VARIABLES};
 use host_of::{panic_message, ExtensionHostOf};
 pub use hosted::HostedSessions;
 pub use identity::Identification;

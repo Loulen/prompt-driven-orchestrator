@@ -294,3 +294,8 @@ négociée (l'ouverture elle-même, la plus ancienne), pour qu'un pair de protoc
 toutes. Le protocole 3 ajoute la requête `purge_caches` et l'événement au mieux `disk_report`,
 envoyé avec le battement ; un lien négocié en 2 s'en passe (ADR-0112, points 6 à 8). Un pair qui
 ne parle que le protocole 1 reste refusé.
+
+**26. Version et révision se négocient indépendamment.** La révision additive (ADR-0123, le relais
+de transcript) vaut quelle que soit la version négociée : `Hello` offre `[3, 2]` à la révision
+courante, le Runner répond la version la plus haute et la révision la plus basse des deux. Les trames
+du relais portent elles aussi la version négociée.

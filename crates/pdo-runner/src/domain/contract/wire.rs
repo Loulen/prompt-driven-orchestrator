@@ -63,6 +63,8 @@ pub enum ToRunner {
     },
     /// The browser left the terminal: detach.
     TerminalClose { stream: StreamId },
+    /// The answer to a [`FromRunner::TranscriptDelta`] (revision 1).
+    TranscriptLength(super::TranscriptLength),
 }
 
 /// What a Runner sends the daemon.
@@ -83,6 +85,8 @@ pub enum FromRunner {
     },
     /// The terminal stream ended on the Runner's side (the session is gone).
     TerminalClosed { stream: StreamId },
+    /// What a live Tentative's transcript gained (best-effort, revision 1).
+    TranscriptDelta(super::TranscriptDelta),
 }
 
 /// A request's outcome.
@@ -327,7 +331,7 @@ pub struct SessionProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::contract::{NodeTail, RunnerEvent};
+    use crate::domain::contract::{NodeTail, RunnerEvent, TranscriptDelta, TranscriptLength};
     use pdo_workspace::domain::commit_identity::CommitIdentity;
 
     fn key() -> AttemptKey {
@@ -399,6 +403,7 @@ mod tests {
                 spawn_base: None,
                 identity: CommitIdentity::default(),
                 session_id: Some("sid".into()),
+                harness: Some("pi".into()),
             }),
             RunnerRequest::Session {
                 session: "pdo-r-n-iter-1".into(),
@@ -475,6 +480,15 @@ mod tests {
                 bytes: vec![0, 27, 255],
             },
             FromRunner::TerminalClosed { stream: 3 },
+            FromRunner::TranscriptDelta(TranscriptDelta {
+                key: key(),
+                harness: "claude".into(),
+                working_dir: "/runner/r/.pdo/runs/r/worktree".into(),
+                file: "sid.jsonl".into(),
+                offset: 12,
+                restart: false,
+                gzip: vec![31, 139],
+            }),
         ];
         for message in messages {
             let back: FromRunner = from_frame(to_frame(&message)).unwrap();
@@ -498,6 +512,13 @@ mod tests {
                 rows: 30,
             },
             ToRunner::TerminalClose { stream: 3 },
+            ToRunner::TranscriptLength(TranscriptLength {
+                key: key(),
+                file: "sid.jsonl".into(),
+                length: 40,
+                accepted: false,
+                restart: false,
+            }),
         ];
         for message in to {
             let back: ToRunner = from_frame(to_frame(&message)).unwrap();

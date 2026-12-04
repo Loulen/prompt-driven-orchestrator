@@ -13,8 +13,9 @@ use crate::application::workspaces::Workspaces;
 use crate::application::{LaunchError, Runner};
 use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
-    negotiate, FromRunner, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
-    Welcome, SPOKEN_PROTOCOLS,
+    negotiate, negotiate_revision, FromRunner, NodeTail, PrepareRun, Reply, RunPrepared,
+    RunnerRequest, SessionOp, ToRunner, Welcome, PROTOCOL_REVISION, SPOKEN_PROTOCOLS,
+    TRANSCRIPT_RELAY_REVISION,
 };
 
 /// One message of the daemon: a request runs on a blocking thread and is
@@ -54,6 +55,7 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
             side.terminals.resize(stream, cols, rows)
         }
         ToRunner::TerminalClose { stream } => side.terminals.close(stream),
+        ToRunner::TranscriptLength(answer) => side.transcripts.told(&answer),
     }
 }
 
@@ -63,9 +65,13 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             Ok(protocol) => {
                 // The Welcome already goes in that version.
                 side.link.settle(protocol);
+                let revision = negotiate_revision(&hello, PROTOCOL_REVISION);
+                side.transcripts
+                    .enable(revision >= TRANSCRIPT_RELAY_REVISION);
                 Reply::ok(Welcome {
                     protocol,
                     runner: side.options.name.clone(),
+                    revision,
                 })
             }
             Err(mismatch) => Reply::err(mismatch),
@@ -110,6 +116,19 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 // pane (`remain-on-exit`) until the next beat reads it.
                 Ok(launched) => {
                     side.track(&command.session, &command.key);
+                    if let NodeTail::Agent {
+                        harness,
+                        session_id,
+                        ..
+                    } = &command.tail
+                    {
+                        side.transcripts.follow(
+                            &command.key,
+                            &harness.name,
+                            &command.working_dir,
+                            session_id.as_deref(),
+                        );
+                    }
                     Reply::ok(launched)
                 }
                 Err(LaunchError::AlreadyLaunched { reason }) => {
@@ -139,6 +158,12 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             let resumed = side.embedded.resume_node(&command);
             if resumed.is_ok() {
                 side.track(&command.session, &command.key);
+                side.transcripts.follow(
+                    &command.key,
+                    &command.harness.name,
+                    &command.working_dir,
+                    command.session_id.as_deref(),
+                );
             }
             Reply::from_result(resumed)
         }
@@ -204,12 +229,14 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::Session { session, op } => session_op(side, &session, op),
         RunnerRequest::Inventory { candidates } => Reply::ok(side.embedded.inventory(&candidates)),
         RunnerRequest::Release { key } => {
+            side.transcripts.unfollow(&key);
             side.untrack_key(&key);
             side.embedded.release(&key);
             Reply::ok(())
         }
         RunnerRequest::ForgetRun { run_id } => {
             side.embedded.forget_run(&run_id);
+            side.transcripts.unfollow_run(&run_id);
             side.end_sessions(Some(&run_id));
             let removed = side
                 .runs

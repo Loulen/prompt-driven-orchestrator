@@ -164,8 +164,8 @@ pub struct Runs {
     pub(crate) node_done_tail_gate_armed: Arc<AtomicBool>,
     /// Who has which Run open (API 0.12), by connection of the event stream.
     pub(crate) presences: std::sync::Mutex<crate::domain::presence::PresenceBook>,
-    /// How people name each live Run and its Nodes (API 0.37), kept by
-    /// [`AppendEvent`] from the Résumés.
+    /// How people name each Run of the log and its Nodes, archived ones
+    /// included (API 0.37, 0.48), kept by [`AppendEvent`] from the Résumés.
     pub(crate) run_names: Arc<RunNameBook>,
     /// The repository of each Run and whether it is archived (API 0.38),
     /// kept by [`AppendEvent`] from the Résumés.
@@ -286,7 +286,8 @@ impl Runs {
     }
 
     /// How people name the Run `run_id` and its Nodes (API 0.37), from
-    /// memory; `None` for a Run unknown, archived or forgotten.
+    /// memory, an archived Run included (0.48); `None` for a Run unknown or
+    /// forgotten.
     pub fn run_names(&self, run_id: &str) -> Option<pdo_extension_api::RunNames> {
         self.run_names.get(run_id)
     }

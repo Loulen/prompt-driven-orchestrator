@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046)). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046)). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks
@@ -39,7 +39,7 @@ default, and with no extension the daemon behaves as if none existed.
 | `session_env(launch)` (0.13) | at every launch of a session that makes an agent act or runs a script Node: a Node (the core asks this hook, never `node_env` directly), the Pipeline Manager, the library assistant; the first registered wins a name | `node_env` for a Node, none otherwise |
 | `session_preamble(launch)` (0.13) | at every launch of an agent session; texts follow in registration order | `node_preamble` for a Node, none otherwise |
 | `trigger_suspension(trigger)` (0.8) | at every read of a Trigger and every due tick; the first `Some` wins, a panic suspends nothing | not suspended |
-| `git_env(operation)` | at every network git operation the daemon runs for an Actor: the clone of a repository added by its URL, the fetch of New Run, the clone of a Source de skills, the fetch before a Trigger fires; and before a Trigger's guard runs (its dry-run included); the first registered wins a name | none: the daemon's credentials, a guard as before |
+| `git_env(operation)` | at every network git operation the daemon runs for an Actor: the clone of a repository added by its URL, the fetch of New Run, the clone of a Source de skills, the fetch before a Trigger fires; and before a Trigger's guard runs (its dry-run included); the first registered wins a name; since 0.47 the first `hint` given ends the message of a refusal, variables or not | none: the daemon's credentials, a guard as before |
 | `guard_ended(end)` | once a guard `git_env` was asked about has ended, whatever its end (passed, skipped, failed, timed out); in registration order, a panic is ignored | nothing |
 | `bug_report_destinations(actor)` (0.28) | each time the Bug report window opens, and before a report is sent; in registration order, a panic offers none | none |
 | `receive_bug_report(actor, report)` (0.28) | on a blocking thread, for a report sent to one of its destinations; `Err(reason)` reaches the sender, a panic is a failure | a failure |
@@ -338,11 +338,15 @@ core's mechanisms (amendment #34):
 - `run_names(run_id)` (0.37): how people name the Run and its Nodes, `RunNames { name, nodes }`:
   `name` is its display name (its `name`, else its Pipeline's name), `nodes` the name of every
   Node its pipeline names, by Node id (the `node_defs` of `GET /runs/<id>`; a Node without a name
-  is absent, show its id). `None` for a Run the core does not know, an archived Run and a
-  forgotten one: show the ids then. Synchronous and quick, from memory: the core loads the names
-  from the Résumés de Run before it serves and keeps them at each start, renaming and archiving of
-  a Run, before the event is announced. It asks no Actor: hiding a Run's name from who may not
-  read it (`run` × `read`) is the extension's job. A command line (`pdo ext <id> …`) names the Runs
+  is absent, show its id). An archived Run is named too (0.48), though `GET /runs` no longer lists
+  it: an extension names a Run it reads about long after its end. `None` only for a Run the core
+  does not know and a forgotten one: show the ids then. Synchronous and quick, from memory: the
+  core loads the names from the Résumés de Run before it serves and keeps them at each start,
+  renaming and archiving of a Run, before the event is announced; a forgotten Run's names are
+  dropped. The memory this holds is one entry per Run of the log, under 1 KiB each, measured on
+  the largest entry of a real instance (ADR-0125). It
+  asks no Actor: hiding a Run's name from who may not read it (`run` × `read`) is the extension's
+  job. A command line (`pdo ext <id> …`) names the Runs
   so, without the core's HTTP.
 - `run_worktree(run_id)` (0.38): where the files of the Run are, `RunWorktree { path, branch,
   present }`: `path` the absolute folder of the worktree of its primary repository (the one its
@@ -1059,8 +1063,10 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     [below](#a-run-that-waits-a-run-refused-046). The request carries the Run, its Projet, who starts it, whether it is
     sandboxed, since 0.46 the harness it runs on (`harness`: the one its Agent names, an inherited
     choice resolved through the Projet, the default of whoever starts it and the instance, as a
-    free node of the Run resolves it; a node pinned to another harness may still run on that one)
-    and, on a relaunch, the Runner that was lost (`relaunch_of`). Asked once per Run,
+    free node of the Run resolves it), since 0.47 every harness its nodes can launch
+    (`harnesses`: `harness` first, then each other one an agent node of its pipeline resolves to,
+    its own Agent or the harness it pins, once each, in name order; a Runner that lacks one would
+    interrupt that node at its launch; the Pipeline Manager, started on demand, resolves its own) and, on a relaunch, the Runner that was lost (`relaunch_of`). Asked once per Run,
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
     `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
@@ -1081,15 +1087,19 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
   its extensions; with none answering, it refuses to start. Only `manifest` is called there
   besides. The core reads `--root <dir>` (where Runs are cloned, `~/.pdo/runner` by default),
-  `--name <name>` and `--reconnect-ms <ms>`; every argument reaches the extension. When the link
-  closes (`FrameSink::closed`), `runner_transport` is asked again until a link opens or
-  `--reconnect-ms` runs out (10 minutes by default); the sessions keep running meanwhile, and are
+  `--name <name>`, `--reconnect-ms <ms>` and `--transcript-ms <ms>` (how often the transcript of
+  each live node is relayed to the daemon, 2 seconds by default); every argument reaches the
+  extension. When the link closes (`FrameSink::closed`), `runner_transport` is asked again until
+  a link opens or `--reconnect-ms` runs out (10 minutes by default); the sessions keep running meanwhile, and are
   ended when the process stops. Hand the frames you receive from a thread of your own.
 - **What a Runner sends is not trusted with the daemon's disk.** The daemon writes the files a
   Runner ships only under the Run's artifacts and its transcripts, never through a symbolic link.
 - **`RunnerFrame { protocol, body }`** is what travels. The extension carries it as it is (one
   JSON line per frame, for instance) and never reads `body`: both ends are the core's, and the
   core resends what must arrive (a node end, a completion) until the other end acknowledges it.
+  While a node runs, its transcript travels too, in compressed pieces, at most one per
+  `--transcript-ms` and per node: count it in the link's traffic. A Runner and a daemon of
+  different builds agree at the opening on what both speak; an older one relays nothing.
   `FrameLink::send` must not block for long; answer `Err(LinkDown)` when the link is down. The
   core never calls it from a worker of the daemon's tokio runtime while it waits for the reply
   on the same thread: a `send` that hands the frame to a task of that runtime (a writer task fed
@@ -1112,6 +1122,14 @@ What a Run on a provided Runner does differently:
   repository; the Runner clones it (and the secondary repositories at their pins) under its root
   and pushes again after every node. The credentials are those `git_env` gives the Run's creator
   (`clone` for the clones, `fetch` for the push and the fetch), and travel to the Runner.
+- **A refused clone refuses the Run (0.47).** When the remote refuses those credentials (the clone
+  of the Run's repository or of a secondary one, the push of its branch), the Run is not created:
+  `POST /runs` answers `409` `run_refused` as for a [refused Affectation](#a-run-that-waits-a-run-refused-046),
+  `refusal.code` `git_credentials_refused`, its reason naming whose credentials which host refused
+  while doing what (« the daemon's git credentials were refused for git.example.com while cloning
+  the secondary repository https://git.example.com/acme/lib.git »), its remedy the `hint` of
+  `git_env`, else the core's own. `pdo run create` exits `5`, a Trigger's fire is `refused`, the
+  provider is told to `forget` the Run.
 - **The daemon keeps a mirror.** Its own worktree of the Run, moved to the pushed branch after each
   node: the review, the diffs and the reads work as for any Run. The outputs and the `claude`
   transcript of a node come back with its end, so validation, the inspector and the cost read the
@@ -1208,6 +1226,11 @@ it). The clone captures its Actor's environment with the request: it runs in the
   the operation with « The credentials provided for <Actor> (<label>) were refused for <host> »,
   git's words after it; the daemon's own credentials are not tried. Without any, it reads « The
   daemon's git credentials were refused for <host> ». The Actor is its display name.
+- **The hint says what to do (0.47).** `GitEnv::hint` is the sentence that ends that message:
+  « … were refused for <host>: <git's words>. <hint> ». It is read whether or not the extension
+  gives variables, so a refusal of the daemon's own credentials can say, for instance, where to
+  store a token. The first extension, in registration order, that gives a non-blank one wins;
+  without any, the message ends with git's words, as before.
 
 With no extension answering, git runs with the daemon's credentials as before. The update of PDO
 and the `docker pull` of the sandbox image never ask: they are the instance's.

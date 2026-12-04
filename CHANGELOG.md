@@ -29,6 +29,48 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - The runner contract speaks protocol 3 (the purge of the caches, the disk report with the
   heartbeat) and still 2: a `pdo runner` of the previous version links and does without them.
 
+## 2.112.0
+
+- Extensions (API 0.48): `Host::run_names(run_id)` names an archived Run too, though `GET /runs`
+  leaves it out; it answers `None` only for a Run the core does not know or forgot. A Run archived
+  before the upgrade is named as well, from its summary.
+  **Breaking** for an extension that read `None` as "archived": read the Run's status instead
+  (`GET /runs/<id>`). The memory this costs is one entry per Run of the log, under 1 KiB each.
+
+## 2.111.0
+
+- The cost of a Run on a provided Runner rises while its nodes run: `pdo run status`, the node
+  header and the cost cap of a loop read the transcript the Runner relays, a replayed message
+  counting once. The cost stays once the Run is done or the daemon restarted, and Stats count the
+  Run like one on the embedded Runner. `pi` sessions are relayed and shipped with the node's end
+  too. After a cut of the link, the daemon tells the Runner how much it holds, and the Runner
+  resends at once what went unanswered.
+- A loop whose cost cap you removed for a Run (`pdo run region <run> <region> --max-cost none`)
+  no longer shows the pipeline's cap in its corner, written without its dollar sign.
+
+## 2.110.0
+
+- The transcript of a node on a provided Runner reads while the node runs: the Transcript panel,
+  `pdo node transcript` and the search in a Run's transcripts show what the session wrote,
+  including while an interactive node waits for you, instead of nothing until the node ends.
+  The Runner relays what the transcript gains every 2 seconds (`pdo runner --transcript-ms`),
+  without a hole or a duplicate across a cut of its link; the node's end still brings the whole
+  transcript. A Runner or a daemon of an earlier version relays nothing, as before.
+
+## 2.109.0
+
+- A Run whose clone the remote refuses the credentials of, on a Runner an extension provides (its
+  repository, a secondary one, the push of its branch), is refused at its creation instead of
+  failing with an opaque `500` or `502`: `POST /runs` answers `409` `run_refused` with the host,
+  whose credentials it refused (the ones provided for the person, or the daemon's) and what to do,
+  `refusal.code` `git_credentials_refused`; `pdo run create` exits `5` and a Trigger's fire is
+  recorded refused. Nothing of the Run is created.
+- Extension API: `GitEnv::hint`, the sentence that ends the message of a refused git operation,
+  read even when the extension gives no variable; it is the remedy of a Run refused that way.
+  Without it, the message is unchanged.
+- Extension API: `AssignmentRequest::harnesses`, every harness the nodes of a Run can launch: its
+  own harness first, then the ones its agent nodes pin or name, once each.
+
 ## 2.108.2
 
 - "What's new": the **Update** button asks first whether the caller may apply an update. Refused,

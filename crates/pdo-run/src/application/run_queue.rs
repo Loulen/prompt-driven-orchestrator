@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use pdo_extension_api::{AssignmentRefusal, AssignmentRequest};
+use pdo_kernel::extension_host::GitRefusal;
 use pdo_runner::application::registry::Placed;
 use tracing::{info, warn};
 
@@ -28,15 +29,20 @@ use crate::domain::run_summary::RunSummary;
 use crate::domain::state::{RunState, RunStatus};
 use crate::Runs;
 
-/// The machine code of a creation refused by the Runner provider.
+/// The machine code of a refused creation: by the Runner provider, or by a
+/// remote that refused the credentials it needed.
 pub const RUN_REFUSED: &str = "run_refused";
+
+/// The `refusal.code` of a creation a remote refused the credentials of
+/// (CORE-444): its clone, the push of its branch.
+pub const GIT_CREDENTIALS_REFUSED: &str = "git_credentials_refused";
 
 /// The answer to a creation the provider refused: `409`, its sentence, its
 /// code, and the provider's own code, reason and remedy. Nothing of the Run
 /// exists yet.
 pub(crate) fn refused(run_id: &str, refusal: &AssignmentRefusal) -> Refusal {
     info!(
-        "run {run_id} refused by the Runner provider ({}): {}",
+        "run {run_id} refused ({}): {}",
         refusal.code, refusal.reason
     );
     (
@@ -50,6 +56,17 @@ pub(crate) fn refused(run_id: &str, refusal: &AssignmentRefusal) -> Refusal {
                 "remedy": refusal.remedy,
             },
         }),
+    )
+}
+
+/// The answer to a creation a remote refused the credentials of (CORE-444):
+/// the `409` of [`refused`], its code [`GIT_CREDENTIALS_REFUSED`], whose
+/// credentials which host refused and the remedy. Nothing of the Run exists.
+pub(crate) fn git_refused(run_id: &str, refusal: &GitRefusal) -> Refusal {
+    refused(
+        run_id,
+        &AssignmentRefusal::new(GIT_CREDENTIALS_REFUSED, &refusal.reason)
+            .with_remedy(&refusal.remedy),
     )
 }
 
@@ -159,11 +176,13 @@ impl Runs {
             return Departure::Left;
         };
         let repo = effective_repo_root(self, &state);
+        let harnesses =
+            crate::application::agent_chain::run_harnesses_of(self, run_id, &state).await;
         let request = AssignmentRequest::new(run_id)
             .in_project(self.run_project(run_id))
             .by(state.created_by.clone())
-            .waiting(true)
-            .on_harness(crate::application::agent_chain::run_harness_of(self, &state).await);
+            .waiting(true);
+        let request = harnesses.asked_in(request);
         let runners = self.runners().clone();
         let placed = {
             let (runners, repo) = (runners.clone(), repo.clone());
@@ -388,6 +407,23 @@ mod tests {
         assert_eq!(
             refused_sentence(&AssignmentRefusal::new("x", "nobody")),
             "The Run is refused: nobody"
+        );
+    }
+
+    #[test]
+    fn a_refused_clone_is_a_refused_run_naming_whose_credentials() {
+        let refusal = pdo_kernel::extension_host::GitCredentials::daemon()
+            .with_hint(Some("Store a token in your profile.".into()))
+            .refused_run("git.example.com", "cloning https://git.example.com/lib.git");
+        let (status, body) = git_refused("r1", &refusal);
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["code"], RUN_REFUSED);
+        assert_eq!(body["refusal"]["code"], GIT_CREDENTIALS_REFUSED);
+        assert_eq!(
+            body["error"],
+            "The Run is refused: the daemon's git credentials were refused for \
+             git.example.com while cloning https://git.example.com/lib.git. \
+             Store a token in your profile."
         );
     }
 

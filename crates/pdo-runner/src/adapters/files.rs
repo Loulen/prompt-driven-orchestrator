@@ -15,7 +15,7 @@ use crate::domain::contract::FileBlob;
 
 /// A file larger than this is not shipped (logged): the link carries a Run's
 /// texts, not its build products.
-const MAX_SHIPPED_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_SHIPPED_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Every file under `dir` (recursively), as blobs whose path is relative to
 /// `root`. A symbolic link travels as one, `overwrite` says whether the
@@ -123,11 +123,9 @@ pub fn collect_dereferenced(root: &Path, path: &Path) -> Vec<FileBlob> {
 /// A file as one compressed blob named `name`.
 pub fn gzip_blob(path: &Path, name: &str) -> Option<FileBlob> {
     let bytes = std::fs::read(path).ok()?;
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    encoder.write_all(&bytes).ok()?;
     Some(FileBlob {
         path: name.to_string(),
-        bytes: encoder.finish().ok()?,
+        bytes: gzip(&bytes),
         gzip: true,
         link: None,
         overwrite: true,
@@ -197,26 +195,41 @@ pub fn write_confined(root: &Path, within: &Path, blobs: &[FileBlob]) -> anyhow:
         .cloned()
         .collect();
     for blob in &blobs {
-        let rel = safe_relative(&blob.path)?;
-        if !rel.starts_with(within) {
+        if !safe_relative(&blob.path)?.starts_with(within) {
             bail!(
                 "refusing a file a Runner shipped outside {}: {}",
                 within.display(),
                 blob.path
             );
         }
-        let mut at = root.to_path_buf();
-        for component in rel.components() {
-            at.push(component);
-            if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
-                bail!(
-                    "refusing to write through the link {} a Runner shipped into",
-                    at.display()
-                );
-            }
-        }
+        confined(root, &blob.path)?;
     }
     write_all(root, &blobs)
+}
+
+/// `rel` under `root`, refused when it escapes `root` or passes through a
+/// symbolic link: where a Runner may write in the daemon's disk.
+pub(crate) fn confined(root: &Path, rel: &str) -> anyhow::Result<PathBuf> {
+    let rel = safe_relative(rel)?;
+    let mut at = root.to_path_buf();
+    for component in rel.components() {
+        at.push(component);
+        if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+            bail!(
+                "refusing to write through the link {} a Runner named",
+                at.display()
+            );
+        }
+    }
+    Ok(at)
+}
+
+/// `bytes` gzip-compressed.
+pub fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    // Writing into a Vec does not fail.
+    let _ = encoder.write_all(bytes);
+    encoder.finish().unwrap_or_default()
 }
 
 /// A path the other end named, relative and never above its root.

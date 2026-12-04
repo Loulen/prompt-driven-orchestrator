@@ -53,6 +53,9 @@
 //!   a child process, cloning under `<dir>/runner-root`, with the demo
 //!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
 //!   the embedded Runner. Kill the child (`pgrep -f runner_child`) to lose it.
+//!   `POST /ext/test/runners/test-runner/cut {"cut": true}` cuts its link
+//!   (frames dropped both ways, the link kept open), `{"cut": false}`
+//!   restores it.
 //!   Unset, every Run stays on the embedded Runner.
 //!   Set or not (API 0.46), `PUT /ext/test/runners {"answer": "wait"}` has
 //!   every new Run wait for a Runner, `{"answer": "refuse", "reason": …,

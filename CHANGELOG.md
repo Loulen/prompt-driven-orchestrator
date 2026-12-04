@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.118.0
 
 - New Run closes as soon as a Run on a provided Runner is assigned. Its row in the Runs list says
   "Preparing on <Runner> · cloning…", and its page shows a preparation banner (its Runner and

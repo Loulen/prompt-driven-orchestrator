@@ -475,6 +475,9 @@ async fn a_runner_lost_mid_node_interrupts_it_and_its_relaunch_restarts_from_the
     assert_eq!(last.relaunch_of.unwrap().as_str(), RUNNER);
     // With the harness the Run runs on, as at its creation (CORE-432).
     assert_eq!(last.harness.as_deref(), Some("claude"));
+    // And the nodes of each other harness, as at its creation (API 0.51).
+    let first = f.control.runners.requests().first().cloned().unwrap();
+    assert_eq!(last.harness_nodes, first.harness_nodes);
     let assigned: Vec<Value> = events(&f.daemon, &run_id)
         .await
         .into_iter()

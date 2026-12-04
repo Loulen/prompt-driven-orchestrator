@@ -9,7 +9,12 @@
 //! - a fired Trigger: the harness it stores;
 //! - a waiting Run asked again: the same harness;
 //! - every harness the Run can launch (CORE-444): its own, then those its
-//!   agent nodes pin or name, once each.
+//!   agent nodes pin or name, once each;
+//! - the nodes that run on each harness but the Run's (API 0.51);
+//! - the same harnesses and nodes, previewed by an extension before the Run
+//!   exists (`Host::pipeline_harnesses`, API 0.51): resolved for its caller,
+//!   the Projet, the Défaut of that caller and the agentic profiles
+//!   included, refused where the caller may not read.
 
 use std::path::Path;
 use std::process::Command;
@@ -20,7 +25,7 @@ use serde_json::{json, Value};
 use crate::common::{ensure_pdo_on_path, TestDaemon};
 use crate::provided_runner::{script, seed, Fixture, PIPELINE, YAML};
 use crate::test_extension::runners::Answer;
-use crate::test_extension::{Refusal, TestExtension};
+use crate::test_extension::{Refusal, TestExtension, ACTOR_HEADER};
 
 /// `start → free → pinned → custom → end`: three agents, the second pinned
 /// to `opencode`, the third naming `pi` as its own Agent.
@@ -66,8 +71,12 @@ edges:
 "#;
 
 async fn full_runners(root: &Path) -> Fixture {
+    full_runners_refusing(root, Refusal::Nothing).await
+}
+
+async fn full_runners_refusing(root: &Path, refusal: Refusal) -> Fixture {
     ensure_pdo_on_path();
-    let (extension, control) = TestExtension::new(Refusal::Nothing);
+    let (extension, control) = TestExtension::new(refusal);
     control.runners.answer(Answer::Wait);
     let daemon = TestDaemon::spawn_at_with_extensions(root, extension.boxed())
         .await
@@ -320,6 +329,11 @@ async fn the_affectation_carries_every_harness_the_pipeline_can_launch() {
         .find(|r| r.waiting && r.run_id == inherited)
         .unwrap();
     assert_eq!(again.harnesses, ["claude", "opencode", "pi"]);
+    assert_eq!(
+        serde_json::to_value(again.harness_nodes).unwrap(),
+        pinned_nodes(),
+        "asked again with the same nodes"
+    );
 
     // The journal a person reads while the daemon runs.
     let journal = f.daemon.get_json("/ext/test/runners/requests").await;
@@ -330,4 +344,244 @@ async fn the_affectation_carries_every_harness_the_pipeline_can_launch() {
         .find(|r| r["run_id"] == inherited)
         .unwrap();
     assert_eq!(first["harnesses"], json!(["claude", "opencode", "pi"]));
+    assert_eq!(first["harness_nodes"], pinned_nodes(), "{first:#}");
+}
+
+/// The nodes of [`PINNED_YAML`] off a Run on `claude`, as the wire names
+/// them.
+fn pinned_nodes() -> Value {
+    json!({
+        "opencode": [{ "id": "pinned", "name": "pinned" }],
+        "pi": [{ "id": "custom", "name": "custom" }],
+    })
+}
+
+/// The nodes that run on each harness but the Run's, in the last
+/// Affectation asked for `run_id`, as the wire names them.
+fn asked_nodes(f: &Fixture, run_id: &str) -> Value {
+    f.control
+        .runners
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|r| r.run_id == run_id)
+        .map(|r| serde_json::to_value(r.harness_nodes).unwrap())
+        .unwrap_or(Value::Null)
+}
+
+/// A seeded root with [`PINNED_YAML`].
+fn pinned_root() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    seed(
+        PINNED_YAML,
+        vec![
+            ("free", "do it".to_string()),
+            ("pinned", "do it".to_string()),
+            ("custom", "do it".to_string()),
+        ],
+    )(root.path())
+    .unwrap();
+    root
+}
+
+/// `method path` as the caller `actor` (`None`: the local operator): its
+/// status and JSON body.
+async fn call(
+    f: &Fixture,
+    method: reqwest::Method,
+    path: &str,
+    actor: Option<&str>,
+    body: Value,
+) -> (u16, Value) {
+    let mut request = reqwest::Client::new()
+        .request(method, format!("{}{path}", f.daemon.url()))
+        .json(&body);
+    if let Some(actor) = actor {
+        request = request.header(ACTOR_HEADER, actor);
+    }
+    let resp = request.send().await.unwrap();
+    let status = resp.status().as_u16();
+    (status, resp.json().await.unwrap_or(Value::Null))
+}
+
+/// The preview `body` asks for, as `actor`, through the test extension's
+/// `Host::pipeline_harnesses`.
+async fn preview(f: &Fixture, actor: Option<&str>, body: Value) -> (u16, Value) {
+    call(
+        f,
+        reqwest::Method::POST,
+        "/ext/test/pipeline-harnesses",
+        actor,
+        body,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_affectation_names_the_nodes_of_each_other_harness() {
+    let root = pinned_root();
+    let f = full_runners(root.path()).await;
+
+    let inherited = post_run(&f, root.path(), json!({})).await;
+    assert_eq!(asked_nodes(&f, &inherited), pinned_nodes());
+
+    // The node pinned to the Run's own harness is not named.
+    let named = post_run(&f, root.path(), json!({ "harness": "opencode" })).await;
+    assert_eq!(
+        asked_nodes(&f, &named),
+        json!({ "pi": [{ "id": "custom", "name": "custom" }] })
+    );
+}
+
+#[tokio::test]
+async fn an_extension_previews_the_harnesses_a_pipeline_would_launch() {
+    let root = pinned_root();
+    let f = full_runners(root.path()).await;
+
+    // What the Affectation of the Run would carry, nothing created.
+    let (status, read) = preview(&f, None, json!({ "pipeline_id": PIPELINE })).await;
+    assert_eq!(status, 200, "{read}");
+    assert_eq!(read["harness"], "claude");
+    assert_eq!(read["harnesses"], json!(["claude", "opencode", "pi"]));
+    assert_eq!(read["harness_nodes"], pinned_nodes());
+    assert!(f.control.runners.requests().is_empty(), "nothing asked");
+    let created = post_run(&f, root.path(), json!({})).await;
+    assert_eq!(asked_nodes(&f, &created), read["harness_nodes"]);
+    assert_eq!(asked_harnesses(&f, &created), ["claude", "opencode", "pi"]);
+
+    // The harness a creation names.
+    let (_, read) = preview(
+        &f,
+        None,
+        json!({ "pipeline_id": PIPELINE, "harness": "opencode" }),
+    )
+    .await;
+    assert_eq!(read["harnesses"], json!(["opencode", "pi"]));
+    assert_eq!(
+        read["harness_nodes"],
+        json!({ "pi": [{ "id": "custom", "name": "custom" }] })
+    );
+
+    // A profile the creation names, read from the profiles.
+    let (status, profile) = call(
+        &f,
+        reqwest::Method::POST,
+        "/settings/agent-profiles",
+        None,
+        json!({ "name": "Copilot", "harness": "copilot" }),
+    )
+    .await;
+    assert_eq!(status, 201, "{profile}");
+    let profile = profile["id"].as_str().unwrap().to_string();
+    let choice = json!({ "mode": "profile", "profile_id": profile });
+    let (_, read) = preview(
+        &f,
+        None,
+        json!({ "pipeline_id": PIPELINE, "agent_choice": choice }),
+    )
+    .await;
+    assert_eq!(read["harness"], "copilot", "{read}");
+    assert_eq!(read["harnesses"], json!(["copilot", "opencode", "pi"]));
+
+    // The Défaut of the caller, and of nobody else.
+    let (status, body) = call(
+        &f,
+        reqwest::Method::PUT,
+        "/actors/me/agent-default",
+        Some("bob"),
+        json!({ "profile_id": profile }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let (_, read) = preview(&f, Some("bob"), json!({ "pipeline_id": PIPELINE })).await;
+    assert_eq!(read["harness"], "copilot", "{read}");
+    let (_, read) = preview(&f, Some("alice"), json!({ "pipeline_id": PIPELINE })).await;
+    assert_eq!(read["harness"], "claude", "{read}");
+
+    // The Projet's Agent, over the Défaut of the caller.
+    let (status, project) = call(
+        &f,
+        reqwest::Method::POST,
+        "/projects",
+        None,
+        json!({ "name": "Product" }),
+    )
+    .await;
+    assert_eq!(status, 201, "{project}");
+    let project = project["id"].as_str().unwrap().to_string();
+    let (status, body) = call(
+        &f,
+        reqwest::Method::PATCH,
+        &format!("/projects/{project}"),
+        None,
+        json!({ "agent_choice": { "mode": "custom", "harness": "pi" } }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let (_, read) = preview(
+        &f,
+        Some("bob"),
+        json!({ "pipeline_id": PIPELINE, "project_id": project }),
+    )
+    .await;
+    assert_eq!(read["harness"], "pi", "{read}");
+    assert_eq!(read["harnesses"], json!(["pi", "opencode"]));
+    assert_eq!(
+        read["harness_nodes"],
+        json!({ "opencode": [{ "id": "pinned", "name": "pinned" }] })
+    );
+
+    // What does not exist, and what leaves the library.
+    for (body, error) in [
+        (json!({ "pipeline_id": "nope" }), "pipeline not found: nope"),
+        (
+            json!({ "pipeline_id": "../two-on-runner" }),
+            "pipeline not found: ../two-on-runner",
+        ),
+        (
+            json!({ "pipeline_id": PIPELINE, "project_id": "prj-nope" }),
+            "project not found: prj-nope",
+        ),
+    ] {
+        let (status, read) = preview(&f, None, body).await;
+        assert_eq!((status, read["error"].as_str()), (404, Some(error)));
+    }
+    let (status, _) = preview(&f, None, json!({ "pipeline_id": " " })).await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn a_preview_refuses_what_its_caller_may_not_read() {
+    let root = pinned_root();
+    let refusal =
+        Refusal::parse("pipeline:read~bob,pipeline:read~carol?,project:read~dave?").unwrap();
+    let f = full_runners_refusing(root.path(), refusal).await;
+
+    let (status, read) = preview(&f, Some("bob"), json!({ "pipeline_id": PIPELINE })).await;
+    assert_eq!(status, 403, "{read}");
+    // A concealed refusal reads as a pipeline that does not exist.
+    let (status, read) = preview(&f, Some("carol"), json!({ "pipeline_id": PIPELINE })).await;
+    assert_eq!(
+        (status, read["error"].as_str()),
+        (404, Some("pipeline not found: two-on-runner"))
+    );
+
+    let (status, project) = call(
+        &f,
+        reqwest::Method::POST,
+        "/projects",
+        None,
+        json!({ "name": "Product" }),
+    )
+    .await;
+    assert_eq!(status, 201, "{project}");
+    let project = project["id"].as_str().unwrap().to_string();
+    let body = json!({ "pipeline_id": PIPELINE, "project_id": project });
+    let (status, read) = preview(&f, Some("dave"), body.clone()).await;
+    assert_eq!(
+        (status, read["error"].as_str()),
+        (404, Some(format!("project not found: {project}").as_str()))
+    );
+    let (status, read) = preview(&f, Some("alice"), body).await;
+    assert_eq!(status, 200, "{read}");
 }

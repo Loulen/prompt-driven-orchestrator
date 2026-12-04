@@ -2,9 +2,13 @@
 //! sees a Run as people do (API 0.12): who has it open, what it cost,
 //! (API 0.36) the Projet it was launched in, (API 0.37) how it and its
 //! Nodes are named, (API 0.38) where its worktree is, and its État de
-//! fusion.
+//! fusion. And (API 0.51) the harnesses a pipeline would launch, read before
+//! its Run exists.
 
-use pdo_extension_api::{Presence, RunCostRead, RunMergeStateRead, RunNames, RunWorktree};
+use pdo_extension_api::{
+    Actor, HarnessesQuery, HarnessesUnread, PipelineHarnessesRead, Presence, RunCostRead,
+    RunMergeStateRead, RunNames, RunWorktree,
+};
 
 use super::Extensions;
 
@@ -36,6 +40,12 @@ pub trait RunViews: Send + Sync {
     /// 0.38), from memory and one look at the disk; absent for an archived
     /// Run, `None` for a Run the daemon does not know or forgot.
     fn run_worktree(&self, run_id: &str) -> Option<RunWorktree>;
+
+    /// The harnesses the Run `query` describes would launch, resolved for
+    /// `actor` (API 0.51), or why they are not read. By default, `503`.
+    fn pipeline_harnesses(&self, _actor: Actor, _query: HarnessesQuery) -> PipelineHarnessesRead {
+        HarnessesUnread::unavailable("the daemon resolves no pipeline").into_read()
+    }
 }
 
 impl Extensions {

@@ -396,20 +396,44 @@ async fn daemon_at(root: &std::path::Path, runner: &std::path::Path) -> (TestDae
     (daemon, control)
 }
 
+/// A daemon over `root` on a runtime of its own, which a restart shuts down
+/// whole: its background loops die with it, as with the process of a daemon.
+/// Dropping the daemon alone stops only its server, and its loops, left
+/// running in the test's process on the same `root`, would still act on the
+/// Run the next daemon resumed.
+fn daemon_on_its_own_runtime(
+    root: &std::path::Path,
+    runner: &std::path::Path,
+) -> (tokio::runtime::Runtime, TestDaemon, Control) {
+    let (root, runner) = (root.to_path_buf(), runner.to_path_buf());
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (daemon, control) = runtime.block_on(daemon_at(&root, &runner));
+        (runtime, daemon, control)
+    })
+    .join()
+    .unwrap()
+}
+
 #[tokio::test]
 async fn a_restart_during_the_preparation_resumes_it() {
     let root = tempfile::tempdir().unwrap();
     seed(YAML, vec![("a", script("a")), ("b", script("b"))])(root.path()).unwrap();
     let (machine_a, machine_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let (daemon, first_runner) = daemon_at(root.path(), machine_a.path()).await;
+    let (first_runtime, daemon, first_runner) =
+        daemon_on_its_own_runtime(root.path(), machine_a.path());
     // A clone that outlasts the first daemon; its Runner process stays, as
     // a machine the daemon no longer talks to.
     first_runner.runners.clone_as(60_000, None);
     let run_id = preparing_run_on(&daemon, &root.path().to_string_lossy()).await;
-    // The first daemon's preparation never hears back: its task, which this
-    // test process keeps, can neither fail the Run nor take its branch back.
+    // The first daemon's preparation never hears back, and the daemon stops:
+    // its tasks can neither fail the Run nor take its branch back.
     first_runner.runners.cut(RUNNER, true);
     drop(daemon);
+    first_runtime.shutdown_background();
 
     // The next daemon resumes the preparation, on a Runner of its own (its
     // own disk: the first one may still be cloning on its own).

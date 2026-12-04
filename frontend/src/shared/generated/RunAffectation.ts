@@ -19,4 +19,11 @@ runner_name?: string,
 /**
  * Where that Runner cloned the Run (its workspace root).
  */
-runner_workspace?: string, };
+runner_workspace?: string, 
+/**
+ * When a Run that waited for a Runner (API 0.46) left the queue and
+ * started: its execution runs from here, its `started_at` staying the
+ * moment it was created. Absent for a Run that never waited, and for one
+ * that is still waiting or was stopped while it waited.
+ */
+left_queue_at?: string, };

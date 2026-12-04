@@ -5,6 +5,15 @@
 //!   Run is assigned to the Runner [`RUNNER`] (a relaunch to the Runner the
 //!   test says, [`RunnerSetup::relaunch_to`]); otherwise to the embedded one.
 //!   Every request is recorded ([`Runners::requests`]).
+//! - **Full or refusing** (API 0.46): [`Runners::answer`] has it answer
+//!   [`Answer::Wait`] (every Runner full) or [`Answer::Refuse`] (nobody can
+//!   carry the Run) to every new Run, sandboxed or not, enabled or not;
+//!   [`Runners::place_freed`] signals a place through its
+//!   `Host::runner_place_freed`. `PUT /ext/test/runners {"answer": "runner" |
+//!   "wait" | "refuse", "reason"?, "remedy"?}` and `POST
+//!   /ext/test/runners/place-freed` do the same while a daemon runs; `GET
+//!   /ext/test/runners/requests` lists the requests it was asked, with the
+//!   harness of each (API 0.46).
 //! - **`open_link`**: spawns that Runner — `pdo runner` in a **child process**
 //!   (this test binary, re-run on [`runner_child`] alone, which calls
 //!   `pdo::main_from(["pdo", "runner", …])` with the test extension) — and
@@ -31,9 +40,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pdo::extension_api::axum::routing::{get, post, put};
+use pdo::extension_api::axum::{Json, Router};
 use pdo::extension_api::{
-    Assignment, AssignmentRequest, FrameLink, FrameSink, Host, LinkDown, RunnerFrame, RunnerId,
-    RunnerModeArgs, RunnerProvider,
+    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, Host, LinkDown,
+    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider,
 };
 
 use super::{Refusal, TestExtension};
@@ -81,6 +92,42 @@ impl RunnerSetup {
     }
 }
 
+/// What the provider answers to a new Run (API 0.46).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Answer {
+    /// As before: [`RUNNER`] once enabled, else the embedded Runner.
+    #[default]
+    Runner,
+    /// Every Runner is full: the Run waits.
+    Wait,
+    /// Nobody can carry the Run: it is refused with this refusal.
+    Refuse(AssignmentRefusal),
+}
+
+impl Answer {
+    /// The answer named `wait`, `refuse` (with its reason, a default one
+    /// otherwise, and its remedy) or anything else for [`Answer::Runner`].
+    pub fn named(name: &str, reason: Option<&str>, remedy: Option<&str>) -> Self {
+        match name {
+            "wait" => Answer::Wait,
+            "refuse" => {
+                let refusal = AssignmentRefusal::new(
+                    REFUSAL_CODE,
+                    reason.unwrap_or("no test Runner carries this Run"),
+                );
+                Answer::Refuse(match remedy {
+                    Some(remedy) => refusal.with_remedy(remedy),
+                    None => refusal,
+                })
+            }
+            _ => Answer::Runner,
+        }
+    }
+}
+
+/// The code of the test extension's refusals.
+pub const REFUSAL_CODE: &str = "test_no_runner";
+
 struct Spawned {
     child: Arc<Mutex<Child>>,
     cut: Arc<AtomicBool>,
@@ -94,9 +141,23 @@ pub struct Runners {
     forgotten: Arc<Mutex<Vec<String>>>,
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
+    answer: Arc<Mutex<Answer>>,
 }
 
 impl Runners {
+    /// What the provider answers from now on to every new Run, and to every
+    /// waiting Run asked again.
+    pub fn answer(&self, answer: Answer) {
+        *self.answer.lock().unwrap() = answer;
+    }
+
+    /// Signal that a place may have freed (`Host::runner_place_freed`).
+    pub fn place_freed(&self) {
+        if let Some(host) = self.host.lock().unwrap().clone() {
+            host.runner_place_freed();
+        }
+    }
+
     /// Assign every Run to [`RUNNER`], started as `setup` says.
     pub fn enable(&self, setup: RunnerSetup) {
         *self.setup.lock().unwrap() = Some(setup);
@@ -148,6 +209,11 @@ struct Provider(Runners);
 impl RunnerProvider for Provider {
     fn assign(&self, request: &AssignmentRequest) -> Assignment {
         self.0.requests.lock().unwrap().push(request.clone());
+        match self.0.answer.lock().unwrap().clone() {
+            Answer::Runner => {}
+            Answer::Wait => return Assignment::Wait,
+            Answer::Refuse(refusal) => return Assignment::Refused(refusal),
+        }
         let setup = self.0.setup.lock().unwrap().clone();
         match setup {
             None => Assignment::Embedded,
@@ -290,6 +356,51 @@ impl RunnerProvider for Provider {
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
     }
+}
+
+/// `PUT /ext/test/runners` sets what the provider answers; `POST
+/// /ext/test/runners/place-freed` signals a place.
+pub(super) fn routes(runners: Runners) -> Router {
+    let signal = runners.clone();
+    let journal = runners.clone();
+    Router::new()
+        .route(
+            "/runners/requests",
+            get(move || {
+                let asked: Vec<serde_json::Value> = journal
+                    .requests()
+                    .into_iter()
+                    .map(|r| {
+                        serde_json::json!({
+                            "run_id": r.run_id,
+                            "harness": r.harness,
+                            "waiting": r.waiting,
+                            "sandboxed": r.sandboxed,
+                            "relaunch_of": r.relaunch_of.map(|id| id.0),
+                        })
+                    })
+                    .collect();
+                async move { Json(asked) }
+            }),
+        )
+        .route(
+            "/runners",
+            put(move |Json(body): Json<serde_json::Value>| {
+                runners.answer(Answer::named(
+                    body["answer"].as_str().unwrap_or_default(),
+                    body["reason"].as_str(),
+                    body["remedy"].as_str(),
+                ));
+                async move { Json(body) }
+            }),
+        )
+        .route(
+            "/runners/place-freed",
+            post(move || {
+                signal.place_freed();
+                async move { Json(serde_json::json!({ "signalled": true })) }
+            }),
+        )
 }
 
 /// A link that writes from a task of the daemon's tokio runtime: `send` only

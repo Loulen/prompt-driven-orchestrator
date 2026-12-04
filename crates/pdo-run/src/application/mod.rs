@@ -80,6 +80,7 @@ pub mod retry_preview;
 pub mod run_id;
 pub mod run_pipeline;
 pub mod run_projects;
+pub mod run_queue;
 pub mod run_summary;
 pub mod run_worktrees;
 pub mod runner_events;

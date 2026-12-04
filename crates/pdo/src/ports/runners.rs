@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use pdo_extension_api::{Actor, GitOperation, GitOperationKind, RunnerId};
-use pdo_kernel::extension_host::{ExtensionHost, RunnerLosses};
+use pdo_kernel::extension_host::{ExtensionHost, RunnerSignals};
 use pdo_run::Runs;
 use pdo_runner::application::relay::{AgentApi, NetworkGit};
 use pdo_runner::application::BoxFuture;
@@ -104,30 +104,47 @@ impl NetworkGit for ExtensionGit {
     }
 }
 
-/// A Runner lost, as the extensions' `Host::runner_lost` says it: the Runs
-/// interrupt the nodes it held.
-/// Called from whatever thread the extension declares it on: the
-/// interruption runs on the daemon's runtime.
-pub(crate) struct RunsRunnerLosses {
+/// What a provider signals about its Runners, as the extensions' `Host` says
+/// it: a Runner lost (`runner_lost`), the Runs interrupt the nodes it held; a
+/// place freed (`runner_place_freed`), the waiting Runs are asked again.
+/// Called from whatever thread the extension signals on: the work runs on the
+/// daemon's runtime.
+pub(crate) struct RunsRunnerSignals {
     pub(crate) runs: Late<Runs>,
     pub(crate) runtime: Option<tokio::runtime::Handle>,
 }
 
-impl RunnerLosses for RunsRunnerLosses {
+impl RunsRunnerSignals {
+    fn runtime(&self) -> Option<tokio::runtime::Handle> {
+        self.runtime
+            .clone()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
+    }
+}
+
+impl RunnerSignals for RunsRunnerSignals {
     fn lost(&self, runner: &RunnerId, detail: &str) {
         let Ok(runs) = self.runs.get() else {
             return;
         };
         let (runner, detail) = (runner.clone(), detail.to_string());
-        match self
-            .runtime
-            .clone()
-            .or_else(|| tokio::runtime::Handle::try_current().ok())
-        {
+        match self.runtime() {
             Some(handle) => {
                 handle.spawn(async move { runs.runner_lost(&runner, &detail).await });
             }
             None => tracing::warn!("Runner `{runner}` lost outside the daemon's runtime"),
+        }
+    }
+
+    fn place_freed(&self) {
+        let Ok(runs) = self.runs.get() else {
+            return;
+        };
+        match self.runtime() {
+            Some(handle) => {
+                handle.spawn(async move { runs.walk_waiting_runs().await });
+            }
+            None => tracing::warn!("a Runner place freed outside the daemon's runtime"),
         }
     }
 }

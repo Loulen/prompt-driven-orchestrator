@@ -37,6 +37,7 @@ import {
   removeExampleTrigger,
 } from "./overviewPreparation";
 import {
+  ARCHIVED_SECTION,
   CLEANUP_MODAL,
   NEW_PIPELINE_BUTTON,
   NEW_RUN_BUTTON,
@@ -119,7 +120,7 @@ const APP_STEPS: TourStep[] = [
     title: "Archive this Run",
     body: (o) => {
       if (isArchived(o.app)) {
-        return "Archived: the worktree is gone and the row shows the archive icon. The outputs are still there to read.";
+        return "Archived: the worktree is gone and the Run moved to the Archived section. Its outputs are still there to read.";
       }
       if (o.present(CLEANUP_MODAL)) {
         return "Cleanup removes the Run's worktree and keeps its history and outputs. Skip leaves the Run as it is.";
@@ -135,6 +136,8 @@ const APP_STEPS: TourStep[] = [
       if (o.present(CLEANUP_MODAL)) return [CLEANUP_MODAL];
       const id = overviewRunId();
       if (!id) return [];
+      // Archived, the row left the list for the section Archived, folded or open.
+      if (isArchived(o.app)) return o.present(runRow(id)) ? [runRow(id)] : [ARCHIVED_SECTION];
       // Only this Run's menu: another row's Cleanup would archive the wrong Run.
       return o.present(cleanupItem(id)) ? [cleanupItem(id)] : [runRow(id)];
     },
@@ -147,7 +150,7 @@ const APP_STEPS: TourStep[] = [
     targetTimeoutMs: READING_TIMEOUT_MS,
     skippable: true,
     advanceHint: "advances once the Run is archived",
-    // Once archived the card stops for a Next: the archive icon is the thing to see.
+    // Once archived the card stops for a Next: the row in the Archived section is the thing to see.
     confirm: (o) => isArchived(o.app),
     done: (o) => isArchived(o.app),
   },

@@ -162,6 +162,7 @@ fn status_slug(status: &RunStatus) -> &'static str {
         RunStatus::Halted => "halted",
         RunStatus::Paused => "paused",
         RunStatus::Archived => "archived",
+        RunStatus::WaitingForRunner => "waiting_for_runner",
     }
 }
 

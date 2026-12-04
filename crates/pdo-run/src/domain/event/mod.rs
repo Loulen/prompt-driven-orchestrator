@@ -176,6 +176,13 @@ pub enum EventKind {
     /// written before Affectations existed: those read as embedded. Wire
     /// form: `"run_assigned"`.
     RunAssigned,
+    /// The Run waits for a Runner (API 0.46): its provider answered
+    /// `Assignment::Wait` at its creation. Appended right after its
+    /// `RunStarted`, before anything of it starts. Projects
+    /// `RunStatus::WaitingForRunner`; the next `RunAssigned` (the Run leaves
+    /// the queue for a Runner, `runner: null` for the embedded one) projects
+    /// `Running` again. No payload. Wire form: `"run_waiting_for_runner"`.
+    RunWaitingForRunner,
     /// Informational (#410): a sandboxed Run's image is being prepared (pull/build)
     /// at the head of the detached prep task, before the first session spawns. Emitted
     /// only on the create path and only when the resolved mode is `full`/`minimal` (the

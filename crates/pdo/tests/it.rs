@@ -131,8 +131,15 @@ mod provided_runner_creation;
 mod provided_runner_deaths;
 
 // A push the remote refuses at a node's delivery names the push (CORE-405).
+#[path = "provided_runner_queue.rs"]
+mod provided_runner_queue;
+
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
+
+// The Affectation is asked with the harness the Run runs on (CORE-432).
+#[path = "provided_runner_harness.rs"]
+mod provided_runner_harness;
 
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).

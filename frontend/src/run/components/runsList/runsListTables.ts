@@ -9,6 +9,7 @@ export const STATUS_STYLES: Record<RunStatus, { dot: string; ring: string }> = {
   halted: { dot: "bg-st-blocked", ring: "border-st-blocked" },
   paused: { dot: "bg-st-blocked", ring: "border-st-blocked" },
   archived: { dot: "bg-st-skipped", ring: "border-st-skipped" },
+  waiting_for_runner: { dot: "bg-st-skipped", ring: "border-st-skipped" },
 };
 
 /** Runs whose bulk-Retry is valid (mirror of the per-row `canRetryAll`). */

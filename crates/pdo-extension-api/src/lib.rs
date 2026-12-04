@@ -126,8 +126,8 @@ pub use run_view::{
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
 pub use runner::{
-    Assignment, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame, RunnerId,
-    RunnerModeArgs, RunnerProvider,
+    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame,
+    RunnerId, RunnerModeArgs, RunnerProvider,
 };
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
@@ -182,5 +182,9 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// on the wire, `UiContribution::hidden_by_default`; 0.41 only added the
 /// Runners an extension provides: `Extension::runner_provider`,
 /// `Extension::runner_transport`, `Host::runner_lost` and the types of
-/// the [`RunnerProvider`] seam).
+/// the [`RunnerProvider`] seam; 0.46 only added the waiting and the refusal of
+/// an Affectation: `Assignment::Wait`, `Assignment::Refused`,
+/// `AssignmentRefusal`, `AssignmentRequest::waiting`,
+/// `AssignmentRequest::harness` and `Host::runner_place_freed`, which break
+/// only a provider matching `Assignment` exhaustively).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

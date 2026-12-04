@@ -316,7 +316,7 @@ impl Host for ExtensionHostOf {
         let losses = self
             .registry
             .upgrade()
-            .and_then(|registry| registry.runner_losses.get().cloned());
+            .and_then(|registry| registry.runner_signals.get().cloned());
         match losses {
             Some(losses) => losses.lost(runner, detail),
             None => tracing::warn!(
@@ -324,6 +324,18 @@ impl Host for ExtensionHostOf {
                  wired its Runs: nothing to interrupt",
                 self.id
             ),
+        }
+    }
+
+    fn runner_place_freed(&self) {
+        let signals = self
+            .registry
+            .upgrade()
+            .and_then(|registry| registry.runner_signals.get().cloned());
+        // Before the daemon wired its Runs, nothing waits yet: its start
+        // walks the waiting Runs anyway.
+        if let Some(signals) = signals {
+            signals.place_freed();
         }
     }
 }

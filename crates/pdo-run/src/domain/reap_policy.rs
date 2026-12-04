@@ -117,6 +117,7 @@ impl ReapPolicy {
             RunStatus::Running
             | RunStatus::AwaitingUser
             | RunStatus::Paused
+            | RunStatus::WaitingForRunner
             | RunStatus::Archived => return None,
         };
 

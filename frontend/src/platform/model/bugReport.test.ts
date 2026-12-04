@@ -139,6 +139,15 @@ describe("runDetails", () => {
     );
   });
 
+  it("counts a Run that waited for a Runner from its start, and a Run that never started for nothing", () => {
+    expect(runDetails(run({ left_queue_at: "2026-11-20T11:00:00Z" }), NOW)).toMatch(
+      /^Run 20261120-100000-abcd · nightly · failed · 30m 0s$/m,
+    );
+    expect(runDetails(run({ status: "halted", never_had_a_runner: true, failure_reason: undefined }), NOW)).toMatch(
+      /^Run 20261120-100000-abcd · nightly · halted$/m,
+    );
+  });
+
   it("counts a live run up to now", () => {
     expect(runDetails(run({ status: "running", completed_at: null, failure_reason: undefined }), NOW)).toMatch(
       /^Run 20261120-100000-abcd · nightly · running · 2h 0m$/m,

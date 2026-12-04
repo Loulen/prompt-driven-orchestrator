@@ -145,7 +145,11 @@ impl Triggers {
             .await;
         let (outcome, reason, run_id) = match started {
             Ok(run_id) => ("fired", None, Some(run_id)),
-            Err(reason) => ("error", Some(reason), None),
+            Err(not) => (
+                if not.refused { "refused" } else { "error" },
+                Some(not.reason),
+                None,
+            ),
         };
         FireRecord {
             outcome: outcome.to_string(),

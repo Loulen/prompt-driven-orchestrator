@@ -99,3 +99,34 @@ pub async fn resolve_outside_run(
     let coarse = CoarseTiers::read(runs, project, actor).await;
     coarse.resolve(&coarse.tiers())
 }
+
+/// The harness a Run runs on (CORE-432), node tiers aside: its own Agent,
+/// else the Projet's, the Défaut of its author, the instance's — as a free
+/// node of the Run resolves it. What its Affectation is asked with.
+pub async fn run_harness(
+    runs: &Runs,
+    project: Option<&str>,
+    author: Option<&Actor>,
+    choice: Option<&AgentChoice>,
+    harness: Option<&str>,
+) -> String {
+    let coarse = CoarseTiers::read(runs, project, author).await;
+    let tiers = agent_choice::Tiers {
+        run_choice: choice,
+        run_harness: harness.map(str::trim),
+        ..coarse.tiers()
+    };
+    coarse.resolve(&tiers).combo.harness
+}
+
+/// [`run_harness`] of a Run already created, from what its `RunStarted` froze.
+pub async fn run_harness_of(runs: &Runs, run: &RunState) -> String {
+    run_harness(
+        runs,
+        run.project_id.as_deref(),
+        author_of(run),
+        run.agent_choice.as_ref(),
+        run.harness.as_deref(),
+    )
+    .await
+}

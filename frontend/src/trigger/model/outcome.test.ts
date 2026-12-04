@@ -16,6 +16,12 @@ describe("trigger outcome model", () => {
     expect(outcomeTone(null)).toBeNull();
   });
 
+  it("draws a fire whose Run the Runner provider refused in red, named « Refused »", () => {
+    expect(outcomeTone("refused")).toBe("failed");
+    expect(outcomeDot("refused")).toBe("bg-st-failed");
+    expect(lastOutcomeTooltip({ last_outcome: "refused", last_fired_at: undefined })).toBe("Last outcome: Refused\nNever fired");
+  });
+
   it("says when a Trigger never fired", () => {
     expect(lastOutcomeTooltip({ last_outcome: undefined } as Trigger)).toBe("Never fired");
   });

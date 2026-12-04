@@ -99,6 +99,46 @@ describe("the delta of a shared draft", () => {
     expect(nodes[2].name).toBe("B2");
   });
 
+  it("tells apart two equal elements of a list by their place (CORE-435)", () => {
+    // A merged segment can leave two equal waypoints on an edge.
+    const edge = (waypoints: Json[]): Obj => ({
+      source: { node: "a", port: "spec" },
+      target: { node: "b", port: "spec" },
+      mode: "manual",
+      waypoints,
+    });
+    const traced = { ...base, edges: [edge([{ x: 0, y: 0 }, { x: 0, y: 40 }, { x: 80, y: 40 }])] };
+    const merged = { ...base, edges: [edge([{ x: 0, y: 0 }, { x: 0, y: 40 }, { x: 0, y: 40 }])] };
+    const moved = { ...base, edges: [edge([{ x: 0, y: 0 }, { x: 0, y: 40 }, { x: 0, y: 80 }])] };
+    const doc = docWith(traced);
+    edit(doc, traced, merged);
+    expect(canonical(doc.getMap("pipeline").toJSON() as Json)).toBe(canonical(merged));
+    edit(doc, merged, moved);
+    expect(canonical(doc.getMap("pipeline").toJSON() as Json)).toBe(canonical(moved));
+  });
+
+  it("lands an edge's condition after its waypoints went through equal points (CORE-435)", () => {
+    const edge = (waypoints: Json[], extra: Obj = {}): Obj => ({
+      source: { node: "a", port: "spec" },
+      target: { node: "b", port: "spec" },
+      mode: "manual",
+      waypoints,
+      ...extra,
+    });
+    const traced = { ...base, edges: [edge([{ x: 0, y: 40 }, { x: 80, y: 40 }, { x: 80, y: 80 }])] };
+    const merged = { ...base, edges: [edge([{ x: 0, y: 40 }, { x: 0, y: 40 }, { x: 80, y: 80 }])] };
+    const reshaped = { ...base, edges: [edge([{ x: 0, y: 40 }, { x: 40, y: 40 }, { x: 80, y: 80 }])] };
+    const guarded = {
+      ...base,
+      edges: [edge([{ x: 0, y: 40 }, { x: 40, y: 40 }, { x: 80, y: 80 }], { when: { approved: { eq: false } } })],
+    };
+    const doc = docWith(traced);
+    edit(doc, traced, merged);
+    edit(doc, merged, reshaped);
+    edit(doc, reshaped, guarded);
+    expect(canonical(doc.getMap("pipeline").toJSON() as Json)).toBe(canonical(guarded));
+  });
+
   it("knows an element by its id, else by its whole value", () => {
     expect(elementKey({ id: "a", x: 1 })).toBe("id:a");
     expect(elementKey({ b: 1, a: 2 })).toBe(elementKey({ a: 2, b: 1 }));

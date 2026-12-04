@@ -186,5 +186,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// an Affectation: `Assignment::Wait`, `Assignment::Refused`,
 /// `AssignmentRefusal`, `AssignmentRequest::waiting`,
 /// `AssignmentRequest::harness` and `Host::runner_place_freed`, which break
-/// only a provider matching `Assignment` exhaustively).
+/// only a provider matching `Assignment` exhaustively; 0.47 only added
+/// `GitEnv::hint` and `AssignmentRequest::harnesses`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

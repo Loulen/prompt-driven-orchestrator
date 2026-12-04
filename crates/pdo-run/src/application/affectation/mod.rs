@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pdo_extension_api::{AssignmentRefusal, AssignmentRequest, RunnerId};
+use pdo_pipeline::domain::pipeline::PipelineDef;
 use pdo_runner::application::registry::Placed;
 use tracing::{error, info, warn};
 
@@ -42,35 +43,38 @@ pub(crate) struct Assigned {
 }
 
 /// Ask the provider (if any) where the new Run `run_id` runs, as `req` asks
-/// for it in `project`. Before any of its workspace exists: the registry
-/// routes its creation there. `Err`: the provider refuses the Run (API 0.46),
-/// which is not created.
+/// for it in `project`, running `pipeline`. Before any of its workspace
+/// exists: the registry routes its creation there. `Err`: the provider
+/// refuses the Run (API 0.46), which is not created.
 pub(crate) async fn assign_new_run(
     runs: &Runs,
     run_id: &str,
     repo: &Path,
     project: Option<&str>,
     req: &CreateRunRequest,
+    pipeline: &PipelineDef,
     sandboxed: bool,
 ) -> Result<Assigned, AssignmentRefusal> {
     if !runs.runners().has_provider() {
         return Ok(Assigned::default());
     }
     // CORE-432: the harness its Agent resolves to, the Défaut being its
-    // author's (the Trigger's last editor for a fired Run).
-    let harness = crate::application::agent_chain::run_harness(
+    // author's (the Trigger's last editor for a fired Run); CORE-444: and
+    // every harness its nodes resolve to.
+    let harnesses = crate::application::agent_chain::run_harnesses(
         runs,
         project,
         req.trigger_editor.as_ref().or(req.created_by.as_ref()),
         req.agent_choice.as_ref(),
         req.harness.as_deref(),
+        Some(pipeline),
     )
     .await;
     let request = AssignmentRequest::new(run_id)
         .in_project(project.map(String::from))
         .by(req.created_by.clone())
-        .sandboxed(sandboxed)
-        .on_harness(harness);
+        .sandboxed(sandboxed);
+    let request = harnesses.asked_in(request);
     match runs.runners().assign(&request, repo) {
         Placed::On(affectation) => Ok(Assigned {
             runner: affectation.runner,

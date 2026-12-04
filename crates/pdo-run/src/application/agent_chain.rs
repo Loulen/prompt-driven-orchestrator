@@ -4,10 +4,12 @@
 //! spawn. A node's spawn lays its Node and Run tiers over them; a Session
 //! hébergée resolves on them alone.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use pdo_extension_api::AssignmentRequest;
 use pdo_harness::agent_choice::{self, AgentChoice, ResolvedCombo};
 use pdo_kernel::Actor;
+use pdo_pipeline::domain::pipeline::{NodeType, PipelineDef};
 use tracing::warn;
 
 use crate::application::settings::{stored_default_harness, stored_default_harness_models};
@@ -100,33 +102,88 @@ pub async fn resolve_outside_run(
     coarse.resolve(&coarse.tiers())
 }
 
-/// The harness a Run runs on (CORE-432), node tiers aside: its own Agent,
-/// else the Projet's, the Défaut of its author, the instance's — as a free
-/// node of the Run resolves it. What its Affectation is asked with.
-pub async fn run_harness(
+/// The harnesses a Run can launch, as its Affectation is asked with them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunHarnesses {
+    /// The harness it runs on (CORE-432), node tiers aside: its own Agent,
+    /// else the Projet's, the Défaut of its author, the instance's — as a
+    /// free node of the Run resolves it.
+    pub harness: String,
+    /// Every harness its nodes can launch (CORE-444): [`Self::harness`]
+    /// first, then each other one an agent node of its pipeline resolves to
+    /// over the same tiers (its own Agent, the harness it pins), once each,
+    /// in name order.
+    pub all: Vec<String>,
+}
+
+impl RunHarnesses {
+    /// `request`, asked with these harnesses.
+    pub fn asked_in(self, request: AssignmentRequest) -> AssignmentRequest {
+        request.on_harness(self.harness).launching(self.all)
+    }
+}
+
+/// The [`RunHarnesses`] of a Run in `project`, started by `author` with its
+/// own `choice` or `harness`, running `pipeline`.
+pub async fn run_harnesses(
     runs: &Runs,
     project: Option<&str>,
     author: Option<&Actor>,
     choice: Option<&AgentChoice>,
     harness: Option<&str>,
-) -> String {
+    pipeline: Option<&PipelineDef>,
+) -> RunHarnesses {
     let coarse = CoarseTiers::read(runs, project, author).await;
-    let tiers = agent_choice::Tiers {
+    let run_tiers = agent_choice::Tiers {
         run_choice: choice,
         run_harness: harness.map(str::trim),
         ..coarse.tiers()
     };
-    coarse.resolve(&tiers).combo.harness
+    let harness = coarse.resolve(&run_tiers).combo.harness;
+    let pinned: BTreeSet<String> = pipeline
+        .map(|pipeline| pipeline.nodes.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter(|node| node.node_type == NodeType::Agent)
+        .map(|node| {
+            coarse
+                .resolve(&agent_choice::Tiers {
+                    node_choice: node.agent_choice.as_ref(),
+                    node_pin: node.pin_harness.as_deref(),
+                    node_harnesses: Some(&node.harnesses),
+                    ..run_tiers.clone()
+                })
+                .combo
+                .harness
+        })
+        .filter(|pinned| *pinned != harness)
+        .collect();
+    let all = std::iter::once(harness.clone()).chain(pinned).collect();
+    RunHarnesses { harness, all }
 }
 
-/// [`run_harness`] of a Run already created, from what its `RunStarted` froze.
-pub async fn run_harness_of(runs: &Runs, run: &RunState) -> String {
-    run_harness(
+/// [`run_harnesses`] of the Run `run_id` already created, from what its
+/// `RunStarted` froze and the pipeline it runs (its harness alone when that
+/// pipeline cannot be read).
+pub async fn run_harnesses_of(runs: &Runs, run_id: &str, run: &RunState) -> RunHarnesses {
+    let path = crate::application::paths::archived_or_live_pipeline_yaml(runs, run, run_id);
+    let pipeline = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|yaml| pdo_pipeline::domain::pipeline::parse_pipeline(&yaml).ok())
+        .map(|parsed| parsed.pipeline);
+    if pipeline.is_none() {
+        warn!(
+            "run {run_id}: its pipeline {} could not be read; its Affectation names its harness alone",
+            path.display()
+        );
+    }
+    run_harnesses(
         runs,
         run.project_id.as_deref(),
         author_of(run),
         run.agent_choice.as_ref(),
         run.harness.as_deref(),
+        pipeline.as_ref(),
     )
     .await
 }

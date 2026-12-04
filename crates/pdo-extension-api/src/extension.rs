@@ -320,7 +320,8 @@ pub trait Extension: Send + Sync + 'static {
     /// `GIT_SSH_COMMAND`, `LC_ALL`), the first extension registered wins a
     /// name, a panic adds nothing. When the remote refuses what was given, the
     /// operation fails naming the Actor and the [`GitEnv::label`], without
-    /// trying the daemon's credentials.
+    /// trying the daemon's credentials; the first [`GitEnv::hint`] ends it
+    /// (API 0.47), and is the remedy of a Run whose clone it refuses.
     ///
     /// The guard of a Trigger is asked the same way
     /// ([`GitOperationKind::Guard`](crate::GitOperationKind::Guard)), for the

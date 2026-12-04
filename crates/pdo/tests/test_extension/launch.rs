@@ -22,9 +22,10 @@
 //!   and label [`Launch::set_git_env`] gave its Actor (`PUT
 //!   /ext/test/git-env {"actor": "alice", "env": {…}, "label": …}`, the id
 //!   of an identified Actor, else its kind: `local_operator`, `trigger`; an
-//!   empty `env` removes them). Every operation asked about is recorded (`GET
-//!   /ext/test/git-env`, with the names of each Actor's variables, never
-//!   their values). A Trigger's guard is one of them (its kind `guard`): it
+//!   empty `env` removes them). `"hint"` (API 0.47) sets the sentence its
+//!   refusals end with, variables or not (`null` removes it). Every operation
+//!   asked about is recorded (`GET /ext/test/git-env`, with the names of each
+//!   Actor's variables, never their values, and its hint). A Trigger's guard is one of them (its kind `guard`): it
 //!   reads the same variables, `X_TEST_TOKEN` for instance.
 //! - **`guard_ended`**: every guard end it is told is recorded
 //!   ([`Launch::guard_ends`], `"guard_ends"` in `GET /ext/test/git-env`).
@@ -50,6 +51,7 @@ pub struct Launch {
     launches: Arc<Mutex<Vec<Value>>>,
     trigger_asks: Arc<Mutex<Vec<TriggerRef>>>,
     git_envs: Arc<Mutex<BTreeMap<String, GitEnv>>>,
+    git_hints: Arc<Mutex<BTreeMap<String, String>>>,
     git_asks: Arc<Mutex<Vec<GitOperation>>>,
     guard_ends: Arc<Mutex<Vec<GuardEnd>>>,
 }
@@ -111,6 +113,17 @@ impl Launch {
         );
     }
 
+    /// End the refusals of `actor`'s network git operations (an id, or a
+    /// kind of Actor) with `hint`, whatever variables it is given; `None`
+    /// removes it.
+    pub fn set_git_hint(&self, actor: &str, hint: Option<String>) {
+        let mut hints = self.git_hints.lock().unwrap();
+        match hint {
+            Some(hint) => hints.insert(actor.to_string(), hint),
+            None => hints.remove(actor),
+        };
+    }
+
     /// Every git operation `git_env` was asked about, in order.
     pub fn git_asks(&self) -> Vec<GitOperation> {
         self.git_asks.lock().unwrap().clone()
@@ -127,12 +140,18 @@ impl Launch {
 
     pub(super) fn git_env(&self, operation: &GitOperation) -> GitEnv {
         self.git_asks.lock().unwrap().push(operation.clone());
-        self.git_envs
+        let actor = actor_key(&operation.actor);
+        let given = self
+            .git_envs
             .lock()
             .unwrap()
-            .get(&actor_key(&operation.actor))
+            .get(&actor)
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        match self.git_hints.lock().unwrap().get(&actor) {
+            Some(hint) => given.hint(hint.clone()),
+            None => given,
+        }
     }
 
     /// `GET /ext/test/git-env`: the names of each Actor's variables, its
@@ -150,12 +169,23 @@ impl Launch {
                 )
             })
             .collect();
-        json!({ "envs": envs, "operations": self.git_asks(), "guard_ends": self.guard_ends() })
+        let hints = self.git_hints.lock().unwrap().clone();
+        json!({
+            "envs": envs, "hints": hints, "operations": self.git_asks(),
+            "guard_ends": self.guard_ends(),
+        })
     }
 
-    /// `PUT /ext/test/git-env`: `{"actor", "env", "label"?}`.
+    /// `PUT /ext/test/git-env`: `{"actor", "env", "label"?, "hint"?}`; a
+    /// `hint` key sets (or, `null`, removes) the hint alone.
     pub(super) fn configure_git(&self, body: &Value) {
         let actor = body["actor"].as_str().unwrap_or("local_operator");
+        if let Some(hint) = body.get("hint") {
+            self.set_git_hint(actor, hint.as_str().map(str::to_string));
+            if body.get("env").is_none() {
+                return;
+            }
+        }
         let env: NodeEnv = serde_json::from_value(body["env"].clone()).unwrap_or_default();
         let label = body["label"].as_str().map(str::to_string);
         self.set_git_env(actor, env, label);

@@ -39,7 +39,7 @@ default, and with no extension the daemon behaves as if none existed.
 | `session_env(launch)` (0.13) | at every launch of a session that makes an agent act or runs a script Node: a Node (the core asks this hook, never `node_env` directly), the Pipeline Manager, the library assistant; the first registered wins a name | `node_env` for a Node, none otherwise |
 | `session_preamble(launch)` (0.13) | at every launch of an agent session; texts follow in registration order | `node_preamble` for a Node, none otherwise |
 | `trigger_suspension(trigger)` (0.8) | at every read of a Trigger and every due tick; the first `Some` wins, a panic suspends nothing | not suspended |
-| `git_env(operation)` | at every network git operation the daemon runs for an Actor: the clone of a repository added by its URL, the fetch of New Run, the clone of a Source de skills, the fetch before a Trigger fires; and before a Trigger's guard runs (its dry-run included); the first registered wins a name | none: the daemon's credentials, a guard as before |
+| `git_env(operation)` | at every network git operation the daemon runs for an Actor: the clone of a repository added by its URL, the fetch of New Run, the clone of a Source de skills, the fetch before a Trigger fires; and before a Trigger's guard runs (its dry-run included); the first registered wins a name; since 0.47 the first `hint` given ends the message of a refusal, variables or not | none: the daemon's credentials, a guard as before |
 | `guard_ended(end)` | once a guard `git_env` was asked about has ended, whatever its end (passed, skipped, failed, timed out); in registration order, a panic is ignored | nothing |
 | `bug_report_destinations(actor)` (0.28) | each time the Bug report window opens, and before a report is sent; in registration order, a panic offers none | none |
 | `receive_bug_report(actor, report)` (0.28) | on a blocking thread, for a report sent to one of its destinations; `Err(reason)` reaches the sender, a panic is a failure | a failure |
@@ -1059,8 +1059,10 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     [below](#a-run-that-waits-a-run-refused-046). The request carries the Run, its Projet, who starts it, whether it is
     sandboxed, since 0.46 the harness it runs on (`harness`: the one its Agent names, an inherited
     choice resolved through the Projet, the default of whoever starts it and the instance, as a
-    free node of the Run resolves it; a node pinned to another harness may still run on that one)
-    and, on a relaunch, the Runner that was lost (`relaunch_of`). Asked once per Run,
+    free node of the Run resolves it), since 0.47 every harness its nodes can launch
+    (`harnesses`: `harness` first, then each other one an agent node of its pipeline resolves to,
+    its own Agent or the harness it pins, once each, in name order; a Runner that lacks one would
+    interrupt that node at its launch; the Pipeline Manager, started on demand, resolves its own) and, on a relaunch, the Runner that was lost (`relaunch_of`). Asked once per Run,
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
     `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
@@ -1109,6 +1111,14 @@ What a Run on a provided Runner does differently:
   repository; the Runner clones it (and the secondary repositories at their pins) under its root
   and pushes again after every node. The credentials are those `git_env` gives the Run's creator
   (`clone` for the clones, `fetch` for the push and the fetch), and travel to the Runner.
+- **A refused clone refuses the Run (0.47).** When the remote refuses those credentials (the clone
+  of the Run's repository or of a secondary one, the push of its branch), the Run is not created:
+  `POST /runs` answers `409` `run_refused` as for a [refused Affectation](#a-run-that-waits-a-run-refused-046),
+  `refusal.code` `git_credentials_refused`, its reason naming whose credentials which host refused
+  while doing what (« the daemon's git credentials were refused for git.example.com while cloning
+  the secondary repository https://git.example.com/acme/lib.git »), its remedy the `hint` of
+  `git_env`, else the core's own. `pdo run create` exits `5`, a Trigger's fire is `refused`, the
+  provider is told to `forget` the Run.
 - **The daemon keeps a mirror.** Its own worktree of the Run, moved to the pushed branch after each
   node: the review, the diffs and the reads work as for any Run. The outputs and the `claude`
   transcript of a node come back with its end, so validation, the inspector and the cost read the
@@ -1204,6 +1214,11 @@ it). The clone captures its Actor's environment with the request: it runs in the
   the operation with « The credentials provided for <Actor> (<label>) were refused for <host> »,
   git's words after it; the daemon's own credentials are not tried. Without any, it reads « The
   daemon's git credentials were refused for <host> ». The Actor is its display name.
+- **The hint says what to do (0.47).** `GitEnv::hint` is the sentence that ends that message:
+  « … were refused for <host>: <git's words>. <hint> ». It is read whether or not the extension
+  gives variables, so a refusal of the daemon's own credentials can say, for instance, where to
+  store a token. The first extension, in registration order, that gives a non-blank one wins;
+  without any, the message ends with git's words, as before.
 
 With no extension answering, git runs with the daemon's credentials as before. The update of PDO
 and the `docker pull` of the sandbox image never ask: they are the instance's.

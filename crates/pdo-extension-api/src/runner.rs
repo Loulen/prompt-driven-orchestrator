@@ -12,7 +12,9 @@
 //!   Run ([`Assignment`]) and opens a [`FrameLink`] to a Runner it named;
 //!   since API 0.46 it may also have the Run **wait** for a place
 //!   ([`Assignment::Wait`]) or **refuse** it ([`Assignment::Refused`]),
-//!   knowing the harness the Run runs on ([`AssignmentRequest::harness`]);
+//!   knowing the harness the Run runs on ([`AssignmentRequest::harness`])
+//!   and, since API 0.47, every harness its nodes can launch
+//!   ([`AssignmentRequest::harnesses`]);
 //! - in the `pdo runner` process, the outbound [`FrameLink`] of
 //!   [`Extension::runner_transport`](crate::Extension::runner_transport).
 //!
@@ -97,9 +99,17 @@ pub struct AssignmentRequest {
     /// The harness the Run runs on (API 0.46): the one its Agent names, an
     /// inherited choice resolved as its nodes resolve it (the Projet, the
     /// default of whoever starts it, the instance). A node pinned to another
-    /// harness may still run on that one. Set by the core on every request;
-    /// `None` only from a request built without it.
+    /// harness runs on that one: [`Self::harnesses`] names them all. Set by
+    /// the core on every request; `None` only from a request built without
+    /// it.
     pub harness: Option<String>,
+    /// Every harness the Run's nodes can launch (API 0.47): [`Self::harness`]
+    /// first, then each other one a node of its pipeline resolves to (its
+    /// own Agent, the harness it pins), once each, in name order. A Runner
+    /// that lacks one of them would interrupt that node at its launch. The
+    /// Pipeline Manager, started on demand, resolves its own. Set by the
+    /// core on every request; empty only from a request built without it.
+    pub harnesses: Vec<String>,
 }
 
 impl AssignmentRequest {
@@ -112,6 +122,7 @@ impl AssignmentRequest {
             relaunch_of: None,
             waiting: false,
             harness: None,
+            harnesses: Vec::new(),
         }
     }
 
@@ -142,6 +153,12 @@ impl AssignmentRequest {
 
     pub fn on_harness(mut self, harness: impl Into<String>) -> Self {
         self.harness = Some(harness.into());
+        self
+    }
+
+    /// Every harness the Run's nodes can launch ([`Self::harnesses`]).
+    pub fn launching(mut self, harnesses: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.harnesses = harnesses.into_iter().map(Into::into).collect();
         self
     }
 }
@@ -376,5 +393,15 @@ mod tests {
             .relaunching(Some(RunnerId::new("lost")));
         assert!(request.sandboxed);
         assert_eq!(request.relaunch_of.unwrap().as_str(), "lost");
+    }
+
+    #[test]
+    fn an_assignment_request_names_every_harness_the_run_launches() {
+        assert!(AssignmentRequest::new("r1").harnesses.is_empty());
+        let request = AssignmentRequest::new("r1")
+            .on_harness("claude")
+            .launching(["claude", "opencode"]);
+        assert_eq!(request.harness.as_deref(), Some("claude"));
+        assert_eq!(request.harnesses, ["claude", "opencode"]);
     }
 }

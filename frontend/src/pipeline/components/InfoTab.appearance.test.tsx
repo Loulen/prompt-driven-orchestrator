@@ -167,6 +167,29 @@ describe("a Run's Info tab, with an Apparence", () => {
     expect(screen.queryByTestId("stat-duration-live")).toBeNull();
   });
 
+  it("starts a Run that waited for a Runner when it left the queue, its wait said apart (API 0.46)", async () => {
+    appearance({});
+    // Created at 10:00:00, waited 1m 53s, ran 3 s.
+    const left = "2026-01-01T10:01:53.000Z";
+    draw({ ...RUN, left_queue_at: left, completed_at: "2026-01-01T10:01:56.000Z" } as unknown as RunState);
+    await screen.findByTestId("run-source-block");
+    expect(rowKeys()).toContain("Started");
+    expect(screen.getByTestId("run-started")).toHaveAttribute("datetime", left);
+    expect(screen.getByTestId("run-waited")).toHaveTextContent("waited 1m 53s for a Runner");
+    expect(screen.getByTestId("stat-duration")).toHaveTextContent("3s");
+  });
+
+  it("has neither a start nor a duration for a Run stopped while it waited for a Runner (API 0.46)", async () => {
+    appearance({});
+    draw({ ...RUN, status: "halted", never_had_a_runner: true } as unknown as RunState);
+    await screen.findByTestId("run-source-block");
+    expect(rowKeys()).toContain("Created");
+    expect(rowKeys()).not.toContain("Started");
+    expect(screen.getByTestId("run-started")).toHaveAttribute("datetime", RUN.started_at);
+    expect(screen.queryByTestId("run-waited")).toBeNull();
+    expect(screen.getByTestId("stat-duration")).toHaveTextContent("—");
+  });
+
   it("shows the External source of a Run an extension created: its label links, then the extension's id", async () => {
     appearance({});
     const provenance = { label: "Demo", link: "#/ext/test/topbar/end/demo", extension: "test" };

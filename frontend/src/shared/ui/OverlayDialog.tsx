@@ -17,6 +17,7 @@ export default function OverlayDialog({
   title,
   headerExtra,
   footerNote,
+  alert,
   actions,
   children,
   onClose,
@@ -30,6 +31,9 @@ export default function OverlayDialog({
   /** Controls in the title bar, after the title (a mode switch). */
   headerExtra?: ReactNode;
   footerNote?: ReactNode;
+  /** What failed at the submit, right above the footer, outside the scrolling
+   *  body: seen whole without scrolling, next to the button that caused it. */
+  alert?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   onClose: () => void;
@@ -129,6 +133,7 @@ export default function OverlayDialog({
             <IconButton icon={X} label="Close" kbd="Esc" onClick={() => close.current()} />
           </header>
           <div className="d-frame__body">{children}</div>
+          {alert && <div className="d-frame__alert">{alert}</div>}
           {(actions || footerNote) && (
             <footer className="d-frame__foot">
               <span className="d-frame__note">{footerNote}</span>

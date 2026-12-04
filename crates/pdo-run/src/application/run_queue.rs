@@ -53,11 +53,31 @@ pub(crate) fn refused(run_id: &str, refusal: &AssignmentRefusal) -> Refusal {
     )
 }
 
-/// How a refusal reads in one sentence: its reason, then its remedy.
+/// The lead of a refusal's sentence, before its reason.
+pub const REFUSED_LEAD: &str = "The Run is refused: ";
+
+/// How a refusal reads in one sentence: its lead, its reason, then its remedy.
 pub fn refused_sentence(refusal: &AssignmentRefusal) -> String {
-    match &refusal.remedy {
-        Some(remedy) => format!("the Run is refused: {}. {remedy}", refusal.reason),
-        None => format!("the Run is refused: {}", refusal.reason),
+    format!(
+        "{REFUSED_LEAD}{}",
+        refusal_text(&refusal.reason, refusal.remedy.as_deref())
+    )
+}
+
+/// A refusal's reason then its remedy, without the lead: one full stop
+/// between them, whether the reason ends with one or not.
+pub fn refusal_text(reason: &str, remedy: Option<&str>) -> String {
+    let reason = reason.trim();
+    match remedy.map(str::trim).filter(|r| !r.is_empty()) {
+        Some(remedy) => {
+            let stop = if reason.ends_with(['.', '!', '?']) {
+                ""
+            } else {
+                "."
+            };
+            format!("{reason}{stop} {remedy}")
+        }
+        None => reason.to_string(),
     }
 }
 
@@ -375,12 +395,31 @@ mod tests {
         assert_eq!(body["refusal"]["code"], "no_runner");
         assert_eq!(
             body["error"],
-            "the Run is refused: this harness is on no Runner. \
+            "The Run is refused: this harness is on no Runner. \
              Ask an Administrator to install it on a Runner."
         );
         assert_eq!(
             refused_sentence(&AssignmentRefusal::new("x", "nobody")),
-            "the Run is refused: nobody"
+            "The Run is refused: nobody"
         );
+    }
+
+    #[test]
+    fn a_reason_that_ends_with_a_full_stop_gets_no_second_one() {
+        let refusal =
+            AssignmentRefusal::new("full", "every Runner is full.").with_remedy("Free a place.");
+        assert_eq!(
+            refused_sentence(&refusal),
+            "The Run is refused: every Runner is full. Free a place."
+        );
+        assert_eq!(
+            refused("r1", &refusal).1["error"],
+            "The Run is refused: every Runner is full. Free a place."
+        );
+        assert_eq!(
+            refusal_text("is it full?", Some("Wait.")),
+            "is it full? Wait."
+        );
+        assert_eq!(refusal_text("full.", None), "full.");
     }
 }

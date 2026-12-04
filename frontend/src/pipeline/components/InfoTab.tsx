@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { Archive, Clock, Coins, FileCode, GitCompare, Layers, Lock } from "lucide-react";
 import type { RunState } from "../../shared/generated/RunState";
 import { isLiveRun } from "../../run/model/runStatus";
-import { formatDuration, useRunDuration } from "../../run/model/runDuration";
+import { formatDuration, runStart, useRunDuration } from "../../run/model/runDuration";
 import { formatEstCost } from "../../run/model/costLabel";
 import { TreeCostCell } from "./RunStatsTreeCost";
 import { waitingForStartedNodesLabel } from "../../run/model/nodePlay";
@@ -79,7 +79,8 @@ function Stat({
 const STATS = [RUN_INFO.duration, RUN_INFO.sessions, RUN_INFO.changes, RUN_INFO.cost] as const;
 
 function RunStats({ run, onOpenDiff, marks }: { run: RunState; onOpenDiff?: () => void; marks: Marks }) {
-  const durationMs = useRunDuration(run.started_at, run.completed_at, run.status);
+  // API 0.46: from its start, not its creation; none for a Run that never started.
+  const durationMs = useRunDuration(runStart(run).ranFrom, run.completed_at, run.status);
   const durationLabel = formatDuration(durationMs);
   const ticking = run.completed_at == null && isLiveRun(run.status) && run.status !== "waiting_for_runner";
   // Shared honesty helper (#272/#377): same vocabulary as the aggregated Stats

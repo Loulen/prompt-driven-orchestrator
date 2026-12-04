@@ -14,6 +14,7 @@ import { useTriggerName } from "../../trigger/store/useTriggerName";
 import { RUN_INFO } from "../model/runInfoElements";
 import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 import { runLastActivity } from "../../run/model/runLastActivity";
+import { formatDuration, runStart } from "../../run/model/runDuration";
 import { SourceBlock } from "./SourceBlock";
 
 /** How an element renders: its marks, `null` when the Apparence hides it. */
@@ -37,6 +38,8 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
   // The Trigger as the user named it; its id while unread or gone (CORE-232).
   const triggerName = useTriggerName(sample ? null : run.triggered_by);
   const lastActivity = runLastActivity(run);
+  const start = runStart(run);
+  const waited = formatDuration(start.waitedMs);
   const row = (id: string, show: unknown, value: () => KeyValueRow): KeyValueRow[] => {
     const attrs = show ? marks(id) : null;
     return attrs ? [{ ...value(), attrs }] : [];
@@ -107,10 +110,21 @@ export function RunSection({ run, marks }: { run: RunState; marks: Marks }) {
       tip: [run.runner_name, run.runner, run.runner_workspace].filter(Boolean).join(" · "),
     })),
     // CORE-378: Dates relatives, long, exact on hover.
-    // API 0.46: a Run waiting for a Runner was created, nothing of it started.
-    ...row(RUN_INFO.started, run.started_at, () => ({
-      k: run.status === "waiting_for_runner" ? "Created" : "Started",
-      v: <RelativeDate at={run.started_at} form="long" focusable fallback={run.started_at} data-testid="run-started" />,
+    // API 0.46: a Run waiting for a Runner, or stopped while it waited, was
+    // created and nothing of it started; one that waited started when it left
+    // the queue, its wait said beside.
+    ...row(RUN_INFO.started, start.at, () => ({
+      k: start.label,
+      v: (
+        <span className="ei-line">
+          <RelativeDate at={start.at} form="long" focusable fallback={start.at} data-testid="run-started" />
+          {waited && (
+            <span className="d-meta" data-testid="run-waited">
+              waited {waited} for a Runner
+            </span>
+          )}
+        </span>
+      ),
       tip: "",
     })),
     ...row(RUN_INFO.lastActivity, lastActivity, () => ({

@@ -25,6 +25,20 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   told). A `run/new` section receives a new context at each change of the field, so it can say
   where the Run will go.
 
+### Fixed
+
+- A Run that waited for a Runner starts when it leaves the queue: its Info says "Started" at
+  that moment, "waited 1m 53s for a Runner" beside it, and its duration counts its execution
+  only. `GET /runs/{id}` carries its `left_queue_at`; `started_at` stays its creation. A Run
+  stopped while it waited shows neither "Started" nor a duration: it was only "Created".
+- A refused Run reads "The Run is refused: <reason>. <remedy>" with one full stop, whether the
+  reason ends with one or not, in New Run, the `error` of the `409` and `pdo run create`, which
+  prints that same sentence. A Trigger's "Last fire refused" shows the reason alone.
+- New Run: a refusal at the launch shows whole right above Run, whatever the form's scroll, and
+  no toast covers Cancel and Run.
+- `pdo run create` says on its first line that the Run waits: "Run … created, waiting for a
+  Runner · 2nd in line".
+
 ## 2.108.0
 
 - A Run can wait for a Runner: when every Runner that could carry it is full, it is created but

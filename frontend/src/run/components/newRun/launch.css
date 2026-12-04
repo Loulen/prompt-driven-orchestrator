@@ -179,6 +179,7 @@
     background: color-mix(in oklab, var(--color-st-failed) 10%, transparent);
     color: var(--text);
     font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
   }
   .ln-note {
     min-width: 0;

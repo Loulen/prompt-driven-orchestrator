@@ -238,7 +238,8 @@ async fn stopping_a_waiting_run_ends_it_without_starting_anything() {
     assert!(never_started(&run, "a"), "{run:#}");
 }
 
-const REASON: &str = "no test Runner carries this Run";
+// A reason that ends with a full stop: the sentence has no second one.
+const REASON: &str = "no test Runner carries this Run.";
 const REMEDY: &str = "Ask an Administrator to add one.";
 
 fn refusing() -> Answer {
@@ -254,7 +255,8 @@ async fn a_refused_run_is_not_created_and_says_why_over_http_and_the_cli() {
     assert_eq!(body["code"], "run_refused", "{body}");
     assert_eq!(body["refusal"]["code"], REFUSAL_CODE, "{body}");
     assert_eq!(body["refusal"]["remedy"], REMEDY, "{body}");
-    assert!(body["error"].as_str().unwrap().contains(REASON), "{body}");
+    let sentence = format!("The Run is refused: {REASON} {REMEDY}");
+    assert_eq!(body["error"], sentence, "{body}");
     let asked = f.control.runners.requests();
     let refused = asked[0].run_id.clone();
     assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
@@ -266,7 +268,7 @@ async fn a_refused_run_is_not_created_and_says_why_over_http_and_the_cli() {
         .join(&refused)
         .exists());
 
-    // The CLI exits 5 with the reason and the remedy.
+    // The CLI exits 5 with the same sentence.
     let url = f.daemon.url();
     let target = root.path().to_path_buf();
     let output = tokio::task::spawn_blocking(move || {
@@ -290,10 +292,7 @@ async fn a_refused_run_is_not_created_and_says_why_over_http_and_the_cli() {
     .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(5), "{stderr}");
-    assert!(
-        stderr.contains(&format!("error: the Run is refused: {REASON}")) && stderr.contains(REMEDY),
-        "{stderr}"
-    );
+    assert!(stderr.contains(&format!("error: {sentence}")), "{stderr}");
     assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
 }
 
@@ -330,8 +329,8 @@ async fn a_refused_fire_of_a_trigger_is_refused_with_its_reason() {
     assert_eq!(fired["fired"], false, "{fired}");
     let fires = f.daemon.get_json(&format!("/triggers/{id}/fires")).await;
     assert_eq!(fires[0]["outcome"], "refused", "{fires}");
-    // The provider's reason and remedy, not `the Run is refused: …`: the
+    // The provider's reason and remedy, not `The Run is refused: …`: the
     // outcome already says refused.
-    assert_eq!(fires[0]["reason"], format!("{REASON}. {REMEDY}"), "{fires}");
+    assert_eq!(fires[0]["reason"], format!("{REASON} {REMEDY}"), "{fires}");
     assert_eq!(f.daemon.get_json("/runs").await, json!([]), "no Run");
 }

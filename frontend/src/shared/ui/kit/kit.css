@@ -1436,6 +1436,12 @@
     overflow: auto;
     padding: var(--g-5);
   }
+  .d-frame__alert {
+    flex: none;
+    max-height: 40%;
+    overflow: auto;
+    padding: 0 var(--g-5) var(--g-3);
+  }
   .d-frame__foot {
     display: flex;
     flex: none;

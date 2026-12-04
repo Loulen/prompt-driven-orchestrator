@@ -23,6 +23,14 @@ describe("a Trigger whose last fire was refused", () => {
     expect(banner.querySelector("[role=alert]")).not.toBeNull();
   });
 
+  it("says the reason alone, without a lead that repeats its title", async () => {
+    fires = [{ id: 4, ts: "2026-12-03T18:10:00.000Z", outcome: "refused", reason: "the Run is refused: no Runner carries it. Add one." }];
+    render(<LastFireRefused triggerId="t3" />);
+    const banner = await screen.findByTestId("trigger-last-fire-refused");
+    expect(banner.textContent).toContain("no Runner carries it. Add one.");
+    expect(banner.textContent).not.toMatch(/is refused:/i);
+  });
+
   it("says nothing when the last fire was not refused", async () => {
     fires = [{ id: 3, ts: "2026-12-03T18:05:00.000Z", outcome: "fired" }];
     render(<LastFireRefused triggerId="t2" />);

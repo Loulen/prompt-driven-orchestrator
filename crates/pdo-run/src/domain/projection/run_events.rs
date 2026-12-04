@@ -123,9 +123,10 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
             if state.status.is_terminal() {
                 return;
             }
-            // A waiting Run leaves the queue for its Runner.
+            // A waiting Run leaves the queue for its Runner: it starts now.
             if state.status == RunStatus::WaitingForRunner {
                 state.status = RunStatus::Running;
+                state.affectation.left_queue_at = Some(event.ts.clone());
             }
             if let Some(ref payload) = event.payload {
                 state.affectation.runner = payload

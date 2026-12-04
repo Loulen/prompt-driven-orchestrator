@@ -181,9 +181,8 @@ async fn a_run_the_run_context_refuses_is_an_error_record() {
 async fn a_run_the_runner_provider_refuses_is_a_refused_record_with_its_reason() {
     let w = world();
     let id = w.create_standard().await;
-    *w.runs.refusal.lock().unwrap() = Some(RunNotStarted::refused(
-        "the Run is refused: no Runner carries it",
-    ));
+    *w.runs.refusal.lock().unwrap() =
+        Some(RunNotStarted::refused("no Runner carries it. Add one."));
     let record = w
         .triggers
         .run_now(&Actor::LocalOperator, &id)
@@ -194,7 +193,7 @@ async fn a_run_the_runner_provider_refuses_is_a_refused_record_with_its_reason()
     assert_eq!(record.run_id, None);
     assert_eq!(
         record.reason.as_deref(),
-        Some("the Run is refused: no Runner carries it")
+        Some("no Runner carries it. Add one.")
     );
 }
 

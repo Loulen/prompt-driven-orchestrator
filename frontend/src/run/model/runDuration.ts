@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { isLiveRun } from "./runStatus";
 import type { RunStatus } from "../../shared/generated/RunStatus";
+import type { RunState } from "../../shared/generated/RunState";
 
 /**
  * Format an elapsed-milliseconds duration as a compact ladder (`1h 23m` /
@@ -47,4 +48,36 @@ export function useRunDuration(
   const end = completedAt ? Date.parse(completedAt) : now;
   if (Number.isNaN(end)) return null;
   return Math.max(0, end - start);
+}
+
+/** What a Run's start reads from: its creation, its leaving the queue of the Runners, and why it never started. */
+export type RunStartFields = Pick<RunState, "status" | "started_at" | "left_queue_at" | "never_had_a_runner">;
+
+/** When a Run's start shows, and how (API 0.46). */
+export interface RunStart {
+  /** « Created » for a Run nothing of which started yet (waiting, or stopped while it waited); « Started » otherwise. */
+  label: "Created" | "Started";
+  /** The instant of that label: its creation, or its start. */
+  at: string | null;
+  /** When its execution began, the instant its duration runs from: `null` while nothing of it started. */
+  ranFrom: string | null;
+  /** How long a Run that waited for a Runner waited, from its creation to its start; `null` for any other. */
+  waitedMs: number | null;
+}
+
+/**
+ * The start of a Run. A Run that waited for a Runner starts when it leaves
+ * the queue (`left_queue_at`), its `started_at` staying its creation: its
+ * waiting is not execution time. A Run still waiting, or stopped while it
+ * waited (`never_had_a_runner`), was created and never started.
+ */
+export function runStart(run: RunStartFields): RunStart {
+  const created = run.started_at ?? null;
+  if (run.status === "waiting_for_runner" || run.never_had_a_runner) {
+    return { label: "Created", at: created, ranFrom: null, waitedMs: null };
+  }
+  const left = run.left_queue_at ?? null;
+  if (!left) return { label: "Started", at: created, ranFrom: created, waitedMs: null };
+  const waited = created ? Date.parse(left) - Date.parse(created) : NaN;
+  return { label: "Started", at: left, ranFrom: left, waitedMs: Number.isFinite(waited) && waited >= 0 ? waited : null };
 }

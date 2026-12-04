@@ -24,4 +24,11 @@ pub struct RunAffectation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub runner_workspace: Option<String>,
+    /// When a Run that waited for a Runner (API 0.46) left the queue and
+    /// started: its execution runs from here, its `started_at` staying the
+    /// moment it was created. Absent for a Run that never waited, and for one
+    /// that is still waiting or was stopped while it waited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub left_queue_at: Option<String>,
 }

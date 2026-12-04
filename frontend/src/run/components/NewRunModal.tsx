@@ -129,6 +129,15 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
       onSubmit={submit}
       onPaste={handlePaste}
       footerNote={<NewRunFooterNote form={form} />}
+      // What failed at Run / Create (a refused Run: its reason and remedy),
+      // whole, right above the button, whatever the body's scroll.
+      alert={
+        error && (
+          <div className="ln-alert" role="alert" data-testid="launch-error">
+            {error}
+          </div>
+        )
+      }
       actions={<NewRunFooter form={form} />}
       testId="new-run-modal"
     >
@@ -187,11 +196,6 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
           </div>
         )}
 
-        {error && (
-          <div className="ln-alert" role="alert" data-testid="launch-error">
-            {error}
-          </div>
-        )}
       </div>
       {/* ADR-0088: a draft that differs from the last version is saved, or left out, on purpose. */}
       {pendingDraft && (

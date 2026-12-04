@@ -13,7 +13,7 @@ use pdo_run::Runs;
 use pdo_workspace::domain::provisioning::ProvisioningRules;
 use tracing::warn;
 
-use pdo_run::application::run_queue::RUN_REFUSED;
+use pdo_run::application::run_queue::{refusal_text, RUN_REFUSED};
 
 use crate::application::ports::{
     BoxFuture, RunFromTrigger, RunNotStarted, TriggerProjects, TriggerRuns,
@@ -57,7 +57,7 @@ impl TriggerRuns for RunsOfTriggers {
                         .unwrap_or("run creation failed")
                         .to_string();
                     // API 0.46: the Runner provider refused it. The fire keeps
-                    // its reason and remedy, not « the Run is refused: »: the
+                    // its reason and remedy, not « The Run is refused: »: the
                     // outcome already says it.
                     Err(if body["code"] == RUN_REFUSED {
                         RunNotStarted::refused(refusal_of(&body["refusal"]).unwrap_or(reason))
@@ -169,8 +169,5 @@ fn variables(trigger: &Trigger) -> HashMap<String, serde_yaml::Value> {
 /// its remedy.
 fn refusal_of(refusal: &serde_json::Value) -> Option<String> {
     let reason = refusal["reason"].as_str()?;
-    Some(match refusal["remedy"].as_str() {
-        Some(remedy) => format!("{reason}. {remedy}"),
-        None => reason.to_string(),
-    })
+    Some(refusal_text(reason, refusal["remedy"].as_str()))
 }

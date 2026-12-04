@@ -12,6 +12,7 @@ use super::upload::{
     intermediary_refusal_detail, run_create_multipart, upload_timeout, upload_transport_error,
 };
 use super::{cli_daemon_url, session_env_claim};
+use crate::application::run_queue::{refusal_text, REFUSED_LEAD};
 
 /// Parse a JSON-typed flag. The error names the flag, so an agent reading the
 /// stderr knows which argument was malformed.
@@ -96,22 +97,30 @@ impl RunRefused {
         }
         let refusal = &body["refusal"];
         Some(Self {
-            reason: refusal["reason"]
-                .as_str()
-                .or_else(|| body["error"].as_str())?
-                .to_string(),
+            // Without its reason, the daemon's sentence, its lead taken off.
+            reason: match refusal["reason"].as_str() {
+                Some(reason) => reason.to_string(),
+                None => {
+                    let error = body["error"].as_str()?;
+                    error
+                        .strip_prefix(REFUSED_LEAD)
+                        .unwrap_or(error)
+                        .to_string()
+                }
+            },
             remedy: refusal["remedy"].as_str().map(str::to_string),
         })
     }
 }
 
+/// The sentence of the `409`, word for word: its lead, its reason, its remedy.
 impl std::fmt::Display for RunRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "the Run is refused: {}", self.reason)?;
-        if let Some(remedy) = &self.remedy {
-            write!(f, "\n  {remedy}")?;
-        }
-        Ok(())
+        write!(
+            f,
+            "{REFUSED_LEAD}{}",
+            refusal_text(&self.reason, self.remedy.as_deref())
+        )
     }
 }
 
@@ -316,27 +325,36 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         .with_context(|| format!("`run_id` missing from daemon response: {raw}"))?
         .to_string();
 
-    match session {
-        Some((parent_run, parent_node)) => {
-            println!("Run {run_id} created — child of run {parent_run} (node {parent_node}).")
-        }
-        None => println!("Run {run_id} created (root run)."),
-    }
-    if let Some(waiting) = waiting_line(&parsed) {
-        println!("{waiting}");
-    }
+    println!("{}", created_lines(&run_id, session.as_ref(), &parsed));
     Ok(())
 }
 
-/// The line saying a created Run waits for a Runner (API 0.46): nothing of it
-/// has started, it starts by itself in order of creation. `None` for a Run
-/// that started.
-fn waiting_line(created: &serde_json::Value) -> Option<String> {
-    let rank = created.get("queue_rank")?.as_u64()?;
-    Some(format!(
-        "It is waiting for a Runner · {} in line: nothing has started yet, it starts by itself, in order of creation, when a Runner that can carry it has a free place.",
-        ordinal(rank)
-    ))
+/// What `pdo run create` prints of the Run it created: its id, whether it
+/// waits for a Runner and where in line (API 0.46), whose child it is. A
+/// waiting Run says on a second line that nothing of it has started.
+fn created_lines(
+    run_id: &str,
+    session: Option<&(String, String)>,
+    created: &serde_json::Value,
+) -> String {
+    let rank = created.get("queue_rank").and_then(|v| v.as_u64());
+    let state = match rank {
+        Some(rank) => format!("created, waiting for a Runner · {} in line", ordinal(rank)),
+        None => "created".to_string(),
+    };
+    let origin = match session {
+        Some((parent_run, parent_node)) => {
+            format!(" — child of run {parent_run} (node {parent_node})")
+        }
+        None => " (root run)".to_string(),
+    };
+    let mut lines = format!("Run {run_id} {state}{origin}.");
+    if rank.is_some() {
+        lines.push_str(
+            "\nNothing has started yet: it starts by itself, in order of creation, when a Runner that can carry it has a free place.",
+        );
+    }
+    lines
 }
 
 /// `1st`, `2nd`, `3rd`, `4th`, … `11th`, `12th`, `13th`, `21st`, …
@@ -356,15 +374,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_created_run_that_waits_says_its_place_in_line() {
-        let waiting = waiting_line(&serde_json::json!({"run_id": "r", "queue_rank": 2}));
-        assert!(
-            waiting
-                .as_deref()
-                .is_some_and(|line| line.starts_with("It is waiting for a Runner · 2nd in line")),
-            "{waiting:?}"
+    fn a_created_run_that_waits_says_so_on_its_created_line() {
+        let waiting = created_lines(
+            "r",
+            None,
+            &serde_json::json!({"run_id": "r", "queue_rank": 2}),
         );
-        assert_eq!(waiting_line(&serde_json::json!({"run_id": "r"})), None);
+        let mut lines = waiting.lines();
+        assert_eq!(
+            lines.next(),
+            Some("Run r created, waiting for a Runner · 2nd in line (root run).")
+        );
+        assert!(
+            lines
+                .next()
+                .is_some_and(|l| l.starts_with("Nothing has started yet")),
+            "{waiting}"
+        );
+        let parent = ("p".to_string(), "n".to_string());
+        assert_eq!(
+            created_lines(
+                "r",
+                Some(&parent),
+                &serde_json::json!({"run_id": "r", "queue_rank": 1})
+            )
+            .lines()
+            .next(),
+            Some("Run r created, waiting for a Runner · 1st in line — child of run p (node n).")
+        );
+        assert_eq!(
+            created_lines("r", None, &serde_json::json!({"run_id": "r"})),
+            "Run r created (root run)."
+        );
+        assert_eq!(
+            created_lines("r", Some(&parent), &serde_json::json!({"run_id": "r"})),
+            "Run r created — child of run p (node n)."
+        );
     }
 
     #[test]
@@ -384,18 +429,24 @@ mod tests {
 
     #[test]
     fn a_refused_run_reads_its_reason_and_its_remedy() {
-        let raw = r#"{"error":"the Run is refused: this harness is on no Runner. Install it.",
+        let raw = r#"{"error":"The Run is refused: this harness is on no Runner. Install it.",
             "code":"run_refused",
-            "refusal":{"code":"no_runner","reason":"this harness is on no Runner","remedy":"Install it."}}"#;
+            "refusal":{"code":"no_runner","reason":"this harness is on no Runner.","remedy":"Install it."}}"#;
         let refused = RunRefused::from_body(raw).expect("a refusal");
         assert_eq!(
             refused.to_string(),
-            "the Run is refused: this harness is on no Runner\n  Install it."
+            "The Run is refused: this harness is on no Runner. Install it."
         );
         assert_eq!(
             RunRefused::from_body(r#"{"error":"unknown pipeline"}"#),
             None
         );
+        // Without its reason, the sentence is not led twice.
+        let bare = RunRefused::from_body(
+            r#"{"error":"The Run is refused: no Runner.","code":"run_refused"}"#,
+        )
+        .expect("a refusal");
+        assert_eq!(bare.to_string(), "The Run is refused: no Runner.");
         assert_eq!(
             run_create_exit(Err(refused.into())),
             std::process::ExitCode::from(EXIT_RUN_REFUSED)

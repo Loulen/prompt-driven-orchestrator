@@ -385,11 +385,11 @@ async fn stopping_a_run_in_preparation_ends_it_without_starting_anything() {
     }
 }
 
-/// A daemon over `root`, its Runner enabled under `root`.
-async fn daemon_at(root: &std::path::Path) -> (TestDaemon, Control) {
+/// A daemon over `root`, its Runner's disk under `runner`.
+async fn daemon_at(root: &std::path::Path, runner: &std::path::Path) -> (TestDaemon, Control) {
     ensure_pdo_on_path();
     let (extension, control) = TestExtension::new(Refusal::Nothing);
-    control.runners.enable(RunnerSetup::under(root));
+    control.runners.enable(RunnerSetup::under(runner));
     let daemon = TestDaemon::spawn_at_with_extensions(root, extension.boxed())
         .await
         .unwrap();
@@ -400,32 +400,25 @@ async fn daemon_at(root: &std::path::Path) -> (TestDaemon, Control) {
 async fn a_restart_during_the_preparation_resumes_it() {
     let root = tempfile::tempdir().unwrap();
     seed(YAML, vec![("a", script("a")), ("b", script("b"))])(root.path()).unwrap();
-    let (daemon, first_runner) = daemon_at(root.path()).await;
+    let (machine_a, machine_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (daemon, first_runner) = daemon_at(root.path(), machine_a.path()).await;
     // A clone that outlasts the first daemon; its Runner process stays, as
     // a machine the daemon no longer talks to.
     first_runner.runners.clone_as(60_000, None);
     let run_id = preparing_run_on(&daemon, &root.path().to_string_lossy()).await;
+    // The first daemon's preparation never hears back: its task, which this
+    // test process keeps, can neither fail the Run nor take its branch back.
+    first_runner.runners.cut(RUNNER, true);
     drop(daemon);
-    // The next clones go at once (the Runners share the same `$HOME`).
-    first_runner.runners.clone_as(0, None);
 
-    // The next daemon resumes the preparation, with its own Runner process.
-    let (daemon, control) = daemon_at(root.path()).await;
+    // The next daemon resumes the preparation, on a Runner of its own (its
+    // own disk: the first one may still be cloning on its own).
+    let (daemon, control) = daemon_at(root.path(), machine_b.path()).await;
     let f = Fixture { daemon, control };
-    // Resumed: cloned there, assigned, its first node started. Not run to
-    // its end: the first daemon's Runner process, kept alive on purpose in
-    // this same test process, gets in the way of the agents' calls.
-    let run = until_prepared(&f, &run_id).await;
-    assert_ne!(run["status"], "failed", "resumed, not failed: {run:#}");
+    // Resumed: cloned there, assigned, then run to its end.
+    let run = until_done(&f, &run_id).await;
+    assert_eq!(run["status"], "completed", "resumed, then ran: {run:#}");
     assert_eq!(run["runner"], RUNNER, "{run:#}");
     assert!(run["runner_workspace"].is_string(), "cloned there: {run:#}");
-    wait_for(
-        &f.daemon,
-        &run_id,
-        "its first node to start",
-        Duration::from_secs(60),
-        |r| !r["nodes"]["a"]["status"].is_null() && r["nodes"]["a"]["status"] != "pending",
-    )
-    .await;
     first_runner.runners.stop_all();
 }

@@ -16,6 +16,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## 2.109.0
 
+- The *Overview* tour: its card "Archive this Run" advances as soon as the Run is archived, instead
+  of waiting until Skip, and points at the Archived section the Run moved to. Its recap says the
+  Run is archived.
 - Extension API: `AssignmentRequest::harness`, the harness the Run runs on, its inherited Agent
   resolved (the Projet, the default of whoever starts it, the instance), on every path: `POST
   /runs`, `pdo run create`, a Trigger's fire, Retry all, a waiting Run asked again, a relaunch

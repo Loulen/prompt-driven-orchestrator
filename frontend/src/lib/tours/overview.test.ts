@@ -151,6 +151,7 @@ const START_INPUT = `${START_INSPECTOR} ${t("start-input-text")}`;
 const EDGE_PANEL = t("edge-detail-panel");
 const EDGE_CONDITION = `${EDGE_PANEL} ${t("condition-row")}`;
 const CLEANUP_MODAL = t("cleanup-confirm-modal");
+const ARCHIVED_SECTION = t("run-archived-section");
 const CLEANUP_ITEM = `${t("run-menu-cleanup")}[data-run-id="${RUN_ID}"]`;
 const node = (id: string) => `.react-flow__node[data-id="${id}"]`;
 
@@ -186,6 +187,7 @@ const EMPTY_APP: TourAppState = {
   launchedRunId: null,
   myRun: null,
   activeRunId: null,
+  archivedRunIds: [],
 };
 
 function summary(over: Partial<TourRunSummary> = {}): TourRunSummary {
@@ -312,16 +314,29 @@ class FakeApp {
     this.hide(CLEANUP_ITEM);
     this.show(CLEANUP_MODAL);
   }
+  /**
+   * The real list (CORE-377): an archived Run leaves `runs` for the section
+   * Archived, paged apart; only the event stream's `run_archived` tells the
+   * page it was archived (CORE-434).
+   */
   confirmArchive() {
-    this.hide(CLEANUP_MODAL);
-    this.set({ runs: this.app.runs.map((r) => (r.id === RUN_ID ? { ...r, status: "archived" } : r)) });
+    this.hide(CLEANUP_MODAL, RUN_ROW, RUN_SELECT);
+    this.show(ARCHIVED_SECTION);
+    this.set({
+      runs: this.app.runs.filter((r) => r.id !== RUN_ID),
+      runCount: this.app.runCount - 1,
+      archivedRunIds: [RUN_ID],
+    });
   }
   openRunsTab() {
     this.hide(TRIGGERS_LIST, TRIGGER_ROW, NEW_PIPELINE, PIPELINE_ROW);
-    this.show(RUNS_TAB_OPEN, NEW_RUN, RUN_ROW, RUN_SELECT);
+    this.show(RUNS_TAB_OPEN, NEW_RUN);
+    // The tour's Run, archived, is in the section Archived (folded), no longer in the list.
+    if (this.app.archivedRunIds.includes(RUN_ID)) this.show(ARCHIVED_SECTION);
+    else this.show(RUN_ROW, RUN_SELECT);
   }
   openTriggers() {
-    this.hide(RUNS_TAB_OPEN, NEW_RUN, RUN_ROW, RUN_SELECT);
+    this.hide(RUNS_TAB_OPEN, NEW_RUN, RUN_ROW, RUN_SELECT, ARCHIVED_SECTION);
     this.show(TRIGGERS_LIST, TRIGGER_ROW);
   }
   openPipelines() {
@@ -667,11 +682,25 @@ describe("gestures advance only on the observed state", () => {
     expect(stepSoft(step, fake.obs())).toBe(false);
     expect(observeTour(TOUR, run, fake.obs(), 100).index).toBe(run.index);
     fake.confirmArchive();
+    expect(fake.app.runs.some((r) => r.id === RUN_ID), "the list no longer holds it").toBe(false);
     const after = observeTour(TOUR, run, fake.obs(), 200);
     expect(after.index, "stops on the archived Run").toBe(run.index);
     expect(needsConfirm(TOUR, after, fake.obs())).toBe(true);
+    expect(step.target(fake.obs()), "the row moved to the section Archived").toEqual([ARCHIVED_SECTION]);
+    fake.show(RUN_ROW);
+    expect(step.target(fake.obs()), "the section open, the row itself").toEqual([RUN_ROW]);
+    expect(stepBody(step, fake.obs())).toMatch(/Archived section/);
     expect(stepBody(step, fake.obs())).toMatch(/archive icon/);
     expect(stepBody(step, fake.obs())).not.toMatch(/grey|dot/);
+  });
+
+  it("advances on the tour's Run archived only, never on another Run's archive", () => {
+    const fake = new FakeApp();
+    const run = at("archive-run", fake);
+    fake.set({ archivedRunIds: ["run-other"] });
+    expect(needsConfirm(TOUR, observeTour(TOUR, run, fake.obs(), 100), fake.obs())).toBe(false);
+    fake.confirmArchive();
+    expect(needsConfirm(TOUR, observeTour(TOUR, run, fake.obs(), 200), fake.obs())).toBe(true);
   });
 
   it("lets the archive be skipped, leaving the Run as it is", () => {

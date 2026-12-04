@@ -329,6 +329,11 @@ async fn the_affectation_carries_every_harness_the_pipeline_can_launch() {
         .find(|r| r.waiting && r.run_id == inherited)
         .unwrap();
     assert_eq!(again.harnesses, ["claude", "opencode", "pi"]);
+    assert_eq!(
+        serde_json::to_value(again.harness_nodes).unwrap(),
+        pinned_nodes(),
+        "asked again with the same nodes"
+    );
 
     // The journal a person reads while the daemon runs.
     let journal = f.daemon.get_json("/ext/test/runners/requests").await;

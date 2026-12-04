@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046); 0.48 the nodes of each other harness in the Affectation, `AssignmentRequest::harness_nodes`, and the harnesses of a pipeline before its Run exists, `Host::pipeline_harnesses`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046); 0.49 the nodes of each other harness in the Affectation, `AssignmentRequest::harness_nodes`, and the harnesses of a pipeline before its Run exists, `Host::pipeline_harnesses`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks
@@ -140,7 +140,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | Read | Operation | Refused |
 | --- | --- | --- |
 | `GET /runs`, `/runs/reapable`, `/runs/costs`, `/runs/{id}/children` | `run` × `read`, targeted, per Run listed | the Run is absent |
-| `GET /disk/health`, and so `pdo disk` (CORE-396) | `instance_settings` × `update`, no target, for the figures; then `run` × `read`, targeted, per Run listed | refused `instance_settings` × `update`: only `level`, `thresholds` and `measured_at` (no `filesystems`, no `runs`); refused `run` × `read`: the Run is absent |
+| `GET /disk/health`, and so `pdo disk` (CORE-396) | `instance_settings` × `update`, no target, for the figures; then `run` × `read`, targeted, per Run listed | refused `instance_settings` × `update`: only `level`, `thresholds` and `measured_at` (no `filesystems`, no `runs`, no `runners`); refused `run` × `read`: the Run is absent |
 | any `GET /runs/{id}…` (detail, events, nodes, artifacts, diff, review comments, a node's pane…) | `run` × `read` on `{id}` | `403` `operation_refused` |
 | `/ws` | `run` × `read`, per Run a message is about (its events, `run_forgotten`, `operation_applied` on it or its nodes, its creation included), per connection (answer kept 5 s) | the message is not sent to that connection; a `trigger_fired` is sent without its `run_id` |
 | `GET /projects` | `project` × `read`, per Projet | the Projet is absent |
@@ -338,11 +338,15 @@ core's mechanisms (amendment #34):
 - `run_names(run_id)` (0.37): how people name the Run and its Nodes, `RunNames { name, nodes }`:
   `name` is its display name (its `name`, else its Pipeline's name), `nodes` the name of every
   Node its pipeline names, by Node id (the `node_defs` of `GET /runs/<id>`; a Node without a name
-  is absent, show its id). `None` for a Run the core does not know, an archived Run and a
-  forgotten one: show the ids then. Synchronous and quick, from memory: the core loads the names
-  from the Résumés de Run before it serves and keeps them at each start, renaming and archiving of
-  a Run, before the event is announced. It asks no Actor: hiding a Run's name from who may not
-  read it (`run` × `read`) is the extension's job. A command line (`pdo ext <id> …`) names the Runs
+  is absent, show its id). An archived Run is named too (0.48), though `GET /runs` no longer lists
+  it: an extension names a Run it reads about long after its end. `None` only for a Run the core
+  does not know and a forgotten one: show the ids then. Synchronous and quick, from memory: the
+  core loads the names from the Résumés de Run before it serves and keeps them at each start,
+  renaming and archiving of a Run, before the event is announced; a forgotten Run's names are
+  dropped. The memory this holds is one entry per Run of the log, under 1 KiB each, measured on
+  the largest entry of a real instance (ADR-0125). It
+  asks no Actor: hiding a Run's name from who may not read it (`run` × `read`) is the extension's
+  job. A command line (`pdo ext <id> …`) names the Runs
   so, without the core's HTTP.
 - `run_worktree(run_id)` (0.38): where the files of the Run are, `RunWorktree { path, branch,
   present }`: `path` the absolute folder of the worktree of its primary repository (the one its
@@ -358,7 +362,7 @@ core's mechanisms (amendment #34):
   folder is gone from disk. It asks no Actor: whether the Actor
   may read the Run (`run` × `read`) is the extension's job. An extension that shows or edits a
   Run's files finds them so, without knowing the core's layout.
-- `pipeline_harnesses(actor, HarnessesQuery)` (0.48): the harnesses a Run would launch, read
+- `pipeline_harnesses(actor, HarnessesQuery)` (0.49): the harnesses a Run would launch, read
   before it exists, for a preview (a refusal shown before New Run is sent, a dry run of the
   Affectation). `HarnessesQuery { pipeline_id, project_id, harness, agent_choice }` names the
   pipeline of the library and the choices of the creation, as `POST /runs` takes them
@@ -1084,7 +1088,7 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     (`harnesses`: `harness` first, then each other one an agent node of its pipeline resolves to,
     its own Agent or the harness it pins, once each, in name order; a Runner that lacks one would
     interrupt that node at its launch; the Pipeline Manager, started on demand, resolves its own),
-    since 0.48 the nodes that run on each harness but `harness` (`harness_nodes`: harness →
+    since 0.49 the nodes that run on each harness but `harness` (`harness_nodes`: harness →
     `[PipelineNode { id, name? }]`, in pipeline order, `name` absent when the pipeline gives none;
     the nodes to name in a refusal) and, on a relaunch, the Runner that was lost (`relaunch_of`).
     `Host::pipeline_harnesses` reads the same three fields before the Run exists. Asked once per Run,
@@ -1125,6 +1129,9 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   core never calls it from a worker of the daemon's tokio runtime while it waits for the reply
   on the same thread: a `send` that hands the frame to a task of that runtime (a writer task fed
   by a channel) is safe.
+  `protocol` is the version of the runner contract the link settled on at its opening: this
+  core speaks 3 and 2, so a `pdo runner` of the previous version still links (and does without
+  what 3 adds: the purge of the caches there and the disk report).
 - **`Host::runner_lost(&RunnerId, detail)`**: the Runner is gone (its machine, its process). Every
   live node of the Runs on it is interrupted with the reason code `runner_lost`, and each of its
   Runs records the loss (`run_assigned` with `lost`); nothing is relaunched by itself, and the next
@@ -1159,6 +1166,16 @@ What a Run on a provided Runner does differently:
   the link is back.
 - **The terminal is relayed.** The browser's terminal of such a session is attached on the Runner
   and piped through the link; the pilot and the spectators are still decided by the daemon.
+- **Its build caches are purged there.** At the end of the Run, and on `purge_caches`, the Runner
+  removes the caches of its clone (directories with a valid `CACHEDIR.TAG`), as the daemon does
+  for its mirror. A Runner of protocol 2, lost or unreachable leaves its purge undone: the daemon's
+  log says so, and `purge_caches` answers it under `runner` (`done: false`, `reason`).
+- **Its disk is reported.** With its heartbeat, the Runner sends the filesystem that holds its
+  root and the footprint of each clone (measured every `--disk-measure-ms`, 5 minutes by
+  default, and after a purge): `GET /disk/health` and `pdo disk` show it per Runner, and its
+  level counts in the global one.
+- **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
+  sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 
 Sessions outside a Run (a Session hébergée, the library assistant, the support agent) always run
 in the daemon.

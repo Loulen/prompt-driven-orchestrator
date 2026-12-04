@@ -14,7 +14,7 @@
 //!   /ext/test/runners/place-freed` do the same while a daemon runs; `GET
 //!   /ext/test/runners/requests` lists the requests it was asked, with the
 //!   harness of each (API 0.46), every harness it can launch (API 0.47) and the
-//!   nodes that run on each harness but the Run's (API 0.48).
+//!   nodes that run on each harness but the Run's (API 0.49).
 //! - **`open_link`**: spawns that Runner — `pdo runner` in a **child process**
 //!   (this test binary, re-run on [`runner_child`] alone, which calls
 //!   `pdo::main_from(["pdo", "runner", …])` with the test extension) — and
@@ -77,6 +77,8 @@ pub struct RunnerSetup {
     pub writer_task: bool,
     /// More environment of the Runner's process (its `PATH` of harnesses).
     pub env: Vec<(String, String)>,
+    /// Variables the Runner's process does not inherit from the test's.
+    pub env_remove: Vec<String>,
 }
 
 impl RunnerSetup {
@@ -89,6 +91,7 @@ impl RunnerSetup {
             completion_wait_ms: 120_000,
             writer_task: false,
             env: Vec::new(),
+            env_remove: Vec::new(),
         }
     }
 }
@@ -267,6 +270,8 @@ impl RunnerProvider for Provider {
             "200".to_string(),
             "--completion-wait-ms".to_string(),
             setup.completion_wait_ms.to_string(),
+            "--disk-measure-ms".to_string(),
+            "500".to_string(),
         ];
         if let Some(tail) = &setup.tmux_cmd {
             args.push("--tmux-cmd".to_string());
@@ -294,6 +299,9 @@ impl RunnerProvider for Provider {
             if key.to_string_lossy().starts_with("PDO_") {
                 cmd.env_remove(key);
             }
+        }
+        for key in &setup.env_remove {
+            cmd.env_remove(key);
         }
         cmd.envs(setup.env.iter().cloned());
         cmd.env(ARGS_ENV, args.join("\x1f"))

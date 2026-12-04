@@ -5,7 +5,7 @@
 //! the Projet it was launched in, how it and its Nodes are named
 //! (API 0.37), where its worktree is (API 0.38), and its État de fusion.
 //! And the harnesses a pipeline would launch, before its Run exists (API
-//! 0.48).
+//! 0.49).
 
 use std::sync::{Arc, Weak};
 

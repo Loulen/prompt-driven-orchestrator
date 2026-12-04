@@ -1,5 +1,5 @@
 //! The harnesses a pipeline would launch, read before its Run exists (API
-//! 0.48, `Host::pipeline_harnesses`): the pipeline of the library, the
+//! 0.49, `Host::pipeline_harnesses`): the pipeline of the library, the
 //! Projet and the Agent a creation would name, resolved for the Actor who
 //! asks as [`run_harnesses`] resolves the Run that Actor creates. What the
 //! Affectation of that Run would carry, without creating anything.

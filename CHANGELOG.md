@@ -23,6 +23,28 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   harnesses and nodes, resolved for the person who asks as the core resolves the Run they create
   (their Projet, their default, the agentic profiles), and refused where they may not read the
   pipeline or the Projet. No more reading the pipeline's file to preview it.
+## 2.113.0
+
+- A Run on a Runner an extension provides has its build caches purged there too: at its end, and
+  with `pdo run purge-caches`, which says what it freed on that Runner, or why it could not (a
+  Runner of the previous protocol, lost or unreachable). The daemon's copy of the Run is purged as
+  before.
+- The disk health is per Runner: `GET /disk/health` lists every Runner under `runners` (the
+  daemon's own first), `pdo disk` gives each provided Runner its block with the age of its last
+  report, and Settings › System › Disk shows them under the daemon's disk. The level, and so the
+  banner and the status bar, is the worst of every Runner.
+- A node on a provided Runner gets `RUSTC_WRAPPER=sccache` when sccache is on that Runner's
+  `PATH`.
+- The runner contract speaks protocol 3 (the purge of the caches, the disk report with the
+  heartbeat) and still 2: a `pdo runner` of the previous version links and does without them.
+
+## 2.112.0
+
+- Extensions (API 0.48): `Host::run_names(run_id)` names an archived Run too, though `GET /runs`
+  leaves it out; it answers `None` only for a Run the core does not know or forgot. A Run archived
+  before the upgrade is named as well, from its summary.
+  **Breaking** for an extension that read `None` as "archived": read the Run's status instead
+  (`GET /runs/<id>`). The memory this costs is one entry per Run of the log, under 1 KiB each.
 
 ## 2.111.0
 

@@ -234,15 +234,18 @@ impl RemoteRunner {
             let Ok(length) = transcript_files::confined_len(&conversation, &file) else {
                 continue;
             };
-            let _ = link.send(crate::domain::contract::wire::to_frame(
-                &crate::domain::contract::ToRunner::TranscriptLength(TranscriptLength {
-                    key,
-                    file,
-                    length,
-                    accepted: false,
-                    restart: false,
-                }),
-            ));
+            // In the version the link settled on, like every frame it sends.
+            let _ = link.send(
+                self.frame(&crate::domain::contract::ToRunner::TranscriptLength(
+                    TranscriptLength {
+                        key,
+                        file,
+                        length,
+                        accepted: false,
+                        restart: false,
+                    },
+                )),
+            );
         }
     }
 }

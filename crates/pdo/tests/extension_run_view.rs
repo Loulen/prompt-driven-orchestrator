@@ -15,8 +15,9 @@
 //!   Info tab, a lower bound and an unknown amount included.
 //! - **Names** (0.37): `Host::run_names` answers the name and the named
 //!   `node_defs` of `GET /runs/<id>`, follows a renaming at once, keeps them
-//!   across a restart, and answers nothing once the Run is archived or
-//!   forgotten.
+//!   across a restart and once the Run is archived (0.48, a restart
+//!   included), and answers nothing once it is forgotten or for a Run the
+//!   daemon does not know.
 //! - **Worktree** (0.38): `Host::run_worktree` answers the worktree of the
 //!   Run's primary repository, on disk with the Run's branch checked out,
 //!   keeps it across a restart and once the Run finished, answers it absent
@@ -522,13 +523,25 @@ async fn the_host_names_a_run_and_its_nodes_as_its_detail_does() {
         })
     );
 
-    // Archived: no name, though its detail still answers.
+    // Archived (0.48): still named, though `GET /runs` no longer lists it,
+    // and across a restart too.
+    let named = json!({
+        "name": "Démo lundi",
+        "nodes": { "start": "Start", "worker": "Worker", "end": "End" },
+    });
     command(&daemon, &run_id, json!({ "kind": "cleanup_run" })).await;
     crate::common::flow::wait_run(&daemon, &run_id, "archived", |run| {
         run["status"] == "archived"
     })
     .await;
-    assert_eq!(view(&daemon, &run_id).await["names"], Value::Null);
+    assert_eq!(view(&daemon, &run_id).await["names"], named);
+    drop(daemon);
+    let daemon = daemon_over(root.path()).await;
+    assert_eq!(view(&daemon, &run_id).await["names"], named);
+    assert_eq!(view(&daemon, "no-such-run").await["names"], Value::Null);
+    // The command line of the test extension reads the same, without HTTP.
+    assert_eq!(cli_names(&daemon, &run_id).await, named);
+    assert_eq!(cli_names(&daemon, "no-such-run").await, Value::Null);
 
     // Forgotten: none either.
     let resp = reqwest::Client::new()
@@ -538,6 +551,22 @@ async fn the_host_names_a_run_and_its_nodes_as_its_detail_does() {
         .unwrap();
     assert!(resp.status().is_success(), "{}", resp.status());
     assert_eq!(view(&daemon, &run_id).await["names"], Value::Null);
+}
+
+/// `pdo ext test names <run_id>`: the names `Host::run_names` answers.
+async fn cli_names(daemon: &TestDaemon, run_id: &str) -> Value {
+    use base64::Engine;
+    let (status, out) = crate::common::flow::post_json(
+        daemon,
+        "/ext-cli/test",
+        json!({ "args": ["names", run_id], "stdin": "" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{out}");
+    let stdout = base64::engine::general_purpose::STANDARD
+        .decode(out["stdout"].as_str().unwrap())
+        .unwrap();
+    serde_json::from_slice(&stdout).unwrap()
 }
 
 /// The branch checked out in `dir`.

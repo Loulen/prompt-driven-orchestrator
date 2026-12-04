@@ -1,10 +1,13 @@
 //! The rules of the *Santé du disque* (CONTEXT.md): the level of a filesystem
 //! from its use, the thresholds that set it, and the order the *Empreintes
 //! disque* of the Runs are read in. Pure: the statvfs and the walk are the
-//! adapter's (`adapters::disk_probe`).
+//! Runner's (`pdo_runner::adapters::disk`).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+/// The figures of a Runner's disk, shared with the runner contract.
+pub use pdo_runner::domain::disk::{used_pct, Footprint};
 
 /// How full a filesystem that holds Runs is. Ordered: `Ok < Warn < Critical`,
 /// so the global level is the `max` of the filesystems'.
@@ -86,30 +89,9 @@ impl DiskThresholds {
     }
 }
 
-/// The % of a filesystem in use, as `df` computes it: the blocks reserved to
-/// root count as not available. `blocks`, `free` and `available` are
-/// statvfs's `f_blocks`, `f_bfree` and `f_bavail`. Unrounded: the level
-/// compares it, [`one_decimal`] is for display.
-pub fn used_pct(blocks: u64, free: u64, available: u64) -> f64 {
-    let used = blocks.saturating_sub(free);
-    let denominator = used.saturating_add(available);
-    if denominator == 0 {
-        return 0.0;
-    }
-    used as f64 * 100.0 / denominator as f64
-}
-
 /// `pct` to one decimal, as the payload carries it.
 pub fn one_decimal(pct: f64) -> f64 {
     (pct * 10.0).round() / 10.0
-}
-
-/// What a Run's worktrees weigh on the disk: in all, and the part of its
-/// *Caches de build*.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Footprint {
-    pub footprint_bytes: u64,
-    pub build_cache_bytes: u64,
 }
 
 /// Sort `items` from the heaviest footprint to the lightest, a tie by run id

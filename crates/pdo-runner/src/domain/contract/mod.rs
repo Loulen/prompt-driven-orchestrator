@@ -29,16 +29,38 @@ pub use wire::{
     RunnerRequest, SessionOp, SessionProbe, ToRunner, WireDeliver,
 };
 
+pub use super::build_cache::PurgeReport;
+pub use super::disk::DiskReport;
+
 use serde::{Deserialize, Serialize};
 
-/// The version of the runner contract this build speaks. Version 2 (CORE-388)
-/// carries the contract across a process boundary ([`wire`]): new requests and
-/// events, the outputs and transcripts on the Fin de nœud. A peer speaking 1
-/// only is refused at the opening.
-pub const PROTOCOL_VERSION: u32 = 2;
+/// The newest version of the runner contract this build speaks. Version 2
+/// (CORE-388) carries the contract across a process boundary ([`wire`]): new
+/// requests and events, the outputs and transcripts on the Fin de nœud.
+/// Version 3 (CORE-397) adds the *Purge des caches* of a Run
+/// ([`RunnerRequest::PurgeCaches`]) and the *Santé du disque* a Runner sends
+/// with its heartbeat ([`RunnerEvent::DiskReport`]); a link that settled on 2
+/// does without them. A peer speaking 1 only is refused at the opening.
+pub const PROTOCOL_VERSION: u32 = 3;
 
-/// The additive revision of [`PROTOCOL_VERSION`] this build speaks: what a
-/// peer may use beyond the version itself. Each side says its own at the
+/// Every version this build speaks, newest first: a peer of the previous
+/// version still opens a link.
+pub const SPOKEN_PROTOCOLS: &[u32] = &[3, 2];
+
+/// The oldest version this build speaks: what a frame says before the link
+/// settled on one (the opening itself), so a peer of any spoken version reads
+/// it.
+pub const OLDEST_PROTOCOL: u32 = 2;
+
+/// Whether a link settled on `protocol` carries the *Purge des caches* and the
+/// *Santé du disque* of the Runner.
+pub fn carries_disk(protocol: u32) -> bool {
+    protocol >= 3
+}
+
+/// The additive revision this build speaks, whatever version of
+/// [`SPOKEN_PROTOCOLS`] the link settles on: what a peer may use beyond the
+/// version itself. Each side says its own at the
 /// opening and both use the lower one ([`negotiate_revision`]); a peer that
 /// says none speaks revision 0, and nothing of a later revision reaches it.
 ///
@@ -60,11 +82,11 @@ pub struct Hello {
 }
 
 impl Hello {
-    /// The handshake of this build: [`PROTOCOL_VERSION`] only, at
+    /// The handshake of this build: every [`SPOKEN_PROTOCOLS`], at
     /// [`PROTOCOL_REVISION`].
     pub fn current() -> Self {
         Self {
-            protocols: vec![PROTOCOL_VERSION],
+            protocols: SPOKEN_PROTOCOLS.to_vec(),
             revision: PROTOCOL_REVISION,
         }
     }
@@ -139,9 +161,9 @@ mod tests {
 
     #[test]
     fn a_runner_speaking_only_a_newer_version_is_refused_with_both_lists() {
-        let err = negotiate(&Hello::current(), &[3]).unwrap_err();
-        assert_eq!(err.offered, vec![PROTOCOL_VERSION]);
-        assert_eq!(err.spoken, vec![3]);
+        let err = negotiate(&Hello::current(), &[4]).unwrap_err();
+        assert_eq!(err.offered, SPOKEN_PROTOCOLS.to_vec());
+        assert_eq!(err.spoken, vec![4]);
         assert!(err
             .to_string()
             .contains("no common runner protocol version"));
@@ -150,9 +172,23 @@ mod tests {
     #[test]
     fn a_runner_speaking_version_one_only_is_refused_by_this_build() {
         let err = negotiate(&Hello::current(), &[1]).unwrap_err();
-        assert_eq!(err.offered, vec![2]);
+        assert_eq!(err.offered, vec![3, 2]);
         assert_eq!(err.spoken, vec![1]);
-        assert!(err.to_string().contains("[2]") && err.to_string().contains("[1]"));
+        assert!(err.to_string().contains("[3, 2]") && err.to_string().contains("[1]"));
+    }
+
+    #[test]
+    fn a_runner_of_the_previous_version_opens_a_link_without_the_disk() {
+        assert_eq!(negotiate(&Hello::current(), &[2]), Ok(2));
+        assert!(!carries_disk(2));
+        // A daemon of the previous version offers 2 only: this Runner speaks it.
+        let old = Hello {
+            protocols: vec![2],
+            revision: 1,
+        };
+        assert_eq!(negotiate(&old, SPOKEN_PROTOCOLS), Ok(2));
+        assert_eq!(negotiate(&Hello::current(), SPOKEN_PROTOCOLS), Ok(3));
+        assert!(carries_disk(PROTOCOL_VERSION));
     }
 
     #[test]

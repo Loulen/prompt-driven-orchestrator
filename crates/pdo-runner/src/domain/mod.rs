@@ -1,7 +1,9 @@
 //! The runner contract and its guarantees. Pure: no process, no file, no
 //! network.
 
+pub mod build_cache;
 pub mod contract;
+pub mod disk;
 pub mod guarantees;
 pub mod harness_missing;
 pub mod placement;

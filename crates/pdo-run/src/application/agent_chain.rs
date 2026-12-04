@@ -111,7 +111,7 @@ pub struct RunHarnesses {
     pub harness: String,
     /// Each other harness an agent node of its pipeline resolves to over the
     /// same tiers (its own Agent, the harness it pins, CORE-444), in name
-    /// order, with the nodes that run on it, in pipeline order (API 0.48).
+    /// order, with the nodes that run on it, in pipeline order (API 0.49).
     pub nodes: BTreeMap<String, Vec<PipelineNode>>,
 }
 
@@ -133,7 +133,7 @@ impl RunHarnesses {
             .with_harness_nodes(self.nodes)
     }
 
-    /// These harnesses, as an extension previews them (API 0.48).
+    /// These harnesses, as an extension previews them (API 0.49).
     pub fn previewed(self) -> PipelineHarnesses {
         let mut preview = PipelineHarnesses::new(self.harness);
         for (harness, nodes) in self.nodes {

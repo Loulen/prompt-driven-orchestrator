@@ -2,7 +2,7 @@
 //! sees a Run as people do (API 0.12): who has it open, what it cost,
 //! (API 0.36) the Projet it was launched in, (API 0.37) how it and its
 //! Nodes are named, (API 0.38) where its worktree is, and its État de
-//! fusion. And (API 0.48) the harnesses a pipeline would launch, read before
+//! fusion. And (API 0.49) the harnesses a pipeline would launch, read before
 //! its Run exists.
 
 use pdo_extension_api::{
@@ -31,8 +31,9 @@ pub trait RunViews: Send + Sync {
     /// and quick: answered from memory, never from the store.
     fn run_project(&self, run_id: &str) -> Option<String>;
 
-    /// How `run_id` and its Nodes are named, from memory (API 0.37); `None` for a Run
-    /// the daemon does not know, an archived or a forgotten one.
+    /// How `run_id` and its Nodes are named, from memory (API 0.37), an
+    /// archived Run included (0.48); `None` for a Run the daemon does not
+    /// know or forgot.
     fn run_names(&self, run_id: &str) -> Option<RunNames>;
 
     /// The worktree of `run_id`'s primary repository and its branch (API
@@ -41,7 +42,7 @@ pub trait RunViews: Send + Sync {
     fn run_worktree(&self, run_id: &str) -> Option<RunWorktree>;
 
     /// The harnesses the Run `query` describes would launch, resolved for
-    /// `actor` (API 0.48), or why they are not read. By default, `503`.
+    /// `actor` (API 0.49), or why they are not read. By default, `503`.
     fn pipeline_harnesses(&self, _actor: Actor, _query: HarnessesQuery) -> PipelineHarnessesRead {
         HarnessesUnread::unavailable("the daemon resolves no pipeline").into_read()
     }

@@ -11,7 +11,7 @@
 //!   as `Host::run_merge_state` answers it (also `pdo ext test merge <id>`);
 //! - `POST /ext/test/pipeline-harnesses` `{"pipeline_id", "project_id"?,
 //!   "harness"?, "agent_choice"?}`: the harnesses that pipeline would launch
-//!   for the caller, as `Host::pipeline_harnesses` answers them (API 0.48):
+//!   for the caller, as `Host::pipeline_harnesses` answers them (API 0.49):
 //!   `{"harness", "harnesses", "harness_nodes"}`, or the refusal's status and
 //!   `{"error"}`;
 //! - `GET /ext/test/act-as?actor=<id>`: signs the browser in as the Actor

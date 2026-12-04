@@ -175,3 +175,57 @@ async fn a_new_link_tells_the_runner_the_length_the_mirror_holds() {
         ("2026-12-04T10-00-00-000Z_sid.jsonl", 2, false)
     );
 }
+
+/// A Runner of protocol 2 that relays its transcripts: the length the daemon
+/// says at a new link goes in protocol 2, like every frame of that link.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_length_said_at_a_new_link_goes_in_the_version_the_link_settled_on() {
+    use crate::adapters::files::gzip;
+    use crate::domain::contract::TranscriptDelta;
+
+    let run = "20261130-000011-abc0011";
+    let w = world();
+    *w.end.protocol.lock().unwrap() = Some(2);
+    *w.end.revision.lock().unwrap() = crate::domain::contract::PROTOCOL_REVISION;
+    assigned(&w, run);
+    let key = AttemptKey::new(run, "n", 1, 1);
+    let open = |w: &World| {
+        let registry = w.registry.clone();
+        let key = key.clone();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                let _ = registry.inventory(&[(key, "s".into())]);
+            })
+            .await
+            .unwrap();
+        }
+    };
+    open(&w).await;
+    w.end
+        .send_from_runner(FromRunner::TranscriptDelta(TranscriptDelta {
+            key: key.clone(),
+            harness: "claude".into(),
+            working_dir: PathBuf::from(format!("/runner/{run}/.pdo/runs/{run}/worktree")),
+            file: "sid.jsonl".into(),
+            offset: 0,
+            restart: false,
+            gzip: gzip(b"a\n"),
+        }));
+    w.end.close_link();
+    w.end.stamps.lock().unwrap().clear();
+    open(&w).await;
+    let told = w
+        .end
+        .others
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|m| matches!(m, ToRunner::TranscriptLength(l) if !l.accepted))
+        .count();
+    assert!(told >= 1, "the mirror's length is said at the new link");
+    let stamps = w.end.stamps.lock().unwrap().clone();
+    assert!(
+        stamps.iter().all(|p| *p == 2),
+        "every frame is readable by a Runner of protocol 2: {stamps:?}"
+    );
+}

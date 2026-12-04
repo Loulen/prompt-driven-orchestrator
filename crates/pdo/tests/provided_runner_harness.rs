@@ -10,9 +10,9 @@
 //! - a waiting Run asked again: the same harness;
 //! - every harness the Run can launch (CORE-444): its own, then those its
 //!   agent nodes pin or name, once each;
-//! - the nodes that run on each harness but the Run's (API 0.48);
+//! - the nodes that run on each harness but the Run's (API 0.49);
 //! - the same harnesses and nodes, previewed by an extension before the Run
-//!   exists (`Host::pipeline_harnesses`, API 0.48): resolved for its caller,
+//!   exists (`Host::pipeline_harnesses`, API 0.49): resolved for its caller,
 //!   the Projet, the Défaut of that caller and the agentic profiles
 //!   included, refused where the caller may not read.
 

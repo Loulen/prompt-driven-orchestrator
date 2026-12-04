@@ -14,7 +14,7 @@
 //!   ([`Assignment::Wait`]) or **refuse** it ([`Assignment::Refused`]),
 //!   knowing the harness the Run runs on ([`AssignmentRequest::harness`])
 //!   and, since API 0.47, every harness its nodes can launch
-//!   ([`AssignmentRequest::harnesses`]), since API 0.48 with the nodes that
+//!   ([`AssignmentRequest::harnesses`]), since API 0.49 with the nodes that
 //!   run on each harness but the Run's ([`AssignmentRequest::harness_nodes`]);
 //! - in the `pdo runner` process, the outbound [`FrameLink`] of
 //!   [`Extension::runner_transport`](crate::Extension::runner_transport).
@@ -113,14 +113,14 @@ pub struct AssignmentRequest {
     /// core on every request; empty only from a request built without it.
     pub harnesses: Vec<String>,
     /// For each harness of [`Self::harnesses`] but [`Self::harness`], the
-    /// agent nodes of its pipeline that run on it (API 0.48), in the order
+    /// agent nodes of its pipeline that run on it (API 0.49), in the order
     /// the pipeline lists them: the nodes to name when a Runner lacks that
     /// harness. Set by the core on every request; empty only from a request
     /// built without it, or for a Run whose nodes all run on its harness.
     pub harness_nodes: BTreeMap<String, Vec<PipelineNode>>,
 }
 
-/// A node of a pipeline, as people name it (API 0.48): its id, and the name
+/// A node of a pipeline, as people name it (API 0.49): its id, and the name
 /// its pipeline gives it when it gives one (show its id otherwise).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

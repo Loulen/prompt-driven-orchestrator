@@ -107,6 +107,12 @@ export interface TourAppState {
    * id comparison away but reads as a question rather than a string prefix.
    */
   activeRunId: string | null;
+  /**
+   * The Runs the daemon announced archived since this page loaded (CORE-434).
+   * {@link runs} leaves an archived Run out (CORE-377): a step waiting on an
+   * archive reads it here, not as a status in the list.
+   */
+  archivedRunIds: string[];
 }
 
 /**

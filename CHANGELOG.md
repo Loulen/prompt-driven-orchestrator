@@ -14,6 +14,18 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.109.2
+
+- Pipeline editor: the condition and the outputs set on an edge are no longer lost at a reload
+  after a segment merge left two equal waypoints on it. The shared draft now tells two equal
+  elements of a list apart (the second one is no longer taken for the first).
+
+## 2.109.1
+
+- The *Overview* tour: its card "Archive this Run" advances as soon as the Run is archived, instead
+  of waiting until Skip, and points at the Archived section the Run moved to (it no longer
+  promises an archive icon the row does not show). Its recap says the Run is archived.
+
 ## 2.109.0
 
 - Extension API: `AssignmentRequest::harness`, the harness the Run runs on, its inherited Agent

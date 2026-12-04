@@ -30,6 +30,19 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - A Run stopped while it is prepared ends without starting anything; a daemon restarted during a
   preparation resumes it. A Run that leaves the queue for a Runner and whose clone is refused now
   says so with the named refusal too.
+- New Run closes as soon as a Run on a provided Runner is assigned. Its row in the Runs list says
+  "Preparing on <Runner> · cloning…", and its page shows a preparation banner (its Runner and
+  phase, a progress bar, Stop, and that the page can be left) with the same line above the canvas;
+  the banner gives way to the first node without a reload. A Run on the embedded Runner shows
+  nothing of it, and a Run that prepares shows no duration yet.
+- A Run whose preparation failed says "Clone failed on <Runner>" (or "Provisioning failed")
+  with its cause and its remedy apart, and offers **Start again**, which opens New Run on its
+  Projet, repositories, pipeline and prompt. `GET /runs/{id}` carries that failure as
+  `preparation_failure` (`runner`, `runner_name`, `phase`, `cause`, `remedy`, `code`).
+- New Action location for extensions, `run/failure`: buttons in the banner of a failed Run, handed
+  the failure (`failure.reason`, and for a failed preparation `phase`, `cause`, `remedy`, `code`),
+  so an extension offers the remedy it owns for the refusal it matches (`when` on
+  `failure.code`). Banners of the kit take a `progress` bar.
 ## 2.113.0
 
 - A Run on a Runner an extension provides has its build caches purged there too: at its end, and

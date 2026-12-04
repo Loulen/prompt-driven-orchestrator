@@ -111,6 +111,22 @@ pub fn failure_sentence(error: &anyhow::Error) -> String {
     }
 }
 
+/// The payload of the `RunFailed` of a Run whose preparation failed with
+/// `error` (CORE-442): its sentence as `reason`, then, for a remote that
+/// refused the credentials, its `cause`, `remedy` and `code` apart.
+pub fn failure_payload(error: &anyhow::Error) -> serde_json::Value {
+    let reason = failure_sentence(error);
+    match error.downcast_ref::<GitRefusal>() {
+        Some(refusal) => serde_json::json!({
+            "reason": reason,
+            "cause": refusal.reason,
+            "remedy": refusal.remedy,
+            "code": GIT_CREDENTIALS_REFUSED,
+        }),
+        None => serde_json::json!({ "reason": reason }),
+    }
+}
+
 pub use crate::domain::state::never_left_queue;
 
 /// The first preparation `events` record (CORE-441), if the Run was prepared.
@@ -437,6 +453,27 @@ mod tests {
             "The Run is refused: the daemon's git credentials were refused for \
              git.example.com while cloning https://git.example.com/lib.git. \
              Store a token in your profile."
+        );
+    }
+
+    #[test]
+    fn a_failed_preparation_says_the_cause_and_the_remedy_of_a_refused_clone_apart() {
+        let refusal = pdo_kernel::extension_host::GitCredentials::daemon()
+            .with_hint(Some("Store a token in your profile.".into()))
+            .refused_run("git.example.com", "cloning https://git.example.com/lib.git");
+        let payload = failure_payload(&anyhow::Error::new(refusal.clone()));
+        assert_eq!(payload["code"], GIT_CREDENTIALS_REFUSED);
+        assert_eq!(payload["cause"], refusal.reason.as_str());
+        assert_eq!(payload["remedy"], "Store a token in your profile.");
+        assert!(payload["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with(REFUSED_LEAD));
+
+        let payload = failure_payload(&anyhow::anyhow!("the Runner could not take the Run"));
+        assert_eq!(
+            payload,
+            serde_json::json!({ "reason": "the Runner could not take the Run" })
         );
     }
 

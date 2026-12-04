@@ -166,6 +166,25 @@ describe("a Run's row", () => {
     expect(row("r1")).toHaveAttribute("aria-label", "Add a product search, Waiting for a Runner");
   });
 
+  it("prepared on a Runner, says where and how far instead of its pipeline (CORE-442)", () => {
+    mount([
+      entry({
+        status: "preparing",
+        preparation: { runner: "8f1c", runner_name: "box-1", phase: "cloning" },
+        completed_at: undefined,
+      }),
+    ]);
+    expect(within(row("r1")).getByTestId("run-preparation")).toHaveTextContent("Preparing on box-1 · cloning…");
+    expect(within(row("r1")).queryByTestId("run-pipeline-name")).toBeNull();
+    expect(row("r1")).toHaveAttribute("aria-label", "Add a product search, Preparing");
+  });
+
+  it("on the embedded Runner, says no preparation", () => {
+    mount([entry({ status: "running", completed_at: undefined })]);
+    expect(within(row("r1")).queryByTestId("run-preparation")).toBeNull();
+    expect(within(row("r1")).getByTestId("run-pipeline-name")).toBeInTheDocument();
+  });
+
   it("is named by its name and its status alone", () => {
     mount([entry({ status: "failed", nodes: [{ id: "a", status: "failed" }] })]);
     expect(row("r1")).toHaveAccessibleName("Add a product search, Failed");

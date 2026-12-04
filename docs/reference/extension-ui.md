@@ -707,6 +707,29 @@ interface ReviewFileContext extends ReviewContext { entity: FileEntity; file: { 
   canvas.
 - **Context**: `LocationContext`, whose `run` is the Run on the canvas.
 
+### `run/failure`
+
+- **Accepts**: action.
+- **Renders**: a button per action in the banner of a failed Run, in its Info tab, before the
+  core's « Start again » (shown when the Run's preparation on its Runner failed). Only on a Run
+  whose status is `failed` and that says why.
+- **Context**: `RunFailureContext`, whose `run` is the failed Run:
+
+  ```ts
+  interface RunFailure {
+    reason: string;                                  // the Run's failure_reason
+    phase: "cloning" | "provisioning" | null;        // set when its preparation failed
+    cause: string | null;                            // that failure, without its remedy
+    remedy: string | null;                           // what to do, when the failure says
+    code: string | null;                             // a named refusal: git_credentials_refused
+  }
+  interface RunFailureContext extends LocationContext { failure: RunFailure }
+  ```
+
+  An action shows for the failure it remedies with its `when` clause:
+  `{"eq": ["failure.code", "git_credentials_refused"]}`.
+- **Since**: 0.49.
+
 ### `canvas/node/menu`
 
 - **Accepts**: action.

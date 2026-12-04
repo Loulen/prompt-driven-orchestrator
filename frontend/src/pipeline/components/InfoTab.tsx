@@ -27,6 +27,8 @@ import { RunSection, type Marks } from "./RunInfoRunSection";
 import { RUN_INFO } from "../model/runInfoElements";
 import { BudgetReachedBanner } from "./BudgetReachedBanner";
 import WaitingForRunnerBanner from "../../run/components/WaitingForRunnerBanner";
+import PreparationBanner from "../../run/components/PreparationBanner";
+import RunFailureBanner from "../../run/components/RunFailureBanner";
 import { budgetReachedRegion } from "./loopRegionCost";
 import "./inspect.css";
 
@@ -219,6 +221,7 @@ export function InfoTab({
           <Chip>template</Chip>
         )}
         {run?.status === "waiting_for_runner" && <Chip>Waiting for a Runner</Chip>}
+        {run?.status === "preparing" && <Chip>Preparing</Chip>}
         {/* #315: a Run's settings are read-only; canvas edits apply to it only. */}
         {run && note && (
           <span className="pi-head__note" data-testid="run-info-note" {...note}>
@@ -239,18 +242,13 @@ export function InfoTab({
       {/* API 0.46: a Run en attente, nothing started yet; Stop ends it. */}
       <WaitingForRunnerBanner run={run} />
 
+      {/* CORE-442: a Run en préparation, its Runner getting its workspace; Stop ends it. */}
+      <PreparationBanner run={run} />
+
       {/* #752: the failure / awaiting reason (#503, #598) first: clicking a red
-          dot lands on this tab. */}
-      {run?.failure_reason && (
-        <div data-testid="run-failure-reason">
-          <Banner
-            tone={run.status === "halted" ? "blocked" : run.status === "skipped" ? "skipped" : "failed"}
-            title={run.status === "halted" ? "Halted" : run.status === "skipped" ? "Skipped" : "Failed"}
-            detail={run.failure_reason}
-            detailTestId="run-failure-reason-text"
-          />
-        </div>
-      )}
+          dot lands on this tab. CORE-442: a failed preparation says where, its
+          cause and its remedy, and offers « Start again ». */}
+      {run && <RunFailureBanner run={run} />}
       {run && budgetRegion != null ? (
         <BudgetReachedBanner run={run} regionId={budgetRegion} pipeline={pipeline} onShowRegion={onClose} />
       ) : run?.awaiting_reason && (

@@ -24,7 +24,7 @@ use tracing::{info, warn};
 use crate::application::affectation::{record_assignment, Assigned};
 use crate::application::events::{emit_run_event, load_events};
 use crate::application::paths::effective_repo_root;
-use crate::application::run_queue::failure_sentence;
+use crate::application::run_queue::{failure_payload, failure_sentence};
 use crate::domain::event::EventKind;
 use crate::domain::projection;
 use crate::domain::state::{PreparationPhase, RunState, RunStatus};
@@ -138,7 +138,7 @@ impl Runs {
             self,
             run_id,
             EventKind::RunFailed,
-            Some(serde_json::json!({ "reason": reason })),
+            Some(failure_payload(error)),
         )
         .await;
     }

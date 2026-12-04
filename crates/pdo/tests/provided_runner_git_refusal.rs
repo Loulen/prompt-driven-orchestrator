@@ -103,8 +103,8 @@ async fn post_run(f: &Fixture, lib: &Path) -> (u16, Value) {
 }
 
 /// The Run `run_id`, once its preparation ended: failed with `sentence`,
-/// no node started.
-async fn failed_with(f: &Fixture, run_id: &str, sentence: &str) {
+/// no node started; returned.
+async fn failed_with(f: &Fixture, run_id: &str, sentence: &str) -> Value {
     let run = wait_for(
         &f.daemon,
         run_id,
@@ -120,6 +120,7 @@ async fn failed_with(f: &Fixture, run_id: &str, sentence: &str) {
         .iter()
         .any(|e| e["kind"] == "node_started");
     assert!(!started, "no node started: {run:#}");
+    run
 }
 
 #[tokio::test]
@@ -141,7 +142,22 @@ async fn a_secondary_whose_clone_refuses_the_daemons_credentials_fails_the_run_b
          cloning the secondary repository https://{HOST}/acme/lib.git. Store a token in your \
          profile."
     );
-    failed_with(&f, &run_id, &expected).await;
+    let run = failed_with(&f, &run_id, &expected).await;
+    // CORE-442: the detail keeps where the preparation failed, its cause and
+    // its remedy apart, for the banner of the failure.
+    let failure = &run["preparation_failure"];
+    assert_eq!(failure["phase"], "cloning", "{run:#}");
+    assert_eq!(failure["code"], "git_credentials_refused", "{run:#}");
+    assert_eq!(
+        failure["remedy"], "Store a token in your profile.",
+        "{run:#}"
+    );
+    assert!(
+        failure["cause"]
+            .as_str()
+            .is_some_and(|c| c.contains(HOST) && !c.contains("Store a token")),
+        "{run:#}"
+    );
     assert_eq!(
         f.control.runners.forgotten(),
         vec![run_id.clone()],
@@ -199,5 +215,5 @@ async fn credentials_an_extension_provides_refused_are_named_with_the_cores_reme
          https://{HOST}/acme/lib.git. Check that they still give access to {HOST}, then \
          try again."
     );
-    failed_with(&f, run_id, &expected).await;
+    let _ = failed_with(&f, run_id, &expected).await;
 }

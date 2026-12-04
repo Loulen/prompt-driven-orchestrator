@@ -36,7 +36,7 @@ Chaque consommateur qui énumère les états traite `preparing` ; un test de non
 | Triggers (chevauchement, `started`) | vivant, `started` dès l'Affectation | `a_fire_of_a_trigger_is_started_at_the_affectation` |
 | Ordonnanceur, garde de transition, balayages | n'avancent qu'un Run `running` : inertes | `a_run_before_its_first_node_never_completes` |
 | Stats, historique des Runs pour les extensions | lisent le mot du statut, sans énumérer | aucun changement |
-| Interface | mot « Preparing », pastille neutre, Run vivant ; bandeau, ligne de préparation et durée (le clone compte encore dans la durée affichée) dans la Tâche UI suivante | `runStatus.test.ts` (univers exhaustif des statuts) |
+| Interface | mot « Preparing », pastille neutre, Run vivant ; ligne « Preparing on <Runner> · <phase>… » de la liste, Bandeau de préparation et sa ligne de canvas, aucune durée tant qu'il prépare (« Created »), bandeau d'Échec de préparation (CORE-442) | `runStatus.test.ts`, `PreparationBanner.test.tsx`, `RunRow.test.tsx`, `runDuration.test.ts`, `RunFailureBanner.test.tsx` |
 
 ## Options écartées
 
@@ -47,4 +47,7 @@ Chaque consommateur qui énumère les états traite `preparing` ; un test de non
 ## Conséquences
 
 - Une erreur de clone ne répond plus `502` ni `409` à la création : elle se lit sur le Run, en échec. Les appelants qui attendaient ces codes lisent le statut du Run (ou `--wait-prepared`).
-- Le Run en préparation ne se voit pas encore dans l'interface au-delà de son mot et de sa pastille : le bandeau, la ligne de la liste et la fermeture immédiate de New Run viennent avec la Tâche UI qui suit.
+- **Dans l'interface** (CORE-442) : New Run se ferme dès la réponse, donc dès l'Affectation ; la liste et la page du Run montrent la préparation (lieu, phase, Stop) et la remplacent par le premier nœud sans recharger.
+- **Un Échec de préparation garde sa cause et son remède séparés.** Le `RunFailed` d'une préparation porte, à côté de sa phrase (`reason`, inchangée), `cause`, `remedy` et `code` pour un clone dont l'hôte refuse les identifiants ; la projection garde le Runner, la phase et ces champs (`preparation_failure`). Le bandeau d'échec les montre sans découper la phrase, et propose « Start again » (New Run prérempli). Écarté : découper `failure_reason` dans le navigateur (la phrase est une prose, son découpage casserait au premier changement de formulation).
+- **Le remède qui mène ailleurs vient des Extensions.** Le core ne sait pas où une personne range ses identifiants : un nouvel Emplacement d'Action, `run/failure` (API 0.49), reçoit l'échec (`failure.code`, `failure.cause`…) et une Extension y ajoute le bouton qui mène à son remède (la page où ranger un identifiant, par exemple) sous une clause `when` sur le code. Écarté : un lien du core vers une page d'Extension nommée (le core ne nomme aucune Extension).
+- **Aucun toast d'échec** : la ligne Failed de la liste suffit, comme pour tout échec de Run.

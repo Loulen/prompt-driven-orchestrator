@@ -24,6 +24,15 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
             }
         }
         EventKind::RunFailed => {
+            // CORE-442: a Run that fails while it is prepared keeps where and
+            // why, for the banner of its failure.
+            if state.status == RunStatus::Preparing {
+                if let Some(preparation) = &state.affectation.preparation {
+                    state.affectation.preparation_failure =
+                        PreparationFailure::of_payload(preparation, event.payload.as_ref())
+                            .map(Box::new);
+                }
+            }
             state.status = RunStatus::Failed;
             state.completed_at = Some(event.ts.clone());
             state.failure_reason = run_event_reason(event);

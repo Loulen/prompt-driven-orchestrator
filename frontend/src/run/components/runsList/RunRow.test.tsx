@@ -119,6 +119,26 @@ describe("a Run's row", () => {
     expect(tip).toHaveTextContent(exactDate(ago(16))!);
   });
 
+  it("starts a Run that waited for a Runner when it left the queue, in its tooltip (API 0.46)", async () => {
+    mount([entry({ left_queue_at: ago(20), last_activity_at: ago(16) })]);
+    const date = within(row("r1")).getByTestId("run-last-activity");
+    fireEvent.pointerEnter(date);
+    fireEvent.pointerMove(date);
+    const tip = await screen.findByTestId("relative-date-tip");
+    expect(tip).toHaveTextContent(`Started${exactDate(ago(20))}`);
+    expect(tip).not.toHaveTextContent(exactDate(ago(30))!);
+  });
+
+  it("says a Run stopped while it waited was created, never started, in its tooltip", async () => {
+    mount([entry({ status: "halted", never_had_a_runner: true, last_activity_at: ago(16) })]);
+    const date = within(row("r1")).getByTestId("run-last-activity");
+    fireEvent.pointerEnter(date);
+    fireEvent.pointerMove(date);
+    const tip = await screen.findByTestId("relative-date-tip");
+    expect(tip).toHaveTextContent(`Created${exactDate(ago(30))}`);
+    expect(tip).not.toHaveTextContent("Started");
+  });
+
   it("dates a live Run by its start until it has an activity, and shows no cost the daemon does not tell", async () => {
     mount([entry({ run_id: "r2", status: "running", completed_at: undefined, started_at: ago(75) })]);
     expect(within(row("r2")).getByTestId("run-last-activity")).toHaveTextContent("1h");
@@ -137,6 +157,13 @@ describe("a Run's row", () => {
     expect(pips.querySelectorAll("i")).toHaveLength(8);
     expect(pips.querySelector('i[data-st="running"]')).not.toBeNull();
     expect(pips).toHaveTextContent("+2");
+  });
+
+  it("waiting for a Runner, says its place in the queue instead of its pipeline, under the hourglass", () => {
+    mount([entry({ status: "waiting_for_runner", queue_rank: 2, completed_at: undefined })]);
+    expect(within(row("r1")).getByTestId("run-queue-place")).toHaveTextContent("waiting for a Runner · 2nd");
+    expect(within(row("r1")).queryByTestId("run-pipeline-name")).toBeNull();
+    expect(row("r1")).toHaveAttribute("aria-label", "Add a product search, Waiting for a Runner");
   });
 
   it("is named by its name and its status alone", () => {

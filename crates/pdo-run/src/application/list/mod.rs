@@ -45,6 +45,15 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub completed_at: Option<String>,
+    /// When a Run that waited for a Runner left the queue and started (API
+    /// 0.46): its start, `started_at` staying its creation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub left_queue_at: Option<String>,
+    /// Stopped while it waited for a Runner: nothing of it ever started.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub never_had_a_runner: bool,
     /// Why the Run ended non-green. Carried on the *list* entry so the red dot has
     /// something to say.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -143,6 +152,11 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Attributes::is_empty")]
     #[ts(as = "Option<Attributes>", optional)]
     pub attributes: Attributes,
+    /// A waiting Run's place in the queue (API 0.46), `1` for the next to
+    /// leave it, counted over every Run; absent for any other Run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub queue_rank: Option<u32>,
 }
 
 /// The header of `GET /runs` that gives how many Runs the query keeps, before
@@ -192,6 +206,8 @@ impl Runs {
         };
         // #588 / ADR-0069 §4: a child awaiting its user lifts its parent on read.
         child_awaiting::overlay(&mut summaries);
+        // API 0.46: the queue of the waiting Runs, over every Run.
+        let mut ranks = crate::application::run_queue::queue_ranks(&summaries);
         // Over every Run, before the reads the Actor may not see are dropped.
         let mut roots = run_root::root_run_ids(
             summaries
@@ -248,12 +264,15 @@ impl Runs {
                     None => (None, None),
                 };
                 RunListEntry {
+                    queue_rank: ranks.remove(&summary.run_id),
                     run_id: summary.run_id,
                     pipeline_name: summary.pipeline_name,
                     status: summary.status,
                     stalled: summary.stalled,
                     started_at: summary.started_at,
                     completed_at: summary.completed_at,
+                    left_queue_at: summary.left_queue_at,
+                    never_had_a_runner: summary.never_had_a_runner,
                     failure_reason: summary.failure_reason,
                     awaiting_reason: summary.awaiting_reason,
                     awaiting_reason_code: summary.awaiting_reason_code,

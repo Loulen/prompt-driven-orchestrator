@@ -201,6 +201,12 @@ clonent le Run sur le nouveau Runner (ou gardent le miroir comme worktree du Run
 inscrivent `RunAssigned`, puis redémarrent le nœud : jamais de reattach, la conversation est restée
 sur la machine perdue. Le travail non poussé de ce nœud est perdu (même sur le même Runner revenu,
 point 21).
+Un nœud interrompu sur un Runner fourni **encore assigné et joignable** (sa session est morte, le
+Runner non) se reprend sur place (CORE-401) : `recover_node` demande à ce Runner où est la
+conversation (requête `conversation`, chemins traduits vers son clone), puisque le miroir du daemon
+ne reçoit le transcript qu'à la Fin de nœud ; s'il l'a, la session du harnais y est reprise
+(`ResumeNode`), dans le même clone ; s'il ne l'a pas, ou ne sait pas répondre (injoignable, build
+plus ancien qui ignore la requête), le nœud redémarre avec ses artefacts et la réponse dit pourquoi.
 
 **18. Le processus `pdo runner` survit à une coupure ; il ne fait pas confiance au daemon, ni
 l'inverse.** Quand son lien se ferme, il redemande un lien à ses extensions pendant `--reconnect-ms`

@@ -43,11 +43,33 @@ pub(super) async fn pause_run(state: Arc<Runs>, run_id: String) -> Response {
     (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response()
 }
 
+/// API 0.46: a Run stopped while it waited for a Runner never had one; driven
+/// again in place, it would start on the embedded Runner behind its provider's
+/// back. `409`: retry it whole (`retry_all`), which asks for an Affectation.
+fn never_had_a_runner(run_id: &str, events: &[event::Event]) -> Option<Response> {
+    crate::application::run_queue::never_left_queue(events).then(|| {
+        (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": "never_had_a_runner",
+                "message": format!(
+                    "run {run_id} was stopped while it waited for a Runner: nothing of it \
+                     ever started. Retry it whole instead."
+                ),
+            })),
+        )
+            .into_response()
+    })
+}
+
 pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
-    let (_, run_state) = match load_projected(&state, &run_id).await {
+    let (events, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
     };
+    if let Some(refused) = never_had_a_runner(&run_id, &events) {
+        return refused;
+    }
 
     match run_state.status {
         state::RunStatus::Paused => {
@@ -149,10 +171,13 @@ async fn drive_after_reopen(state: &Runs, run_id: &str, summary: &ReEvalSummary)
 }
 
 pub(super) async fn reopen_run(state: Arc<Runs>, run_id: String) -> Response {
-    let (_, run_state) = match load_projected(&state, &run_id).await {
+    let (events, run_state) = match load_projected(&state, &run_id).await {
         Ok(v) => v,
         Err(resp) => return *resp,
     };
+    if let Some(refused) = never_had_a_runner(&run_id, &events) {
+        return refused;
+    }
 
     // Re-openable = any terminal Run, or an incident-parked `AwaitingUser`.
     // An interactive `AwaitingUser` and a cleanly `Running`/`Paused` Run are

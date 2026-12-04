@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::anyhow;
+use anyhow::{anyhow, Context};
 use pdo_extension_api::{Actor, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 use tracing::{info, warn};
@@ -14,14 +14,30 @@ use crate::adapters::files;
 use crate::application::registry::ProvidedRunner;
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
 use crate::domain::contract::{
-    carries_disk, AgentReply, PrepareRun, PurgeReport, RunPrepared, RunnerEvent, RunnerRequest,
-    Sequenced, ToRunner,
+    carries_disk, AgentReply, ConversationQuery, PrepareRun, PurgeReport, RunPrepared, RunnerEvent,
+    RunnerRequest, Sequenced, ToRunner,
 };
 use crate::domain::placement::Placement;
 
 impl ProvidedRunner for RemoteRunner {
     fn id(&self) -> &RunnerId {
         &self.id
+    }
+
+    /// Asked as a probe: a Runner that does not know the request (an older
+    /// build) leaves it unanswered, and the caller cannot tell.
+    fn conversation(&self, query: &ConversationQuery) -> anyhow::Result<Option<PathBuf>> {
+        let p = self.placement(&query.run_id)?;
+        let mut on_runner = query.clone();
+        on_runner.working_dir = p.to_runner(&query.working_dir);
+        on_runner.claude_root = query.claude_root.as_deref().map(|root| p.to_runner(root));
+        let timeout = self
+            .wiring
+            .timeouts
+            .probe
+            .max(std::time::Duration::from_secs(10));
+        let answer = self.request(RunnerRequest::Conversation(on_runner), timeout)?;
+        Ok(serde_json::from_value(answer)?)
     }
 
     fn can_host(&self, repo: &Path) -> Result<(), String> {
@@ -280,6 +296,30 @@ impl ProvidedRunner for RemoteRunner {
             age,
             lost: state.lost.is_some(),
         }
+    }
+
+    fn take_waiting(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        secondaries: &[(PathBuf, PathBuf, String)],
+    ) -> anyhow::Result<()> {
+        let url = files::push_url(daemon_root).ok_or_else(|| {
+            anyhow!(
+                "{} has no `origin` to push the Run's branch to",
+                daemon_root.display()
+            )
+        })?;
+        let branch = format!("pdo/run-{run_id}");
+        let worktree =
+            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
+        let env = self.git_env(run_id, &url, false);
+        files::push_branch(&worktree, &url, &branch, &env)
+            .context("push the Run's branch for its Runner")?;
+        // Pushed: a failure from here deletes it again (`unpush_run`).
+        self.state().runs.entry(run_id.to_string()).or_default().url = Some(url);
+        self.take_over(run_id, daemon_root, secondaries)
+            .map_err(|e| e.context(format!("the Runner `{}` could not take the Run", self.name)))
     }
 
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {

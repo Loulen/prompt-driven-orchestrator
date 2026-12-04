@@ -7,7 +7,7 @@ use pdo_extension_api::RunnerId;
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 
 use crate::application::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
-use crate::domain::contract::Sequenced;
+use crate::domain::contract::{ConversationQuery, Sequenced};
 
 /// A Runner an extension provides, as the registry drives it: the [`Runner`]
 /// port, plus what only a Runner outside the daemon has — a cloned workspace
@@ -79,6 +79,22 @@ pub trait ProvidedRunner: Runner {
 
     /// The last *Santé du disque* it reported with its heartbeat.
     fn disk(&self) -> ProvidedDisk;
+
+    /// Where the Runner keeps the conversation `query` names (its paths the
+    /// daemon's, translated on the way): its path there, `None` when none is
+    /// written there; `Err` when the Runner could not be asked.
+    fn conversation(&self, query: &ConversationQuery) -> anyhow::Result<Option<PathBuf>>;
+
+    /// Take a Run that waited for a place (API 0.46): its branch, cut in the
+    /// daemon's mirror at its creation, pushed, then cloned there as
+    /// [`take_over`](Self::take_over) clones it. A failure after the push
+    /// leaves the branch for [`unpush_run`](Self::unpush_run).
+    fn take_waiting(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        secondaries: &[(PathBuf, PathBuf, String)],
+    ) -> anyhow::Result<()>;
 
     /// Reset the mirror of a Run (under the daemon's repository
     /// `daemon_root`) to the last commit the Runner pushed. The commit, `None`

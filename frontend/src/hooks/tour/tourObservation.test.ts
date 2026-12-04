@@ -5,8 +5,9 @@
  * two people playing *First run* on one instance, the head is whoever launched
  * last, so the state follows the id this browser's Launch received.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { readTourAppState, type TourRunDetailInput, type TourRunEntry } from "./tourObservation";
+import { noteArchived, resetArchivedSinceLoad } from "../../run/store/runsList/archivedSinceLoad";
 
 const MINE: TourRunEntry = { run_id: "run-mine", name: "my-first-run-k3x9", pipeline_name: "tutorial-interactive", status: "running" };
 const THEIRS: TourRunEntry = { run_id: "run-theirs", name: "my-first-run-zzzz", pipeline_name: "tutorial-interactive", status: "running" };
@@ -43,5 +44,18 @@ describe("readTourAppState: your Run", () => {
     expect(readTourAppState([THEIRS, MINE], detail(MINE.run_id), MINE.run_id).myRun?.nodes).toEqual([
       { id: "assistant", name: "assistant", type: "agent", status: "running", released: false },
     ]);
+  });
+});
+
+describe("readTourAppState: the Runs archived (CORE-434)", () => {
+  afterEach(() => resetArchivedSinceLoad());
+
+  it("holds the Runs the daemon announced archived, which the list no longer holds", () => {
+    expect(readTourAppState([THEIRS]).archivedRunIds).toEqual([]);
+    noteArchived(MINE.run_id);
+    noteArchived(MINE.run_id);
+    const app = readTourAppState([THEIRS]);
+    expect(app.runs.map((r) => r.id)).toEqual([THEIRS.run_id]);
+    expect(app.archivedRunIds).toEqual([MINE.run_id]);
   });
 });

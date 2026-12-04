@@ -68,6 +68,10 @@ export interface CreateRunResponse {
   run_id: string;
 }
 
+/** A Run the Runner provider refused (`409`) is not toasted: the form says
+ *  its reason and remedy whole, above its Run button. */
+const REFUSED = [409];
+
 export function createRun(req: CreateRunRequest): Promise<CreateRunResponse> {
   const hasImages = req.images && req.images.length > 0;
   const hasFiles = req.files && req.files.length > 0;
@@ -107,12 +111,12 @@ export function createRun(req: CreateRunRequest): Promise<CreateRunResponse> {
     }
 
     // FormData → no manual Content-Type, so the browser sets the boundary.
-    return request<CreateRunResponse>("POST", "/runs", { body: form, label: "Launching run", done: "Run launched" });
+    return request<CreateRunResponse>("POST", "/runs", { body: form, label: "Launching run", done: "Run launched", quietOn: REFUSED });
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { images: _omitted, files: _omittedFiles, ...jsonBody } = req;
-  return request<CreateRunResponse>("POST", "/runs", { body: jsonBody, label: "Launching run", done: "Run launched" });
+  return request<CreateRunResponse>("POST", "/runs", { body: jsonBody, label: "Launching run", done: "Run launched", quietOn: REFUSED });
 }
 
 /** The body of a mid-run repo-list edit (#465 slice 2). `add` entries mirror the

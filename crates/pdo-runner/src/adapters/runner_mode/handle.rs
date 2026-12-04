@@ -7,6 +7,7 @@ use tracing::info;
 use super::{ClonedRun, RunnerSide};
 use crate::adapters::files;
 use crate::adapters::remote::{ALREADY_LAUNCHED, HARNESS_MISSING};
+use crate::application::sandboxes::Sandboxes;
 use crate::application::sessions::Sessions;
 use crate::application::workspaces::Workspaces;
 use crate::application::{LaunchError, Runner};
@@ -141,6 +142,10 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             }
             Reply::from_result(resumed)
         }
+        RunnerRequest::Conversation(query) => Reply::ok(super::conversation::conversation_at(
+            &side.embedded.transcript_locations(&query.run_id, false),
+            &query,
+        )),
         RunnerRequest::EnsureSubWorktree {
             repo,
             dir,

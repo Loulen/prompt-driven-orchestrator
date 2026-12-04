@@ -36,6 +36,24 @@ function lift(el: HTMLElement): void {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
 
+/**
+ * The band of the window where `el` can be seen, top to bottom: the window
+ * cut by every ancestor that clips its overflow (the scrolling body of a
+ * Modal stops above its foot).
+ */
+function visibleBand(el: Element): { top: number; bottom: number } {
+  let top = MARGIN;
+  let bottom = window.innerHeight - MARGIN;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const s = getComputedStyle(p);
+    if (s.overflowY === "visible" && s.overflow === "visible") continue;
+    const b = p.getBoundingClientRect();
+    top = Math.max(top, b.top);
+    bottom = Math.min(bottom, b.bottom);
+  }
+  return { top, bottom };
+}
+
 export type Side = "bottom" | "top" | "right" | "left";
 
 /**
@@ -99,11 +117,12 @@ export function Floating({
 }
 
 /**
- * A panel under its anchor (a dropdown, a menu, a popover). Flips up when
- * there is no room below, stays inside the window. Closes on Escape (focus
- * back on the anchor), on a pointer-down outside, on resize and on a scroll
- * that moves the anchor. A toast counts as inside: its action (« Undo » of
- * what the panel just did) leaves the panel open.
+ * A panel under its anchor (a dropdown, a menu, a popover). Opens where it
+ * fits in the box that shows its anchor (the body of a Modal, not its foot),
+ * else flips up when there is no room below; stays inside the window. Closes
+ * on Escape (focus back on the anchor), on a pointer-down outside, on resize
+ * and on a scroll that moves the anchor. A toast counts as inside: its action
+ * (« Undo » of what the panel just did) leaves the panel open.
  */
 export function AnchoredPanel({
   anchor,
@@ -129,6 +148,8 @@ export function AnchoredPanel({
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const close = React.useRef(onClose);
+  /** Where the anchor was when the panel was last placed. */
+  const placedAt = React.useRef<{ top: number; left: number } | null>(null);
   React.useLayoutEffect(() => {
     close.current = onClose;
   });
@@ -140,6 +161,7 @@ export function AnchoredPanel({
     if (!open || !el || !a) return;
     lift(el);
     const r = a.getBoundingClientRect();
+    placedAt.current = { top: r.top, left: r.left };
     el.style.maxHeight = "";
     el.style.minWidth = matchWidth ? `${toCss(r.width)}px` : "";
     const p = el.getBoundingClientRect();
@@ -147,7 +169,11 @@ export function AnchoredPanel({
     const vh = window.innerHeight;
     const below = vh - r.bottom - 2 - MARGIN;
     const above = r.top - 2 - MARGIN;
-    const up = p.height > below && above > below;
+    const band = visibleBand(a);
+    const up =
+      p.height <= band.bottom - r.bottom - 2
+        ? false
+        : p.height <= r.top - 2 - band.top || (p.height > below && above > below);
     const room = up ? above : below;
     const h = Math.min(p.height, room);
     const top = up ? r.top - 2 - h : r.bottom + 2;
@@ -185,11 +211,16 @@ export function AnchoredPanel({
       });
     };
     // Only a scroll that moves the anchor: a box beside it (a list that
-    // shrinks under a choice made in the panel) leaves the panel in place.
+    // shrinks under a choice made in the panel) leaves the panel in place, and
+    // so does the scroll that brought the anchor into view just before the
+    // click that opened it, delivered at the next frame, once the panel is open.
     const onScroll = (e: Event) => {
       const t = e.target;
       if (t instanceof Node && ref.current?.contains(t)) return;
       if (t instanceof Element && anchor.current && !t.contains(anchor.current)) return;
+      const r = anchor.current?.getBoundingClientRect();
+      const at = placedAt.current;
+      if (r && at && Math.abs(r.top - at.top) < 1 && Math.abs(r.left - at.left) < 1) return;
       close.current();
     };
     const onResize = () => close.current();

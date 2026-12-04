@@ -69,7 +69,7 @@ async fn a_run_on_no_provided_runner_never_reaches_the_link() {
         &AssignmentRequest::new("20261130-000002-abc0002"),
         w.repo.path(),
     );
-    assert_eq!(affectation.runner, None);
+    assert_eq!(affectation.runner(), None);
     assert!(w.registry.provided_for("20261130-000002-abc0002").is_none());
     assert!(!w
         .registry
@@ -81,22 +81,51 @@ async fn a_run_on_no_provided_runner_never_reaches_the_link() {
 async fn a_sandboxed_run_a_panicking_provider_and_a_repository_without_remote_stay_embedded() {
     let w = world();
     let sandboxed = AssignmentRequest::new("s").sandboxed(true);
-    assert_eq!(w.registry.assign(&sandboxed, w.repo.path()).runner, None);
+    assert_eq!(w.registry.assign(&sandboxed, w.repo.path()).runner(), None);
     let bare = tempfile::tempdir().unwrap();
     git(bare.path(), &["init", "-q"]);
     assert_eq!(
         w.registry
             .assign(&AssignmentRequest::new("n"), bare.path())
-            .runner,
+            .runner(),
         None
     );
     *w.end.panics.lock().unwrap() = true;
     assert_eq!(
         w.registry
             .assign(&AssignmentRequest::new("p"), w.repo.path())
-            .runner,
+            .runner(),
         None
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_waits_or_is_refused_is_on_no_runner_unless_sandboxed() {
+    use crate::application::registry::Placed;
+    use pdo_extension_api::{Assignment, AssignmentRefusal};
+    let w = world();
+    *w.end.answer.lock().unwrap() = Some(Assignment::Wait);
+    assert_eq!(
+        w.registry
+            .assign(&AssignmentRequest::new("w"), w.repo.path()),
+        Placed::Waits
+    );
+    assert!(w.registry.provided_for("w").is_none());
+    let refusal = AssignmentRefusal::new("none", "nobody carries it").with_remedy("add one");
+    *w.end.answer.lock().unwrap() = Some(Assignment::Refused(refusal.clone()));
+    assert_eq!(
+        w.registry
+            .assign(&AssignmentRequest::new("r"), w.repo.path()),
+        Placed::Refused(refusal)
+    );
+    // A sandboxed Run stays on the embedded Runner, whatever the answer.
+    assert_eq!(
+        w.registry
+            .assign(&AssignmentRequest::new("s").sandboxed(true), w.repo.path()),
+        Placed::embedded()
+    );
+    assert!(w.end.requests.lock().unwrap().is_empty());
+    assert!(w.end.forgotten.lock().unwrap().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

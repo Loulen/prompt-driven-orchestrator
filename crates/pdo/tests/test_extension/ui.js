@@ -695,7 +695,7 @@ export function EntitySection({ context, entity, form }) {
   }, [form, context.location]);
   const extra =
     context.location === "run/new"
-      ? `${context.mode} · pipeline ${context.pipeline ?? "none"} · name ${context.name || "none"} · prompt ${context.input ? `${context.input.length} chars` : "empty"}`
+      ? `${context.mode} · pipeline ${context.pipeline ?? "none"} · agent ${context.agent ?? "unknown"} · name ${context.name || "none"} · prompt ${context.input ? `${context.input.length} chars` : "empty"}`
       : context.location === "node/config"
         ? `pipeline ${context.pipeline?.name}${context.readOnly ? " · read only" : ""}`
         : null;

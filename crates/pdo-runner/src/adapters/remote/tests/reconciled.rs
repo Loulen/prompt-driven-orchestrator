@@ -32,7 +32,7 @@ async fn a_forgotten_affectation_is_told_to_its_provider_once() {
     let affectation = w
         .registry
         .assign(&AssignmentRequest::new(run), w.repo.path());
-    assert_eq!(affectation.runner, Some(RunnerId::new("r1")));
+    assert_eq!(affectation.runner(), Some(RunnerId::new("r1")));
 
     w.registry.forget(run);
     assert_eq!(w.registry.runner_of(run), None);
@@ -56,7 +56,7 @@ async fn a_runner_named_for_a_sandboxed_run_is_forgotten_at_once() {
     let affectation = w
         .registry
         .assign(&AssignmentRequest::new(run).sandboxed(true), w.repo.path());
-    assert_eq!(affectation.runner, None);
+    assert_eq!(affectation.runner(), None);
     assert_eq!(*w.end.forgotten.lock().unwrap(), vec![run.to_string()]);
 }
 

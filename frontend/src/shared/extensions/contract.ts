@@ -155,6 +155,15 @@ export interface RunNewContext extends LocationContext {
   /** The Trigger being edited, when the form edits one. */
   trigger: string | null;
   /**
+   * The harness the Run runs on, as the field Agent names it (API 0.46):
+   * the harness of the profile or combination it names, « Inherit » resolved
+   * through the Projet, the caller's default and the instance, as the daemon
+   * resolves it. `null` when it cannot be told: a profile the form does not
+   * know, an « Inherit » before the form read the profiles and the settings.
+   * A new context at each change of the field.
+   */
+  agent: string | null;
+  /**
    * The `data` the section's own extension opened the form with (API 0.22,
    * `NewRunPrefill`); absent otherwise, and for every other extension's
    * sections. A section initialises its draft with it, then provides the

@@ -1,6 +1,7 @@
 //! "Run now": a first-class fire, asked as the caller.
 
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
+use pdo_trigger::application::ports::RunNotStarted;
 use pdo_trigger::application::TriggerError;
 use pdo_trigger::domain::fire_decision::GuardResult;
 use serde_json::json;
@@ -162,7 +163,7 @@ async fn the_overlap_gate_skips_before_the_guard_runs() {
 async fn a_run_the_run_context_refuses_is_an_error_record() {
     let w = world();
     let id = w.create_standard().await;
-    *w.runs.refusal.lock().unwrap() = Some("unknown sandbox profile `ghost`".into());
+    *w.runs.refusal.lock().unwrap() = Some(RunNotStarted::error("unknown sandbox profile `ghost`"));
     let record = w
         .triggers
         .run_now(&Actor::LocalOperator, &id)
@@ -173,6 +174,26 @@ async fn a_run_the_run_context_refuses_is_an_error_record() {
     assert_eq!(
         record.reason.as_deref(),
         Some("unknown sandbox profile `ghost`")
+    );
+}
+
+#[tokio::test]
+async fn a_run_the_runner_provider_refuses_is_a_refused_record_with_its_reason() {
+    let w = world();
+    let id = w.create_standard().await;
+    *w.runs.refusal.lock().unwrap() =
+        Some(RunNotStarted::refused("no Runner carries it. Add one."));
+    let record = w
+        .triggers
+        .run_now(&Actor::LocalOperator, &id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.outcome, "refused");
+    assert_eq!(record.run_id, None);
+    assert_eq!(
+        record.reason.as_deref(),
+        Some("no Runner carries it. Add one.")
     );
 }
 

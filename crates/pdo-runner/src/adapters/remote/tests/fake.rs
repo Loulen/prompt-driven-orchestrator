@@ -29,6 +29,8 @@ pub(super) struct FakeEnd {
     pub(super) reachable: Mutex<bool>,
     pub(super) assign_to: Mutex<Option<String>>,
     pub(super) panics: Mutex<bool>,
+    /// An answer that wins over `assign_to` (a wait, a refusal).
+    pub(super) answer: Mutex<Option<Assignment>>,
     /// The Runs the core told the provider to forget.
     pub(super) forgotten: Mutex<Vec<String>>,
     /// The link hands every frame to a tokio task that answers it, as a
@@ -113,6 +115,9 @@ impl RunnerProvider for FakeProvider {
     fn assign(&self, _request: &AssignmentRequest) -> Assignment {
         if *self.0.panics.lock().unwrap() {
             panic!("the provider panics");
+        }
+        if let Some(answer) = self.0.answer.lock().unwrap().clone() {
+            return answer;
         }
         match self.0.assign_to.lock().unwrap().clone() {
             Some(id) => Assignment::Runner(RunnerId::new(id)),
@@ -247,7 +252,7 @@ pub(super) fn assigned(w: &World, run: &str) {
     let affectation = w
         .registry
         .assign(&AssignmentRequest::new(run), w.repo.path());
-    assert_eq!(affectation.runner, Some(RunnerId::new("r1")));
+    assert_eq!(affectation.runner(), Some(RunnerId::new("r1")));
     w.registry.restore(
         run,
         &RunnerId::new("r1"),

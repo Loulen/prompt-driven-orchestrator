@@ -130,7 +130,15 @@ mod provided_runner_creation;
 #[path = "provided_runner_deaths.rs"]
 mod provided_runner_deaths;
 
+// `recover_node` resumes the conversation on the Runner still connected
+// (CORE-401).
+#[path = "provided_runner_recover.rs"]
+mod provided_runner_recover;
+
 // A push the remote refuses at a node's delivery names the push (CORE-405).
+#[path = "provided_runner_queue.rs"]
+mod provided_runner_queue;
+
 #[path = "provided_runner_push.rs"]
 mod provided_runner_push;
 
@@ -138,6 +146,10 @@ mod provided_runner_push;
 // du disque per Runner (CORE-397).
 #[path = "provided_runner_disk.rs"]
 mod provided_runner_disk;
+
+// The Affectation is asked with the harness the Run runs on (CORE-432).
+#[path = "provided_runner_harness.rs"]
+mod provided_runner_harness;
 
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).

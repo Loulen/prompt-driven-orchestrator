@@ -31,6 +31,74 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## 2.107.0
 
+## 2.108.2
+
+- "What's new": the **Update** button asks first whether the caller may apply an update. Refused,
+  it is greyed with the refusal's sentence as its tooltip, as in Settings › General › Version &
+  update, instead of opening the confirm dialog and then failing.
+
+## 2.108.1
+
+- `node recover` of a node that ran on a Runner an extension provides resumes its conversation when
+  that Runner is still connected: the daemon asks the Runner where the conversation is and resumes
+  the same harness session there, in the Runner's clone, instead of restarting it with "no
+  conversation to resume". A node whose Runner was lost still starts again from the last commit
+  that Runner pushed, without its conversation.
+
+## 2.108.0
+
+- A Run can wait for a Runner: when every Runner that could carry it is full, it is created but
+  nothing of it starts. The list of the Runs shows it under a neutral hourglass, "waiting for a
+  Runner · 1st" in place of its pipeline; its view says "Waiting for a Runner · 1st in line",
+  with Stop, which ends it without starting anything; its duration does not run and its Info says
+  "Created" until it starts. `pdo run create` says it waits, and where in line. It starts by
+  itself, in order of creation, when a place frees, and still waits after a restart of the daemon.
+  A Run stopped while it waited has its Reopen greyed, with why: Retry all asks for a Runner again.
+- A Run no Runner can carry is refused at its creation, with the reason and the remedy: `POST
+  /runs` answers `409` (`code: run_refused`), `pdo run create` exits `5`, and a Trigger's fire is
+  recorded "Refused", its view showing "Last fire refused" in red. No Run is created, no branch
+  is pushed.
+- Extension API: `Assignment::Wait` and `Assignment::Refused(AssignmentRefusal)` (a stable code, a
+  reason, a remedy), `AssignmentRequest::waiting`, and `Host::runner_place_freed`, which has the
+  core ask again for the Affectation of the waiting Runs, oldest first. **Breaking** only for a
+  provider that matches `Assignment` exhaustively. The Run status `waiting_for_runner`, the event
+  `run_waiting_for_runner`, the `queue_rank` of `POST /runs`, `GET /runs` and `GET /runs/{id}`,
+  and the `never_had_a_runner` of `GET /runs/{id}` are new on the wire.
+- Extension API: `AssignmentRequest::harness`, the harness the Run runs on, its inherited Agent
+  resolved (the Projet, the default of whoever starts it, the instance), on every path: `POST
+  /runs`, `pdo run create`, a Trigger's fire, Retry all, a waiting Run asked again, a relaunch
+  after a lost Runner. A provider can set aside the Runners that do not carry that harness.
+- Extension API: `RunNewContext.agent`, the harness the field Agent of New Run names, "Inherit"
+  resolved through the Projet, the caller's default and the instance (`null` when it cannot be
+  told). A `run/new` section receives a new context at each change of the field, so it can say
+  where the Run will go.
+- The *Overview* tour: its card "Archive this Run" advances as soon as the Run is archived, instead
+  of waiting until Skip, and points at the Archived section the Run moved to (it no longer
+  promises an archive icon the row does not show). Its recap says the Run is archived.
+- Pipeline editor: the condition and the outputs set on an edge are no longer lost at a reload
+  after a segment merge left two equal waypoints on it. The shared draft now tells two equal
+  elements of a list apart (the second one is no longer taken for the first).
+- A Run that waited for a Runner starts when it leaves the queue: its Info says "Started" at
+  that moment, "waited 1m 53s for a Runner" beside it, and its duration counts its execution
+  only. `GET /runs/{id}` carries its `left_queue_at`; `started_at` stays its creation. A Run
+  stopped while it waited shows neither "Started" nor a duration: it was only "Created". The
+  same holds for the tooltip of its row in the list (`GET /runs` carries `left_queue_at` and
+  `never_had_a_runner` too), the duration of a bug report, and the Banner of a Run cut from local
+  state, which says "Cut from …" until it starts.
+- A refused Run reads "The Run is refused: <reason>. <remedy>" with one full stop, whether the
+  reason ends with one or not, in New Run, the `error` of the `409` and `pdo run create`, which
+  prints that same sentence. A Trigger's "Last fire refused" shows the reason alone.
+- New Run: a refusal at the launch shows whole right above Run, whatever the form's scroll, and
+  no toast covers Cancel and Run.
+- `pdo run create` says on its first line that the Run waits: "Run … created, waiting for a
+  Runner · 2nd in line".
+
+## 2.107.0
+
+- Dropdowns, menus and popovers opened in a Modal: a click on a trigger hidden under the Modal's
+  foot scrolls it into view and the panel stays open, instead of closing at once. The panel opens
+  on the side where it fits within the Modal's body, so it no longer covers the foot; it flips up
+  when there is no room below. A scroll that moves the trigger still closes it.
 - Settings › System › Disk shows the disk of the runs at every level, below the warning threshold
   too: an administrator reads each filesystem's use and free space, the thresholds and the largest
   runs; anyone else reads the level. The banner and the status bar still speak only from the

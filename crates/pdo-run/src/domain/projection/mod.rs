@@ -65,6 +65,7 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::RunRenamed
             | EventKind::RunReposEdited
             | EventKind::RunAssigned
+            | EventKind::RunWaitingForRunner
             | EventKind::RunArchived
             | EventKind::RunInterrupted
             | EventKind::SandboxPrepStarted
@@ -2919,6 +2920,51 @@ mod tests {
         );
         let state = project(&[started, older]).unwrap();
         assert_eq!(state.affectation.runner_name, None);
+    }
+
+    #[test]
+    fn a_run_that_waited_for_a_runner_starts_when_it_leaves_the_queue() {
+        let at = |mut e: Event, ts: &str| {
+            e.ts = ts.into();
+            e
+        };
+        let started = at(
+            make_event_with_payload(
+                EventKind::RunStarted,
+                None,
+                serde_json::json!({ "pipeline_name": "p", "input": "i" }),
+            ),
+            "2026-01-01T00:00:00.000Z",
+        );
+        let waits = at(
+            make_event(EventKind::RunWaitingForRunner, None, None),
+            "2026-01-01T00:00:00.100Z",
+        );
+        let waiting = project(&[started.clone(), waits.clone()]).unwrap();
+        assert_eq!(waiting.affectation.left_queue_at, None);
+
+        let leaves = at(
+            make_event_with_payload(
+                EventKind::RunAssigned,
+                None,
+                serde_json::json!({ "runner": "8f1c" }),
+            ),
+            "2026-01-01T00:02:00.000Z",
+        );
+        let state = project(&[started.clone(), waits, leaves.clone()]).unwrap();
+        assert_eq!(state.status, RunStatus::Running);
+        assert_eq!(
+            state.started_at.as_deref(),
+            Some("2026-01-01T00:00:00.000Z")
+        );
+        assert_eq!(
+            state.affectation.left_queue_at.as_deref(),
+            Some("2026-01-01T00:02:00.000Z")
+        );
+
+        // A Run placed at once never waited: it starts at its creation.
+        let at_once = project(&[started, leaves]).unwrap();
+        assert_eq!(at_once.affectation.left_queue_at, None);
     }
 
     #[test]

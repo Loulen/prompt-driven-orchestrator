@@ -37,7 +37,7 @@ pub use disk::run_disk;
 pub use node::{run_node, NodeAction};
 pub use reap::run_reap;
 pub use run_action::RunAction;
-pub use run_create::run_run_create;
+pub use run_create::{run_create_exit, run_run_create, RunRefused, EXIT_RUN_REFUSED};
 pub use run_gesture::{run_run_gesture, RunGesture};
 pub use run_list::run_run_list;
 pub use run_read::{run_run_read, RunRead};

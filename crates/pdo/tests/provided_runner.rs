@@ -28,7 +28,7 @@ use crate::test_extension::{Control, Refusal, TestExtension};
 pub(crate) const PIPELINE: &str = "two-on-runner";
 
 /// `start → a → b → end`, both scripts.
-const YAML: &str = r#"name: two-on-runner
+pub(crate) const YAML: &str = r#"name: two-on-runner
 version: "1.0"
 nodes:
   - id: start
@@ -448,6 +448,13 @@ async fn a_runner_lost_mid_node_interrupts_it_and_its_relaunch_restarts_from_the
     let body: Value = resp.json().await.unwrap_or(Value::Null);
     assert!(status.is_success(), "{status}: {body}");
     assert_eq!(body["mechanism"], "restart_with_artifacts", "{body}");
+    // Its conversation stayed on the lost Runner: said, never resumed.
+    assert!(
+        body["reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("the conversation stayed on the Runner that was lost")),
+        "{body}"
+    );
 
     let run = wait_for(
         &f.daemon,
@@ -466,6 +473,8 @@ async fn a_runner_lost_mid_node_interrupts_it_and_its_relaunch_restarts_from_the
     // Asked again, as a relaunch of the lost Runner; recorded.
     let last = f.control.runners.requests().last().cloned().unwrap();
     assert_eq!(last.relaunch_of.unwrap().as_str(), RUNNER);
+    // With the harness the Run runs on, as at its creation (CORE-432).
+    assert_eq!(last.harness.as_deref(), Some("claude"));
     let assigned: Vec<Value> = events(&f.daemon, &run_id)
         .await
         .into_iter()

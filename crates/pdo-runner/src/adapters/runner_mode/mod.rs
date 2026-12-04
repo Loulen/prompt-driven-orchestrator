@@ -12,6 +12,7 @@
 //! the browser is attached here and piped through the link ([`terminal`]).
 
 mod clone;
+mod conversation;
 mod deliver;
 mod disk;
 mod handle;

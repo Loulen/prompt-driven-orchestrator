@@ -112,10 +112,21 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
                 }
             }
         }
+        EventKind::RunWaitingForRunner => {
+            // Only a Run just started waits: inert on any other (#221).
+            if state.status == RunStatus::Running {
+                state.status = RunStatus::WaitingForRunner;
+            }
+        }
         EventKind::RunAssigned => {
             // Metadata, the last one wins; inert on a terminal Run (#221).
             if state.status.is_terminal() {
                 return;
+            }
+            // A waiting Run leaves the queue for its Runner: it starts now.
+            if state.status == RunStatus::WaitingForRunner {
+                state.status = RunStatus::Running;
+                state.affectation.left_queue_at = Some(event.ts.clone());
             }
             if let Some(ref payload) = event.payload {
                 state.affectation.runner = payload

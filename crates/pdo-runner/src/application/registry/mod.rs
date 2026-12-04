@@ -9,10 +9,13 @@
 //! business. A Run assigned nowhere (no provider, an old journal) is on the
 //! embedded Runner.
 
+mod placed;
 mod provided;
+mod queue;
 mod routing;
 mod routing_workspaces;
 
+pub use placed::{Affectation, Placed};
 pub use provided::{refused_by_runner, ProvidedRunner, RunnerConnector, RunnerRefusedRun};
 
 use std::collections::HashMap;
@@ -25,18 +28,8 @@ use pdo_session::domain::names::{parse_session_name, ParsedSession};
 use tracing::warn;
 
 use super::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
-use crate::domain::contract::Sequenced;
+use crate::domain::contract::{ConversationQuery, Sequenced};
 use crate::domain::placement::run_of_path;
-
-/// Where a Run runs, as the registry answers it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Affectation {
-    /// `None`: the embedded Runner.
-    pub runner: Option<RunnerId>,
-    /// How its provider names that Runner to people
-    /// ([`RunnerProvider::runner_name`]); `None` for the embedded Runner.
-    pub name: Option<String>,
-}
 
 /// The daemon's Runners and the Affectation of every Run.
 pub struct RunnerRegistry {
@@ -81,13 +74,11 @@ impl RunnerRegistry {
 
     /// Ask the provider where the Run of `request` runs, and remember it.
     /// A sandboxed Run, a Run of a repository a provided Runner cannot host,
-    /// a provider that panics: the embedded Runner, with a warning.
-    pub fn assign(&self, request: &AssignmentRequest, repo: &Path) -> Affectation {
+    /// a provider that panics: the embedded Runner, with a warning. A Run
+    /// that waits or is refused is remembered nowhere.
+    pub fn assign(&self, request: &AssignmentRequest, repo: &Path) -> Placed {
         let (Some(provider), Some(_)) = (&self.provider, &self.connector) else {
-            return Affectation {
-                runner: None,
-                name: None,
-            };
+            return Placed::embedded();
         };
         let answer =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.assign(request)))
@@ -103,6 +94,22 @@ impl RunnerRegistry {
         let overruled = |id: &RunnerId| self.tell_forgotten(&request.run_id, id);
         let runner = match answer {
             Assignment::Embedded => None,
+            Assignment::Wait | Assignment::Refused(_) if request.sandboxed => {
+                warn!(
+                    "run {}: a sandboxed Run stays on the embedded Runner, whatever the \
+                     provider answers",
+                    request.run_id
+                );
+                None
+            }
+            Assignment::Wait => {
+                self.record(&request.run_id, None);
+                return Placed::Waits;
+            }
+            Assignment::Refused(refusal) => {
+                self.record(&request.run_id, None);
+                return Placed::Refused(refusal);
+            }
             Assignment::Runner(id) if request.sandboxed => {
                 warn!(
                     "run {}: a sandboxed Run stays on the embedded Runner, whatever the \
@@ -138,7 +145,7 @@ impl RunnerRegistry {
         };
         self.record(&request.run_id, runner.clone());
         let name = runner.as_ref().map(|id| self.name_of(id));
-        Affectation { runner, name }
+        Placed::On(Affectation { runner, name })
     }
 
     /// How people read `runner`: the name its provider gives it, its id
@@ -223,6 +230,17 @@ impl RunnerRegistry {
     /// Where a Run is cloned on its provided Runner.
     pub fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {
         self.provided_for(run_id)?.workspace_root(run_id)
+    }
+
+    /// Where the provided Runner of the Run `query` names keeps that
+    /// conversation (CORE-401): `None` when the Run is on the embedded
+    /// Runner, whose conversations are on the daemon's disk; else the
+    /// Runner's answer ([`ProvidedRunner::conversation`]).
+    pub fn conversation_on_runner(
+        &self,
+        query: &ConversationQuery,
+    ) -> Option<anyhow::Result<Option<PathBuf>>> {
+        Some(self.provided_for(&query.run_id)?.conversation(query))
     }
 
     /// The Runs assigned to `runner`.

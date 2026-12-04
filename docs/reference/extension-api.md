@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046)). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046)). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks
@@ -338,11 +338,15 @@ core's mechanisms (amendment #34):
 - `run_names(run_id)` (0.37): how people name the Run and its Nodes, `RunNames { name, nodes }`:
   `name` is its display name (its `name`, else its Pipeline's name), `nodes` the name of every
   Node its pipeline names, by Node id (the `node_defs` of `GET /runs/<id>`; a Node without a name
-  is absent, show its id). `None` for a Run the core does not know, an archived Run and a
-  forgotten one: show the ids then. Synchronous and quick, from memory: the core loads the names
-  from the Résumés de Run before it serves and keeps them at each start, renaming and archiving of
-  a Run, before the event is announced. It asks no Actor: hiding a Run's name from who may not
-  read it (`run` × `read`) is the extension's job. A command line (`pdo ext <id> …`) names the Runs
+  is absent, show its id). An archived Run is named too (0.48), though `GET /runs` no longer lists
+  it: an extension names a Run it reads about long after its end. `None` only for a Run the core
+  does not know and a forgotten one: show the ids then. Synchronous and quick, from memory: the
+  core loads the names from the Résumés de Run before it serves and keeps them at each start,
+  renaming and archiving of a Run, before the event is announced; a forgotten Run's names are
+  dropped. The memory this holds is one entry per Run of the log, under 1 KiB each, measured on
+  the largest entry of a real instance (ADR draft « run_names nomme un Run archivé »). It
+  asks no Actor: hiding a Run's name from who may not read it (`run` × `read`) is the extension's
+  job. A command line (`pdo ext <id> …`) names the Runs
   so, without the core's HTTP.
 - `run_worktree(run_id)` (0.38): where the files of the Run are, `RunWorktree { path, branch,
   present }`: `path` the absolute folder of the worktree of its primary repository (the one its

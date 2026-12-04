@@ -187,5 +187,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `AssignmentRefusal`, `AssignmentRequest::waiting`,
 /// `AssignmentRequest::harness` and `Host::runner_place_freed`, which break
 /// only a provider matching `Assignment` exhaustively; 0.47 only added
-/// `GitEnv::hint` and `AssignmentRequest::harnesses`).
+/// `GitEnv::hint` and `AssignmentRequest::harnesses`; 0.48 only made
+/// `Host::run_names` name an archived Run too, `None` only for a Run unknown
+/// or forgotten).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

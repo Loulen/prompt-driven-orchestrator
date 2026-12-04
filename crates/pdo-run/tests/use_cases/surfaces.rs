@@ -432,7 +432,11 @@ async fn forgetting_needs_an_archived_run_then_purges_and_announces_it() {
             .await
             .unwrap();
     }
-    assert_eq!(w.runs.run_names("r1"), None, "an archived Run has no name");
+    assert_eq!(
+        w.runs.run_names("r1").map(|names| names.name).as_deref(),
+        Some("relay"),
+        "an archived Run keeps its name"
+    );
     let (status, answer) = body(w.runs.forget_run(&Actor::LocalOperator, "r1").await).await;
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["status"], "forgotten");

@@ -15,6 +15,8 @@ import { lastActivityOf } from "../../model/runLastActivity";
 import { runStart } from "../../model/runDuration";
 import type { ChildCounts } from "../../model/orchestration";
 import { useRunCost } from "../../store/runCosts";
+import { waitingLine } from "../../model/runStatus";
+import { preparationFailureLine, preparationLine } from "../../model/runPreparation";
 
 /**
  * CORE-377 — `text` with the letters at `hits` underlined in the ruby accent:
@@ -50,6 +52,42 @@ export function Highlighted({ text, hits }: { text: string; hits?: number[] }) {
  * the status at rest, a ring of the status's colour on the row's hover, an
  * accent round once ticked.
  */
+/**
+ * The start of a row's second line: its pipeline; a waiting Run's place in
+ * the queue instead (API 0.46); a Run en préparation, where and how far;
+ * a Run whose preparation failed, why (CORE-442). The full line is its
+ * tooltip: the list's width may cut it.
+ */
+export function RunRowLead({ run, hits, marks }: { run: RunListEntry; hits?: number[]; marks: ElementMarks }) {
+  if (run.status === "waiting_for_runner") {
+    return (
+      <span className="lp-pipe" title={run.pipeline_name} data-testid="run-queue-place" {...marks}>
+        {waitingLine(run.queue_rank)}
+      </span>
+    );
+  }
+  if (run.status === "preparing") {
+    return (
+      <span className="lp-pipe" title={preparationLine(run.preparation)} data-testid="run-preparation" {...marks}>
+        {preparationLine(run.preparation)}
+      </span>
+    );
+  }
+  if (run.status === "failed" && run.preparation_failure) {
+    const line = preparationFailureLine(run.preparation_failure);
+    return (
+      <span className="lp-pipe lp-failed" title={line} data-testid="run-preparation-failure" {...marks}>
+        {line}
+      </span>
+    );
+  }
+  return (
+    <span className="lp-pipe" title={run.pipeline_name} data-testid="run-pipeline-name" {...marks}>
+      <Highlighted text={run.pipeline_name} hits={hits} />
+    </span>
+  );
+}
+
 export function RunStatusMark({
   status,
   word,

@@ -596,6 +596,43 @@ describe("NewRunModal — pipeline filter", () => {
     );
   });
 
+  it("closes as soon as the Run is answered at its Affectation, its Runner still preparing it (CORE-442)", async () => {
+    vi.mocked(fetchPipelines).mockResolvedValue(threePipelines);
+    vi.mocked(createRun).mockResolvedValueOnce({
+      run_id: "prepared-run",
+      preparation: { runner: "8f1c", runner_name: "box-1", phase: "cloning" },
+    } as Awaited<ReturnType<typeof createRun>>);
+    const onClose = vi.fn();
+    const onCreated = vi.fn();
+    render(<NewRunModal open={true} onClose={onClose} onCreated={onCreated} />);
+    await enterValidRepo();
+    fireEvent.change(screen.getByPlaceholderText(/free-text prompt/i), { target: { value: "do the thing" } });
+
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("button", { name: /^run/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onCreated).toHaveBeenCalledWith("prepared-run");
+  });
+
+  it("« Start again » opens on the Run's pipeline, chosen, with its repository and prompt (CORE-442)", async () => {
+    vi.mocked(fetchPipelines).mockResolvedValue(threePipelines);
+    render(
+      <NewRunModal
+        open={true}
+        onClose={noop}
+        onCreated={noop}
+        openIntent={{
+          kind: "run",
+          prefill: { repositories: ["/home/user/project"], input: "do it again" },
+          pipelineId: "review-loop",
+        }}
+      />,
+    );
+    await waitFor(() => expect(selectedPipeline()).toContain("review-loop"));
+    expect(screen.getByPlaceholderText(/free-text prompt/i)).toHaveValue("do it again");
+  });
+
   it("disables the trigger, rather than opening an empty menu, before a repo is chosen", () => {
     vi.mocked(fetchPipelines).mockResolvedValue(threePipelines);
     renderModal();

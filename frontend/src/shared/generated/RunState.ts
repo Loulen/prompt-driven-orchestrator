@@ -12,6 +12,7 @@ import type { LoopStateInfo } from "./LoopStateInfo";
 import type { NodeDefInfo } from "./NodeDefInfo";
 import type { NodeState } from "./NodeState";
 import type { PipelineVersionRef } from "./PipelineVersionRef";
+import type { PreparationFailure } from "./PreparationFailure";
 import type { RepoPin } from "./RepoPin";
 import type { ReviewComment } from "./ReviewComment";
 import type { RunPreparation } from "./RunPreparation";
@@ -433,4 +434,11 @@ left_queue_at?: string,
  * how far. Present while its status is `preparing`, absent once its
  * Runner holds its workspace or the Run ended.
  */
-preparation?: RunPreparation, };
+preparation?: RunPreparation, 
+/**
+ * A Run whose preparation failed (CORE-442): where, at which phase, and
+ * why, kept once the Run failed. Absent for any other Run, and for one
+ * stopped while it was prepared. Boxed: the state of a Run travels by
+ * value through deep futures, and a rare field should not weigh on it.
+ */
+preparation_failure?: PreparationFailure, };

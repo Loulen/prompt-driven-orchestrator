@@ -25,7 +25,7 @@ use crate::domain::run_activity::ActivitySpan;
 use crate::domain::run_list_query::{archived_order_key, ArchivedScope, RunListQuery};
 use crate::domain::run_root;
 use crate::domain::run_summary::NodeProgress;
-use crate::domain::state::{RunPreparation, RunStatus};
+use crate::domain::state::{PreparationFailure, RunPreparation, RunStatus};
 use crate::Runs;
 
 #[derive(Serialize, TS)]
@@ -59,6 +59,11 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub preparation: Option<RunPreparation>,
+    /// Why its preparation failed (CORE-442): the Runner, the phase and the
+    /// cause the Failed row says; absent for any other Run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub preparation_failure: Option<Box<PreparationFailure>>,
     /// Why the Run ended non-green. Carried on the *list* entry so the red dot has
     /// something to say.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -279,6 +284,7 @@ impl Runs {
                     left_queue_at: summary.left_queue_at,
                     never_had_a_runner: summary.never_had_a_runner,
                     preparation: summary.preparation,
+                    preparation_failure: summary.preparation_failure,
                     failure_reason: summary.failure_reason,
                     awaiting_reason: summary.awaiting_reason,
                     awaiting_reason_code: summary.awaiting_reason_code,

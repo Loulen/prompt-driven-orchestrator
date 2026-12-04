@@ -23,7 +23,7 @@ export function formatDuration(ms: number | null): string | null {
  * Wall-clock duration of a run in milliseconds, derived client-side (#100).
  * Ticks once a second while the run is live and not yet completed; freezes at
  * `completed_at` once terminal. Returns `null` when `startedAt` is missing or
- * unparseable, and while the Run waits for a Runner (nothing has started). Wall-clock includes paused spans (J3). Modeled on
+ * unparseable, and while the Run waits for a Runner or is prepared on one (nothing has started). Wall-clock includes paused spans (J3). Modeled on
  * the list clock of `shared/ui/leftList/clock`.
  */
 export function useRunDuration(
@@ -32,8 +32,9 @@ export function useRunDuration(
   status: RunStatus | undefined,
 ): number | null {
   const [now, setNow] = useState(() => Date.now());
-  // API 0.46: a Run waiting for a Runner has not started: no duration yet.
-  const waits = status === "waiting_for_runner";
+  // API 0.46: a Run waiting for a Runner has not started: no duration yet;
+  // nor one its Runner prepares (CORE-442).
+  const waits = status === "waiting_for_runner" || status === "preparing";
   const ticking = !!startedAt && !waits && completedAt == null && status != null && isLiveRun(status);
 
   useEffect(() => {
@@ -55,7 +56,7 @@ export type RunStartFields = Pick<RunState, "status" | "started_at" | "left_queu
 
 /** When a Run's start shows, and how (API 0.46). */
 export interface RunStart {
-  /** « Created » for a Run nothing of which started yet (waiting, or stopped while it waited); « Started » otherwise. */
+  /** « Created » for a Run nothing of which started yet (waiting, preparing, or stopped meanwhile); « Started » otherwise. */
   label: "Created" | "Started";
   /** The instant of that label: its creation, or its start. */
   at: string | null;
@@ -73,7 +74,7 @@ export interface RunStart {
  */
 export function runStart(run: RunStartFields): RunStart {
   const created = run.started_at ?? null;
-  if (run.status === "waiting_for_runner" || run.never_had_a_runner) {
+  if (run.status === "waiting_for_runner" || run.status === "preparing" || run.never_had_a_runner) {
     return { label: "Created", at: created, ranFrom: null, waitedMs: null };
   }
   const left = run.left_queue_at ?? null;

@@ -126,6 +126,11 @@ export function useOpenIntentSeeding(open: boolean, openIntent: OpenIntent, s: N
         // draft stays as the core's New Run leaves it. The Projet is seeded by
         // `useLaunchProject`, the auto-naming below.
         if (openIntent.prefill) applyPrefill(openIntent.prefill);
+        // CORE-442: « Start again » chooses the Run's Pipeline.
+        if (openIntent.pipelineId) {
+          setSelectedPipelineId(openIntent.pipelineId);
+          setPipelineChosen(true);
+        }
         break;
 
       case "new-trigger":

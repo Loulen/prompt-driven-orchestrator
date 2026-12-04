@@ -10,7 +10,7 @@ import HoverBar, { RowAction } from "../../../shared/ui/leftList/HoverBar";
 import RunRowMenu, { type RunRowMenuPane } from "./RunRowMenu";
 import RunParentLink, { type RunParentLinkPane } from "./RunParentLink";
 import RunRowPeople from "./RunRowPeople";
-import { ChildPills, ExternalSourceChip, Highlighted, NodePips, RunFigures, RunStatusMark, TriggerMark } from "./RunRowParts";
+import { ChildPills, ExternalSourceChip, Highlighted, NodePips, RunFigures, RunRowLead, RunStatusMark, TriggerMark } from "./RunRowParts";
 import { searchRun } from "../../model/runListSearch";
 import { shownNodes } from "../../model/runRowNodes";
 import type { RunGesture } from "../../model/runGestures";
@@ -19,7 +19,6 @@ import { useAppearancePreview, useElementMarks, useElementShown } from "../../..
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
 import { useRowArchiving } from "../../store/runsList/archivingRuns";
 import { rowStatus } from "../../model/runStatusWord";
-import { waitingLine } from "../../model/runStatus";
 
 /** What a row reads of the Runs tab's state. */
 export type RunRowPane = Pick<
@@ -311,16 +310,7 @@ export default function RunRow({
       </span>
       {(secondLine || ghostLine) && (
         <span className="lp-l2">
-          {/* API 0.46: a waiting Run says its place in the queue instead. */}
-          {pipelineMarks && run.status === "waiting_for_runner" ? (
-            <span className="lp-pipe" title={run.pipeline_name} data-testid="run-queue-place" {...pipelineMarks}>
-              {waitingLine(run.queue_rank)}
-            </span>
-          ) : pipelineMarks && (
-            <span className="lp-pipe" title={run.pipeline_name} data-testid="run-pipeline-name" {...pipelineMarks}>
-              <Highlighted text={run.pipeline_name} hits={hits?.pipeline} />
-            </span>
-          )}
+          {pipelineMarks && <RunRowLead run={run} hits={hits?.pipeline} marks={pipelineMarks} />}
           {linkedParent && parentMarks && (
             <RunParentLink parent={linkedParent} pane={pane} onSelectRun={onSelectRun} marks={parentMarks} />
           )}

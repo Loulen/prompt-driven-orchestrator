@@ -14,6 +14,23 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.118.0
+
+- New Run closes as soon as a Run on a provided Runner is assigned. Its row in the Runs list says
+  "Preparing on <Runner> · cloning…", and its page shows a preparation banner (its Runner and
+  phase, a progress bar, Stop, and that the page can be left) with the same line above the canvas,
+  its nodes greyed; the banner gives way to the first node without a reload. A Run on the embedded Runner shows
+  nothing of it, and a Run that prepares shows no duration yet.
+- A Run whose preparation failed says "Clone failed on <Runner>" (or "Provisioning failed")
+  with its cause and its remedy apart, and offers **Start again**, which opens New Run on its
+  Projet, repositories, pipeline and prompt. `GET /runs/{id}` carries that failure as
+  `preparation_failure` (`runner`, `runner_name`, `phase`, `cause`, `remedy`, `code`), and
+  `GET /runs` too, for its row in the Runs list: "failed · clone failed: <cause>".
+- New Action location for extensions, `run/failure`: buttons in the banner of a failed Run, handed
+  the failure (`failure.reason`, and for a failed preparation `phase`, `cause`, `remedy`, `code`),
+  so an extension offers the remedy it owns for the refusal it matches (`when` on
+  `failure.code`). Banners of the kit take a `progress` bar.
+
 ## 2.117.0
 
 - Extension API (0.51): the Affectation of a Run names, for each harness other than the Run's, the

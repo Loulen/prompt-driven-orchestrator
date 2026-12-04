@@ -27,6 +27,7 @@ export type * from "./paletteContract";
 export type * from "./pageContract";
 // API 0.22: New Run, opened prefilled by an extension's UI.
 export type * from "./newRunContract";
+export type * from "./runFailureContract";
 // API 0.32: the Start and End markers of a Run, `marker/item` and `marker/detail`.
 export type * from "./markerContract";
 // The canvas inspectors' sections: `node/config`, `pipeline/config`.
@@ -350,6 +351,7 @@ export interface ActionContexts {
   "run/item/menu": ItemContext<RunEntity>;
   "runs/bulk": SelectionContext;
   "run/toolbar": LocationContext;
+  "run/failure": import("./runFailureContract").RunFailureContext;
   "canvas/node/menu": CanvasItemContext<NodeEntity>;
   "canvas/edge/menu": CanvasItemContext<EdgeEntity>;
   "node/toolbar": ItemContext<NodeEntity>;

@@ -3062,6 +3062,60 @@ mod tests {
     }
 
     #[test]
+    fn a_run_whose_preparation_fails_keeps_where_and_why() {
+        let started = make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({ "pipeline_name": "p", "input": "i" }),
+        );
+        let preparing = make_event_with_payload(
+            EventKind::RunPreparing,
+            None,
+            serde_json::json!({ "runner": "8f1c", "runner_name": "Box 1", "phase": "cloning" }),
+        );
+        let refused = make_event_with_payload(
+            EventKind::RunFailed,
+            None,
+            serde_json::json!({
+                "reason": "The Run is refused: no token for git.example.com. Add one.",
+                "cause": "no token for git.example.com",
+                "remedy": "Add one.",
+                "code": "git_credentials_refused",
+            }),
+        );
+        let state = project(&[started.clone(), preparing.clone(), refused]).unwrap();
+        let failure = state.affectation.preparation_failure.expect("its failure");
+        assert_eq!(failure.runner_name, "Box 1");
+        assert_eq!(failure.phase, PreparationPhase::Cloning);
+        assert_eq!(failure.cause, "no token for git.example.com");
+        assert_eq!(failure.remedy.as_deref(), Some("Add one."));
+        assert_eq!(failure.code.as_deref(), Some("git_credentials_refused"));
+
+        // A failure that names no cause apart: its reason is the cause.
+        let failed = make_event_with_payload(
+            EventKind::RunFailed,
+            None,
+            serde_json::json!({ "reason": "the Runner could not take the Run: gone" }),
+        );
+        let state = project(&[started.clone(), preparing.clone(), failed.clone()]).unwrap();
+        let failure = state.affectation.preparation_failure.expect("its failure");
+        assert_eq!(failure.cause, "the Runner could not take the Run: gone");
+        assert_eq!(failure.remedy, None);
+
+        // Stopped while prepared, or failed once running: no failed preparation.
+        let halted = make_event_with_payload(EventKind::RunHalted, None, serde_json::json!({}));
+        let state = project(&[started.clone(), preparing.clone(), halted]).unwrap();
+        assert_eq!(state.affectation.preparation_failure, None);
+        let assigned = make_event_with_payload(
+            EventKind::RunAssigned,
+            None,
+            serde_json::json!({ "runner": "8f1c", "runner_name": "Box 1" }),
+        );
+        let state = project(&[started, preparing, assigned, failed]).unwrap();
+        assert_eq!(state.affectation.preparation_failure, None);
+    }
+
+    #[test]
     fn run_started_without_name_has_none() {
         let events = vec![make_event_with_payload(
             EventKind::RunStarted,

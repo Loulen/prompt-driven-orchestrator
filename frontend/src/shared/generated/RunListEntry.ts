@@ -2,6 +2,7 @@
 import type { ActivitySpan } from "./ActivitySpan";
 import type { Actor } from "./Actor";
 import type { NodeProgress } from "./NodeProgress";
+import type { PreparationFailure } from "./PreparationFailure";
 import type { RunPreparation } from "./RunPreparation";
 import type { RunProvenance } from "./RunProvenance";
 import type { RunStatus } from "./RunStatus";
@@ -33,6 +34,11 @@ never_had_a_runner?: boolean,
  * its phase; absent for any other Run.
  */
 preparation?: RunPreparation, 
+/**
+ * Why its preparation failed (CORE-442): the Runner, the phase and the
+ * cause the Failed row says; absent for any other Run.
+ */
+preparation_failure?: PreparationFailure, 
 /**
  * Why the Run ended non-green. Carried on the *list* entry so the red dot has
  * something to say.

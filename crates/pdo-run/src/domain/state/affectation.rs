@@ -50,6 +50,64 @@ pub struct RunAffectation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub preparation: Option<RunPreparation>,
+    /// A Run whose preparation failed (CORE-442): where, at which phase, and
+    /// why, kept once the Run failed. Absent for any other Run, and for one
+    /// stopped while it was prepared. Boxed: the state of a Run travels by
+    /// value through deep futures, and a rare field should not weigh on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub preparation_failure: Option<Box<PreparationFailure>>,
+}
+
+/// Why the preparation of a Run on its Runner failed (CORE-442): the Runner,
+/// the phase it failed in, its cause and what to do about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PreparationFailure {
+    /// The provider's id of the Runner it was prepared on.
+    pub runner: String,
+    /// How the provider names that Runner to people.
+    pub runner_name: String,
+    /// The phase the preparation failed in.
+    pub phase: PreparationPhase,
+    /// What went wrong, without what to do about it.
+    pub cause: String,
+    /// What to do about it, when the failure says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub remedy: Option<String>,
+    /// The machine code of a named refusal (`git_credentials_refused`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<String>,
+}
+
+impl PreparationFailure {
+    /// The failure of `preparation` a `RunFailed` payload describes: its
+    /// `cause`, `remedy` and `code` when it names them, else its `reason` as
+    /// the cause. `None` without either.
+    pub fn of_payload(
+        preparation: &RunPreparation,
+        payload: Option<&serde_json::Value>,
+    ) -> Option<Self> {
+        let text = |key: &str| {
+            payload
+                .and_then(|p| p.get(key))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        };
+        let cause = text("cause").or_else(|| text("reason"))?;
+        Some(Self {
+            runner: preparation.runner.clone(),
+            runner_name: preparation.runner_name.clone(),
+            phase: preparation.phase,
+            cause,
+            remedy: text("remedy"),
+            code: text("code"),
+        })
+    }
 }
 
 /// Where a Run en préparation is prepared, and its phase (CORE-441).

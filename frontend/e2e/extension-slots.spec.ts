@@ -66,6 +66,7 @@ const ACTION_LOCATIONS = [
   "run/item/menu",
   "runs/bulk",
   "run/toolbar",
+  "run/failure",
   "canvas/node/menu",
   "canvas/edge/menu",
   "node/toolbar",

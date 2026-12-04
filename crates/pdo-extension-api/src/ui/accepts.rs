@@ -92,6 +92,7 @@ impl UiLocation {
                 | UiLocation::RunItemMenu
                 | UiLocation::RunsBulk
                 | UiLocation::RunToolbar
+                | UiLocation::RunFailure
                 | UiLocation::CanvasNodeMenu
                 | UiLocation::CanvasEdgeMenu
                 | UiLocation::NodeToolbar

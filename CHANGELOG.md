@@ -29,8 +29,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - The runner contract speaks protocol 3 (the purge of the caches, the disk report with the
   heartbeat) and still 2: a `pdo runner` of the previous version links and does without them.
 
-## 2.107.0
-
 ## 2.108.2
 
 - "What's new": the **Update** button asks first whether the caller may apply an update. Refused,

@@ -14,7 +14,8 @@
 //!   ([`Assignment::Wait`]) or **refuse** it ([`Assignment::Refused`]),
 //!   knowing the harness the Run runs on ([`AssignmentRequest::harness`])
 //!   and, since API 0.47, every harness its nodes can launch
-//!   ([`AssignmentRequest::harnesses`]);
+//!   ([`AssignmentRequest::harnesses`]), since API 0.51 with the nodes that
+//!   run on each harness but the Run's ([`AssignmentRequest::harness_nodes`]);
 //! - in the `pdo runner` process, the outbound [`FrameLink`] of
 //!   [`Extension::runner_transport`](crate::Extension::runner_transport).
 //!
@@ -35,6 +36,7 @@
 //! first one that still waits. A provider that never answers `Wait` nor
 //! `Refused` behaves as before.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -110,6 +112,43 @@ pub struct AssignmentRequest {
     /// Pipeline Manager, started on demand, resolves its own. Set by the
     /// core on every request; empty only from a request built without it.
     pub harnesses: Vec<String>,
+    /// For each harness of [`Self::harnesses`] but [`Self::harness`], the
+    /// agent nodes of its pipeline that run on it (API 0.51), in the order
+    /// the pipeline lists them: the nodes to name when a Runner lacks that
+    /// harness. Set by the core on every request; empty only from a request
+    /// built without it, or for a Run whose nodes all run on its harness.
+    pub harness_nodes: BTreeMap<String, Vec<PipelineNode>>,
+}
+
+/// A node of a pipeline, as people name it (API 0.51): its id, and the name
+/// its pipeline gives it when it gives one (show its id otherwise).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PipelineNode {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl PipelineNode {
+    /// The node `id`, without a name.
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: None,
+        }
+    }
+
+    /// The same node, named `name`.
+    pub fn named(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// How a person reads it: its name, else its id.
+    pub fn label(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
 }
 
 impl AssignmentRequest {
@@ -123,6 +162,7 @@ impl AssignmentRequest {
             waiting: false,
             harness: None,
             harnesses: Vec::new(),
+            harness_nodes: BTreeMap::new(),
         }
     }
 
@@ -159,6 +199,13 @@ impl AssignmentRequest {
     /// Every harness the Run's nodes can launch ([`Self::harnesses`]).
     pub fn launching(mut self, harnesses: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.harnesses = harnesses.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The nodes that run on each harness but the Run's
+    /// ([`Self::harness_nodes`]).
+    pub fn with_harness_nodes(mut self, nodes: BTreeMap<String, Vec<PipelineNode>>) -> Self {
+        self.harness_nodes = nodes;
         self
     }
 }
@@ -403,5 +450,30 @@ mod tests {
             .launching(["claude", "opencode"]);
         assert_eq!(request.harness.as_deref(), Some("claude"));
         assert_eq!(request.harnesses, ["claude", "opencode"]);
+        assert!(request.harness_nodes.is_empty());
+    }
+
+    #[test]
+    fn an_assignment_request_names_the_nodes_of_each_other_harness() {
+        let nodes = BTreeMap::from([(
+            "opencode".to_string(),
+            vec![
+                PipelineNode::new("review").named("Reviewer"),
+                PipelineNode::new("fix"),
+            ],
+        )]);
+        let request = AssignmentRequest::new("r1")
+            .on_harness("claude")
+            .launching(["claude", "opencode"])
+            .with_harness_nodes(nodes);
+        let labels: Vec<&str> = request.harness_nodes["opencode"]
+            .iter()
+            .map(PipelineNode::label)
+            .collect();
+        assert_eq!(labels, ["Reviewer", "fix"]);
+        assert_eq!(
+            serde_json::to_value(&request.harness_nodes["opencode"]).unwrap(),
+            serde_json::json!([{ "id": "review", "name": "Reviewer" }, { "id": "fix" }])
+        );
     }
 }

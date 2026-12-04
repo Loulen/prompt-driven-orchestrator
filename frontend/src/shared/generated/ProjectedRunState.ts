@@ -396,6 +396,17 @@ runner_name?: string,
  */
 runner_workspace?: string, 
 /**
+ * How long that Runner took to clone the Run, in milliseconds; absent
+ * from a Runner that does not say, and from an older journal.
+ */
+runner_prepared_in_ms?: number, 
+/**
+ * What that clone did with the Dépôt de référence of the Run's
+ * repository (`created`, `fetched`, `recreated`); absent when the Runner
+ * keeps none.
+ */
+runner_reference?: string, 
+/**
  * When a Run that waited for a Runner (API 0.46) left the queue and
  * started: its execution runs from here, its `started_at` staying the
  * moment it was created. Absent for a Run that never waited, and for one

@@ -13,7 +13,8 @@
 //!   "wait" | "refuse", "reason"?, "remedy"?}` and `POST
 //!   /ext/test/runners/place-freed` do the same while a daemon runs; `GET
 //!   /ext/test/runners/requests` lists the requests it was asked, with the
-//!   harness of each (API 0.46) and every harness it can launch (API 0.47).
+//!   harness of each (API 0.46), every harness it can launch (API 0.47) and the
+//!   nodes that run on each harness but the Run's (API 0.51).
 //! - **`open_link`**: spawns that Runner — `pdo runner` in a **child process**
 //!   (this test binary, re-run on [`runner_child`] alone, which calls
 //!   `pdo::main_from(["pdo", "runner", …])` with the test extension) — and
@@ -82,6 +83,8 @@ pub struct RunnerSetup {
     pub env: Vec<(String, String)>,
     /// Variables the Runner's process does not inherit from the test's.
     pub env_remove: Vec<String>,
+    /// More arguments of `pdo runner` (its `--reference` setting).
+    pub args: Vec<String>,
 }
 
 impl RunnerSetup {
@@ -95,6 +98,7 @@ impl RunnerSetup {
             writer_task: false,
             env: Vec::new(),
             env_remove: Vec::new(),
+            args: Vec::new(),
         }
     }
 }
@@ -300,6 +304,7 @@ impl RunnerProvider for Provider {
             args.push("--tmux-cmd".to_string());
             args.push(tail.clone());
         }
+        args.extend(setup.args.iter().cloned());
         std::fs::create_dir_all(&setup.home).map_err(|e| e.to_string())?;
         // The Runner's machine has its git identity, as a developer's has: a
         // HOME that has one (the demo daemon's) keeps it.
@@ -481,6 +486,7 @@ pub(super) fn routes(runners: Runners) -> Router {
                             "run_id": r.run_id,
                             "harness": r.harness,
                             "harnesses": r.harnesses,
+                            "harness_nodes": r.harness_nodes,
                             "waiting": r.waiting,
                             "sandboxed": r.sandboxed,
                             "relaunch_of": r.relaunch_of.map(|id| id.0),

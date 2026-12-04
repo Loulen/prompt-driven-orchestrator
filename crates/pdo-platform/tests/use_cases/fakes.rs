@@ -149,11 +149,35 @@ impl PageMountRepository for Pages {
     }
 }
 
-/// Every directory is mountable as itself; files are served from a map.
+/// Every directory is mountable as itself; files are served from a map. A
+/// page sent is kept under `/sent/<name>`, and its discards are told.
 #[derive(Default)]
-pub struct Files(pub BTreeMap<String, Vec<u8>>);
+pub struct Files(pub BTreeMap<String, Vec<u8>>, pub Mutex<Vec<String>>);
+
+impl Files {
+    pub fn of(files: BTreeMap<String, Vec<u8>>) -> Self {
+        Self(files, Mutex::default())
+    }
+
+    /// The directories discarded, in order.
+    pub fn discarded(&self) -> Vec<String> {
+        self.1.lock().unwrap().clone()
+    }
+}
 
 impl PageFiles for Files {
+    fn store_sent(
+        &self,
+        name: &str,
+        _files: &[pdo_kernel::sent_files::SentFile],
+    ) -> Result<PathBuf, MountError> {
+        Ok(PathBuf::from(format!("/sent/{name}")))
+    }
+    fn discard_sent(&self, directory: &Path) {
+        if directory.starts_with("/sent") {
+            self.1.lock().unwrap().push(directory.display().to_string());
+        }
+    }
     fn canonical_directory(&self, directory: &Path) -> Result<PathBuf, MountError> {
         if directory.as_os_str() == "/missing" {
             return Err(MountError::Invalid("cannot mount `/missing`".into()));

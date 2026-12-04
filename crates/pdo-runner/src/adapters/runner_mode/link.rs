@@ -101,6 +101,7 @@ pub(super) async fn reconnect(
         if let Some(link) = transport(Arc::new(Inbound(tx.clone()))) {
             current.set(Some(Arc::from(link)));
             info!("pdo runner `{}`: linked again", side.options.name);
+            side.forget_live_reports();
             side.embedded.resend_unacknowledged();
             return true;
         }

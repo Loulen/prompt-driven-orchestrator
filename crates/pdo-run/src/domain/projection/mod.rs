@@ -2921,6 +2921,32 @@ mod tests {
         );
         let state = project(&[started, older]).unwrap();
         assert_eq!(state.affectation.runner_name, None);
+        assert_eq!(state.affectation.runner_prepared_in_ms, None);
+        assert_eq!(state.affectation.runner_reference, None);
+    }
+
+    #[test]
+    fn run_assigned_projects_how_the_runner_cloned_the_run() {
+        let started = make_event_with_payload(
+            EventKind::RunStarted,
+            None,
+            serde_json::json!({ "pipeline_name": "p", "input": "i" }),
+        );
+        let assigned = make_event_with_payload(
+            EventKind::RunAssigned,
+            None,
+            serde_json::json!({
+                "runner": "8f1c",
+                "prepared_in_ms": 740,
+                "reference": "fetched",
+            }),
+        );
+        let state = project(&[started, assigned]).unwrap();
+        assert_eq!(state.affectation.runner_prepared_in_ms, Some(740));
+        assert_eq!(
+            state.affectation.runner_reference.as_deref(),
+            Some("fetched")
+        );
     }
 
     #[test]

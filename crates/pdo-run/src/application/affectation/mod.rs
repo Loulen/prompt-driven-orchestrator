@@ -105,6 +105,9 @@ pub(crate) async fn record_assignment(
         .runners()
         .workspace_root(run_id)
         .map(|p| p.to_string_lossy().to_string());
+    // How the clone went there (its duration, its Dépôt de référence): the
+    // journal says it, not only the daemon's log.
+    let prepared = runs.runners().prepared(run_id).unwrap_or_default();
     let event = Event {
         id: None,
         run_id: run_id.to_string(),
@@ -116,6 +119,8 @@ pub(crate) async fn record_assignment(
             "runner": assigned.runner.as_ref().map(RunnerId::as_str),
             "runner_name": assigned.name,
             "workspace_root": workspace_root,
+            "prepared_in_ms": prepared.took_ms,
+            "reference": prepared.reference,
             "relaunch_of": relaunch_of.map(RunnerId::as_str),
         })),
     };
@@ -260,6 +265,8 @@ impl Runs {
                     "runner": runner.as_str(),
                     "runner_name": name,
                     "workspace_root": state.affectation.runner_workspace,
+                    "prepared_in_ms": state.affectation.runner_prepared_in_ms,
+                    "reference": state.affectation.runner_reference,
                     "lost": detail,
                 })),
             };

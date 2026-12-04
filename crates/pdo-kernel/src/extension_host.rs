@@ -54,7 +54,7 @@ pub use public_url::{unplugged_public_url, PublicUrls};
 use registry::{Registered, Registry};
 pub use run_history::RunHistory;
 pub use run_view::RunViews;
-pub use runners::RunnerLosses;
+pub use runners::RunnerSignals;
 pub use skills::ProvidedSkills;
 
 /// What the daemon gives its extension host once its resources are open.

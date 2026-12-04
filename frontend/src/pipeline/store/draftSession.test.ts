@@ -178,6 +178,25 @@ describe("a pipeline tab's shared draft", () => {
     expect(current().pipeline.edges).toHaveLength(0);
   });
 
+  // CORE-435: a merged segment left two equal waypoints; the condition and the
+  // second output set next on that edge never reached the daemon, so a reload
+  // showed the edge without them.
+  it("sends an edge's condition after a segment merge left two equal waypoints", () => {
+    const server = serverDoc();
+    const socket = join(server);
+    const store = useEditStore.getState();
+    store.addEdge({ source: { node: "a", port: "out" }, target: { node: "b", port: "in" } } as never);
+    store.updateEdge(0, { mode: "manual", waypoints: [{ x: 0, y: 40 }, { x: 80, y: 40 }, { x: 80, y: 80 }] } as never, { track: false });
+    store.updateEdge(0, { waypoints: [{ x: 0, y: 40 }, { x: 0, y: 40 }, { x: 80, y: 80 }] } as never);
+    store.updateEdge(0, { waypoints: [{ x: 0, y: 40 }, { x: 40, y: 40 }, { x: 80, y: 80 }] } as never);
+    store.updateEdge(0, { when: { approved: { eq: false } }, else: false } as never);
+    store.updateEdge(0, { source: { node: "a", port: ["out", "notes"] } } as never);
+    for (const m of socket.sent.filter((m) => m.tag === UPDATE)) Y.applyUpdate(server, m.payload);
+    const edges = server.getMap("pipeline").toJSON().edges as Json[];
+    expect(edges).toEqual(JSON.parse(JSON.stringify(current().pipeline.edges)));
+    expect(edges[0]).toMatchObject({ when: { approved: { eq: false } }, source: { port: ["out", "notes"] } });
+  });
+
   it("names the change Redo replays, as Undo does", () => {
     join(serverDoc());
     useEditStore.getState().updateNode("a", { name: "Designer" });

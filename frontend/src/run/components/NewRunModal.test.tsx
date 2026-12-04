@@ -3394,6 +3394,28 @@ describe("NewRunModal — the target repo is required at the boundary (#470)", (
       expect(screen.getByTestId("launch-error")).toHaveTextContent(/target_repo is required/i);
     });
   });
+
+  it("says a refused Run whole right above Run, outside the scrolling body (API 0.46)", async () => {
+    vi.mocked(fetchPipelines).mockResolvedValue([
+      makePipeline({ id: "p1", name: "Auditor", scope: legacyScope("repo"), prompt_required: false }),
+    ]);
+    const sentence = "The Run is refused: every Runner is full. Ask an Administrator to add one.";
+    vi.mocked(createRun).mockRejectedValueOnce(new Error(sentence));
+
+    renderModal();
+    await enterValidRepo();
+    await waitFor(() => expect(selectedPipeline()).toBe("Auditor"));
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getByTestId("launch-button")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("launch-button"));
+
+    const alert = await screen.findByTestId("launch-error");
+    expect(alert).toHaveTextContent(sentence);
+    expect(alert.closest(".d-frame__body")).toBeNull();
+    const slot = alert.closest(".d-frame__alert");
+    expect(slot).not.toBeNull();
+    expect(slot!.nextElementSibling).toBe(document.querySelector(".d-frame__foot"));
+  });
 });
 
 // #465 (ADR-0042): multi-repo create. The primary stays `target_repo`; each added

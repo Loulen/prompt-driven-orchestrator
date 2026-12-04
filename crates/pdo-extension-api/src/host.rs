@@ -6,11 +6,9 @@ use crate::{
     RunSteeringRead, RunWorktree, RunsRead, DEFAULT_PUBLIC_URL,
 };
 
-/// What the core offers an extension for its **own** mutations (ADR-0081,
-/// amendment #34), so that two extensions installed together interoperate
-/// without naming each other. Handed over in
-/// [`ExtensionContext::host`](crate::ExtensionContext::host) when the daemon
-/// starts.
+/// What the core offers an extension for its **own** mutations (ADR-0081, amendment #34), so
+/// that two extensions installed together interoperate without naming each other. Handed over
+/// in [`ExtensionContext::host`](crate::ExtensionContext::host) when the daemon starts.
 ///
 /// A mutation of the extension, on an entity it owns
 /// ([`ResourceKind::Extension`](crate::ResourceKind::Extension)), goes like a
@@ -24,14 +22,13 @@ use crate::{
 /// 3. once it succeeded, [`Host::publish`] what happened, if anything, then
 ///    [`Host::applied`].
 ///
-/// The actor of a request is the one the core identified: a route of the
-/// extension reads it with axum's `Extension<Actor>` extractor.
+/// The actor of a request is the one the core identified: a route of the extension reads it
+/// with axum's `Extension<Actor>` extractor.
 ///
-/// `publish` and `applied` never wait for an extension (each one receives its
-/// events on its own thread). `authorize` and `on_create` call every other
-/// extension's hook on the caller's thread, as the core does for its own
-/// mutations: they are as quick as those hooks, which must be quick. Call
-/// them from a route, a thread or a task alike, never from the extension's
+/// `publish` and `applied` never wait for an extension (each one receives its events on its
+/// own thread). `authorize` and `on_create` call every other extension's hook on the caller's
+/// thread, as the core does for its own mutations: they are as quick as those hooks, which
+/// must be quick. Call them from a route, a thread or a task alike, never from the extension's
 /// own `authorize` or `on_create`: the Host calls those back, without end.
 pub trait Host: Send + Sync {
     /// Whether `actor` may run `operation`: the Autorisation d'opération of
@@ -391,10 +388,13 @@ pub trait Host: Send + Sync {
         ))))
     }
 
-    /// One of this extension's Runners is lost (API 0.41): every live node
-    /// of its Runs is interrupted (`runner_lost`); a relaunch asks for a new
-    /// Affectation. Nothing by default (and with the [`NeutralHost`]).
+    /// One of this extension's Runners is lost (API 0.41): every live node of its Runs is
+    /// interrupted (`runner_lost`); a relaunch asks for a new Affectation. Nothing by default.
     fn runner_lost(&self, _runner: &crate::RunnerId, _detail: &str) {}
+
+    /// A place on one of its Runners may have freed (API 0.46): the core asks again for the
+    /// Affectation of the waiting Runs, oldest first. Cheap: call it whenever in doubt.
+    fn runner_place_freed(&self) {}
 }
 
 #[cfg(test)]

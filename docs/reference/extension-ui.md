@@ -371,7 +371,12 @@ unchanged.
   (the id picked, or `null`) + `repository` (the target repository, as typed) + `targetProject`
   (the Projet owning that repository, compared verbatim, or `null`; CORE-5) + `input` (the
   prompt, as typed; 0.9) + `name` (the Run's name as typed, the Trigger's in `trigger` mode, `""`
-  for none; 0.9) + `trigger` (the id of the Trigger being edited, or `null`) + `prefill` (0.22:
+  for none; 0.9) + `trigger` (the id of the Trigger being edited, or `null`) + `agent` (0.46: the
+  harness the Run runs on, as the field Agent names it: the harness of the profile or combination
+  it names, « Inherit » resolved through the Projet, the caller's default and the instance, as the
+  daemon resolves it; `null` when it cannot be told, a profile the form does not know or an
+  « Inherit » before the form read the profiles and the settings; the section receives a new
+  context at each change of the field) + `prefill` (0.22:
   the `data` the section's own extension opened the form with, see
   [Opening New Run prefilled](#opening-new-run-prefilled); absent otherwise, and always absent from
   another extension's sections). `form` is present;

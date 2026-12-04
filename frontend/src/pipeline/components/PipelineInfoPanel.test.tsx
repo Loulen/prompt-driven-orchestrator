@@ -913,6 +913,21 @@ describe("PipelineInfoPanel — a Run cut after a failed pre-cut fetch (#804)", 
     expect(box).toHaveTextContent("origin/main");
   });
 
+  it("never says « Started » of a Run nothing of which started (API 0.46)", () => {
+    const local = { kind: "no_remote", message: "no remote" };
+    renderPanel(makeRun({ status: "waiting_for_runner", source_fetch_error: local } as Partial<RunState>));
+    const box = screen.getByTestId("run-source-fetch-error");
+    expect(box).toHaveTextContent("Cut from the local HEAD · no remote");
+    expect(box).not.toHaveTextContent("Started");
+  });
+
+  it("says a Run stopped while it waited was cut, not started", () => {
+    renderPanel(
+      makeRun({ status: "halted", never_had_a_runner: true, source_fetch_error: FETCH_ERROR } as Partial<RunState>),
+    );
+    expect(screen.getByTestId("run-source-fetch-error")).toHaveTextContent("Cut from local state · fetch failed");
+  });
+
   it("quotes git verbatim, in full on hover", () => {
     renderPanel(makeRun({ source_fetch_error: FETCH_ERROR } as Partial<RunState>));
     expect(screen.getByTestId("run-source-fetch-stderr")).toHaveAttribute(

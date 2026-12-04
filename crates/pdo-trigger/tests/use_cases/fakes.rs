@@ -16,7 +16,7 @@ use pdo_platform::domain::audit::{ActorHint, NewAuditEntry};
 use pdo_skill::domain::selection::SkillRef;
 use pdo_trigger::application::create_trigger::CreateTriggerRequest;
 use pdo_trigger::application::ports::{
-    AuditTrail, BoxFuture, GuardRunner, PipelineFacts, Repositories, RunFromTrigger,
+    AuditTrail, BoxFuture, GuardRunner, PipelineFacts, Repositories, RunFromTrigger, RunNotStarted,
     SandboxProfiles, Stored, TriggerPipelines, TriggerProjects, TriggerRepository, TriggerRuns,
     TriggerSettings, TriggerSkills,
 };
@@ -433,7 +433,7 @@ impl SandboxProfiles for Profiles {
 pub struct Runs {
     pub live: Mutex<Vec<(String, usize)>>,
     pub started: Mutex<Vec<RunFromTrigger>>,
-    pub refusal: Mutex<Option<String>>,
+    pub refusal: Mutex<Option<RunNotStarted>>,
 }
 
 impl TriggerRuns for Runs {
@@ -446,9 +446,9 @@ impl TriggerRuns for Runs {
         )
     }
 
-    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, String>> {
-        if let Some(reason) = self.refusal.lock().unwrap().clone() {
-            return ready(Err(reason));
+    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, RunNotStarted>> {
+        if let Some(not) = self.refusal.lock().unwrap().clone() {
+            return ready(Err(not));
         }
         let mut started = self.started.lock().unwrap();
         started.push(fire);

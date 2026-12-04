@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::anyhow;
+use anyhow::{anyhow, Context};
 use pdo_extension_api::{Actor, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 use tracing::{info, warn};
@@ -249,6 +249,30 @@ impl ProvidedRunner for RemoteRunner {
             )?;
         }
         Ok(())
+    }
+
+    fn take_waiting(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        secondaries: &[(PathBuf, PathBuf, String)],
+    ) -> anyhow::Result<()> {
+        let url = files::push_url(daemon_root).ok_or_else(|| {
+            anyhow!(
+                "{} has no `origin` to push the Run's branch to",
+                daemon_root.display()
+            )
+        })?;
+        let branch = format!("pdo/run-{run_id}");
+        let worktree =
+            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
+        let env = self.git_env(run_id, &url, false);
+        files::push_branch(&worktree, &url, &branch, &env)
+            .context("push the Run's branch for its Runner")?;
+        // Pushed: a failure from here deletes it again (`unpush_run`).
+        self.state().runs.entry(run_id.to_string()).or_default().url = Some(url);
+        self.take_over(run_id, daemon_root, secondaries)
+            .map_err(|e| e.context(format!("the Runner `{}` could not take the Run", self.name)))
     }
 
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {

@@ -77,6 +77,17 @@ pub trait ProvidedRunner: Runner {
     /// written there; `Err` when the Runner could not be asked.
     fn conversation(&self, query: &ConversationQuery) -> anyhow::Result<Option<PathBuf>>;
 
+    /// Take a Run that waited for a place (API 0.46): its branch, cut in the
+    /// daemon's mirror at its creation, pushed, then cloned there as
+    /// [`take_over`](Self::take_over) clones it. A failure after the push
+    /// leaves the branch for [`unpush_run`](Self::unpush_run).
+    fn take_waiting(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        secondaries: &[(PathBuf, PathBuf, String)],
+    ) -> anyhow::Result<()>;
+
     /// Reset the mirror of a Run (under the daemon's repository
     /// `daemon_root`) to the last commit the Runner pushed. The commit, `None`
     /// when nothing was pushed, or why it could not.

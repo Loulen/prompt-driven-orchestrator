@@ -17,7 +17,7 @@
 
 mod default_branch;
 pub mod freeze;
-mod launch;
+pub(crate) mod launch;
 mod materialize;
 pub mod naming;
 mod payload;
@@ -147,7 +147,11 @@ impl Runs {
         session: Option<SessionClaim>,
     ) -> Response {
         match self.start_run(req, attachments, session).await {
-            Ok(run_id) => (StatusCode::CREATED, Json(CreateRunResponse { run_id })).into_response(),
+            Ok(run_id) => {
+                let queue_rank = self.created_queue_rank(&run_id).await;
+                let created = CreateRunResponse { run_id, queue_rank };
+                (StatusCode::CREATED, Json(created)).into_response()
+            }
             Err((status, body)) => (status, Json(body)).into_response(),
         }
     }
@@ -229,19 +233,20 @@ impl Runs {
         // frozen and before any of it exists: the Runner it is assigned to
         // makes its workspace. A Run sans dépôt has no git to clone: it stays
         // on the embedded Runner.
+        // API 0.46: a refused Run is not created (nothing of it exists yet);
+        // a Run no Runner has a place for is created, and waits.
         let assigned = match &target {
             Some(target) => crate::application::affectation::assign_new_run(
                 self,
                 &run_id,
                 &target.run_repo_root,
                 project.as_deref(),
-                req.created_by.as_ref(),
+                &req,
                 !sandbox.mode.is_off(),
-            ),
-            None => crate::application::affectation::Assigned {
-                runner: None,
-                name: None,
-            },
+            )
+            .await
+            .map_err(|refusal| crate::application::run_queue::refused(&run_id, &refusal))?,
+            None => Default::default(),
         };
         let run_dir = target::run_dir(self, &defaults, target.as_ref(), &assigned, &run_id)?;
         let mut started = payload::run_started(
@@ -344,6 +349,14 @@ impl Runs {
                 Some(serde_json::json!({ "reason": reason })),
             )
             .await;
+        } else if assigned.waits {
+            // API 0.46: nothing starts; the walk of the waiting Runs does.
+            emit_run_event(self, &run_id, EventKind::RunWaitingForRunner, None).await;
+            info!("Run {run_id} waits for a Runner");
+            // A place freed while it was made would have found it not waiting yet.
+            let runs = self.clone();
+            tokio::spawn(async move { runs.walk_waiting_runs().await });
+            return Ok(run_id);
         } else {
             launch::launch(
                 self,

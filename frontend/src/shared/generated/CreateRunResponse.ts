@@ -3,4 +3,9 @@
 /**
  * The answer of a created Run.
  */
-export type CreateRunResponse = { run_id: string, };
+export type CreateRunResponse = { run_id: string, 
+/**
+ * The Run waits for a Runner (API 0.46): its place in the queue, `1` for
+ * the next to leave it. Absent once it has started.
+ */
+queue_rank?: number, };

@@ -43,6 +43,7 @@ const EMPTY_APP: TourAppState = {
   launchedRunId: null,
   myRun: null,
   activeRunId: null,
+  archivedRunIds: [],
 };
 
 function obs(

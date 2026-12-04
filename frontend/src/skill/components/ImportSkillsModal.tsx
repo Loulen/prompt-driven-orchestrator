@@ -1,4 +1,4 @@
-import { Download, X } from "lucide-react";
+import { Download } from "lucide-react";
 import type { SkillFolder } from "../../shared/generated/SkillFolder";
 import type { SkillImportReport } from "../../shared/generated/SkillImportReport";
 import { useImportSkills } from "../store/useImportSkills";
@@ -8,6 +8,7 @@ import ImportScanStates from "./ImportScanStates";
 import ImportCandidates from "./ImportCandidates";
 import ImportSidebar from "./ImportSidebar";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 interface Props {
   folders: SkillFolder[];
@@ -52,42 +53,20 @@ export default function ImportSkillsModal({
       {...backdrop}
       data-testid="import-skills-backdrop"
     >
-      <div
-        className="flex w-[1020px] max-w-[calc(96vw/var(--app-zoom,1))] max-h-[calc(88vh/var(--app-zoom,1))] flex-col rounded-lg border border-line bg-surface-2 shadow-xl"
+      <FramedDialog
+        size="l"
+        frameKey="import-skills"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-label="Import skills from a source"
         data-testid="import-skills-modal"
         data-step={step}
-      >
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h3 className="flex items-center gap-2 font-semibold text-text text-lg">
-            <Download size={14} className="text-text-3" />
-            Import skills from a source
-          </h3>
-          <button
-            type="button"
-            onClick={requestClose}
-            aria-label="Close import popup"
-            className="grid h-6 w-6 place-items-center rounded text-text-3 hover:bg-active hover:text-text"
-          >
-            <X size={14} />
-          </button>
-        </div>
-
-        <div className="flex min-h-0 flex-1 gap-4 p-4">
-          {/* Left column */}
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <ImportSourceField imp={imp} />
-            <ImportScanStates imp={imp} home={home} />
-            <ImportCandidates imp={imp} />
-          </div>
-
-          {/* Right column */}
-          <ImportSidebar imp={imp} folders={folders} />
-        </div>
-
-        <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3">
+        icon={<Download size={14} strokeWidth={1.5} className="ln-faint" aria-hidden />}
+        title="Import skills from a source"
+        onClose={requestClose}
+        closeLabel="Close import popup"
+        bodyClassName="flex gap-4"
+        footerNote={
           <span className="text-text-3 text-xs">
             {step === "scanning"
               ? "Esc cancels the scan"
@@ -95,7 +74,9 @@ export default function ImportSkillsModal({
                 ? "Enter to scan · nothing touches disk until Import"
                 : "Space toggles · ⌘A selects all valid · nothing touches disk until Import"}
           </span>
-          <div className="flex items-center gap-2">
+        }
+        actions={
+          <>
             {confirmDiscard ? (
               <>
                 <span className="text-text-2 text-xs" data-testid="import-discard-prompt">
@@ -152,9 +133,19 @@ export default function ImportSkillsModal({
                 )}
               </>
             )}
-          </div>
+          </>
+        }
+      >
+        {/* Left column */}
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          <ImportSourceField imp={imp} />
+          <ImportScanStates imp={imp} home={home} />
+          <ImportCandidates imp={imp} />
         </div>
-      </div>
+
+        {/* Right column */}
+        <ImportSidebar imp={imp} folders={folders} />
+      </FramedDialog>
 
       {browsing && (
         <FsExplorerModal

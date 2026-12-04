@@ -702,39 +702,6 @@ button.sx-crumb:hover {
   place-items: center;
   background: var(--dim);
 }
-.sx-dlg {
-  width: min(500px, calc(100vw - 32px));
-  max-height: calc(100dvh / var(--app-zoom, 1) - 64px);
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--line);
-  background: var(--surface-0);
-  box-shadow: 0 16px 48px var(--shadow);
-  font-size: var(--fs-sm);
-}
-.sx-dlg--s {
-  width: min(400px, calc(100vw - 32px));
-}
-.sx-dlg__head {
-  display: flex;
-  align-items: center;
-  gap: var(--g-3);
-  height: var(--h-bar);
-  padding: 0 var(--g-2) 0 var(--g-4);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-1);
-  flex: none;
-}
-.sx-dlg__title {
-  margin: 0;
-  min-width: 0;
-  font-size: var(--fs-md);
-  font-weight: var(--w-strong);
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .sx-dlg__body {
   display: flex;
   flex-direction: column;
@@ -743,25 +710,18 @@ button.sx-crumb:hover {
   overflow: auto;
   min-height: 0;
 }
-.sx-dlg__foot {
-  display: flex;
-  align-items: center;
-  gap: var(--g-3);
+/* Their footer note is a sentence (what a combine does): it wraps, the bar grows. */
+.sx-dlg__body ~ .d-frame__foot {
+  height: auto;
   min-height: 40px;
-  padding: 0 var(--g-4);
-  border-top: 1px solid var(--line);
-  flex: none;
+  padding-block: var(--g-2);
 }
-.sx-dlg__note {
-  display: inline-flex;
-  align-items: center;
+.sx-dlg__body ~ .d-frame__foot > .d-frame__note {
+  flex-wrap: wrap;
   gap: var(--g-3);
-  min-width: 0;
-  flex: 1 1 auto;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
+  white-space: normal;
 }
-.sx-dlg__note .sx-mono {
+.sx-dlg__body ~ .d-frame__foot .sx-mono {
   max-width: 220px;
 }
 .sx-combine__opt {

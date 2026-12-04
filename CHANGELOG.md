@@ -31,6 +31,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   enlarges the artifact's text, images and diagrams, not its title bar. The artifact's text
   follows the modal's width (no 76-character cap). The artifact modal and New Run each remember
   their own size, expanded state and zoom, kept across iterations and files; What's new too.
+- Modals: the core's own dialogs carry the same gestures. The agent profile, the skill import and
+  paste, the file import into a node, the file explorer and a node's YAML export open at the
+  reading width; the Pipeline's confirmations (validate, run a draft, overwrite the default
+  pipeline, finish editing, a changed template, a bulk action), its New, Import and Add-from-YAML
+  dialogs, the update confirmation and the Stats absorption dialogs keep their compact width. Each
+  has its own memory, and a ✕ next to Expand where it had none.
 
 ## 2.106.0
 

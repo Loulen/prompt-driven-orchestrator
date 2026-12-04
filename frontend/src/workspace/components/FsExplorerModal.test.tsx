@@ -7,6 +7,7 @@ import FsExplorerModal from "./FsExplorerModal";
 import type { BrowseResponse } from "../api/browse";
 import { browseFs } from "../api/browse";
 import { clickBackdrop } from "../../test/clickBackdrop";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
 vi.mock("../../settings/api/settings", () => ({}));
 // The agentic profiles' API answers with the mock of `../../settings/api/settings` too.
@@ -416,5 +417,19 @@ describe("FsExplorerModal — folded by whoever needs the screen", () => {
 
     act(() => dismissOverlaysAside([]));
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("opens at the reading width with the gestures, remembered as the explorer", async () => {
+    mockedBrowse.mockReset();
+    mockedBrowse.mockResolvedValue(MIXED);
+    renderModal({ title: "Choose a folder" });
+    const dialog = screen.getByRole("dialog");
+    expectModalFrame(dialog, "l");
+    expectRememberedAs(dialog, "fs-explorer");
+    await screen.findAllByTestId("fs-browse-entry");
   });
 });

@@ -15,6 +15,7 @@ import {
   type AbsorptionDimension,
 } from "../model/statsAbsorption";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 /**
  * **Absorption** in Stats (#890, ADR-0077) — the visual pattern #891, #892 and
@@ -141,9 +142,9 @@ export function UncombineButton({
 // --- Modals ---------------------------------------------------------------------
 
 /**
- * The frame of the absorption dialogs, drawn like the kit's modal: a title bar
- * (icon, title, anything after it), the body, a footer with a note on the left
- * and the buttons on the right. A click on the backdrop dismisses it; Escape is
+ * The frame of the absorption dialogs, the kit's modal in the cadre de modale
+ * (CORE-419): a title bar (icon, title, anything after it), the body, a footer
+ * with a note on the left and the buttons on the right. A click on the backdrop dismisses it; Escape is
  * routed by the host (`useStatsAbsorption`).
  */
 export function ModalFrame({
@@ -174,26 +175,24 @@ export function ModalFrame({
       data-testid={`${testid}-backdrop`}
       {...backdrop}
     >
-      <div
+      <FramedDialog
+        size={size}
+        frameKey={testid}
         role="dialog"
         aria-modal="true"
-        className={`sx-dlg ${size === "s" ? "sx-dlg--s" : ""}`}
+        aria-label={typeof title === "string" ? title : undefined}
         onClick={(event) => event.stopPropagation()}
         data-testid={testid}
+        icon={icon}
+        title={title}
+        headExtra={titleExtra}
+        onClose={onDismiss}
+        bodyClassName="sx-dlg__body"
+        footerNote={footerNote}
+        actions={actions}
       >
-        <header className="sx-dlg__head">
-          {icon}
-          <h3 className="sx-dlg__title">{title}</h3>
-          {titleExtra}
-        </header>
-        <div className="sx-dlg__body">{children}</div>
-        {(footerNote || actions) && (
-          <footer className="sx-dlg__foot">
-            <span className="sx-dlg__note">{footerNote}</span>
-            {actions}
-          </footer>
-        )}
-      </div>
+        {children}
+      </FramedDialog>
     </div>
   );
 }

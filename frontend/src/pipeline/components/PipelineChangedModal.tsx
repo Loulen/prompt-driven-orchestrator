@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 interface Props {
   open: boolean;
@@ -32,41 +33,47 @@ export default function PipelineChangedModal({
       data-testid="pipeline-changed-modal-backdrop"
       {...backdrop}
     >
-      <div
-        className="w-[440px] rounded-lg border border-line bg-surface-1 p-4 shadow-lg text-sm"
+      <FramedDialog
+        size="s"
+        frameKey="pipeline-changed"
+        role="dialog"
+        aria-label="Pipeline template updated"
+        data-testid="pipeline-changed-modal"
         onClick={(e) => e.stopPropagation()}
+        title="Pipeline template updated"
+        onClose={onKeep}
+        bodyClassName="flex flex-col gap-2 text-sm"
+        actions={
+          <>
+            <button
+              onClick={onKeep}
+              className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
+              data-testid="pipeline-changed-keep"
+            >
+              Keep run version
+            </button>
+            <button
+              onClick={onReload}
+              className="cursor-pointer rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink transition-colors hover:bg-primary-hi text-xs"
+              data-testid="pipeline-changed-reload"
+            >
+              Reload changes
+            </button>
+          </>
+        }
       >
-        <h3 className="font-medium text-text text-md">
-          Pipeline template updated
-        </h3>
-        <p className="mt-2 text-text-2">
+        <p className="m-0 text-text-2">
           The library version of{" "}
           <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-text">
             {pipelineName}
           </code>{" "}
           has changed since this run was created. Reload changes into this run?
         </p>
-        <p className="mt-2 text-text-3 text-xs">
+        <p className="m-0 text-text-3 text-xs">
           Keeping the run version leaves it diverged from the library — the
           pipeline star will show that state.
         </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            onClick={onKeep}
-            className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
-            data-testid="pipeline-changed-keep"
-          >
-            Keep run version
-          </button>
-          <button
-            onClick={onReload}
-            className="cursor-pointer rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink transition-colors hover:bg-primary-hi text-xs"
-            data-testid="pipeline-changed-reload"
-          >
-            Reload changes
-          </button>
-        </div>
-      </div>
+      </FramedDialog>
     </div>
   );
 }

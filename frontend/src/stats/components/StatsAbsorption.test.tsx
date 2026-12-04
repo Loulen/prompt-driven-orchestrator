@@ -28,6 +28,7 @@ import type { StatsOverview } from "../../shared/generated/StatsOverview";
 import type { StatsPerformance } from "../../shared/generated/StatsPerformance";
 import type { StatsPerformanceEntity } from "../../shared/generated/StatsPerformanceEntity";
 import type { StatsSessionEntity } from "../../shared/generated/StatsSessionEntity";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
 function pipeline(
   id: string,
@@ -1633,6 +1634,24 @@ describe("ModalFrame backdrop (CORE-285)", () => {
     fireEvent.click(backdrop);
     expect(onDismiss).not.toHaveBeenCalled();
     clickBackdrop(backdrop);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("draws the absorption dialogs in the frame, at their compact width, remembered per dialog", () => {
+    const onDismiss = vi.fn();
+    render(
+      <ModalFrame testid="stats-members-modal" onDismiss={onDismiss} title="Members" size="s">
+        <p>Selectable</p>
+      </ModalFrame>,
+    );
+    const dialog = screen.getByTestId("stats-members-modal");
+    expectModalFrame(dialog, "s");
+    expectRememberedAs(dialog, "stats-members-modal");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 });

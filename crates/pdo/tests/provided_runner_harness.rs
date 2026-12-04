@@ -7,7 +7,9 @@
 //! - a Run that names one, over HTTP (`harness`, `agent_choice`) and the CLI
 //!   (`--harness`);
 //! - a fired Trigger: the harness it stores;
-//! - a waiting Run asked again: the same harness.
+//! - a waiting Run asked again: the same harness;
+//! - every harness the Run can launch (CORE-444): its own, then those its
+//!   agent nodes pin or name, once each.
 
 use std::path::Path;
 use std::process::Command;
@@ -19,6 +21,49 @@ use crate::common::{ensure_pdo_on_path, TestDaemon};
 use crate::provided_runner::{script, seed, Fixture, PIPELINE, YAML};
 use crate::test_extension::runners::Answer;
 use crate::test_extension::{Refusal, TestExtension};
+
+/// `start → free → pinned → custom → end`: three agents, the second pinned
+/// to `opencode`, the third naming `pi` as its own Agent.
+const PINNED_YAML: &str = r#"name: two-on-runner
+version: "1.0"
+nodes:
+  - id: start
+    name: Start
+    type: start
+    outputs:
+      - name: user_prompt
+  - id: free
+    name: free
+    type: agent
+    outputs:
+      - name: out
+  - id: pinned
+    name: pinned
+    type: agent
+    pin_harness: opencode
+    outputs:
+      - name: out
+  - id: custom
+    name: custom
+    type: agent
+    agent_choice: { mode: custom, harness: pi }
+    outputs:
+      - name: out
+  - id: end
+    name: End
+    type: end
+    inputs:
+      - name: result
+edges:
+  - source: { node: start, port: user_prompt }
+    target: { node: free, port: in }
+  - source: { node: free, port: out }
+    target: { node: pinned, port: in }
+  - source: { node: pinned, port: out }
+    target: { node: custom, port: in }
+  - source: { node: custom, port: out }
+    target: { node: end, port: result }
+"#;
 
 async fn full_runners(root: &Path) -> Fixture {
     ensure_pdo_on_path();
@@ -52,6 +97,18 @@ async fn post_run(f: &Fixture, root: &Path, extra: Value) -> String {
     let created: Value = resp.json().await.unwrap();
     assert_eq!(status, 201, "{created}");
     created["run_id"].as_str().unwrap().to_string()
+}
+
+/// Every harness of the last Affectation asked for `run_id`.
+fn asked_harnesses(f: &Fixture, run_id: &str) -> Vec<String> {
+    f.control
+        .runners
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|r| r.run_id == run_id)
+        .map(|r| r.harnesses)
+        .unwrap_or_default()
 }
 
 /// The harness of the last Affectation asked for `run_id`.
@@ -122,6 +179,8 @@ async fn the_affectation_carries_the_harness_the_run_runs_on() {
 
     // The journal a person reads while the daemon runs.
     let journal = f.daemon.get_json("/ext/test/runners/requests").await;
+    // Its two script nodes launch no harness: the Run's own alone.
+    assert_eq!(asked_harnesses(&f, &custom), ["pi"]);
     let of = |run: &str| {
         journal
             .as_array()
@@ -212,4 +271,63 @@ async fn the_cli_and_a_trigger_hand_their_harness_to_the_affectation() {
         .find(|r| r.run_id == run_id)
         .unwrap();
     assert_eq!(first.harness.as_deref(), Some("pi"));
+}
+
+#[tokio::test]
+async fn the_affectation_carries_every_harness_the_pipeline_can_launch() {
+    let root = tempfile::tempdir().unwrap();
+    seed(
+        PINNED_YAML,
+        vec![
+            ("free", "do it".to_string()),
+            ("pinned", "do it".to_string()),
+            ("custom", "do it".to_string()),
+        ],
+    )(root.path())
+    .unwrap();
+    let f = full_runners(root.path()).await;
+
+    let inherited = post_run(&f, root.path(), json!({})).await;
+    assert_eq!(asked_harness(&f, &inherited).as_deref(), Some("claude"));
+    assert_eq!(
+        asked_harnesses(&f, &inherited),
+        ["claude", "opencode", "pi"],
+        "the Run's harness first, then the pinned ones in name order"
+    );
+
+    // A harness the Run names and a node pins is named once.
+    let named = post_run(&f, root.path(), json!({ "harness": "opencode" })).await;
+    assert_eq!(asked_harnesses(&f, &named), ["opencode", "pi"]);
+
+    // Asked again once a place may have freed: the same harnesses.
+    f.control.runners.place_freed();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !f
+        .control
+        .runners
+        .requests()
+        .iter()
+        .any(|r| r.waiting && r.run_id == inherited)
+    {
+        assert!(std::time::Instant::now() < deadline, "never asked again");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let again = f
+        .control
+        .runners
+        .requests()
+        .into_iter()
+        .find(|r| r.waiting && r.run_id == inherited)
+        .unwrap();
+    assert_eq!(again.harnesses, ["claude", "opencode", "pi"]);
+
+    // The journal a person reads while the daemon runs.
+    let journal = f.daemon.get_json("/ext/test/runners/requests").await;
+    let first = journal
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["run_id"] == inherited)
+        .unwrap();
+    assert_eq!(first["harnesses"], json!(["claude", "opencode", "pi"]));
 }

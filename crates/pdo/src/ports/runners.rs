@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use pdo_extension_api::{Actor, GitOperation, GitOperationKind, RunnerId};
-use pdo_kernel::extension_host::{ExtensionHost, RunnerSignals};
+use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, RunnerSignals};
 use pdo_run::Runs;
 use pdo_runner::application::relay::{AgentApi, NetworkGit};
 use pdo_runner::application::BoxFuture;
@@ -89,18 +89,14 @@ impl AgentApi for LoopbackApi {
 pub(crate) struct ExtensionGit(pub(crate) Arc<dyn ExtensionHost>);
 
 impl NetworkGit for ExtensionGit {
-    fn env(&self, url: &str, actor: Option<&Actor>, clone: bool) -> Vec<(String, String)> {
+    fn credentials(&self, url: &str, actor: Option<&Actor>, clone: bool) -> GitCredentials {
         let kind = if clone {
             GitOperationKind::Clone
         } else {
             GitOperationKind::Fetch
         };
         let actor = actor.cloned().unwrap_or(Actor::LocalOperator);
-        self.0
-            .git_credentials(&GitOperation::new(actor, url, kind))
-            .env
-            .into_iter()
-            .collect()
+        self.0.git_credentials(&GitOperation::new(actor, url, kind))
     }
 }
 

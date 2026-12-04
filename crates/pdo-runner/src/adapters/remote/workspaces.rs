@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Context};
+use pdo_kernel::extension_host::GitRefusal;
 use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, ScopedRules};
+use pdo_workspace::domain::remote::shown_remote;
 use tracing::{info, warn};
 
 use super::RemoteRunner;
@@ -42,14 +44,20 @@ impl Workspaces for RemoteRunner {
                     repo_root.display()
                 )
             })?;
-            let push_env = self.git_env(&run_id, &url, false);
+            let push = self.git_credentials(&run_id, &url, false);
+            let push_env: Vec<_> = push.env.clone().into_iter().collect();
             files::push_branch(worktree_dir, &url, branch, &push_env)
-                .context("push the Run's branch for its Runner")?;
+                .context("push the Run's branch for its Runner")
+                .map_err(|e| {
+                    let doing = format!("pushing the Run's branch to {}", shown_remote(&url));
+                    Self::naming_refusal(&url, &push, &doing, e)
+                })?;
             // Pushed: a creation that fails from here deletes it again
             // (`unpush_run`).
             if let Some(run) = self.state().runs.get_mut(&run_id) {
                 run.url = Some(url.clone());
             }
+            let clone = self.git_credentials(&run_id, &url, true);
             let value = self
                 .request(
                     RunnerRequest::PrepareRun(PrepareRun {
@@ -57,17 +65,20 @@ impl Workspaces for RemoteRunner {
                         clone_url: url.clone(),
                         branch: branch.to_string(),
                         fork_sha: self.wiring.local.rev_parse(worktree_dir, "HEAD"),
-                        git_env: self.git_env(&run_id, &url, true),
+                        git_env: clone.env.clone().into_iter().collect(),
                         identity: Default::default(),
                         reset_to: None,
                     }),
                     self.wiring.timeouts.long,
                 )
-                // The Runner answered: its clone failed there (CORE-405).
+                // The Runner answered: its clone failed there (CORE-405),
+                // its remote maybe refusing the credentials (CORE-444).
                 .map_err(|e| {
-                    e.context(RunnerRefusedRun {
+                    let e = e.context(RunnerRefusedRun {
                         runner: self.name.clone(),
-                    })
+                    });
+                    let doing = format!("cloning {}", shown_remote(&url));
+                    Self::naming_refusal(&url, &clone, &doing, e)
                 })?;
             let prepared: RunPrepared = serde_json::from_value(value)?;
             anyhow::Ok((url, prepared))
@@ -92,11 +103,13 @@ impl Workspaces for RemoteRunner {
                 self.wiring
                     .local
                     .remove_run_workspace(repo_root, &run_dir, &run_id);
-                Err(if refused_by_runner(&e) {
-                    e
-                } else {
-                    e.context(format!("the Runner `{}` could not take the Run", self.name))
-                })
+                Err(
+                    if refused_by_runner(&e) || e.downcast_ref::<GitRefusal>().is_some() {
+                        e
+                    } else {
+                        e.context(format!("the Runner `{}` could not take the Run", self.name))
+                    },
+                )
             }
         }
     }
@@ -189,15 +202,21 @@ impl Workspaces for RemoteRunner {
         let p = self.placement_of_path(dest_dir)?;
         let run = run_of_path(dest_dir).unwrap_or_default();
         let url = files::secondary_url(secondary_repo, sha);
+        let clone = self.git_credentials(&run, &url, true);
         self.request(
             RunnerRequest::CreateSecondarySnapshot {
-                git_env: self.git_env(&run, &url, true),
-                url,
+                git_env: clone.env.clone().into_iter().collect(),
+                url: url.clone(),
                 dest: p.to_runner(dest_dir),
                 sha: sha.to_string(),
             },
             self.wiring.timeouts.long,
-        )?;
+        )
+        // Its remote refusing the credentials is named (CORE-444).
+        .map_err(|e| {
+            let doing = format!("cloning the secondary repository {}", shown_remote(&url));
+            Self::naming_refusal(&url, &clone, &doing, e)
+        })?;
         Ok(())
     }
 

@@ -16,6 +16,7 @@
 mod clone;
 mod conversation;
 mod deliver;
+mod disk;
 mod handle;
 mod link;
 mod liveness;
@@ -42,7 +43,8 @@ use crate::adapters::embedded::{EmbeddedOptions, EmbeddedRunner};
 use crate::application::Runner;
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{AgentReply, AttemptKey, FromRunner, ToRunner};
-use link::{reconnect, CurrentLink, Inbound, LinkSink};
+pub(crate) use link::CurrentLink;
+use link::{reconnect, Inbound, LinkSink};
 
 /// What `pdo runner` reads from its command line.
 #[derive(Debug, Clone)]
@@ -64,6 +66,9 @@ pub struct RunnerModeOptions {
     /// How long the Runner tries to link again once its link closed, its
     /// sessions running on, before it stops and ends them.
     pub reconnect: Duration,
+    /// How often the Runner measures the *Empreinte disque* of its Runs (its
+    /// filesystem is read at every beat).
+    pub disk_measure: Duration,
     /// How often the transcripts of the live Tentatives are relayed: at most
     /// one delta per Tentative per period.
     pub transcript: Duration,
@@ -72,7 +77,8 @@ pub struct RunnerModeOptions {
 impl RunnerModeOptions {
     /// The options `args` names (`--root`, `--name`, `--tmux-cmd`,
     /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`,
-    /// `--reconnect-ms`, `--transcript-ms`), with their defaults.
+    /// `--reconnect-ms`, `--disk-measure-ms`, `--transcript-ms`), with their
+    /// defaults.
     pub fn from_args(args: &RunnerModeArgs) -> anyhow::Result<Self> {
         let ms = |name: &str, default: u64| -> anyhow::Result<Duration> {
             Ok(Duration::from_millis(match args.value(name) {
@@ -101,6 +107,7 @@ impl RunnerModeOptions {
             resend: ms("resend-ms", 15_000)?,
             completion_wait: ms("completion-wait-ms", 120_000)?,
             reconnect: ms("reconnect-ms", 600_000)?,
+            disk_measure: ms("disk-measure-ms", 300_000)?,
             transcript: ms("transcript-ms", 2_000)?,
         })
     }
@@ -144,7 +151,8 @@ pub(crate) struct RunnerSide {
     pub options: RunnerModeOptions,
     pub embedded: Arc<EmbeddedRunner>,
     pub tmux: Arc<dyn Tmux>,
-    pub link: Arc<dyn FrameLink>,
+    /// The link to the daemon and the version it settled on.
+    pub link: Arc<CurrentLink>,
     pub runs: Mutex<HashMap<String, ClonedRun>>,
     /// The newest Tentative launched per `(run, node)`: what a `pdo
     /// complete` from that node completes.
@@ -163,6 +171,8 @@ pub(crate) struct RunnerSide {
     pub terminals: terminal::Terminals,
     /// `$HOME` of the sessions: where `claude` writes its transcripts.
     pub home: PathBuf,
+    /// The last measurement of the footprints of its Runs.
+    pub disk: Mutex<disk::Measured>,
     /// The transcripts relayed while their Tentative runs.
     pub transcripts: transcripts::TranscriptRelay,
 }
@@ -274,7 +284,7 @@ pub async fn serve(
         options: options.clone(),
         embedded,
         tmux,
-        link,
+        link: current.clone(),
         runs: Mutex::default(),
         launched: Mutex::default(),
         sessions: Mutex::default(),
@@ -284,6 +294,7 @@ pub async fn serve(
         next_call: std::sync::atomic::AtomicU64::new(1),
         terminals: terminal::Terminals::default(),
         home,
+        disk: Mutex::default(),
         transcripts: transcripts::TranscriptRelay::default(),
     });
     info!(
@@ -298,6 +309,7 @@ pub async fn serve(
         tokio::spawn(async move {
             let mut beat = tokio::time::interval(side.options.heartbeat);
             let mut resend = tokio::time::interval(side.options.resend);
+            let mut measure = tokio::time::interval(side.options.disk_measure);
             let mut transcript = tokio::time::interval(side.options.transcript);
             transcript.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             resend.tick().await;
@@ -308,6 +320,10 @@ pub async fn serve(
                         let _ = tokio::task::spawn_blocking(move || side.beat()).await;
                     }
                     _ = resend.tick() => side.embedded.resend_unacknowledged(),
+                    _ = measure.tick() => {
+                        let side = side.clone();
+                        let _ = tokio::task::spawn_blocking(move || side.measure_disk()).await;
+                    }
                     _ = transcript.tick() => {
                         let side = side.clone();
                         let _ = tokio::task::spawn_blocking(move || {

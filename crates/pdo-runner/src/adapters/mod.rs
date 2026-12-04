@@ -3,6 +3,7 @@
 //! ([`remote`]), the `pdo runner` mode that executes Runs in another process
 //! ([`runner_mode`]), and the files and git they exchange ([`files`]).
 
+pub mod disk;
 pub mod embedded;
 pub mod files;
 pub mod in_memory_transport;

@@ -14,7 +14,7 @@ use crate::application::{LaunchError, Runner};
 use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
     negotiate, negotiate_revision, FromRunner, NodeTail, PrepareRun, Reply, RunPrepared,
-    RunnerRequest, SessionOp, ToRunner, Welcome, PROTOCOL_REVISION, PROTOCOL_VERSION,
+    RunnerRequest, SessionOp, ToRunner, Welcome, PROTOCOL_REVISION, SPOKEN_PROTOCOLS,
     TRANSCRIPT_RELAY_REVISION,
 };
 
@@ -61,8 +61,10 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
 
 fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
     match request {
-        RunnerRequest::Hello(hello) => match negotiate(&hello, &[PROTOCOL_VERSION]) {
+        RunnerRequest::Hello(hello) => match negotiate(&hello, SPOKEN_PROTOCOLS) {
             Ok(protocol) => {
+                // The Welcome already goes in that version.
+                side.link.settle(protocol);
                 let revision = negotiate_revision(&hello, PROTOCOL_REVISION);
                 side.transcripts
                     .enable(revision >= TRANSCRIPT_RELAY_REVISION);
@@ -247,6 +249,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             }
             Reply::ok(())
         }
+        RunnerRequest::PurgeCaches { run_id } => Reply::ok(side.purge_caches(&run_id)),
         RunnerRequest::ResendUnacknowledged => {
             side.embedded.resend_unacknowledged();
             Reply::ok(())

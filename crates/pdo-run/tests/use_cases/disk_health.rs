@@ -200,6 +200,7 @@ async fn a_non_administrator_gets_the_level_alone() {
     assert!(health.measured_at.is_some());
     assert!(health.filesystems.is_none());
     assert!(health.runs.is_none());
+    assert!(health.runners.is_none(), "no Runner's figures either");
     let json = serde_json::to_value(&health).unwrap();
     let mut keys: Vec<&String> = json.as_object().unwrap().keys().collect();
     keys.sort();

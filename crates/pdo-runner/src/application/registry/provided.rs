@@ -6,7 +6,7 @@ use std::sync::Arc;
 use pdo_extension_api::RunnerId;
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 
-use crate::application::{BoxFuture, Runner};
+use crate::application::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
 use crate::domain::contract::{ConversationQuery, Sequenced};
 
 /// A Runner an extension provides, as the registry drives it: the [`Runner`]
@@ -71,6 +71,14 @@ pub trait ProvidedRunner: Runner {
         daemon_root: &Path,
         secondaries: &[(PathBuf, PathBuf, String)],
     ) -> anyhow::Result<()>;
+
+    /// Purge the *Caches de build* of a Run's cloned workspace there. Never
+    /// fails: a purge the Runner cannot do (protocol 2, lost, unreachable, a
+    /// failure there) is [`RunnerPurge::not_done`] with its reason.
+    fn purge_caches(&self, run_id: &str) -> RunnerPurge;
+
+    /// The last *Santé du disque* it reported with its heartbeat.
+    fn disk(&self) -> ProvidedDisk;
 
     /// Where the Runner keeps the conversation `query` names (its paths the
     /// daemon's, translated on the way): its path there, `None` when none is

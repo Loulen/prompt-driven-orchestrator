@@ -7,7 +7,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::domain::build_cache::{is_valid_cachedir_tag, CACHEDIR_TAG, CACHEDIR_TAG_SIGNATURE};
-use crate::domain::disk_health::{used_pct, Footprint};
+use crate::domain::disk::{used_pct, Footprint};
 use std::collections::HashSet;
 
 /// One filesystem, as statvfs tells it.
@@ -20,6 +20,8 @@ pub struct FsUsage {
     pub total_bytes: u64,
     /// What an unprivileged process may still write (`f_bavail`).
     pub available_bytes: u64,
+    /// What is written (`f_blocks - f_bfree`).
+    pub used_bytes: u64,
     /// As `df` computes it, unrounded: the level compares it, the payload
     /// rounds it.
     pub used_pct: f64,
@@ -35,6 +37,10 @@ pub fn probe_filesystem(path: &Path) -> io::Result<FsUsage> {
         device,
         total_bytes: raw.blocks.saturating_mul(raw.fragment_size),
         available_bytes: raw.available.saturating_mul(raw.fragment_size),
+        used_bytes: raw
+            .blocks
+            .saturating_sub(raw.free)
+            .saturating_mul(raw.fragment_size),
         used_pct: used_pct(raw.blocks, raw.free, raw.available),
     })
 }
@@ -232,6 +238,7 @@ mod tests {
         assert!(fs.total_bytes > 0);
         assert!(fs.available_bytes <= fs.total_bytes);
         assert!((0.0..=100.0).contains(&fs.used_pct), "{}", fs.used_pct);
+        assert!(fs.used_bytes <= fs.total_bytes);
         let canonical = tmp.path().canonicalize().unwrap();
         assert!(canonical.starts_with(&fs.mount), "{:?}", fs.mount);
         assert_eq!(std::fs::metadata(&fs.mount).unwrap().dev(), fs.device);

@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.117.0
 
 - Extension API (0.51): the Affectation of a Run names, for each harness other than the Run's, the
   nodes that run on it (`AssignmentRequest::harness_nodes`, each node by its id and name), so a

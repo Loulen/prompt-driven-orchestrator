@@ -173,7 +173,7 @@ pub(crate) async fn agent_fixture_with(tweak: impl FnOnce(&mut RunnerSetup)) -> 
     fixture_of(AGENT_YAML, vec![("w", "do it".to_string())], tweak).await
 }
 
-async fn fixture_of(
+pub(crate) async fn fixture_of(
     yaml: &'static str,
     prompts: Vec<(&'static str, String)>,
     tweak: impl FnOnce(&mut RunnerSetup),

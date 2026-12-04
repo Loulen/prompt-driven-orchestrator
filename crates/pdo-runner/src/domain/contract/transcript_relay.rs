@@ -216,6 +216,17 @@ impl Cursor {
         }
     }
 
+    /// A new link opened: what went out on the old one and stayed
+    /// unanswered is sent again from the last confirmed length at the next
+    /// beat, without waiting out its patience. The daemon's answer (or the
+    /// length it says at the opening) puts the Runner where the mirror is.
+    pub fn relink(&mut self) {
+        self.sent = if self.restart { 0 } else { self.confirmed };
+        self.restart_sent = false;
+        self.waiting = 0;
+        self.unanswered = 0;
+    }
+
     /// What the daemon confirmed of the file.
     pub fn confirmed(&self) -> u64 {
         self.confirmed
@@ -457,5 +468,50 @@ mod tests {
             "{gaps:?}"
         );
         assert!(resent_at.len() < 12, "{resent_at:?}");
+    }
+
+    #[test]
+    fn a_new_link_sends_again_at_once_from_the_confirmed_length() {
+        let mut c = Cursor::default();
+        send(&mut c, 10, 100);
+        c.told(&answer(10, true, false));
+        // Sent on a link that closed, never answered, many times over: the
+        // patience grew.
+        for _ in 0..5 {
+            send(&mut c, 20, 100);
+            for _ in 0..=MAX_UNCONFIRMED_BEATS {
+                if c.next(20, ID, 100).is_some() {
+                    break;
+                }
+            }
+        }
+        c.relink();
+        let chunk = c.next(20, ID, 100).expect("sent again at once");
+        assert_eq!((chunk.offset, chunk.end), (10, 20));
+    }
+
+    #[test]
+    fn a_new_link_sends_a_restart_again_from_the_start() {
+        let mut c = Cursor::default();
+        send(&mut c, 10, 100);
+        c.told(&answer(10, true, false));
+        let restart = send(&mut c, 4, 100);
+        assert!(restart.restart);
+        assert_eq!(c.next(4, ID, 100), None, "waits for its answer");
+        c.relink();
+        let again = c.next(4, ID, 100).expect("the restart again");
+        assert_eq!((again.offset, again.end, again.restart), (0, 4, true));
+    }
+
+    #[test]
+    fn the_length_the_daemon_says_at_a_new_link_is_where_the_runner_resumes() {
+        let mut c = Cursor::default();
+        send(&mut c, 10, 100);
+        send(&mut c, 30, 100);
+        c.relink();
+        // The first delta was applied, its answer lost with the link.
+        c.told(&answer(10, false, false));
+        let chunk = c.next(30, ID, 100).expect("the rest");
+        assert_eq!((chunk.offset, chunk.end), (10, 30));
     }
 }

@@ -93,13 +93,21 @@ impl RemoteRunner {
             // The whole transcript replaces what the deltas wrote: it is the
             // reference, and no delta of the Tentative is taken after it.
             let _writing = self.transcripts.lock().unwrap_or_else(|e| e.into_inner());
-            self.state().transcripts_ended.insert(request.key.clone());
+            {
+                let mut state = self.state();
+                state.transcripts_ended.insert(request.key.clone());
+                state.relayed.remove(&request.key);
+            }
             if !ended.transcripts.is_empty() {
-                let dir = Self::mirror_transcripts(&placement.daemon_root, run_id).join(
-                    pdo_harness::domain::claude_transcript::cc_project_dirname(
-                        &request.node_worktree,
-                    ),
-                );
+                let dir = Self::mirror_conversation(
+                    &placement.daemon_root,
+                    run_id,
+                    request
+                        .harness
+                        .as_deref()
+                        .unwrap_or(pdo_harness::registry::CLAUDE),
+                    &request.node_worktree,
+                )?;
                 transcript_files::replace_transcripts(&dir, &ended.transcripts)
                     .context("write the node's transcripts into the mirror")?;
             }
@@ -140,13 +148,12 @@ impl RemoteRunner {
             return Ok(None);
         }
         let placement = self.placement(&delta.key.run_id)?;
-        let root = Self::mirror_transcripts(&placement.daemon_root, &delta.key.run_id);
-        let stores = pdo_sandbox::adapters::staging::stores::HarnessStores::from_home(&root);
-        let conversation = stores.root_for(&delta.harness, &root).join(
-            pdo_harness::domain::claude_transcript::cc_project_dirname(
-                &placement.to_daemon(&delta.working_dir),
-            ),
-        );
+        let conversation = Self::mirror_conversation(
+            &placement.daemon_root,
+            &delta.key.run_id,
+            &delta.harness,
+            &placement.to_daemon(&delta.working_dir),
+        )?;
         let length = transcript_files::confined_len(&conversation, &delta.file)?;
         let verdict = MirrorVerdict::rule(length, delta.offset, delta.restart);
         let length = match verdict {
@@ -160,12 +167,16 @@ impl RemoteRunner {
             }
             MirrorVerdict::Append | MirrorVerdict::Replace => {
                 let bytes = transcript_files::gunzip_at_most(&delta.gzip, MAX_DELTA_BYTES)?;
-                transcript_files::append_confined(
+                let length = transcript_files::append_confined(
                     &conversation,
                     &delta.file,
                     &bytes,
                     verdict == MirrorVerdict::Replace,
-                )?
+                )?;
+                self.state()
+                    .relayed
+                    .insert(delta.key.clone(), (conversation, delta.file.clone()));
+                length
             }
         };
         Ok(Some(TranscriptLength {
@@ -175,6 +186,64 @@ impl RemoteRunner {
             accepted: verdict != MirrorVerdict::Refuse,
             restart: delta.restart,
         }))
+    }
+}
+
+impl RemoteRunner {
+    /// The folder of the mirror where `harness` keeps the conversations of
+    /// `working_dir` (the daemon's path): under the projects root of
+    /// `claude`, or the sessions store of `pi`, both in the Run's mirror.
+    fn mirror_conversation(
+        daemon_root: &Path,
+        run_id: &str,
+        harness: &str,
+        working_dir: &Path,
+    ) -> anyhow::Result<std::path::PathBuf> {
+        let root = Self::mirror_transcripts(daemon_root, run_id);
+        let stores = pdo_sandbox::adapters::staging::stores::HarnessStores::from_home(&root);
+        let folder =
+            pdo_harness::adapters::transcripts::conversation_dir_name(harness, working_dir)
+                .ok_or_else(|| {
+                    anyhow::anyhow!("`{harness}` keeps no conversation by working directory")
+                })?;
+        Ok(stores.root_for(harness, &root).join(folder))
+    }
+}
+
+impl RemoteRunner {
+    /// At a new link, the length the mirror holds of every file relayed for
+    /// a live Tentative: the Runner resumes from there at its next beat
+    /// instead of waiting for the answers the old link lost. Said as a
+    /// refusal (`accepted: false`), the answer that moves the Runner to the
+    /// daemon's length.
+    pub(super) fn tell_mirror_lengths(
+        &self,
+        link: &std::sync::Arc<dyn pdo_extension_api::FrameLink>,
+    ) {
+        let relayed: Vec<_> = {
+            let state = self.state();
+            state
+                .relayed
+                .iter()
+                .filter(|(key, _)| !state.transcripts_ended.contains(key))
+                .map(|(key, at)| (key.clone(), at.clone()))
+                .collect()
+        };
+        let _writing = self.transcripts.lock().unwrap_or_else(|e| e.into_inner());
+        for (key, (conversation, file)) in relayed {
+            let Ok(length) = transcript_files::confined_len(&conversation, &file) else {
+                continue;
+            };
+            let _ = link.send(crate::domain::contract::wire::to_frame(
+                &crate::domain::contract::ToRunner::TranscriptLength(TranscriptLength {
+                    key,
+                    file,
+                    length,
+                    accepted: false,
+                    restart: false,
+                }),
+            ));
+        }
     }
 }
 

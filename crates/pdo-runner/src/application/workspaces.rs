@@ -35,6 +35,9 @@ pub struct DeliverRequest {
     /// does not share the daemon's disk ships its transcript with the Fin de
     /// nœud.
     pub session_id: Option<String>,
+    /// The harness the Tentative was launched with (`None`: `claude`): where
+    /// its conversation lives.
+    pub harness: Option<String>,
 }
 
 /// What the decision side asks of a Runner's workspaces.

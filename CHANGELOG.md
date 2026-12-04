@@ -22,6 +22,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   The Runner relays what the transcript gains every 2 seconds (`pdo runner --transcript-ms`),
   without a hole or a duplicate across a cut of its link; the node's end still brings the whole
   transcript. A Runner or a daemon of an earlier version relays nothing, as before.
+- The cost of a Run on a provided Runner rises while its nodes run: `pdo run status`, the node
+  header and the cost cap of a loop read the transcript the Runner relays, a replayed message
+  counting once. The cost stays once the Run is done or the daemon restarted, and Stats count the
+  Run like one on the embedded Runner. `pi` sessions are relayed and shipped with the node's end
+  too. After a cut of the link, the daemon tells the Runner how much it holds, and the Runner
+  resends at once what went unanswered.
 
 ## 2.109.0
 

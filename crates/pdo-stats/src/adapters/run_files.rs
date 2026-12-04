@@ -1,5 +1,6 @@
 //! [`RunFiles`] over this daemon's disk: where a Run's transcripts and stores
-//! live (sandbox-aware, #408/#708), its memoized cost (the run context's
+//! live (sandbox-aware, #408/#708; the mirror of a Run on a provided Runner),
+//! its memoized cost (the run context's
 //! `run_cost`), its footprint, and the price table of the HOST home.
 
 use std::collections::hash_map::DefaultHasher;
@@ -10,6 +11,7 @@ use pdo_run::adapters::run_cost::{
     compute_run_cost_breakdown_cached, event_fingerprint, max_transcript_mtime_millis,
     reported_stores_mtime_millis,
 };
+use pdo_run::application::paths::TranscriptLocations;
 use pdo_run::domain::event::Event;
 use pdo_run::domain::prices::PriceTable;
 use pdo_run::domain::run_cost::CostContribution;
@@ -66,6 +68,20 @@ impl RunFiles for DiskRunFiles {
                 let t = s.trim();
                 !t.is_empty() && !t.eq_ignore_ascii_case(SandboxMode::OFF_WIRE)
             });
+        // A Run on a provided Runner is read from its mirror, as its detail
+        // reads it: Stats count it like a Run on the embedded Runner.
+        let repo_root = payload
+            .get("target_repo")
+            .and_then(|v| v.as_str())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.repo_root.clone());
+        if let Some(mirror) = TranscriptLocations::mirrored(&repo_root, run_id) {
+            return RunFilesRoots {
+                claude_root: mirror.projects_root,
+                run_dir,
+                stores: mirror.stores,
+            };
+        }
         RunFilesRoots {
             claude_root: transcripts_root(sandboxed, run_id, &home_root, &sandbox_root),
             run_dir,

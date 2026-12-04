@@ -344,7 +344,7 @@ core's mechanisms (amendment #34):
   core loads the names from the Résumés de Run before it serves and keeps them at each start,
   renaming and archiving of a Run, before the event is announced; a forgotten Run's names are
   dropped. The memory this holds is one entry per Run of the log, under 1 KiB each, measured on
-  the largest entry of a real instance (ADR draft « run_names nomme un Run archivé »). It
+  the largest entry of a real instance (ADR-0125). It
   asks no Actor: hiding a Run's name from who may not read it (`run` × `read`) is the extension's
   job. A command line (`pdo ext <id> …`) names the Runs
   so, without the core's HTTP.

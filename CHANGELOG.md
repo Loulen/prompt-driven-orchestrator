@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.112.0
 
 - Extensions (API 0.48): `Host::run_names(run_id)` names an archived Run too, though `GET /runs`
   leaves it out; it answers `None` only for a Run the core does not know or forgot. A Run archived

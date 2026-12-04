@@ -14,6 +14,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- "What's new": the **Update** button asks first whether the caller may apply an update. Refused,
+  it is greyed with the refusal's sentence as its tooltip, as in Settings › General › Version &
+  update, instead of opening the confirm dialog and then failing.
+
 ## 2.108.1
 
 - `node recover` of a node that ran on a Runner an extension provides resumes its conversation when

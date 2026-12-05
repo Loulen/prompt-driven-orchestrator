@@ -53,3 +53,13 @@ When `CONTRACT_MAJOR` goes to N+1 and a transition begins (`OLDEST_ACCEPTED_MAJO
 3. add it to `FROZEN` in `crates/pdo/tests/extension_frozen.rs`;
 4. when major N stops being accepted (`OLDEST_ACCEPTED_MAJOR` > N), delete `contract-N/`; the suite
    then proves the refusal instead (`extension_contract.rs`).
+
+## Installing it by hand
+
+The suite installs it with a launcher that sets `FROZEN_DIR`. To try it in a running PDO:
+
+1. `cargo build -p pdo --example frozen_extension`;
+2. make a folder `frozen/` holding an executable `frozen` script that runs
+   `FROZEN_DIR=<absolute path of this folder> exec <path of the built example>`, plus an
+   `extension.json` naming it as in `extension_frozen.rs`;
+3. `pdo ext install --file frozen/`.

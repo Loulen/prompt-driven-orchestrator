@@ -349,12 +349,8 @@ export default function SettingsSurface({
               </CategoryPage>
             ))}
               {!inSearch && (
-                <ExtensionPanels
-                  active={shownCategory === EXTENSIONS}
-                  navSlot={navSlot}
-                  onOpenPage={selectCategory}
-                  onOpenScreen={requestClose}
-                />
+                <ExtensionPanels active={shownCategory === EXTENSIONS} navSlot={navSlot}
+                  onOpenPage={selectCategory} onOpenScreen={requestClose} />
               )}
               {!inSearch && extensionPages.content}
               {inSearch && found.sections === 0 && (

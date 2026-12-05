@@ -5,10 +5,6 @@ use crate::{
     ResourceKind, RunnerModeArgs, RunnerProvider, SessionLaunch, TriggerRef, UiContributions,
 };
 
-/// The head of an HTTP request, as `identify` sees it: method, URI, headers.
-/// Never the body, which a hook must not consume.
-pub type RequestParts = axum::http::request::Parts;
-
 /// A third-party module registered when the daemon starts (ADR-0081).
 ///
 /// Only [`Extension::manifest`] is required. Every hook defaults to the neutral
@@ -27,8 +23,8 @@ pub type RequestParts = axum::http::request::Parts;
 /// run and [`Extension::manifest`] is called. `pdo service install`,
 /// `pdo service refresh` and `pdo service uninstall` then ask
 /// [`Extension::authorize`] for the [`Actor::LocalOperator`] (`service` ×
-/// `create` / `update` / `delete`), but **never
-/// call** [`Extension::start`] nor [`Extension::skills`]: no data folder, no
+/// `create` / `update` / `delete`), but **never call** [`Extension::start`] nor
+/// [`Extension::skills`]: no data folder, no
 /// [`Host`], no async runtime. Only `manifest` and `authorize` are called
 /// there ([`Extension::on_event`]'s thread is started but receives nothing).
 /// Nothing tells the extension which of the two lifecycles it is in, other
@@ -37,16 +33,20 @@ pub trait Extension: Send + Sync + 'static {
     /// Who this extension is.
     fn manifest(&self) -> Manifest;
 
+    /// The hooks an installed extension implements (`None`: all): see [`Hook`](crate::channel::Hook).
+    fn hooks(&self) -> Option<crate::channel::HookSet> {
+        None
+    }
+
     /// Receive what the core gives the extension (its data folder, its
-    /// [`Host`]), once, when the daemon starts. Does nothing by default.
-    ///
-    /// Only the daemon calls it, never `pdo service`: see the trait's doc.
+    /// [`Host`]), once, when the daemon starts. Does nothing by default. Only
+    /// the daemon calls it, never `pdo service`: see the trait's doc.
     fn start(&self, _context: &ExtensionContext) {}
 
     /// Identify the actor behind a request. `None` (the default) lets the next
     /// extension, then the core, decide: the local operator, or the agent of the
     /// node session the request comes from.
-    fn identify(&self, _request: &RequestParts) -> Option<Actor> {
+    fn identify(&self, _request: &crate::RequestParts) -> Option<Actor> {
         None
     }
 
@@ -61,7 +61,7 @@ pub trait Extension: Send + Sync + 'static {
     /// extension's routes included (the extension's own sign-in page and the
     /// files it needs: admit them by their path), never for the SPA's own
     /// files. Called on the request path: be quick.
-    fn admit(&self, _request: &RequestParts) -> Admission {
+    fn admit(&self, _request: &crate::RequestParts) -> Admission {
         Admission::Admit
     }
 

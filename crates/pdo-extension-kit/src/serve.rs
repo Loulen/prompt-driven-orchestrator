@@ -19,6 +19,8 @@ use pdo_extension_api::channel::{
 };
 use pdo_extension_api::{Actor, Extension, ExtensionContext};
 
+use crate::hooks;
+
 /// Serve `extension` over the channel the daemon handed to this process, until
 /// the daemon is gone. The one line of an extension's `main`.
 ///
@@ -61,6 +63,13 @@ fn serve(extension: Arc<dyn Extension>) -> Result<(), String> {
     listener
         .set_nonblocking(true)
         .map_err(|e| format!("the channel (descriptor {LISTEN_FD}) is not a socket: {e}"))?;
+    if extension.hooks().is_none() {
+        eprintln!(
+            "pdo extension: this extension does not declare its hooks, so the daemon sends it every \
+             one of them. Put #[pdo_extension_kit::extension] on its `impl Extension` block to \
+             declare the hooks it overrides."
+        );
+    }
     exit_with_the_daemon();
     runtime.block_on(async move {
         let listener = tokio::net::UnixListener::from_std(listener)
@@ -91,7 +100,9 @@ fn exit_with_the_daemon() {
 /// extension's routes, all behind the secret.
 fn app(extension: Arc<dyn Extension>, channel: Channel) -> Router {
     let routes = extension.routes();
+    let declared = extension.hooks();
     let handshake = handshake(extension.as_ref(), routes.is_some());
+    let hook_routes = hooks::router(&extension, &declared);
     let started = Arc::new(AtomicBool::new(false));
     let control = Router::new()
         .route(
@@ -118,6 +129,7 @@ fn app(extension: Arc<dyn Extension>, channel: Channel) -> Router {
         .unwrap_or_default()
         .fallback(no_route)
         .merge(control)
+        .merge(hook_routes)
         .layer(middleware::from_fn_with_state(
             Arc::new(channel.secret),
             guard,
@@ -136,6 +148,7 @@ fn handshake(extension: &dyn Extension, routes: bool) -> Handshake {
         }),
         cli: extension.cli(),
         routes,
+        hooks: extension.hooks().map(|set| set.to_vec()),
     }
 }
 

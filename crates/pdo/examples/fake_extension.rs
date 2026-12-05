@@ -5,12 +5,19 @@
 //! - `FAKE_ID` (`fake`), `FAKE_NAME` (`Fake`), `FAKE_VERSION` (`0.1.0`): what
 //!   the manifest declares; `FAKE_API`: the extension API version it requires;
 //! - `FAKE_EXIT_MS`: exit that long after `start`, as a crash;
+//! - `FAKE_HOOKS` (`a,b`): the hooks it declares at the handshake (`authorize`,
+//!   `on_event`, `identify`, `on_create`); unset, it declares nothing and is
+//!   sent every hook. Each hook it receives is recorded: `GET /calls`;
+//! - `FAKE_HANG_MS`: how long `authorize` sleeps before answering (a hang);
+//! - `FAKE_REFUSE` (`<resource>`): `authorize` refuses an Operation on that
+//!   resource (`project`), with the reason `fake refuses <resource>`;
 //! - its routes: `/whoami` (the Actor it was handed), `/uri` (the URI as the
 //!   daemon received it, and the one it sees), `/headers` (the request's
 //!   headers, as JSON), `/echo` (the request body, streamed back), `/stream`
 //!   (three chunks, 200 ms apart), `/ws` (a WebSocket that echoes text).
 #![allow(dead_code)]
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pdo_extension_kit::axum::body::Body;
@@ -20,14 +27,25 @@ use pdo_extension_kit::axum::http::HeaderMap;
 use pdo_extension_kit::axum::response::{IntoResponse, Response};
 use pdo_extension_kit::axum::routing::{any, get};
 use pdo_extension_kit::axum::{Extension as Ext, Json, Router};
+use pdo_extension_kit::channel::{Hook, HookSet};
 use pdo_extension_kit::serde_json::{json, Value};
-use pdo_extension_kit::{Actor, Extension, ExtensionContext, Manifest, UiContributions};
+use pdo_extension_kit::{
+    Actor, Attributes, Authorization, EntityRef, Extension, ExtensionContext, Manifest, Operation,
+    UiContributions,
+};
 
 struct Fake {
     id: String,
     name: String,
     version: String,
     api: Option<String>,
+    calls: Arc<Mutex<Vec<String>>>,
+}
+
+impl Fake {
+    fn called(&self, what: impl Into<String>) {
+        self.calls.lock().unwrap().push(what.into());
+    }
 }
 
 fn env(name: &str, default: &str) -> String {
@@ -41,6 +59,48 @@ impl Extension for Fake {
             Some(api) => manifest.requiring_api(api),
             None => manifest,
         }
+    }
+
+    fn hooks(&self) -> Option<HookSet> {
+        let declared = std::env::var("FAKE_HOOKS").ok()?;
+        Some(HookSet::of(declared.split(',').filter_map(|name| {
+            Hook::ALL
+                .into_iter()
+                .find(|hook| hook.name() == name.trim())
+        })))
+    }
+
+    fn authorize(&self, _actor: &Actor, operation: &Operation) -> Authorization {
+        self.called(format!("authorize {}", operation.resource));
+        if let Some(ms) = std::env::var("FAKE_HANG_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+        match std::env::var("FAKE_REFUSE") {
+            Ok(resource) if operation.resource.to_string() == resource => {
+                Authorization::deny(format!("fake refuses {resource}"))
+            }
+            _ => Authorization::Allow,
+        }
+    }
+
+    fn identify(&self, _request: &pdo_extension_kit::RequestParts) -> Option<Actor> {
+        self.called("identify");
+        None
+    }
+
+    fn on_create(&self, _actor: &Actor, entity: &EntityRef) -> Attributes {
+        self.called(format!("on_create {}", entity.kind));
+        Attributes::new()
+    }
+
+    fn on_event(&self, event: &Value) {
+        self.called(format!(
+            "on_event {}",
+            event["type"].as_str().unwrap_or("?")
+        ));
     }
 
     fn start(&self, _context: &ExtensionContext) {
@@ -61,8 +121,16 @@ impl Extension for Fake {
     }
 
     fn routes(&self) -> Option<Router> {
+        let calls = self.calls.clone();
         Some(
             Router::new()
+                .route(
+                    "/calls",
+                    get(move || {
+                        let calls = calls.lock().unwrap().clone();
+                        async move { Json(calls) }
+                    }),
+                )
                 .route("/whoami", get(|Ext(actor): Ext<Actor>| async move { Json(actor) }))
                 .route(
                     "/uri",
@@ -118,5 +186,6 @@ fn main() -> std::process::ExitCode {
         name: env("FAKE_NAME", "Fake"),
         version: env("FAKE_VERSION", "0.1.0"),
         api: std::env::var("FAKE_API").ok(),
+        calls: Arc::default(),
     })
 }

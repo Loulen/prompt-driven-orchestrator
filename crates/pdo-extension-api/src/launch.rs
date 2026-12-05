@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Actor;
 
@@ -9,7 +9,7 @@ use crate::Actor;
 pub type NodeEnv = BTreeMap<String, String>;
 
 /// What a Node runs: an agent reads a preamble, a script reads none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum NodeKind {
@@ -21,7 +21,7 @@ pub enum NodeKind {
 }
 
 /// The Trigger a Run was fired by, and who answered for it then.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TriggerProvenance {
     /// The Trigger's id.
@@ -44,7 +44,7 @@ impl TriggerProvenance {
 /// ([`Extension::node_env`](crate::Extension::node_env),
 /// [`Extension::node_preamble`](crate::Extension::node_preamble)): which Run,
 /// which Node, who created the Run, in which Projet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NodeLaunch {
     pub run_id: String,
@@ -107,7 +107,7 @@ impl NodeLaunch {
 
 /// A Trigger, as [`Extension::trigger_suspension`](crate::Extension::trigger_suspension)
 /// sees it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TriggerRef {
     pub id: String,

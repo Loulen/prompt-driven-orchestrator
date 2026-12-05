@@ -26,8 +26,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the kit by commit until a PDO tag carries it.
 
 - Settings › Extensions has a new **Installed** section: every extension of the instance,
-  compiled or installed, with its version, source and state (running, starting, or failed with
-  its reason). **Install from a file** adds an extension from a folder or an executable on the
+  compiled or installed, with its version, source and state (running, starting, restarting, or
+  failed with its reason). **Install from a file** adds an extension from a folder or an executable on the
   daemon's machine, at once and without a restart; its screen, routes and CLI verbs appear in the
   open UI, and **Remove** takes them away (its data is kept). A restart is in the row's menu. The
   gestures are Operations outside a Project on the new Resource `installed_extension` (`create`,
@@ -45,6 +45,27 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   leaves the top bar without a reload. The UI and manifest wire types are now deserializable.
   New `GET`/`POST /installed-extensions`, `DELETE /installed-extensions/{id}` and
   `POST /installed-extensions/{id}/restart`.
+- An installed extension now does everything a compiled one does: every hook of the Extension API
+  crosses the channel (`identify`, `admit`, `display_name`, `authorize`, `on_create`,
+  `validate_create`, `on_event`, the node and session environments and preambles,
+  `trigger_suspension`, `git_env`, `guard_ended` and the bug report hooks), except
+  `runner_provider` and `runner_transport`, which stay for compiled extensions. It declares the
+  hooks it implements at the handshake and the daemon sends it only those: put
+  `#[pdo_extension_kit::extension]` on the `impl Extension` block, which reads them from the code
+  (new `Extension::hooks`, and the new crate `pdo-extension-macros` behind the attribute). Without
+  it the daemon sends every hook, and the kit says so at startup.
+- An extension that fails never takes PDO with it. A crashed, hung or nonsensical process gives
+  the neutral answer after a deadline (1 s on the request path, 2 s on the launch path, logged with
+  the extension's id): `authorize` and `validate_create` refuse, every other hook takes its
+  default. The process restarts after 1 s, 2 s, 4 s, 8 s, and stops after 5 crashes in a row; its
+  state shows in Settings › Extensions › Installed ("Restarting (2 of 5)", "Stopped after 5
+  crashes", Restart in the row's menu) and in `pdo ext list`. Its routes answer `502
+  extension_unavailable` meanwhile. Restarting or removing a down extension is never blocked by
+  its own `authorize`.
+- Extension API: the wire types that cross the channel (`Authorization`, `Admission`, `EntityRef`,
+  `GitOperation`, `GitEnv`, `GuardEnd`, `NodeLaunch`, `SessionLaunch`, `TriggerRef`, `BugReport`
+  with its screenshot as base64, `BugReportDestination`) are now deserializable; the new
+  `channel::Hook`, `HookSet` and the hook request types are documented in the reference.
 
 ## 2.118.0
 

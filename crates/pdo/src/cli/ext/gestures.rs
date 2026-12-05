@@ -163,12 +163,23 @@ fn describe(extension: &Value) -> String {
 /// One extension on one line: id, kind, version, state, source.
 fn line(extension: &Value) -> String {
     let field = |name: &str| extension[name].as_str().unwrap_or("-").to_string();
+    let mut state = field("state");
+    if let (Some(attempt), Some(max)) = (
+        extension["restart"]["attempt"].as_u64(),
+        extension["restart"]["max"].as_u64(),
+    ) {
+        state = match state.as_str() {
+            "restarting" => format!("restarting ({attempt} of {max})"),
+            "failed" => format!("failed (stopped after {attempt} crashes)"),
+            _ => state,
+        };
+    }
     let mut line = format!(
         "{}\t{}\t{}\t{}\t{}",
         field("id"),
         field("kind"),
         field("version"),
-        field("state"),
+        state,
         field("source")
     );
     if let Some(detail) = extension["detail"].as_str() {

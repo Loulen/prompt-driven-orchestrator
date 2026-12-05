@@ -26,6 +26,12 @@ pub struct Record {
     /// The executable's file name in [`Record::dir`].
     pub executable: String,
     pub origin: Origin,
+    /// What the extension declared when it was installed: with it the daemon
+    /// registers the extension before its process answers, so its `authorize`
+    /// refuses meanwhile. Absent from a list written before hooks crossed the
+    /// channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handshake: Option<pdo_extension_api::channel::Handshake>,
 }
 
 impl Record {
@@ -123,6 +129,7 @@ mod tests {
             origin: Origin::File {
                 path: "/somewhere".into(),
             },
+            handshake: None,
         }
     }
 

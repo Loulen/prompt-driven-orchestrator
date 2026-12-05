@@ -26,15 +26,22 @@
 //! the daemon and the process say to each other is the Canal d'extension
 //! ([`channel`]): the kit listens on the socket the daemon handed over,
 //! answers the handshake, and serves the extension's routes as a nested
-//! router would see them. Only `manifest`, `start`, `routes` and `ui` cross
-//! it in this version; the other hooks keep their neutral default.
+//! router would see them. Every hook crosses it except `runner_provider` and
+//! `runner_transport`: an installed extension cannot provide a Runner.
+//!
+//! Put [`extension`] on the `impl Extension` block: the extension then declares
+//! exactly the hooks it overrides, and the daemon sends it no other. Without
+//! it, the daemon sends every hook (correct, slower), and the kit says so on
+//! the standard error when it starts.
 //!
 //! A process the daemon did not start refuses to run: it has no channel.
 
+mod hooks;
 mod serve;
 
 /// The extension API under its own name, for the paths that spell it out.
 pub use pdo_extension_api as extension_api;
 pub use pdo_extension_api::*;
 
+pub use pdo_extension_macros::extension;
 pub use serve::run;

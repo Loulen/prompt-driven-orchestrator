@@ -173,29 +173,54 @@ export default function InstalledSection({
   );
 }
 
+/** « in 2 s », or « in under a second »: the wait before the next try. */
+function nextTry(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 1 ? "in under a second" : `in ${seconds} s`;
+}
+
+/**
+ * Where the process stands: running, starting, restarting after a crash (which
+ * crash, the exit and the next try in a tooltip), or stopped (after too many
+ * crashes, `Restart` in the row's menu tries again).
+ */
 function State({ extension }: { extension: ExtensionView }) {
+  const { restart } = extension;
+  if (extension.state === "restarting" && restart) {
+    const next = restart.next_try_in_ms === undefined ? "" : ` Next try ${nextTry(restart.next_try_in_ms)}.`;
+    const label = `Restarting (${restart.attempt} of ${restart.max})`;
+    return (
+      <TextTooltip text={`${extension.detail ?? "The process stopped."}${next}`}>
+        <span className="set-iext__restarting">
+          <StatusIcon kind="tone" status="awaiting" label={label} size="sm" />
+          {label}
+        </span>
+      </TextTooltip>
+    );
+  }
   if (extension.state === "failed") {
     const reason = extension.detail ?? "It stopped.";
+    const label = restart ? `Stopped after ${restart.attempt} crashes` : "Failed";
     return (
       <TextTooltip text={reason}>
         <span className="set-iext__failed">
-          <StatusIcon kind="tone" status="failed" label="Failed" size="sm" />
-          Failed
+          <StatusIcon kind="tone" status="failed" label={label} size="sm" />
+          {label}
           <span className="set-iext__reason">{reason}</span>
         </span>
       </TextTooltip>
     );
   }
-  const starting = extension.state === "starting";
+  const starting = extension.state === "starting" || extension.state === "restarting";
   return (
     <>
       <StatusIcon
         kind="tone"
         status={starting ? "running" : "done"}
-        label={starting ? "Starting" : "Running"}
+        label={starting ? "Starting…" : "Running"}
         size="sm"
       />
-      {starting ? "Starting" : "Running"}
+      {starting ? "Starting…" : "Running"}
     </>
   );
 }

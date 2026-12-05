@@ -666,6 +666,9 @@ impl TestExtension {
     }
 }
 
+/// `#[extension]`: the installed build (`examples/test_extension.rs`) declares
+/// exactly the hooks this block overrides.
+#[pdo_extension_kit::extension]
 impl Extension for TestExtension {
     fn manifest(&self) -> Manifest {
         let manifest = Manifest::new(ID, "Test extension", VERSION).with_resource(note());

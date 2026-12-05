@@ -34,6 +34,7 @@
 //! A process the daemon did not start refuses to run: it has no channel.
 
 mod host;
+mod host_wire;
 mod serve;
 
 /// The Host of an extension whose daemon listens on `socket` and knows it by

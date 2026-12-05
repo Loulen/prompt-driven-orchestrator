@@ -1,10 +1,10 @@
 use crate::{
-    Actor, ActorDisplay, Attributes, Authorization, CallRefused, EntityRef, ExtensionCalling,
-    ExtensionEvent, HarnessesQuery, HarnessesUnread, HostedConfig, HostedGesture, HostedRefusal,
-    HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting, OpenSession,
-    OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead,
-    RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
-    RunSteeringRead, RunWorktree, RunsRead, DEFAULT_PUBLIC_URL,
+    Actor, ActorDisplay, Attributes, Authorization, EntityRef, ExtensionCalling, ExtensionEvent,
+    HarnessesQuery, HarnessesUnread, HostedConfig, HostedGesture, HostedRefusal, HostedSession,
+    LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied,
+    PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead, RunCreation,
+    RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod, RunSteeringRead,
+    RunWorktree, RunsRead, DEFAULT_PUBLIC_URL,
 };
 
 /// What the core offers an extension for its **own** mutations (ADR-0081, amendment #34), so
@@ -72,13 +72,11 @@ pub trait Host: Send + Sync {
         crate::core_resources()
     }
 
-    /// Create a Run on behalf of `actor` (API 0.9), as `POST /runs` creates
-    /// one for that caller: the same Autorisation d'opération (`run` ×
-    /// `create`, in the Projet it names, ADR-0087), the same checks of
-    /// the extension data ([`Extension::validate_create`](crate::Extension::validate_create),
-    /// the calling extension's included), the same attributes stamped before
-    /// its first Node. Answers the new Run's id, or the refusal `POST /runs`
-    /// would have answered.
+    /// Create a Run on behalf of `actor` (API 0.9), as `POST /runs` does: the same
+    /// Autorisation d'opération (`run` × `create`, in the Projet it names, ADR-0087), the same
+    /// checks of the extension data ([`Extension::validate_create`](crate::Extension::validate_create),
+    /// the calling extension's included), the same attributes stamped before its first Node.
+    /// Answers the new Run's id, or the refusal `POST /runs` would have answered.
     ///
     /// The Run is a root Run (no node session), created by `actor`
     /// (`created_by`). Never call it from a hook of the creation it starts
@@ -120,21 +118,17 @@ pub trait Host: Send + Sync {
     /// default.
     fn triggers_changed(&self) {}
 
-    /// The Actors who have the Run `run_id` open in a browser right now (API
-    /// 0.12), by order of arrival: one [`Presence`] per Actor, whatever its
-    /// count of tabs. Empty for a Run nobody has open, a Run the core does
-    /// not know, and by default. Synchronous and quick. Each arrival and each
-    /// departure is announced too ([`PRESENCE_ARRIVED`](crate::PRESENCE_ARRIVED),
-    /// [`PRESENCE_LEFT`](crate::PRESENCE_LEFT)).
+    /// The Actors who have the Run `run_id` open in a browser right now (API 0.12), by order of
+    /// arrival: one [`Presence`] per Actor. Empty for a Run nobody has open or the core does not
+    /// know, and by default. Synchronous and quick. Arrivals and departures are announced too
+    /// ([`PRESENCE_ARRIVED`](crate::PRESENCE_ARRIVED), [`PRESENCE_LEFT`](crate::PRESENCE_LEFT)).
     fn presences(&self, _run_id: &str) -> Vec<Presence> {
         Vec::new()
     }
 
-    /// The cost of the Run `run_id` (API 0.12), the one its Info tab shows:
-    /// its amount, whether it is a lower bound, and why it is unknown.
-    /// `None` for a Run the core does not know, and by default. Read on
-    /// demand from the Run's sessions: await it from a route or a task, not
-    /// from a hook.
+    /// The cost of the Run `run_id` (API 0.12), the one its Info tab shows: its amount,
+    /// whether it is a lower bound, and why it is unknown. `None` for a Run the core does not
+    /// know, and by default. Await it from a route or a task, not from a hook.
     fn run_cost(&self, _run_id: &str) -> RunCostRead {
         Box::pin(std::future::ready(None))
     }
@@ -147,9 +141,8 @@ pub trait Host: Send + Sync {
     /// merged ») where git cannot tell; and whether the Run is archived, its
     /// head then the last one its event log knows.
     ///
-    /// Read in git at each call, stored nowhere, changing nothing: a costly
-    /// read, to await from a route or a task, never from a hook. It asks no
-    /// Actor: hiding a Run from who may not read it (`run` × `read`) is the
+    /// Read in git at each call: costly, await it from a route or a task, never
+    /// a hook. It asks no Actor: hiding a Run from who may not read it is the
     /// caller's job. `None` for a Run the core does not know, and by default.
     fn run_merge_state(&self, _run_id: &str) -> RunMergeStateRead {
         Box::pin(std::future::ready(None))
@@ -172,10 +165,9 @@ pub trait Host: Send + Sync {
     /// at their launch), oldest first: each with its Pipeline **absorptions applied** (ADR-0077 of
     /// the core), the version of the Pipeline it launched, its state and its parent Run. Child Runs
     /// are listed, each for its own Pipeline; archived Runs too, with the state they ended in.
-    /// Derived at each read from the event log, never stored: the whole history, from before the
-    /// extension was installed. A period that is none (a bound that is no RFC 3339 instant, `from`
-    /// after `to`) is refused with `400`. Await it from a route or a task. By default (and with the
-    /// [`NeutralHost`]), `503`.
+    /// Derived at each read from the event log: the whole history, from before the extension was
+    /// installed. An invalid period (not RFC 3339, `from` after `to`) is `400`. Await it from a
+    /// route or a task. By default (and with the [`NeutralHost`]), `503`.
     fn runs(&self, _actor: &Actor, _period: RunPeriod) -> RunsRead {
         crate::run_history::no_history()
     }
@@ -228,12 +220,11 @@ pub trait Host: Send + Sync {
     /// [`run_link`](crate::run_link)). An origin with its scheme, `http(s)://host[:port]`, without
     /// a trailing `/`.
     ///
-    /// The core resolves it as everywhere else: the stored setting, else the environment variable
-    /// `PDO_PUBLIC_URL`, else the address of the machine where the daemon listens. Read again at
-    /// each call: a setting changed is answered at the next one, without a restart, so do not keep
-    /// it. Await it from a route or a task, not from a hook. While the daemon starts (before it
-    /// wired its contexts) or stops, the stored setting is not read: `PDO_PUBLIC_URL`, else
-    /// [`DEFAULT_PUBLIC_URL`]. By default (and with the [`NeutralHost`]), [`DEFAULT_PUBLIC_URL`].
+    /// Resolved as everywhere else: the stored setting, else `PDO_PUBLIC_URL`, else the address
+    /// where the daemon listens. Read again at each call, so do not keep it. Await it from a route
+    /// or a task, not from a hook. While the daemon starts or stops the stored setting is not read:
+    /// `PDO_PUBLIC_URL`, else [`DEFAULT_PUBLIC_URL`], which is also the default (and the
+    /// [`NeutralHost`]'s).
     fn public_url(&self) -> PublicUrlRead {
         Box::pin(std::future::ready(DEFAULT_PUBLIC_URL.to_string()))
     }
@@ -362,23 +353,19 @@ pub trait Host: Send + Sync {
     }
 
     /// Write `write.text` into the session of a Node that waits for a person (API 0.23), on behalf
-    /// of `actor`, as if `actor` had typed it in the Node's terminal and pressed Enter: the text is
-    /// pasted on one line, then submitted, and the Node resumes (`running`). The answer to an
-    /// agent's question, sent from elsewhere than its terminal.
+    /// of `actor`, as if `actor` had typed it in the Node's terminal and pressed Enter: pasted on
+    /// one line, then submitted, and the Node resumes (`running`).
     ///
-    /// The Operation `session` × `take_control` (on the Node's session, in the Projets of its Run)
-    /// is asked first: `actor` writes only where it could take the hand (`403`, reason `refused`).
-    /// Then the Node must wait for a person at that iteration (a declared wait, or a completion not
-    /// released): otherwise nothing is written and the refusal is `409` (`404` for a Run or a Node
-    /// the core does not know), reason [`NODE_NOT_WAITING`](crate::NODE_NOT_WAITING), message « the
-    /// node no longer waits ». A blank text or one over
+    /// The Operation `session` × `take_control` (in the Projets of the Node's Run) is asked first
+    /// (`403`, reason `refused`). Then the Node must wait for a person at that iteration, else
+    /// nothing is written: `409` (`404` for a Run or a Node the core does not know), reason
+    /// [`NODE_NOT_WAITING`](crate::NODE_NOT_WAITING). A blank text or one over
     /// [`NODE_WRITE_MAX_BYTES`](crate::NODE_WRITE_MAX_BYTES) is `400`.
     ///
-    /// Once written, `actor` is announced as taking control of the session
-    /// ([`SESSION_TAKEN_OVER`](crate::SESSION_TAKEN_OVER), with `actor`), as a person who takes the
-    /// hand is, and the Node's resumption carries `actor`. Two writes to the same Node never both
-    /// land: the second finds it running. Await it from a route or a task, not from a hook. By
-    /// default (and with the [`NeutralHost`]), `503`: nothing is written.
+    /// Once written, `actor` is announced as taking control
+    /// ([`SESSION_TAKEN_OVER`](crate::SESSION_TAKEN_OVER)) and the Node's resumption carries
+    /// `actor`. Two writes to the same Node never both land. Await it from a route or a task, not
+    /// from a hook. By default (and with the [`NeutralHost`]), `503`.
     fn write_to_node(&self, _actor: &Actor, _write: NodeWrite) -> NodeWriting {
         Box::pin(std::future::ready(Err(NodeNotWritten::unavailable(
             "this host writes into no Node session",
@@ -386,15 +373,10 @@ pub trait Host: Send + Sync {
     }
 
     /// Call the extension `callee` by name on behalf of `actor` (API 0.53, the
-    /// Appel entre Extensions): `name` is what you ask for, `payload` its JSON;
-    /// the answer is the callee's JSON. The callee's
-    /// [`Extension::on_call`](crate::Extension::on_call) runs, whether it is
-    /// compiled into the daemon or installed, and learns who calls: the id of
-    /// the calling extension, which the core names, never the caller. A
-    /// callee that is absent (never installed, or removed) is refused `404`
-    /// `extension_absent`, one that does not know `name` `404` `unknown_call`,
-    /// one that fails or is down `502` `call_failed`, a host that relays
-    /// nothing `503`. Await it from a route or a task, never from a hook.
+    /// Appel entre Extensions): its [`Extension::on_call`](crate::Extension::on_call)
+    /// runs, compiled or installed, and learns who calls. Refusals are typed
+    /// ([`CallRefused`]: `extension_absent`, `unknown_call`, `call_failed`,
+    /// `unavailable`). Await it from a route or a task, never from a hook.
     fn call_extension(
         &self,
         _actor: &Actor,
@@ -402,9 +384,7 @@ pub trait Host: Send + Sync {
         _name: &str,
         _payload: serde_json::Value,
     ) -> ExtensionCalling {
-        Box::pin(std::future::ready(Err(CallRefused::unavailable(
-            "this host relays no call between extensions",
-        ))))
+        crate::call::no_relay()
     }
 
     /// One of this extension's Runners is lost (API 0.41): every live node of its Runs is

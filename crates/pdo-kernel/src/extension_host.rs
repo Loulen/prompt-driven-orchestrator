@@ -22,6 +22,7 @@ use crate::registration::{check_manifests, RegistrationError};
 use crate::{Actor, Operation};
 
 mod bug_report;
+mod call;
 mod creation;
 mod git;
 mod host_of;

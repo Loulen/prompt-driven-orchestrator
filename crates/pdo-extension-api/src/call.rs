@@ -115,6 +115,14 @@ impl std::error::Error for CallRefused {}
 /// callee's JSON, or why there is none. Await it from a route or a task.
 pub type ExtensionCalling = Pin<Box<dyn Future<Output = Result<Value, CallRefused>> + Send>>;
 
+/// The answer of a host that relays no call: the default of
+/// [`Host::call_extension`](crate::Host::call_extension).
+pub(crate) fn no_relay() -> ExtensionCalling {
+    Box::pin(std::future::ready(Err(CallRefused::unavailable(
+        "this host relays no call between extensions",
+    ))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

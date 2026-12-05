@@ -15,25 +15,15 @@ pub type RequestParts = axum::http::request::Parts;
 /// Only [`Extension::manifest`] is required. Every hook defaults to the neutral
 /// answer: an extension that overrides nothing changes nothing.
 ///
-/// Hooks are called from the daemon's request path, so they must be quick. A
-/// panic in `authorize` is a refusal; `on_event` is called off the request path
-/// and can never slow the core down.
+/// Hooks run on the daemon's request path, so they must be quick. A panic in
+/// `authorize` is a refusal; `on_event` runs off it and never slows the core.
 ///
-/// When the daemon starts, it calls [`Extension::skills`] once (to seed the
-/// Banque de skills, before `start`), then [`Extension::start`] once, then
-/// [`Extension::routes`] and [`Extension::ui`], before it serves anything.
+/// At startup the daemon calls [`Extension::skills`] (to seed the Banque de
+/// skills), [`Extension::start`], [`Extension::routes`] and [`Extension::ui`], in that order.
 ///
-/// The daemon is not the only caller. Every `pdo service` subcommand builds
-/// the binary's extensions too (ADR-0081, amendment #23): their constructors
-/// run and [`Extension::manifest`] is called. `pdo service install`,
-/// `pdo service refresh` and `pdo service uninstall` then ask
-/// [`Extension::authorize`] for the [`Actor::LocalOperator`] (`service` ×
-/// `create` / `update` / `delete`), but **never
-/// call** [`Extension::start`] nor [`Extension::skills`]: no data folder, no
-/// [`Host`], no async runtime. Only `manifest` and `authorize` are called
-/// there ([`Extension::on_event`]'s thread is started but receives nothing).
-/// Nothing tells the extension which of the two lifecycles it is in, other
-/// than that `start` has not been called.
+/// The daemon is not the only caller: `pdo service` builds the extensions too
+/// (ADR-0081, amendment #23) and calls only `manifest` and `authorize`, never
+/// `start` nor `skills` (see the extension API reference, « Outside the daemon »).
 pub trait Extension: Send + Sync + 'static {
     /// Who this extension is.
     fn manifest(&self) -> Manifest;
@@ -204,13 +194,11 @@ pub trait Extension: Send + Sync + 'static {
         )
     }
 
-    /// Answer a call another extension made to this one through
-    /// [`Host::call_extension`](crate::Host::call_extension) (API 0.53, the
-    /// Appel entre Extensions): `call.name` is what it asks for, `call.payload`
-    /// its JSON, `call.caller` the id of who calls. Answer a JSON value, or a
-    /// [`CallRefused`] it reads. Runs on a blocking thread, off the request
-    /// path of the daemon: it may take its time. A panic answers the caller a
-    /// `502`. By default, `404` `unknown_call`: the extension answers nothing.
+    /// Answer a call another extension made through
+    /// [`Host::call_extension`](crate::Host::call_extension) (API 0.53):
+    /// `call.caller` is who calls, named by the core. A JSON value, or a
+    /// [`CallRefused`]. Runs on a blocking thread; a panic answers `502`. By
+    /// default, `404` `unknown_call`.
     fn on_call(&self, call: &ExtensionCall) -> Result<serde_json::Value, CallRefused> {
         Err(CallRefused::unknown(&call.name))
     }

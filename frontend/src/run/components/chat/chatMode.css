@@ -47,6 +47,29 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .chat-page__crumb {
+    display: flex;
+    align-items: center;
+    gap: var(--g-1);
+    overflow: hidden;
+    color: var(--text-3, var(--text-2));
+    font-size: var(--fs-xs, var(--fs-sm));
+    white-space: nowrap;
+  }
+  .chat-page__hint {
+    flex: none;
+    margin: 0;
+    padding: 0 var(--pad-x) var(--g-2);
+    color: var(--text-2);
+    font-size: var(--fs-xs, var(--fs-sm));
+  }
+  /* Phone: the Runs list would leave the thread 6px wide; the drawers of
+     CORE-465 bring it back, until then the thread takes the width. */
+  @media (max-width: 768px) {
+    .chat-page__runs {
+      display: none;
+    }
+  }
   .chat-page__run,
   .chat-page__status {
     overflow: hidden;

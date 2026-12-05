@@ -5,7 +5,12 @@ import { chatNodeOf } from "./chatNode";
 const run = (nodes: Record<string, string>) =>
   ({
     node_defs: Object.keys(nodes).map((id) => ({ id })),
-    nodes: Object.fromEntries(Object.entries(nodes).map(([id, status]) => [id, { node_id: id, status }])),
+    nodes: Object.fromEntries(
+      Object.entries(nodes).map(([id, status]) => [
+        id,
+        { node_id: id, status },
+      ]),
+    ),
   }) as unknown as RunState;
 
 describe("chatNodeOf", () => {
@@ -13,13 +18,25 @@ describe("chatNodeOf", () => {
     expect(chatNodeOf(run({ a: "completed", b: "running" }), "a")).toBe("a");
   });
 
+  it("keeps a selected node that has no state yet (not started)", () => {
+    const r = {
+      node_defs: [{ id: "a" }, { id: "w" }],
+      nodes: { a: { node_id: "a", status: "running" } },
+    } as unknown as RunState;
+    expect(chatNodeOf(r, "w")).toBe("w");
+  });
+
   it("falls back to the node that needs a look when the selection is not in the Run", () => {
-    expect(chatNodeOf(run({ a: "completed", b: "awaiting_user" }), "ghost")).toBe("b");
+    expect(
+      chatNodeOf(run({ a: "completed", b: "awaiting_user" }), "ghost"),
+    ).toBe("b");
     expect(chatNodeOf(run({ a: "completed", b: "running" }), null)).toBe("b");
   });
 
   it("falls back to the last node that started when none needs a look", () => {
-    expect(chatNodeOf(run({ a: "completed", b: "completed", c: "pending" }), null)).toBe("b");
+    expect(
+      chatNodeOf(run({ a: "completed", b: "completed", c: "pending" }), null),
+    ).toBe("b");
   });
 
   it("is the first node of a Run that has not started", () => {

@@ -1,16 +1,24 @@
 /**
  * Status is colour and shape, never colour alone: each of the six status tones
  * of the palette has its glyph, in the centre of a gear (`StatusGear`, CORE-318).
- * `StatusIcon` draws a Run's or a node's status the way the core does.
+ * `StatusIcon` draws a Run's or a node's status the way the core does. With
+ * « Gear status icons » off (CORE-459, `gearStatusIcons.ts`), the glyphs of
+ * before come back: a lucide icon, running a spinner.
  */
 import {
+  Archive,
   Circle,
   CircleArrowRight,
   CircleCheck,
   CircleDot,
   CircleEllipsis,
   CircleHelp,
+  CirclePause,
+  CircleSlash,
+  CircleStop,
   CircleX,
+  Clock,
+  Hourglass,
   LoaderCircle,
   TriangleAlert,
   type LucideIcon,
@@ -21,6 +29,7 @@ import type { RunStatus } from "../../generated/RunStatus";
 import { NODE_STATUS, RUN_STATUS } from "./statusMeta";
 import { StatusGear } from "./statusGear";
 import { statusStroke, type StatusGlyph } from "./statusGlyph";
+import { useGearStatusIcons } from "./gearStatusIcons";
 
 /** The glyph a status tone wears in its gear, when no Run's or node's status names one. */
 const TONE_GLYPH: Record<StatusTone, StatusGlyph> = {
@@ -42,6 +51,52 @@ const TONE_SYMBOL: Record<Tone, LucideIcon> = {
   failed: CircleX,
   skipped: CircleArrowRight,
 };
+
+/** A status glyph's icon of before CORE-318, when the Status icons are no gears. */
+const GLYPH_ICON: Record<StatusGlyph, LucideIcon> = {
+  hub: LoaderCircle,
+  none: Circle,
+  check: CircleCheck,
+  question: CircleHelp,
+  cross: CircleX,
+  pause: CirclePause,
+  stop: CircleStop,
+  arrow: CircleArrowRight,
+  slash: CircleSlash,
+  hourglass: Hourglass,
+  clock: Clock,
+  archive: Archive,
+};
+
+/**
+ * A Status icon as it was before CORE-318: the lucide icon in the tone's colour,
+ * the spinner turning (`d-status-spinner`, still under reduced-motion).
+ * `label` names it (`role="img"`), or it is decorative.
+ */
+function StatusLucideIcon({
+  icon: Icon,
+  size,
+  color,
+  label,
+}: {
+  icon: LucideIcon;
+  size: number;
+  color: string;
+  label?: string;
+}) {
+  return (
+    <Icon
+      size={size}
+      strokeWidth={statusStroke(size)}
+      color={color}
+      className={Icon === LoaderCircle ? "d-status-spinner" : undefined}
+      style={{ flex: "none" }}
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
+    >
+      {label && <title>{label}</title>}
+    </Icon>
+  );
+}
 
 /** The fixed shapes of a status that is no Run's: none of them spins. */
 const SHAPE_ICON: Record<StatusShape, LucideIcon> = {
@@ -70,8 +125,13 @@ export function ToneSymbol({ tone, size = 12 }: { tone: Tone; size?: number }) {
   );
 }
 
-/** A status tone's gear in its colour (neutral: a plain circle); it turns while running. Decorative. */
+/**
+ * A status tone's gear in its colour (neutral: a plain circle); it turns while
+ * running. Its icon of before when the Status icons are no gears. Decorative.
+ */
 export function ToneIcon({ tone, size = 12 }: { tone: Tone; size?: number }) {
+  const gear = useGearStatusIcons();
+  if (!gear && tone !== "neutral") return <StatusLucideIcon icon={TONE_SYMBOL[tone]} size={size} color={toneColor(tone)} />;
   if (tone === "neutral") {
     return (
       <Circle size={size} strokeWidth={statusStroke(size)} color={toneColor(tone)} aria-hidden style={{ flex: "none" }} />
@@ -99,9 +159,11 @@ export type StatusIconProps = {
 
 /**
  * A status as the core draws it: its gear in its tone, the status's glyph in the
- * centre, named. A tone's fixed `shape` keeps its circle (API 0.20).
+ * centre, named; its icon of before when the Status icons are no gears
+ * (CORE-459). A tone's fixed `shape` keeps its circle (API 0.20).
  */
 export function StatusIcon(props: StatusIconProps) {
+  const gear = useGearStatusIcons();
   const size = props.size === "sm" ? 12 : typeof props.size === "number" ? props.size : 14;
   if (props.kind === "tone" && props.shape) {
     const Icon = SHAPE_ICON[props.shape];
@@ -125,5 +187,11 @@ export function StatusIcon(props: StatusIconProps) {
       : props.kind === "node"
         ? NODE_STATUS[props.status]
         : { label: props.label, tone: props.status, glyph: TONE_GLYPH[props.status] };
-  return <StatusGear glyph={m.glyph} size={size} color={TONE_VAR[m.tone]} label={props.title ?? m.label} />;
+  const label = props.title ?? m.label;
+  if (!gear) {
+    // A tone was drawn with its message's symbol before (blocked: a warning).
+    const icon = props.kind === "tone" ? TONE_SYMBOL[props.status] : GLYPH_ICON[m.glyph];
+    return <StatusLucideIcon icon={icon} size={size} color={TONE_VAR[m.tone]} label={label} />;
+  }
+  return <StatusGear glyph={m.glyph} size={size} color={TONE_VAR[m.tone]} label={label} />;
 }

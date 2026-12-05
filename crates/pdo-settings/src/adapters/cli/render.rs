@@ -60,7 +60,13 @@ pub(super) fn appearance_lines(document: &Value) -> String {
         return "the interface's defaults (never written)\n".to_string();
     }
     let mut out = String::new();
-    for key in ["theme", "dark_mode", "colour_blind_status", "compact_nodes"] {
+    for key in [
+        "theme",
+        "dark_mode",
+        "colour_blind_status",
+        "gear_status_icons",
+        "compact_nodes",
+    ] {
         // Only the departures from the defaults are stored: an absent one is the
         // interface's default, said in a word, as `settings get` says its source.
         let value = match &document[key] {
@@ -186,7 +192,7 @@ mod tests {
         }));
         assert_eq!(
             lines,
-            "theme\tclassic\ndark_mode\ttrue\ncolour_blind_status\tdefault\ncompact_nodes\tdefault\nelement\truns.cost\thidden\n"
+            "theme\tclassic\ndark_mode\ttrue\ncolour_blind_status\tdefault\ngear_status_icons\tdefault\ncompact_nodes\tdefault\nelement\truns.cost\thidden\n"
         );
     }
 

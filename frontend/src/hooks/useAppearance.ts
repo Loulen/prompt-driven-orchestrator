@@ -30,6 +30,7 @@ import {
 } from "../lib/appearance";
 import { applyStatusPalette } from "../lib/statusPalette";
 import { applyThemeChoice } from "../lib/theme";
+import { drawGearStatusIcons } from "../shared/ui/kit/gearStatusIcons";
 import { fetchAppearance, saveAppearance } from "../settings/api/appearance";
 import { toast } from "../shared/ui/toast";
 import { errorAlreadyShown } from "../shared/http/operations";
@@ -50,10 +51,11 @@ function publish(next: Appearance): void {
   for (const notify of listeners) notify();
 }
 
-/** The Theme, the mode and the status palette on `<html>`. */
+/** The Theme, the mode and the status palette on `<html>`; the Status icons' drawing in the kit. */
 function paint(appearance: Appearance): void {
   applyThemeChoice(appearance);
   applyStatusPalette(appearance.colourBlindStatus);
+  drawGearStatusIcons(appearance.gearStatusIcons);
 }
 
 function current(): Appearance {
@@ -166,6 +168,7 @@ export function resetAppearance(): void {
   unbindStorage = null;
   loaded = false;
   snapshot = DEFAULT_APPEARANCE;
+  drawGearStatusIcons(DEFAULT_APPEARANCE.gearStatusIcons);
   changes = 0;
   unsaved = false;
   queued = null;

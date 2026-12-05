@@ -159,7 +159,7 @@ describe("StatusIcon — a gear (CORE-318)", () => {
 
   it("turns slowly with its own keyframe, and not at all under reduced-motion; d-spin is unchanged", () => {
     expect(CSS).toMatch(/\.d-status-spin \{\s*animation: d-status-spin 4s linear infinite;/);
-    expect(CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.d-status-spin \{\s*animation: none;/);
+    expect(CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.d-status-spin,[^{]*\{\s*animation: none;/);
     expect(CSS).toMatch(/\.d-spin \{\s*animation: d-spin 1\.4s linear infinite;/);
   });
 

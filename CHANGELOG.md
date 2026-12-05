@@ -14,6 +14,16 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Settings › Appearance › Theme has a "Gear status icons" switch, on by default. Off, every status
+  icon (Runs list, canvas, node banner, iteration selector, palette, Triggers, the Overview tour,
+  extensions' `StatusIcon`) goes back to the icons of before 2.108.0, a running Run or node as a
+  spinner, which stops turning when the system asks for reduced motion. The choice follows you to every device and applies at once;
+  colours, sizes and names do not change.
+- Seams: the Apparence document takes an optional `gear_status_icons` (`PUT
+  /actors/me/appearance`, `pdo settings appearance`), absent when on.
+
 ## 2.108.0
 
 - The status icon of a Run, a node or a Trigger is a gear in the status's colour, with the status's

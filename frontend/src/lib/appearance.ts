@@ -1,7 +1,7 @@
 /**
  * The Apparence of an Actor (CONTEXT.md « Apparence », ADR-0096): the
- * Theme, the Mode sombre, the Palette daltonienne, Nodes compactes and the
- * deviations of the Éléments masquables.
+ * Theme, the Mode sombre, the Palette daltonienne, « Gear status icons »,
+ * Nodes compactes and the deviations of the Éléments masquables.
  * Pure: no store, no request. The store is `hooks/useAppearance.ts`.
  *
  *  - **The document** the daemon keeps (`AppearanceDocument`) holds only the
@@ -10,7 +10,8 @@
  *    it and the {@link Appearance} the interface reads.
  *  - **The local copy**: this browser keeps the last Apparence it saw under
  *    the storage keys of before (`pdo.ui.theme`, `pdo.ui.mode`,
- *    `pdo.ui.compactNodes`) and `pdo.ui.colourBlindStatus`, so the theme
+ *    `pdo.ui.compactNodes`), `pdo.ui.colourBlindStatus` and
+ *    `pdo.ui.gearStatusIcons`, so the theme
  *    script (`public/shared/theme.js`) paints the Theme, the mode and the
  *    status palette before the first paint, in the interface
  *    and on a page an extension serves outside it, without a change; and the
@@ -36,6 +37,7 @@
 import type { AppearanceDocument } from "../shared/generated/AppearanceDocument";
 import { COMPACT_NODES_STORAGE_KEY, loadCompactNodes, saveCompactNodes } from "./compactNodes";
 import { loadColourBlindStatus, saveColourBlindStatus, STATUS_PALETTE_STORAGE_KEY } from "./statusPalette";
+import { GEAR_STATUS_ICONS_STORAGE_KEY, loadGearStatusIcons, saveGearStatusIcons } from "./gearStatusIcons";
 import {
   DEFAULT_THEME_CHOICE,
   loadThemeChoice,
@@ -61,6 +63,7 @@ export const LOCAL_COPY_KEYS: readonly string[] = [
   MODE_STORAGE_KEY,
   COMPACT_NODES_STORAGE_KEY,
   STATUS_PALETTE_STORAGE_KEY,
+  GEAR_STATUS_ICONS_STORAGE_KEY,
   ELEMENTS_STORAGE_KEY,
 ];
 
@@ -72,6 +75,8 @@ export interface Appearance {
   mode: Mode;
   /** The Palette daltonienne: « Colour-blind friendly status colours ». */
   colourBlindStatus: boolean;
+  /** « Gear status icons »: the Status icon a gear (CORE-318), or the glyph of before (CORE-459). */
+  gearStatusIcons: boolean;
   compactNodes: boolean;
   elements: ElementDeviations;
 }
@@ -79,6 +84,7 @@ export interface Appearance {
 export const DEFAULT_APPEARANCE: Appearance = {
   ...DEFAULT_THEME_CHOICE,
   colourBlindStatus: false,
+  gearStatusIcons: true,
   compactNodes: false,
   elements: {},
 };
@@ -202,6 +208,7 @@ export function fromDocument(document: AppearanceDocument): Appearance {
     theme: isTheme(document.theme) ? document.theme : DEFAULT_APPEARANCE.theme,
     mode: document.dark_mode == null ? DEFAULT_APPEARANCE.mode : document.dark_mode ? "dark" : "light",
     colourBlindStatus: document.colour_blind_status ?? DEFAULT_APPEARANCE.colourBlindStatus,
+    gearStatusIcons: document.gear_status_icons ?? DEFAULT_APPEARANCE.gearStatusIcons,
     compactNodes: document.compact_nodes ?? DEFAULT_APPEARANCE.compactNodes,
     elements: cleanElements(document.elements),
   };
@@ -214,6 +221,8 @@ export function toDocument(appearance: Appearance): AppearanceDocument {
   if (appearance.mode !== DEFAULT_APPEARANCE.mode) document.dark_mode = appearance.mode === "dark";
   if (appearance.colourBlindStatus !== DEFAULT_APPEARANCE.colourBlindStatus)
     document.colour_blind_status = appearance.colourBlindStatus;
+  if (appearance.gearStatusIcons !== DEFAULT_APPEARANCE.gearStatusIcons)
+    document.gear_status_icons = appearance.gearStatusIcons;
   if (appearance.compactNodes !== DEFAULT_APPEARANCE.compactNodes) document.compact_nodes = appearance.compactNodes;
   return document;
 }
@@ -259,14 +268,18 @@ export function isChanged(appearance: Appearance, id: string): boolean {
 
 /**
  * How many choices of Settings › Appearance › Appearance differ from the
- * defaults: Nodes compactes and each element deviation. The Theme, the mode
- * and the status palette are not counted: their own section sets them.
+ * defaults: Nodes compactes and each element deviation. The Theme, the mode,
+ * the status palette and « Gear status icons » are not counted: their own
+ * section sets them.
  */
 export function deviationCount(appearance: Appearance): number {
   return Object.keys(appearance.elements).length + (appearance.compactNodes !== DEFAULT_APPEARANCE.compactNodes ? 1 : 0);
 }
 
-/** « Reset to defaults »: Nodes compactes and every element back to their default; the Theme, the mode and the palette stay. */
+/**
+ * « Reset to defaults »: Nodes compactes and every element back to their
+ * default; the Theme, the mode, the palette and « Gear status icons » stay.
+ */
 export function resetToDefaults(appearance: Appearance): Appearance {
   return { ...appearance, compactNodes: DEFAULT_APPEARANCE.compactNodes, elements: {} };
 }
@@ -276,6 +289,7 @@ export function sameAppearance(a: Appearance, b: Appearance): boolean {
     a.theme !== b.theme ||
     a.mode !== b.mode ||
     a.colourBlindStatus !== b.colourBlindStatus ||
+    a.gearStatusIcons !== b.gearStatusIcons ||
     a.compactNodes !== b.compactNodes
   )
     return false;
@@ -300,11 +314,12 @@ function readElements(): ElementDeviations {
   }
 }
 
-/** The Apparence this browser last saw: its Theme, mode, palette, Nodes compactes and element deviations. */
+/** The Apparence this browser last saw: its Theme, mode, palette, status drawing, Nodes compactes and element deviations. */
 export function readLocalCopy(systemDark: boolean = systemPrefersDark()): Appearance {
   return {
     ...loadThemeChoice(systemDark),
     colourBlindStatus: loadColourBlindStatus(),
+    gearStatusIcons: loadGearStatusIcons(),
     compactNodes: loadCompactNodes(),
     elements: readElements(),
   };
@@ -315,6 +330,7 @@ export function writeLocalCopy(appearance: Appearance): void {
   saveTheme(appearance.theme);
   saveMode(appearance.mode);
   saveColourBlindStatus(appearance.colourBlindStatus);
+  saveGearStatusIcons(appearance.gearStatusIcons);
   saveCompactNodes(appearance.compactNodes);
   try {
     if (Object.keys(appearance.elements).length === 0) localStorage.removeItem(ELEMENTS_STORAGE_KEY);

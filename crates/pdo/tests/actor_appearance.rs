@@ -125,6 +125,38 @@ async fn the_colour_blind_palette_follows_the_actor_to_another_browser() {
 }
 
 #[tokio::test]
+async fn the_gear_status_icons_choice_follows_the_actor_to_another_browser() {
+    let daemon = TestDaemon::spawn_with_extensions(
+        |repo| flow::seed_solo(repo, &[("solo", false)]),
+        extensions(),
+    )
+    .await
+    .unwrap();
+    let url = daemon.url();
+    // One browser of Alice turns « Gear status icons » off (CORE-459).
+    let off = json!({ "version": 1, "gear_status_icons": false, "elements": {} });
+    let (status, kept) = write(&url, Some("alice"), off.to_string()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(kept, json!({ "appearance": off }));
+    // Her other browser reads it back; Bob keeps the gears.
+    assert_eq!(
+        read(&url, Some("alice")).await,
+        json!({ "appearance": off })
+    );
+    assert_eq!(read(&url, Some("bob")).await, json!({ "appearance": null }));
+    // A value that is not a switch is refused, and the choice stays.
+    let bad = json!({ "version": 1, "gear_status_icons": "off" });
+    assert_eq!(
+        write(&url, Some("alice"), bad.to_string()).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        read(&url, Some("alice")).await,
+        json!({ "appearance": off })
+    );
+}
+
+#[tokio::test]
 async fn a_malformed_or_too_large_document_is_refused() {
     let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
     let url = daemon.url();

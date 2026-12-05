@@ -6,6 +6,8 @@ Le **Status icon** d'un Run, d'un nœud ou d'un Trigger est un **engrenage** : q
 
 L'engrenage du Status icon est **générique** : le contour de l'icône `Settings` de lucide (six lobes), sans son cercle central, lisible à 12 px. L'engrenage d'**Acogni**, avec son triangle rubis, reste le logo de l'éditeur et l'icône de Settings, et ne sert à rien d'autre.
 
+L'engrenage est le dessin **par défaut**, réglable dans l'Apparence de l'Acteur (interrupteur « Gear status icons », CORE-459) : désactivé, le Status icon reprend les glyphes lucide d'avant, running en spinner, toujours immobile sous `prefers-reduced-motion` ; la forme du statut, sa couleur et son nom ne changent pas.
+
 ## Considered Options
 
 - **Le contour de l'engrenage d'Acogni, sans son triangle** : tous les statuts de la barre et des listes auraient ressemblé à l'icône de Settings et au logo. Un logo répété sur chaque ligne n'est plus un logo.

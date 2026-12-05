@@ -84,7 +84,7 @@ const APP_STEPS: TourStep[] = [
   {
     id: "status-icon",
     title: "The status icon",
-    body: "Its shape tells you where the Run is: a check means finished, a turning gear means running, a question mark means it waits for you. Hover it for details.",
+    body: "Its shape tells you where the Run is: a check means finished, a turning icon means running, a question mark means it waits for you. Hover it for details.",
     target: () => {
       const id = overviewRunId();
       return id ? [runSelect(id)] : [];

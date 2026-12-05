@@ -27,6 +27,11 @@ compact_nodes?: boolean | null,
  */
 colour_blind_status?: boolean | null, 
 /**
+ * « Gear status icons »: the Status icon drawn as a gear (CORE-318),
+ * or as the glyph of before when `false`; absent: the default.
+ */
+gear_status_icons?: boolean | null, 
+/**
  * The deviations of the Éléments masquables: `element id → visible`.
  * An element absent here follows its default.
  */

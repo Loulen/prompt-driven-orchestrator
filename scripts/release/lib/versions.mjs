@@ -1,6 +1,6 @@
 // The version lines a release rewrites: the workspace's, the extension API's
 // (its own manifest and the workspace's dependency on it) and the front's
-// shared module, which a daemon test keeps equal to the API. `Cargo.lock`
+// shared module's version (its major is the contract's, set by hand with it). `Cargo.lock`
 // follows through cargo.
 
 export const VERSION_FILES = [
@@ -18,7 +18,6 @@ const LINES = [
   ["Cargo.toml", new RegExp(`^(pdo-extension-api = \\{.*version = ")${V}(".*)$`, "m"), (v) => v.api],
   ["crates/pdo-extension-api/Cargo.toml", new RegExp(`^(\\[package\\][^[]*?\\nversion = ")${V}(")`, "m"), (v) => v.api],
   ["frontend/src/shared/extensions/uiModuleVersion.ts", new RegExp(`^(export const UI_MODULE_VERSION = ")${V}(";)$`, "m"), (v) => v.api],
-  ["frontend/src/shared/extensions/uiModuleVersion.ts", /^(export const UI_MODULE_MAJOR = )(\d+)(;)$/m, (v) => v.api.split(".")[0]],
 ];
 
 function find(files, [file, pattern]) {

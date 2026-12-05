@@ -374,6 +374,7 @@ mod tests {
             routes: false,
             skills: Vec::new(),
             hooks: declared.clone(),
+            contract: Some(pdo_extension_api::CONTRACT_VERSION),
         };
         let link = Arc::new(Link::new("stand"));
         link.up(

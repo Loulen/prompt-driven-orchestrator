@@ -192,3 +192,31 @@ Pouvoirs déclarés, hooks déclarés, README et le SHA-256 de chaque fichier. L
 `docs/reference/extension-release.md`, et le dépôt public `Loulen/pdo-extension-template` en est
 l'exemple construit et publié. Le kit s'y référence par révision git tant qu'aucun tag du core ne
 le porte.
+
+## La Version de contrat (CORE-458)
+
+Le numéro est défini à un seul endroit (`crates/pdo-extension-api/src/contract.rs`) : `MAJOR.MINOR`,
+affiché « Extension API 1.0 », qui part de `1.0`. La mineure monte à chaque ajout, la majeure à
+chaque retrait, renommage ou changement de sens. Une règle unique, `check_contract`, que le
+handshake, `pdo ext install` et le Marketplace appellent : acceptée quand les majeures sont égales et
+que la mineure de l'extension n'est pas au-dessus de celle du daemon, et le refus dit quel côté est
+trop ancien.
+
+- **Le numéro remplace le test de version de la crate Rust pour une extension installée.** Une
+  extension compilée est construite contre la crate : sa version de l'API (`api_version`) reste
+  vérifiée au démarrage. Un process n'est jugé que sur la Version de contrat de son handshake ; un
+  exécutable qui n'en porte pas (construit avant) est refusé comme trop ancien.
+- **Le module partagé de l'UI prend la majeure du contrat** (`UI_MODULE_MAJOR`). La majeure de
+  React que le front épingle reste vérifiée à côté ; la changer casse tous les bundles, donc elle
+  compte comme un retrait et monte la majeure du contrat.
+- **Transition.** Quand la majeure N+1 sort, le daemon continue d'accepter N, quelle que soit sa
+  mineure (`OLDEST_ACCEPTED_MAJOR` = N) ; quand N+2 sort, N n'est plus acceptée. Une majeure vit donc
+  jusqu'à la deuxième majeure suivante.
+- **Ce qui dit qu'un changement est une rupture, c'est un test.** Une extension figée par majeure
+  vivante (`crates/pdo/tests/frozen/contract-<N>/`, avec sa recette) rejoue ses hooks, ses appels à
+  l'Hôte et son écran contre le vrai daemon. Elle est jouée par un exécutable qui n'a aucun type du
+  core, pour qu'un renommage la fasse échouer au lieu d'être absorbé.
+- **Outillage de release.** `make release-bump` refuse une release dont la surface (API d'extension,
+  kit, module partagé) a reçu un `feat` ou un commit cassant sans que le numéro ait bougé, sauf
+  trailer `Contract: unchanged (<raison>)`. Il juge des commits, pas du sens : un `fix` qui change un
+  comportement n'est attrapé que par l'extension figée.

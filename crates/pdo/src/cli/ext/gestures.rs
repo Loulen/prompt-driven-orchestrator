@@ -1,5 +1,5 @@
-//! `pdo ext install --file <path>`, `pdo ext list`, `pdo ext remove <id>` and
-//! `pdo ext restart <id>`: the gestures on the instance's extensions, the CLI
+//! `pdo ext install --file <path>`, `pdo ext list`, `pdo ext contract`,
+//! `pdo ext remove <id>` and `pdo ext restart <id>`: the gestures on the instance's extensions, the CLI
 //! twin of Settings › Extensions › Installed. Each takes `--json` and prints
 //! what the daemon answers; without it, one line per extension, or one
 //! sentence.
@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::Daemon;
 
-const GESTURES: &[&str] = &["install", "list", "remove", "restart"];
+const GESTURES: &[&str] = &["contract", "install", "list", "remove", "restart"];
 
 /// Whether `word` names one of the gestures rather than an extension.
 pub(super) fn is_gesture(word: &str) -> bool {
@@ -54,11 +54,12 @@ pub(super) fn run(daemon: &Daemon, gesture: &str, args: &[String]) -> ExitCode {
     let args = match parse(args) {
         Ok(args) => args,
         Err(why) => {
-            eprintln!("Error: {why}. Usage: pdo ext install --file <path> | list | remove <id> | restart <id> [--json]");
+            eprintln!("Error: {why}. Usage: pdo ext install --file <path> | list | contract | remove <id> | restart <id> [--json]");
             return ExitCode::FAILURE;
         }
     };
     match gesture {
+        "contract" => contract(daemon, &args),
         "list" => list(daemon, &args),
         "install" => match &args.file {
             Some(file) => install(daemon, &args, file),
@@ -79,6 +80,29 @@ pub(super) fn run(daemon: &Daemon, gesture: &str, args: &[String]) -> ExitCode {
 fn usage(why: &str) -> ExitCode {
     eprintln!("Error: {why}.");
     ExitCode::FAILURE
+}
+
+fn contract(daemon: &Daemon, args: &Arguments) -> ExitCode {
+    match call(
+        daemon,
+        daemon
+            .client
+            .get(format!("{}/installed-extensions/contract", daemon.url())),
+    ) {
+        Ok((_, body)) => {
+            if args.json {
+                println!("{body}");
+            } else {
+                println!(
+                    "Extension API {} (runs extensions built for major {} and up)",
+                    body["contract"].as_str().unwrap_or("?"),
+                    body["oldest_major"]
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(code) => code,
+    }
 }
 
 fn list(daemon: &Daemon, args: &Arguments) -> ExitCode {
@@ -223,8 +247,8 @@ mod tests {
     }
 
     #[test]
-    fn the_gestures_are_the_four_reserved_words() {
-        for word in ["install", "list", "remove", "restart"] {
+    fn the_gestures_are_the_five_reserved_words() {
+        for word in ["contract", "install", "list", "remove", "restart"] {
             assert!(is_gesture(word));
         }
         assert!(!is_gesture("test"));

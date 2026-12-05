@@ -35,7 +35,7 @@ from a folder expects) and does not need the bundle: the executable serves it.
   "name": "Example",
   "version": "0.2.0",
   "description": "A minimal extension: one hook, one route, one screen.",
-  "contract": "0.52.0",
+  "contract": "1.0",
   "capabilities": ["add screens", "serve routes", "read events"],
   "hooks": ["on_event"],
   "readme": "extensions/example/README.md",
@@ -54,7 +54,7 @@ from a folder expects) and does not need the bundle: the executable serves it.
 | `format` | The layout of this file, `1`. A reader refuses a format it does not know. |
 | `id`, `name`, `version` | The extension's `manifest()`: the id names its space (`/ext/<id>/`, its data folder), the version is the crate's. The id is also the prefix of every asset. |
 | `description` | One sentence for the list. |
-| `contract` | The Version de contrat the extension is built against. Until the contract is frozen this is the version of the extension API crate the kit pins (`0.52.0`); it becomes the two-part « Extension API » number then. Compatibility compares it with the PDO's. |
+| `contract` | The Version de contrat the extension is built against, `MAJOR.MINOR` (`1.0`, shown « Extension API 1.0 »): the one number the compatibility rule compares with the PDO's. Read it with `ContractVersion::from_str` and judge it with `accepts_contract`, the function the handshake uses; a value that is not two numbers is an unreadable manifest. The rule and how long a major lives: [extension-development.md](extension-development.md#the-contract-version). |
 | `capabilities` | The Pouvoirs déclarés, in plain words, which the Marketplace shows before an install (« Capabilities of X »). The core does not enforce them. |
 | `hooks` | The hooks of the `Extension` trait the extension overrides. A hook not listed is not called. |
 | `readme` | Path of the extension's README in the repository at the Release's tag; the Marketplace falls back to the repository's README. |

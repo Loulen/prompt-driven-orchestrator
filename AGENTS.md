@@ -35,7 +35,7 @@ Driving PDO during a journey: `docs/agents/run-scenario.md`.
 
 ## Dev workflow
 
-For a `type=tech` Tâche (the `ready-for-agent` role): branch per Git flow, then run **`/implement`** — the three-role
+For a technical ticket (an agent working task, assigned to `agent:agent`): branch per Git flow, then run **`/implement`** — the three-role
 loop. It drives `/tdd` (red → green at the agreed seams) on the lower pyramid tiers, an
 **independent** `/code-review` on the diff, and a subagent that runs `/agentic-tests` on the
 ticket's Feature Path — driving the running system through its **primary surface** and reporting
@@ -55,13 +55,13 @@ skill** (no `develop`, `integration/*` → `main`, ticket gate = `make gate`; `m
 ## Agent skills
 
 ### Business backlog
-PDO's Project extension (`pm`, `pdo ext pm`, the `pm` skill): Tâches `type=metier` of the Backlog `CORE`; raw items enter `Needs triage`; a batch of items becomes one story, the maintainer names it in the prompt. See `docs/agents/business-backlog.md`.
+PDO's Project extension (`pm`, `pdo ext pm`, the `pm` skill): Tâches for human consideration of the Backlog `CORE`; raw items enter `Needs triage`; a batch of items becomes one story, the maintainer names it in the prompt. See `docs/agents/business-backlog.md`.
 
 ### Technical backlog (issue tracker)
-Same Backlog `CORE`, Tâches `type=tech`; the spec is a sub-page of the story; extension-only work goes to the `PM` / `IAM` Backlogs (`Loulen/pdo-extensions`). GitHub issues are for outside reports only (entry: the « Report a bug » window); never `gh issue create`. See `docs/agents/issue-tracker.md`.
+Same Backlog `CORE`, agent working tasks (assigned to `agent:agent`); the spec is a sub-page of the story; extension-only work goes to the `PM` / `IAM` Backlogs (`Loulen/pdo-extensions`). GitHub issues are for outside reports only (entry: the « Report a bug » window); never `gh issue create`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
-Internal: the CORE board (entry `Needs triage`; `ready-for-agent` = `type=tech` in `Full auto`) and the Property `type` (`metier` / `tech`). GitHub labels only on external issues. See `docs/agents/triage-labels.md`.
+Internal: the CORE board (entry `Needs triage`; `Full auto` is set by humans only) and the Property `assigned` (`agent:agent` for agent working tasks). GitHub labels only on external issues. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 Single-context: `CONTEXT.md` + `docs/adr/`. See `docs/agents/domain.md`; where a new file goes: `docs/agents/module-layout.md`.

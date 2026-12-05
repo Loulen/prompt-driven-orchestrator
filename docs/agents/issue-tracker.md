@@ -9,7 +9,7 @@
 
 Tickets and specs live in **`pm`**, the Project extension of the `pdo-dist` instance, in the
 Backlog **`CORE`**, the same Backlog as the business stories (`docs/agents/business-backlog.md`),
-with `type=tech`. Use the `pm` skill (`pdo ext pm …`) for all operations, never `gh issue` for
+as agent working tasks (assigned `agent:agent`). Use the `pm` skill (`pdo ext pm …`) for all operations, never `gh issue` for
 internal work. If `pdo ext` is unknown, the `pdo` on the PATH is not the Distribution: call
 `$(brew --prefix pdo-dist)/bin/pdo`.
 
@@ -22,7 +22,7 @@ The CORE board has these statuses (`pdo ext pm backlog show CORE`), and no other
 | `Draft`          | An incomplete item only (missing information). Its author completes it, then moves it to `Needs triage`.            |
 | `Needs triage`   | **The board entry.** The « Auto Triage » automatisation runs the `auto-triage` pipeline on it, which sets `Auto candidate` or `To grill`. |
 | `Auto candidate` | Auto Triage's proposal: implementable without a grilling. The maintainer alone moves it to `Full auto` or `To grill`. |
-| `Full auto`      | Agent-ready (`ready-for-agent`). The « Auto implement » automatisation starts `auto-implement-loop` and sets `In progress`. |
+| `Full auto`      | **Humans only**: an agent never moves a Tâche there. The « Auto implement » automatisation starts `auto-implement-loop` and sets `In progress`. |
 | `To grill`       | Needs a grilling with the maintainer first (`/grill-with-docs` → `/to-spec` → `/to-tickets`).                       |
 | `In progress`    | Being worked on (a Run, or a grilled story).                                                                       |
 | `In review`      | A PR awaits a human.                                                                                               |
@@ -33,15 +33,14 @@ The Property `dojo` (`Candidate` / `Ouvert`) is described in `docs/agents/triage
 ## Conventions
 
 - **Create a technical ticket** (from `/to-tickets`):
-  `pdo ext pm tache create "<titre>" --backlog CORE --set "type=tech" --status "Full auto" --body-file ticket.md`
-  (keep `--json | jq -r .reference` to chain). Every technical ticket carries `type=tech`.
-  Entering `Full auto` launches an implement Run: a ticket whose blocker is not `Done` yet is
-  created in `Auto candidate` instead, and moved to `Full auto` once its blocker closes.
+  `pdo ext pm tache create "<titre>" --backlog CORE --set "assigned=agent:agent" --status "In progress" --body-file ticket.md`
+  (keep `--json | jq -r .reference` to chain). An agent working task is created directly in
+  `In progress` and assigned to the generic agent, never to the Run or node (`me`).
 - **Create any other item** (a bug, a gap, an idea): `--status "Needs triage"`, the board entry;
   Auto Triage takes it from there. Use `Draft` only for an item that is still incomplete.
 - **Read a ticket**: `pdo ext pm tache show CORE-12` then `pdo ext pm commentaire list CORE-12`.
-- **List tickets**: `pdo ext pm tache list --backlog CORE --status "Full auto"` (agent-ready) or
-  `--status "Needs triage"` (to triage), or `--vue <Vue>`.
+- **List tickets**: `pdo ext pm tache list --backlog CORE --vue "Automated tasks"` (assigned to
+  `agent:agent`) or `--status "Needs triage"` (to triage), or `--vue <Vue>`.
 - **Comment**: `pdo ext pm tache comment CORE-12 -` and a heredoc.
 - **Blocking edges**: `pdo ext pm tache block CORE-13 --by CORE-12` (the native Relation « Blocked by »).
 - **Change stage**: `pdo ext pm tache update CORE-12 --status "In progress" | "In review" | Done`.
@@ -81,6 +80,6 @@ GitHub issues of `Loulen/prompt-driven-orchestrator` are reserved for **people o
 ## Extensions live elsewhere
 
 A ticket that only concerns an extension or `pdo-dist` goes to the extensions' Backlogs (`PM`,
-`IAM`), implemented on `Loulen/pdo-extensions`. A seam the extension API lacks is a `CORE` story (`type=metier`, grilled into tickets):
+`IAM`), implemented on `Loulen/pdo-extensions`. A seam the extension API lacks is a `CORE` story (grilled into tickets):
 the extension ticket is blocked by it (`tache block PM-17 --by CORE-1`) until the core tag that
 ships it is pinned in `pdo-extensions`.

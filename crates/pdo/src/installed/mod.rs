@@ -34,10 +34,14 @@ mod link;
 mod proxy;
 mod refusal;
 pub(crate) mod relay;
+mod release;
 mod restart;
 mod store;
 mod supervisor;
 mod view;
 mod wire;
 
+pub use refusal::{Refusal, EXECUTABLE_NAME};
+pub use release::{is_reserved_id, Declared};
 pub use supervisor::ExtensionSupervisor;
+pub(crate) use view::{ExtensionKind, ExtensionState, ExtensionView};

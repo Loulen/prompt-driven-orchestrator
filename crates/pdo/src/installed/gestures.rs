@@ -8,6 +8,7 @@ use pdo_extension_api::channel::{Handshake, HookSet};
 
 use super::proxy::RemoteExtension;
 use super::refusal::Refusal;
+use super::release::Declared;
 use super::store::{copy_dir, Origin, Record};
 use super::supervisor::{ExtensionSupervisor, Launched};
 use super::view::{ExtensionState, ExtensionView};
@@ -27,25 +28,33 @@ impl ExtensionSupervisor {
             .store
             .staging_dir()
             .map_err(|e| Refusal::Disk(format!("cannot prepare the install: {e}")))?;
-        let outcome = self
-            .install_staged(path, &source_dir, &executable, &staging)
-            .await;
+        let origin = Origin::File {
+            path: path.display().to_string(),
+        };
+        let outcome = match copy_dir(&source_dir, &staging) {
+            Ok(()) => {
+                self.install_staged(origin, &executable, &staging, None)
+                    .await
+            }
+            Err(e) => Err(Refusal::Disk(format!("cannot copy the extension: {e}"))),
+        };
         if outcome.is_err() {
             let _ = std::fs::remove_dir_all(&staging);
         }
         outcome
     }
 
-    async fn install_staged(
+    /// Everything after the extension sits in `staging`: start it, check what
+    /// it declares (against what a Release published, when `expected`), claim
+    /// its id, move it in place and register it.
+    pub(super) async fn install_staged(
         self: &Arc<Self>,
-        path: &Path,
-        source_dir: &Path,
+        origin: Origin,
         executable: &str,
         staging: &Path,
+        expected: Option<&Declared>,
     ) -> Result<ExtensionView, Refusal> {
         let paths = self.paths()?;
-        copy_dir(source_dir, staging)
-            .map_err(|e| Refusal::Disk(format!("cannot copy the extension: {e}")))?;
         let label = executable.to_string();
         let mut launched = self
             .launch(&label, &staging.join(executable), staging)
@@ -55,7 +64,8 @@ impl ExtensionSupervisor {
         let version = handshake.manifest.version.clone();
         let refusal = self
             .check(&handshake)
-            .and_then(|()| self.reserve(&handshake, path));
+            .and_then(|()| expected.map_or(Ok(()), |declared| declared.check(&handshake)))
+            .and_then(|()| self.reserve(&handshake, origin.clone()));
         if let Err(refusal) = refusal {
             self.discard(&mut launched).await;
             return Err(refusal);
@@ -68,9 +78,7 @@ impl ExtensionSupervisor {
             version: version.clone(),
             dir: dir.clone(),
             executable: executable.to_string(),
-            origin: Origin::File {
-                path: path.display().to_string(),
-            },
+            origin,
             handshake: Some(handshake.clone()),
         };
         let accepted = self.accept(&mut launched, &record, staging).await;

@@ -61,6 +61,26 @@ from a folder expects) and does not need the bundle: the executable serves it.
 | `ui` | The bundle asset and its digest. |
 | `executables` | One entry per platform, all four: the asset and its SHA-256 (hex), to detect a corrupt download. |
 
+Each entry of `ui` and `executables` may also carry `"size"`, the asset's size in bytes. The
+Marketplace checks a download against the SHA-256, against `size` when it is there, and against the
+size GitHub reports for the asset; one mismatch installs nothing.
+
+## What the Marketplace does with a Release
+
+A Source lists the manifests of its latest 30 published Releases (drafts and pre-releases are
+skipped). A manifest that does not hold (unknown `format`, an id that is not the asset's prefix, a
+digest that is not SHA-256) is reported on the Source and the rest of the Release still lists. When
+two Releases carry the same version of an extension, the newer Release wins.
+
+A version is **compatible** unless its id is an extension compiled into PDO, or a word of `pdo ext`;
+its `contract` is not one this PDO implements (« Built for an older PDO » / « Built for a newer
+PDO »); or `executables` has no entry for the platform of the instance (« No build for this
+platform »).
+
+An install downloads the executable of the instance's platform and the UI bundle, checks them,
+starts the executable, and compares what it declares at the handshake (id, name, version, contract,
+hooks) with the manifest: any difference refuses the install and nothing stays on the disk.
+
 A Release missing an executable of a platform is not published: the template's workflow fails
 instead.
 

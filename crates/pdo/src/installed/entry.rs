@@ -75,6 +75,8 @@ impl Entry {
             detail: self.detail.clone(),
             source: match &self.origin {
                 Origin::File { .. } => "From a file".to_string(),
+                Origin::Release { repo, .. } => repo.clone(),
+                Origin::Detached { .. } => "No Source".to_string(),
             },
             pid: self.pid,
             restart: self.crashes.map(|(attempt, max)| RestartView {

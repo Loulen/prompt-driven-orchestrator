@@ -294,6 +294,11 @@ fn core_entry(
             "Install, restart and remove the extensions that run on the instance",
             &[CREATE, DELETE, "restart"],
         ),
+        ResourceKind::ExtensionSource => (
+            "Extension Sources",
+            "Add, remove and read again the Sources the Marketplace lists extensions from, and replace the token of a private one",
+            &[CREATE, UPDATE, DELETE, "refresh"],
+        ),
         ResourceKind::Extension { .. } => return None,
     })
 }

@@ -13,6 +13,11 @@ use serde::{Deserialize, Serialize};
 pub enum Origin {
     /// A folder (or an executable) on the daemon's machine.
     File { path: String },
+    /// A Release of a Source d'extensions: `repo` is `owner/name`, `tag` the
+    /// Release the executable was downloaded from.
+    Release { repo: String, tag: String },
+    /// It came from a Release, and its Source was removed since.
+    Detached { repo: String, tag: String },
 }
 
 /// One installed extension, as it is persisted.

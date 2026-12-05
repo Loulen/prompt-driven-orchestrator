@@ -1,3 +1,6 @@
+//! (The Marketplace's gestures, `source …`, `available` and `install <id>`, are
+//! in `market.rs`.)
+//!
 //! `pdo ext install --file <path>`, `pdo ext list`, `pdo ext remove <id>` and
 //! `pdo ext restart <id>`: the gestures on the instance's extensions, the CLI
 //! twin of Settings › Extensions › Installed. Each takes `--json` and prints
@@ -14,7 +17,14 @@ use serde_json::Value;
 
 use super::Daemon;
 
-const GESTURES: &[&str] = &["install", "list", "remove", "restart"];
+const GESTURES: &[&str] = &[
+    "install",
+    "list",
+    "remove",
+    "restart",
+    "source",
+    "available",
+];
 
 /// Whether `word` names one of the gestures rather than an extension.
 pub(super) fn is_gesture(word: &str) -> bool {
@@ -51,6 +61,9 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
 }
 
 pub(super) fn run(daemon: &Daemon, gesture: &str, args: &[String]) -> ExitCode {
+    if super::market::handles(gesture, args) {
+        return super::market::run(daemon, gesture, args);
+    }
     let args = match parse(args) {
         Ok(args) => args,
         Err(why) => {
@@ -190,7 +203,7 @@ fn line(extension: &Value) -> String {
 
 /// Send `request`; the answer's body when it succeeded, else the reason on
 /// stderr and the code to exit with.
-fn call(
+pub(super) fn call(
     daemon: &Daemon,
     request: reqwest::blocking::RequestBuilder,
 ) -> Result<(StatusCode, Value), ExitCode> {
@@ -223,8 +236,15 @@ mod tests {
     }
 
     #[test]
-    fn the_gestures_are_the_four_reserved_words() {
-        for word in ["install", "list", "remove", "restart"] {
+    fn the_gestures_are_the_reserved_words() {
+        for word in [
+            "install",
+            "list",
+            "remove",
+            "restart",
+            "source",
+            "available",
+        ] {
             assert!(is_gesture(word));
         }
         assert!(!is_gesture("test"));

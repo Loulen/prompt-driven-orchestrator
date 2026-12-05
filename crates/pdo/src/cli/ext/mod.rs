@@ -26,6 +26,7 @@ use reqwest::StatusCode;
 use crate::extension_cli::{ExtensionCliRequest, ExtensionCliResponse};
 
 mod gestures;
+mod market;
 
 /// `pdo ext [<id> <args…>]`.
 pub fn run_ext(args: Vec<String>) -> ExitCode {

@@ -83,6 +83,18 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   `POST /installed-extensions/{id}/restart` and `DELETE /installed-extensions/{id}` are
   Operations outside a Project on the Resource `installed_extension` (`create`, `restart`,
   `delete`), asked to the rights extensions like the core's own.
+- The Marketplace adds the Sources d'extensions and the install of what they publish.
+  `GET /extension-sources`, `POST /extension-sources` (`{"repo", "token"?}`; a token makes the
+  Source private), `DELETE /extension-sources/{owner}/{name}`,
+  `PUT /extension-sources/{owner}/{name}/token` and `POST /extension-sources/refresh` (or
+  `…/{owner}/{name}/refresh`) are Operations outside a Project on the Resource `extension_source`
+  (`create`, `delete`, `update`, `refresh`); reads are open and never return a token.
+  `GET /marketplace` lists what the readable Sources publish, `GET /marketplace/readme?source=&id=`
+  reads a README, and `POST /marketplace/install` (`{"source", "id", "version", "confirmed"}`) is
+  the `create` of `installed_extension`; without `confirmed` it answers `422
+  confirmation_required` with the `capabilities` to show. The command line has the same gestures:
+  `pdo ext source add|list|remove|refresh|token`, `pdo ext available` and
+  `pdo ext install <id> --accept-capabilities`, each with `--json`.
 
 ### The hooks on the channel
 

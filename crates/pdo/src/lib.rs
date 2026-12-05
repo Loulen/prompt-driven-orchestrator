@@ -26,6 +26,7 @@ mod extension_cli;
 mod extensions;
 mod identify;
 mod installed;
+mod marketplace;
 mod ports;
 mod serve;
 mod shared_reads;

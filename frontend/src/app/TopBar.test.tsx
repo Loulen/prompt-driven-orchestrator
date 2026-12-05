@@ -301,3 +301,19 @@ describe("the way home (CORE-376)", () => {
     expect(onHome).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("TopBar, the mode of a Run's page (CORE-461)", () => {
+  it("offers the Chat view, then the Classic view (canvas), only when given", () => {
+    const { rerender } = render(<TopBar onOpenSettings={() => {}} onOpenStats={() => {}} />);
+    expect(screen.queryByTestId("topbar-chat-mode")).toBeNull();
+    expect(screen.queryByTestId("topbar-canvas-mode")).toBeNull();
+    const toChat = vi.fn();
+    rerender(<TopBar onOpenSettings={() => {}} onOpenStats={() => {}} onChatMode={toChat} />);
+    fireEvent.click(screen.getByTestId("topbar-chat-mode"));
+    expect(toChat).toHaveBeenCalledTimes(1);
+    const toCanvas = vi.fn();
+    rerender(<TopBar onOpenSettings={() => {}} onOpenStats={() => {}} onCanvasMode={toCanvas} />);
+    fireEvent.click(screen.getByRole("button", { name: "Classic view (canvas)" }));
+    expect(toCanvas).toHaveBeenCalledTimes(1);
+  });
+});

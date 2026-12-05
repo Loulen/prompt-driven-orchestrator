@@ -1,0 +1,88 @@
+/*
+ * The Run's page in Mode Chat (CORE-461): the Runs, then the thread. Tokens
+ * only (`public/shared/tokens.css`); the thread and the Réponse box keep the
+ * classes of the Mode Conversation (`inspector.css`).
+ */
+@layer components {
+  .chat-page {
+    display: flex;
+    height: 100%;
+    min-width: 0;
+    background: var(--surface-0);
+  }
+  .chat-page__runs {
+    flex: none;
+    width: 320px;
+    min-width: 0;
+    border-right: 1px solid var(--line);
+    background: var(--surface-1);
+  }
+  .chat-page__thread {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .chat-page__head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--g-2);
+    min-width: 0;
+    padding: var(--g-2) var(--pad-x);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-1);
+  }
+  .chat-page__title {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .chat-page__node {
+    overflow: hidden;
+    font-size: var(--fs-md);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-page__crumb {
+    display: flex;
+    align-items: center;
+    gap: var(--g-1);
+    overflow: hidden;
+    color: var(--text-3, var(--text-2));
+    font-size: var(--fs-xs, var(--fs-sm));
+    white-space: nowrap;
+  }
+  .chat-page__hint {
+    flex: none;
+    margin: 0;
+    padding: 0 var(--pad-x) var(--g-2);
+    color: var(--text-2);
+    font-size: var(--fs-xs, var(--fs-sm));
+  }
+  /* Phone: the Runs list would leave the thread 6px wide; the drawers of
+     CORE-465 bring it back, until then the thread takes the width. */
+  @media (max-width: 768px) {
+    .chat-page__runs {
+      display: none;
+    }
+  }
+  .chat-page__run,
+  .chat-page__status {
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-page__status {
+    flex: none;
+  }
+  .chat-page__body {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+}

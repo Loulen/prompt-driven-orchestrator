@@ -8,28 +8,20 @@ use crate::{
 
 /// A third-party module registered when the daemon starts (ADR-0081).
 ///
-/// Only [`Extension::manifest`] is required. Every hook defaults to the neutral
-/// answer: an extension that overrides nothing changes nothing.
+/// Only [`Extension::manifest`] is required; every hook defaults to neutral.
 ///
-/// Hooks are called from the daemon's request path, so they must be quick. A
-/// panic in `authorize` is a refusal; `on_event` is called off the request path
-/// and can never slow the core down.
+/// Hooks run on the daemon's request path, so they must be quick. A panic in
+/// `authorize` is a refusal; `on_event` runs off it and never slows the core.
 ///
-/// When the daemon starts, it calls [`Extension::skills`] once (to seed the
-/// Banque de skills, before `start`), then [`Extension::start`] once, then
-/// [`Extension::routes`] and [`Extension::ui`], before it serves anything.
+/// At startup the daemon calls [`Extension::skills`] (to seed the Banque de
+/// skills), [`Extension::start`], [`Extension::routes`] and [`Extension::ui`],
+/// in that order.
 ///
-/// The daemon is not the only caller. Every `pdo service` subcommand builds
-/// the binary's extensions too (ADR-0081, amendment #23): their constructors
-/// run and [`Extension::manifest`] is called. `pdo service install`,
-/// `pdo service refresh` and `pdo service uninstall` then ask
-/// [`Extension::authorize`] for the [`Actor::LocalOperator`] (`service` ×
-/// `create` / `update` / `delete`), but **never call** [`Extension::start`] nor
-/// [`Extension::skills`]: no data folder, no
-/// [`Host`], no async runtime. Only `manifest` and `authorize` are called
-/// there ([`Extension::on_event`]'s thread is started but receives nothing).
-/// Nothing tells the extension which of the two lifecycles it is in, other
-/// than that `start` has not been called.
+/// The daemon is not the only caller: `pdo service` builds the extensions too
+/// (ADR-0081, amendment #23): their constructors run and `manifest` is called;
+/// `install`, `refresh` and `uninstall` also ask `authorize`, but **never call**
+/// [`Extension::start`] nor [`Extension::skills`]: no data folder, no [`Host`],
+/// no async runtime.
 pub trait Extension: Send + Sync + 'static {
     /// Who this extension is.
     fn manifest(&self) -> Manifest;
@@ -192,11 +184,10 @@ pub trait Extension: Send + Sync + 'static {
     /// operator otherwise), then writes the answer's stdout and stderr byte
     /// for byte and exits with its code.
     ///
-    /// Called on a blocking thread of the daemon's tokio runtime, never on its
-    /// request path: it may take its time, and drive an async call with
-    /// `tokio::runtime::Handle::current().block_on`. A panic answers exit code
-    /// `1`, like a daemon that gives no verdict. By default, exit `1` with a
-    /// message: declaring a command line without running it is a bug.
+    /// Called on a blocking thread of the daemon's runtime, off its request
+    /// path (drive an async call with `Handle::current().block_on`). A panic
+    /// is exit code `1`, and so is the default: declaring a command line
+    /// without running it is a bug.
     fn run_cli(&self, _invocation: &CliInvocation) -> CliOutput {
         CliOutput::failure(
             1,
@@ -204,20 +195,19 @@ pub trait Extension: Send + Sync + 'static {
         )
     }
 
-    /// Answer a call another extension made through
-    /// [`Host::call_extension`](crate::Host::call_extension) (API 0.53):
-    /// `call.caller` is who calls, named by the core. A JSON value, or a
-    /// [`CallRefused`]. Runs on a blocking thread; a panic answers `502`. By
-    /// default, `404` `unknown_call`.
+    /// Answer a call made through
+    /// [`Host::call_extension`](crate::Host::call_extension) (API 0.53);
+    /// `call.caller` is named by the core. A blocking thread; a panic is `502`.
+    /// By default, `404` `unknown_call`.
     fn on_call(&self, call: &ExtensionCall) -> Result<serde_json::Value, CallRefused> {
         Err(CallRefused::unknown(&call.name))
     }
 
     /// The skills this extension brings, seeded into the Banque de skills
-    /// once, when the daemon starts: called **before** [`Extension::start`],
-    /// so the list must not depend on it (embed the files). A skill the list
-    /// no longer holds is removed from the bank. Only the daemon calls it,
-    /// never `pdo service`. None by default.
+    /// when the daemon starts: called **before** [`Extension::start`], so the
+    /// list must not depend on it (embed the files). A skill the list no
+    /// longer holds leaves the bank. Never called by `pdo service`. None by
+    /// default.
     fn skills(&self) -> Vec<ExtensionSkill> {
         Vec::new()
     }

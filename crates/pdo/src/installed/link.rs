@@ -149,6 +149,28 @@ impl Link {
         self.send(hook, request).is_some()
     }
 
+    /// `POST body` to `path` of the process, which is not a hook (`cli`,
+    /// the Appel entre Extensions): the body of its answer, or why there is
+    /// none. Neither declared nor circuit-broken: the caller asked for this
+    /// extension by name and wants to know it failed.
+    pub(super) fn relay(
+        &self,
+        path: &str,
+        body: &[u8],
+        deadline: Duration,
+    ) -> Result<Vec<u8>, String> {
+        let target = self
+            .target
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .ok_or_else(|| format!("extension `{}` is unavailable", self.id))?;
+        hook_call::blocking(|| {
+            hook_call::post(&target.socket, &target.secret, path, body, deadline)
+        })
+        .map_err(|e| format!("extension `{}`: {e}", self.id))
+    }
+
     fn send<A: Serialize>(&self, hook: Hook, request: &A) -> Option<Vec<u8>> {
         if !self.declares(hook) {
             return None;

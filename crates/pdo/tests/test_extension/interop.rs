@@ -16,6 +16,12 @@
 //! - **`on_create`** (the Host's): the item stores the attributes the other
 //!   extensions stamp on it, prefixed with their ids, and returns them.
 //!
+//! - **`call_extension`** (API 0.53, the Appel entre Extensions): `POST
+//!   /ext/<id>/call` (`{"callee": …, "name": …, "payload": …}`) asks the
+//!   peer `callee` through the Host and answers what it answers, or its typed
+//!   refusal. As a callee, a peer answers `who` (who calls, and who it is),
+//!   `items` (its items), `refuse` (a refusal of its own) and `boom` (a panic).
+//!
 //! As an extension, each peer refuses every Operation on an extension's
 //! resource once told to (`POST /ext/<id>/refusal {"refuses": true}`), stamps
 //! `witness` (who created the entity) on whatever it sees created, and records
@@ -31,8 +37,9 @@ use pdo::extension_api::axum::response::{IntoResponse, Response};
 use pdo::extension_api::axum::routing::{get, post};
 use pdo::extension_api::axum::{Extension as Ext, Json, Router};
 use pdo::extension_api::{
-    Actor, Attributes, Authorization, EntityRef, Extension, ExtensionContext, ExtensionEvent, Host,
-    Manifest, NeutralHost, Operation, OperationApplied, ResourceDeclaration, ResourceKind, Verb,
+    Actor, Attributes, Authorization, CallRefused, EntityRef, Extension, ExtensionCall,
+    ExtensionContext, ExtensionEvent, Host, Manifest, NeutralHost, Operation, OperationApplied,
+    ResourceDeclaration, ResourceKind, Verb,
 };
 use serde_json::{json, Value};
 
@@ -213,6 +220,21 @@ impl Extension for Peer {
         self.control.events.lock().unwrap().push(event.clone());
     }
 
+    fn on_call(&self, call: &ExtensionCall) -> Result<Value, CallRefused> {
+        match call.name.as_str() {
+            "who" => Ok(json!({
+                "me": self.control.id,
+                "caller": call.caller,
+                "actor": call.actor.kind(),
+                "payload": call.payload,
+            })),
+            "items" => Ok(Value::Array(self.control.items())),
+            "refuse" => Err(CallRefused::new(409, "not_today", "not today")),
+            "boom" => panic!("the peer panics in on_call"),
+            other => Err(CallRefused::unknown(other)),
+        }
+    }
+
     fn routes(&self) -> Option<Router> {
         Some(router(self.control.clone()))
     }
@@ -262,6 +284,26 @@ fn router(control: PeerControl) -> Router {
             .delete(
                 |State(c): State<PeerControl>, Ext(actor): Ext<Actor>, Path(id): Path<String>| async move {
                     c.delete(actor, &id)
+                },
+            ),
+        )
+        .route(
+            "/call",
+            post(
+                |State(c): State<PeerControl>, Ext(actor): Ext<Actor>, Json(body): Json<Value>| async move {
+                    let text = |key: &str| body[key].as_str().unwrap_or_default().to_string();
+                    let called = c
+                        .host()
+                        .call_extension(&actor, &text("callee"), &text("name"), body["payload"].clone())
+                        .await;
+                    match called {
+                        Ok(answer) => Json(json!({ "answer": answer })).into_response(),
+                        Err(refused) => (
+                            StatusCode::from_u16(refused.status).unwrap_or(StatusCode::BAD_GATEWAY),
+                            Json(json!({ "refused": refused })),
+                        )
+                            .into_response(),
+                    }
                 },
             ),
         )

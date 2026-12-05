@@ -3,6 +3,9 @@
 //! cross the channel to its process. The core's contexts cannot tell it from a
 //! compiled extension.
 //!
+//! `cli` / `run_cli`, `skills` and `on_call` (the Appel entre Extensions) cross
+//! it too, with the bytes of a command line in base64.
+//!
 //! Every hook is forwarded except `runner_provider` and `runner_transport`
 //! (a Runner cannot be provided by an installed extension), and only if the
 //! extension declared it. When the process is down, past its deadline or
@@ -10,14 +13,20 @@
 //! `validate_create` refuses, every other hook takes the trait's default.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use pdo_extension_api::channel::*;
 use pdo_extension_api::{
     Actor, ActorDisplay, Admission, Attributes, Authorization, BugReport, BugReportDestination,
-    BugReportSent, EntityRef, Extension, GitEnv, GitOperation, GuardEnd, Manifest, NodeEnv,
-    NodeLaunch, Operation, RequestParts, ResourceKind, SessionLaunch, TriggerRef, UiContributions,
-    Verb,
+    BugReportSent, CallRefused, CliInvocation, CliOutput, CliSpec, EntityRef, Extension,
+    ExtensionCall, ExtensionSkill, GitEnv, GitOperation, GuardEnd, Manifest, NodeEnv, NodeLaunch,
+    Operation, RequestParts, ResourceKind, SessionLaunch, TriggerRef, UiContributions, Verb,
 };
+
+/// A command line may run as long as the user lets it.
+const CLI_DEADLINE: Duration = Duration::from_secs(600);
+/// An Appel entre Extensions is a question, not a job.
+const CALL_DEADLINE: Duration = Duration::from_secs(30);
 
 use super::link::Link;
 
@@ -25,6 +34,8 @@ use super::link::Link;
 pub struct RemoteExtension {
     manifest: Manifest,
     ui: Option<UiContributions>,
+    cli: Option<CliSpec>,
+    skills: Vec<ExtensionSkill>,
     link: Arc<Link>,
 }
 
@@ -33,6 +44,8 @@ impl RemoteExtension {
         Self {
             manifest: handshake.manifest.clone(),
             ui: handshake.ui.clone(),
+            cli: handshake.cli.clone(),
+            skills: handshake.skills.clone(),
             link,
         }
     }
@@ -61,6 +74,56 @@ impl Extension for RemoteExtension {
 
     fn ui(&self) -> Option<UiContributions> {
         self.ui.clone()
+    }
+
+    fn cli(&self) -> Option<CliSpec> {
+        self.cli.clone()
+    }
+
+    fn run_cli(&self, invocation: &CliInvocation) -> CliOutput {
+        use base64::engine::general_purpose::STANDARD as BASE64;
+        use base64::Engine;
+        let request = CliRequest {
+            args: invocation.args.clone(),
+            stdin: BASE64.encode(&invocation.stdin),
+            actor: invocation.actor.clone(),
+            cwd: invocation.cwd.as_ref().map(|cwd| cwd.display().to_string()),
+        };
+        let answer = serde_json::to_vec(&request)
+            .map_err(|e| e.to_string())
+            .and_then(|body| self.link.relay(CLI_PATH, &body, CLI_DEADLINE))
+            .and_then(|bytes| {
+                serde_json::from_slice::<CliReply>(&bytes)
+                    .map_err(|e| format!("its answer is not as expected: {e}"))
+            })
+            .and_then(|reply| {
+                let bytes = |text: &str| BASE64.decode(text.as_bytes()).map_err(|e| e.to_string());
+                let mut output = CliOutput::success(bytes(&reply.stdout)?);
+                output.stderr = bytes(&reply.stderr)?;
+                output.code = reply.code;
+                Ok(output)
+            });
+        answer.unwrap_or_else(|why| {
+            CliOutput::failure(1, format!("cannot run its command line: {why}\n"))
+        })
+    }
+
+    fn skills(&self) -> Vec<ExtensionSkill> {
+        self.skills.clone()
+    }
+
+    fn on_call(&self, call: &ExtensionCall) -> Result<serde_json::Value, CallRefused> {
+        let reply = serde_json::to_vec(call)
+            .map_err(|e| e.to_string())
+            .and_then(|body| self.link.relay(CALL_PATH, &body, CALL_DEADLINE))
+            .and_then(|bytes| {
+                serde_json::from_slice::<CallReply>(&bytes)
+                    .map_err(|e| format!("its answer is not as expected: {e}"))
+            });
+        match reply {
+            Ok(answer) => answer,
+            Err(why) => Err(CallRefused::failed(why)),
+        }
     }
 
     fn identify(&self, request: &RequestParts) -> Option<Actor> {
@@ -309,6 +372,7 @@ mod tests {
             ui: None,
             cli: None,
             routes: false,
+            skills: Vec::new(),
             hooks: declared.clone(),
         };
         let link = Arc::new(Link::new("stand"));

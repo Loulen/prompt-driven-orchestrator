@@ -22,6 +22,7 @@ use crate::registration::{check_manifests, RegistrationError};
 use crate::{Actor, Operation};
 
 mod bug_report;
+mod call;
 mod creation;
 mod git;
 mod host_of;
@@ -976,5 +977,71 @@ mod tests {
         fn make_writer(&'a self) -> Self::Writer {
             self.clone()
         }
+    }
+
+    /// The callee of the Appel entre Extensions: answers `who` with the
+    /// caller the core named, refuses `refuse`, panics on `boom`.
+    struct Callee;
+    impl Extension for Callee {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("callee", "Callee", "0.0.0")
+        }
+        fn on_call(
+            &self,
+            call: &pdo_extension_api::ExtensionCall,
+        ) -> Result<Value, pdo_extension_api::CallRefused> {
+            match call.name.as_str() {
+                "who" => Ok(serde_json::json!({ "caller": call.caller, "payload": call.payload })),
+                "refuse" => Err(pdo_extension_api::CallRefused::new(409, "busy", "busy")),
+                "boom" => panic!("boom"),
+                other => Err(pdo_extension_api::CallRefused::unknown(other)),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_between_extensions_names_the_caller_and_refuses_with_a_type() {
+        let host = Extensions::register(vec![Box::new(Callee), Box::new(Named("caller"))]).unwrap();
+        let caller = host.host_of("caller");
+        let who = |name: &'static str| {
+            caller.call_extension(&Actor::LocalOperator, "callee", name, serde_json::json!(5))
+        };
+        assert_eq!(
+            who("who").await.unwrap(),
+            serde_json::json!({ "caller": "caller", "payload": 5 })
+        );
+        assert_eq!(who("refuse").await.unwrap_err().reason, "busy");
+        assert_eq!(who("other").await.unwrap_err().reason, "unknown_call");
+        let failed = who("boom").await.unwrap_err();
+        assert_eq!(
+            (failed.status, failed.reason.as_str()),
+            (502, "call_failed")
+        );
+        let absent = caller
+            .call_extension(&Actor::LocalOperator, "ghost", "who", Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (absent.status, absent.reason.as_str()),
+            (404, "extension_absent")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_extension_removed_meanwhile_is_absent_to_the_next_call() {
+        let host = Extensions::register(vec![Box::new(Callee), Box::new(Named("caller"))]).unwrap();
+        let caller = host.host_of("caller");
+        assert!(host.remove("callee"));
+        let absent = caller
+            .call_extension(&Actor::LocalOperator, "callee", "who", Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(absent.reason, "extension_absent");
+        drop(host);
+        let stopping = caller
+            .call_extension(&Actor::LocalOperator, "callee", "who", Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(stopping.status, 503, "a daemon that is gone relays nothing");
     }
 }

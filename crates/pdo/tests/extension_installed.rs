@@ -149,15 +149,13 @@ pub(crate) async fn eventually_in_state(daemon: &TestDaemon, state: &str) {
 /// interface reads (its screen), its Ressources, its routes.
 async fn observe(daemon: &TestDaemon) -> Value {
     let index = daemon.get_json("/ext").await;
-    let mut entry = index
+    let entry = index
         .as_array()
         .unwrap()
         .iter()
         .find(|e| e["id"] == "test")
         .expect("the test extension is in the index")
         .clone();
-    // Its command line crosses the channel with the ticket that carries it.
-    entry.as_object_mut().unwrap().remove("cli");
     let catalogue = daemon.get_json("/resources").await;
     let note = catalogue
         .as_array()

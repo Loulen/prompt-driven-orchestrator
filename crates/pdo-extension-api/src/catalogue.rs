@@ -50,7 +50,7 @@ impl ResourceDeclaration {
 /// On the wire: `{"resource": "test/note", "label": "Notes", "description":
 /// "…", "verbs": ["create", …], "extension": "test"}`; `extension` is `null` for
 /// the core's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Resource {
     /// The Ressource's name, as an [`Operation`](crate::Operation) carries

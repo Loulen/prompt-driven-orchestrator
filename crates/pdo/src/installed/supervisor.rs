@@ -14,7 +14,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use pdo_extension_api::channel::{Handshake, HookSet};
-use pdo_kernel::extension_host::Extensions;
+use pdo_kernel::extension_host::{ExtensionHost, Extensions};
 use tokio::sync::oneshot;
 
 use super::channel::{Process, SocketDir};
@@ -22,6 +22,7 @@ use super::host_endpoint::HostEndpoint;
 use super::proxy::RemoteExtension;
 use super::refusal::Refusal;
 use super::restart::{RestartPolicy, Running};
+use super::skill_bank::SkillBank;
 use super::store::{Record, Store};
 use super::view::{ExtensionKind, ExtensionState, ExtensionView};
 
@@ -62,6 +63,9 @@ pub struct ExtensionSupervisor {
     pub(super) host: HostEndpoint,
     pub(super) next_socket: AtomicU64,
     pub(super) policy: RestartPolicy,
+    /// Where the skills of an installed extension go, once the daemon wired
+    /// its contexts.
+    skills: OnceLock<Arc<dyn SkillBank>>,
 }
 
 /// What a started process told the daemon.
@@ -73,14 +77,48 @@ pub(super) struct Launched {
 
 impl ExtensionSupervisor {
     pub fn new(extensions: Extensions) -> Self {
+        let host = HostEndpoint::new(extensions.clone());
         Self {
             extensions,
             entries: Mutex::default(),
             paths: OnceLock::new(),
             sockets: OnceLock::new(),
-            host: HostEndpoint::default(),
+            host,
             next_socket: AtomicU64::new(0),
             policy: RestartPolicy::from_env(),
+            skills: OnceLock::new(),
+        }
+    }
+
+    /// Plug in the Banque de skills the skills of an installed extension are
+    /// seeded into when it starts, and withdrawn from when it is removed.
+    pub fn serve_skills(&self, bank: Arc<dyn SkillBank>) {
+        if self.skills.set(bank).is_err() {
+            tracing::warn!("the skill bank was plugged twice; the second is ignored");
+        }
+    }
+
+    /// Seed the skills `extension` brings, like a compiled extension's at the
+    /// daemon's start: the ones it no longer brings leave the bank. In the
+    /// background: a node never waits for it to start.
+    pub(super) fn offer_skills(&self, extension: &str) {
+        let Some(bank) = self.skills.get().cloned() else {
+            return;
+        };
+        let provided = self
+            .extensions
+            .skills()
+            .into_iter()
+            .find(|provided| provided.manifest.id == extension);
+        if let Some(provided) = provided {
+            tokio::spawn(async move { bank.seed(provided).await });
+        }
+    }
+
+    /// Take the skills `extension` brought out of the bank.
+    pub(super) async fn withdraw_skills(&self, extension: &str) {
+        if let Some(bank) = self.skills.get() {
+            bank.withdraw(extension).await;
         }
     }
 
@@ -291,6 +329,7 @@ impl ExtensionSupervisor {
                 .up(target.clone(), handshake.hooks.clone().map(HookSet::of));
         }
         self.host.name(&target.secret, id);
+        self.offer_skills(id);
         self.extensions.announce_changed();
         Some(stop_rx)
     }

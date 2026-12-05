@@ -49,8 +49,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the neutral answer after a deadline (1 s on the request path, 2 s on the launch path, logged with
   the extension's id): `authorize` and `validate_create` refuse, every other hook takes its
   default. The process restarts after 1 s, 2 s, 4 s, 8 s, and stops after 5 crashes in a row; its
-  state shows in Settings › Extensions › Installed (« Restarting (2 of 5) », « Stopped after 5
-  crashes », Restart in the row's menu) and in `pdo ext list`. Its routes answer `502
+  state shows in Settings › Extensions › Installed ("Restarting (2 of 5)", "Stopped after 5
+  crashes", Restart in the row's menu) and in `pdo ext list`. Its routes answer `502
   extension_unavailable` meanwhile. Restarting or removing a down extension is never blocked by
   its own `authorize`.
 - Extension API: the wire types that cross the channel (`Authorization`, `Admission`, `EntityRef`,

@@ -110,7 +110,7 @@ describe("the UI slots", () => {
 
   it("adds a settings panel", async () => {
     serve([testExtension()]);
-    render(<ExtensionSettingsPanels active />);
+    render(<ExtensionSettingsPanels active onOpenPage={() => {}} onOpenScreen={() => {}} />);
     expect(await screen.findByText("settings panel of the extension")).toBeInTheDocument();
     const section = screen.getByTestId("extension-settings-test:settings");
     expect(section).toHaveTextContent("Test extension");
@@ -158,7 +158,7 @@ describe("the UI slots", () => {
     }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    render(<ExtensionSettingsPanels active />);
+    render(<ExtensionSettingsPanels active onOpenPage={() => {}} onOpenScreen={() => {}} />);
     expect(await screen.findByTestId("extension-failed-test")).toBeInTheDocument();
     warn.mockRestore();
     error.mockRestore();

@@ -27,6 +27,7 @@ export default function InstallFromFileModal({
       .run(() => installExtensionFromFile(path.trim()))
       .then(
         (extension) => {
+          if (!extension) return;
           onInstalled(extension);
           onClose();
         },

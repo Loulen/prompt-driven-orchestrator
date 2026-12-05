@@ -203,6 +203,10 @@ pub fn accepts_contract(built_for: ContractVersion) -> Result<(), ContractRefusa
     check_contract(built_for, CONTRACT_VERSION, OLDEST_ACCEPTED_MAJOR)
 }
 
+// At most the previous major is kept: a transition, never a longer tail.
+const _: () = assert!(OLDEST_ACCEPTED_MAJOR <= CONTRACT_MAJOR);
+const _: () = assert!(OLDEST_ACCEPTED_MAJOR + 1 >= CONTRACT_MAJOR);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,12 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn this_pdo_runs_what_it_speaks_and_a_transition_is_declared_in_one_place() {
+    fn this_pdo_runs_what_it_speaks() {
         assert!(accepts_contract(CONTRACT_VERSION).is_ok());
-        assert!(OLDEST_ACCEPTED_MAJOR <= CONTRACT_MAJOR);
-        assert!(
-            OLDEST_ACCEPTED_MAJOR + 1 >= CONTRACT_MAJOR,
-            "at most the previous major is kept"
-        );
     }
 }

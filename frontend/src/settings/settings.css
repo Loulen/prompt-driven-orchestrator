@@ -718,7 +718,8 @@
     overflow: hidden;
     white-space: nowrap;
   }
-  .set-iext__failed {
+  .set-iext__failed,
+  .set-iext__restarting {
     display: inline-flex;
     align-items: center;
     gap: var(--g-2);

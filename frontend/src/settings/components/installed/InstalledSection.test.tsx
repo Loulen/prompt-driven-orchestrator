@@ -29,6 +29,27 @@ const VIEWS: ExtensionView[] = [
   { id: "core", name: "Core", version: "2.0.0", kind: "compiled", state: "running", source: "PDO" },
   { id: "notes", name: "Notes", version: "0.3.0", kind: "installed", state: "running", source: "From a file", pid: 42 },
   { id: "broken", name: "Broken", version: "0.1.0", kind: "installed", state: "failed", source: "From a file", detail: "It exited with 1." },
+  {
+    id: "flaky",
+    name: "Flaky",
+    version: "0.2.0",
+    kind: "installed",
+    state: "restarting",
+    source: "From a file",
+    detail: "the process exited (exit status: 7)",
+    restart: { attempt: 2, max: 5, next_try_in_ms: 2000 },
+  },
+  {
+    id: "dead",
+    name: "Dead",
+    version: "0.2.0",
+    kind: "installed",
+    state: "failed",
+    source: "From a file",
+    detail: "the process exited (exit status: 7)",
+    restart: { attempt: 5, max: 5 },
+  },
+  { id: "booting", name: "Booting", version: "0.1.0", kind: "installed", state: "starting", source: "From a file" },
 ];
 
 function answer(refused: boolean) {
@@ -64,6 +85,25 @@ describe("Settings › Extensions › Installed", () => {
     expect(within(core).getByText("Compiled")).toBeInTheDocument();
     expect(within(core).queryByRole("button", { name: /actions/ })).toBeNull();
     expect(within(screen.getByTestId("installed-extension-broken")).getByText("It exited with 1.")).toBeInTheDocument();
+  });
+
+  it("shows a crashing extension restarting, then stopped after too many crashes", async () => {
+    mount();
+    const flaky = await screen.findByTestId("installed-extension-flaky");
+    expect(within(flaky).getByLabelText("Restarting (2 of 5)")).toBeInTheDocument();
+    expect(flaky.querySelector("[data-state]")).toHaveAttribute("data-state", "restarting");
+    const dead = screen.getByTestId("installed-extension-dead");
+    expect(within(dead).getByLabelText("Stopped after 5 crashes")).toBeInTheDocument();
+    expect(within(screen.getByTestId("installed-extension-booting")).getByLabelText("Starting…")).toBeInTheDocument();
+  });
+
+  it("restarts an extension that stopped after its crashes, from its menu", async () => {
+    vi.mocked(api.restartExtension).mockResolvedValue(VIEWS[1]);
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole("button", { name: "Dead actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Restart/ }));
+    await waitFor(() => expect(api.restartExtension).toHaveBeenCalledWith("dead"));
   });
 
   it("removes an installed extension after a confirmation that says its data is kept", async () => {

@@ -13,16 +13,20 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use pdo_extension_api::channel::Handshake;
+use pdo_extension_api::channel::{Handshake, HookSet};
 use pdo_kernel::extension_host::{ExtensionHost, Extensions};
 use tokio::sync::oneshot;
 
 use super::channel::{Process, SocketDir};
 use super::host_endpoint::HostEndpoint;
+use super::proxy::RemoteExtension;
 use super::refusal::Refusal;
+use super::restart::{RestartPolicy, Running};
 use super::skill_bank::SkillBank;
-use super::store::{Origin, Record, Store};
+use super::store::{Record, Store};
 use super::view::{ExtensionKind, ExtensionState, ExtensionView};
+
+pub(super) use super::entry::Entry;
 
 /// The names an installed extension may not take: `pdo ext <word>` is a
 /// gesture of the instance before it is the command line of an extension.
@@ -44,23 +48,6 @@ pub(crate) enum Lookup {
     Ready(Target),
 }
 
-/// One installed extension the supervisor knows, running or not.
-pub(super) struct Entry {
-    pub(super) id: String,
-    pub(super) name: String,
-    pub(super) version: String,
-    pub(super) origin: Origin,
-    pub(super) state: ExtensionState,
-    pub(super) detail: Option<String>,
-    /// Where its process listens; `None` while it has none.
-    pub(super) link: Option<Target>,
-    /// The id of its process, while it runs.
-    pub(super) pid: Option<u32>,
-    /// Asks the task that owns the process to stop it, and tells when done.
-    pub(super) stop: Option<oneshot::Sender<oneshot::Sender<()>>>,
-    pub(super) record: Option<Record>,
-}
-
 pub(super) struct Paths {
     pub(super) store: Store,
     pub(super) data_root: PathBuf,
@@ -75,6 +62,7 @@ pub struct ExtensionSupervisor {
     sockets: OnceLock<SocketDir>,
     pub(super) host: HostEndpoint,
     pub(super) next_socket: AtomicU64,
+    pub(super) policy: RestartPolicy,
     /// Where the skills of an installed extension go, once the daemon wired
     /// its contexts.
     skills: OnceLock<Arc<dyn SkillBank>>,
@@ -97,6 +85,7 @@ impl ExtensionSupervisor {
             sockets: OnceLock::new(),
             host,
             next_socket: AtomicU64::new(0),
+            policy: RestartPolicy::from_env(),
             skills: OnceLock::new(),
         }
     }
@@ -149,18 +138,35 @@ impl ExtensionSupervisor {
         {
             let mut entries = self.entries();
             for record in &records {
-                entries.push(Entry {
-                    id: record.id.clone(),
-                    name: record.name.clone(),
-                    version: record.version.clone(),
-                    origin: record.origin.clone(),
-                    state: ExtensionState::Starting,
-                    detail: None,
-                    link: None,
-                    pid: None,
-                    stop: None,
-                    record: Some(record.clone()),
-                });
+                let entry = Entry::new(
+                    &record.id,
+                    &record.name,
+                    &record.version,
+                    record.origin.clone(),
+                    Some(record.clone()),
+                );
+                // Registered at once, from what its last handshake declared:
+                // until its process answers, its `authorize` refuses, so a
+                // restart of the daemon never opens a gap in what it vetoes.
+                if let Some(handshake) = &record.handshake {
+                    if self.extensions.contains(&record.id) {
+                        tracing::error!(
+                            "installed extension `{}` shares its id with a compiled one: not registered",
+                            record.id
+                        );
+                    } else if let Err(e) = self.extensions.add(Box::new(RemoteExtension::new(
+                        handshake,
+                        entry.hooks.clone(),
+                    ))) {
+                        tracing::error!(
+                            "installed extension `{}` is not registered: {e}",
+                            record.id
+                        );
+                    } else {
+                        entry.hooks.set_registered(true);
+                    }
+                }
+                entries.push(entry);
             }
         }
         if records.is_empty() {
@@ -217,6 +223,7 @@ impl ExtensionSupervisor {
                 detail: None,
                 source: "PDO".to_string(),
                 pid: None,
+                restart: None,
             })
             .collect();
         views.extend(entries.iter().map(Entry::view));
@@ -227,7 +234,7 @@ impl ExtensionSupervisor {
     pub(crate) fn lookup(&self, id: &str) -> Lookup {
         match self.entries().iter().find(|e| e.id == id) {
             None => Lookup::Absent,
-            Some(entry) => match (&entry.state, &entry.link) {
+            Some(entry) => match (&entry.state, &entry.target) {
                 (ExtensionState::Running, Some(target)) => Lookup::Ready(target.clone()),
                 (ExtensionState::Failed, _) => Lookup::Down(
                     entry
@@ -235,6 +242,9 @@ impl ExtensionSupervisor {
                         .clone()
                         .unwrap_or_else(|| "it failed".to_string()),
                 ),
+                (ExtensionState::Restarting, _) => {
+                    Lookup::Down("it crashed and is being restarted".to_string())
+                }
                 _ => Lookup::Down("it is starting".to_string()),
             },
         }
@@ -247,56 +257,81 @@ impl ExtensionSupervisor {
     }
 
     /// The process runs and its extension is registered: record it, name it
-    /// at the host endpoint, watch it.
+    /// at the host endpoint, and hand it to the task that watches it.
     pub(super) fn finish(self: &Arc<Self>, id: &str, launched: Launched, record: Option<Record>) {
         let Launched {
-            mut process,
+            process,
             target,
             handshake,
         } = launched;
-        self.host.name(&target.secret, id);
-        let pid = process.pid();
+        let Some((stop_rx, generation)) =
+            self.activate_new(id, &target, &handshake, process.pid(), record)
+        else {
+            return;
+        };
+        tokio::spawn(self.clone().supervise(
+            id.to_string(),
+            Some(Running {
+                process,
+                target,
+                stop_rx,
+            }),
+            String::new(),
+            generation,
+        ));
+    }
+
+    fn activate_new(
+        &self,
+        id: &str,
+        target: &Target,
+        handshake: &Handshake,
+        pid: Option<u32>,
+        record: Option<Record>,
+    ) -> Option<(oneshot::Receiver<oneshot::Sender<()>>, u64)> {
+        let generation = self.entries().iter().find(|e| e.id == id)?.generation;
+        let stop = self.activate(id, target, handshake, pid, record, Some(generation))?;
+        Some((stop, generation))
+    }
+
+    /// Mark `id` running on `target`: name the process at the host endpoint,
+    /// show it, point its hooks at it. `None` when the entry is gone or a
+    /// gesture took it over since `generation` (the caller discards the process).
+    pub(super) fn activate(
+        &self,
+        id: &str,
+        target: &Target,
+        handshake: &Handshake,
+        pid: Option<u32>,
+        record: Option<Record>,
+        generation: Option<u64>,
+    ) -> Option<oneshot::Receiver<oneshot::Sender<()>>> {
         let (stop_tx, stop_rx) = oneshot::channel::<oneshot::Sender<()>>();
         {
             let mut entries = self.entries();
-            if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
-                entry.name = handshake.manifest.name.clone();
-                entry.version = handshake.manifest.version.clone();
-                entry.state = ExtensionState::Running;
-                entry.detail = None;
-                entry.link = Some(target.clone());
-                entry.pid = pid;
-                entry.stop = Some(stop_tx);
-                if record.is_some() {
-                    entry.record = record;
-                }
+            let entry = entries
+                .iter_mut()
+                .find(|e| e.id == id && generation.is_none_or(|g| e.generation == g))?;
+            entry.name = handshake.manifest.name.clone();
+            entry.version = handshake.manifest.version.clone();
+            entry.state = ExtensionState::Running;
+            entry.detail = None;
+            entry.target = Some(target.clone());
+            entry.pid = pid;
+            entry.stop = Some(stop_tx);
+            entry.crashes = None;
+            entry.next_try_at = None;
+            if record.is_some() {
+                entry.record = record;
             }
+            entry
+                .hooks
+                .up(target.clone(), handshake.hooks.clone().map(HookSet::of));
         }
+        self.host.name(&target.secret, id);
         self.offer_skills(id);
         self.extensions.announce_changed();
-        let supervisor = self.clone();
-        let id = id.to_string();
-        tokio::spawn(async move {
-            tokio::select! {
-                status = process.wait() => {
-                    let why = match status {
-                        Ok(status) => format!("the process exited ({status})"),
-                        Err(e) => format!("the process cannot be watched: {e}"),
-                    };
-                    tracing::error!("installed extension `{id}`: {why}");
-                    supervisor.host.forget(&target.secret);
-                    supervisor.fail(&id, why);
-                }
-                done = stop_rx => {
-                    process.stop().await;
-                    supervisor.host.forget(&target.secret);
-                    let _ = std::fs::remove_file(&target.socket);
-                    if let Ok(done) = done {
-                        let _ = done.send(());
-                    }
-                }
-            }
-        });
+        Some(stop_rx)
     }
 
     /// Mark `id` failed, with the reason, and tell the interface.
@@ -306,9 +341,12 @@ impl ExtensionSupervisor {
             if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
                 entry.state = ExtensionState::Failed;
                 entry.detail = Some(why);
-                entry.link = None;
+                entry.target = None;
                 entry.pid = None;
                 entry.stop = None;
+                entry.crashes = None;
+                entry.next_try_at = None;
+                entry.hooks.down();
             }
         }
         self.extensions.announce_changed();
@@ -328,23 +366,6 @@ impl ExtensionSupervisor {
             Refusal::Compiled(id.to_string())
         } else {
             Refusal::UnknownId(id.to_string())
-        }
-    }
-}
-
-impl Entry {
-    pub(super) fn view(&self) -> ExtensionView {
-        ExtensionView {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            version: self.version.clone(),
-            kind: ExtensionKind::Installed,
-            state: self.state,
-            detail: self.detail.clone(),
-            source: match &self.origin {
-                Origin::File { .. } => "From a file".to_string(),
-            },
-            pid: self.pid,
         }
     }
 }

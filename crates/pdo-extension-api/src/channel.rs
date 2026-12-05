@@ -23,13 +23,23 @@
 //!   extension exits when it reads the end of that pipe, so it never outlives
 //!   a daemon that died.
 //!
+//! - **the hooks** ([`Hook`]) are `POST`s of a JSON request to [`HOOK_PREFIX`]
+//!   `<name>`, answered with JSON, only for the hooks the extension declared in
+//!   its [`Handshake`]. A process that is down or silent gives the daemon no
+//!   answer, and the daemon takes the hook's neutral answer.
+//!
 //! Over the daemon -> extension direction, the paths below [`CONTROL_PREFIX`]
 //! are the channel's own; every other path is the extension's route, relayed
 //! by the daemon without the `/ext/<id>` prefix (as a nested router sees it).
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
-use crate::{CliSpec, ExtensionSkill, Manifest, UiContributions};
+use crate::{
+    Actor, ActorDisplay, BugReport, CliSpec, EntityRef, ExtensionSkill, Manifest, Operation,
+    RequestParts, ResourceKind, UiContributions,
+};
 
 pub mod host;
 
@@ -62,6 +72,11 @@ pub const HANDSHAKE_PATH: &str = "/_pdo/handshake";
 /// `POST` a [`StartRequest`]: the extension runs its `start` once, with that
 /// data folder. Asked once, after the handshake was accepted.
 pub const START_PATH: &str = "/_pdo/start";
+/// The paths of the hooks, in the daemon -> extension direction: `POST
+/// /_pdo/hook/<name>` with the hook's request as JSON, answered with the hook's
+/// answer as JSON ([`Hook::path`]). A request the extension did not declare
+/// ([`Handshake::hooks`]) is never sent.
+pub const HOOK_PREFIX: &str = "/_pdo/hook/";
 /// `GET`, in the extension -> daemon direction: who the secret names
 /// ([`WhoAmI`]).
 pub const WHOAMI_PATH: &str = "/whoami";
@@ -93,6 +108,210 @@ pub struct Handshake {
     /// lists them (they cannot depend on `start`, so they travel here).
     #[serde(default)]
     pub skills: Vec<ExtensionSkill>,
+    /// The hooks the extension implements: the daemon sends it those and no
+    /// other. `None` (an extension that declares nothing, or a kit older than
+    /// the hooks): every hook is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks: Option<Vec<Hook>>,
+}
+
+/// A hook of the [`Extension`](crate::Extension) trait that crosses the channel.
+/// `runner_provider` and `runner_transport` never do: an installed extension
+/// cannot provide a Runner. `start`, `manifest`, `routes`, `ui`, `cli` and
+/// `skills` are not hooks: the handshake and the relay carry them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hook {
+    Identify,
+    Admit,
+    DisplayName,
+    Authorize,
+    /// `on_create` and `on_create_with_data`: the kit calls the latter.
+    OnCreate,
+    ValidateCreate,
+    OnEvent,
+    NodeEnv,
+    NodePreamble,
+    SessionEnv,
+    SessionPreamble,
+    TriggerSuspension,
+    GitEnv,
+    BugReportDestinations,
+    ReceiveBugReport,
+    GuardEnded,
+}
+
+impl Hook {
+    /// Every hook of the channel.
+    pub const ALL: [Hook; 16] = [
+        Hook::Identify,
+        Hook::Admit,
+        Hook::DisplayName,
+        Hook::Authorize,
+        Hook::OnCreate,
+        Hook::ValidateCreate,
+        Hook::OnEvent,
+        Hook::NodeEnv,
+        Hook::NodePreamble,
+        Hook::SessionEnv,
+        Hook::SessionPreamble,
+        Hook::TriggerSuspension,
+        Hook::GitEnv,
+        Hook::BugReportDestinations,
+        Hook::ReceiveBugReport,
+        Hook::GuardEnded,
+    ];
+
+    /// The hook's name on the wire (`authorize`, `on_event`…).
+    pub fn name(self) -> &'static str {
+        match self {
+            Hook::Identify => "identify",
+            Hook::Admit => "admit",
+            Hook::DisplayName => "display_name",
+            Hook::Authorize => "authorize",
+            Hook::OnCreate => "on_create",
+            Hook::ValidateCreate => "validate_create",
+            Hook::OnEvent => "on_event",
+            Hook::NodeEnv => "node_env",
+            Hook::NodePreamble => "node_preamble",
+            Hook::SessionEnv => "session_env",
+            Hook::SessionPreamble => "session_preamble",
+            Hook::TriggerSuspension => "trigger_suspension",
+            Hook::GitEnv => "git_env",
+            Hook::BugReportDestinations => "bug_report_destinations",
+            Hook::ReceiveBugReport => "receive_bug_report",
+            Hook::GuardEnded => "guard_ended",
+        }
+    }
+
+    /// The path the daemon posts the hook's request to.
+    pub fn path(self) -> String {
+        format!("{HOOK_PREFIX}{}", self.name())
+    }
+
+    /// The hook whose path is `path`, if it is one.
+    pub fn from_path(path: &str) -> Option<Hook> {
+        let name = path.strip_prefix(HOOK_PREFIX)?;
+        Hook::ALL.into_iter().find(|hook| hook.name() == name)
+    }
+}
+
+/// The hooks an extension declares ([`Extension::hooks`](crate::Extension::hooks)).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HookSet(BTreeSet<Hook>);
+
+impl HookSet {
+    pub fn of(hooks: impl IntoIterator<Item = Hook>) -> Self {
+        Self(hooks.into_iter().collect())
+    }
+
+    pub fn contains(&self, hook: Hook) -> bool {
+        self.0.contains(&hook)
+    }
+
+    pub fn to_vec(&self) -> Vec<Hook> {
+        self.0.iter().copied().collect()
+    }
+}
+
+/// The head of the request `identify` and `admit` are asked about: method,
+/// URI, headers (never the body). A header whose value is not text is left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequestHead {
+    pub method: String,
+    pub uri: String,
+    pub headers: Vec<(String, String)>,
+}
+
+impl RequestHead {
+    pub fn of(parts: &RequestParts) -> Self {
+        Self {
+            method: parts.method.to_string(),
+            uri: parts.uri.to_string(),
+            headers: parts
+                .headers
+                .iter()
+                .filter_map(|(name, value)| {
+                    Some((name.to_string(), value.to_str().ok()?.to_string()))
+                })
+                .collect(),
+        }
+    }
+
+    /// The request parts the head describes, `None` when it describes none
+    /// (an invalid method, URI or header).
+    pub fn parts(&self) -> Option<RequestParts> {
+        let mut request = axum::http::Request::builder()
+            .method(self.method.as_str())
+            .uri(self.uri.as_str());
+        for (name, value) in &self.headers {
+            request = request.header(name.as_str(), value.as_str());
+        }
+        Some(request.body(()).ok()?.into_parts().0)
+    }
+}
+
+/// `display_name` and `bug_report_destinations`: the Actor asked about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActorRequest {
+    pub actor: Actor,
+}
+
+/// `display_name`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayAnswer {
+    pub display: Option<ActorDisplay>,
+}
+
+/// `authorize`: who asks to do what.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthorizeRequest {
+    pub actor: Actor,
+    pub operation: Operation,
+}
+
+/// `on_create`: the entity just created, and the value its creation carried
+/// for this extension, if any.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateRequest {
+    pub actor: Actor,
+    pub entity: EntityRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+}
+
+/// `validate_create`: the value a creation carries for this extension.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidateRequest {
+    pub actor: Actor,
+    pub kind: ResourceKind,
+    pub value: serde_json::Value,
+}
+
+/// `validate_create`'s answer: the reason it refuses, `None` when it accepts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidateAnswer {
+    pub refused: Option<String>,
+}
+
+/// `on_event`: the event, as `/ws` broadcasts it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventRequest {
+    pub event: serde_json::Value,
+}
+
+/// `node_preamble`, `session_preamble`, `trigger_suspension`: a text, or none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextAnswer {
+    pub text: Option<String>,
+}
+
+/// `receive_bug_report`: the Actor who sends, and the report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BugReportRequest {
+    pub actor: Actor,
+    pub report: BugReport,
 }
 
 /// What the daemon asks on [`START_PATH`].
@@ -145,6 +364,7 @@ mod tests {
             cli: Some(CliSpec::new("A demo")),
             routes: true,
             skills: Vec::new(),
+            hooks: None,
         };
         let wire = serde_json::to_value(&handshake).unwrap();
         assert_eq!(wire["manifest"]["id"], json!("demo"));

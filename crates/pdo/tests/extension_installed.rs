@@ -24,7 +24,7 @@ use pdo::extension_api::{ResourceKind, Verb};
 
 /// The example `name`, built by `cargo test`; built here when a runner (an
 /// archive of the test binaries) did not.
-fn example(name: &str) -> PathBuf {
+pub(crate) fn example(name: &str) -> PathBuf {
     // Next to the `pdo` binary, wherever cargo lays the profile's folder out.
     let profile = Path::new(env!("CARGO_BIN_EXE_pdo")).parent().unwrap();
     let path = profile.join("examples").join(name);
@@ -41,7 +41,7 @@ fn example(name: &str) -> PathBuf {
 /// A folder holding the executable `extension` the daemon installs: the
 /// example itself, or, with `env`, a script that sets those variables and
 /// runs it.
-fn stage(into: &Path, name: &str, example_name: &str, env: &[(&str, &str)]) -> PathBuf {
+pub(crate) fn stage(into: &Path, name: &str, example_name: &str, env: &[(&str, &str)]) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let folder = into.join(name);
     std::fs::create_dir_all(&folder).unwrap();
@@ -64,7 +64,7 @@ fn stage(into: &Path, name: &str, example_name: &str, env: &[(&str, &str)]) -> P
     folder
 }
 
-fn staging_area() -> tempfile::TempDir {
+pub(crate) fn staging_area() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
 
@@ -80,7 +80,7 @@ async fn daemon_with(extensions: Vec<Box<dyn pdo::extension_api::Extension>>) ->
 
 // ---- HTTP helpers --------------------------------------------------------
 
-async fn install(daemon: &TestDaemon, folder: &Path) -> (u16, Value) {
+pub(crate) async fn install(daemon: &TestDaemon, folder: &Path) -> (u16, Value) {
     let response = reqwest::Client::new()
         .post(format!("{}/installed-extensions", daemon.url()))
         .json(&json!({ "path": folder }))
@@ -91,7 +91,7 @@ async fn install(daemon: &TestDaemon, folder: &Path) -> (u16, Value) {
     (status, response.json().await.unwrap_or(Value::Null))
 }
 
-async fn remove(daemon: &TestDaemon, id: &str) -> u16 {
+pub(crate) async fn remove(daemon: &TestDaemon, id: &str) -> u16 {
     reqwest::Client::new()
         .delete(format!("{}/installed-extensions/{id}", daemon.url()))
         .send()
@@ -101,29 +101,29 @@ async fn remove(daemon: &TestDaemon, id: &str) -> u16 {
         .as_u16()
 }
 
-async fn get(daemon: &TestDaemon, path: &str) -> (u16, String) {
+pub(crate) async fn get(daemon: &TestDaemon, path: &str) -> (u16, String) {
     let response = reqwest::get(format!("{}{path}", daemon.url()))
         .await
         .unwrap();
     (response.status().as_u16(), response.text().await.unwrap())
 }
 
-fn json(text: &str) -> Value {
+pub(crate) fn json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"))
 }
 
-async fn extensions(daemon: &TestDaemon) -> Value {
+pub(crate) async fn extensions(daemon: &TestDaemon) -> Value {
     daemon.get_json("/installed-extensions").await
 }
 
-fn alive(pid: u64) -> bool {
+pub(crate) fn alive(pid: u64) -> bool {
     std::path::Path::new(&format!("/proc/{pid}")).exists()
         && std::fs::read_to_string(format!("/proc/{pid}/stat"))
             .map(|stat| !stat.contains(") Z "))
             .unwrap_or(false)
 }
 
-async fn eventually<F: FnMut() -> bool>(what: &str, mut check: F) {
+pub(crate) async fn eventually<F: FnMut() -> bool>(what: &str, mut check: F) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !check() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
@@ -132,7 +132,7 @@ async fn eventually<F: FnMut() -> bool>(what: &str, mut check: F) {
 }
 
 /// Wait until the first extension of the list is in `state`.
-async fn eventually_in_state(daemon: &TestDaemon, state: &str) {
+pub(crate) async fn eventually_in_state(daemon: &TestDaemon, state: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while extensions(daemon).await[0]["state"] != state {
         assert!(
@@ -675,7 +675,7 @@ async fn extensions_installed_by_a_previous_run_start_again_with_the_daemon() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_extension_that_dies_is_failed_with_its_reason_and_its_routes_say_so() {
+async fn an_extension_that_dies_is_restarted_with_its_reason_and_its_routes_say_so() {
     let daemon = daemon_with(vec![]).await;
     let area = staging_area();
     let folder = stage(
@@ -686,19 +686,23 @@ async fn an_extension_that_dies_is_failed_with_its_reason_and_its_routes_say_so(
     );
     assert_eq!(install(&daemon, &folder).await.0, 201);
 
-    eventually_in_state(&daemon, "failed").await;
+    eventually_in_state(&daemon, "restarting").await;
 
     let list = extensions(&daemon).await;
     assert!(
         list[0]["detail"].as_str().unwrap().contains("exited"),
         "{list}"
     );
+    assert_eq!(list[0]["restart"]["attempt"], 1, "{list}");
+    assert_eq!(list[0]["restart"]["max"], 5, "{list}");
     let (status, body) = get(&daemon, "/ext/fake/whoami").await;
     assert_eq!(status, 502);
     assert_eq!(json(&body)["error"], "extension_unavailable");
-    // The daemon is fine, and the extension can still be removed.
+    // The daemon is fine, and the extension can still be removed, while it
+    // waits to start again.
     assert_eq!(get(&daemon, "/runs").await.0, 200);
     assert_eq!(remove(&daemon, "fake").await, 204);
+    assert_eq!(extensions(&daemon).await, json!([]));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -792,7 +796,7 @@ async fn the_cli_installs_lists_and_removes_with_json_output() {
 // ---- the process's life is the daemon's -------------------------------------
 
 /// A free loopback port: bound, read, released.
-fn free_port() -> u16 {
+pub(crate) fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -800,9 +804,12 @@ fn free_port() -> u16 {
         .port()
 }
 
-/// A real `pdo daemon` over a fresh home, with one extension installed from
-/// `folder`; its child and the extension's process id.
-async fn real_daemon_with_extension(home: &Path, folder: &Path) -> (std::process::Child, u64) {
+/// A real `pdo daemon` over `home`, with `env` added to its environment;
+/// its child and its URL.
+pub(crate) async fn real_daemon(
+    home: &Path,
+    env: &[(&str, &str)],
+) -> (std::process::Child, String) {
     let port = free_port();
     let child = std::process::Command::new(env!("CARGO_BIN_EXE_pdo"))
         .current_dir(home)
@@ -812,6 +819,7 @@ async fn real_daemon_with_extension(home: &Path, folder: &Path) -> (std::process
         .env("PDO_PRICE_SYNC", "off")
         .env("PDO_UPDATE_CHECK", "0")
         .env("PDO_DAEMON_NO_CLEANUP", "1")
+        .envs(env.iter().copied())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -822,6 +830,13 @@ async fn real_daemon_with_extension(home: &Path, folder: &Path) -> (std::process
         assert!(Instant::now() < deadline, "the daemon did not come up");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    (child, url)
+}
+
+/// A real `pdo daemon` over a fresh home, with one extension installed from
+/// `folder`; its child and the extension's process id.
+async fn real_daemon_with_extension(home: &Path, folder: &Path) -> (std::process::Child, u64) {
+    let (child, url) = real_daemon(home, &[]).await;
     let installed = pdo_in(
         &url,
         home,

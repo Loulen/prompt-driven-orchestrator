@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use pdo_extension_api::channel::Handshake;
+use pdo_extension_api::channel::{Handshake, HookSet};
 
 use super::proxy::RemoteExtension;
 use super::refusal::Refusal;
@@ -71,6 +71,7 @@ impl ExtensionSupervisor {
             origin: Origin::File {
                 path: path.display().to_string(),
             },
+            handshake: Some(handshake.clone()),
         };
         let accepted = self.accept(&mut launched, &record, staging).await;
         match accepted {
@@ -90,7 +91,7 @@ impl ExtensionSupervisor {
     /// start it with its data folder, move it to its folder, remember it,
     /// register it.
     async fn accept(
-        self: &Arc<Self>,
+        &self,
         launched: &mut Launched,
         record: &Record,
         staging: &Path,
@@ -118,10 +119,90 @@ impl ExtensionSupervisor {
             .store
             .save(&records)
             .map_err(|e| Refusal::Disk(format!("cannot remember the installed extension: {e}")))?;
-        self.extensions
-            .add(Box::new(RemoteExtension::new(&launched.handshake, self)))
-            .map_err(|e| Refusal::Invalid(e.to_string()))?;
-        Ok(())
+        self.expose(&record.id, launched)
+    }
+
+    /// Point the hooks of `id` at the process `launched` and, the first time,
+    /// register the extension: from here the core's contexts ask it.
+    pub(super) fn expose(&self, id: &str, launched: &Launched) -> Result<(), Refusal> {
+        let hooks = self
+            .entries()
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.hooks.clone())
+            .ok_or(Refusal::Unavailable)?;
+        hooks.up(
+            launched.target.clone(),
+            launched.handshake.hooks.clone().map(HookSet::of),
+        );
+        if hooks.is_registered() {
+            return Ok(());
+        }
+        let registered = if self.extensions.contains(id) {
+            Err(Refusal::IdTaken {
+                id: id.to_string(),
+                compiled: true,
+            })
+        } else {
+            self.extensions
+                .add(Box::new(RemoteExtension::new(
+                    &launched.handshake,
+                    hooks.clone(),
+                )))
+                .map_err(|e| Refusal::Invalid(e.to_string()))
+        };
+        match registered {
+            Ok(()) => {
+                hooks.set_registered(true);
+                Ok(())
+            }
+            Err(refusal) => {
+                hooks.down();
+                Err(refusal)
+            }
+        }
+    }
+
+    /// Start `record`'s executable, check it is still that extension, tell it
+    /// to start on its data and expose it. `Ok(None)`: a gesture took the
+    /// extension over meanwhile (`generation` no longer matches) and the
+    /// process was discarded.
+    pub(super) async fn bring_up(
+        &self,
+        record: &Record,
+        generation: Option<u64>,
+    ) -> Result<Option<Launched>, Refusal> {
+        let paths = self.paths()?;
+        let mut launched = self
+            .launch(&record.id, &record.executable_path(), &record.dir)
+            .await?;
+        if !self.still(&record.id, generation) {
+            self.discard(&mut launched).await;
+            return Ok(None);
+        }
+        let outcome = async {
+            self.check_same(record, &launched.handshake)?;
+            let data_dir = paths.data_root.join(&record.id);
+            std::fs::create_dir_all(&data_dir).map_err(|e| Refusal::Disk(e.to_string()))?;
+            start(&launched.target, &data_dir).await?;
+            self.expose(&record.id, &launched)
+        }
+        .await;
+        match outcome {
+            Ok(()) => Ok(Some(launched)),
+            Err(refusal) => {
+                self.discard(&mut launched).await;
+                Err(refusal)
+            }
+        }
+    }
+
+    /// Whether `id` is still an entry, and, when `generation` is given, still
+    /// the one that generation watched.
+    fn still(&self, id: &str, generation: Option<u64>) -> bool {
+        self.entries()
+            .iter()
+            .any(|e| e.id == id && generation.is_none_or(|g| e.generation == g))
     }
 
     /// Start again an extension the previous run installed. A failure leaves
@@ -129,41 +210,23 @@ impl ExtensionSupervisor {
     /// boot tries again.
     pub(super) async fn revive(self: &Arc<Self>, record: Record) {
         let id = record.id.clone();
-        match self.revive_checked(&record).await {
-            Ok(launched) => self.finish(&id, launched, None),
+        match self.bring_up(&record, None).await {
+            Ok(Some(launched)) => self.finish(&id, launched, None),
+            Ok(None) => {}
             Err(refusal) => {
                 tracing::error!("installed extension `{id}` did not start: {refusal}");
-                self.fail(&id, refusal.to_string());
-            }
-        }
-    }
-
-    async fn revive_checked(self: &Arc<Self>, record: &Record) -> Result<Launched, Refusal> {
-        let paths = self.paths()?;
-        let mut launched = self
-            .launch(&record.id, &record.executable_path(), &record.dir)
-            .await?;
-        let outcome = async {
-            self.check_same(record, &launched.handshake)?;
-            if self.extensions.contains(&record.id) {
-                return Err(Refusal::IdTaken {
-                    id: record.id.clone(),
-                    compiled: true,
-                });
-            }
-            let data_dir = paths.data_root.join(&record.id);
-            std::fs::create_dir_all(&data_dir).map_err(|e| Refusal::Disk(e.to_string()))?;
-            start(&launched.target, &data_dir).await?;
-            self.extensions
-                .add(Box::new(RemoteExtension::new(&launched.handshake, self)))
-                .map_err(|e| Refusal::Invalid(e.to_string()))
-        }
-        .await;
-        match outcome {
-            Ok(()) => Ok(launched),
-            Err(refusal) => {
-                self.discard(&mut launched).await;
-                Err(refusal)
+                // Counted as a crash: it is tried again, with a growing delay.
+                let generation = self
+                    .entries()
+                    .iter()
+                    .find(|e| e.id == id)
+                    .map(|e| e.generation);
+                if let Some(generation) = generation {
+                    tokio::spawn(
+                        self.clone()
+                            .supervise(id, None, refusal.to_string(), generation),
+                    );
+                }
             }
         }
     }
@@ -184,7 +247,7 @@ impl ExtensionSupervisor {
     /// again, on the same data. Its entry stays registered meanwhile; its
     /// routes answer « unavailable » until it is back.
     pub async fn restart(self: &Arc<Self>, id: &str) -> Result<ExtensionView, Refusal> {
-        let (record, stop) = {
+        let (record, stop, generation) = {
             let mut entries = self.entries();
             let Some(entry) = entries.iter_mut().find(|e| e.id == id) else {
                 return Err(self.unknown(id));
@@ -194,37 +257,25 @@ impl ExtensionSupervisor {
             };
             entry.state = ExtensionState::Starting;
             entry.detail = None;
-            entry.link = None;
+            entry.target = None;
             entry.pid = None;
-            (record, entry.stop.take())
+            entry.crashes = None;
+            entry.next_try_at = None;
+            // The task that watched the old process gives way to this one.
+            entry.generation += 1;
+            entry.hooks.down();
+            (record, entry.stop.take(), entry.generation)
         };
         self.extensions.announce_changed();
         stop_process(stop).await;
-        let paths = self.paths()?;
-        let launched = match self
-            .launch(&record.id, &record.executable_path(), &record.dir)
-            .await
-        {
-            Ok(launched) => launched,
-            Err(refusal) => return self.failed(id, refusal),
-        };
-        let mut launched = launched;
-        let again = async {
-            self.check_same(&record, &launched.handshake)?;
-            let data_dir = paths.data_root.join(&record.id);
-            std::fs::create_dir_all(&data_dir).map_err(|e| Refusal::Disk(e.to_string()))?;
-            start(&launched.target, &data_dir).await
-        }
-        .await;
-        match again {
-            Ok(()) => {
+        match self.bring_up(&record, Some(generation)).await {
+            Ok(Some(launched)) => {
                 self.finish(id, launched, None);
                 Ok(self.view(id).expect("the entry is still there"))
             }
-            Err(refusal) => {
-                self.discard(&mut launched).await;
-                self.failed(id, refusal)
-            }
+            // Removed or restarted again meanwhile: that gesture answers.
+            Ok(None) => self.view(id).ok_or_else(|| self.unknown(id)),
+            Err(refusal) => self.failed(id, refusal),
         }
     }
 
@@ -238,7 +289,9 @@ impl ExtensionSupervisor {
                 return Err(self.unknown(id));
             };
             let entry = entries.remove(position);
-            (entry.stop, entry.link.map(|link| link.secret))
+            entry.hooks.down();
+            entry.hooks.set_registered(false);
+            (entry.stop, entry.target.map(|target| target.secret))
         };
         self.extensions.remove(id);
         self.withdraw_skills(id).await;

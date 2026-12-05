@@ -3,4 +3,4 @@
 /**
  * Where an extension's process stands.
  */
-export type ExtensionState = "running" | "starting" | "failed";
+export type ExtensionState = "running" | "starting" | "restarting" | "failed";

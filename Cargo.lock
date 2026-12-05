@@ -2190,10 +2190,20 @@ dependencies = [
  "axum",
  "base64",
  "pdo-extension-api",
+ "pdo-extension-macros",
  "serde",
  "serde_json",
  "tokio",
  "tower-service",
+]
+
+[[package]]
+name = "pdo-extension-macros"
+version = "0.52.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
 ]
 
 [[package]]

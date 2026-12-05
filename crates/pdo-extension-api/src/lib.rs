@@ -86,7 +86,7 @@ mod skill;
 mod ui;
 
 pub use actor::Actor;
-pub use admission::{Admission, UNAUTHENTICATED};
+pub use admission::{Admission, RequestParts, UNAUTHENTICATED};
 pub use authorization::{Authorization, Denied, GENERIC_REFUSAL, OPERATION_REFUSED};
 pub use bug_report::{BugReport, BugReportDestination, BugReportFields, BugReportSent, Screenshot};
 pub use call::{
@@ -99,7 +99,7 @@ pub use context::ExtensionContext;
 pub use display::ActorDisplay;
 pub use entity::{Attributes, EntityRef};
 pub use event::{OperationApplied, OPERATION_APPLIED};
-pub use extension::{Extension, RequestParts};
+pub use extension::Extension;
 pub use extension_event::{ExtensionEvent, EXTENSION_EVENT};
 pub use git_operation::{GitEnv, GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
 pub use host::Host;

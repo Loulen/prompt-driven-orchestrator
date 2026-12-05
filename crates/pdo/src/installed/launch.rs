@@ -11,7 +11,6 @@ use super::channel::Process;
 use super::refusal::Refusal;
 use super::store::Origin;
 use super::supervisor::{Entry, ExtensionSupervisor, Launched, Target, RESERVED_IDS};
-use super::view::ExtensionState;
 use super::wire;
 
 impl ExtensionSupervisor {
@@ -88,20 +87,15 @@ impl ExtensionSupervisor {
                 compiled: true,
             });
         }
-        entries.push(Entry {
-            id: id.clone(),
-            name: handshake.manifest.name.clone(),
-            version: handshake.manifest.version.clone(),
-            origin: Origin::File {
+        entries.push(Entry::new(
+            id,
+            &handshake.manifest.name,
+            &handshake.manifest.version,
+            Origin::File {
                 path: path.display().to_string(),
             },
-            state: ExtensionState::Starting,
-            detail: None,
-            link: None,
-            pid: None,
-            stop: None,
-            record: None,
-        });
+            None,
+        ));
         Ok(())
     }
 

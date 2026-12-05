@@ -103,9 +103,47 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   refuses, the futures answer `503`, the reads answer nothing. `runner_lost` and
   `runner_place_freed` are not carried: a Runner is provided by a compiled extension only.
 
-The hooks (`authorize`, `on_event`…) come on the same channel in the next ticket. The form of
-the channel and why is in the draft ADR « Une extension installée tourne dans son propre
-process ».
+### The hooks on the channel
+
+Every hook of the trait crosses the channel except `runner_provider` and `runner_transport` (a
+Runner is provided by a compiled extension only). The daemon posts the hook's request as JSON to
+`POST /_pdo/hook/<name>` (`pdo_extension_api::channel::Hook::path`) and reads the answer as JSON;
+`on_event` and `guard_ended` answer `204`. The request and answer types are in
+`pdo_extension_api::channel` (`AuthorizeRequest`, `CreateRequest`, `ValidateRequest`,
+`ValidateAnswer`, `EventRequest`, `TextAnswer`, `ActorRequest`, `DisplayAnswer`, `RequestHead`,
+`BugReportRequest`) and the types of the trait that cross it (`Actor`, `Operation`, `Authorization`,
+`Admission`, `NodeLaunch`, `SessionLaunch`, `GitOperation`, `GitEnv`, `GuardEnd`, `TriggerRef`,
+`BugReport`…) read and write both ways. `crates/pdo-extension-api/tests/hook_wire.rs` fixes their
+JSON form.
+
+**Declare the hooks.** The handshake carries `hooks`, the list the extension implements, and the
+daemon sends it those and no other. Put `#[pdo_extension_kit::extension]` on the block:
+
+```rust
+#[pdo_extension_kit::extension]
+impl Extension for Guard {
+    fn manifest(&self) -> Manifest { /* … */ }
+    fn authorize(&self, actor: &Actor, operation: &Operation) -> Authorization { /* … */ }
+}
+```
+
+The attribute writes `Extension::hooks` from the methods of the block (`node_env` also declares
+`session_env`, `node_preamble` also `session_preamble`, since the defaults of the second delegate
+to the first). Without it the extension declares nothing and is sent every hook; the kit says so on
+its standard error when it starts.
+
+**When it fails.** A process that is down, past its deadline, in error or answering nonsense gives
+the neutral answer: `authorize` and `validate_create` refuse, `receive_bug_report` fails, every
+other hook takes the trait's default. A hook it did not declare never refuses. The deadlines are 1 s
+for the hooks of the request path, 2 s for those of a session's launch, `on_event` and `on_create`,
+30 s for `receive_bug_report`; past one, the delay is logged with the extension's id and the
+extension answers neutral for 3 s without being asked. A process that crashes is started again after
+1 s, 2 s, 4 s, 8 s (30 s at most), and stops after 5 crashes in a row, until `Restart`. Restarting
+or removing a down extension is permitted whatever its `authorize` would say.
+
+The form of the channel and why is in
+the draft ADR « Une extension installée tourne dans son propre process », with the measured cost of a
+hook.
 
 ## The Manifest
 

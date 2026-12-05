@@ -6,38 +6,48 @@ use crate::{
     SessionLaunch, TriggerRef, UiContributions,
 };
 
-/// The head of an HTTP request, as `identify` sees it: method, URI, headers.
-/// Never the body, which a hook must not consume.
-pub type RequestParts = axum::http::request::Parts;
-
 /// A third-party module registered when the daemon starts (ADR-0081).
 ///
 /// Only [`Extension::manifest`] is required. Every hook defaults to the neutral
 /// answer: an extension that overrides nothing changes nothing.
 ///
-/// Hooks run on the daemon's request path, so they must be quick. A panic in
-/// `authorize` is a refusal; `on_event` runs off it and never slows the core.
+/// Hooks are called from the daemon's request path, so they must be quick. A
+/// panic in `authorize` is a refusal; `on_event` is called off the request path
+/// and can never slow the core down.
 ///
-/// At startup the daemon calls [`Extension::skills`] (to seed the Banque de
-/// skills), [`Extension::start`], [`Extension::routes`] and [`Extension::ui`], in that order.
+/// When the daemon starts, it calls [`Extension::skills`] once (to seed the
+/// Banque de skills, before `start`), then [`Extension::start`] once, then
+/// [`Extension::routes`] and [`Extension::ui`], before it serves anything.
 ///
-/// The daemon is not the only caller: `pdo service` builds the extensions too
-/// (ADR-0081, amendment #23) and calls only `manifest` and `authorize`, never
-/// `start` nor `skills` (see the extension API reference, « Outside the daemon »).
+/// The daemon is not the only caller. Every `pdo service` subcommand builds
+/// the binary's extensions too (ADR-0081, amendment #23): their constructors
+/// run and [`Extension::manifest`] is called. `pdo service install`,
+/// `pdo service refresh` and `pdo service uninstall` then ask
+/// [`Extension::authorize`] for the [`Actor::LocalOperator`] (`service` ×
+/// `create` / `update` / `delete`), but **never call** [`Extension::start`] nor
+/// [`Extension::skills`]: no data folder, no
+/// [`Host`], no async runtime. Only `manifest` and `authorize` are called
+/// there ([`Extension::on_event`]'s thread is started but receives nothing).
+/// Nothing tells the extension which of the two lifecycles it is in, other
+/// than that `start` has not been called.
 pub trait Extension: Send + Sync + 'static {
     /// Who this extension is.
     fn manifest(&self) -> Manifest;
 
+    /// The hooks an installed extension implements (`None`: all): see [`Hook`](crate::channel::Hook).
+    fn hooks(&self) -> Option<crate::channel::HookSet> {
+        None
+    }
+
     /// Receive what the core gives the extension (its data folder, its
-    /// [`Host`]), once, when the daemon starts. Does nothing by default.
-    ///
-    /// Only the daemon calls it, never `pdo service`: see the trait's doc.
+    /// [`Host`]), once, when the daemon starts. Does nothing by default. Only
+    /// the daemon calls it, never `pdo service`: see the trait's doc.
     fn start(&self, _context: &ExtensionContext) {}
 
     /// Identify the actor behind a request. `None` (the default) lets the next
     /// extension, then the core, decide: the local operator, or the agent of the
     /// node session the request comes from.
-    fn identify(&self, _request: &RequestParts) -> Option<Actor> {
+    fn identify(&self, _request: &crate::RequestParts) -> Option<Actor> {
         None
     }
 
@@ -52,7 +62,7 @@ pub trait Extension: Send + Sync + 'static {
     /// extension's routes included (the extension's own sign-in page and the
     /// files it needs: admit them by their path), never for the SPA's own
     /// files. Called on the request path: be quick.
-    fn admit(&self, _request: &RequestParts) -> Admission {
+    fn admit(&self, _request: &crate::RequestParts) -> Admission {
         Admission::Admit
     }
 

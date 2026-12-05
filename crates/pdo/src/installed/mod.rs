@@ -15,18 +15,27 @@
 //! - the relay (`relay.rs`): `/ext/<id>/…` resolved on each request.
 //! - the host endpoint (`host_endpoint.rs`): the extension -> daemon
 //!   direction, a caller named by its secret.
+//! - the hooks (`link.rs`, `hook_call.rs`, `proxy.rs`): each hook of the
+//!   extension API crosses the channel, with a deadline and a neutral answer
+//!   when the process gives none.
+//! - the restarts (`restart.rs`): a process that crashes is started again,
+//!   with a growing delay.
 //! - the gestures over HTTP (`http.rs`) and the state they persist
 //!   (`store.rs`).
 
 mod channel;
+mod entry;
 mod gestures;
+mod hook_call;
 mod host_calls;
 mod host_endpoint;
 pub(crate) mod http;
 mod launch;
+mod link;
 mod proxy;
 mod refusal;
 pub(crate) mod relay;
+mod restart;
 mod skill_bank;
 mod store;
 mod supervisor;

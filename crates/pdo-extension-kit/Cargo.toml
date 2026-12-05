@@ -15,6 +15,7 @@ publish = false
 
 [dependencies]
 pdo-extension-api.workspace = true
+pdo-extension-macros.workspace = true
 axum.workspace = true
 serde.workspace = true
 serde_json.workspace = true

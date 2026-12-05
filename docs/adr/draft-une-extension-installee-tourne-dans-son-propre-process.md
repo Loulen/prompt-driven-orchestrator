@@ -106,3 +106,13 @@ Il n'ouvre aucun port TCP.
 Le **kit d'extension** (`pdo-extension-kit`) écrit ce côté une fois : une extension écrite contre
 le trait Rust passe en installée en changeant son `main` pour `pdo_extension_kit::run(extension)`.
 
+## La forme d'une Release (arrêtée avec le dépôt modèle)
+
+Une Source publie, dans chaque Release GitHub et pour chaque extension `<id>` du dépôt : un
+manifeste `<id>.manifest.json`, un exécutable `<id>-<plateforme>` par plateforme du core (les
+quatre triplets de ses binaires) et le bundle d'écran `<id>-ui.js`. Les noms commencent par l'id,
+donc un dépôt peut publier plusieurs extensions ; le manifeste dit id, version, Version de contrat,
+Pouvoirs déclarés, hooks déclarés, README et le SHA-256 de chaque fichier. Le détail est dans
+`docs/reference/extension-release.md`, et le dépôt public `Loulen/pdo-extension-template` en est
+l'exemple construit et publié. Le kit s'y référence par révision git tant qu'aucun tag du core ne
+le porte.

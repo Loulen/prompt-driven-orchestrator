@@ -25,6 +25,7 @@ use reqwest::StatusCode;
 
 use crate::extension_cli::{ExtensionCliRequest, ExtensionCliResponse};
 
+mod choice;
 mod gestures;
 mod market;
 

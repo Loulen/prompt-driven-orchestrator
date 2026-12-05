@@ -40,9 +40,7 @@ import { useShellLayout } from "./useShellLayout";
 import RightPane from "./RightPane";
 import PausedFireConfirm from "./PausedFireConfirm";
 import AppSurfaces from "./AppSurfaces";
-import { updatesAvailable } from "../marketplace/model/listing";
-import { useMarketplaceStore } from "../marketplace/store/marketplaceStore";
-import { useMarketplaceSync } from "../marketplace/store/useMarketplaceSync";
+import { useMarketplaceBadge } from "../marketplace/store/useMarketplaceBadge";
 import StatusBar from "./StatusBar";
 import UpdateModals from "./UpdateModals";
 import EditorModals from "./EditorModals";
@@ -84,9 +82,7 @@ export default function App() {
   const { setChangelogOpen, setUpdateConfirmOpen } = updates;
   const surfaces = useSurfaces();
   const { openSettings, openStats } = surfaces;
-  // The Marketplace's icon counts the installed extensions that have an update.
-  useMarketplaceSync();
-  const marketplaceBadge = updatesAvailable(useMarketplaceStore((s) => s.listings));
+  const marketplaceBadge = useMarketplaceBadge();
   const { tour, showWelcome, setTourOffered, startTourById, startFullTour, noteLaunchedRun } = useAppTour(
     runs,
     runsLoaded,

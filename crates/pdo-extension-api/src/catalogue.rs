@@ -325,7 +325,7 @@ mod tests {
     fn the_core_lists_each_of_its_resources_with_a_label_and_its_verbs() {
         let core = core_resources();
         assert_eq!(core.len(), ResourceKind::CORE.len());
-        assert_eq!(core.len(), 21);
+        assert_eq!(core.len(), 22);
         for resource in &core {
             assert!(!resource.label.is_empty(), "{resource:?}");
             assert!(!resource.description.is_empty(), "{resource:?}");
@@ -378,7 +378,7 @@ mod tests {
             ));
         let bare = Manifest::new("bare", "Bare", "0.0.0");
         let catalogue = catalogue([&test, &bare]);
-        assert_eq!(catalogue.len(), 23);
+        assert_eq!(catalogue.len(), 24);
         let note = catalogue.last().unwrap();
         assert_eq!(
             serde_json::to_value(note).unwrap(),
@@ -390,8 +390,8 @@ mod tests {
                 "extension": "test",
             })
         );
-        assert_eq!(catalogue[21].resource, "test/folder");
-        assert_eq!(catalogue[21].description, "The folders");
+        assert_eq!(catalogue[22].resource, "test/folder");
+        assert_eq!(catalogue[22].description, "The folders");
         assert_eq!(
             serde_json::to_value(&catalogue[0]).unwrap()["extension"],
             serde_json::Value::Null

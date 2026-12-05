@@ -24,7 +24,7 @@ use crate::contexts::{self, ContextResources};
 use crate::extensions;
 use crate::identify::with_identify;
 use crate::installed::{self, ExtensionSupervisor};
-use crate::marketplace::{self, GithubClient, Marketplace};
+use crate::marketplace::{self, Marketplace};
 
 /// How to start a daemon.
 pub struct Config {
@@ -307,12 +307,7 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
     // the boot that starts the ones of the previous run again.
     let supervisor = Arc::new(ExtensionSupervisor::new(extensions.clone()));
     let booted = supervisor.clone();
-    // The Sources the Marketplace reads, and the install of what they publish
-    // (CORE-456).
-    let market = Arc::new(Marketplace::new(
-        supervisor.clone(),
-        GithubClient::from_env(),
-    ));
+    let market = Arc::new(Marketplace::from_env(supervisor.clone()));
     let market_booted = market.clone();
     RouterLayer::new(move |router| {
         let router = extensions::mount(router, &extensions, &supervisor);
@@ -336,10 +331,7 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
             extensions_data_root(&resources),
             extension_bin_root_of(resources.home_root.as_deref(), &resources.repo_root),
         );
-        market_booted.boot(extension_sources_root_of(
-            resources.home_root.as_deref(),
-            &resources.repo_root,
-        ));
+        market_booted.boot(resources.home_root.as_deref(), &resources.repo_root);
         // API 0.11: an extension's `Host::project_name` reads the names the
         // workspace context keeps current.
         started.serve_project_names(resources.project_names.clone());
@@ -393,18 +385,6 @@ pub(crate) fn extension_bin_root_of(
         .unwrap_or(repo_root)
         .join(".pdo")
         .join("extension-bin")
-}
-
-/// Where the Sources d'extensions and the tokens of the private ones are
-/// kept: `.pdo/extension-sources`, apart from the executables and the data.
-pub(crate) fn extension_sources_root_of(
-    home_root: Option<&std::path::Path>,
-    repo_root: &std::path::Path,
-) -> PathBuf {
-    home_root
-        .unwrap_or(repo_root)
-        .join(".pdo")
-        .join("extension-sources")
 }
 
 /// The extensions' data folder: `.pdo/extensions` under the home, else under

@@ -6,6 +6,14 @@ Le **mode Chat** laisse l'agent placer dans son message des éléments d'interfa
 
 Le but est de ne pas réinventer le parseur, la validation et la génération du prompt à partir du catalogue, et d'accepter une dépendance (MIT) pour cela.
 
+## Chaque composant a aussi son Artefact live
+
+Un composant ne s'affiche que dans le mode Chat. Le skill demande donc à l'agent de publier aussi chaque composant comme **Artefact live** (la même description OpenUI, rendue par le même catalogue dans la vue du Run), pour que la personne en mode Canvas le voie. C'est une consigne du skill, jamais une exigence : ADR-0089 garde l'Artefact live hors du contrat d'un Node.
+
+## Le skill est livré à tous les nœuds agents
+
+Le skill est court (« pour expliquer quelque chose à la personne, préfère un composant injecté ; chaque composant a aussi son Artefact live ») et livré à tous les nœuds agents, sans opt-in : l'agent doit connaître la syntaxe pour qu'un composant apparaisse sans réglage. Le coût en contexte reste borné par sa brièveté ; la gamme exacte est fixée par le spike.
+
 ## Le spike décide
 
 Nous n'avons pas pu vérifier la grammaire, la gestion des actions et les charts d'OpenUI ; les gains de tokens publiés viennent du vendeur. Le premier ticket prouve, sur les quatre composants avec nos tokens de design et un vrai agent, que (1) le rendu tient, (2) l'agent écrit la syntaxe de façon fiable à partir d'un skill, (3) un bloc invalide ou partiel dégrade en texte sans casser le fil. S'il échoue sur l'un des trois, on bascule sur la spec JSON ci-dessous et l'on réécrit cet ADR.
@@ -21,5 +29,5 @@ Nous n'avons pas pu vérifier la grammaire, la gestion des actions et les charts
 ## Conséquences
 
 - Le rendu est dérivé du Transcript à la lecture, rien de plus à stocker ; un harnais dont PDO ne lit pas le transcript n'a pas de composants injectés.
-- Un skill seedé enseigne la syntaxe aux agents ; il se livre comme `pdo-interactive`.
+- Un skill seedé et verrouillé enseigne la syntaxe, livré à tous les nœuds agents (pas un Skill de toggle).
 - Une dépendance externe s'ajoute au frontend, à surveiller (versions, licence).

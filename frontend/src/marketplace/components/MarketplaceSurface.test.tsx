@@ -1,0 +1,221 @@
+/**
+ * The Marketplace surface: the list of what the Sources publish, its search
+ * and tabs, the detail of one extension, the install confirmation, the rights
+ * of the caller, and the silence about an unreadable Source.
+ */
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Decision } from "../../shared/authorization/api";
+import { listing, source, version } from "../testing";
+
+vi.mock("../../shared/authorization/api", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  askAuthorization: vi.fn(),
+}));
+vi.mock("../api/marketplace", () => ({
+  fetchMarketplace: vi.fn(),
+  fetchReadme: vi.fn(),
+  installFromSource: vi.fn(),
+}));
+vi.mock("../api/sources", () => ({
+  fetchSources: vi.fn(),
+  addSource: vi.fn(),
+  removeSource: vi.fn(),
+  replaceSourceToken: vi.fn(),
+  refreshSource: vi.fn(),
+  refreshSources: vi.fn(),
+}));
+vi.mock("../../settings/api/installedExtensions", () => ({
+  fetchInstalledExtensions: vi.fn(async () => []),
+  installExtensionFromFile: vi.fn(),
+  restartExtension: vi.fn(),
+  removeExtension: vi.fn(),
+}));
+
+const { askAuthorization } = await import("../../shared/authorization/api");
+const market = await import("../api/marketplace");
+const sourcesApi = await import("../api/sources");
+const { useMarketplaceStore } = await import("../store/marketplaceStore");
+const { useSourcesStore } = await import("../store/sourcesStore");
+const { default: MarketplaceSurface } = await import("./MarketplaceSurface");
+
+const NO_BUILD = {
+  kind: "platform" as const,
+  short: "No build for this platform",
+  reason: "this release has no executable for x86_64-unknown-linux-gnu",
+};
+
+const LISTINGS = [
+  listing({
+    id: "demo",
+    siblings: [{ id: "other", name: "Other" }],
+    versions: [version({ version: "0.2.0", capabilities: ["add screens", "read events"] }), version({ version: "0.1.0" })],
+  }),
+  listing({ id: "other", name: "Other", versions: [version({ version: "1.0.0", compatible: false, incompatibility: NO_BUILD })] }),
+  listing({ id: "kept", installed: { version: "0.3.0", state: "running", update_available: "0.4.0" } }),
+];
+
+function answer(refusal?: string) {
+  vi.mocked(askAuthorization).mockImplementation(async (questions) =>
+    questions.map((): Decision => (refusal ? { decision: "deny", reason: "the rules", sentence: refusal } : { decision: "allow" })),
+  );
+}
+
+function renderSurface(props: Partial<React.ComponentProps<typeof MarketplaceSurface>> = {}) {
+  const onClose = vi.fn();
+  render(<MarketplaceSurface open onClose={onClose} onOpenSettings={vi.fn()} {...props} />);
+  return { onClose };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useMarketplaceStore.setState({ listings: null, error: null });
+  useSourcesStore.setState({ sources: null, error: null });
+  answer();
+  vi.mocked(market.fetchMarketplace).mockResolvedValue(LISTINGS);
+  vi.mocked(market.fetchReadme).mockResolvedValue({ markdown: "# Demo readme", own: true, published: 1 });
+  vi.mocked(sourcesApi.fetchSources).mockResolvedValue([source({ repo: "acme/tools" })]);
+});
+
+describe("the list", () => {
+  it("lists every extension the Sources publish on Discover, with its Source and version", async () => {
+    renderSurface();
+    const row = await screen.findByTestId("marketplace-row-demo");
+    expect(within(row).getByText("Demo")).toBeInTheDocument();
+    expect(within(row).getByText("0.2.0")).toBeInTheDocument();
+    expect(within(row).getByText("acme/tools")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Install" })).toBeInTheDocument();
+    expect(screen.getByTestId("marketplace-row-kept")).toBeInTheDocument();
+  });
+
+  it("names the update in the Installed tab and lists only installed extensions there", async () => {
+    renderSurface();
+    await screen.findByTestId("marketplace-row-demo");
+    await userEvent.click(screen.getByRole("radio", { name: "Installed · 1 update" }));
+    expect(screen.queryByTestId("marketplace-row-demo")).not.toBeInTheDocument();
+    const kept = screen.getByTestId("marketplace-row-kept");
+    expect(within(kept).getByText("0.3.0")).toBeInTheDocument();
+    expect(screen.getByTestId("marketplace-update-kept")).toHaveTextContent("Update available");
+    expect(within(kept).queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
+  });
+
+  it("shows why a version cannot be installed instead of the Install button", async () => {
+    renderSurface();
+    const row = await screen.findByTestId("marketplace-row-other");
+    expect(within(row).getByTestId("marketplace-why-other")).toHaveTextContent("No build for this platform");
+    expect(within(row).queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
+  });
+
+  it("opens the search with the magnifier, filters, and Escape clears and closes it", async () => {
+    renderSurface();
+    await screen.findByTestId("marketplace-row-demo");
+    expect(screen.queryByRole("textbox", { name: "Search extensions" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    const field = screen.getByRole("textbox", { name: "Search extensions" });
+    expect(field).toHaveFocus();
+    await userEvent.type(field, "kept");
+    expect(screen.queryByTestId("marketplace-row-demo")).not.toBeInTheDocument();
+    expect(screen.getByTestId("marketplace-row-kept")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: "Search extensions" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("marketplace-row-demo")).toBeInTheDocument();
+  });
+
+  it("offers the menu's gestures", async () => {
+    renderSurface();
+    await screen.findByTestId("marketplace-row-demo");
+    await userEvent.click(screen.getByRole("button", { name: "Marketplace actions" }));
+    for (const name of ["Add a Source…", /^Manage Sources/, "Read Sources again", "Install from a file…"]) {
+      expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
+    }
+  });
+});
+
+describe("the detail", () => {
+  it("shows the selected extension with its tabs, its capabilities and its siblings", async () => {
+    renderSurface();
+    const detail = await screen.findByTestId("marketplace-detail");
+    expect(within(detail).getByRole("heading", { name: "Demo" })).toBeInTheDocument();
+    expect(within(detail).getByRole("button", { name: "Install 0.2.0" })).toBeInTheDocument();
+    expect(await within(detail).findByTestId("marketplace-readme")).toHaveTextContent("Demo readme");
+    expect(within(screen.getByTestId("marketplace-siblings")).getByRole("button", { name: "Other" })).toBeInTheDocument();
+    await userEvent.click(within(detail).getByRole("tab", { name: /Capabilities/ }));
+    expect(screen.getByTestId("marketplace-capabilities")).toHaveTextContent("add screens");
+    await userEvent.click(within(detail).getByRole("tab", { name: /Versions/ }));
+    expect(screen.getByTestId("marketplace-version-0.1.0")).toHaveTextContent("Compatible");
+  });
+
+  it("says when the README is the repository's", async () => {
+    vi.mocked(market.fetchReadme).mockResolvedValue({ markdown: "# repo", own: false, published: 3 });
+    renderSurface();
+    expect(await screen.findByTestId("marketplace-readme-caption")).toHaveTextContent(
+      "Demo has no README of its own: this is the README of acme/tools, which publishes 3 extensions.",
+    );
+  });
+
+  it("selects a sibling extension", async () => {
+    renderSurface();
+    await userEvent.click(await within(await screen.findByTestId("marketplace-siblings")).findByRole("button", { name: "Other" }));
+    expect(within(screen.getByTestId("marketplace-detail")).getByRole("heading", { name: "Other" })).toBeInTheDocument();
+  });
+});
+
+describe("the install", () => {
+  it("shows the capabilities before the confirmation and sends it with the chosen version", async () => {
+    vi.mocked(market.installFromSource).mockResolvedValue({
+      id: "demo", name: "Demo", version: "0.2.0", kind: "installed", state: "running", source: "acme/tools",
+    });
+    renderSurface();
+    await userEvent.click(await within(await screen.findByTestId("marketplace-row-demo")).findByRole("button", { name: "Install" }));
+    const modal = await screen.findByTestId("marketplace-install-modal");
+    expect(within(modal).getByText("Capabilities of Demo:")).toBeInTheDocument();
+    expect(within(modal).getByTestId("marketplace-capabilities")).toHaveTextContent("read events");
+    expect(market.installFromSource).not.toHaveBeenCalled();
+    await userEvent.click(within(modal).getByRole("button", { name: "Install 0.2.0" }));
+    await waitFor(() => expect(market.installFromSource).toHaveBeenCalledWith("acme/tools", "demo", "0.2.0"));
+    await waitFor(() => expect(screen.queryByTestId("marketplace-install-modal")).not.toBeInTheDocument());
+  });
+
+  it("keeps the dialog open and says why when the install is refused", async () => {
+    vi.mocked(market.installFromSource).mockRejectedValue(new Error("The download does not match the manifest."));
+    renderSurface();
+    await userEvent.click(await within(await screen.findByTestId("marketplace-row-demo")).findByRole("button", { name: "Install" }));
+    const modal = await screen.findByTestId("marketplace-install-modal");
+    await userEvent.click(within(modal).getByRole("button", { name: "Install 0.2.0" }));
+    expect(await within(modal).findByText("The download does not match the manifest.")).toBeInTheDocument();
+  });
+});
+
+describe("the rights", () => {
+  it("greys the install with the reason and opens nothing", async () => {
+    answer("You can't install extensions. Ask an administrator.");
+    renderSurface();
+    const button = await within(await screen.findByTestId("marketplace-row-demo")).findByRole("button", { name: "Install" });
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+    await userEvent.click(button);
+    expect(screen.queryByTestId("marketplace-install-modal")).not.toBeInTheDocument();
+    expect(screen.getByTestId("marketplace-row-demo")).toBeInTheDocument();
+  });
+});
+
+describe("an unreadable Source", () => {
+  it("is not said in the Marketplace, which keeps the other Sources' extensions", async () => {
+    vi.mocked(sourcesApi.fetchSources).mockResolvedValue([
+      source({ repo: "acme/tools" }),
+      source({ repo: "acme/private", access: "private", error: "GitHub refused the token (401)" }),
+    ]);
+    renderSurface();
+    expect(await screen.findByTestId("marketplace-row-demo")).toBeInTheDocument();
+    await waitFor(() => expect(sourcesApi.fetchSources).toHaveBeenCalled());
+    expect(screen.queryByText(/refused the token/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/acme\/private/)).not.toBeInTheDocument();
+  });
+});
+
+describe("the surface", () => {
+  it("is not rendered while closed", () => {
+    render(<MarketplaceSurface open={false} onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    expect(screen.queryByTestId("marketplace-surface")).not.toBeInTheDocument();
+  });
+});

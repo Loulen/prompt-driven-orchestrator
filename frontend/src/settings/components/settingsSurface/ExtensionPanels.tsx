@@ -10,6 +10,7 @@ import {
 } from "../../../shared/extensions/catalogue";
 import { openPage } from "../../../shared/extensions/deepLink";
 import InstalledSection from "../installed/InstalledSection";
+import SourcesSection from "../sources/SourcesSection";
 import { PageContext } from "./search";
 import Section from "./Section";
 
@@ -25,6 +26,7 @@ export default function ExtensionPanels({
   navSlot,
   onOpenPage,
   onOpenScreen,
+  onOpenMarketplace,
 }: {
   active: boolean;
   navSlot?: HTMLElement | null;
@@ -32,6 +34,8 @@ export default function ExtensionPanels({
   onOpenPage: (key: string) => void;
   /** Leave the Settings for an extension's own screen (the toast's « Open »). */
   onOpenScreen: () => void;
+  /** « Open in the Marketplace » on a row of Installed. */
+  onOpenMarketplace?: (selection: { source: string; id: string }) => void;
 }) {
   const panels = useSettingsPanels();
   const pages = useSettingsPages();
@@ -72,6 +76,17 @@ export default function ExtensionPanels({
             >
               <span className="set-nav__label">Installed</span>
             </button>
+            <button
+              type="button"
+              className="set-nav__item"
+              onClick={() =>
+                document
+                  .getElementById("settings-section-sources")
+                  ?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+              }
+            >
+              <span className="set-nav__label">Sources</span>
+            </button>
             {panels.map(({ key, contribution }) => (
               <button
                 key={key}
@@ -98,7 +113,9 @@ export default function ExtensionPanels({
               pages={pages.map((item) => ({ extensionId: item.extension.id, key: item.key }))}
               onOpenPage={onOpenPage}
               onOpenExtension={openScreen}
+              onOpenMarketplace={onOpenMarketplace}
             />
+            <SourcesSection active={active} />
             {panels.map(({ key, contribution, extension, Component }) => (
               <div key={key} data-testid={`extension-settings-${key}`}>
                 <Section

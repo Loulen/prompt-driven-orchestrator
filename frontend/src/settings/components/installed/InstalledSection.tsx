@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Download, FileUp, Lock, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { Download, FileUp, Lock, MoreHorizontal, RefreshCw, Store, Trash2 } from "lucide-react";
 import { IconButton, Menu, StatusIcon, TextTooltip, avatarHue, toast } from "../../../shared/ui/kit";
 import type { ExtensionView } from "../../../shared/generated/ExtensionView";
 import { useRefusals } from "../../../shared/authorization/useRefusals";
@@ -37,6 +37,7 @@ export default function InstalledSection({
   pages,
   onOpenPage,
   onOpenExtension,
+  onOpenMarketplace,
 }: {
   active: boolean;
   /** The settings pages the extensions declare: a cog leads to the one of its row. */
@@ -44,6 +45,8 @@ export default function InstalledSection({
   onOpenPage: (key: string) => void;
   /** The extension's own screen, when it has one (the toast's « Open »). */
   onOpenExtension?: (id: string) => void;
+  /** « Open in the Marketplace » on a row installed from a Source. */
+  onOpenMarketplace?: (selection: { source: string; id: string }) => void;
 }) {
   const { extensions, error, refresh } = useInstalledExtensions(active);
   const [installing, setInstalling] = useState(false);
@@ -122,6 +125,15 @@ export default function InstalledSection({
                     label={`${extension.name} actions`}
                     align="end"
                     entries={[
+                      ...(onOpenMarketplace && fromSource(extension)
+                        ? [
+                            {
+                              label: "Open in the Marketplace",
+                              icon: Store,
+                              onSelect: () => onOpenMarketplace({ source: extension.source, id: extension.id }),
+                            },
+                          ]
+                        : []),
                       {
                         label: "Restart",
                         icon: RefreshCw,
@@ -171,6 +183,11 @@ export default function InstalledSection({
       )}
     </Section>
   );
+}
+
+/** Whether the extension was installed from a Source (its `source` names the repository). */
+function fromSource(extension: ExtensionView): boolean {
+  return extension.kind === "installed" && /^[^/\s]+\/[^/\s]+$/.test(extension.source);
 }
 
 /** « in 2 s », or « in under a second »: the wait before the next try. */

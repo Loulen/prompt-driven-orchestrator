@@ -83,13 +83,13 @@ const ARROW_TARGET_OWNERS = [
 /**
  * Surfaces that own ← / → **while they are up**, wherever the focus is: an open
  * menu, dropdown or combobox list walks its options with them, and the artifact
- * viewer and the image lightbox page through files and iterations, on `window`,
+ * viewer and the Visionneuse page through files and iterations, on `window`,
  * so the tour could not tell their keystroke from its own. Open popups only: a
  * list that is always on screen (the Stats master list) keeps its arrows through
  * the focus, above, and leaves them to the tour otherwise.
  */
 const ARROW_OWNERS =
-  '[role="menu"], .d-pop, [data-slot="dropdown-menu-content"], .art-scrim, [data-testid="image-lightbox"]';
+  '[role="menu"], .d-pop, [data-slot="dropdown-menu-content"], .art-scrim, [data-testid="viewer"]';
 
 /**
  * What the arrows press right now, read from the latest view by the listener:

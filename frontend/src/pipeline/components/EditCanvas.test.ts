@@ -281,7 +281,7 @@ describe("deriveEditNodes — start/end green-on-complete flag (issue #105, inli
   });
 
   // The Start card of a Run's canvas carries no input images: they stay in the
-  // Start inspector (thumbnails and lightbox).
+  // Start inspector (thumbnails and Visionneuse).
   it("leaves the run's input images off the start node data", () => {
     const run: RunState = {
       ...makeRunState({}),

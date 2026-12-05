@@ -397,8 +397,8 @@ describe("MarkdownArtifactModal", () => {
     });
   });
 
-  describe("image lightbox", () => {
-    it("opens the lightbox when a gallery image is clicked", () => {
+  describe("Visionneuse", () => {
+    it("opens the Visionneuse when a gallery image is clicked", () => {
       render(
         <MarkdownArtifactModal
           runId="run-1"
@@ -415,16 +415,66 @@ describe("MarkdownArtifactModal", () => {
         />,
       );
 
-      expect(screen.queryByTestId("image-lightbox")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId("gallery-image-1"));
 
-      expect(screen.getByTestId("image-lightbox")).toBeInTheDocument();
-      expect(screen.getByTestId("lightbox-image").getAttribute("src")).toContain(
+      expect(screen.getByTestId("viewer")).toBeInTheDocument();
+      expect(screen.getByTestId("viewer-image").getAttribute("src")).toContain(
         "b.jpg",
       );
+      // The image_list keeps its own series, opened at the clicked image.
+      expect(screen.getByTestId("viewer-counter").textContent).toBe("2 of 2");
+      fireEvent.keyDown(window, { key: "ArrowLeft" });
+      expect(screen.getByTestId("viewer-image").getAttribute("src")).toContain("a.png");
     });
 
-    it("opens the lightbox when the single image viewer is clicked", () => {
+    it("gives the focus back to the gallery image that opened the Visionneuse", () => {
+      render(
+        <MarkdownArtifactModal
+          runId="run-1"
+          portName="diagrams"
+          portType="image_list"
+          source={{
+            kind: "static",
+            files: [
+              makeFile("artifacts/node/iter-1/diagrams/a.png"),
+              makeFile("artifacts/node/iter-1/diagrams/b.jpg"),
+            ],
+          }}
+          onClose={() => {}}
+        />,
+      );
+
+      const opener = screen.getByRole("button", { name: "Open b.jpg" });
+      opener.focus();
+      fireEvent.click(opener);
+      expect(screen.getByTestId("viewer-counter").textContent).toBe("2 of 2");
+      fireEvent.keyDown(window, { key: "Escape" });
+
+      expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it("gives the focus back to the single image that opened the Visionneuse", () => {
+      render(
+        <MarkdownArtifactModal
+          runId="run-1"
+          portName="screenshot"
+          portType="image"
+          source={{ kind: "static", files: [makeFile("artifacts/node/iter-1/screenshot/capture.png")] }}
+          onClose={() => {}}
+        />,
+      );
+
+      const opener = screen.getByRole("button", { name: "Open capture.png" });
+      opener.focus();
+      fireEvent.click(opener);
+      fireEvent.keyDown(window, { key: "Escape" });
+
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it("opens the Visionneuse when the single image viewer is clicked", () => {
       render(
         <MarkdownArtifactModal
           runId="run-1"
@@ -437,13 +487,13 @@ describe("MarkdownArtifactModal", () => {
 
       fireEvent.click(screen.getByTestId("image-viewer-img"));
 
-      expect(screen.getByTestId("image-lightbox")).toBeInTheDocument();
-      expect(screen.getByTestId("lightbox-image").getAttribute("src")).toContain(
+      expect(screen.getByTestId("viewer")).toBeInTheDocument();
+      expect(screen.getByTestId("viewer-image").getAttribute("src")).toContain(
         "capture.png",
       );
     });
 
-    it("Escape closes the lightbox without closing the modal", () => {
+    it("Escape closes the Visionneuse without closing the modal", () => {
       const onClose = vi.fn();
       render(
         <MarkdownArtifactModal
@@ -456,17 +506,17 @@ describe("MarkdownArtifactModal", () => {
       );
 
       fireEvent.click(screen.getByTestId("image-viewer-img"));
-      expect(screen.getByTestId("image-lightbox")).toBeInTheDocument();
+      expect(screen.getByTestId("viewer")).toBeInTheDocument();
 
       fireEvent.keyDown(window, { key: "Escape" });
 
-      expect(screen.queryByTestId("image-lightbox")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
       // The underlying modal must stay open.
       expect(onClose).not.toHaveBeenCalled();
       expect(screen.getByTestId("image-viewer")).toBeInTheDocument();
     });
 
-    it("Escape closes the modal when no lightbox is open", () => {
+    it("Escape closes the modal when no Visionneuse is open", () => {
       const onClose = vi.fn();
       render(
         <MarkdownArtifactModal

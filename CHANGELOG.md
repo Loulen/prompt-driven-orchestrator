@@ -14,6 +14,29 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.119.0
+
+- A mermaid diagram of a markdown output opens large: Expand, last in its block's bar, opens it in
+  the viewer, fitted, redrawn from its source as a vector in the current Theme and mode (sharp at
+  any zoom) on a card, with the same zoom, pan and closing as an image. The images and diagrams of
+  a markdown output form one series in the order of the document: Expand on a diagram or a click
+  on an image opens the viewer on it, ‹ › and ← → go through the others, "N of M" counts them
+  (two identical ones stay two). An invalid diagram has no Expand and is left out of the series.
+- A mermaid diagram of a markdown output zooms in place: its block keeps the diagram's natural
+  height, capped at 420 px, and opens fitted (a small diagram stays at its natural size). Ctrl +
+  wheel or a pinch zooms toward the pointer without zooming the page, a drag pans, and a bar shown
+  on hover or keyboard focus holds Fit, Zoom in and Zoom out; zoom out stops at the fitted view,
+  zoom in at 4 ×. The wheel alone still scrolls the document and shows, for a moment, "Pinch or
+  Ctrl + scroll to zoom". An invalid diagram stays raw code, with no bar.
+- The image lightbox becomes a zoomable viewer: an image opened large (an `image` / `image_list`
+  output, a node's thumbnails, the Start's input images, an image of a markdown output) zooms with
+  the wheel or a pinch toward the pointer, without zooming the page, and pans by dragging anywhere.
+  A bar at the bottom holds Zoom out, the zoom in % of the natural size, Zoom in, Fit and "N of M".
+  It opens fitted to the screen within a 48 px margin, never past the image's natural size, at any
+  UI scale (100 % is one screen pixel per image pixel), and comes back fitted on every change of
+  image; zoom out stops at the fitted view, zoom in at 8 ×. **Breaking** (behaviour): a click on the image no longer closes it; Escape, ✕ or
+  a click on the backdrop made without dragging do, and the focus goes back to the opener (the images
+  of an `image` / `image_list` output and of a markdown output are now buttons, reachable with Tab).
 ## 2.118.0
 
 - New Run closes as soon as a Run on a provided Runner is assigned. Its row in the Runs list says

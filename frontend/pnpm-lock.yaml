@@ -29,6 +29,9 @@ importers:
       '@xyflow/react':
         specifier: ^12.10.2
         version: 12.10.2(@types/react@19.2.14)(immer@11.1.15)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@xyflow/system':
+        specifier: 0.0.76
+        version: 0.0.76
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1

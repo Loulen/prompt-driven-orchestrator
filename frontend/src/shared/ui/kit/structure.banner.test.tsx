@@ -41,6 +41,19 @@ describe("Banner", () => {
     expect(screen.getByTestId("reason")).toHaveTextContent("The whole reason");
   });
 
+  it("draws a progress bar: a share done, or indeterminate while nobody says how far", () => {
+    const { rerender } = render(<Banner tone="skipped" title="Preparing" progress={0.42} progressLabel="Cloning" />);
+    const bar = screen.getByRole("progressbar", { name: "Cloning" });
+    expect(bar).toHaveAttribute("aria-valuenow", "42");
+    expect(bar).not.toHaveAttribute("data-indeterminate");
+    rerender(<Banner tone="skipped" title="Preparing" progress="indeterminate" />);
+    const sweeping = screen.getByRole("progressbar", { name: "Preparing" });
+    expect(sweeping).toHaveAttribute("data-indeterminate", "true");
+    expect(sweeping).not.toHaveAttribute("aria-valuenow");
+    rerender(<Banner tone="skipped" title="Preparing" />);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
   it("kit.css wraps the title and the text under data-wrap, at body weight, with tokens", () => {
     const title = rule(".d-banner[data-wrap] .d-banner__title");
     expect(title).toMatch(/white-space:\s*normal/);

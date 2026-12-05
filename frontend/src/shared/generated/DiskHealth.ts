@@ -3,15 +3,17 @@ import type { DiskFilesystem } from "./DiskFilesystem";
 import type { DiskLevel } from "./DiskLevel";
 import type { DiskThresholds } from "./DiskThresholds";
 import type { RunFootprint } from "./RunFootprint";
+import type { RunnerDiskHealth } from "./RunnerDiskHealth";
 
 /**
  * `GET /disk/health`. An actor who may not update the instance settings (a
  * non-administrator) gets the reduced form: `level`, `thresholds` and
- * `measured_at`, no `filesystems` and no `runs`.
+ * `measured_at`, no `filesystems`, no `runs` and no `runners`.
  */
 export type DiskHealth = { 
 /**
- * The worst level of the filesystems; `ok` with none.
+ * The worst level of the filesystems of every Runner (the daemon's and
+ * each provided Runner's); `ok` with none.
  */
 level: DiskLevel, thresholds: DiskThresholds, 
 /**
@@ -29,4 +31,10 @@ runs?: Array<RunFootprint>,
  * ISO instant of the last measurement of the footprints; `null` before
  * the first.
  */
-measured_at: string | null, };
+measured_at: string | null, 
+/**
+ * The disk of every Runner: the embedded one first (the daemon's disk,
+ * the same figures as `filesystems` and `runs`), then each provided
+ * Runner this daemon reached, by name. Absent in the reduced form.
+ */
+runners?: Array<RunnerDiskHealth>, };

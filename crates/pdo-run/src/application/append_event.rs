@@ -92,9 +92,10 @@ impl AppendEvent {
 
     /// Keep the names (API 0.37) and the worktree (API 0.38) an extension
     /// reads up to date with the Résumé of a Run that started, was renamed or
-    /// archived, before anyone hears of it. A Résumé that cannot be read
-    /// forgets them: the caller shows the ids rather than a stale name, and
-    /// finds no worktree rather than one that was archived.
+    /// archived (an archived Run keeps its names, 0.48), before anyone hears
+    /// of it. A Résumé that cannot be read forgets them: the caller shows the
+    /// ids rather than a stale name, and finds no worktree rather than one
+    /// that was archived.
     async fn refresh_run_books(&self, event: &Event) {
         if !matches!(
             event.kind,

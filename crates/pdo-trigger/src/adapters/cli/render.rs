@@ -79,9 +79,12 @@ pub(super) fn show_text(trigger: &Value) -> String {
     out
 }
 
-/// Whether a fire's answer is an error, not an honest skip: the CLI then exits 1.
+/// Whether a fire's answer is an error or a refused Run, not an honest skip: the
+/// CLI then exits 1.
 pub(super) fn fire_failed(answer: &Value) -> bool {
-    answer["outcome"] == "error" || answer["outcome"] == "guard-error"
+    answer["outcome"] == "error"
+        || answer["outcome"] == "guard-error"
+        || answer["outcome"] == "refused"
 }
 
 pub(super) fn fire_line(id: &str, answer: &Value) -> String {

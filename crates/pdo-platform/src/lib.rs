@@ -141,6 +141,7 @@ impl Platform {
             place_older_pages: PlaceOlderPages::new(page_mounts.clone(), runs.clone()),
             unmount_page: UnmountPage::new(
                 page_mounts.clone(),
+                page_files.clone(),
                 runs,
                 record_audit.clone(),
                 extensions.clone(),
@@ -148,8 +149,8 @@ impl Platform {
                 place_page_mount.clone(),
             ),
             place_page_mount,
-            read_pages: ReadPages::new(page_mounts.clone(), page_files, extensions.clone()),
-            release_run_pages: ReleaseRunPages::new(page_mounts.clone(), lock),
+            read_pages: ReadPages::new(page_mounts.clone(), page_files.clone(), extensions.clone()),
+            release_run_pages: ReleaseRunPages::new(page_mounts.clone(), page_files, lock),
             record_audit,
             list_audit: ListAudit::new(audit.clone(), extensions.clone()),
             check_for_update: CheckForUpdate::new(context.clone(), extensions.clone()),

@@ -13,7 +13,8 @@
 //! - `404` `{"error": "extension_not_found" | "cli_not_found", "message", "id"}`:
 //!   no extension `<id>`, or one without a command line (`pdo ext` exits
 //!   [`EXIT_NO_CLI`](pdo_extension_api::EXIT_NO_CLI));
-//! - `400` `{"error": "bad_request"}`: a standard input that is not base64;
+//! - `400` `{"error": "bad_request"}`: a standard input that is not base64,
+//!   a file sent that cannot be kept;
 //! - `500` `{"error": "extension_failed"}`: the extension panicked.
 //!
 //! The bytes travel in base64 (standard alphabet, padded): standard input and
@@ -29,6 +30,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use pdo_extension_api::{CliInvocation, CliSpec};
 use pdo_kernel::extension_host::Extensions;
+use pdo_kernel::sent_files::{self, normalized, SentFile};
 use pdo_kernel::Actor;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -47,6 +49,12 @@ pub struct ExtensionCliRequest {
     #[serde(default)]
     #[ts(optional)]
     pub cwd: Option<String>,
+    /// The files the arguments name, sent by a caller whose disk the daemon
+    /// does not share (a node on a Runner): each under its absolute path
+    /// there. The extension reads them from a copy on the daemon's side.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(skip)]
+    pub files: Vec<SentFile>,
 }
 
 /// The extension's answer: its exit code, its standard output and error in
@@ -102,12 +110,28 @@ pub(crate) async fn run(
             return error(StatusCode::BAD_REQUEST, "bad_request", message, &id);
         }
     };
-    let mut invocation = CliInvocation::new(request.args, stdin, actor);
-    if let Some(cwd) = request.cwd {
+    let (mut args, mut cwd) = (request.args, request.cwd);
+    // Kept until the extension answered: the copy of the files sent.
+    let files = request.files;
+    let copy = match tokio::task::spawn_blocking(move || sent_copy(&files)).await {
+        Ok(Ok(copy)) => copy,
+        Ok(Err(message)) => return error(StatusCode::BAD_REQUEST, "bad_request", message, &id),
+        Err(e) => {
+            let message = format!("cannot keep the files sent: {e}");
+            return error(StatusCode::BAD_REQUEST, "bad_request", message, &id);
+        }
+    };
+    if let Some(copy) = &copy {
+        (args, cwd) = copy.rewrite(args, cwd);
+    }
+    let mut invocation = CliInvocation::new(args, stdin, actor);
+    if let Some(cwd) = cwd {
         invocation = invocation.with_cwd(cwd);
     }
     let answer = tokio::task::spawn_blocking(move || {
-        catch_unwind(AssertUnwindSafe(|| extension.run_cli(&invocation)))
+        let answer = catch_unwind(AssertUnwindSafe(|| extension.run_cli(&invocation)));
+        drop(copy);
+        answer
     })
     .await;
     match answer {
@@ -128,6 +152,81 @@ pub(crate) async fn run(
             )
         }
     }
+}
+
+/// The files a caller sent, written on the daemon's side under a folder of
+/// their own, at their caller's absolute paths: `<copy>/<path>`. Removed
+/// when dropped.
+struct SentCopy {
+    root: tempfile::TempDir,
+}
+
+impl SentCopy {
+    /// Where the caller's `path` (absolute) is in the copy.
+    fn at(&self, path: &std::path::Path) -> std::path::PathBuf {
+        let rel = normalized(path);
+        let rel = rel.strip_prefix("/").unwrap_or(&rel);
+        self.root.path().join(rel)
+    }
+
+    /// The arguments and the working directory, moved into the copy: the
+    /// working directory (so that a relative argument names the copy), and
+    /// every absolute argument naming a file sent. The rest is left alone.
+    fn rewrite(&self, args: Vec<String>, cwd: Option<String>) -> (Vec<String>, Option<String>) {
+        let args = args
+            .into_iter()
+            .map(|arg| {
+                let path = std::path::Path::new(&arg);
+                let copied = self.at(path);
+                if path.is_absolute() && copied.is_file() {
+                    copied.to_string_lossy().into_owned()
+                } else {
+                    arg
+                }
+            })
+            .collect();
+        let cwd = cwd.map(|cwd| {
+            let copied = self.at(std::path::Path::new(&cwd));
+            let _ = std::fs::create_dir_all(&copied);
+            copied.to_string_lossy().into_owned()
+        });
+        (args, cwd)
+    }
+}
+
+/// The copy of `files`, `None` when none was sent; refused when a path is not
+/// absolute or the files exceed what a command may send.
+fn sent_copy(files: &[SentFile]) -> Result<Option<SentCopy>, String> {
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let total = sent_files::total(files);
+    if total > sent_files::MAX_SENT_BYTES {
+        return Err(sent_files::too_large("the files of this command", total));
+    }
+    let copy = SentCopy {
+        root: tempfile::Builder::new()
+            .prefix("pdo-ext-cli-")
+            .tempdir()
+            .map_err(|e| format!("cannot keep the files sent: {e}"))?,
+    };
+    for file in files {
+        let path = std::path::Path::new(&file.path);
+        if !path.is_absolute() {
+            return Err(format!(
+                "a file sent must be named by its absolute path: `{}`",
+                file.path
+            ));
+        }
+        let at = copy.at(path);
+        if let Some(parent) = at.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot keep `{}`: {e}", file.path))?;
+        }
+        std::fs::write(&at, &file.content)
+            .map_err(|e| format!("cannot keep `{}`: {e}", file.path))?;
+    }
+    Ok(Some(copy))
 }
 
 fn error(status: StatusCode, slug: &str, message: String, id: &str) -> Response {

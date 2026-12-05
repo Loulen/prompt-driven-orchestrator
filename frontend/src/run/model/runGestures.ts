@@ -19,6 +19,7 @@ import { refusalOf } from "../../shared/authorization/api";
 /** A gesture on a Run the UI offers: the action the daemon asks about, or `delete` (Forget). */
 export type RunGesture =
   | "pause_run"
+  | "cancel_run"
   | "resume_run"
   | "reopen_run"
   | "retry_all"
@@ -41,6 +42,7 @@ export type NodeGesture =
 
 /** The gestures of the view of a Run on the Run itself (its toolbar, its loop regions, its manager). */
 export const RUN_VIEW_GESTURES: readonly RunGesture[] = [
+  "cancel_run",
   "reopen_run",
   "retry_all",
   "end_region",

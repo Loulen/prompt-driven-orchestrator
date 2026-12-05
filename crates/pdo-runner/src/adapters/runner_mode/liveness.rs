@@ -88,6 +88,9 @@ impl RunnerSide {
         self.embedded.emit(RunnerEvent::Heartbeat);
         self.embedded
             .emit(RunnerEvent::SessionsProbe { sessions: probes });
+        if let Some(disk) = self.disk_report() {
+            self.embedded.emit(disk);
+        }
         let tentatives = self.tentatives.lock().unwrap_or_else(|e| e.into_inner());
         let mut pending = self.exits_pending.lock().unwrap_or_else(|e| e.into_inner());
         let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());

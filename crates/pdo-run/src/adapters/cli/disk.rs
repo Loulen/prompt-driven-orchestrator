@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 
 use super::cli_daemon_url;
 use super::reap::{human_bytes, reap_status_label};
-use crate::application::disk_health::DiskHealth;
+use crate::application::disk_health::{DiskFilesystem, DiskHealth, RunFootprint, RunnerDiskHealth};
 use crate::domain::disk_health::DiskLevel;
 
 pub fn run_disk(json: bool) -> Result<()> {
@@ -43,7 +43,9 @@ fn level_label(level: DiskLevel) -> &'static str {
 }
 
 /// The text of `pdo disk`: one line per filesystem, then the Runs, largest
-/// first. The reduced form (a non-administrator) prints the level alone.
+/// first; with provided Runners, one such block per Runner, the embedded one
+/// (the daemon's disk) first. The reduced form (a non-administrator) prints
+/// the level alone.
 pub(crate) fn render_disk(health: &DiskHealth) -> String {
     let t = health.thresholds;
     let thresholds = format!("(warn {} %, critical {} %)", t.warn_pct, t.critical_pct);
@@ -55,11 +57,78 @@ pub(crate) fn render_disk(health: &DiskHealth) -> String {
         ));
         return out;
     };
+    let provided: Vec<&RunnerDiskHealth> = health
+        .runners
+        .iter()
+        .flatten()
+        .filter(|r| !r.embedded)
+        .collect();
+    if !provided.is_empty() {
+        out.push_str(&format!(
+            "Disk {}, worst of {} Runner(s)\n\nRunner embedded (this daemon)\n",
+            level_label(health.level),
+            provided.len() + 1
+        ));
+    }
     if filesystems.is_empty() {
         out.push_str(&format!(
             "No filesystem of the runs could be read  {thresholds}\n"
         ));
     }
+    render_block(
+        &mut out,
+        filesystems,
+        health.runs.as_deref().unwrap_or_default(),
+        health.measured_at.as_deref(),
+        &thresholds,
+        "Runs: not measured yet (the daemon measures them every 5 minutes)",
+    );
+    for runner in provided {
+        let lost = if runner.lost { " · lost" } else { "" };
+        match runner.age_secs {
+            Some(age) => out.push_str(&format!(
+                "\nRunner `{}`{lost} · reported {}\n",
+                runner.runner,
+                ago(age)
+            )),
+            None => {
+                out.push_str(&format!(
+                    "\nRunner `{}`{lost} · no disk report yet\n",
+                    runner.runner
+                ));
+                continue;
+            }
+        }
+        render_block(
+            &mut out,
+            &runner.filesystems,
+            &runner.runs,
+            runner.measured_at.as_deref(),
+            &thresholds,
+            "Runs: not measured yet (the Runner measures them every 5 minutes)",
+        );
+    }
+    out
+}
+
+/// `secs` seconds ago, in the largest whole unit.
+fn ago(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{secs} s ago"),
+        60..=3599 => format!("{} min ago", secs / 60),
+        _ => format!("{} h ago", secs / 3600),
+    }
+}
+
+/// One Runner's filesystems, then its Runs, largest first.
+fn render_block(
+    out: &mut String,
+    filesystems: &[DiskFilesystem],
+    runs: &[RunFootprint],
+    measured_at: Option<&str>,
+    thresholds: &str,
+    not_measured: &str,
+) {
     for fs in filesystems {
         out.push_str(&format!(
             "{}  {}  {:.1} % used · {} free of {}  {thresholds}\n",
@@ -70,9 +139,11 @@ pub(crate) fn render_disk(health: &DiskHealth) -> String {
             human_bytes(fs.total_bytes),
         ));
     }
-    let runs = health.runs.as_deref().unwrap_or_default();
-    match &health.measured_at {
-        None => out.push_str("Runs: not measured yet (the daemon measures them every 5 minutes)\n"),
+    match measured_at {
+        None => {
+            out.push_str(not_measured);
+            out.push('\n');
+        }
         Some(at) if runs.is_empty() => out.push_str(&format!("Runs measured at {at}: none\n")),
         Some(at) => {
             out.push_str(&format!("Runs measured at {at} (largest first):\n"));
@@ -101,7 +172,6 @@ pub(crate) fn render_disk(health: &DiskHealth) -> String {
             }
         }
     }
-    out
 }
 
 /// The repository column: a Run sans dépôt (CORE-383) says it has none.
@@ -116,7 +186,6 @@ fn repo_label(effective_repo: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::disk_health::{DiskFilesystem, RunFootprint};
     use crate::domain::disk_health::DiskThresholds;
     use crate::domain::state::RunStatus;
 
@@ -142,6 +211,7 @@ mod tests {
                 build_cache_bytes: 48 * GB,
             }]),
             measured_at: Some("2026-12-01T15:40:00.000Z".into()),
+            runners: None,
         }
     }
 
@@ -212,5 +282,75 @@ mod tests {
         let text = render_disk(&health);
         assert!(text.starts_with("Disk CRITICAL  (warn 80 %, critical 90 %)\n"));
         assert!(!text.contains("GB"));
+    }
+
+    fn with_a_provided_runner(age_secs: Option<u64>) -> DiskHealth {
+        let mut health = full();
+        let mut runs = health.runs.clone().unwrap();
+        runs[0].footprint_bytes = 2 * GB;
+        runs[0].build_cache_bytes = 0;
+        health.runners = Some(vec![
+            RunnerDiskHealth {
+                runner: "embedded".into(),
+                embedded: true,
+                lost: false,
+                level: DiskLevel::Critical,
+                filesystems: health.filesystems.clone().unwrap(),
+                runs: health.runs.clone().unwrap(),
+                measured_at: health.measured_at.clone(),
+                age_secs: Some(0),
+            },
+            RunnerDiskHealth {
+                runner: "Test Runner".into(),
+                embedded: false,
+                lost: false,
+                level: DiskLevel::Ok,
+                filesystems: vec![DiskFilesystem {
+                    mount: "/".into(),
+                    total_bytes: 100 * GB,
+                    available_bytes: 60 * GB,
+                    used_pct: 40.0,
+                    level: DiskLevel::Ok,
+                }],
+                runs,
+                measured_at: Some("2026-12-01T15:41:00.000Z".into()),
+                age_secs,
+            },
+        ]);
+        health
+    }
+
+    #[test]
+    fn each_provided_runner_has_its_block_after_the_embedded_one() {
+        let text = render_disk(&with_a_provided_runner(Some(3)));
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "Disk CRITICAL, worst of 2 Runner(s)");
+        assert_eq!(lines[2], "Runner embedded (this daemon)");
+        assert!(lines[3].starts_with("/mnt/pdo-data  CRITICAL"), "{text}");
+        assert_eq!(lines[6], "");
+        assert_eq!(lines[7], "Runner `Test Runner` · reported 3 s ago");
+        assert!(lines[8].starts_with("/  OK  40.0 % used · 60.0 GB free of 100.0 GB"));
+        assert_eq!(
+            lines[9],
+            "Runs measured at 2026-12-01T15:41:00.000Z (largest first):"
+        );
+        assert!(lines[10].contains("2.0 GB") && lines[10].contains("20261201-1-abc"));
+        assert_eq!(lines.len(), 11, "{text}");
+    }
+
+    #[test]
+    fn a_provided_runner_without_report_says_so() {
+        let text = render_disk(&with_a_provided_runner(None));
+        assert!(
+            text.ends_with("Runner `Test Runner` · no disk report yet\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_age_reads_in_its_largest_unit() {
+        assert_eq!(ago(59), "59 s ago");
+        assert_eq!(ago(125), "2 min ago");
+        assert_eq!(ago(7200), "2 h ago");
     }
 }

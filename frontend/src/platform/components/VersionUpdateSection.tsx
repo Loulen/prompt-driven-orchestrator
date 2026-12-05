@@ -3,6 +3,7 @@ import { Check, Copy, Download, Loader2, RefreshCw, TriangleAlert } from "lucide
 import { checkForUpdateNow, fetchUpdateAttemptLog } from "../api/update";
 import { useUpdateStatus } from "../store/useUpdateStatus";
 import {
+  APPLY_UPDATE,
   INSTALL_METHOD_LABEL,
   SUPERVISION_LABEL,
   announceUpdateStatus,
@@ -31,7 +32,7 @@ import type { OperationQuestion } from "../../shared/authorization/api";
 
 /** The Operations behind Update, Check now and the update check switch. */
 const UPDATE_GESTURES: OperationQuestion[] = [
-  { resource: "update", verb: { action: "apply" } },
+  APPLY_UPDATE,
   { resource: "update", verb: { action: "check" } },
   { resource: "instance_settings", verb: "update" },
 ];

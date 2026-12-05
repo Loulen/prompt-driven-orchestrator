@@ -198,6 +198,14 @@ pub enum UiLocation {
     /// per action.
     #[serde(rename = "run/toolbar")]
     RunToolbar,
+    /// The banner of a failed Run, in its Info tab, before the core's « Start
+    /// again »: a button per action. Hands over the failure as `failure`
+    /// (its `reason`; for a Run whose preparation on its Runner failed, its
+    /// `phase`, its `cause`, its `remedy` and the `code` of a named refusal,
+    /// `git_credentials_refused` say), so an action shows only for the
+    /// failure it remedies. Since 0.49.
+    #[serde(rename = "run/failure")]
+    RunFailure,
     /// The right-click menu of a node of the canvas. Hands over the node as
     /// `entity` and its `pipeline`.
     #[serde(rename = "canvas/node/menu")]
@@ -313,6 +321,7 @@ impl UiLocation {
         UiLocation::RunItemMenu,
         UiLocation::RunsBulk,
         UiLocation::RunToolbar,
+        UiLocation::RunFailure,
         UiLocation::CanvasNodeMenu,
         UiLocation::CanvasEdgeMenu,
         UiLocation::NodeToolbar,
@@ -365,6 +374,7 @@ impl UiLocation {
             UiLocation::RunItemMenu => "run/item/menu",
             UiLocation::RunsBulk => "runs/bulk",
             UiLocation::RunToolbar => "run/toolbar",
+            UiLocation::RunFailure => "run/failure",
             UiLocation::CanvasNodeMenu => "canvas/node/menu",
             UiLocation::CanvasEdgeMenu => "canvas/edge/menu",
             UiLocation::NodeToolbar => "node/toolbar",
@@ -629,6 +639,7 @@ mod tests {
                 "run/item/menu",
                 "runs/bulk",
                 "run/toolbar",
+                "run/failure",
                 "canvas/node/menu",
                 "canvas/edge/menu",
                 "node/toolbar",

@@ -1,16 +1,15 @@
 use crate::{
-    Actor, ActorDisplay, Attributes, Authorization, EntityRef, ExtensionEvent, HostedConfig,
-    HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite,
-    NodeWriting, OpenSession, OperationApplied, Presence, PublicUrlRead, Resource, RunCostRead,
-    RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
-    RunSteeringRead, RunWorktree, RunsRead, DEFAULT_PUBLIC_URL,
+    Actor, ActorDisplay, Attributes, Authorization, EntityRef, ExtensionEvent, HarnessesQuery,
+    HarnessesUnread, HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact,
+    NewRun, NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied,
+    PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead, RunCreation,
+    RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod, RunSteeringRead,
+    RunWorktree, RunsRead, DEFAULT_PUBLIC_URL,
 };
 
-/// What the core offers an extension for its **own** mutations (ADR-0081,
-/// amendment #34), so that two extensions installed together interoperate
-/// without naming each other. Handed over in
-/// [`ExtensionContext::host`](crate::ExtensionContext::host) when the daemon
-/// starts.
+/// What the core offers an extension for its **own** mutations (ADR-0081, amendment #34), so
+/// that two extensions installed together interoperate without naming each other. Handed over
+/// in [`ExtensionContext::host`](crate::ExtensionContext::host) when the daemon starts.
 ///
 /// A mutation of the extension, on an entity it owns
 /// ([`ResourceKind::Extension`](crate::ResourceKind::Extension)), goes like a
@@ -24,14 +23,13 @@ use crate::{
 /// 3. once it succeeded, [`Host::publish`] what happened, if anything, then
 ///    [`Host::applied`].
 ///
-/// The actor of a request is the one the core identified: a route of the
-/// extension reads it with axum's `Extension<Actor>` extractor.
+/// The actor of a request is the one the core identified: a route of the extension reads it
+/// with axum's `Extension<Actor>` extractor.
 ///
-/// `publish` and `applied` never wait for an extension (each one receives its
-/// events on its own thread). `authorize` and `on_create` call every other
-/// extension's hook on the caller's thread, as the core does for its own
-/// mutations: they are as quick as those hooks, which must be quick. Call
-/// them from a route, a thread or a task alike, never from the extension's
+/// `publish` and `applied` never wait for an extension (each one receives its events on its
+/// own thread). `authorize` and `on_create` call every other extension's hook on the caller's
+/// thread, as the core does for its own mutations: they are as quick as those hooks, which
+/// must be quick. Call them from a route, a thread or a task alike, never from the extension's
 /// own `authorize` or `on_create`: the Host calls those back, without end.
 pub trait Host: Send + Sync {
     /// Whether `actor` may run `operation`: the Autorisation d'opération of
@@ -160,7 +158,8 @@ pub trait Host: Send + Sync {
     /// How people name the Run `run_id` and its Nodes (API 0.37): its display
     /// name (its `name`, else its Pipeline's name) and, by Node id, the name
     /// its pipeline gives each Node that has one, as `GET /runs/{id}` reads
-    /// them. `None` for a Run the core does not know, an archived Run, a
+    /// them. An archived Run is named too (since 0.48), though `GET /runs` no
+    /// longer lists it. `None` only for a Run the core does not know, a
     /// forgotten Run, and by default: show the ids then. Synchronous and
     /// quick, from memory: a renaming is answered before its `run_renamed` is
     /// announced. It asks no Actor: hiding a Run's name from who may not read
@@ -169,16 +168,14 @@ pub trait Host: Send + Sync {
         None
     }
 
-    /// The Runs started in `period` that `actor` may read (`run` × `read`, in
-    /// the Projet recorded at their launch), oldest first: each with its
-    /// Pipeline **absorptions applied** (ADR-0077 of the core), the version
-    /// of the Pipeline it launched, its state and its parent Run.
-    /// Child Runs are listed, each for its own Pipeline; archived Runs too,
-    /// with the state they ended in. Derived at each read from the event log,
-    /// never stored: the whole history, from before the extension was
-    /// installed. A period that is none (a bound that is no RFC 3339 instant,
-    /// `from` after `to`) is refused with `400`. Await it from a route or a
-    /// task. By default (and with the [`NeutralHost`]), `503`.
+    /// The Runs started in `period` that `actor` may read (`run` × `read`, in the Projet recorded
+    /// at their launch), oldest first: each with its Pipeline **absorptions applied** (ADR-0077 of
+    /// the core), the version of the Pipeline it launched, its state and its parent Run. Child Runs
+    /// are listed, each for its own Pipeline; archived Runs too, with the state they ended in.
+    /// Derived at each read from the event log, never stored: the whole history, from before the
+    /// extension was installed. A period that is none (a bound that is no RFC 3339 instant, `from`
+    /// after `to`) is refused with `400`. Await it from a route or a task. By default (and with the
+    /// [`NeutralHost`]), `503`.
     fn runs(&self, _actor: &Actor, _period: RunPeriod) -> RunsRead {
         crate::run_history::no_history()
     }
@@ -206,53 +203,54 @@ pub trait Host: Send + Sync {
         crate::run_history::no_history()
     }
 
-    /// Where the files of the Run `run_id` are (API 0.38): the worktree of
-    /// its primary repository (the one its Nodes write into), the Run's
-    /// branch, and whether the worktree is on disk. `None` for a Run the core
-    /// does not know, a forgotten Run, and by default. An archived Run
-    /// answers its worktree **absent** (`present: false`): it was deleted.
-    /// Secondary repositories are not part of it.
+    /// The harnesses the Run `query` describes would launch, before it exists (API 0.51),
+    /// resolved for `actor` as its creation would be, refused where `actor` may not read
+    /// ([`HarnessesQuery`]). By default (and with the [`NeutralHost`]), `503`.
+    fn pipeline_harnesses(&self, _actor: &Actor, _query: HarnessesQuery) -> PipelineHarnessesRead {
+        HarnessesUnread::unavailable("this host resolves no pipeline").into_read()
+    }
+
+    /// Where the files of the Run `run_id` are (API 0.38): the worktree of its primary repository
+    /// (the one its Nodes write into), the Run's branch, and whether the worktree is on disk.
+    /// `None` for a Run the core does not know, a forgotten Run, and by default. An archived Run
+    /// answers its worktree **absent** (`present: false`): it was deleted. Secondary repositories
+    /// are not part of it.
     ///
-    /// Synchronous and quick, from memory and one look at the disk: an
-    /// extension may call it from its own `authorize`, to refuse a gesture on
-    /// an archived Run. It asks no Actor: whether the Actor may read the Run
-    /// (`run` × `read`) is the caller's job.
+    /// Synchronous and quick, from memory and one look at the disk: an extension may call it from
+    /// its own `authorize`, to refuse a gesture on an archived Run. It asks no Actor: whether the
+    /// Actor may read the Run (`run` × `read`) is the caller's job.
     fn run_worktree(&self, _run_id: &str) -> Option<RunWorktree> {
         None
     }
 
-    /// The instance's Public URL (API 0.40): the address at which people
-    /// open this PDO, to write absolute links into the app
-    /// (`format!("{url}/{}", run_link(id))`, see [`run_link`](crate::run_link)).
-    /// An origin with its scheme, `http(s)://host[:port]`, without a trailing `/`.
+    /// The instance's Public URL (API 0.40): the address at which people open this PDO, to write
+    /// absolute links into the app (`format!("{url}/{}", run_link(id))`, see
+    /// [`run_link`](crate::run_link)). An origin with its scheme, `http(s)://host[:port]`, without
+    /// a trailing `/`.
     ///
-    /// The core resolves it as everywhere else: the stored setting, else the
-    /// environment variable `PDO_PUBLIC_URL`, else the address of the machine
-    /// where the daemon listens. Read again at each call: a setting changed
-    /// is answered at the next one, without a restart, so do not keep it.
-    /// Await it from a route or a task, not from a hook. While the daemon
-    /// starts (before it wired its contexts) or stops, the stored setting is
-    /// not read: `PDO_PUBLIC_URL`, else [`DEFAULT_PUBLIC_URL`]. By default
-    /// (and with the [`NeutralHost`]), [`DEFAULT_PUBLIC_URL`].
+    /// The core resolves it as everywhere else: the stored setting, else the environment variable
+    /// `PDO_PUBLIC_URL`, else the address of the machine where the daemon listens. Read again at
+    /// each call: a setting changed is answered at the next one, without a restart, so do not keep
+    /// it. Await it from a route or a task, not from a hook. While the daemon starts (before it
+    /// wired its contexts) or stops, the stored setting is not read: `PDO_PUBLIC_URL`, else
+    /// [`DEFAULT_PUBLIC_URL`]. By default (and with the [`NeutralHost`]), [`DEFAULT_PUBLIC_URL`].
     fn public_url(&self) -> PublicUrlRead {
         Box::pin(std::future::ready(DEFAULT_PUBLIC_URL.to_string()))
     }
 
-    /// Have the core open the Session hébergée `open` on behalf of `actor`
-    /// (API 0.19, ADR-0092 of the core): an agent or a shell, outside any
-    /// Run, in the folder it names, which the core never writes into. The
-    /// Operation `session` × `open` (in its Projet) is asked first, then the
-    /// Cap de sessions concurrentes: a full Cap refuses at once (`409`),
-    /// nothing waits. The Contribution au lancement of every extension is
-    /// asked with `actor` as who starts it, for an agent and a shell alike;
-    /// the agent reads it, then the initial prompt, and nothing of the core.
-    /// Its environment holds `PDO_SESSION_ID` and `PDO_DAEMON_URL`.
+    /// Have the core open the Session hébergée `open` on behalf of `actor` (API 0.19, ADR-0092 of
+    /// the core): an agent or a shell, outside any Run, in the folder it names, which the core
+    /// never writes into. The Operation `session` × `open` (in its Projet) is asked first, then the
+    /// Cap de sessions concurrentes: a full Cap refuses at once (`409`), nothing waits. The
+    /// Contribution au lancement of every extension is asked with `actor` as who starts it, for an
+    /// agent and a shell alike; the agent reads it, then the initial prompt, and nothing of the
+    /// core. Its environment holds `PDO_SESSION_ID` and `PDO_DAEMON_URL`.
     ///
-    /// Answers the session, `running`; `409` for a key the extension already
-    /// gave, `400` for a folder that does not resolve or a harness the core
-    /// does not know, `403` for a refused Operation. Each change of its state
-    /// is published ([`HostedSessionChanged`](crate::HostedSessionChanged)).
-    /// By default (and with the [`NeutralHost`]), `503`: nothing is opened.
+    /// Answers the session, `running`; `409` for a key the extension already gave, `400` for a
+    /// folder that does not resolve or a harness the core does not know, `403` for a refused
+    /// Operation. Each change of its state is published
+    /// ([`HostedSessionChanged`](crate::HostedSessionChanged)). By default (and with the
+    /// [`NeutralHost`]), `503`: nothing is opened.
     fn open_session(&self, _actor: &Actor, _open: OpenSession) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
@@ -363,27 +361,23 @@ pub trait Host: Send + Sync {
         Err(HostedRefusal::unavailable(crate::hosted::NO_HOSTED_SESSION))
     }
 
-    /// Write `write.text` into the session of a Node that waits for a person
-    /// (API 0.23), on behalf of `actor`, as if `actor` had typed it in the
-    /// Node's terminal and pressed Enter: the text is pasted on one line, then
-    /// submitted, and the Node resumes (`running`). The answer to an agent's
-    /// question, sent from elsewhere than its terminal.
+    /// Write `write.text` into the session of a Node that waits for a person (API 0.23), on behalf
+    /// of `actor`, as if `actor` had typed it in the Node's terminal and pressed Enter: the text is
+    /// pasted on one line, then submitted, and the Node resumes (`running`). The answer to an
+    /// agent's question, sent from elsewhere than its terminal.
     ///
-    /// The Operation `session` × `take_control` (on the Node's session, in
-    /// the Projets of its Run) is asked first: `actor` writes only where it
-    /// could take the hand (`403`, reason `refused`). Then the Node must wait
-    /// for a person at that iteration (a declared wait, or a completion not
-    /// released): otherwise nothing is written and the refusal is `409`
-    /// (`404` for a Run or a Node the core does not know), reason
-    /// [`NODE_NOT_WAITING`](crate::NODE_NOT_WAITING), message « the node no
-    /// longer waits ». A blank text or one over
+    /// The Operation `session` × `take_control` (on the Node's session, in the Projets of its Run)
+    /// is asked first: `actor` writes only where it could take the hand (`403`, reason `refused`).
+    /// Then the Node must wait for a person at that iteration (a declared wait, or a completion not
+    /// released): otherwise nothing is written and the refusal is `409` (`404` for a Run or a Node
+    /// the core does not know), reason [`NODE_NOT_WAITING`](crate::NODE_NOT_WAITING), message « the
+    /// node no longer waits ». A blank text or one over
     /// [`NODE_WRITE_MAX_BYTES`](crate::NODE_WRITE_MAX_BYTES) is `400`.
     ///
     /// Once written, `actor` is announced as taking control of the session
-    /// ([`SESSION_TAKEN_OVER`](crate::SESSION_TAKEN_OVER), with `actor`), as
-    /// a person who takes the hand is, and the Node's resumption carries
-    /// `actor`. Two writes to the same Node never both land: the second finds
-    /// it running. Await it from a route or a task, not from a hook. By
+    /// ([`SESSION_TAKEN_OVER`](crate::SESSION_TAKEN_OVER), with `actor`), as a person who takes the
+    /// hand is, and the Node's resumption carries `actor`. Two writes to the same Node never both
+    /// land: the second finds it running. Await it from a route or a task, not from a hook. By
     /// default (and with the [`NeutralHost`]), `503`: nothing is written.
     fn write_to_node(&self, _actor: &Actor, _write: NodeWrite) -> NodeWriting {
         Box::pin(std::future::ready(Err(NodeNotWritten::unavailable(
@@ -391,10 +385,13 @@ pub trait Host: Send + Sync {
         ))))
     }
 
-    /// One of this extension's Runners is lost (API 0.41): every live node
-    /// of its Runs is interrupted (`runner_lost`); a relaunch asks for a new
-    /// Affectation. Nothing by default (and with the [`NeutralHost`]).
+    /// One of this extension's Runners is lost (API 0.41): every live node of its Runs is
+    /// interrupted (`runner_lost`); a relaunch asks for a new Affectation. Nothing by default.
     fn runner_lost(&self, _runner: &crate::RunnerId, _detail: &str) {}
+
+    /// A place on one of its Runners may have freed (API 0.46): the core asks again for the
+    /// Affectation of the waiting Runs, oldest first. Cheap: call it whenever in doubt.
+    fn runner_place_freed(&self) {}
 }
 
 #[cfg(test)]
@@ -552,5 +549,14 @@ mod tests {
             .unwrap_err();
         assert_eq!(refused.status, 503);
         assert_eq!(refused.message, "this host cannot create a Run");
+    }
+
+    #[tokio::test]
+    async fn the_neutral_host_resolves_no_pipeline() {
+        let unread = NeutralHost
+            .pipeline_harnesses(&Actor::LocalOperator, HarnessesQuery::new("review"))
+            .await
+            .unwrap_err();
+        assert_eq!(unread.status, 503);
     }
 }

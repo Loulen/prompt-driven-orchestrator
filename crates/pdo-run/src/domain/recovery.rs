@@ -46,7 +46,9 @@ impl RecoveryMechanism {
 /// What PDO can tell about the conversation a re-attach would resume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conversation {
-    /// The harness's transcript of this iteration is on disk.
+    /// The harness's transcript of this iteration is on disk: the daemon's,
+    /// or that of the provided Runner the session ran on, still connected
+    /// (CORE-401).
     OnDisk,
     /// The harness writes a transcript PDO can find, and there is none for this
     /// iteration: the session died before the agent wrote its first turn, or its
@@ -58,6 +60,10 @@ pub enum Conversation {
     /// The session ran on a Runner its provider declared lost (CORE-388): the
     /// conversation stayed on that machine, nothing here can resume it.
     OnLostRunner,
+    /// The session ran on a provided Runner still assigned that could not say
+    /// where its conversation is (unreachable, or a build that does not know
+    /// the question): a re-attach there would fail too.
+    UntoldByRunner,
 }
 
 /// Why a harness that can resume was restarted instead — said in the
@@ -71,6 +77,12 @@ pub const CONVERSATION_ON_LOST_RUNNER: &str =
     "the conversation stayed on the Runner that was lost: the node starts again from the last \
      commit that Runner pushed, with its partial artifacts";
 
+/// Why a node whose Runner could not say where its conversation is is
+/// restarted rather than re-attached.
+pub const CONVERSATION_UNTOLD_BY_RUNNER: &str =
+    "the Runner the node ran on could not say where its conversation is: the node starts fresh \
+     with its partial artifacts";
+
 /// Pick the recovery mechanism for a node whose frozen harness `can_resume` (or
 /// not) — ADR-0049 §3. The fallback is **automatic** — it is not a second human
 /// decision — which is why it lives here and not in a UI.
@@ -78,10 +90,7 @@ pub const CONVERSATION_ON_LOST_RUNNER: &str =
 /// A harness that can resume is only re-attached when there is something to
 /// resume: a conversation PDO knows is missing falls back to the restart too.
 pub fn choose_recovery(harness_can_resume: bool, conversation: Conversation) -> RecoveryMechanism {
-    if harness_can_resume
-        && conversation != Conversation::Missing
-        && conversation != Conversation::OnLostRunner
-    {
+    if harness_can_resume && matches!(conversation, Conversation::OnDisk | Conversation::Unknown) {
         RecoveryMechanism::Reattach
     } else {
         RecoveryMechanism::RestartWithArtifacts
@@ -95,6 +104,7 @@ pub fn fallback_reason(
 ) -> Option<&'static str> {
     match conversation {
         Conversation::OnLostRunner => Some(CONVERSATION_ON_LOST_RUNNER),
+        Conversation::UntoldByRunner if harness_can_resume => Some(CONVERSATION_UNTOLD_BY_RUNNER),
         Conversation::Missing if harness_can_resume => Some(NO_CONVERSATION_TO_RESUME),
         _ => None,
     }
@@ -127,6 +137,19 @@ mod tests {
             fallback_reason(false, Conversation::OnLostRunner),
             Some(CONVERSATION_ON_LOST_RUNNER)
         );
+    }
+
+    #[test]
+    fn a_node_whose_runner_could_not_answer_restarts_and_says_why() {
+        assert_eq!(
+            choose_recovery(true, Conversation::UntoldByRunner),
+            RecoveryMechanism::RestartWithArtifacts
+        );
+        assert_eq!(
+            fallback_reason(true, Conversation::UntoldByRunner),
+            Some(CONVERSATION_UNTOLD_BY_RUNNER)
+        );
+        assert_eq!(fallback_reason(false, Conversation::UntoldByRunner), None);
     }
 
     #[test]

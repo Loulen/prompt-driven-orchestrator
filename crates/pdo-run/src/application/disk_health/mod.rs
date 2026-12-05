@@ -6,7 +6,8 @@
 //!   on request), never during a request.
 //! - [`read`]: `GET /disk/health`, statvfs at each request over the last
 //!   measurement; the full figures for an administrator, the level alone for
-//!   anyone else.
+//!   anyone else. Per Runner too (CORE-397): the embedded one (the daemon's
+//!   disk), then each provided Runner, from the report its heartbeat carries.
 
 pub mod measure;
 pub mod read;
@@ -19,11 +20,12 @@ use crate::domain::state::RunStatus;
 
 /// `GET /disk/health`. An actor who may not update the instance settings (a
 /// non-administrator) gets the reduced form: `level`, `thresholds` and
-/// `measured_at`, no `filesystems` and no `runs`.
+/// `measured_at`, no `filesystems`, no `runs` and no `runners`.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct DiskHealth {
-    /// The worst level of the filesystems; `ok` with none.
+    /// The worst level of the filesystems of every Runner (the daemon's and
+    /// each provided Runner's); `ok` with none.
     pub level: DiskLevel,
     pub thresholds: DiskThresholds,
     /// One per distinct filesystem that holds a root of Runs, read at each
@@ -40,6 +42,38 @@ pub struct DiskHealth {
     /// ISO instant of the last measurement of the footprints; `null` before
     /// the first.
     pub measured_at: Option<String>,
+    /// The disk of every Runner: the embedded one first (the daemon's disk,
+    /// the same figures as `filesystems` and `runs`), then each provided
+    /// Runner this daemon reached, by name. Absent in the reduced form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub runners: Option<Vec<RunnerDiskHealth>>,
+}
+
+/// The *Santé du disque* of one Runner.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RunnerDiskHealth {
+    /// How people read the Runner; `embedded` for the daemon's own.
+    pub runner: String,
+    /// The embedded Runner: the daemon's disk.
+    pub embedded: bool,
+    /// Its provider declared it lost: its figures are the last it reported.
+    pub lost: bool,
+    /// The worst level of its filesystems; `ok` with none.
+    pub level: DiskLevel,
+    /// Its filesystems, on its own machine; empty before its first report.
+    pub filesystems: Vec<DiskFilesystem>,
+    /// The footprint of each of its Runs the actor may read, heaviest first.
+    /// A provided Runner's is its whole clone of the Run.
+    pub runs: Vec<RunFootprint>,
+    /// ISO instant of its last measurement of the footprints; `null` before
+    /// the first.
+    pub measured_at: Option<String>,
+    /// Seconds since its figures were read: `0` for the embedded Runner (at
+    /// the request), since its last report for a provided one; `null` before
+    /// its first report.
+    pub age_secs: Option<u64>,
 }
 
 /// One filesystem that holds Runs.

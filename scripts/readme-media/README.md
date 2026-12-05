@@ -3,7 +3,7 @@
 Records the README media: the hero and one GIF (plus a JPG poster) per row of the features table.
 Each **scene** is filmed on the real UI of a **demo instance** ([ADR-0074](../../docs/adr/0074-les-medias-du-readme-sont-joues-par-de-vrais-agents-sur-une-instance-de-demo-isolee.md),
 CONTEXT.md « Médias du README »). The prerequisites, what a regeneration costs and when to run one
-are in [CONTRIBUTING](../../CONTRIBUTING.md#readme-media).
+are in [Prerequisites, cost, when to regenerate](#prerequisites-cost-when-to-regenerate).
 
 What the tool films comes from a **media config** ([The config](#the-config)): the core's own,
 `readme-media.config.mjs`, unless `CONFIG=` names another repo's
@@ -19,6 +19,33 @@ make readme-media-import          # your readme-* pipelines → fixture/targets/
 make readme-media CONFIG=/path/to/media.config.mjs           # another repo's scenes, from this checkout
 make readme-media-publish CONFIG=/path/to/media.config.mjs   # … into that repo's destination
 ```
+
+## Prerequisites, cost, when to regenerate
+
+| Tool | Why |
+| --- | --- |
+| Node.js 22.13 or newer | the script, and `node:sqlite` for the mocked history |
+| `ffmpeg` (with `ffprobe`) | cutting, framing and encoding the GIFs and posters |
+| Playwright's Chromium: `cd frontend && pnpm install && pnpm exec playwright install chromium` | filming the UI |
+| `tmux`, `git` | the demo daemon, like any PDO |
+| An authenticated harness (`claude`) | only for the scenes played live: its auth files are copied into the demo `HOME` for the recording, then wiped |
+
+Cost of a regeneration: the Stats scene uses a mocked history, and the Visual pipelines and Routing
+scenes are canvas gestures; each costs nothing but about a minute. Each live scene (hero, diff
+review, interactive & orchestrator nodes…) runs real `claude` sessions on `claude-opus-5-5`, stopped as soon as the
+scene is recorded. The hero runs the complete demo pipeline twice, one run per variant, each to its end
+(a few minutes each, more if the reviewer sends a lap back); a run that does not end on a `pass`
+verdict fails the scene. Typed outputs and Diff review each play one run to the end (off camera, a few minutes),
+shared by their two variants; Diff review then wakes the run's manager once per variant for its
+answer. Interactive & orchestrator nodes plays one run per variant: its `implementer` asks a question,
+gets the answer typed in its terminal, then starts two child runs of the whole pipeline (a minute or
+two each). The reviewer drives Playwright's Chromium from your cache (`~/.cache/ms-playwright`). Each regeneration also adds its GIFs to
+the git history, since they are committed without a weight budget.
+
+When to regenerate: only when a scene visibly changes (the UI it films, the copy of its README row),
+and only that scene (`SCENE=…`). Open both variants from `.readme-media/`, pick one in `selection.txt`,
+publish, then commit `docs/assets/readme/` and the selection. Switching to the other variant later
+is a one-line edit and `make readme-media-publish`; nothing is recorded again.
 
 ## The config
 

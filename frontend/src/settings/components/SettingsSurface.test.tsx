@@ -2574,6 +2574,7 @@ describe("SettingsSurface — full-window shell, categories, sections (#690)", (
       "Sandbox & worktrees",
       "Projects",
       "Telemetry",
+      "System",
       "Diagnostics",
     ]);
     expect(screen.getByTestId("settings-category-general")).toHaveAttribute(
@@ -4062,6 +4063,7 @@ describe("SettingsSurface — the `settings/page` location (extensions' pages)",
       "Sandbox & worktrees",
       "Projects",
       "Telemetry",
+      "System",
       "Diagnostics",
     ]);
   });
@@ -4079,6 +4081,7 @@ describe("SettingsSurface — the `settings/page` location (extensions' pages)",
         "Sandbox & worktrees",
         "Projects",
         "Telemetry",
+        "System",
         "Diagnostics",
         "Extensions",
         "Demo settings",

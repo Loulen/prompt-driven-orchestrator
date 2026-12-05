@@ -10,13 +10,15 @@
 //! commit that Runner pushed, and starts the node again from there. Nothing
 //! is relaunched by itself (ADR-0049).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
-use pdo_extension_api::{AssignmentRequest, RunnerId};
-use pdo_kernel::Actor;
+use pdo_extension_api::{AssignmentRefusal, AssignmentRequest, RunnerId};
+use pdo_pipeline::domain::pipeline::PipelineDef;
+use pdo_runner::application::registry::Placed;
 use tracing::{error, info, warn};
 
+use crate::application::create_run::CreateRunRequest;
 use crate::application::events::{append_event, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::admission::node_holds_session;
@@ -25,40 +27,65 @@ use crate::domain::projection;
 use crate::domain::projection::interrupt_payload;
 use crate::Runs;
 
+mod relaunch;
+
 /// The machine reason of a node interrupted because its Runner was lost.
 pub const RUNNER_LOST: &str = "runner_lost";
 
 /// What the creation of a Run decided about its Runner.
+#[derive(Default)]
 pub(crate) struct Assigned {
     pub runner: Option<RunnerId>,
     /// How its provider names that Runner to people.
     pub name: Option<String>,
+    /// No Runner has a place for it yet (API 0.46): it is created, and waits.
+    pub waits: bool,
 }
 
-/// Ask the provider (if any) where the new Run `run_id` runs. Before any of
-/// its workspace exists: the registry routes its creation there.
-pub(crate) fn assign_new_run(
+/// Ask the provider (if any) where the new Run `run_id` runs, as `req` asks
+/// for it in `project`, running `pipeline`. Before any of its workspace
+/// exists: the registry routes its creation there. `Err`: the provider
+/// refuses the Run (API 0.46), which is not created.
+pub(crate) async fn assign_new_run(
     runs: &Runs,
     run_id: &str,
     repo: &Path,
     project: Option<&str>,
-    actor: Option<&Actor>,
+    req: &CreateRunRequest,
+    pipeline: &PipelineDef,
     sandboxed: bool,
-) -> Assigned {
+) -> Result<Assigned, AssignmentRefusal> {
     if !runs.runners().has_provider() {
-        return Assigned {
-            runner: None,
-            name: None,
-        };
+        return Ok(Assigned::default());
     }
+    // CORE-432: the harness its Agent resolves to, the Défaut being its
+    // author's (the Trigger's last editor for a fired Run); CORE-444: and
+    // every harness its nodes resolve to.
+    let harnesses = crate::application::agent_chain::run_harnesses(
+        runs,
+        project,
+        req.trigger_editor.as_ref().or(req.created_by.as_ref()),
+        req.agent_choice.as_ref(),
+        req.harness.as_deref(),
+        Some(pipeline),
+    )
+    .await;
     let request = AssignmentRequest::new(run_id)
         .in_project(project.map(String::from))
-        .by(actor.cloned())
+        .by(req.created_by.clone())
         .sandboxed(sandboxed);
-    let affectation = runs.runners().assign(&request, repo);
-    Assigned {
-        runner: affectation.runner,
-        name: affectation.name,
+    let request = harnesses.asked_in(request);
+    match runs.runners().assign(&request, repo) {
+        Placed::On(affectation) => Ok(Assigned {
+            runner: affectation.runner,
+            name: affectation.name,
+            waits: false,
+        }),
+        Placed::Waits => Ok(Assigned {
+            waits: true,
+            ..Assigned::default()
+        }),
+        Placed::Refused(refusal) => Err(refusal),
     }
 }
 
@@ -78,6 +105,9 @@ pub(crate) async fn record_assignment(
         .runners()
         .workspace_root(run_id)
         .map(|p| p.to_string_lossy().to_string());
+    // How the clone went there (its duration, its Dépôt de référence): the
+    // journal says it, not only the daemon's log.
+    let prepared = runs.runners().prepared(run_id).unwrap_or_default();
     let event = Event {
         id: None,
         run_id: run_id.to_string(),
@@ -89,6 +119,8 @@ pub(crate) async fn record_assignment(
             "runner": assigned.runner.as_ref().map(RunnerId::as_str),
             "runner_name": assigned.name,
             "workspace_root": workspace_root,
+            "prepared_in_ms": prepared.took_ms,
+            "reference": prepared.reference,
             "relaunch_of": relaunch_of.map(RunnerId::as_str),
         })),
     };
@@ -187,6 +219,11 @@ impl Runs {
             active_runs(runs.iter().map(|(_, state)| &state.status))
         );
         for (run_id, state) in runs {
+            // CORE-441: a Run en préparation has nothing there yet; its
+            // preparation fails by itself, saying the link went down.
+            if state.status == crate::domain::state::RunStatus::Preparing {
+                continue;
+            }
             let live: Vec<(String, i64)> = state
                 .nodes
                 .iter()
@@ -228,6 +265,8 @@ impl Runs {
                     "runner": runner.as_str(),
                     "runner_name": name,
                     "workspace_root": state.affectation.runner_workspace,
+                    "prepared_in_ms": state.affectation.runner_prepared_in_ms,
+                    "reference": state.affectation.runner_reference,
                     "lost": detail,
                 })),
             };
@@ -235,103 +274,6 @@ impl Runs {
                 error!("run {run_id}: the loss of its Runner not recorded: {e:#}");
             }
         }
-    }
-
-    /// Before a node of `run_id` is started again: when the Runner the Run is
-    /// on was lost since its last Affectation, ask for a new one (with
-    /// `relaunch_of`), reset the mirror to the last commit the lost Runner
-    /// pushed, clone the Run on the new Runner (or keep the mirror as the
-    /// embedded Runner's worktree), and record it. `Ok` with nothing done
-    /// otherwise; `Err` says why the Run cannot be moved.
-    pub async fn relaunch_elsewhere(
-        &self,
-        run_id: &str,
-        actor: Option<&Actor>,
-    ) -> Result<(), String> {
-        let events = load_events(self, run_id)
-            .await
-            .map_err(|e| format!("{e:#}"))?;
-        let Some(lost) = runner_lost_since_assignment(&events) else {
-            return Ok(());
-        };
-        let Some(state) = projection::project(&events) else {
-            return Ok(());
-        };
-        let repo = effective_repo_root(self, &state);
-        let runners = self.runners().clone();
-        let lost_id = RunnerId::new(lost.clone());
-        // The mirror at the last commit the lost Runner pushed.
-        let (run, root) = (run_id.to_string(), repo.clone());
-        let reset = {
-            let runners = runners.clone();
-            tokio::task::spawn_blocking(move || runners.reset_mirror(&run, &root))
-                .await
-                .map_err(|e| e.to_string())?
-        };
-        match reset {
-            Ok(Some(head)) => {
-                info!("run {run_id}: mirror reset to {head}, last pushed by `{lost}`")
-            }
-            Ok(None) => {}
-            Err(e) => return Err(format!("the mirror could not be reset: {e:#}")),
-        }
-        let request = AssignmentRequest::new(run_id)
-            .in_project(self.run_project(run_id))
-            .by(actor.cloned())
-            .sandboxed(!state.sandbox.is_off())
-            .relaunching(Some(lost_id.clone()));
-        let affectation = runners.assign(&request, &repo);
-        if let Some(new_id) = &affectation.runner {
-            let new = runners.name_of(new_id);
-            // A Runner that cannot take the Run: its Affectation is forgotten
-            // (its provider told), the Run stays on the lost one, and the
-            // next relaunch asks again.
-            let forget = |why: String| {
-                runners.forget(run_id);
-                runners.record(run_id, Some(lost_id.clone()));
-                why
-            };
-            let provided = runners
-                .fresh(new_id)
-                .ok_or_else(|| forget(format!("the Runner `{new}` cannot be reached")))?;
-            let secondaries: Vec<(PathBuf, PathBuf, String)> = state
-                .target_repos
-                .iter()
-                .map(|pin| {
-                    (
-                        PathBuf::from(&pin.repo),
-                        pdo_workspace::domain::worktree_layout::secondary_snapshot_path(
-                            &repo, run_id, &pin.alias,
-                        ),
-                        pin.sha.clone(),
-                    )
-                })
-                .collect();
-            let (run, root) = (run_id.to_string(), repo.clone());
-            tokio::task::spawn_blocking(move || provided.take_over(&run, &root, &secondaries))
-                .await
-                .map_err(|e| forget(e.to_string()))?
-                .map_err(|e| forget(format!("the Runner `{new}` could not take the Run: {e:#}")))?;
-        }
-        info!(
-            "run {run_id}: relaunched from lost Runner `{lost}` onto {}",
-            affectation
-                .runner
-                .as_ref()
-                .map(|r| format!("Runner `{}`", runners.name_of(r)))
-                .unwrap_or_else(|| "the embedded Runner".into())
-        );
-        record_assignment(
-            self,
-            run_id,
-            &Assigned {
-                runner: affectation.runner,
-                name: affectation.name,
-            },
-            Some(&lost_id),
-        )
-        .await;
-        Ok(())
     }
 }
 

@@ -371,7 +371,12 @@ unchanged.
   (the id picked, or `null`) + `repository` (the target repository, as typed) + `targetProject`
   (the Projet owning that repository, compared verbatim, or `null`; CORE-5) + `input` (the
   prompt, as typed; 0.9) + `name` (the Run's name as typed, the Trigger's in `trigger` mode, `""`
-  for none; 0.9) + `trigger` (the id of the Trigger being edited, or `null`) + `prefill` (0.22:
+  for none; 0.9) + `trigger` (the id of the Trigger being edited, or `null`) + `agent` (0.46: the
+  harness the Run runs on, as the field Agent names it: the harness of the profile or combination
+  it names, « Inherit » resolved through the Projet, the caller's default and the instance, as the
+  daemon resolves it; `null` when it cannot be told, a profile the form does not know or an
+  « Inherit » before the form read the profiles and the settings; the section receives a new
+  context at each change of the field) + `prefill` (0.22:
   the `data` the section's own extension opened the form with, see
   [Opening New Run prefilled](#opening-new-run-prefilled); absent otherwise, and always absent from
   another extension's sections). `form` is present;
@@ -701,6 +706,29 @@ interface ReviewFileContext extends ReviewContext { entity: FileEntity; file: { 
   Zoom out), right before Review, with no separator of its own. Not on a pipeline template's
   canvas.
 - **Context**: `LocationContext`, whose `run` is the Run on the canvas.
+
+### `run/failure`
+
+- **Accepts**: action.
+- **Renders**: a button per action in the banner of a failed Run, in its Info tab, before the
+  core's « Start again » (shown when the Run's preparation on its Runner failed). Only on a Run
+  whose status is `failed` and that says why.
+- **Context**: `RunFailureContext`, whose `run` is the failed Run:
+
+  ```ts
+  interface RunFailure {
+    reason: string;                                  // the Run's failure_reason
+    phase: "cloning" | "provisioning" | null;        // set when its preparation failed
+    cause: string | null;                            // that failure, without its remedy
+    remedy: string | null;                           // what to do, when the failure says
+    code: string | null;                             // a named refusal: git_credentials_refused
+  }
+  interface RunFailureContext extends LocationContext { failure: RunFailure }
+  ```
+
+  An action shows for the failure it remedies with its `when` clause:
+  `{"eq": ["failure.code", "git_credentials_refused"]}`.
+- **Since**: 0.49.
 
 ### `canvas/node/menu`
 

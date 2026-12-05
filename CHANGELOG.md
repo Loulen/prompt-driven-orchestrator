@@ -37,6 +37,214 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   pipeline, finish editing, a changed template, a bulk action), its New, Import and Add-from-YAML
   dialogs, the update confirmation and the Stats absorption dialogs keep their compact width. Each
   has its own memory, and a ✕ next to Expand where it had none.
+## 2.118.0
+
+- New Run closes as soon as a Run on a provided Runner is assigned. Its row in the Runs list says
+  "Preparing on <Runner> · cloning…", and its page shows a preparation banner (its Runner and
+  phase, a progress bar, Stop, and that the page can be left) with the same line above the canvas,
+  its nodes greyed; the banner gives way to the first node without a reload. A Run on the embedded Runner shows
+  nothing of it, and a Run that prepares shows no duration yet.
+- A Run whose preparation failed says "Clone failed on <Runner>" (or "Provisioning failed")
+  with its cause and its remedy apart, and offers **Start again**, which opens New Run on its
+  Projet, repositories, pipeline and prompt. `GET /runs/{id}` carries that failure as
+  `preparation_failure` (`runner`, `runner_name`, `phase`, `cause`, `remedy`, `code`), and
+  `GET /runs` too, for its row in the Runs list: "failed · clone failed: <cause>".
+- New Action location for extensions, `run/failure`: buttons in the banner of a failed Run, handed
+  the failure (`failure.reason`, and for a failed preparation `phase`, `cause`, `remedy`, `code`),
+  so an extension offers the remedy it owns for the refusal it matches (`when` on
+  `failure.code`). Banners of the kit take a `progress` bar.
+
+## 2.117.0
+
+- Extension API (0.51): the Affectation of a Run names, for each harness other than the Run's, the
+  nodes that run on it (`AssignmentRequest::harness_nodes`, each node by its id and name), so a
+  provider of Runners can say which node a Runner cannot carry. And an extension reads the
+  harnesses a pipeline would launch before its Run exists (`Host::pipeline_harnesses`): the same
+  harnesses and nodes, resolved for the person who asks as the core resolves the Run they create
+  (their Projet, their default, the agentic profiles), and refused where they may not read the
+  pipeline or the Projet. No more reading the pipeline's file to preview it.
+
+## 2.116.0
+
+- A Run on a Runner an extension provides is answered as soon as it is assigned, without waiting
+  for that Runner to clone it: `POST /runs`, `pdo run create` and a Trigger's fire return in under a
+  second, the Run **preparing** (new status `preparing`, with its Runner and its phase, `cloning`
+  then `provisioning`) in its detail, the Runs list and `pdo run status`. Its first node starts once
+  the clone is done; nothing starts before, not even its Pipeline Manager.
+- A clone that fails on that Runner fails the Run at once with the cause, in its journal and
+  `pdo run status`, instead of answering `502`; one whose remote refuses the credentials fails it
+  with the named refusal (host, whose credentials, remedy). **Breaking**: `POST /runs` no longer
+  answers `409` `git_credentials_refused` nor `502` for a clone on a provided Runner: read the
+  Run's status, or pass `pdo run create --wait-prepared`, which waits for the preparation (exit `1`
+  for a failed clone, `5` for a refused one).
+- A Run stopped while it is prepared ends without starting anything; a daemon restarted during a
+  preparation resumes it. A Run that leaves the queue for a Runner and whose clone is refused now
+  says so with the named refusal too.
+
+## 2.115.0
+
+- A node on a Runner an extension provides publishes its live artifacts: the files it writes in
+  the `live/` folder of its iteration reach the daemon within a beat of the Runner (5 s by
+  default) and follow each rewrite, a rename included, so the node panel, `pdo node io` and `GET
+  /runs/{id}/nodes/{node}/io` show them with their `updated_at` instead of "not produced". Only
+  what changed travels, at most 4 MB per node and per beat (a larger file goes alone) and never a
+  file over 8 MB; the daemon writes each file whole. A Runner older than the daemon relays nothing
+  and nothing breaks.
+- `pdo page mount` from a node on such a Runner sends the page's folder: the daemon mounts its
+  own copy, kept under `.pdo/pages/` of its repository, served under `/pages/<name>/` after the
+  node ended and removed when the page is unmounted or its Run archived. `pdo ext <id>` sends the
+  files its arguments name, and the extension reads its copy of them. Past 50 MB for one command,
+  the command is refused before it leaves, naming the file or the folder and its size.
+- Runner contract: the best-effort event `live_artifacts` (the files written in a Tentative's
+  `live/` folder, compressed, and the ones gone). `POST /pages` takes the page's `files`, and
+  `POST /ext-cli/{id}` the `files` its arguments name, each `{path, content}` in base64; both
+  routes take a body up to about 75 MB.
+
+## 2.114.0
+
+- A provided Runner clones the second Run of a repository in seconds: it keeps a reference
+  repository per `origin` under its root (`.reference/`), updates it by an incremental fetch and
+  clones the Run from it locally, secondary repositories included. Before serving it, it checks
+  the access to the `origin` with the Run's credentials: someone the `origin` refuses gets nothing
+  from it, and the Run is refused with git's cause as before. The Runner removes those unused for
+  7 days and the least recently used past 10 GiB (`pdo runner --reference-max-age`,
+  `--reference-max-size`); `--reference off` clones every Run as before and keeps none. A Runner of
+  an earlier version clones as before. The Run's journal says how long the clone took on the
+  Runner and what it did with the reference repository (`pdo run events`, the `run_assigned`
+  line), and the Run's Info tab shows the duration beside its Runner.
+- Extension API: `ReferenceRepos` and `RunnerModeArgs::reference_repos()`, the Runner's setting of
+  its reference repositories read from its command line as the core reads it, to show in the
+  Runner's card.
+
+## 2.113.0
+
+- A Run on a Runner an extension provides has its build caches purged there too: at its end, and
+  with `pdo run purge-caches`, which says what it freed on that Runner, or why it could not (a
+  Runner of the previous protocol, lost or unreachable). The daemon's copy of the Run is purged as
+  before.
+- The disk health is per Runner: `GET /disk/health` lists every Runner under `runners` (the
+  daemon's own first), `pdo disk` gives each provided Runner its block with the age of its last
+  report, and Settings › System › Disk shows them under the daemon's disk. The level, and so the
+  banner and the status bar, is the worst of every Runner.
+- A node on a provided Runner gets `RUSTC_WRAPPER=sccache` when sccache is on that Runner's
+  `PATH`.
+- The runner contract speaks protocol 3 (the purge of the caches, the disk report with the
+  heartbeat) and still 2: a `pdo runner` of the previous version links and does without them.
+
+## 2.112.0
+
+- Extensions (API 0.48): `Host::run_names(run_id)` names an archived Run too, though `GET /runs`
+  leaves it out; it answers `None` only for a Run the core does not know or forgot. A Run archived
+  before the upgrade is named as well, from its summary.
+  **Breaking** for an extension that read `None` as "archived": read the Run's status instead
+  (`GET /runs/<id>`). The memory this costs is one entry per Run of the log, under 1 KiB each.
+
+## 2.111.0
+
+- The cost of a Run on a provided Runner rises while its nodes run: `pdo run status`, the node
+  header and the cost cap of a loop read the transcript the Runner relays, a replayed message
+  counting once. The cost stays once the Run is done or the daemon restarted, and Stats count the
+  Run like one on the embedded Runner. `pi` sessions are relayed and shipped with the node's end
+  too. After a cut of the link, the daemon tells the Runner how much it holds, and the Runner
+  resends at once what went unanswered.
+- A loop whose cost cap you removed for a Run (`pdo run region <run> <region> --max-cost none`)
+  no longer shows the pipeline's cap in its corner, written without its dollar sign.
+
+## 2.110.0
+
+- The transcript of a node on a provided Runner reads while the node runs: the Transcript panel,
+  `pdo node transcript` and the search in a Run's transcripts show what the session wrote,
+  including while an interactive node waits for you, instead of nothing until the node ends.
+  The Runner relays what the transcript gains every 2 seconds (`pdo runner --transcript-ms`),
+  without a hole or a duplicate across a cut of its link; the node's end still brings the whole
+  transcript. A Runner or a daemon of an earlier version relays nothing, as before.
+
+## 2.109.0
+
+- A Run whose clone the remote refuses the credentials of, on a Runner an extension provides (its
+  repository, a secondary one, the push of its branch), is refused at its creation instead of
+  failing with an opaque `500` or `502`: `POST /runs` answers `409` `run_refused` with the host,
+  whose credentials it refused (the ones provided for the person, or the daemon's) and what to do,
+  `refusal.code` `git_credentials_refused`; `pdo run create` exits `5` and a Trigger's fire is
+  recorded refused. Nothing of the Run is created.
+- Extension API: `GitEnv::hint`, the sentence that ends the message of a refused git operation,
+  read even when the extension gives no variable; it is the remedy of a Run refused that way.
+  Without it, the message is unchanged.
+- Extension API: `AssignmentRequest::harnesses`, every harness the nodes of a Run can launch: its
+  own harness first, then the ones its agent nodes pin or name, once each.
+
+## 2.108.2
+
+- "What's new": the **Update** button asks first whether the caller may apply an update. Refused,
+  it is greyed with the refusal's sentence as its tooltip, as in Settings › General › Version &
+  update, instead of opening the confirm dialog and then failing.
+
+## 2.108.1
+
+- `node recover` of a node that ran on a Runner an extension provides resumes its conversation when
+  that Runner is still connected: the daemon asks the Runner where the conversation is and resumes
+  the same harness session there, in the Runner's clone, instead of restarting it with "no
+  conversation to resume". A node whose Runner was lost still starts again from the last commit
+  that Runner pushed, without its conversation.
+
+## 2.108.0
+
+- A Run can wait for a Runner: when every Runner that could carry it is full, it is created but
+  nothing of it starts. The list of the Runs shows it under a neutral hourglass, "waiting for a
+  Runner · 1st" in place of its pipeline; its view says "Waiting for a Runner · 1st in line",
+  with Stop, which ends it without starting anything; its duration does not run and its Info says
+  "Created" until it starts. `pdo run create` says it waits, and where in line. It starts by
+  itself, in order of creation, when a place frees, and still waits after a restart of the daemon.
+  A Run stopped while it waited has its Reopen greyed, with why: Retry all asks for a Runner again.
+- A Run no Runner can carry is refused at its creation, with the reason and the remedy: `POST
+  /runs` answers `409` (`code: run_refused`), `pdo run create` exits `5`, and a Trigger's fire is
+  recorded "Refused", its view showing "Last fire refused" in red. No Run is created, no branch
+  is pushed.
+- Extension API: `Assignment::Wait` and `Assignment::Refused(AssignmentRefusal)` (a stable code, a
+  reason, a remedy), `AssignmentRequest::waiting`, and `Host::runner_place_freed`, which has the
+  core ask again for the Affectation of the waiting Runs, oldest first. **Breaking** only for a
+  provider that matches `Assignment` exhaustively. The Run status `waiting_for_runner`, the event
+  `run_waiting_for_runner`, the `queue_rank` of `POST /runs`, `GET /runs` and `GET /runs/{id}`,
+  and the `never_had_a_runner` of `GET /runs/{id}` are new on the wire.
+- Extension API: `AssignmentRequest::harness`, the harness the Run runs on, its inherited Agent
+  resolved (the Projet, the default of whoever starts it, the instance), on every path: `POST
+  /runs`, `pdo run create`, a Trigger's fire, Retry all, a waiting Run asked again, a relaunch
+  after a lost Runner. A provider can set aside the Runners that do not carry that harness.
+- Extension API: `RunNewContext.agent`, the harness the field Agent of New Run names, "Inherit"
+  resolved through the Projet, the caller's default and the instance (`null` when it cannot be
+  told). A `run/new` section receives a new context at each change of the field, so it can say
+  where the Run will go.
+- The *Overview* tour: its card "Archive this Run" advances as soon as the Run is archived, instead
+  of waiting until Skip, and points at the Archived section the Run moved to (it no longer
+  promises an archive icon the row does not show). Its recap says the Run is archived.
+- Pipeline editor: the condition and the outputs set on an edge are no longer lost at a reload
+  after a segment merge left two equal waypoints on it. The shared draft now tells two equal
+  elements of a list apart (the second one is no longer taken for the first).
+- A Run that waited for a Runner starts when it leaves the queue: its Info says "Started" at
+  that moment, "waited 1m 53s for a Runner" beside it, and its duration counts its execution
+  only. `GET /runs/{id}` carries its `left_queue_at`; `started_at` stays its creation. A Run
+  stopped while it waited shows neither "Started" nor a duration: it was only "Created". The
+  same holds for the tooltip of its row in the list (`GET /runs` carries `left_queue_at` and
+  `never_had_a_runner` too), the duration of a bug report, and the Banner of a Run cut from local
+  state, which says "Cut from …" until it starts.
+- A refused Run reads "The Run is refused: <reason>. <remedy>" with one full stop, whether the
+  reason ends with one or not, in New Run, the `error` of the `409` and `pdo run create`, which
+  prints that same sentence. A Trigger's "Last fire refused" shows the reason alone.
+- New Run: a refusal at the launch shows whole right above Run, whatever the form's scroll, and
+  no toast covers Cancel and Run.
+- `pdo run create` says on its first line that the Run waits: "Run … created, waiting for a
+  Runner · 2nd in line".
+
+## 2.107.0
+
+- Dropdowns, menus and popovers opened in a Modal: a click on a trigger hidden under the Modal's
+  foot scrolls it into view and the panel stays open, instead of closing at once. The panel opens
+  on the side where it fits within the Modal's body, so it no longer covers the foot; it flips up
+  when there is no room below. A scroll that moves the trigger still closes it.
+- Settings › System › Disk shows the disk of the runs at every level, below the warning threshold
+  too: an administrator reads each filesystem's use and free space, the thresholds and the largest
+  runs; anyone else reads the level. The banner and the status bar still speak only from the
+  warning threshold on.
 
 ## 2.106.0
 

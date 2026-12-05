@@ -6,8 +6,10 @@
 
 use std::collections::BTreeMap;
 
+use pdo_extension_api::{AssignmentRequest, PipelineHarnesses, PipelineNode};
 use pdo_harness::agent_choice::{self, AgentChoice, ResolvedCombo};
 use pdo_kernel::Actor;
+use pdo_pipeline::domain::pipeline::{NodeDef, NodeType, PipelineDef};
 use tracing::warn;
 
 use crate::application::settings::{stored_default_harness, stored_default_harness_models};
@@ -98,4 +100,123 @@ pub async fn resolve_outside_run(
 ) -> agent_choice::Resolved {
     let coarse = CoarseTiers::read(runs, project, actor).await;
     coarse.resolve(&coarse.tiers())
+}
+
+/// The harnesses a Run can launch, as its Affectation is asked with them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunHarnesses {
+    /// The harness it runs on (CORE-432), node tiers aside: its own Agent,
+    /// else the Projet's, the Défaut of its author, the instance's — as a
+    /// free node of the Run resolves it.
+    pub harness: String,
+    /// Each other harness an agent node of its pipeline resolves to over the
+    /// same tiers (its own Agent, the harness it pins, CORE-444), in name
+    /// order, with the nodes that run on it, in pipeline order (API 0.51).
+    pub nodes: BTreeMap<String, Vec<PipelineNode>>,
+}
+
+impl RunHarnesses {
+    /// Every harness its nodes can launch: [`Self::harness`] first, then
+    /// each other one, once each, in name order.
+    pub fn all(&self) -> Vec<String> {
+        std::iter::once(self.harness.clone())
+            .chain(self.nodes.keys().cloned())
+            .collect()
+    }
+
+    /// `request`, asked with these harnesses.
+    pub fn asked_in(self, request: AssignmentRequest) -> AssignmentRequest {
+        let all = self.all();
+        request
+            .on_harness(self.harness)
+            .launching(all)
+            .with_harness_nodes(self.nodes)
+    }
+
+    /// These harnesses, as an extension previews them (API 0.51).
+    pub fn previewed(self) -> PipelineHarnesses {
+        let mut preview = PipelineHarnesses::new(self.harness);
+        for (harness, nodes) in self.nodes {
+            for node in nodes {
+                preview = preview.with_node_on(harness.clone(), node);
+            }
+        }
+        preview
+    }
+}
+
+/// A node of `pipeline` as people name it: its id, and its name when it has
+/// one that is not blank.
+fn pipeline_node(node: &NodeDef) -> PipelineNode {
+    let named = PipelineNode::new(node.id.clone());
+    match node.name.trim() {
+        "" => named,
+        name => named.named(name),
+    }
+}
+
+/// The [`RunHarnesses`] of a Run in `project`, started by `author` with its
+/// own `choice` or `harness`, running `pipeline`.
+pub async fn run_harnesses(
+    runs: &Runs,
+    project: Option<&str>,
+    author: Option<&Actor>,
+    choice: Option<&AgentChoice>,
+    harness: Option<&str>,
+    pipeline: Option<&PipelineDef>,
+) -> RunHarnesses {
+    let coarse = CoarseTiers::read(runs, project, author).await;
+    let run_tiers = agent_choice::Tiers {
+        run_choice: choice,
+        run_harness: harness.map(str::trim),
+        ..coarse.tiers()
+    };
+    let harness = coarse.resolve(&run_tiers).combo.harness;
+    let mut nodes: BTreeMap<String, Vec<PipelineNode>> = BTreeMap::new();
+    for node in pipeline
+        .map(|pipeline| pipeline.nodes.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter(|node| node.node_type == NodeType::Agent)
+    {
+        let resolved = coarse
+            .resolve(&agent_choice::Tiers {
+                node_choice: node.agent_choice.as_ref(),
+                node_pin: node.pin_harness.as_deref(),
+                node_harnesses: Some(&node.harnesses),
+                ..run_tiers.clone()
+            })
+            .combo
+            .harness;
+        if resolved != harness {
+            nodes.entry(resolved).or_default().push(pipeline_node(node));
+        }
+    }
+    RunHarnesses { harness, nodes }
+}
+
+/// [`run_harnesses`] of the Run `run_id` already created, from what its
+/// `RunStarted` froze and the pipeline it runs (its harness alone when that
+/// pipeline cannot be read).
+pub async fn run_harnesses_of(runs: &Runs, run_id: &str, run: &RunState) -> RunHarnesses {
+    let path = crate::application::paths::archived_or_live_pipeline_yaml(runs, run, run_id);
+    let pipeline = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|yaml| pdo_pipeline::domain::pipeline::parse_pipeline(&yaml).ok())
+        .map(|parsed| parsed.pipeline);
+    if pipeline.is_none() {
+        warn!(
+            "run {run_id}: its pipeline {} could not be read; its Affectation names its harness alone",
+            path.display()
+        );
+    }
+    run_harnesses(
+        runs,
+        run.project_id.as_deref(),
+        author_of(run),
+        run.agent_choice.as_ref(),
+        run.harness.as_deref(),
+        pipeline.as_ref(),
+    )
+    .await
 }

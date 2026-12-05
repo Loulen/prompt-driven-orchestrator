@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use pdo_extension_api::RunnerModeArgs;
+use pdo_extension_api::{ReferenceRepos, RunnerModeArgs};
 
 use super::{dead_pane_grace, RunnerModeOptions};
 
@@ -138,7 +138,8 @@ fn a_clone_kept_by_the_runner_restarts_from_the_commit_the_daemon_names() {
         identity: Default::default(),
         reset_to: None,
     };
-    let workspace = super::clone::clone_run(&root, &prepare).unwrap();
+    let references = super::reference::ReferenceStore::new(&root, ReferenceRepos::DEFAULT);
+    let (workspace, _) = super::clone::clone_run(&root, &references, &prepare).unwrap();
     let worktree = pdo_workspace::domain::worktree_layout::worktree_dir_for_run(&workspace, run);
     assert_eq!(git(&worktree, &["rev-parse", "HEAD"]), pushed);
 
@@ -157,7 +158,7 @@ fn a_clone_kept_by_the_runner_restarts_from_the_commit_the_daemon_names() {
         reset_to: Some(pushed.clone()),
         ..prepare
     };
-    super::clone::clone_run(&root, &relaunch).unwrap();
+    super::clone::clone_run(&root, &references, &relaunch).unwrap();
     assert_eq!(
         git(&worktree, &["rev-parse", "HEAD"]),
         pushed,
@@ -201,7 +202,8 @@ fn a_clone_that_fails_leaves_no_directory_behind() {
         identity: Default::default(),
         reset_to: None,
     };
-    assert!(super::clone::clone_run(&root, &prepare).is_err());
+    let references = super::reference::ReferenceStore::new(&root, ReferenceRepos::DEFAULT);
+    assert!(super::clone::clone_run(&root, &references, &prepare).is_err());
     assert!(
         !root.join(run).exists(),
         "the failed clone is removed from the Runner's disk"

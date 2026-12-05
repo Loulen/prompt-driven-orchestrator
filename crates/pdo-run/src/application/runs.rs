@@ -133,6 +133,8 @@ pub struct Runs {
     /// appended the reservation event (`NodeStarted` / `NodeWaiting`). Without
     /// it, concurrent spawns all observe the same free slot and overshoot the cap.
     pub(crate) admission_lock: Arc<tokio::sync::Mutex<()>>,
+    /// One walk of the waiting Runs at a time (`walk_waiting_runs`).
+    pub(crate) queue_walk: tokio::sync::Mutex<()>,
     /// Epoch-millis of the **start** of the most recent stale-detection sweep, or
     /// `0` if it has never swept. Written at sweep start so a wedged sweep
     /// freezes the value; an isolated panic still advances it. Surfaced by
@@ -162,8 +164,8 @@ pub struct Runs {
     pub(crate) node_done_tail_gate_armed: Arc<AtomicBool>,
     /// Who has which Run open (API 0.12), by connection of the event stream.
     pub(crate) presences: std::sync::Mutex<crate::domain::presence::PresenceBook>,
-    /// How people name each live Run and its Nodes (API 0.37), kept by
-    /// [`AppendEvent`] from the Résumés.
+    /// How people name each Run of the log and its Nodes, archived ones
+    /// included (API 0.37, 0.48), kept by [`AppendEvent`] from the Résumés.
     pub(crate) run_names: Arc<RunNameBook>,
     /// The repository of each Run and whether it is archived (API 0.38),
     /// kept by [`AppendEvent`] from the Résumés.
@@ -247,6 +249,7 @@ impl Runs {
             repo_root: options.repo_root.clone(),
             port: options.daemon_port,
             admission_lock: Arc::new(tokio::sync::Mutex::new(())),
+            queue_walk: tokio::sync::Mutex::new(()),
             last_stale_tick_ms: Arc::new(AtomicI64::new(0)),
             blocked_on_limit: Arc::new(AtomicI64::new(0)),
             panic_on_stale_sweep: Arc::new(AtomicBool::new(options.panic_on_stale_sweep)),
@@ -283,7 +286,8 @@ impl Runs {
     }
 
     /// How people name the Run `run_id` and its Nodes (API 0.37), from
-    /// memory; `None` for a Run unknown, archived or forgotten.
+    /// memory, an archived Run included (0.48); `None` for a Run unknown or
+    /// forgotten.
     pub fn run_names(&self, run_id: &str) -> Option<pdo_extension_api::RunNames> {
         self.run_names.get(run_id)
     }

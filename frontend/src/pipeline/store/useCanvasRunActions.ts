@@ -14,6 +14,9 @@ import { useWhyNotOnRun } from "../../run/store/gestureRightsStore";
 import { toastRefusal } from "../../shared/authorization/refusal";
 // #723 — orchestrator pastilles on the run-view node card.
 
+/** Why a Run stopped while it waited for a Runner cannot be reopened in place: Retry all asks for a Runner again. */
+export const NEVER_HAD_A_RUNNER = "Stopped while it waited for a Runner: nothing of it ever started. Retry it whole instead.";
+
 export function useCanvasRunActions(activeRunState: RunState | null, onSelectRun?: (runId: string) => void) {
   // #752 (CONTEXT.md « Accès rapide Review »): the toolbar's Review quick access
   // — a link to the Run's Review page with the pending-comment pill — on every
@@ -72,7 +75,8 @@ export function useCanvasRunActions(activeRunState: RunState | null, onSelectRun
   }, [activeRunState, openShell]);
   // CORE-42, CORE-205: Reopen and Retry all greyed, with why, when the caller may not make them.
   const whyNotOnRun = useWhyNotOnRun(activeRunState?.run_id);
-  const reopenRefused = whyNotOnRun("reopen_run");
+  // API 0.46: a Run stopped while it waited for a Runner never had one; the daemon refuses its reopen.
+  const reopenRefused = activeRunState?.never_had_a_runner ? NEVER_HAD_A_RUNNER : whyNotOnRun("reopen_run");
   const retryAllRefused = whyNotOnRun("retry_all");
   return { reviewHref, reviewPending, reviewTone, reviewTitle, finishedRun, runShell, confirmRetryAll, setConfirmRetryAll, handleReopen, handleRetryAll, handleOpenShell, reopenRefused, retryAllRefused };
 }

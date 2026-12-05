@@ -10,6 +10,7 @@ import { saveRunPipeline } from "./run/api/runPipeline";
 import { deletePipeline, fetchPipeline, savePipeline } from "./pipeline/api/pipelines";
 import { duplicateLibraryPipeline } from "./pipeline/api/libraryPipelines";
 import { browseFs } from "./workspace/api/browse";
+import { resetToasts, useToasts } from "./shared/ui/toast";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -386,6 +387,18 @@ describe("upload failures between the browser and the daemon (#839)", () => {
     const fn = captureFetch(200, { ok: true });
     await request("GET", "/runs");
     expect(fn.mock.calls[0][1]?.signal).toBeUndefined();
+  });
+});
+
+describe("a Run the Runner provider refuses (API 0.46)", () => {
+  it("throws its sentence for the form to say, without a toast over the form", async () => {
+    resetToasts();
+    const sentence = "The Run is refused: every Runner is full. Free a place.";
+    stubFetchWith(409, { error: sentence, code: "run_refused", refusal: { code: "full", reason: "every Runner is full.", remedy: "Free a place." } });
+    const err = (await createRun({ pipeline: "p", input: "", variables: {} }).catch((e) => e)) as ApiError;
+    expect(err.status).toBe(409);
+    expect(err.message).toBe(sentence);
+    expect(useToasts.getState().toasts).toHaveLength(0);
   });
 });
 

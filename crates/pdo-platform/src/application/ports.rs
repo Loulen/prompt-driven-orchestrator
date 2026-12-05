@@ -9,6 +9,8 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
+use pdo_kernel::sent_files::SentFile;
+
 use crate::domain::attempt::UpdateAttempt;
 use crate::domain::audit::{AuditEntry, AuditFilter, NewAuditEntry};
 use crate::domain::install::{InstallMethod, Supervision};
@@ -84,6 +86,13 @@ pub trait PageFiles: Send + Sync {
     ) -> BoxFuture<'a, Result<Option<PageFile>, StorageError>>;
     /// Whether [`Self::read`] would find a file there, without reading it.
     fn exists<'a>(&'a self, root: &'a Path, components: &'a [OsString]) -> BoxFuture<'a, bool>;
+    /// Keep the files of a page sent with its mount (by a node on a Runner
+    /// whose disk the daemon does not share) in a folder of the daemon's own:
+    /// the directory to mount.
+    fn store_sent(&self, name: &str, files: &[SentFile]) -> Result<PathBuf, MountError>;
+    /// Remove the folder [`Self::store_sent`] made for a page no longer
+    /// mounted; any other directory is left alone.
+    fn discard_sent(&self, directory: &Path);
 }
 
 /// The Runs, as the platform sees them. Implemented by the `run` context.

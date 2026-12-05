@@ -71,3 +71,38 @@ Quatre règles viennent avec ce choix :
 - Un agent d'un Run non sandboxé tourne sous le même utilisateur que le daemon et lit déjà les
   données des extensions sur le disque. Le canal privé n'y change rien, dans un sens comme dans
   l'autre.
+
+## La forme du canal (arrêtée avec la première pièce installable)
+
+Le canal est du **HTTP/JSON sur des sockets Unix**, dans un dossier privé du daemon (mode `0700`).
+Il n'ouvre aucun port TCP.
+
+- **Un socket par extension, créé par le daemon.** Le daemon crée et lie le socket d'écoute, puis
+  le passe au process comme descripteur 3 (`LISTEN_FD`), comme le fait systemd. L'extension ne choisit
+  ni chemin ni port, et le socket existe avant son premier octet : le daemon peut déjà lui
+  parler, sans course à l'ouverture.
+- **Un secret par extension** (`PDO_EXTENSION_SECRET`, en-tête `x-pdo-extension-secret`,
+  comparé en temps constant) accompagne chaque appel, dans les deux sens. Le dossier privé garde
+  les autres utilisateurs de la machine dehors ; le secret sépare les extensions entre elles.
+- **Un socket partagé pour l'Hôte** (`PDO_EXTENSION_HOST_SOCKET`) : l'extension y rappelle
+  le daemon, et c'est le secret qui dit qui appelle (`GET /whoami`). Une extension ne peut
+  donc pas appeler l'Hôte au nom d'une autre.
+- **Démarrage en deux temps.** `GET /_pdo/handshake` rend le manifeste, les emplacements d'UI, les
+  verbes de CLI, les routes et la version du canal. Le daemon les valide (id libre, version de
+  contrat compatible), puis `POST /_pdo/start` donne le dossier de données. Une extension
+  refusée n'a rien écrit nulle part.
+- **Relais des routes.** `/ext/<id>/…` est transmis sans le préfixe, en-têtes et corps en flux
+  inchangés, WebSocket compris (le daemon tunnelle l'upgrade). L'Acteur résolu par le daemon
+  voyage en JSON dans `x-pdo-actor`, l'URI d'origine dans `x-pdo-original-uri` : l'extension ne
+  réidentifie personne. Process arrêté : `502 extension_unavailable`.
+- **Vie du process.** Le daemon garde le tube stdin de l'enfant ; il le ferme pour demander
+  l'arrêt, et le kit d'extension sort à la fin du flux. Un daemon qui meurt, même de force,
+  emporte donc ses extensions sans orphelin.
+- **Plateformes.** Linux et macOS, les deux cibles de distribution. Windows n'est pas pris
+  en charge : il faudrait des tubes nommés à la place des sockets Unix et une autre remise du
+  descripteur d'écoute. Le choix n'enferme pas : le contenu du canal (HTTP/JSON, ces en-têtes)
+  ne dépend pas du transport.
+
+Le **kit d'extension** (`pdo-extension-kit`) écrit ce côté une fois : une extension écrite contre
+le trait Rust passe en installée en changeant son `main` pour `pdo_extension_kit::run(extension)`.
+

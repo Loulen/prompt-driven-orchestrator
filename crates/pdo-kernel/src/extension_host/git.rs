@@ -208,7 +208,7 @@ pub(super) fn git_credentials(extensions: &Extensions, operation: &GitOperation)
     let mut env = BTreeMap::new();
     let mut label = None;
     let mut hint = None;
-    for r in &extensions.registry.registered {
+    for r in extensions.registry.snapshot().iter() {
         let id = &r.manifest.id;
         let given = match catch_unwind(AssertUnwindSafe(|| r.extension.git_env(operation))) {
             Ok(given) => given,
@@ -266,7 +266,7 @@ pub(super) fn git_credentials(extensions: &Extensions, operation: &GitOperation)
 /// Tell every extension, in registration order, that a guard has ended. A
 /// panicking extension is passed over.
 pub(super) fn guard_ended(extensions: &Extensions, end: &GuardEnd) {
-    for r in &extensions.registry.registered {
+    for r in extensions.registry.snapshot().iter() {
         if catch_unwind(AssertUnwindSafe(|| r.extension.guard_ended(end))).is_err() {
             tracing::warn!("extension `{}` panicked in guard_ended", r.manifest.id);
         }

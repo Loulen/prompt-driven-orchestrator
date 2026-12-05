@@ -11,10 +11,11 @@ mod contribution;
 mod counter;
 mod hosted;
 mod location;
+mod location_wire;
 mod slot;
 mod when;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use command::{CommandOperation, UiCommand};
 pub use contribution::{CompletionRender, UiContribution, UiElement, UiElementKind};
@@ -57,7 +58,8 @@ const fn parse_major(version: &str) -> u32 {
 /// bare specifiers: the front shares its own React through an import map. A
 /// bundle built for another major of React than the front's is never loaded,
 /// and a banner says so.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 #[non_exhaustive]
 pub struct UiContributions {
     /// Where the daemon serves the extension's UI bundle, if it has one: an
@@ -69,6 +71,7 @@ pub struct UiContributions {
     /// when it does not import it.
     pub ui_module_major: Option<u32>,
     /// The slots of version 0.1 the bundle fills, still honoured.
+    #[serde(default, skip_deserializing)]
     pub slots: Vec<UiSlot>,
     /// The contributions to the catalogue's locations, in declaration order.
     pub contributions: Vec<UiContribution>,

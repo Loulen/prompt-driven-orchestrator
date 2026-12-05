@@ -263,6 +263,10 @@ mod extension_interop;
 #[path = "extension_catalogue.rs"]
 mod extension_catalogue;
 
+// An extension installed from a file, in its own process (CORE-452).
+#[path = "extension_installed.rs"]
+mod extension_installed;
+
 // CORE-5: the reads (Runs, `/ws`, Projets, the disk) and the question of
 // authorization, with the measure of `GET /runs` over 500 Runs.
 #[path = "extension_reads.rs"]

@@ -33,7 +33,7 @@ impl Extensions {
     /// extension that panics offers none.
     pub(super) fn offered_destinations(&self, actor: &Actor) -> Vec<OfferedDestination> {
         let mut offered = Vec::new();
-        for r in &self.registry.registered {
+        for r in self.registry.snapshot().iter() {
             let id = &r.manifest.id;
             match catch_unwind(AssertUnwindSafe(|| {
                 r.extension.bug_report_destinations(actor)
@@ -66,9 +66,8 @@ impl Extensions {
         extension: &str,
         report: &BugReport,
     ) -> Result<BugReportSent, BugReportNotReceived> {
-        let r = self
-            .registry
-            .registered
+        let registered = self.registry.snapshot();
+        let r = registered
             .iter()
             .find(|r| r.manifest.id == extension)
             .ok_or(BugReportNotReceived::UnknownExtension)?;

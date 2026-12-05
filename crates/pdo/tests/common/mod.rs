@@ -294,6 +294,41 @@ impl TestDaemon {
         })
     }
 
+    /// [`TestDaemon::spawn_at_with_extensions`] with the home the daemon
+    /// keeps the extensions' data and the installed executables under chosen:
+    /// what a daemon restarted over the same instance finds (CORE-452).
+    pub async fn spawn_at_in_home(
+        repo_root: &Path,
+        home: &Path,
+        extensions: Vec<Box<dyn pdo::extension_api::Extension>>,
+    ) -> Result<Self> {
+        let mut config = DaemonConfig {
+            tmux_cmd_override: Some("exec sleep 600".to_string()),
+            sandbox_home_override: Some(home.to_path_buf()),
+            ..DaemonConfig::default()
+        };
+        pdo::compose(&mut config, extensions, None)?;
+        scrub_host_env();
+        let handle = serve_with_config(
+            SocketAddr::from(([127, 0, 0, 1], 0)),
+            repo_root.to_path_buf(),
+            config,
+        )
+        .await?;
+        Ok(Self {
+            addr: handle.addr,
+            tempdir: tempfile::tempdir()?,
+            handle: Some(handle),
+        })
+    }
+
+    /// The home the daemon keeps the extensions' data and the installed
+    /// executables under (`<tempdir>/home`, for the constructors that give
+    /// extensions).
+    pub fn home(&self) -> std::path::PathBuf {
+        self.tempdir.path().join("home")
+    }
+
     /// Spawn a daemon whose sandbox wiring shells out to a **fake `docker`** (#407).
     ///
     /// `docker_cmd` is the command every sandbox docker call runs instead of the

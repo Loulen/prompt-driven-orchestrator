@@ -78,10 +78,19 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ts-rs.workspace = true
+# The Canal d'extension (`installed/`): HTTP over a Unix socket, the relay of an
+# installed extension's routes with their upgrades, the descriptor handed to its
+# process, its secret.
+hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+libc = "0.2"
+uuid.workspace = true
 
 [dev-dependencies]
+# The kit the example test extension is built through (CORE-452).
+pdo-extension-kit.workspace = true
 serde_yaml.workspace = true
-uuid.workspace = true
 chrono.workspace = true
 sha2.workspace = true
 zip = { version = "2", default-features = false, features = ["deflate"] }

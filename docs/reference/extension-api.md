@@ -56,6 +56,38 @@ one-click Update of a supervised daemon runs it, and a refusal rolls the Update 
 (the `on_event` thread is started but receives nothing). An extension that refuses for lack of its
 state (its database not open) makes `pdo service install` fail on a fresh install.
 
+## Installed extensions
+
+An extension can also run as its own process, installed while the daemon runs
+(`pdo ext install --file`, or Settings › Extensions › Installed). The `Extension` trait stays
+the same: the **extension kit** (`pdo-extension-kit`) serves it over the channel, so the
+extension's `main` is `pdo_extension_kit::run(extension)`.
+
+The channel is HTTP/JSON over Unix sockets in a private folder of the daemon (Linux and macOS):
+the daemon creates the extension's socket and hands it to the process as descriptor 3, with a
+per-extension secret in `PDO_EXTENSION_SECRET` (sent as `x-pdo-extension-secret`) and the Host's
+socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
+`pdo_extension_api::channel`:
+
+- `GET /_pdo/handshake` answers a `Handshake`: the channel version, the manifest, the UI
+  contributions, the command line and the routes. The daemon judges it (id, contract version)
+  before `POST /_pdo/start` gives the data folder.
+- `/ext/<id>/…` reaches the extension without its prefix, headers and streamed body unchanged
+  (upgrades tunnelled). The Actor the daemon resolved is in `x-pdo-actor` (JSON), the original
+  URI in `x-pdo-original-uri`. A path the extension does not serve answers with the
+  `x-pdo-no-route` marker, which the daemon turns into its `not_found` body. The process being
+  down answers `502 extension_unavailable`.
+- The registry changes while the daemon runs: the `/ws` stream carries `{"type":
+  "extensions_changed"}`, and `GET /ext` lists the extensions as they are then.
+- `GET /installed-extensions`, `POST /installed-extensions` (`{"path"}`),
+  `POST /installed-extensions/{id}/restart` and `DELETE /installed-extensions/{id}` are
+  Operations outside a Project on the Resource `installed_extension` (`create`, `restart`,
+  `delete`), asked to the rights extensions like the core's own.
+
+This version carries the manifest, the UI, the CLI and the routes. The hooks and the Host's
+calls come on the same channel in the next ones. The form of the channel and why is in the
+draft ADR « Une extension installée tourne dans son propre process ».
+
 ## The Manifest
 
 ```rust

@@ -661,6 +661,86 @@
     opacity: 1;
   }
 
+  /* ---------------------------------------------------------------- installed extensions */
+  .set-iext {
+    display: grid;
+    grid-template-columns: minmax(120px, 1.3fr) 96px 88px minmax(80px, 1.2fr) minmax(96px, 1.2fr) 64px;
+    column-gap: var(--g-4);
+    align-items: center;
+    min-height: 32px;
+    padding: 0 var(--g-2) 0 var(--pad-x);
+    border-bottom: 1px solid var(--line-soft);
+    font-size: var(--fs-sm);
+  }
+  .set-iext:hover:not(.set-iext--head) {
+    background: var(--hover);
+  }
+  .set-iext--head {
+    min-height: 24px;
+    border-bottom-color: var(--line);
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+  }
+  .set-iext > * {
+    min-width: 0;
+  }
+  .set-iext__name {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-2);
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--fs-md);
+    font-weight: var(--w-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .set-iext__letter {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--radius-ui);
+    background: oklch(var(--av-solid-l) var(--av-solid-c) var(--av-h));
+    color: var(--on-solid, var(--text));
+    font-size: var(--fs-xs);
+    font-weight: var(--w-medium);
+  }
+  .set-iext__version {
+    font-family: var(--font-code);
+  }
+  .set-iext__state {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-2);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .set-iext__failed {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-2);
+    min-width: 0;
+  }
+  .set-iext__reason {
+    overflow: hidden;
+    color: var(--text-3);
+    text-overflow: ellipsis;
+  }
+  .set-iext__acts {
+    display: inline-flex;
+    justify-content: flex-end;
+    gap: var(--g-1);
+  }
+  .set-iext__empty {
+    margin: 0;
+    padding: var(--g-3) var(--pad-x);
+    color: var(--text-3);
+    font-size: var(--fs-sm);
+  }
+
   /* ---------------------------------------------------------------- telemetry */
   .set-headers {
     display: flex;

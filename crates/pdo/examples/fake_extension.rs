@@ -1,0 +1,122 @@
+//! A small installed extension the supervisor's tests start (CORE-452): built
+//! through the kit like any extension, configured by its environment, so one
+//! executable plays every case a test needs.
+//!
+//! - `FAKE_ID` (`fake`), `FAKE_NAME` (`Fake`), `FAKE_VERSION` (`0.1.0`): what
+//!   the manifest declares; `FAKE_API`: the extension API version it requires;
+//! - `FAKE_EXIT_MS`: exit that long after `start`, as a crash;
+//! - its routes: `/whoami` (the Actor it was handed), `/uri` (the URI as the
+//!   daemon received it, and the one it sees), `/headers` (the request's
+//!   headers, as JSON), `/echo` (the request body, streamed back), `/stream`
+//!   (three chunks, 200 ms apart), `/ws` (a WebSocket that echoes text).
+#![allow(dead_code)]
+
+use std::time::Duration;
+
+use pdo_extension_kit::axum::body::Body;
+use pdo_extension_kit::axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use pdo_extension_kit::axum::extract::{OriginalUri, Request};
+use pdo_extension_kit::axum::http::HeaderMap;
+use pdo_extension_kit::axum::response::{IntoResponse, Response};
+use pdo_extension_kit::axum::routing::{any, get};
+use pdo_extension_kit::axum::{Extension as Ext, Json, Router};
+use pdo_extension_kit::serde_json::{json, Value};
+use pdo_extension_kit::{Actor, Extension, ExtensionContext, Manifest, UiContributions};
+
+struct Fake {
+    id: String,
+    name: String,
+    version: String,
+    api: Option<String>,
+}
+
+fn env(name: &str, default: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| default.to_string())
+}
+
+impl Extension for Fake {
+    fn manifest(&self) -> Manifest {
+        let manifest = Manifest::new(&self.id, &self.name, &self.version);
+        match &self.api {
+            Some(api) => manifest.requiring_api(api),
+            None => manifest,
+        }
+    }
+
+    fn start(&self, _context: &ExtensionContext) {
+        if let Ok(ms) = std::env::var("FAKE_EXIT_MS") {
+            let ms: u64 = ms.parse().unwrap_or(0);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(ms));
+                std::process::exit(7);
+            });
+        }
+    }
+
+    fn ui(&self) -> Option<UiContributions> {
+        Some(UiContributions::bundle(
+            format!("/ext/{}/ui.js", self.id),
+            19,
+        ))
+    }
+
+    fn routes(&self) -> Option<Router> {
+        Some(
+            Router::new()
+                .route("/whoami", get(|Ext(actor): Ext<Actor>| async move { Json(actor) }))
+                .route(
+                    "/uri",
+                    get(|OriginalUri(original): OriginalUri, request: Request| async move {
+                        Json(json!({ "original": original.to_string(), "seen": request.uri().to_string() }))
+                    }),
+                )
+                .route("/headers", any(|headers: HeaderMap| async move { Json(headers_json(&headers)) }))
+                .route("/echo", any(|body: Body| async move { Response::new(body) }))
+                .route("/stream", get(stream))
+                .route("/ws", get(|upgrade: WebSocketUpgrade| async move { upgrade.on_upgrade(echo) })),
+        )
+    }
+}
+
+fn headers_json(headers: &HeaderMap) -> Value {
+    let mut out = serde_json::Map::new();
+    for (name, value) in headers {
+        out.insert(name.to_string(), json!(value.to_str().unwrap_or("?")));
+    }
+    Value::Object(out)
+}
+
+async fn stream() -> Response {
+    let chunks = futures_util::stream::unfold(0, |n| async move {
+        const WORDS: [&str; 3] = ["one ", "two ", "three"];
+        let word = WORDS.get(n)?;
+        if n > 0 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        Some((Ok::<_, std::io::Error>(word.to_string()), n + 1))
+    });
+    Body::from_stream(chunks).into_response()
+}
+
+async fn echo(mut socket: WebSocket) {
+    while let Some(Ok(message)) = socket.recv().await {
+        if let Message::Text(text) = message {
+            if socket
+                .send(Message::Text(format!("echo: {text}").into()))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    pdo_extension_kit::run(Fake {
+        id: env("FAKE_ID", "fake"),
+        name: env("FAKE_NAME", "Fake"),
+        version: env("FAKE_VERSION", "0.1.0"),
+        api: std::env::var("FAKE_API").ok(),
+    })
+}

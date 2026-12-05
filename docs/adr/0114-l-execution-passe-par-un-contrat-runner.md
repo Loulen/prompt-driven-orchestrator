@@ -201,6 +201,12 @@ clonent le Run sur le nouveau Runner (ou gardent le miroir comme worktree du Run
 inscrivent `RunAssigned`, puis redémarrent le nœud : jamais de reattach, la conversation est restée
 sur la machine perdue. Le travail non poussé de ce nœud est perdu (même sur le même Runner revenu,
 point 21).
+Un nœud interrompu sur un Runner fourni **encore assigné et joignable** (sa session est morte, le
+Runner non) se reprend sur place (CORE-401) : `recover_node` demande à ce Runner où est la
+conversation (requête `conversation`, chemins traduits vers son clone), puisque le miroir du daemon
+ne reçoit le transcript qu'à la Fin de nœud ; s'il l'a, la session du harnais y est reprise
+(`ResumeNode`), dans le même clone ; s'il ne l'a pas, ou ne sait pas répondre (injoignable, build
+plus ancien qui ignore la requête), le nœud redémarre avec ses artefacts et la réponse dit pourquoi.
 
 **18. Le processus `pdo runner` survit à une coupure ; il ne fait pas confiance au daemon, ni
 l'inverse.** Quand son lien se ferme, il redemande un lien à ses extensions pendant `--reconnect-ms`
@@ -269,6 +275,38 @@ binaire sur son propre `PATH` au lancement : absent, il refuse (`LaunchError::Ha
 fermée après le lancement (heure de fermeture de tmux, à la seconde près) ou qu'il n'en porte pas,
 et la session reste morte quand les rapports suivants ne la listent plus.
 
+## Amendement : les fichiers d'un nœud sur un Runner fourni rejoignent le daemon
+
+Le daemon lisait de son côté deux choses qu'un nœud sur un Runner fourni écrit sur le disque du
+Runner : ses artefacts live (le dossier `live/` de son itération, ADR-0089), qui restaient « not
+produced » jusqu'à la Fin de nœud, et les chemins que nomment ses commandes (`pdo page mount`, un
+fichier passé à `pdo ext <id>`), qu'il ne trouvait pas.
+
+**25. Les artefacts live sont relayés au battement.** À chaque battement, `pdo runner` liste le
+dossier `live/` de chaque Tentative vivante et envoie ce qui a changé depuis le dernier envoi
+parti (taille, date, inode : un renommage compte) dans l'événement au mieux `live_artifacts` :
+les fichiers entiers et compressés, au plus 4 Mo par Tentative et par battement (un fichier plus
+gros part seul) et 8 Mo par fichier (au-delà : journalisé, jamais envoyé), et ceux qui ont disparu.
+Un fichier réécrit pendant sa lecture attend le battement suivant. Un envoi que le lien refuse est
+refait au battement suivant ; tout est renvoyé après une reconnexion. Un envoi ne croise jamais la
+complétion de sa Tentative : passé la demande de complétion, qui emporte toute l'itération, plus
+rien ne part, et un fichier ancien ne remplace pas le dernier. Le daemon
+écrit chaque fichier à côté puis le renomme dans le `live/` du miroir, seul endroit où il accepte
+d'écrire pour cet événement : un lecteur ne voit jamais un fichier à moitié écrit. Les fichiers
+brouillons (`.x`, `x.tmp`, `x~`) ne partent pas. Un daemon plus ancien ignore l'événement ; un
+Runner plus ancien n'envoie rien.
+
+**26. Une commande envoie les fichiers qu'elle nomme.** Le relais de l'API sur le Runner joint au
+corps de `POST /pages` les fichiers du dossier à monter, et à celui de `POST /ext-cli/<id>` les
+fichiers réguliers que nomment ses arguments (relatifs au répertoire de travail ou absolus), sous
+leur chemin absolu sur le Runner, au plus 50 Mo par commande : au-delà, la commande ne part pas et
+l'agent lit le nom du fichier ou du dossier et sa taille. Le daemon monte sa propre copie de la
+page (sous `.pdo/pages/` de son dépôt, supprimée au démontage de la page ou à l'archivage de son
+Run), servie après la fin du nœud ; il exécute la ligne de commande de l'extension dans une copie
+du répertoire de travail de l'appelant qui contient ces fichiers, un argument absolu déplacé vers
+elle, copie supprimée une fois la commande finie. Une extension lit le chemin qu'on lui passe
+comme avant : rien ne change pour elle. Une commande lancée sur la machine du daemon n'envoie rien.
+
 ### Conséquences
 
 - Une extension peut exécuter des Runs ailleurs sans toucher au core ; l'utilisateur du core seul
@@ -279,3 +317,17 @@ et la session reste morte quand les rapports suivants ne la listent plus.
   sur la taille par le daemon, mais le client `tmux attach` du Runner ne la bascule pas.
 - Hors périmètre (story CORE-386) : gestion de plusieurs Runners (inscription, liste, jetons),
   Sandbox sur un Runner fourni, politique automatique d'Affectation.
+
+## Amendement CORE-397 : protocole 3, négocié
+
+**27. Le protocole 3 ajoute le disque ; le 2 reste parlé.** Le daemon offre `[3, 2]` à l'ouverture
+et le Runner répond la plus haute version qu'il parle ; chaque trame porte ensuite la version
+négociée (l'ouverture elle-même, la plus ancienne), pour qu'un pair de protocole 2 les lise
+toutes. Le protocole 3 ajoute la requête `purge_caches` et l'événement au mieux `disk_report`,
+envoyé avec le battement ; un lien négocié en 2 s'en passe (ADR-0112, points 6 à 8). Un pair qui
+ne parle que le protocole 1 reste refusé.
+
+**28. Version et révision se négocient indépendamment.** La révision additive (ADR-0123, le relais
+de transcript) vaut quelle que soit la version négociée : `Hello` offre `[3, 2]` à la révision
+courante, le Runner répond la version la plus haute et la révision la plus basse des deux. Les trames
+du relais portent elles aussi la version négociée.

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use axum::http::StatusCode;
+use pdo_kernel::extension_host::GitRefusal;
 use pdo_runner::application::registry::refused_by_runner;
 use pdo_runner::application::workspaces::Workspaces;
 use pdo_runner::application::Runner;
@@ -23,6 +24,7 @@ use super::target::{Launchable, Refusal, Target};
 use crate::application::events::append_event;
 use crate::application::paths::{run_scoped_pipeline_path, run_scoped_prompts_dir};
 use crate::application::run_pipeline::record_launch_source;
+use crate::application::run_queue::git_refused;
 use crate::Runs;
 
 /// What the Run is made of on disk.
@@ -152,6 +154,11 @@ async fn make_worktree(
     };
     if let Err(e) = created {
         error!("failed to create worktree: {e:#}");
+        // A remote refused the credentials of its clone or its push: the Run
+        // is refused, naming whose (CORE-444).
+        if let Some(refusal) = e.downcast_ref::<GitRefusal>() {
+            return Err(git_refused(run_id, refusal));
+        }
         // A provided Runner that could not clone the Run answered: the
         // daemon did not break, the Runner behind it refused (CORE-405).
         let status = if refused_by_runner(&e) {
@@ -226,6 +233,9 @@ async fn make_worktree(
             );
             remove_snapshots(created_secondary_snapshots).await;
             reap().await;
+            if let Some(refusal) = e.downcast_ref::<GitRefusal>() {
+                return Err(git_refused(run_id, refusal));
+            }
             return Err(internal(format!(
                 "secondary snapshot creation failed for {}: {e:#}",
                 pin.repo

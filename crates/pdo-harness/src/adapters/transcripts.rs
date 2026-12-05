@@ -43,6 +43,19 @@ pub fn resolve_transcript(
     }
 }
 
+/// The folder of `harness`'s store that holds the conversations of
+/// `working_dir`: `claude`'s encoded project directory, `pi`'s session
+/// folder. `None` for a harness whose store does not follow the working
+/// directory (`copilot`, keyed by session id) or that declares no
+/// resolution (ADR-0051).
+pub fn conversation_dir_name(harness: &str, working_dir: &Path) -> Option<String> {
+    match resolved(harness).transcript_resolution()? {
+        TranscriptResolution::ClaudeJsonl => Some(encode_working_dir(working_dir)),
+        TranscriptResolution::PiJsonlById => Some(pi_session::session_dir_name(working_dir)),
+        TranscriptResolution::CopilotEventsJsonl => None,
+    }
+}
+
 /// `harness`'s subagent transcripts for one main session, as `(file_stem,
 /// transcript_text)` pairs, dispatched on its declared [`SubagentLayout`]
 /// (#585). Every harness without one answers an empty `Vec` (a value, not a
@@ -477,5 +490,20 @@ mod tests {
                 "{name}: no transcript resolution leaks from claude"
             );
         }
+    }
+
+    #[test]
+    fn the_conversation_folder_follows_the_working_directory_for_claude_and_pi_only() {
+        let wd = Path::new("/r/.pdo/runs/x/worktree");
+        assert_eq!(
+            conversation_dir_name(CLAUDE, wd).as_deref(),
+            Some(encode_working_dir(wd).as_str())
+        );
+        assert_eq!(
+            conversation_dir_name(PI, wd).as_deref(),
+            Some("--r-.pdo-runs-x-worktree--")
+        );
+        assert_eq!(conversation_dir_name(COPILOT, wd), None);
+        assert_eq!(conversation_dir_name(OPENCODE, wd), None);
     }
 }

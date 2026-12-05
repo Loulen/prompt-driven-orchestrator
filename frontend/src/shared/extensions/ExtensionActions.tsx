@@ -48,6 +48,7 @@ export function ExtensionActionButtons<L extends ActionLocation>({
   buttonClassName = "grid h-5 w-5 cursor-pointer place-items-center rounded text-text-3 transition-colors hover:bg-hover hover:text-text",
   iconSize = 12,
   before = null,
+  labelled = false,
 }: {
   location: L;
   extra: ActionExtra<L>;
@@ -56,6 +57,8 @@ export function ExtensionActionButtons<L extends ActionLocation>({
   iconSize?: number;
   /** Rendered before the buttons when there is at least one (a separator). */
   before?: React.ReactNode;
+  /** Each button shows its label after its icon (a banner's actions), not in a tooltip alone. */
+  labelled?: boolean;
 }) {
   const { actions, context, refused } = useActions(location, extra);
   if (actions.length === 0) return null;
@@ -93,6 +96,7 @@ export function ExtensionActionButtons<L extends ActionLocation>({
                 }}
               >
                 <ExtensionIcon url={iconOf(element)} label={element.contribution.label} size={iconSize} />
+                {labelled && <span>{element.contribution.label}</span>}
               </button>
             </Tooltip>
           </ExtensionBoundary>

@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use tracing::{info, warn};
 
-use crate::adapters::disk_probe::walk_footprint;
 use crate::domain::disk_health::Footprint;
 use crate::domain::state::RunStatus;
 use crate::Runs;
+use pdo_runner::adapters::disk::walk_footprint;
 
 /// How often the daemon measures the footprints.
 pub const DISK_MEASURE_INTERVAL: Duration = Duration::from_secs(300);

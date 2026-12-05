@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::wire::{AgentCall, FileBlob, SessionProbe};
 use super::AttemptKey;
+use crate::domain::disk::DiskReport;
 
 /// A Runner's own counter of the events it emits, from 1. The decision side
 /// acknowledges a reliable event by its number.
@@ -147,10 +148,24 @@ pub enum RunnerEvent {
         key: AttemptKey,
         gauge: SessionGauge,
     },
+    /// What changed in the `live/` folder of a live Tentative since the last
+    /// report, from a Runner that does not share the daemon's disk: the files
+    /// written (paths relative to that folder) and the ones gone. A lost one
+    /// is superseded: the Runner sends a file again until a report of it left.
+    LiveArtifacts {
+        key: AttemptKey,
+        #[serde(default)]
+        files: Vec<FileBlob>,
+        #[serde(default)]
+        removed: Vec<String>,
+    },
     /// The Runner is alive.
     Heartbeat,
     /// The probes of the Runner's sessions, sent with its heartbeat.
     SessionsProbe { sessions: Vec<SessionProbe> },
+    /// The *Santé du disque* of the Runner, sent with its heartbeat.
+    /// Protocol 3: never sent on a link that settled on 2.
+    DiskReport(DiskReport),
 }
 
 impl RunnerEvent {
@@ -167,8 +182,10 @@ impl RunnerEvent {
             RunnerEvent::TerminalOutput { .. }
             | RunnerEvent::TokenUsage { .. }
             | RunnerEvent::SessionState { .. }
+            | RunnerEvent::LiveArtifacts { .. }
             | RunnerEvent::Heartbeat
-            | RunnerEvent::SessionsProbe { .. } => DeliveryClass::BestEffort,
+            | RunnerEvent::SessionsProbe { .. }
+            | RunnerEvent::DiskReport(_) => DeliveryClass::BestEffort,
         }
     }
 
@@ -182,11 +199,13 @@ impl RunnerEvent {
             | RunnerEvent::CompletionRequested { key, .. }
             | RunnerEvent::TerminalOutput { key, .. }
             | RunnerEvent::TokenUsage { key, .. }
-            | RunnerEvent::SessionState { key, .. } => Some(key),
+            | RunnerEvent::SessionState { key, .. }
+            | RunnerEvent::LiveArtifacts { key, .. } => Some(key),
             RunnerEvent::NodeEnded(ended) => Some(&ended.key),
             RunnerEvent::Inventory { .. }
             | RunnerEvent::Heartbeat
-            | RunnerEvent::SessionsProbe { .. } => None,
+            | RunnerEvent::SessionsProbe { .. }
+            | RunnerEvent::DiskReport(_) => None,
         }
     }
 
@@ -203,8 +222,10 @@ impl RunnerEvent {
             RunnerEvent::TerminalOutput { .. } => "terminal_output",
             RunnerEvent::TokenUsage { .. } => "token_usage",
             RunnerEvent::SessionState { .. } => "session_state",
+            RunnerEvent::LiveArtifacts { .. } => "live_artifacts",
             RunnerEvent::Heartbeat => "heartbeat",
             RunnerEvent::SessionsProbe { .. } => "sessions_probe",
+            RunnerEvent::DiskReport(_) => "disk_report",
         }
     }
 }
@@ -276,6 +297,18 @@ mod tests {
                 key: key(),
                 gauge: SessionGauge::BlockedOnLimit,
             },
+            RunnerEvent::LiveArtifacts {
+                key: key(),
+                files: vec![FileBlob {
+                    path: "status.md".into(),
+                    bytes: b"# up".to_vec(),
+                    gzip: false,
+                    link: None,
+                    overwrite: true,
+                    dir: false,
+                }],
+                removed: vec!["old.md".into()],
+            },
             RunnerEvent::Heartbeat,
             RunnerEvent::SessionsProbe {
                 sessions: vec![SessionProbe {
@@ -285,6 +318,11 @@ mod tests {
                     closed_ms: None,
                 }],
             },
+            RunnerEvent::DiskReport(DiskReport {
+                filesystems: vec![],
+                runs: vec![],
+                measured_at: None,
+            }),
         ]
     }
 
@@ -322,8 +360,10 @@ mod tests {
                 ("terminal_output", BestEffort),
                 ("token_usage", BestEffort),
                 ("session_state", BestEffort),
+                ("live_artifacts", BestEffort),
                 ("heartbeat", BestEffort),
                 ("sessions_probe", BestEffort),
+                ("disk_report", BestEffort),
             ]
         );
     }

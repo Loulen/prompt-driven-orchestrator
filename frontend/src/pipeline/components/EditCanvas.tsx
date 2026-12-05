@@ -230,7 +230,7 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
   return (
     <div className="cv-pane relative flex min-h-0 flex-1 flex-col">
       <CanvasLines tab={tab} run={activeRunState} infoOpen={infoOpen} onToggleInfo={onToggleInfo} lint={visibleItems} onDismissLint={dismiss} />
-    <div className="relative min-h-0 flex-1" ref={reactFlowRef}>
+    <div className="relative min-h-0 flex-1" ref={reactFlowRef} data-preparing={activeRunState?.status === "preparing" || undefined}>
       {/* ADR-0088: a version shown read only takes no edit: no toolbar. */}
       {tab.version ? null : (
         <EditToolbar

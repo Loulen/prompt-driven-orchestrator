@@ -338,10 +338,11 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
         // API 0.40: its `Host::public_url` reads the instance's Public URL.
         started.serve_public_url(Arc::new(ExtensionPublicUrl::of(&contexts.platform)));
         // API 0.41: its `Host::runner_lost` interrupts the nodes of the Runs on
-        // that Runner.
+        // that Runner; API 0.46: its `Host::runner_place_freed` asks again for
+        // the Affectation of the waiting Runs.
         let runs = crate::ports::Late::new();
         runs.set(&contexts.run);
-        started.serve_runner_losses(Arc::new(crate::ports::runners::RunsRunnerLosses {
+        started.serve_runner_signals(Arc::new(crate::ports::runners::RunsRunnerSignals {
             runs,
             runtime: tokio::runtime::Handle::try_current().ok(),
         }));

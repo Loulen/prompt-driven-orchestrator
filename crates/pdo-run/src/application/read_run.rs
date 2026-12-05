@@ -62,7 +62,9 @@ impl ReadRun {
             state.cost.clone(),
         )
         .await;
-        let has_manager = self.managers.exists(run_id);
+        // CORE-441: before its first node, no Manager can be there; a Runner
+        // not probed yet would answer « maybe » for its session.
+        let has_manager = !state.status.before_first_node() && self.managers.exists(run_id);
         Ok(Some(RunDetail {
             state,
             events,

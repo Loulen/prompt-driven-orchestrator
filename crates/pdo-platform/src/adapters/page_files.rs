@@ -10,14 +10,91 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
+use pdo_kernel::sent_files::SentFile;
 use tokio::io::AsyncReadExt;
 
 use crate::application::ports::{BoxFuture, PageFile, PageFiles, StorageError};
 use crate::domain::page_mount::{MountError, INDEX_FILE};
 
-pub struct LocalPageFiles;
+/// The pages on the local disk; the pages sent with their mount kept under
+/// `sent_root`, when the daemon has one.
+#[derive(Debug, Clone, Default)]
+pub struct LocalPageFiles {
+    sent_root: Option<PathBuf>,
+}
+
+impl LocalPageFiles {
+    /// Keep the pages sent with their mount under `root` (a folder of their
+    /// own each).
+    pub fn keeping_sent_pages_under(root: PathBuf) -> Self {
+        Self {
+            sent_root: Some(root),
+        }
+    }
+
+    /// The folder of the pages sent, made, canonical.
+    fn sent_root(&self) -> Result<PathBuf, MountError> {
+        let root = self.sent_root.as_ref().ok_or_else(|| {
+            MountError::Invalid("this daemon keeps no page sent with its mount".to_string())
+        })?;
+        std::fs::create_dir_all(root)
+            .and_then(|()| root.canonicalize())
+            .map_err(|e| MountError::Invalid(format!("cannot keep the page sent: {e}")))
+    }
+}
 
 impl PageFiles for LocalPageFiles {
+    fn store_sent(&self, name: &str, files: &[SentFile]) -> Result<PathBuf, MountError> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let directory = self.sent_root()?.join(format!("{name}-{stamp}"));
+        let stored = (|| {
+            std::fs::create_dir_all(&directory)
+                .map_err(|e| format!("cannot keep the page sent: {e}"))?;
+            for file in files {
+                let rel = Path::new(&file.path);
+                if rel.as_os_str().is_empty()
+                    || !rel.components().all(|c| matches!(c, Component::Normal(_)))
+                {
+                    return Err(format!(
+                        "a file of a page sent must be named beneath it: `{}`",
+                        file.path
+                    ));
+                }
+                let at = directory.join(rel);
+                if let Some(parent) = at.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| format!("cannot keep `{}`: {e}", file.path))?;
+                }
+                std::fs::write(&at, &file.content)
+                    .map_err(|e| format!("cannot keep `{}`: {e}", file.path))?;
+            }
+            Ok(())
+        })();
+        match stored {
+            Ok(()) => Ok(directory),
+            Err(why) => {
+                let _ = std::fs::remove_dir_all(&directory);
+                Err(MountError::Invalid(why))
+            }
+        }
+    }
+
+    fn discard_sent(&self, directory: &Path) {
+        let Some(root) = self.sent_root.as_ref().and_then(|r| r.canonicalize().ok()) else {
+            return;
+        };
+        if directory != root && directory.starts_with(&root) {
+            if let Err(e) = std::fs::remove_dir_all(directory) {
+                tracing::warn!(
+                    "the page sent at {} was not removed: {e}",
+                    directory.display()
+                );
+            }
+        }
+    }
+
     fn canonical_directory(&self, directory: &Path) -> Result<PathBuf, MountError> {
         let canonical = directory.canonicalize().map_err(|error| {
             MountError::Invalid(format!("cannot mount `{}`: {error}", directory.display()))
@@ -124,7 +201,10 @@ mod tests {
 
     async fn read(root: &Path, requested: &str) -> Option<PageFile> {
         let components = requested_components(requested)?;
-        LocalPageFiles.read(root, &components).await.unwrap()
+        LocalPageFiles::default()
+            .read(root, &components)
+            .await
+            .unwrap()
     }
 
     #[tokio::test]
@@ -157,17 +237,75 @@ mod tests {
         assert!(read(&root, "link.txt").await.is_none());
     }
 
+    fn sent(path: &str, text: &str) -> SentFile {
+        SentFile {
+            path: path.into(),
+            content: text.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_page_sent_is_kept_in_a_folder_of_its_own_then_discarded() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = LocalPageFiles::keeping_sent_pages_under(dir.path().join("pages"));
+        let kept = files
+            .store_sent(
+                "proto",
+                &[sent("index.html", "hi"), sent("img/a.png", "png")],
+            )
+            .unwrap();
+        assert!(kept.starts_with(dir.path().canonicalize().unwrap().join("pages")));
+        assert_eq!(
+            std::fs::read_to_string(kept.join("index.html")).unwrap(),
+            "hi"
+        );
+        assert_eq!(
+            std::fs::read_to_string(kept.join("img/a.png")).unwrap(),
+            "png"
+        );
+        let again = files
+            .store_sent("proto", &[sent("index.html", "v2")])
+            .unwrap();
+        assert_ne!(kept, again, "a page sent again never overwrites the first");
+
+        files.discard_sent(&kept);
+        assert!(!kept.exists());
+        let elsewhere = tempfile::tempdir().unwrap();
+        files.discard_sent(elsewhere.path());
+        assert!(elsewhere.path().exists(), "only a page sent is discarded");
+    }
+
+    #[test]
+    fn a_file_sent_outside_its_page_is_refused_and_nothing_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = LocalPageFiles::keeping_sent_pages_under(dir.path().join("pages"));
+        for path in ["../evil", "/etc/evil", ""] {
+            assert!(files.store_sent("p", &[sent(path, "x")]).is_err(), "{path}");
+        }
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("pages")).unwrap().count(),
+            0
+        );
+        assert!(LocalPageFiles::default()
+            .store_sent("p", &[sent("index.html", "x")])
+            .is_err());
+    }
+
     #[test]
     fn only_existing_directories_are_mountable() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("f.txt");
         std::fs::write(&file, "x").unwrap();
         assert_eq!(
-            LocalPageFiles.canonical_directory(dir.path()).unwrap(),
+            LocalPageFiles::default()
+                .canonical_directory(dir.path())
+                .unwrap(),
             dir.path().canonicalize().unwrap()
         );
-        assert!(LocalPageFiles.canonical_directory(&file).is_err());
-        assert!(LocalPageFiles
+        assert!(LocalPageFiles::default()
+            .canonical_directory(&file)
+            .is_err());
+        assert!(LocalPageFiles::default()
             .canonical_directory(&dir.path().join("missing"))
             .is_err());
     }

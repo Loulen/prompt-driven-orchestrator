@@ -53,7 +53,25 @@
 //!   a child process, cloning under `<dir>/runner-root`, with the demo
 //!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
 //!   the embedded Runner. Kill the child (`pgrep -f runner_child`) to lose it.
+//!   `POST /ext/test/runners/test-runner/cut {"cut": true}` cuts its link
+//!   (frames dropped both ways, the link kept open), `{"cut": false}`
+//!   restores it.
 //!   Unset, every Run stays on the embedded Runner.
+//!   Set or not (API 0.46), `PUT /ext/test/runners {"answer": "wait"}` has
+//!   every new Run wait for a Runner, `{"answer": "refuse", "reason": …,
+//!   "remedy": …}` refuses it, `{"answer": "runner"}` goes back to the above;
+//!   `POST /ext/test/runners/place-freed` signals that a place freed, and the
+//!   waiting Runs are asked again, oldest first. `GET
+//!   /ext/test/runners/requests` lists every Affectation asked, with the
+//!   harness of the Run (`harness`), whether it waited and its relaunch.
+//!   `PUT /ext/test/runners/clone {"delay_ms": 10000, "fail": "fatal: …"|null}`
+//!   has the Runner's next clones wait, then fail with those words of git
+//!   when `fail` is given (CORE-441: a Run en préparation, its failed clone);
+//!   `{"delay_ms": 0}` puts them back.
+//! - `PDO_TEST_RUNNER_ANSWER`: what the provider answers when the daemon
+//!   starts (`wait`, `refuse`, `runner` by default), so a restart keeps every
+//!   Runner full; `PDO_TEST_RUNNER_REASON` / `PDO_TEST_RUNNER_REMEDY` word a
+//!   refusal. `PUT /ext/test/runners` changes it afterwards.
 //!
 //! Its Destinations de bug report (API 0.28): « Test inbox » (accepts the
 //! prompts) and « Test board »; a report sent there is readable at `GET
@@ -122,7 +140,7 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use crate::test_extension::hosted::{ContributorB, HostA};
 use crate::test_extension::interop::Peer;
-use crate::test_extension::runners::RunnerSetup;
+use crate::test_extension::runners::{Answer, RunnerSetup};
 use crate::test_extension::{Refusal, SecondTestExtension, TestExtension};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -169,6 +187,15 @@ async fn demo_daemon() {
             setup.home = home.into();
         }
         control.runners.enable(setup);
+    }
+    if let Ok(name) = std::env::var("PDO_TEST_RUNNER_ANSWER") {
+        let reason = std::env::var("PDO_TEST_RUNNER_REASON").ok();
+        let remedy = std::env::var("PDO_TEST_RUNNER_REMEDY").ok();
+        control.runners.answer(Answer::named(
+            name.trim(),
+            reason.as_deref(),
+            remedy.as_deref(),
+        ));
     }
     let mut extensions = ext.boxed();
     extensions.push(Box::new(SecondTestExtension));

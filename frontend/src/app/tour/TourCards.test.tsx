@@ -28,6 +28,7 @@ const APP: TourAppState = {
   launchedRunId: "r1",
   myRun: { id: "r1", name: "my-first-run", nodes: [] },
   activeRunId: "r1",
+  archivedRunIds: [],
 };
 
 const BASE: TourDef = {

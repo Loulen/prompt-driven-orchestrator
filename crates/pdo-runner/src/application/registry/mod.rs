@@ -9,34 +9,29 @@
 //! business. A Run assigned nowhere (no provider, an old journal) is on the
 //! embedded Runner.
 
+mod disk;
+mod placed;
 mod provided;
+mod queue;
 mod routing;
 mod routing_workspaces;
+mod sessions;
 
+pub use placed::{Affectation, Placed};
 pub use provided::{refused_by_runner, ProvidedRunner, RunnerConnector, RunnerRefusedRun};
+pub use sessions::run_of_session;
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use pdo_extension_api::{Assignment, AssignmentRequest, RunnerId, RunnerProvider};
-use pdo_session::application::ports::{RemoteTerminal, RemoteTerminals, Tmux};
-use pdo_session::domain::names::{parse_session_name, ParsedSession};
+use pdo_session::application::ports::Tmux;
 use tracing::warn;
 
 use super::{BoxFuture, Runner};
 use crate::domain::contract::Sequenced;
 use crate::domain::placement::run_of_path;
-
-/// Where a Run runs, as the registry answers it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Affectation {
-    /// `None`: the embedded Runner.
-    pub runner: Option<RunnerId>,
-    /// How its provider names that Runner to people
-    /// ([`RunnerProvider::runner_name`]); `None` for the embedded Runner.
-    pub name: Option<String>,
-}
 
 /// The daemon's Runners and the Affectation of every Run.
 pub struct RunnerRegistry {
@@ -81,13 +76,11 @@ impl RunnerRegistry {
 
     /// Ask the provider where the Run of `request` runs, and remember it.
     /// A sandboxed Run, a Run of a repository a provided Runner cannot host,
-    /// a provider that panics: the embedded Runner, with a warning.
-    pub fn assign(&self, request: &AssignmentRequest, repo: &Path) -> Affectation {
+    /// a provider that panics: the embedded Runner, with a warning. A Run
+    /// that waits or is refused is remembered nowhere.
+    pub fn assign(&self, request: &AssignmentRequest, repo: &Path) -> Placed {
         let (Some(provider), Some(_)) = (&self.provider, &self.connector) else {
-            return Affectation {
-                runner: None,
-                name: None,
-            };
+            return Placed::embedded();
         };
         let answer =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.assign(request)))
@@ -103,6 +96,22 @@ impl RunnerRegistry {
         let overruled = |id: &RunnerId| self.tell_forgotten(&request.run_id, id);
         let runner = match answer {
             Assignment::Embedded => None,
+            Assignment::Wait | Assignment::Refused(_) if request.sandboxed => {
+                warn!(
+                    "run {}: a sandboxed Run stays on the embedded Runner, whatever the \
+                     provider answers",
+                    request.run_id
+                );
+                None
+            }
+            Assignment::Wait => {
+                self.record(&request.run_id, None);
+                return Placed::Waits;
+            }
+            Assignment::Refused(refusal) => {
+                self.record(&request.run_id, None);
+                return Placed::Refused(refusal);
+            }
             Assignment::Runner(id) if request.sandboxed => {
                 warn!(
                     "run {}: a sandboxed Run stays on the embedded Runner, whatever the \
@@ -138,7 +147,7 @@ impl RunnerRegistry {
         };
         self.record(&request.run_id, runner.clone());
         let name = runner.as_ref().map(|id| self.name_of(id));
-        Affectation { runner, name }
+        Placed::On(Affectation { runner, name })
     }
 
     /// How people read `runner`: the name its provider gives it, its id
@@ -218,11 +227,6 @@ impl RunnerRegistry {
     /// The provided Runner a Run is on, `None` for the embedded one.
     pub fn runner_of(&self, run_id: &str) -> Option<RunnerId> {
         self.assignments().get(run_id).cloned()
-    }
-
-    /// Where a Run is cloned on its provided Runner.
-    pub fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {
-        self.provided_for(run_id)?.workspace_root(run_id)
     }
 
     /// The Runs assigned to `runner`.
@@ -360,23 +364,5 @@ pub fn runner_name(provider: &dyn RunnerProvider, id: &RunnerId) -> String {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.runner_name(id))) {
         Ok(name) if !name.trim().is_empty() => name,
         _ => id.to_string(),
-    }
-}
-
-/// The Run a session belongs to: a node's, a Pipeline Manager's, a Run
-/// shell's. `None` for the sessions outside any Run.
-pub fn run_of_session(session: &str) -> Option<String> {
-    match parse_session_name(session)? {
-        ParsedSession::NodeRun { run_id, .. }
-        | ParsedSession::Manager { run_id }
-        | ParsedSession::Shell { run_id } => Some(run_id),
-        _ => None,
-    }
-}
-
-impl RemoteTerminals for RunnerRegistry {
-    fn open(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal> {
-        let run = run_of_session(session)?;
-        self.provided_for(&run)?.open_terminal(session, cols, rows)
     }
 }

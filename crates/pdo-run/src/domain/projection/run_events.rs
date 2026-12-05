@@ -24,6 +24,15 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
             }
         }
         EventKind::RunFailed => {
+            // CORE-442: a Run that fails while it is prepared keeps where and
+            // why, for the banner of its failure.
+            if state.status == RunStatus::Preparing {
+                if let Some(preparation) = &state.affectation.preparation {
+                    state.affectation.preparation_failure =
+                        PreparationFailure::of_payload(preparation, event.payload.as_ref())
+                            .map(Box::new);
+                }
+            }
             state.status = RunStatus::Failed;
             state.completed_at = Some(event.ts.clone());
             state.failure_reason = run_event_reason(event);
@@ -112,11 +121,41 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
                 }
             }
         }
+        EventKind::RunWaitingForRunner => {
+            // Only a Run just started waits: inert on any other (#221).
+            if state.status == RunStatus::Running {
+                state.status = RunStatus::WaitingForRunner;
+            }
+        }
+        EventKind::RunPreparing => {
+            // CORE-441: only a Run just started (on no Runner yet, no node
+            // started), or already in preparation (a new phase), is prepared:
+            // inert on any other (#221).
+            let just_started = state.status == RunStatus::Running
+                && state.affectation.runner.is_none()
+                && state.nodes.is_empty();
+            if just_started || state.status == RunStatus::Preparing {
+                if let Some(preparation) = RunPreparation::of_payload(event.payload.as_ref()) {
+                    state.status = RunStatus::Preparing;
+                    state.affectation.preparation = Some(preparation);
+                }
+            }
+        }
         EventKind::RunAssigned => {
             // Metadata, the last one wins; inert on a terminal Run (#221).
             if state.status.is_terminal() {
                 return;
             }
+            // A waiting Run leaves the queue for its Runner: it starts now.
+            if state.status == RunStatus::WaitingForRunner {
+                state.status = RunStatus::Running;
+                state.affectation.left_queue_at = Some(event.ts.clone());
+            }
+            // CORE-441: its Runner holds its workspace, its nodes may start.
+            if state.status == RunStatus::Preparing {
+                state.status = RunStatus::Running;
+            }
+            state.affectation.preparation = None;
             if let Some(ref payload) = event.payload {
                 state.affectation.runner = payload
                     .get("runner")
@@ -128,6 +167,12 @@ pub(super) fn apply_run_event(state: &mut RunState, event: &Event) {
                     .map(String::from);
                 state.affectation.runner_workspace = payload
                     .get("workspace_root")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                state.affectation.runner_prepared_in_ms =
+                    payload.get("prepared_in_ms").and_then(|v| v.as_u64());
+                state.affectation.runner_reference = payload
+                    .get("reference")
                     .and_then(|v| v.as_str())
                     .map(String::from);
             }

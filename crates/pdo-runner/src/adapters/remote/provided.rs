@@ -4,23 +4,42 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::anyhow;
+use anyhow::{anyhow, Context};
 use pdo_extension_api::{Actor, RunnerId};
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
+use pdo_workspace::domain::remote::shown_remote;
 use tracing::{info, warn};
 
-use super::{RemoteRunner, RunOnRunner};
+use super::runs::RunOnRunner;
+use super::RemoteRunner;
 use crate::adapters::files;
 use crate::application::registry::ProvidedRunner;
-use crate::application::BoxFuture;
+use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
 use crate::domain::contract::{
-    AgentReply, PrepareRun, RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner,
+    carries_disk, AgentReply, ConversationQuery, PrepareRun, PurgeReport, RunPrepared, RunnerEvent,
+    RunnerRequest, Sequenced, ToRunner,
 };
 use crate::domain::placement::Placement;
 
 impl ProvidedRunner for RemoteRunner {
     fn id(&self) -> &RunnerId {
         &self.id
+    }
+
+    /// Asked as a probe: a Runner that does not know the request (an older
+    /// build) leaves it unanswered, and the caller cannot tell.
+    fn conversation(&self, query: &ConversationQuery) -> anyhow::Result<Option<PathBuf>> {
+        let p = self.placement(&query.run_id)?;
+        let mut on_runner = query.clone();
+        on_runner.working_dir = p.to_runner(&query.working_dir);
+        on_runner.claude_root = query.claude_root.as_deref().map(|root| p.to_runner(root));
+        let timeout = self
+            .wiring
+            .timeouts
+            .probe
+            .max(std::time::Duration::from_secs(10));
+        let answer = self.request(RunnerRequest::Conversation(on_runner), timeout)?;
+        Ok(serde_json::from_value(answer)?)
     }
 
     fn can_host(&self, repo: &Path) -> Result<(), String> {
@@ -67,6 +86,10 @@ impl ProvidedRunner for RemoteRunner {
 
     fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {
         self.placement(run_id).ok().map(|p| p.runner_root)
+    }
+
+    fn prepared(&self, run_id: &str) -> Option<RunPrepared> {
+        self.state().runs.get(run_id)?.prepared.clone()
     }
 
     fn apply_completion(&self, event: &Sequenced) -> BoxFuture<'_, Option<u16>> {
@@ -199,39 +222,134 @@ impl ProvidedRunner for RemoteRunner {
         // The mirror was reset to the last pushed commit: the Runner starts
         // from it too, even from a clone it kept.
         let head = self.wiring.local.rev_parse(&worktree, "HEAD");
-        let value = self.request(
-            RunnerRequest::PrepareRun(PrepareRun {
-                run_id: run_id.to_string(),
-                clone_url: url.clone(),
-                branch,
-                fork_sha: head.clone(),
-                git_env: self.git_env(run_id, &url, true),
-                identity: Default::default(),
-                reset_to: head,
-            }),
-            self.wiring.timeouts.long,
-        )?;
+        let clone = self.git_credentials(run_id, &url, true);
+        let value = self
+            .request(
+                RunnerRequest::PrepareRun(PrepareRun {
+                    run_id: run_id.to_string(),
+                    clone_url: url.clone(),
+                    branch,
+                    fork_sha: head.clone(),
+                    git_env: clone.env.clone().into_iter().collect(),
+                    identity: Default::default(),
+                    reset_to: head,
+                }),
+                self.wiring.timeouts.long,
+            )
+            // Its remote refusing the credentials is named (CORE-444).
+            .map_err(|e| {
+                let doing = format!("cloning {}", shown_remote(&url));
+                Self::naming_refusal(&url, &clone, &doing, e)
+            })?;
         let prepared: RunPrepared = serde_json::from_value(value)?;
-        let placement = Placement::new(daemon_root, prepared.workspace_root);
+        info!(
+            "run {run_id}: cloned again on Runner `{}` under {}{}",
+            self.name,
+            prepared.workspace_root.display(),
+            prepared.how()
+        );
+        let placement = Placement::new(daemon_root, &prepared.workspace_root);
         {
             let mut state = self.state();
             let run = state.runs.entry(run_id.to_string()).or_default();
             run.placement = Some(placement.clone());
             run.url = Some(url);
+            run.prepared = Some(prepared);
         }
         for (repo, snapshot, sha) in secondaries {
             let url = files::secondary_url(repo, sha);
+            let clone = self.git_credentials(run_id, &url, true);
             self.request(
                 RunnerRequest::CreateSecondarySnapshot {
-                    git_env: self.git_env(run_id, &url, true),
-                    url,
+                    git_env: clone.env.clone().into_iter().collect(),
+                    url: url.clone(),
                     dest: placement.to_runner(snapshot),
                     sha: sha.clone(),
                 },
                 self.wiring.timeouts.long,
-            )?;
+            )
+            .map_err(|e| {
+                let doing = format!("cloning the secondary repository {}", shown_remote(&url));
+                Self::naming_refusal(&url, &clone, &doing, e)
+            })?;
         }
         Ok(())
+    }
+
+    fn purge_caches(&self, run_id: &str) -> RunnerPurge {
+        let not_done = |reason: String| RunnerPurge::not_done(&self.name, reason);
+        // Opening the link (if it is down) tells which version it speaks.
+        let protocol = match self.link() {
+            Ok(link) => match self.protocol_of(&link) {
+                Some(protocol) => protocol,
+                None => return not_done("the link to the Runner closed while it opened".into()),
+            },
+            Err(e) => return not_done(format!("{e:#}")),
+        };
+        if !carries_disk(protocol) {
+            return not_done(format!(
+                "the Runner `{}` speaks protocol {protocol}, which has no purge of the caches",
+                self.name
+            ));
+        }
+        let asked = self.request(
+            RunnerRequest::PurgeCaches {
+                run_id: run_id.to_string(),
+            },
+            self.wiring.timeouts.long,
+        );
+        match asked.and_then(|v| Ok(serde_json::from_value::<PurgeReport>(v)?)) {
+            Ok(report) => RunnerPurge::done(&self.name, report),
+            Err(e) => not_done(self.as_shown(&format!("{e:#}"))),
+        }
+    }
+
+    fn disk(&self) -> ProvidedDisk {
+        let state = self.state();
+        let (report, received_at, age) = match &state.disk {
+            Some((report, at, instant)) => (
+                Some(report.clone()),
+                Some(at.clone()),
+                Some(instant.elapsed()),
+            ),
+            None => (None, None, None),
+        };
+        ProvidedDisk {
+            runner: self.name.clone(),
+            report,
+            received_at,
+            age,
+            lost: state.lost.is_some(),
+        }
+    }
+
+    fn take_waiting(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        secondaries: &[(PathBuf, PathBuf, String)],
+    ) -> anyhow::Result<()> {
+        let url = files::push_url(daemon_root).ok_or_else(|| {
+            anyhow!(
+                "{} has no `origin` to push the Run's branch to",
+                daemon_root.display()
+            )
+        })?;
+        let branch = format!("pdo/run-{run_id}");
+        let worktree =
+            pdo_workspace::domain::worktree_layout::worktree_dir_for_run(daemon_root, run_id);
+        let push = self.git_credentials(run_id, &url, false);
+        let env: Vec<_> = push.env.clone().into_iter().collect();
+        files::push_branch(&worktree, &url, &branch, &env)
+            .context("push the Run's branch for its Runner")
+            .map_err(|e| {
+                let doing = format!("pushing the Run's branch to {}", shown_remote(&url));
+                Self::naming_refusal(&url, &push, &doing, e)
+            })?;
+        // Pushed: a failure from here deletes it again (`unpush_run`).
+        self.state().runs.entry(run_id.to_string()).or_default().url = Some(url);
+        self.take_over(run_id, daemon_root, secondaries)
+            .map_err(|e| e.context(format!("the Runner `{}` could not take the Run", self.name)))
     }
 
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {

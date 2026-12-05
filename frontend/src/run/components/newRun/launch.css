@@ -179,6 +179,7 @@
     background: color-mix(in oklab, var(--color-st-failed) 10%, transparent);
     color: var(--text);
     font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
   }
   .ln-note {
     min-width: 0;
@@ -1216,6 +1217,10 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+  }
+  /* API 0.46: the last fire was refused, above the tabs. */
+  .tg-detail__refused {
+    flex: none;
   }
   .tg-suspended {
     display: flex;

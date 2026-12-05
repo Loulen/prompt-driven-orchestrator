@@ -11,12 +11,12 @@ import type { AgentChoice } from "../../shared/generated/AgentChoice";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { NodeType } from "../../shared/generated/NodeType";
 import type { RunState } from "../../shared/generated/RunState";
-import { formatDuration } from "../../run/model/runDuration";
+import { formatDuration, runStart } from "../../run/model/runDuration";
 
 /** What the run details read of `GET /runs/{id}`. */
 export type RunFacts = Pick<
   RunState,
-  "run_id" | "name" | "pipeline_name" | "status" | "started_at" | "completed_at" | "failure_reason" | "awaiting_reason" | "nodes" | "node_defs"
+  "run_id" | "name" | "pipeline_name" | "status" | "started_at" | "left_queue_at" | "never_had_a_runner" | "completed_at" | "failure_reason" | "awaiting_reason" | "nodes" | "node_defs"
 >;
 
 /** What the pipeline details read of a Pipeline: its structure, its prompts apart. */
@@ -64,12 +64,13 @@ function span(start: string | null | undefined, end: string | null | undefined, 
 const STRUCTURAL = new Set<NodeType>(["start", "end"]);
 
 /**
- * A Run as the report says it: its id, name, status and duration, its failure
- * or waiting reason, then one row per node (the Start and End aside): name,
- * type, status, duration, failure.
+ * A Run as the report says it: its id, name, status and duration (from its
+ * start, never counting its wait for a Runner; none when nothing of it
+ * started), its failure or waiting reason, then one row per node (the Start
+ * and End aside): name, type, status, duration, failure.
  */
 export function runDetails(run: RunFacts, now: number): string {
-  const head = [`Run ${run.run_id}`, run.name, run.status, span(run.started_at, run.completed_at, now)];
+  const head = [`Run ${run.run_id}`, run.name, run.status, span(runStart(run).ranFrom, run.completed_at, now)];
   const lines = [head.filter(Boolean).join(" · ")];
   if (run.failure_reason) lines.push(`Failure: ${cell(run.failure_reason)}`);
   if (run.awaiting_reason) lines.push(`Waiting: ${cell(run.awaiting_reason)}`);

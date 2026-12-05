@@ -17,7 +17,7 @@ use crate::domain::event::EventKind;
 use crate::Runs;
 
 /// Start the Run `run_id` just created in `worktree_dir`.
-pub(super) async fn launch(
+pub(crate) async fn launch(
     state: &Arc<Runs>,
     run_id: &str,
     worktree_dir: &Path,

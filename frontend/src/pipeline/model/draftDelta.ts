@@ -5,8 +5,10 @@
  *
  * An array element is found by its identity rather than its position: its
  * `id` when it is an object carrying one (nodes, notes, loop regions), its
- * whole JSON otherwise (edges, ports). The daemon applies the same delta
- * (`crates/pdo-pipeline/src/domain/draft/delta.rs`).
+ * whole JSON otherwise (edges, ports), and two equal elements by their rank
+ * among them (CORE-435). The daemon applies the same delta
+ * (`crates/pdo-pipeline/src/domain/draft/delta.rs`), except that it takes
+ * the first of two equal elements.
  */
 
 import * as Y from "yjs";
@@ -105,13 +107,22 @@ function align(old: string[], next: string[]): Step[] {
   return steps;
 }
 
-function indexOf(array: Y.Array<unknown>, key: string): number {
-  const items = array.toArray();
-  for (let i = 0; i < items.length; i++) {
-    if (elementKey(jsonOf(items[i])) === key) return i;
-  }
-  return -1;
+/**
+ * The keys of a list, each told apart from an equal one before it by its
+ * rank: two equal waypoints (a merged segment) are two elements, and an edit
+ * of the second must not land on the first.
+ */
+function rankedKeys(keys: string[]): string[] {
+  const seen = new Map<string, number>();
+  return keys.map((key) => {
+    const rank = seen.get(key) ?? 0;
+    seen.set(key, rank + 1);
+    return `${key}#${rank}`;
+  });
 }
+
+/** An element of the document's array, followed while the array changes. */
+type Slot = object;
 
 /** Make the element at `index` of `array` go from `before` to `after`. */
 function patchAt(array: Y.Array<unknown>, index: number, before: Json, after: Json): void {
@@ -126,32 +137,58 @@ function patchAt(array: Y.Array<unknown>, index: number, before: Json, after: Js
   }
 }
 
-function insertAfter(array: Y.Array<unknown>, after: string | null, value: Json): void {
-  const existing = indexOf(array, elementKey(value));
-  if (existing >= 0) {
-    patchAt(array, existing, jsonOf(array.get(existing)), value);
-    return;
-  }
-  const previous = after == null ? -1 : indexOf(array, after);
-  const at = after == null ? 0 : previous >= 0 ? previous + 1 : array.length;
-  array.insert(at, [toY(value)]);
-}
-
 /** Change `array` from `before` to `after`, each element found by identity. */
 export function applyArray(array: Y.Array<unknown>, before: Json[], after: Json[]): void {
-  const oldKeys = before.map(elementKey);
-  const newKeys = after.map(elementKey);
+  const oldKeys = rankedKeys(before.map(elementKey));
+  const newKeys = rankedKeys(after.map(elementKey));
+  const heldKeys = rankedKeys(array.toArray().map((value) => elementKey(jsonOf(value))));
+  // The document's elements, in their order, each followed by a token.
+  const slots: Slot[] = heldKeys.map(() => ({}));
+  const slotOfKey = new Map(heldKeys.map((key, i) => [key, slots[i]]));
+  const oldSlots = oldKeys.map((key) => slotOfKey.get(key));
+  // An element of the document `before` lacks: someone else added it.
+  const owned = new Set(oldSlots);
+  const added = new Map(heldKeys.flatMap((key, i) => (owned.has(slots[i]) ? [] : [[key, slots[i]] as const])));
+  /** The slot each element of `after` landed in, by its index. */
+  const placed = new Map<number, Slot>();
+
+  const patch = (o: number, n: number) => {
+    const slot = oldSlots[o];
+    if (!slot) return;
+    if (!equal(before[o], after[n])) patchAt(array, slots.indexOf(slot), before[o], after[n]);
+    placed.set(n, slot);
+  };
+  const insert = (n: number) => {
+    // Someone else added the same element meanwhile: it is the one.
+    const same = added.get(newKeys[n]);
+    if (same) {
+      added.delete(newKeys[n]);
+      const at = slots.indexOf(same);
+      patchAt(array, at, jsonOf(array.get(at)), after[n]);
+      placed.set(n, same);
+      return;
+    }
+    const previous = n > 0 ? placed.get(n - 1) : null;
+    const at = n === 0 ? 0 : previous ? slots.indexOf(previous) + 1 : slots.length;
+    const slot: Slot = {};
+    array.insert(at, [toY(after[n])]);
+    slots.splice(at, 0, slot);
+    placed.set(n, slot);
+  };
+  const remove = (o: number) => {
+    const slot = oldSlots[o];
+    if (!slot) return;
+    const at = slots.indexOf(slot);
+    array.delete(at, 1);
+    slots.splice(at, 1);
+  };
+
   const steps = align(oldKeys, newKeys);
-  const previousKey = (j: number) => (j > 0 ? newKeys[j - 1] : null);
   let s = 0;
   while (s < steps.length) {
     const step = steps[s];
     if ("keep" in step) {
-      const [o, n] = step.keep;
-      if (!equal(before[o], after[n])) {
-        const at = indexOf(array, oldKeys[o]);
-        if (at >= 0) patchAt(array, at, before[o], after[n]);
-      }
+      patch(...step.keep);
       s++;
       continue;
     }
@@ -172,15 +209,11 @@ export function applyArray(array: Y.Array<unknown>, before: Json[], after: Json[
       const n = inserted[paired];
       const plain = !oldKeys[o].startsWith("id:") && !newKeys[n].startsWith("id:");
       if (!(plain && isObject(before[o]) && isObject(after[n]))) break;
-      const at = indexOf(array, oldKeys[o]);
-      if (at >= 0) patchAt(array, at, before[o], after[n]);
+      patch(o, n);
       paired++;
     }
-    for (const o of deleted.slice(paired)) {
-      const at = indexOf(array, oldKeys[o]);
-      if (at >= 0) array.delete(at, 1);
-    }
-    for (const n of inserted.slice(paired)) insertAfter(array, previousKey(n), after[n]);
+    for (const o of deleted.slice(paired)) remove(o);
+    for (const n of inserted.slice(paired)) insert(n);
   }
 }
 

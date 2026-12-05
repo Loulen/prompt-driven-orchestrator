@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::domain::state;
 use crate::Runs;
+pub use pdo_runner::application::sandboxes::TranscriptLocations;
 pub use pdo_workspace::domain::worktree_layout::shared_tree_in;
 use pdo_workspace::domain::worktree_layout::{
     default_run_dir, node_tree_in, secondary_snapshot_in, sub_worktree_in,
@@ -30,6 +31,21 @@ pub fn effective_repo_root(state: &Runs, run_state: &state::RunState) -> PathBuf
         return run_dir(state, run_state);
     }
     effective_repo_of(state, run_state.target_repo.as_deref())
+}
+
+/// Where a Run's transcripts are read: its **mirror** when it ran on a
+/// provided Runner, which outlives the Runner's knowledge of the Run (a Run
+/// done, a daemon restarted); else where its Runner says (the staged home
+/// of a live sandboxed Run, the host stores). `repo_root` is the Run's
+/// effective repository.
+pub fn transcript_locations(
+    runner: &dyn pdo_runner::Runner,
+    repo_root: &Path,
+    run_state: &state::RunState,
+) -> TranscriptLocations {
+    TranscriptLocations::mirrored(repo_root, &run_state.run_id).unwrap_or_else(|| {
+        runner.transcript_locations(&run_state.run_id, !run_state.sandbox.is_off())
+    })
 }
 
 /// A Run's own folder (CONTEXT.md § *Racine des Runs*): the one its

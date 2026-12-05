@@ -10,6 +10,12 @@
 //!
 //! - in the daemon, a [`RunnerProvider`]: it answers the **Affectation** of a
 //!   Run ([`Assignment`]) and opens a [`FrameLink`] to a Runner it named;
+//!   since API 0.46 it may also have the Run **wait** for a place
+//!   ([`Assignment::Wait`]) or **refuse** it ([`Assignment::Refused`]),
+//!   knowing the harness the Run runs on ([`AssignmentRequest::harness`])
+//!   and, since API 0.47, every harness its nodes can launch
+//!   ([`AssignmentRequest::harnesses`]), since API 0.51 with the nodes that
+//!   run on each harness but the Run's ([`AssignmentRequest::harness_nodes`]);
 //! - in the `pdo runner` process, the outbound [`FrameLink`] of
 //!   [`Extension::runner_transport`](crate::Extension::runner_transport).
 //!
@@ -21,7 +27,16 @@
 //! A Runner the provider declares lost ([`Host::runner_lost`](crate::Host::runner_lost))
 //! interrupts every live node of the Runs assigned to it; their relaunch asks
 //! for a new Affectation.
+//!
+//! A **Run en attente** (API 0.46) is created (its journal, its branch, its
+//! mirror worktree) but nothing of it starts: no node, no Pipeline Manager.
+//! When the provider signals that a place may have freed
+//! ([`Host::runner_place_freed`](crate::Host::runner_place_freed)), the core
+//! asks again for the Affectation of the waiting Runs, oldest first, up to the
+//! first one that still waits. A provider that never answers `Wait` nor
+//! `Refused` behaves as before.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -79,6 +94,61 @@ pub struct AssignmentRequest {
     /// The Runner the Run was on, when the request is a relaunch after that
     /// Runner was lost.
     pub relaunch_of: Option<RunnerId>,
+    /// Whether the Run already waits for a place (API 0.46): the core asks
+    /// again after [`Host::runner_place_freed`](crate::Host::runner_place_freed)
+    /// or a restart of the daemon.
+    pub waiting: bool,
+    /// The harness the Run runs on (API 0.46): the one its Agent names, an
+    /// inherited choice resolved as its nodes resolve it (the Projet, the
+    /// default of whoever starts it, the instance). A node pinned to another
+    /// harness runs on that one: [`Self::harnesses`] names them all. Set by
+    /// the core on every request; `None` only from a request built without
+    /// it.
+    pub harness: Option<String>,
+    /// Every harness the Run's nodes can launch (API 0.47): [`Self::harness`]
+    /// first, then each other one a node of its pipeline resolves to (its
+    /// own Agent, the harness it pins), once each, in name order. A Runner
+    /// that lacks one of them would interrupt that node at its launch. The
+    /// Pipeline Manager, started on demand, resolves its own. Set by the
+    /// core on every request; empty only from a request built without it.
+    pub harnesses: Vec<String>,
+    /// For each harness of [`Self::harnesses`] but [`Self::harness`], the
+    /// agent nodes of its pipeline that run on it (API 0.51), in the order
+    /// the pipeline lists them: the nodes to name when a Runner lacks that
+    /// harness. Set by the core on every request; empty only from a request
+    /// built without it, or for a Run whose nodes all run on its harness.
+    pub harness_nodes: BTreeMap<String, Vec<PipelineNode>>,
+}
+
+/// A node of a pipeline, as people name it (API 0.51): its id, and the name
+/// its pipeline gives it when it gives one (show its id otherwise).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PipelineNode {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl PipelineNode {
+    /// The node `id`, without a name.
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: None,
+        }
+    }
+
+    /// The same node, named `name`.
+    pub fn named(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// How a person reads it: its name, else its id.
+    pub fn label(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
 }
 
 impl AssignmentRequest {
@@ -89,6 +159,10 @@ impl AssignmentRequest {
             actor: None,
             sandboxed: false,
             relaunch_of: None,
+            waiting: false,
+            harness: None,
+            harnesses: Vec::new(),
+            harness_nodes: BTreeMap::new(),
         }
     }
 
@@ -111,6 +185,29 @@ impl AssignmentRequest {
         self.relaunch_of = lost;
         self
     }
+
+    pub fn waiting(mut self, waiting: bool) -> Self {
+        self.waiting = waiting;
+        self
+    }
+
+    pub fn on_harness(mut self, harness: impl Into<String>) -> Self {
+        self.harness = Some(harness.into());
+        self
+    }
+
+    /// Every harness the Run's nodes can launch ([`Self::harnesses`]).
+    pub fn launching(mut self, harnesses: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.harnesses = harnesses.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The nodes that run on each harness but the Run's
+    /// ([`Self::harness_nodes`]).
+    pub fn with_harness_nodes(mut self, nodes: BTreeMap<String, Vec<PipelineNode>>) -> Self {
+        self.harness_nodes = nodes;
+        self
+    }
 }
 
 /// Where a Run runs.
@@ -120,6 +217,50 @@ pub enum Assignment {
     Embedded,
     /// On one of the provider's Runners.
     Runner(RunnerId),
+    /// Nowhere yet (API 0.46): every Runner that could carry the Run is full
+    /// or away. At its creation, the Run is created and waits; its
+    /// Affectation is asked again, in order of creation, after
+    /// [`Host::runner_place_freed`](crate::Host::runner_place_freed). The
+    /// provider reserves nothing for it. A new Run is asked at its creation
+    /// whatever waits: to keep the order of creation, answer `Wait` to new
+    /// Runs while some still wait. Ignored for a sandboxed Run, which
+    /// stays on the embedded Runner, and on a relaunch after a loss, which
+    /// is refused for now (the node can be relaunched again later).
+    Wait,
+    /// Nowhere, ever (API 0.46): no Runner can carry the Run. At its
+    /// creation, the Run is not created: the caller gets the refusal (`409`,
+    /// its reason and its remedy). A waiting Run refused later fails with
+    /// that reason. Ignored for a sandboxed Run.
+    Refused(AssignmentRefusal),
+}
+
+/// Why a provider refuses a Run (API 0.46): a stable code a program branches
+/// on, the reason a person reads, and what they can do about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AssignmentRefusal {
+    /// A stable code (`snake_case`), chosen by the provider.
+    pub code: String,
+    /// Why, in a sentence a person reads where the creation was asked (an
+    /// error of `pdo run create`, a fire of a Trigger, the New Run form).
+    pub reason: String,
+    /// What to do about it, if anything can be done.
+    pub remedy: Option<String>,
+}
+
+impl AssignmentRefusal {
+    pub fn new(code: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            reason: reason.into(),
+            remedy: None,
+        }
+    }
+
+    pub fn with_remedy(mut self, remedy: impl Into<String>) -> Self {
+        self.remedy = Some(remedy.into());
+        self
+    }
 }
 
 /// Why a frame could not be sent: the link is down.
@@ -170,8 +311,10 @@ pub trait FrameSink: Send + Sync {
 pub trait RunnerProvider: Send + Sync {
     /// Where the Run of `request` runs. Called once when a Run is created
     /// (after its target and sandbox are frozen, before anything of it is
-    /// executed) and once per relaunch after its Runner was lost. Keep it
-    /// quick: it is on the creation's path. A panic is [`Assignment::Embedded`].
+    /// executed), once per relaunch after its Runner was lost, and again for
+    /// a Run that waits ([`AssignmentRequest::waiting`]) each time the core
+    /// walks the waiting Runs. Keep it quick: it is on the creation's path.
+    /// A panic is [`Assignment::Embedded`].
     fn assign(&self, request: &AssignmentRequest) -> Assignment;
 
     /// How people read `runner`: the name the core shows wherever it names
@@ -281,11 +424,56 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_carries_its_code_its_reason_and_its_remedy() {
+        let refusal = AssignmentRefusal::new("no_runner", "nobody carries it")
+            .with_remedy("install it on a Runner");
+        assert_eq!(refusal.code, "no_runner");
+        assert_eq!(refusal.reason, "nobody carries it");
+        assert_eq!(refusal.remedy.as_deref(), Some("install it on a Runner"));
+        assert!(AssignmentRequest::new("r").waiting(true).waiting);
+    }
+
+    #[test]
     fn an_assignment_request_says_what_it_relaunches() {
         let request = AssignmentRequest::new("r1")
             .sandboxed(true)
             .relaunching(Some(RunnerId::new("lost")));
         assert!(request.sandboxed);
         assert_eq!(request.relaunch_of.unwrap().as_str(), "lost");
+    }
+
+    #[test]
+    fn an_assignment_request_names_every_harness_the_run_launches() {
+        assert!(AssignmentRequest::new("r1").harnesses.is_empty());
+        let request = AssignmentRequest::new("r1")
+            .on_harness("claude")
+            .launching(["claude", "opencode"]);
+        assert_eq!(request.harness.as_deref(), Some("claude"));
+        assert_eq!(request.harnesses, ["claude", "opencode"]);
+        assert!(request.harness_nodes.is_empty());
+    }
+
+    #[test]
+    fn an_assignment_request_names_the_nodes_of_each_other_harness() {
+        let nodes = BTreeMap::from([(
+            "opencode".to_string(),
+            vec![
+                PipelineNode::new("review").named("Reviewer"),
+                PipelineNode::new("fix"),
+            ],
+        )]);
+        let request = AssignmentRequest::new("r1")
+            .on_harness("claude")
+            .launching(["claude", "opencode"])
+            .with_harness_nodes(nodes);
+        let labels: Vec<&str> = request.harness_nodes["opencode"]
+            .iter()
+            .map(PipelineNode::label)
+            .collect();
+        assert_eq!(labels, ["Reviewer", "fix"]);
+        assert_eq!(
+            serde_json::to_value(&request.harness_nodes["opencode"]).unwrap(),
+            serde_json::json!([{ "id": "review", "name": "Reviewer" }, { "id": "fix" }])
+        );
     }
 }

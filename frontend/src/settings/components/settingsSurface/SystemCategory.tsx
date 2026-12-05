@@ -2,11 +2,20 @@ import type { DiskFilesystem } from "../../../shared/generated/DiskFilesystem";
 import type { DiskHealth } from "../../../shared/generated/DiskHealth";
 import type { DiskLevel } from "../../../shared/generated/DiskLevel";
 import type { RunFootprint } from "../../../shared/generated/RunFootprint";
+import type { RunnerDiskHealth } from "../../../shared/generated/RunnerDiskHealth";
 import { formatDiskBytes } from "../../../shared/lib/formatDiskBytes";
 import { StatusIcon, type StatusTone } from "../../../shared/ui/kit";
 import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 import { KeyValueRow } from "../../../shared/ui/key-value-row";
-import { largestRuns, pctLabel, repoName, seesTheFigures, shortRunId } from "../../../run/model/diskHealth";
+import {
+  LARGEST_SHOWN,
+  largestRuns,
+  pctLabel,
+  providedRunners,
+  repoName,
+  seesTheFigures,
+  shortRunId,
+} from "../../../run/model/diskHealth";
 import { useDiskHealth } from "../../../run/store/diskHealth";
 import type { SettingsSection } from "../../model/settingsCategories";
 import Section, { SectionExtra } from "./Section";
@@ -26,8 +35,9 @@ export default function SystemCategory({ sections }: { sections: SettingsSection
 /**
  * Disk — READ ONLY: the Santé du disque at every level, below the warning threshold
  * too (the banner and the status bar speak only from `warn` on). An administrator reads
- * each filesystem of the Runs, the thresholds and the largest Runs; anyone else reads the
- * level only, as `GET /disk/health` gives it.
+ * each filesystem of the Runs, the thresholds and the largest Runs, then the same for each
+ * provided Runner (CORE-397); anyone else reads the level only, the worst of every Runner,
+ * as `GET /disk/health` gives it.
  */
 export function DiskRows({ section }: { section: SettingsSection }) {
   const health = useDiskHealth();
@@ -69,26 +79,9 @@ function DiskFigures({ health }: { health: DiskHealth }) {
               <RelativeDate at={health.measured_at} form="long" fallback={health.measured_at} />
             </KeyValueRow>
           )}
-          {runs.map((run, index) => (
-            <KeyValueRow
-              key={run.run_id}
-              label={index === 0 ? "Largest runs" : ""}
-              title={runRowDescription(run)}
-              testId={`setting-disk-run-${run.run_id}`}
-            >
-              <StatusIcon kind="run" status={run.status} size="sm" />
-              <span className="set-ellipsis">
-                {repoName(run.effective_repo)} <span className="set-mono set-faint">{shortRunId(run.run_id)}</span>
-                <span className="set-faint">
-                  {" "}
-                  · {run.pipeline_name}
-                  {cachesMention(run)}
-                </span>
-              </span>
-              <span className="set-mono ml-auto shrink-0" data-testid="setting-disk-run-size">
-                {formatDiskBytes(run.footprint_bytes)}
-              </span>
-            </KeyValueRow>
+          <RunRows runs={runs} />
+          {providedRunners(health).map((runner) => (
+            <RunnerRows key={runner.runner} runner={runner} />
           ))}
           <KeyValueRow label="Every run" title={EVERY_RUN}>
             <span className="set-faint set-ellipsis">
@@ -103,6 +96,68 @@ function DiskFigures({ health }: { health: DiskHealth }) {
       )}
     </>
   );
+}
+
+/** The largest Runs of one Runner's disk, each on its row (`testIdPrefix` + its id). */
+function RunRows({ runs, testIdPrefix = "setting-disk-run-" }: { runs: RunFootprint[]; testIdPrefix?: string }) {
+  return (
+    <>
+      {runs.map((run, index) => (
+        <KeyValueRow
+          key={run.run_id}
+          label={index === 0 ? "Largest runs" : ""}
+          title={runRowDescription(run)}
+          testId={`${testIdPrefix}${run.run_id}`}
+        >
+          <StatusIcon kind="run" status={run.status} size="sm" />
+          <span className="set-ellipsis">
+            {repoName(run.effective_repo)} <span className="set-mono set-faint">{shortRunId(run.run_id)}</span>
+            <span className="set-faint">
+              {" "}
+              · {run.pipeline_name}
+              {cachesMention(run)}
+            </span>
+          </span>
+          <span className="set-mono ml-auto shrink-0" data-testid="setting-disk-run-size">
+            {formatDiskBytes(run.footprint_bytes)}
+          </span>
+        </KeyValueRow>
+      ))}
+    </>
+  );
+}
+
+/**
+ * One provided Runner's disk (CORE-397): its level and how long ago it reported, then its
+ * filesystems and its largest Runs, as for the daemon's disk above.
+ */
+function RunnerRows({ runner }: { runner: RunnerDiskHealth }) {
+  const look = LEVEL_LOOK[runner.level];
+  const reported = runnerReport(runner);
+  return (
+    <>
+      <KeyValueRow label={`Runner ${runner.runner}`} title={reported} testId={`setting-disk-runner-${runner.runner}`}>
+        <StatusIcon kind="tone" status={look.tone} label={look.label} size="sm" />
+        <span>{look.label}</span>
+        <span className="set-faint set-ellipsis">· {reported}</span>
+      </KeyValueRow>
+      {runner.filesystems.map((fs) => (
+        <FilesystemRow key={fs.mount} fs={fs} runner={runner.runner} />
+      ))}
+      <RunRows
+        runs={runner.runs.slice(0, LARGEST_SHOWN)}
+        testIdPrefix={`setting-disk-runner-run-${runner.runner}-`}
+      />
+    </>
+  );
+}
+
+/** « reported 3 s ago », « no disk report yet », « lost, last reported 5 min ago ». */
+function runnerReport(runner: RunnerDiskHealth): string {
+  if (runner.age_secs === null) return runner.lost ? "lost, no disk report" : "no disk report yet";
+  const age = runner.age_secs;
+  const ago = age < 60 ? `${age} s ago` : age < 3600 ? `${Math.floor(age / 60)} min ago` : `${Math.floor(age / 3600)} h ago`;
+  return runner.lost ? `lost, last reported ${ago}` : `reported ${ago}`;
 }
 
 /** The whole line of a Run, read on hover when a narrow window cuts it: its full id, its size. */
@@ -121,10 +176,11 @@ const EVERY_RUN = "Caches are purged when a run ends. pdo disk lists every run."
  * One filesystem of the Runs: its mount, a gauge in its level's colour, the free space.
  * The free space comes first: in a narrow window the end of the line is cut, not it.
  */
-function FilesystemRow({ fs }: { fs: DiskFilesystem }) {
+function FilesystemRow({ fs, runner }: { fs: DiskFilesystem; runner?: string }) {
+  const id = runner === undefined ? fs.mount : `${runner}-${fs.mount}`;
   const figures = `${formatDiskBytes(fs.available_bytes)} free of ${formatDiskBytes(fs.total_bytes)} · ${pctLabel(fs.used_pct)} % used`;
   return (
-    <KeyValueRow label={fs.mount} title={figures} testId={`setting-disk-fs-${fs.mount}`}>
+    <KeyValueRow label={fs.mount} title={figures} testId={runner === undefined ? `setting-disk-fs-${id}` : `setting-disk-runner-fs-${id}`}>
       <span
         className="inline-block h-1 w-24 shrink-0 overflow-hidden rounded-full bg-line-strong"
         role="meter"
@@ -135,7 +191,7 @@ function FilesystemRow({ fs }: { fs: DiskFilesystem }) {
       >
         <span
           className="block h-full"
-          data-testid={`setting-disk-gauge-${fs.mount}`}
+          data-testid={runner === undefined ? `setting-disk-gauge-${id}` : `setting-disk-runner-gauge-${id}`}
           style={{ width: `${Math.min(100, fs.used_pct)}%`, background: LEVEL_LOOK[fs.level].color }}
         />
       </span>

@@ -70,6 +70,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .lp-pipe.lp-failed {
+    color: var(--color-st-failed);
+  }
   .lp-mono {
     font-family: var(--font-code);
     font-size: var(--fs-sm);

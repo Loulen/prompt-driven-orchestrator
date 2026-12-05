@@ -20,15 +20,19 @@
 
 mod channel;
 mod gestures;
+mod host_calls;
 mod host_endpoint;
 pub(crate) mod http;
 mod launch;
 mod proxy;
 mod refusal;
 pub(crate) mod relay;
+mod skill_bank;
 mod store;
 mod supervisor;
 mod view;
 mod wire;
 
+pub(crate) use skill_bank::seed_provided;
+pub use skill_bank::SqliteSkillBank;
 pub use supervisor::ExtensionSupervisor;

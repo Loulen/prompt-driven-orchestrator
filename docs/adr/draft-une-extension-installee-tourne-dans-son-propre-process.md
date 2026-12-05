@@ -95,6 +95,16 @@ Il n'ouvre aucun port TCP.
   inchangés, WebSocket compris (le daemon tunnelle l'upgrade). L'Acteur résolu par le daemon
   voyage en JSON dans `x-pdo-actor`, l'URI d'origine dans `x-pdo-original-uri` : l'extension ne
   réidentifie personne. Process arrêté : `502 extension_unavailable`.
+- **L'Hôte, un appel JSON par méthode.** L'extension envoie `POST /host/call` au socket de l'Hôte
+  avec son secret, un `HostCall` (`{"method": …, "args": …}`) ; le daemon exécute la méthode sur
+  l'Hôte de l'extension que le secret désigne. Aucun champ ne dit « qui appelle », donc une
+  extension ne peut pas agir sous l'id d'une autre. Les appels sont bloquants côté extension
+  (comme les méthodes synchrones d'un Hôte compilé) ; les méthodes qui rendent un futur
+  s'exécutent sur un thread bloquant. Daemon qui s'arrête ou extension retirée : `authorize`
+  refuse, les futurs répondent `503`, les lectures ne répondent rien.
+- **Appel entre Extensions.** L'appelante demande à l'Hôte (`call_extension`) ; le daemon appelle
+  le hook `on_call` de l'appelée (`POST /_pdo/call` si elle est installée) en lui donnant l'id de
+  l'appelante, nommé par le core. Absente, inconnue ou en échec : un refus typé.
 - **Vie du process.** Le daemon garde le tube stdin de l'enfant ; il le ferme pour demander
   l'arrêt, et le kit d'extension sort à la fin du flux. Un daemon qui meurt, même de force,
   emporte donc ses extensions sans orphelin.

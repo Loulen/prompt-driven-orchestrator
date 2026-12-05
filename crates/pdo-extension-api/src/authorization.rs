@@ -159,7 +159,7 @@ pub const OPERATION_REFUSED: &str = "operation_refused";
 /// A concealed refusal ([`Denied::concealed`]) answers the same `403`: only
 /// the core, on a read of one entity, turns it into the answer of an unknown
 /// entity ([`Authorization::Deny`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Denied {
     pub reason: String,
     /// The sentence for a person, when the extension gave one.

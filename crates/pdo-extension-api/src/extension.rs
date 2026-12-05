@@ -1,8 +1,9 @@
 use crate::{
     Actor, ActorDisplay, Admission, Attributes, Authorization, BugReport, BugReportDestination,
-    BugReportSent, CliInvocation, CliOutput, CliSpec, EntityRef, ExtensionContext, ExtensionSkill,
-    FrameLink, FrameSink, GitEnv, GitOperation, GuardEnd, Manifest, NodeEnv, NodeLaunch, Operation,
-    ResourceKind, RunnerModeArgs, RunnerProvider, SessionLaunch, TriggerRef, UiContributions,
+    BugReportSent, CallRefused, CliInvocation, CliOutput, CliSpec, EntityRef, ExtensionCall,
+    ExtensionContext, ExtensionSkill, FrameLink, FrameSink, GitEnv, GitOperation, GuardEnd,
+    Manifest, NodeEnv, NodeLaunch, Operation, ResourceKind, RunnerModeArgs, RunnerProvider,
+    SessionLaunch, TriggerRef, UiContributions,
 };
 
 /// The head of an HTTP request, as `identify` sees it: method, URI, headers.
@@ -201,6 +202,17 @@ pub trait Extension: Send + Sync + 'static {
             1,
             "this extension declares a command line but does not run it\n",
         )
+    }
+
+    /// Answer a call another extension made to this one through
+    /// [`Host::call_extension`](crate::Host::call_extension) (API 0.53, the
+    /// Appel entre Extensions): `call.name` is what it asks for, `call.payload`
+    /// its JSON, `call.caller` the id of who calls. Answer a JSON value, or a
+    /// [`CallRefused`] it reads. Runs on a blocking thread, off the request
+    /// path of the daemon: it may take its time. A panic answers the caller a
+    /// `502`. By default, `404` `unknown_call`: the extension answers nothing.
+    fn on_call(&self, call: &ExtensionCall) -> Result<serde_json::Value, CallRefused> {
+        Err(CallRefused::unknown(&call.name))
     }
 
     /// The skills this extension brings, seeded into the Banque de skills

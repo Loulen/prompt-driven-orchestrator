@@ -27,11 +27,24 @@
 //! ([`channel`]): the kit listens on the socket the daemon handed over,
 //! answers the handshake, and serves the extension's routes as a nested
 //! router would see them. Only `manifest`, `start`, `routes` and `ui` cross
-//! it in this version; the other hooks keep their neutral default.
+//! it in this version, with `cli` / `run_cli`, `skills` and `on_call`; the
+//! other hooks keep their neutral default. The extension's [`Host`] is the
+//! daemon's, over the same channel (CORE-455): every method of the trait.
 //!
 //! A process the daemon did not start refuses to run: it has no channel.
 
+mod host;
 mod serve;
+
+/// The Host of an extension whose daemon listens on `socket` and knows it by
+/// `secret`: what [`run`] hands an extension in its context. For a test that
+/// plays the daemon's side of the channel.
+pub fn remote_host(
+    socket: impl Into<std::path::PathBuf>,
+    secret: impl Into<String>,
+) -> std::sync::Arc<dyn Host> {
+    std::sync::Arc::new(host::RemoteHost::new(socket.into(), secret.into()))
+}
 
 /// The extension API under its own name, for the paths that spell it out.
 pub use pdo_extension_api as extension_api;

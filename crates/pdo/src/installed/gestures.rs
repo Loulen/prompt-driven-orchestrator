@@ -90,7 +90,7 @@ impl ExtensionSupervisor {
     /// start it with its data folder, move it to its folder, remember it,
     /// register it.
     async fn accept(
-        &self,
+        self: &Arc<Self>,
         launched: &mut Launched,
         record: &Record,
         staging: &Path,
@@ -119,7 +119,7 @@ impl ExtensionSupervisor {
             .save(&records)
             .map_err(|e| Refusal::Disk(format!("cannot remember the installed extension: {e}")))?;
         self.extensions
-            .add(Box::new(RemoteExtension::new(&launched.handshake)))
+            .add(Box::new(RemoteExtension::new(&launched.handshake, self)))
             .map_err(|e| Refusal::Invalid(e.to_string()))?;
         Ok(())
     }
@@ -138,7 +138,7 @@ impl ExtensionSupervisor {
         }
     }
 
-    async fn revive_checked(&self, record: &Record) -> Result<Launched, Refusal> {
+    async fn revive_checked(self: &Arc<Self>, record: &Record) -> Result<Launched, Refusal> {
         let paths = self.paths()?;
         let mut launched = self
             .launch(&record.id, &record.executable_path(), &record.dir)
@@ -155,7 +155,7 @@ impl ExtensionSupervisor {
             std::fs::create_dir_all(&data_dir).map_err(|e| Refusal::Disk(e.to_string()))?;
             start(&launched.target, &data_dir).await?;
             self.extensions
-                .add(Box::new(RemoteExtension::new(&launched.handshake)))
+                .add(Box::new(RemoteExtension::new(&launched.handshake, self)))
                 .map_err(|e| Refusal::Invalid(e.to_string()))
         }
         .await;
@@ -241,6 +241,7 @@ impl ExtensionSupervisor {
             (entry.stop, entry.link.map(|link| link.secret))
         };
         self.extensions.remove(id);
+        self.withdraw_skills(id).await;
         stop_process(stop).await;
         if let Some(secret) = secret {
             self.host.forget(&secret);

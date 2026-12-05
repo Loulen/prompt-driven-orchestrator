@@ -3,9 +3,9 @@
 //! secret, never by something it states (`HostEndpoint`, CONTEXT.md « Canal
 //! d'extension »).
 //!
-//! In this version it answers who the secret names (`GET /whoami`); the calls
-//! of the Hôte (authorize, publish, create a Run…) join it in the ticket that
-//! carries the Hôte over the channel, behind the same check.
+//! It answers who the secret names (`GET /whoami`) and every method of the
+//! Hôte (`POST /host/call`, `host_calls.rs`), behind the same check: the
+//! method runs on the Host of the extension the secret names.
 
 use std::collections::HashMap;
 use std::os::unix::net::UnixListener as StdUnixListener;
@@ -15,13 +15,19 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
+use pdo_extension_api::channel::host::{HostCall, HOST_CALL_PATH};
 use pdo_extension_api::channel::{WhoAmI, SECRET_HEADER, WHOAMI_PATH};
+use pdo_kernel::extension_host::Extensions;
+
+use super::host_calls;
 
 /// Which extension each secret belongs to.
 #[derive(Clone, Default)]
 pub struct HostEndpoint {
+    /// The registry whose Hosts answer the calls.
+    extensions: Extensions,
     /// Secret -> the extension's id, `None` until its handshake was accepted:
     /// a process that is not yet an extension speaks for nobody.
     secrets: Arc<RwLock<HashMap<String, Option<String>>>>,
@@ -29,9 +35,17 @@ pub struct HostEndpoint {
 
 /// The extension a request was made by, once its secret was checked.
 #[derive(Clone)]
-struct Caller(#[allow(dead_code)] String);
+struct Caller(String);
 
 impl HostEndpoint {
+    /// The endpoint of the extensions registered in `extensions`.
+    pub fn new(extensions: Extensions) -> Self {
+        Self {
+            extensions,
+            secrets: Arc::default(),
+        }
+    }
+
     /// Know `secret`, which names nobody yet.
     pub fn admit(&self, secret: &str) {
         self.write().insert(secret.to_string(), None);
@@ -66,6 +80,8 @@ impl HostEndpoint {
     pub fn router(&self) -> Router {
         Router::new()
             .route(WHOAMI_PATH, get(whoami))
+            .route(HOST_CALL_PATH, post(host_call))
+            .with_state(self.extensions.clone())
             .layer(middleware::from_fn_with_state(self.clone(), identify))
     }
 
@@ -99,6 +115,18 @@ async fn identify(
             next.run(request).await
         }
         Err(status) => status.into_response(),
+    }
+}
+
+/// One method of the Host, run for the extension the secret names.
+async fn host_call(
+    State(extensions): State<Extensions>,
+    Extension(Caller(id)): Extension<Caller>,
+    Json(call): Json<HostCall>,
+) -> Response {
+    match host_calls::run(extensions.host_of(&id), call).await {
+        Ok(answer) => Json(answer).into_response(),
+        Err(why) => (StatusCode::INTERNAL_SERVER_ERROR, why).into_response(),
     }
 }
 
@@ -169,5 +197,150 @@ mod tests {
             ask(&endpoint, Some("one")).await.0,
             StatusCode::UNAUTHORIZED
         );
+    }
+
+    // ---- the whole Host, over a real socket, through the kit's RemoteHost ----
+
+    use pdo_extension_api::{
+        Actor, CallRefused, Extension, ExtensionCall, Host, Manifest, NewRun, Operation,
+        ResourceKind, Verb,
+    };
+
+    /// Answers `who` with the caller the core named; refuses everything on
+    /// the Operation `delete` of a Run with a reason and no sentence.
+    struct Peer(&'static str);
+    impl Extension for Peer {
+        fn manifest(&self) -> Manifest {
+            Manifest::new(self.0, self.0, "0.0.0")
+        }
+        fn authorize(&self, _actor: &Actor, op: &Operation) -> pdo_extension_api::Authorization {
+            if op.verb == Verb::Delete {
+                pdo_extension_api::Authorization::deny("no deleting")
+            } else {
+                pdo_extension_api::Authorization::Allow
+            }
+        }
+        fn on_call(&self, call: &ExtensionCall) -> Result<serde_json::Value, CallRefused> {
+            Ok(serde_json::json!({ "caller": call.caller, "me": self.0 }))
+        }
+    }
+
+    /// A socket the endpoint serves, and the Host of the extension `alpha`
+    /// (secret `one`) over it.
+    async fn over_a_socket() -> (HostEndpoint, std::sync::Arc<dyn Host>, tempfile::TempDir) {
+        let extensions =
+            Extensions::register(vec![Box::new(Peer("alpha")), Box::new(Peer("beta"))]).unwrap();
+        let endpoint = HostEndpoint::new(extensions);
+        endpoint.admit("one");
+        endpoint.name("one", "alpha");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("host.sock");
+        endpoint
+            .serve(StdUnixListener::bind(&path).unwrap())
+            .unwrap();
+        (endpoint, pdo_extension_kit::remote_host(path, "one"), dir)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_host_answers_over_the_socket_as_it_does_in_process() {
+        let (_endpoint, host, _dir) = over_a_socket().await;
+        tokio::task::spawn_blocking({
+            let host = host.clone();
+            move || {
+                let read = Operation::new(ResourceKind::Run, Verb::Read);
+                assert!(host.authorize(&Actor::LocalOperator, &read).is_allowed());
+                let delete = Operation::new(ResourceKind::Run, Verb::Delete);
+                assert_eq!(
+                    host.authorize(&Actor::LocalOperator, &delete),
+                    pdo_extension_api::Authorization::deny("no deleting"),
+                    "the reason comes back, and no sentence is invented"
+                );
+                assert_eq!(host.catalogue(), pdo_extension_api::core_resources());
+                assert_eq!(host.project_name("p"), None);
+            }
+        })
+        .await
+        .unwrap();
+        // Unplugged services answer as they do for a compiled extension.
+        let refused = host
+            .create_run(&Actor::LocalOperator, NewRun::new("p", "go"))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.status, 503);
+        assert_eq!(host.run_cost("r").await, None);
+        assert_eq!(
+            host.runs(
+                &Actor::LocalOperator,
+                pdo_extension_api::RunPeriod::new("a", "b")
+            )
+            .await
+            .unwrap_err()
+            .status,
+            503
+        );
+        assert_eq!(
+            host.open_session(
+                &Actor::LocalOperator,
+                pdo_extension_api::OpenSession::shell("s")
+            )
+            .await
+            .unwrap_err()
+            .status,
+            503
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_callee_learns_who_calls_from_the_secret_never_from_the_caller() {
+        let (endpoint, host, _dir) = over_a_socket().await;
+        endpoint.admit("two");
+        endpoint.name("two", "beta");
+        let other = pdo_extension_kit::remote_host(_dir.path().join("host.sock"), "two");
+        let answer = host
+            .call_extension(&Actor::LocalOperator, "beta", "x", serde_json::json!(1))
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            serde_json::json!({ "caller": "alpha", "me": "beta" })
+        );
+        let answer = other
+            .call_extension(&Actor::LocalOperator, "alpha", "x", serde_json::json!(1))
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            serde_json::json!({ "caller": "beta", "me": "alpha" })
+        );
+        let absent = host
+            .call_extension(&Actor::LocalOperator, "ghost", "x", serde_json::Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(absent.reason, "extension_absent");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_without_the_right_secret_or_after_removal_fails_cleanly() {
+        let (endpoint, _host, dir) = over_a_socket().await;
+        let guess = pdo_extension_kit::remote_host(dir.path().join("host.sock"), "guess");
+        let removed = pdo_extension_kit::remote_host(dir.path().join("host.sock"), "one");
+        endpoint.forget("one");
+        for host in [guess, removed] {
+            let refused = host
+                .call_extension(&Actor::LocalOperator, "beta", "x", serde_json::Value::Null)
+                .await
+                .unwrap_err();
+            assert_eq!(refused.status, 503, "{refused}");
+            let host2 = host.clone();
+            let authorized = tokio::task::spawn_blocking(move || {
+                host2.authorize(
+                    &Actor::LocalOperator,
+                    &Operation::new(ResourceKind::Run, Verb::Read),
+                )
+            })
+            .await
+            .unwrap();
+            assert!(!authorized.is_allowed());
+        }
     }
 }

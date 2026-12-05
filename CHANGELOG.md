@@ -36,6 +36,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   leaves the top bar without a reload. The UI and manifest wire types are now deserializable.
   New `GET`/`POST /installed-extensions`, `DELETE /installed-extensions/{id}` and
   `POST /installed-extensions/{id}/restart`.
+- An installed extension uses the Host like a compiled one: every method of the `Host` trait
+  (authorize, publish, create and read Runs, drive hosted sessions, write to nodes, and the rest)
+  goes through its channel with the same answers, and the daemon knows who calls from the
+  channel's secret, never from what the caller states. Its CLI verbs (`pdo ext <id> …`) run with
+  their exit code and output, are listed by `pdo ext`, and its skills reach the Banque de skills
+  when it starts and leave when it is removed.
+- Extension API: new **Appel entre Extensions**. `Host::call_extension(actor, callee, name,
+  payload)` calls another extension by name and answers its JSON; the callee implements
+  `Extension::on_call` and learns who calls. An absent callee, an unknown call or a failing one
+  is a typed refusal (`extension_absent`, `unknown_call`, `call_failed`). Additive: no extension
+  changes. The types that cross the channel (`NewRun`, `EntityRef`, `OperationApplied`,
+  `Resource`, the refusals…) are now deserializable, and `ExtensionSkill` serializes.
 
 ## 2.118.0
 

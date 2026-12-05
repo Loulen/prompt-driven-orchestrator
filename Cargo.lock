@@ -2176,6 +2176,7 @@ name = "pdo-extension-api"
 version = "0.52.0"
 dependencies = [
  "axum",
+ "base64",
  "serde",
  "serde_json",
  "tokio",
@@ -2187,7 +2188,9 @@ name = "pdo-extension-kit"
 version = "0.52.0"
 dependencies = [
  "axum",
+ "base64",
  "pdo-extension-api",
+ "serde",
  "serde_json",
  "tokio",
  "tower-service",

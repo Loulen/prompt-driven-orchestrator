@@ -72,6 +72,11 @@ DIR=/tmp/<dir>` builds the test extension through the extension kit into `/tmp/<
 it in its own process. `pdo ext list` shows its state and pid, `pdo ext restart <id>` and
 `pdo ext remove <id>` play the other gestures, and `/ext/<id>/…` answers `502 extension_unavailable`
 while its process is down (kill the pid `pdo ext list --json` gives to play it).
+Since CORE-455 it also uses the Host (`POST /ext/test/runs` creates a Run through it), runs its
+CLI (`pdo ext test echo hi`) and brings its skill into the Banque de skills. Two interop peers
+play the Appel entre Extensions: `make example-extension DIR=/tmp/<a> EXAMPLE=peer_extension PEER=a`
+and the same with `PEER=b`, both installed, then `POST /ext/a/call` with `{"callee": "b",
+"name": "who", "payload": {}}` answers what `b` learned of its caller.
 
 A journey on a **provided Runner** (CORE-388) adds `DEMO_ENV='PDO_DEMO_RUNNER=/tmp/<dir>'`: the test
 extension then assigns every Run whose target repo has an `origin` (a local bare repo is enough) to

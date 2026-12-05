@@ -1,10 +1,10 @@
 use crate::{
-    Actor, ActorDisplay, Attributes, Authorization, EntityRef, ExtensionEvent, HarnessesQuery,
-    HarnessesUnread, HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact,
-    NewRun, NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied,
-    PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead, RunCreation,
-    RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod, RunSteeringRead,
-    RunWorktree, RunsRead, DEFAULT_PUBLIC_URL,
+    Actor, ActorDisplay, Attributes, Authorization, CallRefused, EntityRef, ExtensionCalling,
+    ExtensionEvent, HarnessesQuery, HarnessesUnread, HostedConfig, HostedGesture, HostedRefusal,
+    HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting, OpenSession,
+    OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead,
+    RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
+    RunSteeringRead, RunWorktree, RunsRead, DEFAULT_PUBLIC_URL,
 };
 
 /// What the core offers an extension for its **own** mutations (ADR-0081, amendment #34), so
@@ -382,6 +382,28 @@ pub trait Host: Send + Sync {
     fn write_to_node(&self, _actor: &Actor, _write: NodeWrite) -> NodeWriting {
         Box::pin(std::future::ready(Err(NodeNotWritten::unavailable(
             "this host writes into no Node session",
+        ))))
+    }
+
+    /// Call the extension `callee` by name on behalf of `actor` (API 0.53, the
+    /// Appel entre Extensions): `name` is what you ask for, `payload` its JSON;
+    /// the answer is the callee's JSON. The callee's
+    /// [`Extension::on_call`](crate::Extension::on_call) runs, whether it is
+    /// compiled into the daemon or installed, and learns who calls: the id of
+    /// the calling extension, which the core names, never the caller. A
+    /// callee that is absent (never installed, or removed) is refused `404`
+    /// `extension_absent`, one that does not know `name` `404` `unknown_call`,
+    /// one that fails or is down `502` `call_failed`, a host that relays
+    /// nothing `503`. Await it from a route or a task, never from a hook.
+    fn call_extension(
+        &self,
+        _actor: &Actor,
+        _callee: &str,
+        _name: &str,
+        _payload: serde_json::Value,
+    ) -> ExtensionCalling {
+        Box::pin(std::future::ready(Err(CallRefused::unavailable(
+            "this host relays no call between extensions",
         ))))
     }
 

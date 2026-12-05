@@ -13,11 +13,18 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use pdo_extension_api::channel::{
-    Handshake, StartRequest, ACTOR_HEADER, CHANNEL_VERSION, CONTROL_PREFIX, ENV_SECRET,
-    HANDSHAKE_PATH, LISTEN_FD, NO_ROUTE_HEADER, ORIGINAL_URI_HEADER, SECRET_HEADER, START_PATH,
+    CallReply, CliReply, CliRequest, Handshake, StartRequest, ACTOR_HEADER, CALL_PATH,
+    CHANNEL_VERSION, CLI_PATH, CONTROL_PREFIX, ENV_HOST_SOCKET, ENV_SECRET, HANDSHAKE_PATH,
+    LISTEN_FD, NO_ROUTE_HEADER, ORIGINAL_URI_HEADER, SECRET_HEADER, START_PATH,
 };
-use pdo_extension_api::{Actor, Extension, ExtensionContext};
+use pdo_extension_api::{
+    Actor, CallRefused, CliInvocation, Extension, ExtensionCall, ExtensionContext, Host,
+};
+
+use crate::host::RemoteHost;
 
 /// Serve `extension` over the channel the daemon handed to this process, until
 /// the daemon is gone. The one line of an extension's `main`.
@@ -37,6 +44,9 @@ pub fn run(extension: impl Extension) -> ExitCode {
 /// What the daemon handed this process.
 struct Channel {
     secret: String,
+    /// The daemon's socket for this extension's calls to the Host, when the
+    /// daemon named one.
+    host: Option<Arc<dyn Host>>,
 }
 
 fn channel_from_env() -> Result<Channel, String> {
@@ -46,7 +56,10 @@ fn channel_from_env() -> Result<Channel, String> {
              that hands it its channel"
         )
     })?;
-    Ok(Channel { secret })
+    let host = std::env::var(ENV_HOST_SOCKET)
+        .ok()
+        .map(|socket| Arc::new(RemoteHost::new(socket.into(), secret.clone())) as Arc<dyn Host>);
+    Ok(Channel { secret, host })
 }
 
 fn serve(extension: Arc<dyn Extension>) -> Result<(), String> {
@@ -93,7 +106,24 @@ fn app(extension: Arc<dyn Extension>, channel: Channel) -> Router {
     let routes = extension.routes();
     let handshake = handshake(extension.as_ref(), routes.is_some());
     let started = Arc::new(AtomicBool::new(false));
+    let host = channel.host.clone();
+    let cli_extension = extension.clone();
+    let call_extension = extension.clone();
     let control = Router::new()
+        .route(
+            CLI_PATH,
+            post(move |Json(request): Json<CliRequest>| {
+                let extension = cli_extension.clone();
+                async move { Json(run_cli(extension, request).await) }
+            }),
+        )
+        .route(
+            CALL_PATH,
+            post(move |Json(call): Json<ExtensionCall>| {
+                let extension = call_extension.clone();
+                async move { Json(answer_call(extension, call).await) }
+            }),
+        )
         .route(
             HANDSHAKE_PATH,
             get(move || {
@@ -108,7 +138,14 @@ fn app(extension: Arc<dyn Extension>, channel: Channel) -> Router {
                 async move {
                     // Once: a second ask changes nothing.
                     if !started.swap(true, Ordering::SeqCst) {
-                        extension.start(&ExtensionContext::new(request.data_dir));
+                        let mut context = ExtensionContext::new(request.data_dir);
+                        if let Some(host) = host {
+                            context = context.with_host(host);
+                        }
+                        // `start` may block on the Host (a blocking round trip):
+                        // off the async workers.
+                        let _ =
+                            tokio::task::spawn_blocking(move || extension.start(&context)).await;
                     }
                     StatusCode::NO_CONTENT
                 }
@@ -136,6 +173,50 @@ fn handshake(extension: &dyn Extension, routes: bool) -> Handshake {
         }),
         cli: extension.cli(),
         routes,
+        skills: extension.skills(),
+    }
+}
+
+/// `pdo ext <id> …`: the extension's `run_cli`, on a blocking thread as the
+/// daemon runs a compiled one. A panic is the exit code `1`.
+async fn run_cli(extension: Arc<dyn Extension>, request: CliRequest) -> CliReply {
+    let failed = |why: &str| CliReply {
+        code: 1,
+        stdout: String::new(),
+        stderr: BASE64.encode(format!("{why}\n")),
+    };
+    let Ok(stdin) = BASE64.decode(request.stdin.as_bytes()) else {
+        return failed("the standard input is not base64");
+    };
+    let mut invocation = CliInvocation::new(request.args, stdin, request.actor);
+    if let Some(cwd) = request.cwd {
+        invocation = invocation.with_cwd(cwd);
+    }
+    let answered = tokio::task::spawn_blocking(move || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            extension.run_cli(&invocation)
+        }))
+    })
+    .await;
+    match answered {
+        Ok(Ok(output)) => CliReply {
+            code: output.code,
+            stdout: BASE64.encode(&output.stdout),
+            stderr: BASE64.encode(&output.stderr),
+        },
+        _ => failed("the extension failed to run its command line"),
+    }
+}
+
+/// An Appel entre Extensions this extension is the callee of.
+async fn answer_call(extension: Arc<dyn Extension>, call: ExtensionCall) -> CallReply {
+    let answered = tokio::task::spawn_blocking(move || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extension.on_call(&call)))
+    })
+    .await;
+    match answered {
+        Ok(Ok(answer)) => answer,
+        _ => Err(CallRefused::failed("the extension failed to answer")),
     }
 }
 
@@ -214,6 +295,7 @@ mod tests {
     fn channel() -> Channel {
         Channel {
             secret: "s3cret".into(),
+            host: None,
         }
     }
 
@@ -309,6 +391,114 @@ mod tests {
             *starts.0.lock().unwrap(),
             [std::path::PathBuf::from("/data/starts")]
         );
+    }
+
+    struct Talks;
+    impl Extension for Talks {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("talks", "Talks", "0.1.0")
+        }
+        fn cli(&self) -> Option<pdo_extension_api::CliSpec> {
+            Some(pdo_extension_api::CliSpec::new("talks"))
+        }
+        fn run_cli(&self, invocation: &CliInvocation) -> pdo_extension_api::CliOutput {
+            match invocation.args.first().map(String::as_str) {
+                Some("panic") => panic!("no"),
+                _ => pdo_extension_api::CliOutput::failure(3, invocation.stdin.clone())
+                    .with_stdout(invocation.args.join(" ")),
+            }
+        }
+        fn skills(&self) -> Vec<pdo_extension_api::ExtensionSkill> {
+            vec![pdo_extension_api::ExtensionSkill::new(
+                "s",
+                "---\nname: s\n---\n",
+            )]
+        }
+        fn on_call(&self, call: &ExtensionCall) -> Result<serde_json::Value, CallRefused> {
+            match call.name.as_str() {
+                "echo" => Ok(serde_json::json!({ "from": call.caller, "got": call.payload })),
+                "boom" => panic!("no"),
+                other => Err(CallRefused::unknown(other)),
+            }
+        }
+    }
+
+    fn post_json(path: &str, body: serde_json::Value) -> axum::http::Request<Body> {
+        axum::http::Request::builder()
+            .method("POST")
+            .uri(path)
+            .header(SECRET_HEADER, "s3cret")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_handshake_carries_the_command_line_and_the_skills() {
+        let mut app = app(Arc::new(Talks), channel());
+        let (_, body) = call(&mut app, get_with(HANDSHAKE_PATH, Some("s3cret"))).await;
+        let handshake: Handshake = serde_json::from_str(&body).unwrap();
+        assert_eq!(handshake.cli.unwrap().summary, "talks");
+        assert_eq!(handshake.skills[0].name, "s");
+    }
+
+    #[tokio::test]
+    async fn a_command_runs_with_its_bytes_and_its_exit_code() {
+        let mut app = app(Arc::new(Talks), channel());
+        let request = post_json(
+            CLI_PATH,
+            serde_json::json!({
+                "args": ["a", "b"], "stdin": BASE64.encode(b"in\xff"),
+                "actor": { "kind": "local_operator" }, "cwd": null,
+            }),
+        );
+        let (status, body) = call(&mut app, request).await;
+        assert_eq!(status, StatusCode::OK);
+        let reply: CliReply = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply.code, 3);
+        assert_eq!(BASE64.decode(&reply.stdout).unwrap(), b"a b");
+        assert_eq!(BASE64.decode(&reply.stderr).unwrap(), b"in\xff");
+
+        let request = post_json(
+            CLI_PATH,
+            serde_json::json!({
+                "args": ["panic"], "stdin": "", "actor": { "kind": "local_operator" }, "cwd": null,
+            }),
+        );
+        let (_, body) = call(&mut app, request).await;
+        let reply: CliReply = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply.code, 1, "a panic is exit 1");
+    }
+
+    #[tokio::test]
+    async fn a_call_is_answered_refused_or_failed() {
+        let mut app = app(Arc::new(Talks), channel());
+        let ask = |name: &str| {
+            post_json(
+                CALL_PATH,
+                serde_json::json!({
+                    "caller": "other", "actor": { "kind": "local_operator" },
+                    "name": name, "payload": 7,
+                }),
+            )
+        };
+        let (_, body) = call(&mut app, ask("echo")).await;
+        let reply: CallReply = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            reply.unwrap(),
+            serde_json::json!({ "from": "other", "got": 7 })
+        );
+        let (_, body) = call(&mut app, ask("nope")).await;
+        let reply: CallReply = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply.unwrap_err().reason, "unknown_call");
+        let (_, body) = call(&mut app, ask("boom")).await;
+        let reply: CallReply = serde_json::from_str(&body).unwrap();
+        assert_eq!(reply.unwrap_err().status, 502);
+        // Without the secret, nothing answers.
+        let mut request = ask("echo");
+        request.headers_mut().remove(SECRET_HEADER);
+        let (status, _) = call(&mut app, request).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

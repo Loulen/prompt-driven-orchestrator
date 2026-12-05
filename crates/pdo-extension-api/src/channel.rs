@@ -29,7 +29,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CliSpec, Manifest, UiContributions};
+use crate::{CliSpec, ExtensionSkill, Manifest, UiContributions};
+
+pub mod host;
 
 /// The descriptor the extension finds its listening socket on.
 pub const LISTEN_FD: i32 = 3;
@@ -64,6 +66,13 @@ pub const START_PATH: &str = "/_pdo/start";
 /// ([`WhoAmI`]).
 pub const WHOAMI_PATH: &str = "/whoami";
 
+/// `POST` a [`CliRequest`], answered with a [`CliReply`]: one
+/// `pdo ext <id> …` call.
+pub const CLI_PATH: &str = "/_pdo/cli";
+/// `POST` an [`ExtensionCall`](crate::ExtensionCall), answered with a
+/// [`CallReply`]: one Appel entre Extensions this extension is the callee of.
+pub const CALL_PATH: &str = "/_pdo/call";
+
 /// The version of the channel itself. Raised on an incompatible change.
 pub const CHANNEL_VERSION: u32 = 1;
 
@@ -80,6 +89,10 @@ pub struct Handshake {
     pub cli: Option<CliSpec>,
     /// Whether it serves routes under `/ext/<id>/`.
     pub routes: bool,
+    /// The skills it brings, as [`Extension::skills`](crate::Extension::skills)
+    /// lists them (they cannot depend on `start`, so they travel here).
+    #[serde(default)]
+    pub skills: Vec<ExtensionSkill>,
 }
 
 /// What the daemon asks on [`START_PATH`].
@@ -88,6 +101,29 @@ pub struct StartRequest {
     /// The extension's own data folder, `~/.pdo/extensions/<id>/`, created.
     pub data_dir: String,
 }
+
+/// What the daemon asks on [`CLI_PATH`]: a [`CliInvocation`](crate::CliInvocation)
+/// in JSON, its standard input in base64.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliRequest {
+    pub args: Vec<String>,
+    /// Base64 of what the command read on its standard input.
+    pub stdin: String,
+    pub actor: crate::Actor,
+    pub cwd: Option<String>,
+}
+
+/// What the extension answers on [`CLI_PATH`]: the bytes `pdo ext` writes
+/// (base64) and its exit code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliReply {
+    pub code: u8,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// What the extension answers on [`CALL_PATH`].
+pub type CallReply = Result<serde_json::Value, crate::CallRefused>;
 
 /// What the daemon answers on [`WHOAMI_PATH`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +144,7 @@ mod tests {
             ui: Some(UiContributions::bundle("/ext/demo/ui.js", 19)),
             cli: Some(CliSpec::new("A demo")),
             routes: true,
+            skills: Vec::new(),
         };
         let wire = serde_json::to_value(&handshake).unwrap();
         assert_eq!(wire["manifest"]["id"], json!("demo"));

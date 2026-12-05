@@ -10,9 +10,10 @@
 //! pdo ext install --file /tmp/test-extension
 //! ```
 //!
-//! (`make example-extension DIR=<dir>` does the three steps' first two.) Only
-//! what crosses the channel in this version works: its manifest, its routes
-//! and its screen; the hooks and the Host come with the next tickets.
+//! (`make example-extension DIR=<dir>` does the three steps' first two.) What
+//! crosses the channel in this version: its manifest, its routes, its screen,
+//! its command line, its skills and the whole Host (CORE-455); the hooks come
+//! with the next ticket.
 #![allow(dead_code, unused_imports)]
 
 #[path = "../tests/test_extension/mod.rs"]

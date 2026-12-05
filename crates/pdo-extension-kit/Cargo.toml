@@ -16,7 +16,9 @@ publish = false
 [dependencies]
 pdo-extension-api.workspace = true
 axum.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+base64 = "0.22"
 tokio.workspace = true
 
 [dev-dependencies]

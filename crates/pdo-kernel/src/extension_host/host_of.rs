@@ -6,12 +6,12 @@ use std::sync::Weak;
 use std::sync::Arc;
 
 use pdo_extension_api::{
-    ActorDisplay, Attributes, Authorization, EntityRef, ExtensionData, ExtensionEvent,
-    HarnessesQuery, HarnessesUnread, Host, HostedConfig, HostedGesture, HostedRefusal,
-    HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting, OpenSession,
-    OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead,
-    RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
-    RunSteeringRead, RunWorktree, RunsRead,
+    ActorDisplay, Attributes, Authorization, CallRefused, EntityRef, ExtensionCall,
+    ExtensionCalling, ExtensionData, ExtensionEvent, HarnessesQuery, HarnessesUnread, Host,
+    HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
+    NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied, PipelineHarnessesRead,
+    Presence, PublicUrlRead, Resource, RunCostRead, RunCreation, RunEventsRead, RunMergeStateRead,
+    RunNames, RunNotCreated, RunPeriod, RunSteeringRead, RunWorktree, RunsRead,
 };
 
 use super::{ExtensionHost, Extensions, HostedSessions, Registry};
@@ -325,6 +325,46 @@ impl Host for ExtensionHostOf {
             Some(urls) => urls.resolve(),
             None => super::unplugged_public_url(),
         }
+    }
+
+    /// The callee's `on_call` runs on a blocking thread: a compiled callee is
+    /// a plain function, an installed one waits for its process.
+    fn call_extension(
+        &self,
+        actor: &Actor,
+        callee: &str,
+        name: &str,
+        payload: serde_json::Value,
+    ) -> ExtensionCalling {
+        let Some(extensions) = self.extensions() else {
+            return Box::pin(std::future::ready(Err(CallRefused::unavailable(
+                "the daemon is stopping",
+            ))));
+        };
+        let Some(extension) = extensions
+            .iter()
+            .find(|(manifest, _)| manifest.id == callee)
+            .map(|(_, extension)| extension)
+        else {
+            return Box::pin(std::future::ready(Err(CallRefused::absent(callee))));
+        };
+        let call = ExtensionCall::new(self.id.clone(), actor.clone(), name, payload);
+        let callee = callee.to_string();
+        Box::pin(async move {
+            let answered = tokio::task::spawn_blocking(move || {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extension.on_call(&call)))
+            })
+            .await;
+            match answered {
+                Ok(Ok(answer)) => answer,
+                _ => {
+                    tracing::error!("extension `{callee}` panicked in on_call");
+                    Err(CallRefused::failed(format!(
+                        "extension `{callee}` failed to answer"
+                    )))
+                }
+            }
+        })
     }
 
     fn runner_lost(&self, runner: &pdo_extension_api::RunnerId, detail: &str) {

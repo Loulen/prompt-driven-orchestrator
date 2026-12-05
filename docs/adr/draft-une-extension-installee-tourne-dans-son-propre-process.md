@@ -171,3 +171,14 @@ de grandeur au-dessus de ces chiffres. Le test rend le tableau avec `-- --nocapt
 assertions sont larges (30 ms par Extension qui répond `authorize`, 5 ms par Extension qui ne le
 déclare pas) pour ne rougir que si un hook devient dix fois plus cher.
 
+
+## La forme d'une Release (arrêtée avec le dépôt modèle)
+
+Une Source publie, dans chaque Release GitHub et pour chaque extension `<id>` du dépôt : un
+manifeste `<id>.manifest.json`, un exécutable `<id>-<plateforme>` par plateforme du core (les
+quatre triplets de ses binaires) et le bundle d'écran `<id>-ui.js`. Les noms commencent par l'id,
+donc un dépôt peut publier plusieurs extensions ; le manifeste dit id, version, Version de contrat,
+Pouvoirs déclarés, hooks déclarés, README et le SHA-256 de chaque fichier. Le détail est dans
+`docs/reference/extension-release.md`, et le dépôt public `Loulen/pdo-extension-template` en est
+l'exemple construit et publié. Le kit s'y référence par révision git tant qu'aucun tag du core ne
+le porte.

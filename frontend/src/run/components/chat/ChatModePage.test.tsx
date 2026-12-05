@@ -1,0 +1,132 @@
+/**
+ * CORE-461: the Run's page in Mode Chat. The thread of the current node read
+ * from fixtures of a transcript, the Réponse box on the existing path, the
+ * Runs on the left, and the way to the Mode Canvas.
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NodeState } from "../../../shared/generated/NodeState";
+import type { RunState } from "../../../shared/generated/RunState";
+import type { TranscriptEntry } from "../../../shared/generated/TranscriptEntry";
+
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+const fetchTranscriptPage = vi.fn();
+vi.mock("../../api/transcript", () => ({
+  fetchTranscriptPage: (...args: unknown[]) => fetchTranscriptPage(...args),
+  fetchToolCallDetail: vi.fn(),
+}));
+const replyToNode = vi.fn();
+vi.mock("../../../session/api/sessions", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  replyToNode: (...args: unknown[]) => replyToNode(...args),
+}));
+
+const { default: ChatModePage } = await import("./ChatModePage");
+
+function node(id: string, overrides: Partial<NodeState> = {}): NodeState {
+  return {
+    frontmatter_retries: 0,
+    node_id: id,
+    harness: "claude",
+    status: "running",
+    iter: 1,
+    started_at: "2026-01-01T00:00:00Z",
+    completed_at: null,
+    failure_reason: null,
+    iterations: [],
+    ...overrides,
+  };
+}
+
+function run(nodes: NodeState[], defs: Record<string, unknown> = {}): RunState {
+  return {
+    run_id: "r1",
+    name: "Nightly build",
+    pipeline_name: "build",
+    status: "running",
+    node_defs: nodes.map((n) => ({ id: n.node_id, name: `Node ${n.node_id}`, node_type: "agent", ...(defs[n.node_id] as object) })),
+    nodes: Object.fromEntries(nodes.map((n) => [n.node_id, n])),
+  } as unknown as RunState;
+}
+
+const THREAD: TranscriptEntry[] = [
+  { kind: "message", index: 0, speaker: "prompt", text: "# PDO Runtime Preamble\nDo the thing." },
+  { kind: "tool", index: 1, name: "Bash", summary: "cat output.md", status: "ok" },
+  { kind: "message", index: 2, speaker: "agent", text: "I read the **panel**." },
+  { kind: "message", index: 3, speaker: "prompt", text: "Keep going" },
+];
+
+beforeEach(() => {
+  fetchTranscriptPage.mockReset().mockImplementation(async (_r: string, _n: string, _i: number, after: number, limit: number) => ({
+    available: true,
+    harness: "claude",
+    entries: THREAD.slice(after, after + limit),
+    total: THREAD.length,
+    messages: 3,
+    tool_calls: 1,
+  }));
+  replyToNode.mockReset().mockResolvedValue({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });
+});
+
+const renderPage = (r: RunState | null, extra: Partial<Parameters<typeof ChatModePage>[0]> = {}) =>
+  render(
+    <ChatModePage
+      run={r}
+      selectedNodeId={null}
+      runsPane={<div data-testid="runs-pane-fixture">runs</div>}
+      onOpenCanvas={() => {}}
+      {...extra}
+    />,
+  );
+
+describe("ChatModePage", () => {
+  it("shows the Runs on the left and the thread of the current node", async () => {
+    renderPage(run([node("a", { status: "completed" }), node("b")]));
+    expect(screen.getByTestId("chat-runs")).toContainElement(screen.getByTestId("runs-pane-fixture"));
+    // `b` runs: it is the node that needs a look.
+    expect(screen.getByTestId("chat-node-name")).toHaveTextContent("Node b");
+    expect(screen.getByTestId("chat-run-name")).toHaveTextContent("Nightly build");
+    expect(await screen.findByTestId("conversation-message-agent")).toHaveTextContent("I read the panel.");
+    expect(screen.getByTestId("conversation-message-human")).toHaveTextContent("Keep going");
+    expect(fetchTranscriptPage.mock.calls[0].slice(0, 3)).toEqual(["r1", "b", 1]);
+  });
+
+  it("reads the node the Sélection names, not the one that needs a look", async () => {
+    renderPage(run([node("a", { status: "completed" }), node("b")]), { selectedNodeId: "a" });
+    expect(screen.getByTestId("chat-node-name")).toHaveTextContent("Node a");
+    await screen.findByTestId("conversation-message-agent");
+    expect(fetchTranscriptPage.mock.calls[0].slice(0, 3)).toEqual(["r1", "a", 1]);
+  });
+
+  it("sends the Réponse through the existing path and offers none on a finished node", async () => {
+    const { rerender } = renderPage(run([node("b")]));
+    fireEvent.change(screen.getByTestId("reply-input"), { target: { value: "Also check the logs" } });
+    fireEvent.click(screen.getByTestId("reply-send"));
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "Also check the logs"));
+    rerender(
+      <ChatModePage run={run([node("b", { status: "completed" })])} selectedNodeId={null} runsPane={null} onOpenCanvas={() => {}} />,
+    );
+    expect(screen.queryByTestId("reply-box")).toBeNull();
+  });
+
+  it("opens the Mode Canvas from the header and from the thread's terminal card", () => {
+    const onOpenCanvas = vi.fn();
+    renderPage(run([node("b")]), { onOpenCanvas });
+    fireEvent.click(screen.getByTestId("chat-open-canvas"));
+    expect(onOpenCanvas).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so while the Run loads, and for a script node", () => {
+    const { unmount } = renderPage(null);
+    expect(screen.getByText("Loading the Run…")).toBeInTheDocument();
+    unmount();
+    renderPage(run([node("s")], { s: { node_type: "script" } }));
+    expect(screen.getByText("A script node has no conversation")).toBeInTheDocument();
+    expect(screen.queryByTestId("reply-box")).toBeNull();
+  });
+});

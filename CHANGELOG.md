@@ -16,6 +16,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- A public template repository, [`Loulen/pdo-extension-template`](https://github.com/Loulen/pdo-extension-template),
+  gives an extension author a working start: one hook, one route and one screen written with the
+  extension kit, `make build` for the screen and the executable, `pdo ext install --file dist/<id>`
+  to try it, and a release workflow that publishes a GitHub Release per tag with, for each
+  extension, its manifest, its UI bundle and one executable per platform PDO ships on. The layout
+  of a Release (several extensions per repository included) is in
+  [docs/reference/extension-release.md](docs/reference/extension-release.md). The template reads
+  the kit by commit until a PDO tag carries it.
+
 - Settings › Extensions has a new **Installed** section: every extension of the instance,
   compiled or installed, with its version, source and state (running, starting, or failed with
   its reason). **Install from a file** adds an extension from a folder or an executable on the

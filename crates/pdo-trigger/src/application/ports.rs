@@ -158,12 +158,37 @@ pub struct RunFromTrigger {
     pub source_fetch_error: Option<FetchError>,
 }
 
+/// Why the Run of a fire was not created.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunNotStarted {
+    /// The Runner provider refused it (API 0.46): no Runner can carry it.
+    /// The fire's outcome is then `refused`, else `error`.
+    pub refused: bool,
+    pub reason: String,
+}
+
+impl RunNotStarted {
+    pub fn error(reason: impl Into<String>) -> Self {
+        Self {
+            refused: false,
+            reason: reason.into(),
+        }
+    }
+
+    pub fn refused(reason: impl Into<String>) -> Self {
+        Self {
+            refused: true,
+            reason: reason.into(),
+        }
+    }
+}
+
 /// The Runs a Trigger produces (the run context).
 pub trait TriggerRuns: Send + Sync {
     /// How many of the Trigger's *own* Runs are still live.
     fn live_count<'a>(&'a self, trigger_id: &'a str) -> BoxFuture<'a, usize>;
-    /// Create and start the Run: its id, or the reason it was refused.
-    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, String>>;
+    /// Create and start the Run: its id, or why it was not created.
+    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, RunNotStarted>>;
 }
 
 /// The out-of-Run audit journal (the platform context), best-effort.

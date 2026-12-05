@@ -11,6 +11,10 @@ use crate::domain::state::*;
 /// (2) derive run-level `AwaitingUser` from node states — a `Running` run with
 /// any awaiting node is itself awaiting the user.
 pub(super) fn finalize(state: &mut RunState) {
+    // CORE-441: a Run that ended while it was prepared is prepared nowhere.
+    if state.status.is_terminal() {
+        state.affectation.preparation = None;
+    }
     for node in state.nodes.values_mut() {
         node.iterations.sort_by_key(|i| i.iter);
         if let Some(max_iter) = node.iterations.last() {

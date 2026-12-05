@@ -136,7 +136,9 @@
 //!   <id>` signs a browser in as that Actor; `PeopleMarks`, at
 //!   `run/item/people`, stacks the avatars of the Presences of the row's Run.
 //! - **`Host::run_merge_state`** (`run_view.rs`): `GET /ext/test/runs/<id>/
-//!   merge` and `pdo ext test merge <id>` answer the État de fusion of a Run.
+//!   merge` and `pdo ext test merge <id>` answer the État de fusion of a Run;
+//!   `pdo ext test names <id>` the names of a Run, as `Host::run_names`
+//!   answers them (archived Runs included, API 0.48).
 //! - **`Host::open_session`** and the other gestures of the Sessions
 //!   hébergées (API 0.19, `sessions.rs`): `POST /ext/test/sessions` opens one
 //!   on behalf of the caller, `GET` lists or reads them, `DELETE
@@ -278,6 +280,7 @@ pub const ACTION_LOCATIONS: &[UiLocation] = &[
     UiLocation::RunItemMenu,
     UiLocation::RunsBulk,
     UiLocation::RunToolbar,
+    UiLocation::RunFailure,
     UiLocation::CanvasNodeMenu,
     UiLocation::CanvasEdgeMenu,
     UiLocation::NodeToolbar,
@@ -1139,7 +1142,9 @@ impl Extension for TestExtension {
     /// <code>` exits with it; each writes the Actor on stderr.
     /// `merge <run-id>` writes the Run's État de fusion as
     /// `Host::run_merge_state` reads it (JSON, `null` for a Run the core does
-    /// not know). `public-url` writes the instance's Public URL (API 0.40).
+    /// not know). `names <run-id>` writes the Run's names as
+    /// `Host::run_names` reads them (JSON, `null` for a Run the core does not
+    /// know or forgot). `public-url` writes the instance's Public URL (API 0.40).
     /// `panic` panics; `history …` reads the history of the Runs through the
     /// Host (`history.rs`); anything else exits `2`.
     fn run_cli(&self, invocation: &CliInvocation) -> CliOutput {
@@ -1155,6 +1160,19 @@ impl Extension for TestExtension {
                 CliOutput::success(format!("{}\n", words.join(" "))).with_stderr(actor)
             }
             ["cat"] => CliOutput::success(invocation.stdin.clone()).with_stderr(actor),
+            // A file the command names, read where the daemon finds it.
+            ["read", path] => {
+                let path = match &invocation.cwd {
+                    Some(cwd) => cwd.join(path),
+                    None => std::path::PathBuf::from(path),
+                };
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => CliOutput::success(format!("{}\n{text}", path.display())),
+                    Err(e) => {
+                        CliOutput::failure(1, format!("cannot read {}: {e}\n", path.display()))
+                    }
+                }
+            }
             ["exit", code] => match code.parse() {
                 Ok(code) => CliOutput::failure(code, actor),
                 Err(_) => CliOutput::failure(2, format!("`{code}` is not an exit code\n")),
@@ -1169,6 +1187,13 @@ impl Extension for TestExtension {
                         serde_json::to_string_pretty(&merge).unwrap_or_default()
                     ))
                 }
+                None => CliOutput::failure(1, "the test extension has no Host yet\n"),
+            },
+            ["names", run_id] => match self.control.creation.host() {
+                Some(host) => CliOutput::success(format!(
+                    "{}\n",
+                    serde_json::to_string_pretty(&host.run_names(run_id)).unwrap_or_default()
+                )),
                 None => CliOutput::failure(1, "the test extension has no Host yet\n"),
             },
             ["public-url"] => public_url::cli(&self.control.creation),

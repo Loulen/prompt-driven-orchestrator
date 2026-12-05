@@ -16,6 +16,7 @@ import { useRunCreationRightsStore } from "../store/runCreationRightsStore";
 import LaunchDraftModal from "../../pipeline/components/LaunchDraftModal";
 import OverlayDialog from "../../shared/ui/OverlayDialog";
 import { FormSection } from "../../shared/ui/FormRow";
+import { runAgentOf } from "../model/runAgent";
 
 // `OpenIntent` / `RUN_INTENT` live in `newRun/openIntent.ts`; re-exported so the existing
 // importers (`app/App.tsx`) keep importing them from here.
@@ -59,7 +60,7 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
     handlePaste, requestClose, triggerInputRejectReason, selectedPipelineId, editingTriggerId,
     input, runName, triggerName, launchProject, pendingDraft, cancelPendingDraft, handleLaunch,
     handleCreateTrigger, remoteUrl, clone, cloning, submitting, canLaunch, canCreateTrigger, validatedRepo,
-    noRepoLaunch,
+    noRepoLaunch, agentChoice, harness, agentProfiles, inheritedAgent, settings, settingsFailed,
   } = form;
   // CORE-5: where a Run may be created, asked again at each open (a right may
   // have changed since the Projets were last read).
@@ -82,9 +83,15 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
           ? { id: target.id, name: target.name, attributes: target.attributes ?? {} }
           : null,
         trigger: editingTriggerId ?? null,
+        // CORE-431: the harness the field Agent names, « Inherit » resolved.
+        // `null` until the profiles and the instance settings are read (or failed to).
+        agent: runAgentOf(
+          agentChoice, harness, agentProfiles, inheritedAgent,
+          agentProfiles.length > 0 && (settings !== null || settingsFailed),
+        ),
       };
     },
-    [mode, selectedPipelineId, targetRepo, noRepoLaunch, input, runName, triggerName, editingTriggerId, launchProject],
+    [mode, selectedPipelineId, targetRepo, noRepoLaunch, input, runName, triggerName, editingTriggerId, launchProject, agentChoice, harness, agentProfiles, inheritedAgent, settings, settingsFailed],
   );
 
   // API 0.22: the data an extension opened the form with, for its sections only.
@@ -122,6 +129,15 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
       onSubmit={submit}
       onPaste={handlePaste}
       footerNote={<NewRunFooterNote form={form} />}
+      // What failed at Run / Create (a refused Run: its reason and remedy),
+      // whole, right above the button, whatever the body's scroll.
+      alert={
+        error && (
+          <div className="ln-alert" role="alert" data-testid="launch-error">
+            {error}
+          </div>
+        )
+      }
       actions={<NewRunFooter form={form} />}
       testId="new-run-modal"
     >
@@ -180,11 +196,6 @@ export default function NewRunModal({ open, onClose, onCreated, openIntent = RUN
           </div>
         )}
 
-        {error && (
-          <div className="ln-alert" role="alert" data-testid="launch-error">
-            {error}
-          </div>
-        )}
       </div>
       {/* ADR-0088: a draft that differs from the last version is saved, or left out, on purpose. */}
       {pendingDraft && (

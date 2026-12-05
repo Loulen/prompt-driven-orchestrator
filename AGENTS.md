@@ -12,6 +12,10 @@ Git flow — every instance must know it:
 **Next step: run `/build-factory`** to wire this project's backlogs, triage, and domain.
 <!-- PDSF:END -->
 
+## Contributing
+
+For any feature, bug fix or other contribution, follow @CONTRIBUTING.md
+
 ## Agentic tests (concept)
 
 Apex of the pyramid: a subagent drives the **real running system** through its **primary

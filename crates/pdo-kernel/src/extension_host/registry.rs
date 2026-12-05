@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use pdo_extension_api::{Extension, Manifest};
 
 use super::{
-    HostedSessions, NodeWrites, PublicUrls, RunCreator, RunHistory, RunViews, RunnerLosses,
+    HostedSessions, NodeWrites, PublicUrls, RunCreator, RunHistory, RunViews, RunnerSignals,
 };
 use crate::attributes::AttributeStore;
 use crate::delivery::Delivery;
@@ -50,5 +50,5 @@ pub(super) struct Registry {
     pub(super) public_url: OnceLock<Arc<dyn PublicUrls>>,
     /// What learns that a provided Runner is lost, for `Host::runner_lost`
     /// (API 0.41), once the daemon wired its contexts.
-    pub(super) runner_losses: OnceLock<Arc<dyn RunnerLosses>>,
+    pub(super) runner_signals: OnceLock<Arc<dyn RunnerSignals>>,
 }

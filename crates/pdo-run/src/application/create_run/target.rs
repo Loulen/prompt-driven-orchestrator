@@ -63,8 +63,9 @@ pub(super) fn run_dir(
     run_id: &str,
 ) -> Result<PathBuf, Refusal> {
     // A Run on a provided Runner keeps its folder in its repository: the
-    // daemon's mirror of the Runner's workspace lives there (CORE-388).
-    if let (Some(target), Some(_)) = (target, &assigned.runner) {
+    // daemon's mirror of the Runner's workspace lives there (CORE-388). So
+    // does a Run that waits for one (API 0.46).
+    if let (Some(target), true) = (target, assigned.runner.is_some() || assigned.waits) {
         return Ok(pdo_workspace::domain::worktree_layout::default_run_dir(
             &target.run_repo_root,
             run_id,

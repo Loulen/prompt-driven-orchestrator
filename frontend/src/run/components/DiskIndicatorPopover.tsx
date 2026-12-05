@@ -1,27 +1,28 @@
-import type { DiskFilesystem } from "../../shared/generated/DiskFilesystem";
 import type { DiskHealth } from "../../shared/generated/DiskHealth";
 import { formatDiskBytes } from "../../shared/lib/formatDiskBytes";
 import { StatusIcon } from "../../shared/ui/kit";
 import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
-import { largestRuns, openRun, pctLabel, repoName, shortRunId } from "../model/diskHealth";
+import { diskPlace, type FullestDisk, openRun, pctLabel, repoName, shortRunId } from "../model/diskHealth";
 
 /**
  * The detail of the status bar's disk indicator (CORE-396): the filesystem
- * and the date of the measure, a gauge, the free space, the 3 largest Runs
- * (each opens its Run), and where to read every Run.
+ * (and its Runner, CORE-397) and the date of the measure, a gauge, the free
+ * space, the 3 largest Runs there (each opens its Run), and where to read
+ * every Run.
  */
 export default function DiskIndicatorPopover({
   health,
-  fs,
+  disk,
   close,
 }: {
   health: DiskHealth;
-  fs: DiskFilesystem;
+  disk: FullestDisk;
   close: () => void;
 }) {
+  const fs = disk.fs;
   const critical = fs.level === "critical";
   const color = critical ? "var(--color-st-failed)" : "var(--color-st-await)";
-  const runs = largestRuns(health);
+  const runs = disk.runs;
   return (
     <div className="flex w-[460px] max-w-[90vw] flex-col gap-2 p-3 text-xs" data-testid="disk-indicator-popover">
       <div className="flex items-center gap-2">
@@ -30,10 +31,10 @@ export default function DiskIndicatorPopover({
           status={critical ? "failed" : "awaiting"}
           label={critical ? "Critical" : "Warning"}
         />
-        <span className="min-w-0 flex-1 truncate text-text">Disk of the runs · {fs.mount}</span>
-        {health.measured_at && (
+        <span className="min-w-0 flex-1 truncate text-text">Disk of the runs · {diskPlace(disk)}</span>
+        {disk.measuredAt && (
           <span className="shrink-0 text-text-3">
-            measured <RelativeDate at={health.measured_at} form="long" fallback={health.measured_at} />
+            measured <RelativeDate at={disk.measuredAt} form="long" fallback={disk.measuredAt} />
           </span>
         )}
       </div>

@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { Archive, Clock, Coins, FileCode, GitCompare, Layers, Lock } from "lucide-react";
 import type { RunState } from "../../shared/generated/RunState";
 import { isLiveRun } from "../../run/model/runStatus";
-import { formatDuration, useRunDuration } from "../../run/model/runDuration";
+import { formatDuration, runStart, useRunDuration } from "../../run/model/runDuration";
 import { formatEstCost } from "../../run/model/costLabel";
 import { TreeCostCell } from "./RunStatsTreeCost";
 import { waitingForStartedNodesLabel } from "../../run/model/nodePlay";
@@ -26,8 +26,21 @@ import { useElementMarks, type ElementMarks } from "../../hooks/useElementMarks"
 import { RunSection, type Marks } from "./RunInfoRunSection";
 import { RUN_INFO } from "../model/runInfoElements";
 import { BudgetReachedBanner } from "./BudgetReachedBanner";
+import WaitingForRunnerBanner from "../../run/components/WaitingForRunnerBanner";
+import PreparationBanner from "../../run/components/PreparationBanner";
+import RunFailureBanner from "../../run/components/RunFailureBanner";
 import { budgetReachedRegion } from "./loopRegionCost";
 import "./inspect.css";
+
+/**
+ * The title of the Banner of a Run cut from local state (#804): « Started on
+ * … » once it started, « Cut from … » while nothing of it did (waiting for a
+ * Runner, or stopped while it waited).
+ */
+function sourceFetchTitle(kind: string, start: "Created" | "Started"): string {
+  const verb = start === "Started" ? "Started on" : "Cut from";
+  return kind === "no_remote" ? `${verb} the local HEAD · no remote` : `${verb} local state · fetch failed`;
+}
 
 /** The `run/info` sections of the extensions (ADR-0081, #31), after the Run's stats. */
 function RunInfoSections({ run }: { run: RunState }) {
@@ -78,9 +91,10 @@ function Stat({
 const STATS = [RUN_INFO.duration, RUN_INFO.sessions, RUN_INFO.changes, RUN_INFO.cost] as const;
 
 function RunStats({ run, onOpenDiff, marks }: { run: RunState; onOpenDiff?: () => void; marks: Marks }) {
-  const durationMs = useRunDuration(run.started_at, run.completed_at, run.status);
+  // API 0.46: from its start, not its creation; none for a Run that never started.
+  const durationMs = useRunDuration(runStart(run).ranFrom, run.completed_at, run.status);
   const durationLabel = formatDuration(durationMs);
-  const ticking = run.completed_at == null && isLiveRun(run.status);
+  const ticking = run.completed_at == null && isLiveRun(run.status) && run.status !== "waiting_for_runner";
   // Shared honesty helper (#272/#377): same vocabulary as the aggregated Stats
   // charts. #553: « — » and a reason when a node ran on a harness with no cost
   // source, never a misleading $0; #615: a mixed Run's total by harness.
@@ -206,6 +220,8 @@ export function InfoTab({
         ) : (
           <Chip>template</Chip>
         )}
+        {run?.status === "waiting_for_runner" && <Chip>Waiting for a Runner</Chip>}
+        {run?.status === "preparing" && <Chip>Preparing</Chip>}
         {/* #315: a Run's settings are read-only; canvas edits apply to it only. */}
         {run && note && (
           <span className="pi-head__note" data-testid="run-info-note" {...note}>
@@ -223,19 +239,16 @@ export function InfoTab({
         )}
       </div>
       <InfoVersionLine run={run} pipelineId={pipelineId} />
+      {/* API 0.46: a Run en attente, nothing started yet; Stop ends it. */}
+      <WaitingForRunnerBanner run={run} />
+
+      {/* CORE-442: a Run en préparation, its Runner getting its workspace; Stop ends it. */}
+      <PreparationBanner run={run} />
 
       {/* #752: the failure / awaiting reason (#503, #598) first: clicking a red
-          dot lands on this tab. */}
-      {run?.failure_reason && (
-        <div data-testid="run-failure-reason">
-          <Banner
-            tone={run.status === "halted" ? "blocked" : run.status === "skipped" ? "skipped" : "failed"}
-            title={run.status === "halted" ? "Halted" : run.status === "skipped" ? "Skipped" : "Failed"}
-            detail={run.failure_reason}
-            detailTestId="run-failure-reason-text"
-          />
-        </div>
-      )}
+          dot lands on this tab. CORE-442: a failed preparation says where, its
+          cause and its remedy, and offers « Start again ». */}
+      {run && <RunFailureBanner run={run} />}
       {run && budgetRegion != null ? (
         <BudgetReachedBanner run={run} regionId={budgetRegion} pipeline={pipeline} onShowRegion={onClose} />
       ) : run?.awaiting_reason && (
@@ -259,16 +272,14 @@ export function InfoTab({
           branche source — that could not refresh the remotes before cutting.
           Not a failure — the Run ran, from the last state known locally.
           Without a remote, it says so: the local HEAD was the default. git's
-          own words in full on hover. */}
+          own words in full on hover. A Run nothing of which started yet
+          (waiting for a Runner, or stopped while it waited) says where it
+          was cut from, never that it started. */}
       {run?.source_fetch_error && (
         <div data-testid="run-source-fetch-error">
           <Banner
             tone="skipped"
-            title={
-              run.source_fetch_error.kind === "no_remote"
-                ? "Started on the local HEAD · no remote"
-                : "Started on local state · fetch failed"
-            }
+            title={sourceFetchTitle(run.source_fetch_error.kind, runStart(run).label)}
             text={run.source_branch ?? "source ref"}
           />
           <div className="ei-idline" title={run.source_fetch_error.message} data-testid="run-source-fetch-stderr">

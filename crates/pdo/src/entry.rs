@@ -17,9 +17,10 @@ use pdo_platform::adapters::cli::{
 };
 use pdo_review::adapters::cli::run_review;
 use pdo_run::adapters::cli::{
-    hook_banner_from_stdin, refused_in_hosted_session, run_complete, run_disk, run_fail, run_node,
-    run_reap, run_run_create, run_run_gesture, run_run_list, run_run_read, run_run_status,
-    run_run_wait, run_skip, run_wait_user, run_wait_user_lift, run_wait_user_turn_ended, RunAction,
+    hook_banner_from_stdin, refused_in_hosted_session, run_complete, run_create_exit, run_disk,
+    run_fail, run_node, run_reap, run_run_create, run_run_gesture, run_run_list, run_run_read,
+    run_run_status, run_run_wait, run_skip, run_wait_user, run_wait_user_lift,
+    run_wait_user_turn_ended, RunAction,
 };
 
 use pdo_session::adapters::cli::run_session;
@@ -191,7 +192,8 @@ where
             // The operator's gestures share the `4` of `run status`.
             RunAction::Gesture(gesture) => exit_code(run_run_gesture(gesture)),
             RunAction::Read(read) => exit_code(run_run_read(read)),
-            create @ RunAction::Create { .. } => exit(run_run_create(create)),
+            // `run create` owns the `5` (the Run is refused, API 0.46).
+            create @ RunAction::Create { .. } => run_create_exit(run_run_create(create)),
         },
         // `page unmount` shares the `4` of `run status`: no such page.
         Commands::Page { action } => exit_code(run_page(action)),

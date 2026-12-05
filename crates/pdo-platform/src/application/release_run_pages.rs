@@ -8,16 +8,21 @@ use std::sync::Arc;
 use tokio::sync::MutexGuard;
 
 use super::page_journal::PageMountLock;
-use super::ports::{PageMountRepository, StorageError};
+use super::ports::{PageFiles, PageMountRepository, StorageError};
 
 pub struct ReleaseRunPages {
     pages: Arc<dyn PageMountRepository>,
+    files: Arc<dyn PageFiles>,
     lock: PageMountLock,
 }
 
 impl ReleaseRunPages {
-    pub fn new(pages: Arc<dyn PageMountRepository>, lock: PageMountLock) -> Self {
-        Self { pages, lock }
+    pub fn new(
+        pages: Arc<dyn PageMountRepository>,
+        files: Arc<dyn PageFiles>,
+        lock: PageMountLock,
+    ) -> Self {
+        Self { pages, files, lock }
     }
 
     /// Hold every page-mount mutation off until the guard drops.
@@ -30,8 +35,21 @@ impl ReleaseRunPages {
         self.lock.lock_owned().await
     }
 
-    /// Remove the mounts `run_id` made; how many went.
+    /// Remove the mounts `run_id` made, and the copies of the pages it sent;
+    /// how many went.
     pub async fn execute(&self, run_id: &str) -> Result<u64, StorageError> {
-        self.pages.remove_for_run(run_id).await
+        let directories: Vec<String> = self
+            .pages
+            .list()
+            .await?
+            .into_iter()
+            .filter(|mount| mount.run_id.as_deref() == Some(run_id))
+            .map(|mount| mount.directory)
+            .collect();
+        let removed = self.pages.remove_for_run(run_id).await?;
+        for directory in directories {
+            self.files.discard_sent(std::path::Path::new(&directory));
+        }
+        Ok(removed)
     }
 }

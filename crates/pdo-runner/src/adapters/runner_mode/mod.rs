@@ -10,14 +10,25 @@
 //! launches know as `PDO_DAEMON_URL`; a `pdo complete` is also kept in its
 //! outbox and sent again until the daemon applied it. A terminal opened in
 //! the browser is attached here and piped through the link ([`terminal`]).
+//! The transcript of every live Tentative is relayed to the daemon while it
+//! runs ([`transcripts`]). Each repository a Run clones goes through its
+//! Dépôt de référence under the root, unless `--reference off`
+//! ([`reference`]).
 
 mod clone;
+mod conversation;
 mod deliver;
+mod disk;
 mod handle;
 mod link;
+mod live;
 mod liveness;
+mod options;
+mod reference;
 mod relay;
+mod sent;
 mod terminal;
+mod transcripts;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -25,7 +36,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context};
-use pdo_extension_api::{FrameLink, FrameSink, RunnerModeArgs};
+use pdo_extension_api::{FrameLink, FrameSink};
 use pdo_sandbox::application::ports::{BoxFuture, SandboxProfileRepository, StoreError};
 use pdo_sandbox::domain::profile::draft::ProfileDraft;
 use pdo_sandbox::domain::profile::ProfileDiff;
@@ -38,65 +49,9 @@ use crate::adapters::embedded::{EmbeddedOptions, EmbeddedRunner};
 use crate::application::Runner;
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{AgentReply, AttemptKey, FromRunner, ToRunner};
-use link::{reconnect, CurrentLink, Inbound, LinkSink};
-
-/// What `pdo runner` reads from its command line.
-#[derive(Debug, Clone)]
-pub struct RunnerModeOptions {
-    /// Where the Runs are cloned: `<root>/<run id>/`.
-    pub root: PathBuf,
-    /// How the Runner names itself on the link.
-    pub name: String,
-    /// Replaces the harness tail of a node session (a test seam, as the
-    /// daemon's).
-    pub tmux_cmd_override: Option<String>,
-    /// How often the Runner says it is alive, with its sessions' probes.
-    pub heartbeat: Duration,
-    /// How often the reliable events not yet acknowledged are sent again.
-    pub resend: Duration,
-    /// How long an agent's `pdo complete` waits for the daemon before it is
-    /// answered « accepted, applied when the link is back ».
-    pub completion_wait: Duration,
-    /// How long the Runner tries to link again once its link closed, its
-    /// sessions running on, before it stops and ends them.
-    pub reconnect: Duration,
-}
-
-impl RunnerModeOptions {
-    /// The options `args` names (`--root`, `--name`, `--tmux-cmd`,
-    /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`), with their
-    /// defaults.
-    pub fn from_args(args: &RunnerModeArgs) -> anyhow::Result<Self> {
-        let ms = |name: &str, default: u64| -> anyhow::Result<Duration> {
-            Ok(Duration::from_millis(match args.value(name) {
-                Some(v) => v
-                    .parse()
-                    .with_context(|| format!("--{name} must be milliseconds, not `{v}`"))?,
-                None => default,
-            }))
-        };
-        let root = match args.value("root") {
-            Some(root) => PathBuf::from(root),
-            None => std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .ok_or_else(|| anyhow!("no --root and no HOME to put the Runs under"))?
-                .join(".pdo")
-                .join("runner"),
-        };
-        Ok(Self {
-            root,
-            name: args
-                .value("name")
-                .map(String::from)
-                .unwrap_or_else(|| format!("runner-{}", std::process::id())),
-            tmux_cmd_override: args.value("tmux-cmd").map(String::from),
-            heartbeat: ms("heartbeat-ms", 5_000)?,
-            resend: ms("resend-ms", 15_000)?,
-            completion_wait: ms("completion-wait-ms", 120_000)?,
-            reconnect: ms("reconnect-ms", 600_000)?,
-        })
-    }
-}
+pub(crate) use link::CurrentLink;
+use link::{reconnect, Inbound, LinkSink};
+pub use options::RunnerModeOptions;
 
 /// A Runner hosts no sandbox: no staging profile.
 struct NoProfiles;
@@ -136,7 +91,8 @@ pub(crate) struct RunnerSide {
     pub options: RunnerModeOptions,
     pub embedded: Arc<EmbeddedRunner>,
     pub tmux: Arc<dyn Tmux>,
-    pub link: Arc<dyn FrameLink>,
+    /// The link to the daemon and the version it settled on.
+    pub link: Arc<CurrentLink>,
     pub runs: Mutex<HashMap<String, ClonedRun>>,
     /// The newest Tentative launched per `(run, node)`: what a `pdo
     /// complete` from that node completes.
@@ -155,6 +111,18 @@ pub(crate) struct RunnerSide {
     pub terminals: terminal::Terminals,
     /// `$HOME` of the sessions: where `claude` writes its transcripts.
     pub home: PathBuf,
+    /// What was relayed of each live Tentative's `live/` folder.
+    pub live_reported: Mutex<HashMap<AttemptKey, crate::domain::live_relay::Reported>>,
+    /// Held while a live report is read and sent, and while a completion
+    /// collects and sends the iteration: a report never leaves after the
+    /// completion of its Tentative, with older files.
+    pub live_gate: Mutex<()>,
+    /// The last measurement of the footprints of its Runs.
+    pub disk: Mutex<disk::Measured>,
+    /// The transcripts relayed while their Tentative runs.
+    pub transcripts: transcripts::TranscriptRelay,
+    /// The Dépôts de référence the Runs are cloned through.
+    pub references: reference::ReferenceStore,
 }
 
 impl RunnerSide {
@@ -264,7 +232,7 @@ pub async fn serve(
         options: options.clone(),
         embedded,
         tmux,
-        link,
+        link: current.clone(),
         runs: Mutex::default(),
         launched: Mutex::default(),
         sessions: Mutex::default(),
@@ -274,11 +242,17 @@ pub async fn serve(
         next_call: std::sync::atomic::AtomicU64::new(1),
         terminals: terminal::Terminals::default(),
         home,
+        live_reported: Mutex::default(),
+        live_gate: Mutex::default(),
+        disk: Mutex::default(),
+        transcripts: transcripts::TranscriptRelay::default(),
+        references: reference::ReferenceStore::new(&options.root, options.reference),
     });
     info!(
-        "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}",
+        "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}, {}",
         options.name,
-        options.root.display()
+        options.root.display(),
+        reference::describe(options.reference)
     );
 
     let relay = tokio::spawn(relay::serve(side.clone(), listener));
@@ -287,14 +261,41 @@ pub async fn serve(
         tokio::spawn(async move {
             let mut beat = tokio::time::interval(side.options.heartbeat);
             let mut resend = tokio::time::interval(side.options.resend);
+            let mut measure = tokio::time::interval(side.options.disk_measure);
+            let mut transcript = tokio::time::interval(side.options.transcript);
+            transcript.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut sweep = tokio::time::interval(side.references.sweep_period());
+            sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             resend.tick().await;
             loop {
                 tokio::select! {
                     _ = beat.tick() => {
                         let side = side.clone();
-                        let _ = tokio::task::spawn_blocking(move || side.beat()).await;
+                        let _ = tokio::task::spawn_blocking(move || {
+                            side.beat();
+                            side.relay_live();
+                        })
+                        .await;
                     }
                     _ = resend.tick() => side.embedded.resend_unacknowledged(),
+                    _ = measure.tick() => {
+                        let side = side.clone();
+                        let _ = tokio::task::spawn_blocking(move || side.measure_disk()).await;
+                    }
+                    _ = transcript.tick() => {
+                        let side = side.clone();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            side.transcripts.beat(&side.home, &|m| side.send(m))
+                        })
+                        .await;
+                    }
+                    // Not awaited: a long sweep never delays the beat.
+                    _ = sweep.tick() => {
+                        let side = side.clone();
+                        drop(tokio::task::spawn_blocking(move || {
+                            side.references.sweep(std::time::SystemTime::now())
+                        }));
+                    }
                 }
             }
         })
@@ -312,6 +313,8 @@ pub async fn serve(
             handle::dispatch(&side, message);
         }
         current.set(None);
+        // The next link says again whether its daemon takes the relay.
+        side.transcripts.enable(false);
         side.terminals.close_all();
         if !reconnect(&mut transport, &tx, &current, &side).await {
             break;

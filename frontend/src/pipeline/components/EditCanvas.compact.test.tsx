@@ -140,9 +140,9 @@ const RUN = {
   node_defs: [],
 } as unknown as RunState;
 
-function draw(t: OpenPipeline) {
+function draw(t: OpenPipeline, run: RunState = RUN) {
   useEditStore.setState({ openTabs: [t], activeTabId: t.id, selection: { kind: "none", id: null } });
-  return render(<EditCanvas libraryEntries={[]} onLibraryDelete={() => {}} runState={t.runId ? RUN : null} />);
+  return render(<EditCanvas libraryEntries={[]} onLibraryDelete={() => {}} runState={t.runId ? run : null} />);
 }
 
 const at = (id: string) => {
@@ -219,5 +219,15 @@ describe("Compact nodes on the canvas", () => {
     setCompactNodes(true);
     draw(tab("r1", true));
     expect(at("b")).toEqual({ x: 0, y: 240, compact: false });
+  });
+
+  it("greys a Run's nodes while its Runner prepares it, and no more once it runs (CORE-442)", () => {
+    draw(tab("r1"), { ...RUN, status: "preparing" } as RunState);
+    expect(screen.getByTestId("rf-node-a").closest("[data-preparing]")).not.toBeNull();
+  });
+
+  it("greys nothing of a running Run", () => {
+    draw(tab("r1"));
+    expect(screen.getByTestId("rf-node-a").closest("[data-preparing]")).toBeNull();
   });
 });

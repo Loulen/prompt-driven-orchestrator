@@ -40,7 +40,7 @@ mod runners;
 mod skills;
 pub use bug_report::{BugReportNotReceived, OfferedDestination};
 pub use creation::{CreationRefusal, RunCreator};
-pub use git::{actor_in_sentence, GitCredentials, ProvidedFor, CORE_GIT_VARIABLES};
+pub use git::{actor_in_sentence, GitCredentials, GitRefusal, ProvidedFor, CORE_GIT_VARIABLES};
 use host_of::{panic_message, ExtensionHostOf};
 pub use hosted::HostedSessions;
 pub use identity::Identification;
@@ -54,7 +54,7 @@ pub use public_url::{unplugged_public_url, PublicUrls};
 use registry::{Registered, Registry};
 pub use run_history::RunHistory;
 pub use run_view::RunViews;
-pub use runners::RunnerLosses;
+pub use runners::RunnerSignals;
 pub use skills::ProvidedSkills;
 
 /// What the daemon gives its extension host once its resources are open.

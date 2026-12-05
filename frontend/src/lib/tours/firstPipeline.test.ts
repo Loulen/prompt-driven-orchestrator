@@ -75,6 +75,7 @@ class FakeApp {
     launchedRunId: null,
     myRun: null,
     activeRunId: null,
+    archivedRunIds: [],
   };
   /** Frozen at construction: what "this tour caused it" is measured against. */
   readonly baseline: TourAppState = { ...this.app };

@@ -32,6 +32,7 @@ export function outcomeTone(outcome: string | null | undefined): StatusTone | nu
     case "fired":
       return "done";
     case "error":
+    case "refused":
       return "failed";
     case "skipped-overlap":
     case "skipped-suspended":
@@ -53,6 +54,7 @@ export function outcomeDot(outcome: string | null | undefined): string {
     case "fired":
       return "bg-st-done";
     case "error":
+    case "refused":
       return "bg-st-failed";
     case "skipped-overlap":
     case "skipped-suspended":
@@ -138,6 +140,8 @@ export function outcomeWord(outcome: string): string {
       return "Guard error";
     case "error":
       return "Error";
+    case "refused":
+      return "Refused";
     default:
       return outcome;
   }

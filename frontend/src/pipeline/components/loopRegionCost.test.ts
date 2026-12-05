@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { LoopRegion } from "../../shared/generated/LoopRegion";
 import type { RunState } from "../../shared/generated/RunState";
-import { regionCapUsd } from "./loopRegionCost";
+import { deriveRegionCost, regionCapUsd } from "./loopRegionCost";
+import type { EditorPipelineDef } from "../model/pipeline";
 
 const region: LoopRegion = { id: "r", kind: "bounded", members: ["a"], max_iter: 5, max_cost_usd: 5 };
 const pipeline = { variables: {} };
@@ -30,5 +31,21 @@ describe("regionCapUsd — the cap a region's header reads", () => {
   it("never caps a collection", () => {
     const collection: LoopRegion = { id: "r", kind: "collection", members: ["a"], over: "items" };
     expect(regionCapUsd(collection, pipeline, run({ region_max_cost_overrides: { r: 3 } }))).toBeNull();
+  });
+});
+
+describe("deriveRegionCost — the cap a region's corner shows", () => {
+  const editor = { nodes: [], variables: { cap: { default: "nope" } } } as unknown as EditorPipelineDef;
+
+  it("shows no cap once the Run removed it, not the YAML literal", () => {
+    const removed = run({ region_max_cost_overrides: { r: null } });
+    expect(deriveRegionCost({ ...region, max_cost_usd: 0.01 }, editor, removed, 1).cap).toBeNull();
+  });
+
+  it("names a $var nothing resolves verbatim, unless the Run removed the cap", () => {
+    const unresolved = { ...region, max_cost_usd: "$cap" };
+    expect(deriveRegionCost(unresolved, editor, null, 1).cap).toEqual({ text: "$cap", usd: null });
+    const removed = run({ region_max_cost_overrides: { r: null } });
+    expect(deriveRegionCost(unresolved, editor, removed, 1).cap).toBeNull();
   });
 });

@@ -11,60 +11,43 @@
 
 mod inbound;
 mod mirror;
+mod off_workers;
 mod passthrough;
 mod port;
 mod provided;
 mod runs;
 mod workspaces;
 pub(crate) use port::{ALREADY_LAUNCHED, HARNESS_MISSING};
+mod timeouts;
 mod tmux;
 
-use std::collections::HashMap;
+pub use timeouts::RemoteTimeouts;
+
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail};
-use pdo_extension_api::{Actor, FrameLink, RunnerId, RunnerProvider};
+use pdo_extension_api::{FrameLink, RunnerId, RunnerProvider};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::info;
 
 use crate::application::registry::{runner_name, ProvidedRunner, RunnerConnector};
 use crate::application::relay::{AgentApi, NetworkGit};
 use crate::application::Runner;
-use crate::domain::contract::wire::{to_frame, RequestId, StreamId};
-use crate::domain::contract::{Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome};
+use crate::domain::contract::wire::{to_frame_in, RequestId, StreamId};
+use crate::domain::contract::{
+    AttemptKey, DiskReport, Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome,
+    OLDEST_PROTOCOL,
+};
 use crate::domain::guarantees::ProbeCache;
-use crate::domain::placement::Placement;
 use crate::domain::session_end::naming_the_runner;
+use runs::RunOnRunner;
 
 pub use tmux::RemoteTmux;
 
 use inbound::{answer, Inbound};
-
-/// How long the daemon waits on a Runner.
-#[derive(Debug, Clone, Copy)]
-pub struct RemoteTimeouts {
-    /// A command (a launch, a session gesture).
-    pub command: Duration,
-    /// A long one: the clone of a Run, a delivery and its push.
-    pub long: Duration,
-    /// A probe the decision side waits on (a pane capture, an inventory).
-    pub probe: Duration,
-    /// Past it without a heartbeat, the Runner's sessions are unknown
-    /// (never dead).
-    pub heartbeat: Duration,
-}
-
-impl Default for RemoteTimeouts {
-    fn default() -> Self {
-        Self {
-            command: Duration::from_secs(60),
-            long: Duration::from_secs(600),
-            probe: Duration::from_secs(5),
-            heartbeat: Duration::from_secs(30),
-        }
-    }
-}
+use off_workers::off_the_workers;
 
 /// What the daemon's end of every provided Runner shares.
 #[derive(Clone)]
@@ -108,16 +91,6 @@ impl Pending {
     }
 }
 
-/// What the daemon knows of one Run on the Runner.
-#[derive(Debug, Clone, Default)]
-struct RunOnRunner {
-    actor: Option<Actor>,
-    /// The daemon's repository and the Runner's workspace root, once cloned.
-    placement: Option<Placement>,
-    /// Where the Run's branch is pushed.
-    url: Option<String>,
-}
-
 struct State {
     link: Option<Arc<dyn FrameLink>>,
     /// Which opening of the link is current: a closing of an older one is
@@ -135,6 +108,19 @@ struct State {
     /// How the Runner names itself (its `--name`, said at the handshake):
     /// what its own causes say, rewritten to [`RemoteRunner::name`].
     own_name: Option<String>,
+    /// The version the current link settled on ([`OLDEST_PROTOCOL`] while it
+    /// opens): every frame sent says it, and what the link carries follows it.
+    protocol: u32,
+    /// The last *Santé du disque* the Runner reported, when the daemon got it
+    /// (ISO, and as an instant for its age).
+    disk: Option<(DiskReport, String, Instant)>,
+    /// The Tentatives whose Fin de nœud wrote the whole transcript into the
+    /// mirror: a delta of them is late, and left out.
+    transcripts_ended: HashSet<AttemptKey>,
+    /// The file the mirror took a delta of, per live Tentative (its
+    /// conversation folder, its name): its length is what the daemon says
+    /// at a new link.
+    relayed: HashMap<AttemptKey, (std::path::PathBuf, String)>,
 }
 
 /// The daemon's end of one provided Runner.
@@ -147,6 +133,8 @@ pub struct RemoteRunner {
     state: Mutex<State>,
     /// Serializes the opening of the link.
     opening: Mutex<()>,
+    /// Serializes the writes of the mirror's transcripts (deltas, Fin de nœud).
+    transcripts: Mutex<()>,
     me: Weak<RemoteRunner>,
 }
 
@@ -170,8 +158,13 @@ impl RemoteRunner {
                 next_stream: 1,
                 lost: None,
                 own_name: None,
+                protocol: OLDEST_PROTOCOL,
+                disk: None,
+                transcripts_ended: HashSet::new(),
+                relayed: HashMap::new(),
             }),
             opening: Mutex::new(()),
+            transcripts: Mutex::new(()),
             me: me.clone(),
         })
     }
@@ -203,6 +196,8 @@ impl RemoteRunner {
         let generation = {
             let mut state = self.state();
             state.generation += 1;
+            // The opening speaks the oldest version: any spoken peer reads it.
+            state.protocol = OLDEST_PROTOCOL;
             state.generation
         };
         let inbound = Arc::new(Inbound {
@@ -238,8 +233,8 @@ impl RemoteRunner {
             );
         }
         info!(
-            "runner link open: `{}` ({}) speaks protocol {}",
-            self.name, welcome.runner, welcome.protocol
+            "runner link open: `{}` ({}) speaks protocol {} revision {}",
+            self.name, welcome.runner, welcome.protocol, welcome.revision
         );
         {
             let mut state = self.state();
@@ -251,17 +246,34 @@ impl RemoteRunner {
             }
             state.link = Some(link.clone());
             state.own_name = Some(welcome.runner.clone());
+            state.protocol = welcome.protocol;
             state.probes.beat(Instant::now());
         }
         // What the Runner still holds unacknowledged comes again.
         self.notify(&link, RunnerRequest::ResendUnacknowledged);
+        if welcome.revision >= crate::domain::contract::TRANSCRIPT_RELAY_REVISION {
+            self.tell_mirror_lengths(&link);
+        }
         Ok(link)
+    }
+
+    /// `message` as a frame of the version the link settled on.
+    fn frame(&self, message: &ToRunner) -> pdo_extension_api::RunnerFrame {
+        to_frame_in(self.state().protocol, message)
+    }
+
+    /// The version `link` settled on, read with it under one lock; `None`
+    /// once another link replaced it.
+    pub(super) fn protocol_of(&self, link: &Arc<dyn FrameLink>) -> Option<u32> {
+        let state = self.state();
+        let current = state.link.as_ref().is_some_and(|l| Arc::ptr_eq(l, link));
+        current.then_some(state.protocol)
     }
 
     /// Send a request without waiting for its reply.
     fn notify(&self, link: &Arc<dyn FrameLink>, request: RunnerRequest) {
         let id = self.next_id();
-        let _ = link.send(to_frame(&ToRunner::Request {
+        let _ = link.send(self.frame(&ToRunner::Request {
             id,
             request: Box::new(request),
         }));
@@ -294,7 +306,7 @@ impl RemoteRunner {
         let id = self.next_id();
         let (tx, rx) = std::sync::mpsc::channel();
         self.state().pending.insert(id, Pending::Blocking(tx));
-        if let Err(e) = link.send(to_frame(&ToRunner::Request {
+        if let Err(e) = link.send(self.frame(&ToRunner::Request {
             id,
             request: Box::new(request),
         })) {
@@ -334,7 +346,7 @@ impl RemoteRunner {
         let id = self.next_id();
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.state().pending.insert(id, Pending::Async(tx));
-        if let Err(e) = link.send(to_frame(&ToRunner::Request {
+        if let Err(e) = link.send(self.frame(&ToRunner::Request {
             id,
             request: Box::new(request),
         })) {
@@ -360,7 +372,7 @@ impl RemoteRunner {
         let Some(link) = link else {
             return false;
         };
-        let sent = link.send(to_frame(message)).is_ok();
+        let sent = link.send(self.frame(message)).is_ok();
         if !sent {
             // A link that cannot send is down: the next command opens another.
             let mut state = self.state();
@@ -369,23 +381,6 @@ impl RemoteRunner {
             }
         }
         sent
-    }
-}
-
-/// Run `wait` (a send, then a wait for the reply on this thread) without
-/// holding a worker of a multi-thread tokio runtime: a link whose
-/// [`FrameLink::send`] wakes a task of that runtime (its writer) would
-/// otherwise leave the task queued behind the very worker that waits for its
-/// reply, until the timeout. Every caller should already be off the workers
-/// (`spawn_blocking`); this is the net for one that is not. Elsewhere (a
-/// thread of its own, a blocking thread) it simply runs `wait`.
-fn off_the_workers<T>(wait: impl FnOnce() -> T) -> T {
-    let multi_thread = tokio::runtime::Handle::try_current()
-        .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
-    if multi_thread {
-        tokio::task::block_in_place(wait)
-    } else {
-        wait()
     }
 }
 

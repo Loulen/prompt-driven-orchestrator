@@ -552,3 +552,9 @@ body.pdo-box-selecting,
 body.pdo-box-selecting * {
   user-select: none !important;
 }
+
+/* CORE-442: a Run en préparation: nothing runs yet, its nodes greyed. */
+[data-preparing] .react-flow__node {
+  opacity: 0.45;
+  filter: grayscale(1);
+}

@@ -43,21 +43,46 @@ pub(super) fn node_lines(run: &Value) -> String {
     out
 }
 
-/// A Run's event log: `ts  kind  node  iter`.
+/// A Run's event log: `ts  kind  node  iter  actor`, then what the event
+/// says when it says more (a Runner's Affectation: how its clone went).
 pub(super) fn event_lines(events: &Value, names: &ActorNames) -> String {
     items(events)
         .iter()
         .map(|e| {
-            format!(
-                "{}\t{}\t{}\t{}\t{}\n",
+            let mut line = format!(
+                "{}\t{}\t{}\t{}\t{}",
                 text(e, "ts"),
                 text(e, "kind"),
                 text(e, "node_id"),
                 text(e, "iter"),
                 actor_label(&e["payload"]["actor"], names)
-            )
+            );
+            if let Some(detail) = event_detail(e) {
+                line.push('\t');
+                line.push_str(&detail);
+            }
+            line.push('\n');
+            line
         })
         .collect()
+}
+
+/// What a `run_assigned` says: `on <Runner>, cloned in 0.74 s, its reference
+/// repository fetched`, each part when the journal has it.
+fn event_detail(e: &Value) -> Option<String> {
+    if e["kind"] != "run_assigned" {
+        return None;
+    }
+    let p = &e["payload"];
+    let runner = p["runner_name"].as_str().or(p["runner"].as_str())?;
+    let mut detail = format!("on {runner}");
+    if let Some(ms) = p["prepared_in_ms"].as_u64() {
+        detail.push_str(&format!(", cloned in {:.2} s", ms as f64 / 1000.0));
+    }
+    if let Some(reference) = p["reference"].as_str() {
+        detail.push_str(&format!(", its reference repository {reference}"));
+    }
+    Some(detail)
 }
 
 /// The display names of Actors, keyed by the Actor's JSON.
@@ -205,11 +230,29 @@ pub(super) fn retry_preview_line(node_id: &str, preview: &Value) -> String {
 }
 
 /// What a `purge_caches` freed, then one line per directory it could not
-/// remove.
+/// remove; for a Run on a provided Runner, the same there, or why it was not
+/// done.
 pub(super) fn purged_line(run_id: &str, report: &Value) -> String {
+    let mut line = format!("{run_id}: {}", freed(report));
+    if let Some(runner) = report.get("runner").filter(|r| r.is_object()) {
+        let name = runner["runner"].as_str().unwrap_or_default();
+        if runner["done"].as_bool().unwrap_or(false) {
+            line.push_str(&format!("\non Runner `{name}`: {}", freed(runner)));
+        } else {
+            line.push_str(&format!(
+                "\non Runner `{name}`: not purged ({})",
+                runner["reason"].as_str().unwrap_or("no reason given")
+            ));
+        }
+    }
+    line
+}
+
+/// What one purge freed, then one line per directory it could not remove.
+fn freed(report: &Value) -> String {
     let bytes = report["bytes_freed"].as_u64().unwrap_or(0);
     let mut line = format!(
-        "{run_id}: {} freed in {} build cache(s)",
+        "{} freed in {} build cache(s)",
         super::reap::human_bytes(bytes),
         items(&report["purged"]).len()
     );
@@ -262,6 +305,29 @@ mod tests {
     }
 
     #[test]
+    fn a_purge_on_a_provided_runner_says_what_it_freed_there_or_why_not() {
+        let mut report = json!({
+            "bytes_freed": 0, "purged": [], "errors": [],
+            "runner": {
+                "runner": "Test Runner", "done": true,
+                "bytes_freed": 2048, "purged": ["/clone/target"], "errors": []
+            }
+        });
+        assert_eq!(
+            purged_line("r1", &report),
+            "r1: 0 B freed in 0 build cache(s)\non Runner `Test Runner`: 2.0 KB freed in 1 build cache(s)"
+        );
+        report["runner"] = json!({
+            "runner": "Test Runner", "done": false,
+            "reason": "it speaks protocol 2", "bytes_freed": 0, "purged": [], "errors": []
+        });
+        assert_eq!(
+            purged_line("r1", &report),
+            "r1: 0 B freed in 0 build cache(s)\non Runner `Test Runner`: not purged (it speaks protocol 2)"
+        );
+    }
+
+    #[test]
     fn a_run_shows_its_nodes_sorted() {
         let run = json!({
             "run_id": "r1", "status": "running", "pipeline_name": "p", "name": null,
@@ -285,6 +351,25 @@ mod tests {
         assert_eq!(
             event_lines(&events, &ActorNames::new()),
             "t0\trun_started\t\t\t\nt1\tnode_started\ta\t1\t\n"
+        );
+    }
+
+    #[test]
+    fn an_affectation_says_how_its_runner_cloned_the_run() {
+        let events = json!([
+            { "ts": "t0", "kind": "run_assigned", "node_id": null, "iter": null,
+              "payload": { "runner": "8f1c", "runner_name": "docker-1",
+                           "prepared_in_ms": 740, "reference": "fetched" } },
+            { "ts": "t1", "kind": "run_assigned", "node_id": null, "iter": null,
+              "payload": { "runner": "8f1c" } },
+            { "ts": "t2", "kind": "run_assigned", "node_id": null, "iter": null,
+              "payload": { "runner": null, "relaunch_of": "8f1c" } }
+        ]);
+        assert_eq!(
+            event_lines(&events, &ActorNames::new()),
+            "t0\trun_assigned\t\t\t\ton docker-1, cloned in 0.74 s, its reference repository fetched\n\
+             t1\trun_assigned\t\t\t\ton 8f1c\n\
+             t2\trun_assigned\t\t\t\n"
         );
     }
 

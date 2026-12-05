@@ -1,6 +1,6 @@
 //! `pdo run create` (#721, ADR-0064): the thin CLI client of the daemon's
-//! `POST /runs`. Blocking `reqwest`, no tokio runtime; plain `Result` →
-//! `0`/`1` exit mapping.
+//! `POST /runs`. Blocking `reqwest`, no tokio runtime; `0`/`1` exit mapping,
+//! and `5` for a Run the Runner provider refused ([`run_create_exit`]).
 
 use std::time::Duration;
 
@@ -12,6 +12,7 @@ use super::upload::{
     intermediary_refusal_detail, run_create_multipart, upload_timeout, upload_transport_error,
 };
 use super::{cli_daemon_url, session_env_claim};
+use crate::application::run_queue::{refusal_text, REFUSED_LEAD};
 
 /// Parse a JSON-typed flag. The error names the flag, so an agent reading the
 /// stderr knows which argument was malformed.
@@ -75,6 +76,74 @@ pub(crate) fn parse_env_args(raw: &[String]) -> Result<serde_json::Value> {
     Ok(serde_json::json!(vars))
 }
 
+/// Exit code of `pdo run create` when the Runner provider refused the Run
+/// (API 0.46): no Run exists, no branch is left.
+pub const EXIT_RUN_REFUSED: u8 = 5;
+
+/// A creation the Runner provider refused (`code: run_refused`): why, and
+/// what to do about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunRefused {
+    pub reason: String,
+    pub remedy: Option<String>,
+}
+
+impl RunRefused {
+    /// The refusal a `POST /runs` answer carries, if it is one.
+    fn from_body(raw: &str) -> Option<Self> {
+        let body: serde_json::Value = serde_json::from_str(raw).ok()?;
+        if body["code"] != crate::application::run_queue::RUN_REFUSED {
+            return None;
+        }
+        let refusal = &body["refusal"];
+        Some(Self {
+            // Without its reason, the daemon's sentence, its lead taken off.
+            reason: match refusal["reason"].as_str() {
+                Some(reason) => reason.to_string(),
+                None => {
+                    let error = body["error"].as_str()?;
+                    error
+                        .strip_prefix(REFUSED_LEAD)
+                        .unwrap_or(error)
+                        .to_string()
+                }
+            },
+            remedy: refusal["remedy"].as_str().map(str::to_string),
+        })
+    }
+}
+
+/// The sentence of the `409`, word for word: its lead, its reason, its remedy.
+impl std::fmt::Display for RunRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{REFUSED_LEAD}{}",
+            refusal_text(&self.reason, self.remedy.as_deref())
+        )
+    }
+}
+
+impl std::error::Error for RunRefused {}
+
+/// The exit code of `pdo run create`: `0`, `5` for a refused Run (its reason
+/// and remedy on stderr), `1` for any other failure.
+pub fn run_create_exit(result: Result<()>) -> std::process::ExitCode {
+    match result {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => match e.downcast_ref::<RunRefused>() {
+            Some(refused) => {
+                eprintln!("error: {refused}");
+                std::process::ExitCode::from(EXIT_RUN_REFUSED)
+            }
+            None => {
+                eprintln!("Error: {e:?}");
+                std::process::ExitCode::FAILURE
+            }
+        },
+    }
+}
+
 /// The flag a refusal naming the Projets of the repository asks for (its
 /// `projects`, a repository in several of them and none named): ` Pass
 /// --project <id>: <name> (<id>), …`. `None` for any other refusal.
@@ -93,8 +162,8 @@ fn project_hint(raw: &str) -> Option<String> {
 
 /// One-shot `pdo run create` (issue #721, ADR-0064): the thin CLI client of the
 /// daemon's `POST /runs`. Like the other one-shots, blocking `reqwest` and no
-/// tokio runtime (see `crates/pdo/src/entry.rs`); plain `Result` → `0`/`1` exit mapping — only
-/// `pdo complete` owns an exit-code contract (#490).
+/// tokio runtime (see `crates/pdo/src/entry.rs`); `Result` → `0`/`1` exit mapping, `5` for a
+/// refused Run ([`run_create_exit`]).
 ///
 /// The body is built field by field rather than by serialising a struct, so the
 /// pass-through stays visibly in lock-step with the daemon's
@@ -123,6 +192,7 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         provisioning,
         env,
         ext,
+        wait_prepared,
     } = action
     else {
         anyhow::bail!("`pdo run create` only: `wait` and `list` have their own entry points");
@@ -240,6 +310,11 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         let detail = super::run_list::daemon_sentence(&raw).unwrap_or_else(|| {
             intermediary_refusal_detail(&url, status.as_u16(), attachment_bytes, &raw)
         });
+        // API 0.46: the Runner provider refused the Run, which was not
+        // created: its reason and its remedy, and the exit code `5`.
+        if let Some(refused) = RunRefused::from_body(&raw) {
+            return Err(refused.into());
+        }
         let hint = project_hint(&raw).unwrap_or_default();
         anyhow::bail!("daemon refused run creation ({status}): {detail}{hint}");
     }
@@ -251,18 +326,163 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
         .with_context(|| format!("`run_id` missing from daemon response: {raw}"))?
         .to_string();
 
-    match session {
-        Some((parent_run, parent_node)) => {
-            println!("Run {run_id} created — child of run {parent_run} (node {parent_node}).")
-        }
-        None => println!("Run {run_id} created (root run)."),
+    println!("{}", created_lines(&run_id, session.as_ref(), &parsed));
+    if wait_prepared && parsed.get("preparation").is_some_and(|p| !p.is_null()) {
+        return super::run_create_wait::wait_for_preparation(&url, &run_id);
     }
     Ok(())
+}
+
+/// What `pdo run create` prints of the Run it created: its id, whether it
+/// waits for a Runner and where in line (API 0.46), whose child it is. A
+/// waiting Run says on a second line that nothing of it has started.
+fn created_lines(
+    run_id: &str,
+    session: Option<&(String, String)>,
+    created: &serde_json::Value,
+) -> String {
+    let rank = created.get("queue_rank").and_then(|v| v.as_u64());
+    let preparation = &created["preparation"];
+    let preparing_on = preparation["runner_name"].as_str();
+    let state = match (rank, preparing_on) {
+        (Some(rank), _) => format!("created, waiting for a Runner · {} in line", ordinal(rank)),
+        (None, Some(runner)) => format!(
+            "created, preparing on {runner} · {}",
+            preparation["phase"].as_str().unwrap_or("cloning")
+        ),
+        (None, None) => "created".to_string(),
+    };
+    let origin = match session {
+        Some((parent_run, parent_node)) => {
+            format!(" — child of run {parent_run} (node {parent_node})")
+        }
+        None => " (root run)".to_string(),
+    };
+    let mut lines = format!("Run {run_id} {state}{origin}.");
+    if rank.is_some() {
+        lines.push_str(
+            "\nNothing has started yet: it starts by itself, in order of creation, when a Runner that can carry it has a free place.",
+        );
+    } else if preparing_on.is_some() {
+        lines.push_str(
+            "\nIts first node starts once its Runner has cloned it; a failed clone fails the Run with its cause (`pdo run status`).",
+        );
+    }
+    lines
+}
+
+/// `1st`, `2nd`, `3rd`, `4th`, … `11th`, `12th`, `13th`, `21st`, …
+fn ordinal(n: u64) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_created_run_that_waits_says_so_on_its_created_line() {
+        let waiting = created_lines(
+            "r",
+            None,
+            &serde_json::json!({"run_id": "r", "queue_rank": 2}),
+        );
+        let mut lines = waiting.lines();
+        assert_eq!(
+            lines.next(),
+            Some("Run r created, waiting for a Runner · 2nd in line (root run).")
+        );
+        assert!(
+            lines
+                .next()
+                .is_some_and(|l| l.starts_with("Nothing has started yet")),
+            "{waiting}"
+        );
+        let parent = ("p".to_string(), "n".to_string());
+        assert_eq!(
+            created_lines(
+                "r",
+                Some(&parent),
+                &serde_json::json!({"run_id": "r", "queue_rank": 1})
+            )
+            .lines()
+            .next(),
+            Some("Run r created, waiting for a Runner · 1st in line — child of run p (node n).")
+        );
+        assert_eq!(
+            created_lines("r", None, &serde_json::json!({"run_id": "r"})),
+            "Run r created (root run)."
+        );
+        assert_eq!(
+            created_lines("r", Some(&parent), &serde_json::json!({"run_id": "r"})),
+            "Run r created — child of run p (node n)."
+        );
+    }
+
+    #[test]
+    fn a_created_run_in_preparation_names_its_runner_and_its_phase() {
+        let created = serde_json::json!({
+            "run_id": "r",
+            "preparation": {"runner": "r1", "runner_name": "Box 1", "phase": "cloning"},
+        });
+        let lines = created_lines("r", None, &created);
+        let mut lines = lines.lines();
+        assert_eq!(
+            lines.next(),
+            Some("Run r created, preparing on Box 1 · cloning (root run).")
+        );
+        assert!(lines
+            .next()
+            .is_some_and(|l| l.starts_with("Its first node starts once its Runner has cloned it")));
+    }
+
+    #[test]
+    fn ordinals_read_as_english() {
+        let read: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 101, 111]
+            .into_iter()
+            .map(ordinal)
+            .collect();
+        assert_eq!(
+            read,
+            [
+                "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "101st",
+                "111th"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_refused_run_reads_its_reason_and_its_remedy() {
+        let raw = r#"{"error":"The Run is refused: this harness is on no Runner. Install it.",
+            "code":"run_refused",
+            "refusal":{"code":"no_runner","reason":"this harness is on no Runner.","remedy":"Install it."}}"#;
+        let refused = RunRefused::from_body(raw).expect("a refusal");
+        assert_eq!(
+            refused.to_string(),
+            "The Run is refused: this harness is on no Runner. Install it."
+        );
+        assert_eq!(
+            RunRefused::from_body(r#"{"error":"unknown pipeline"}"#),
+            None
+        );
+        // Without its reason, the sentence is not led twice.
+        let bare = RunRefused::from_body(
+            r#"{"error":"The Run is refused: no Runner.","code":"run_refused"}"#,
+        )
+        .expect("a refusal");
+        assert_eq!(bare.to_string(), "The Run is refused: no Runner.");
+        assert_eq!(
+            run_create_exit(Err(refused.into())),
+            std::process::ExitCode::from(EXIT_RUN_REFUSED)
+        );
+    }
 
     #[test]
     fn a_refusal_naming_the_projets_of_the_repository_asks_for_one() {

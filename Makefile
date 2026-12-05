@@ -34,7 +34,7 @@ ifeq ($(origin RUSTC_WRAPPER),undefined)
 ifneq ($(shell command -v sccache 2>/dev/null),)
 export RUSTC_WRAPPER := sccache
 else
-$(info warning: sccache is not installed, so every fresh worktree compiles the dependencies again. Install it with `cargo install sccache --locked` (see CONTRIBUTING.md).)
+$(info warning: sccache is not installed, so every fresh worktree compiles the dependencies again. Install it with `cargo install sccache --locked`.)
 endif
 endif
 
@@ -66,7 +66,7 @@ help:
 	@echo "  make demo-daemon-stop PORT=<p>          Stop it: its pid and its tmux socket pdo-<p>, nothing else"
 	@echo "  make demo-daemon-resync PORT=<p>        Copy the host's harness logins into its HOME again (« Login expired »)"
 	@echo "  make support-table  Regenerate the harness support table in docs/reference/harnesses.md from the code"
-	@echo "  make readme-media [SCENE=stats]   Record the README media (2 variants per scene) into .readme-media/ — see CONTRIBUTING"
+	@echo "  make readme-media [SCENE=stats]   Record the README media (2 variants per scene) into .readme-media/ — see scripts/readme-media/README.md"
 	@echo "  make readme-media-publish [SCENE=…]  Copy the selected variants into docs/assets/readme/"
 	@echo "    … CONFIG=<file>             Same, for another repo's media config (its binary, scenes, selection, destination)"
 	@echo "  make readme-media-export   Copy the README target pipelines into your library as readme-* (to redraw them)"

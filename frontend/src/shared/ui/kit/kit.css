@@ -1276,6 +1276,45 @@
     grid-row: 3;
     grid-column: 1 / -1;
   }
+  /* progress: a 3 px bar under the text, aligned on the title; indeterminate, a third of it sweeping */
+  .d-banner:has(> .d-banner__progress) {
+    flex-wrap: wrap;
+  }
+  .d-banner__progress {
+    position: relative;
+    flex-basis: 100%;
+    height: 3px;
+    margin: var(--g-1) 0 var(--g-1) calc(14px + var(--g-3));
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--hover);
+  }
+  .d-banner[data-wrap] .d-banner__progress {
+    grid-row: 4;
+    grid-column: 2;
+    margin-left: 0;
+  }
+  .d-banner__progress > span {
+    display: block;
+    height: 100%;
+    background: var(--primary);
+  }
+  .d-banner__progress[data-indeterminate] > span {
+    position: absolute;
+    width: 33%;
+    animation: d-banner-sweep 1.6s ease-in-out infinite;
+  }
+  @keyframes d-banner-sweep {
+    from { left: -33%; }
+    to { left: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .d-banner__progress[data-indeterminate] > span {
+      left: 0;
+      animation: none;
+      opacity: 0.6;
+    }
+  }
   .d-kv {
     display: grid;
     grid-template-columns: 96px minmax(0, 1fr);
@@ -1435,6 +1474,12 @@
     min-height: 0;
     overflow: auto;
     padding: var(--g-5);
+  }
+  .d-frame__alert {
+    flex: none;
+    max-height: 40%;
+    overflow: auto;
+    padding: 0 var(--g-5) var(--g-3);
   }
   .d-frame__foot {
     display: flex;

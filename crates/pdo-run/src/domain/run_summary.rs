@@ -21,12 +21,14 @@ use crate::domain::event::{Event, EventKind};
 use crate::domain::projection::{is_stalled, project};
 use crate::domain::provenance::RunProvenance;
 use crate::domain::run_activity::{activity_of, ActivitySpan};
-use crate::domain::state::{NodeStatus, RunState, RunStatus};
+use crate::domain::state::{
+    never_left_queue, NodeStatus, PreparationFailure, RunPreparation, RunState, RunStatus,
+};
 
 /// The shape of [`RunSummary`]: the Résumés written under another version
 /// are rebuilt from the event log at boot. Bump it with any change of the
 /// fields or of how they are derived.
-pub const SUMMARY_VERSION: i64 = 10;
+pub const SUMMARY_VERSION: i64 = 12;
 
 /// One Run, as the lists show it and the access checks read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,6 +42,20 @@ pub struct RunSummary {
     pub name: Option<String>,
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
+    /// When a Run that waited for a Runner left the queue and started (API
+    /// 0.46): the start the list says, `started_at` staying its creation.
+    #[serde(default)]
+    pub left_queue_at: Option<String>,
+    /// Stopped while it waited for a Runner: nothing of it ever started.
+    #[serde(default)]
+    pub never_had_a_runner: bool,
+    /// A Run en préparation (CORE-441): where, and its phase.
+    #[serde(default)]
+    pub preparation: Option<RunPreparation>,
+    /// Why its preparation failed (CORE-442): the Runner, the phase, the
+    /// cause, for the Failed row's second line.
+    #[serde(default)]
+    pub preparation_failure: Option<Box<PreparationFailure>>,
     /// When it was last archived: the instant of its last `RunArchived`
     /// (CONTEXT.md « Archivés à la demande »); `None` for a Run not archived.
     #[serde(default)]
@@ -151,6 +167,10 @@ impl RunSummary {
             name: run.name.clone(),
             started_at: run.started_at.clone(),
             completed_at: run.completed_at.clone(),
+            left_queue_at: run.affectation.left_queue_at.clone(),
+            never_had_a_runner: run.status.is_terminal() && never_left_queue(events),
+            preparation: run.affectation.preparation.clone(),
+            preparation_failure: run.affectation.preparation_failure.clone(),
             archived_at: archived_at(run, events),
             archived_from: archived_from(run, events),
             failure_reason: run.failure_reason.clone(),
@@ -296,6 +316,82 @@ mod tests {
         assert_eq!(summary.target_repo.as_deref(), Some("/repo"));
         assert_eq!(summary.project_id, None);
         assert!(!summary.stalled);
+    }
+
+    #[test]
+    fn a_summary_carries_why_a_preparation_failed() {
+        let preparing = ev(
+            "r",
+            EventKind::RunPreparing,
+            None,
+            serde_json::json!({ "runner": "8f1c", "runner_name": "Box 1", "phase": "cloning" }),
+        );
+        let failed = ev(
+            "r",
+            EventKind::RunFailed,
+            None,
+            serde_json::json!({ "reason": "refused", "cause": "no token for git.example.com" }),
+        );
+        let summary = summarize(&[started("r", None), preparing, failed]).unwrap();
+        let failure = summary.preparation_failure.expect("its failed preparation");
+        assert_eq!(failure.runner_name, "Box 1");
+        assert_eq!(failure.cause, "no token for git.example.com");
+
+        let running = summarize(&[started("r", None)]).unwrap();
+        assert_eq!(running.preparation_failure, None);
+    }
+
+    #[test]
+    fn a_summary_carries_a_run_in_preparation_and_one_stopped_meanwhile() {
+        let preparing = ev(
+            "r",
+            EventKind::RunPreparing,
+            None,
+            serde_json::json!({ "runner": "8f1c", "runner_name": "Box 1", "phase": "cloning" }),
+        );
+        let summary = summarize(&[started("r", None), preparing.clone()]).unwrap();
+        assert_eq!(summary.status, RunStatus::Preparing);
+        let preparation = summary.preparation.expect("its preparation");
+        assert_eq!(preparation.runner_name, "Box 1");
+        assert!(!summary.never_had_a_runner);
+
+        let halted = ev("r", EventKind::RunHalted, None, serde_json::json!({}));
+        let stopped = summarize(&[started("r", None), preparing, halted]).unwrap();
+        assert_eq!(stopped.preparation, None);
+        assert!(
+            stopped.never_had_a_runner,
+            "stopped before its Runner took it"
+        );
+    }
+
+    #[test]
+    fn a_summary_carries_when_a_run_that_waited_started_or_that_it_never_did() {
+        let waits = || {
+            ev(
+                "r",
+                EventKind::RunWaitingForRunner,
+                None,
+                serde_json::json!({}),
+            )
+        };
+        let mut leaves = ev(
+            "r",
+            EventKind::RunAssigned,
+            None,
+            serde_json::json!({ "runner": "8f1c" }),
+        );
+        leaves.ts = "2026-10-07T10:02:00Z".into();
+        let ran = summarize(&[started("r", None), waits(), leaves]).unwrap();
+        assert_eq!(ran.left_queue_at.as_deref(), Some("2026-10-07T10:02:00Z"));
+        assert!(!ran.never_had_a_runner);
+
+        let still_waiting = summarize(&[started("r", None), waits()]).unwrap();
+        assert!(!still_waiting.never_had_a_runner);
+
+        let halted = ev("r", EventKind::RunHalted, None, serde_json::json!({}));
+        let stopped = summarize(&[started("r", None), waits(), halted]).unwrap();
+        assert_eq!(stopped.left_queue_at, None);
+        assert!(stopped.never_had_a_runner);
     }
 
     #[test]

@@ -8,8 +8,12 @@
 
 import type { NewRunPrefill } from "./contract";
 
-/** Opens the form, or answers `false` when it cannot (already open). */
-type Opener = (prefill: NewRunPrefill | undefined) => boolean;
+/**
+ * Opens the form, or answers `false` when it cannot (already open). The core's
+ * own « Start again » (CORE-442) also names the Pipeline, which an extension's
+ * prefill leaves to the operator.
+ */
+type Opener = (prefill: NewRunPrefill | undefined, pipelineId?: string) => boolean;
 
 let opener: Opener | null = null;
 
@@ -55,4 +59,14 @@ export function cleanPrefill(raw: unknown): NewRunPrefill | undefined {
 export function openNewRun(prefill?: NewRunPrefill): boolean {
   if (!opener) return false;
   return opener(cleanPrefill(prefill));
+}
+
+/**
+ * The core's « Start again » on a Run whose preparation failed (CORE-442):
+ * New Run on `prefill` and on the Run's Pipeline `pipelineId`, chosen. `false`
+ * where no New Run can open, and while one is already open.
+ */
+export function openNewRunAgain(prefill: NewRunPrefill, pipelineId?: string | null): boolean {
+  if (!opener) return false;
+  return opener(cleanPrefill(prefill) ?? {}, pipelineId ?? undefined);
 }

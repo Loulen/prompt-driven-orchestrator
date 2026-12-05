@@ -5,7 +5,28 @@
 import type { RunStatus } from "../../shared/generated/RunStatus";
 
 export function isLiveRun(status: RunStatus): boolean {
-  return status === "running" || status === "awaiting_user" || status === "paused";
+  return status === "running" || status === "awaiting_user" || status === "paused" || status === "waiting_for_runner" || status === "preparing";
+}
+
+/** A Run en attente (API 0.46): created, nothing started until a Runner takes it. */
+export function isWaitingForRunner(status: RunStatus | undefined | null): boolean {
+  return status === "waiting_for_runner";
+}
+
+/** « 1st », « 2nd », « 3rd », « 11th »: a waiting Run's place in the queue. */
+export function ordinal(rank: number): string {
+  const tens = rank % 100;
+  if (tens >= 11 && tens <= 13) return `${rank}th`;
+  switch (rank % 10) {
+    case 1:
+      return `${rank}st`;
+    case 2:
+      return `${rank}nd`;
+    case 3:
+      return `${rank}rd`;
+    default:
+      return `${rank}th`;
+  }
 }
 
 /**
@@ -29,4 +50,18 @@ export function isNodeActiveRun(status: RunStatus): boolean {
  */
 export function isTerminalRun(status: RunStatus): boolean {
   return !isLiveRun(status);
+}
+
+/** A waiting Run's place, as its row's second line says it: « waiting for a Runner · 1st ». */
+export function waitingLine(rank: number | null | undefined): string {
+  return rank ? `waiting for a Runner · ${ordinal(rank)}` : "waiting for a Runner";
+}
+
+/** What a waiting Run says under its title: nothing started, and when it starts. */
+export const WAITING_FOR_RUNNER_TEXT =
+  "Nothing has started yet. It starts by itself, in order of creation, when a Runner that can carry it has a free place.";
+
+/** « Waiting for a Runner · 1st in line »: a waiting Run's place in the queue. */
+export function waitingForRunnerTitle(rank: number | null | undefined): string {
+  return rank ? `Waiting for a Runner · ${ordinal(rank)} in line` : "Waiting for a Runner";
 }

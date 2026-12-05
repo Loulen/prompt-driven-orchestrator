@@ -48,10 +48,10 @@ export function useLaunchActions({
   }, [newRunModalOpen]);
   useEffect(
     () =>
-      registerNewRunOpener((prefill) => {
+      registerNewRunOpener((prefill, pipelineId) => {
         if (openRef.current) return false;
         openRef.current = true;
-        openNewRunModal(prefill ? { kind: "run", prefill } : RUN_INTENT);
+        openNewRunModal(prefill || pipelineId ? { kind: "run", prefill, ...(pipelineId ? { pipelineId } : {}) } : RUN_INTENT);
         return true;
       }),
     [openNewRunModal],

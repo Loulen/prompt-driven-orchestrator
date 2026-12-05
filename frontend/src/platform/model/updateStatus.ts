@@ -1,6 +1,10 @@
 import type { UpdateStatus } from "./update";
 import type { UpdateAttempt } from "../../shared/generated/UpdateAttempt";
 import { brandName, CORE_NAME } from "../../shared/ui/brand/brand";
+import type { OperationQuestion } from "../../shared/authorization/api";
+
+/** The Operation behind every Update button: applying an update (ADR-0099, asked before acting). */
+export const APPLY_UPDATE: OperationQuestion = { resource: "update", verb: { action: "apply" } };
 
 /**
  * Version-check helpers (#697). The daemon does the check and caches it; the frontend

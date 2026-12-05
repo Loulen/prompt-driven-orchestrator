@@ -1194,9 +1194,9 @@ La création **depuis un YAML** (#345) est le round-trip natif de l'*Export as Y
 
 ## Extensions
 
-PDO s'étend sans modifier son core, par une **API d'extension** versionnée à part et composée à la compilation (ADR-0081). Le core ne nomme aucune extension ; sans extension installée, il se comporte exactement comme avant.
+PDO s'étend sans modifier son core, par une **API d'extension** versionnée à part (ADR-0081). Une Extension est **compilée** dans le binaire ou **installée** sur l'instance en marche (ADR draft-une-extension-installee-tourne-dans-son-propre-process). Le core ne nomme aucune extension ; sans extension installée, il se comporte exactement comme avant.
 
-**Extension** *(terme)* : module tiers enregistré au démarrage du daemon, qui se branche sur les hooks génériques du core (identité, autorisation, attributs, événements, routes, emplacements d'UI). _Éviter_ : « plugin », « module » (le mot désigne le rangement du code), « feature » (une extension n'est pas une option du core).
+**Extension** *(terme)* : module tiers, enregistré au démarrage du daemon ou installé pendant qu'il tourne, qui se branche sur les hooks génériques du core (identité, autorisation, attributs, événements, routes, emplacements d'UI). _Éviter_ : « plugin », « module » (le mot désigne le rangement du code), « feature » (une extension n'est pas une option du core).
 
 **Acteur** *(terme)* : qui déclenche une mutation. **Opérateur local** par défaut (sans extension, tout appel vient de lui), un **Agent** (un NodeRun, via `pdo complete`/`fail`…), un **Trigger**, ou un acteur identifié par une Extension. Une chaîne falsifiable (`actor_hint`) tant qu'aucune Extension ne l'établit. _Éviter_ : « utilisateur » (le core n'a pas d'utilisateurs), « user ».
 
@@ -1281,6 +1281,22 @@ PDO s'étend sans modifier son core, par une **API d'extension** versionnée à 
 **Trigger suspendu** *(terme, CORE-4)* : un Trigger qu'une Extension suspend, avec une raison. Il ne fire plus (un tick consomme le slot et écrit `skipped-suspended` avec la raison, « Run now » répond `409`), et l'UI l'affiche interrupteur éteint avec une puce ambre « suspended » dont l'infobulle donne la raison. Demandé à chaque lecture et à chaque tick, jamais stocké : la suspension se lève dès que l'Extension cesse de la poser, et le Trigger repart à son prochain slot. Distinct de `enabled`, que l'opérateur bascule. _Éviter_ : « désactivé » (réservé au `enabled` par ligne), « en pause » (réservé à la pause globale).
 
 **Skill d'extension** *(terme, #33)* : un skill qu'une Extension embarque et que le core amorce dans la Banque de skills à chaque démarrage, comme ses skills natifs : verrouillé, rangé dans le dossier de l'Extension, marqué comme fourni par elle, mis à jour avec sa version. Livré aux worktrees comme tout skill sélectionné. _Éviter_ : « skill importé » (un import vient d'une Source).
+
+**Extension compilée** *(terme, CORE-451)* : une Extension liée au binaire par une Distribution ; elle ne s'ajoute ni ne se retire sans changer de binaire. _Éviter_ : « extension native », « intégrée » (le core n'intègre aucune extension).
+
+**Extension installée** *(terme, CORE-451)* : une Extension qu'un Acteur ajoute à l'instance en marche depuis une Source d'extensions, sans redémarrage, et qu'il met à jour ou retire de même. Elle tourne dans son propre process, que le daemon lance, surveille et relance ; en panne, elle refuse l'Autorisation d'opération et ses autres hooks prennent leur défaut neutre. Elle garde son dossier de données quand on la retire : le supprimer est un geste à part. Une Extension installée ne peut pas porter l'id d'une Extension compilée. Installer, mettre à jour et retirer sont des Opérations hors Projet. _Éviter_ : « extension à chaud », « extension externe », « plugin ».
+
+**Source d'extensions** *(terme, CORE-451)* : un dépôt GitHub, public ou privé (lu avec un jeton que l'instance garde et ne renvoie jamais), dont les Releases publient une ou plusieurs Extensions : pour chaque version, son Manifest et son exécutable par plateforme. Une instance en déclare plusieurs. Toujours qualifiée « d'extensions » : **Source** seul reste la provenance d'un import de skills. _Éviter_ : « registre », « dépôt d'extensions » seul, « tap ».
+
+**Marketplace** *(terme, CORE-451)* : l'écran, et la liste qu'il montre, de ce que publient les Sources d'extensions de l'instance, à côté de ses Extensions installées et compilées : versions, Compatibilité, Pouvoirs déclarés, mise à jour disponible. PDO signale une version plus récente ; l'Acteur l'installe lui-même, comme toute version qu'il choisit. _Éviter_ : « store », « catalogue d'extensions » (catalogue désigne déjà les Ressources et les emplacements), « galerie ».
+
+**Pouvoirs déclarés** *(terme, CORE-451)* : ce qu'une Extension pourra faire, tel que son Manifest le dit et qu'une personne le lit avant d'installer : dire qui est qui, accorder ou refuser les gestes, lire les Runs, ajouter des écrans, appeler telle autre Extension… Le Marketplace les montre et demande confirmation ; le core ne les impose pas à l'exécution. _Éviter_ : « permissions » et « droits » (le Droit est le vocabulaire d'une Extension de droits), « scopes ».
+
+**Version de contrat** *(terme, CORE-451)* : le numéro unique, en deux parties, de ce qu'une Extension installée et le core se promettent : les hooks, l'Hôte, les Emplacements d'UI et le module partagé. Une Extension déclare celle contre laquelle elle est construite ; le core l'accepte quand sa majeure est la sienne et sa mineure n'est pas plus récente. La mineure monte à chaque ajout, la majeure seulement quand une Extension publiée cesserait de marcher (retrait, renommage, changement de sens). **Compatibilité** : ce que le Marketplace en dit, « compatible » ou la raison (« demande un PDO plus récent »). _Éviter_ : « version d'API » (celle de la crate Rust, qui suit son propre semver), « engines ».
+
+**Canal d'extension** *(terme, CORE-451)* : le lien local entre le daemon et le process d'une Extension installée, par lequel passent les hooks, les requêtes de ses routes et ses appels à l'Hôte. Le daemon le crée et le remet au process qu'il lance : aucun autre process ne s'y branche, et l'Extension n'écoute nulle part ailleurs. _Éviter_ : « socket », « bus », « IPC » dans la prose.
+
+**Appel entre Extensions** *(terme, CORE-451)* : une Extension qui a besoin d'une autre nommément lui adresse une requête par l'Hôte ; le core la relaie à ses routes, au nom de l'Acteur en cours, que l'autre soit compilée ou installée. Une Extension absente répond par une erreur dite. Deux Extensions ne se parlent jamais en direct. À distinguer de l'interopération sans se nommer (Autorisation d'opération, événements, Emplacements hébergés), qui reste la voie par défaut. _Éviter_ : « RPC inter-extensions », « dépendance » (une Extension ne lie pas le code d'une autre).
 
 ---
 

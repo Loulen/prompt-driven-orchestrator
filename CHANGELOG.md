@@ -14,6 +14,29 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Settings › Extensions has a new **Installed** section: every extension of the instance,
+  compiled or installed, with its version, source and state (running, starting, or failed with
+  its reason). **Install from a file** adds an extension from a folder or an executable on the
+  daemon's machine, at once and without a restart; its screen, routes and CLI verbs appear in the
+  open UI, and **Remove** takes them away (its data is kept). A restart is in the row's menu. The
+  gestures are Operations outside a Project on the new Resource `installed_extension` (`create`,
+  `delete`, `restart`): without the right they stay visible, greyed with the reason.
+- New CLI: `pdo ext install --file <path>`, `pdo ext list`, `pdo ext remove <id>` and
+  `pdo ext restart <id>` (`--json` on each).
+- An installed extension runs in its **own process**, which the daemon starts, watches and stops
+  with itself. The daemon and the process talk HTTP/JSON over a private Unix socket (Linux and
+  macOS; no TCP port), the daemon relays `/ext/<id>/…` to it (streams and WebSocket included),
+  and `502 extension_unavailable` answers while it is down. New crate `pdo-extension-kit`: an
+  extension written against the `Extension` trait becomes installable by calling
+  `pdo_extension_kit::run(extension)` from its `main`.
+- Extension API: the registry of extensions changes while the daemon runs. The `/ws` stream
+  announces `extensions_changed`, and the UI reads `GET /ext` again, so an entry appears in or
+  leaves the top bar without a reload. The UI and manifest wire types are now deserializable.
+  New `GET`/`POST /installed-extensions`, `DELETE /installed-extensions/{id}` and
+  `POST /installed-extensions/{id}/restart`.
+
 ## 2.118.0
 
 - New Run closes as soon as a Run on a provided Runner is assigned. Its row in the Runs list says

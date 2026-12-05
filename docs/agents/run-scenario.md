@@ -66,6 +66,13 @@ pass them explicitly with `DEMO_ENV='PDO_TEST_INTEROP=1 PDO_TEST_EXTENSION_REFUS
 `DEMO_ENV` works for the bare daemon too; it may not set `HOME`, `PATH`, `PDO_PORT`, `PDO_BIND`,
 `PDO_TOKEN`, `PDO_NODE_ID`, `PDO_DAEMON_NO_CLEANUP`, `TMUX` or `TMUX_PANE`.
 
+An **installed extension** (CORE-452) is played on the same demo daemon: `make example-extension
+DIR=/tmp/<dir>` builds the test extension through the extension kit into `/tmp/<dir>/extension`, then
+`pdo ext install --file /tmp/<dir>` (or Settings › Extensions › Installed › Install from a file) runs
+it in its own process. `pdo ext list` shows its state and pid, `pdo ext restart <id>` and
+`pdo ext remove <id>` play the other gestures, and `/ext/<id>/…` answers `502 extension_unavailable`
+while its process is down (kill the pid `pdo ext list --json` gives to play it).
+
 A journey on a **provided Runner** (CORE-388) adds `DEMO_ENV='PDO_DEMO_RUNNER=/tmp/<dir>'`: the test
 extension then assigns every Run whose target repo has an `origin` (a local bare repo is enough) to
 its Runner `test-runner`, a `pdo runner` child process cloning under `/tmp/<dir>/runner-root` with

@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Manifest, ResourceKind, Verb};
 
@@ -11,7 +11,7 @@ use crate::{Manifest, ResourceKind, Verb};
 /// `<extension id>/<kind>` (`test/note`). `verbs` are the names of the verbs its
 /// Operations use: `create`, `update`, `delete`, or an action's name
 /// ([`Verb::name`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ResourceDeclaration {
     pub kind: String,
@@ -289,6 +289,11 @@ fn core_entry(
             "See the journal of the actions done on the instance",
             &[READ],
         ),
+        ResourceKind::InstalledExtension => (
+            "Installed extensions",
+            "Install, restart and remove the extensions that run on the instance",
+            &[CREATE, DELETE, "restart"],
+        ),
         ResourceKind::Extension { .. } => return None,
     })
 }
@@ -315,7 +320,7 @@ mod tests {
     fn the_core_lists_each_of_its_resources_with_a_label_and_its_verbs() {
         let core = core_resources();
         assert_eq!(core.len(), ResourceKind::CORE.len());
-        assert_eq!(core.len(), 20);
+        assert_eq!(core.len(), 21);
         for resource in &core {
             assert!(!resource.label.is_empty(), "{resource:?}");
             assert!(!resource.description.is_empty(), "{resource:?}");
@@ -368,7 +373,7 @@ mod tests {
             ));
         let bare = Manifest::new("bare", "Bare", "0.0.0");
         let catalogue = catalogue([&test, &bare]);
-        assert_eq!(catalogue.len(), 22);
+        assert_eq!(catalogue.len(), 23);
         let note = catalogue.last().unwrap();
         assert_eq!(
             serde_json::to_value(note).unwrap(),
@@ -380,8 +385,8 @@ mod tests {
                 "extension": "test",
             })
         );
-        assert_eq!(catalogue[20].resource, "test/folder");
-        assert_eq!(catalogue[20].description, "The folders");
+        assert_eq!(catalogue[21].resource, "test/folder");
+        assert_eq!(catalogue[21].description, "The folders");
         assert_eq!(
             serde_json::to_value(&catalogue[0]).unwrap()["extension"],
             serde_json::Value::Null

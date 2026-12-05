@@ -47,4 +47,34 @@ describe("the extensions store", () => {
     await useExtensionsStore.getState().load();
     expect(useExtensionsStore.getState().extensions.map((e) => [e.entry.id, e.status])).toEqual([["test", "ready"]]);
   });
+
+  it("reload loads a new extension, drops one that left and keeps the others as they are", async () => {
+    const other = { ...ENTRY, id: "other", name: "Other" } as ExtensionEntry;
+    let entries = [ENTRY];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(entries), { status: 200 })));
+    const loader = vi.fn(async () => ({}));
+    setBundleLoader(loader);
+    await useExtensionsStore.getState().load();
+    const kept = useExtensionsStore.getState().extensions[0];
+
+    entries = [ENTRY, other];
+    await useExtensionsStore.getState().reload();
+    const added = useExtensionsStore.getState().extensions;
+    expect(added.map((e) => e.entry.id)).toEqual(["test", "other"]);
+    expect(added[0]).toBe(kept);
+    expect(loader).toHaveBeenCalledTimes(2);
+
+    entries = [other];
+    await useExtensionsStore.getState().reload();
+    expect(useExtensionsStore.getState().extensions.map((e) => e.entry.id)).toEqual(["other"]);
+  });
+
+  it("reload keeps what is shown when the daemon does not answer", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify([ENTRY]), { status: 200 })));
+    setBundleLoader(async () => ({}));
+    await useExtensionsStore.getState().load();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 500 })));
+    await useExtensionsStore.getState().reload();
+    expect(useExtensionsStore.getState().extensions.map((e) => e.entry.id)).toEqual(["test"]);
+  });
 });

@@ -1,0 +1,25 @@
+//! The internal test extension, built as an **installed extension**: the same
+//! `TestExtension` the suite compiles into its daemons, behind the kit's
+//! one-line `main` (CORE-452). `tests/extension_installed.rs` installs this
+//! executable into a daemon and replays the assertions of the compiled mode on
+//! it.
+//!
+//! ```sh
+//! cargo build -p pdo-daemon --example test_extension
+//! mkdir -p /tmp/test-extension && cp target/debug/examples/test_extension /tmp/test-extension/extension
+//! pdo ext install --file /tmp/test-extension
+//! ```
+//!
+//! (`make example-extension DIR=<dir>` does the three steps' first two.) Only
+//! what crosses the channel in this version works: its manifest, its routes
+//! and its screen; the hooks and the Host come with the next tickets.
+#![allow(dead_code, unused_imports)]
+
+#[path = "../tests/test_extension/mod.rs"]
+mod test_extension;
+
+fn main() -> std::process::ExitCode {
+    let (extension, _control) =
+        test_extension::TestExtension::new(test_extension::Refusal::Nothing);
+    pdo_extension_kit::run(extension)
+}

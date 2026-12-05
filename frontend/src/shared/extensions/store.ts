@@ -48,6 +48,12 @@ interface ExtensionsState {
   /** Every declared bundle was tried: each extension's status is final. */
   loaded: boolean;
   load: () => Promise<void>;
+  /**
+   * Read `GET /ext` again (an extension was installed or removed while the page
+   * is open): a new one is loaded, one that left is dropped, the others are
+   * left as they are, so nothing flickers.
+   */
+  reload: () => Promise<void>;
 }
 
 /**
@@ -96,6 +102,31 @@ export const useExtensionsStore = create<ExtensionsState>((set, get) => ({
     const loaded = await Promise.all(entries.map((entry) => loadOne(entry, load)));
     if (mine !== generation) return;
     set({ extensions: loaded, loaded: true });
+  },
+  reload: async () => {
+    if (!get().started) return get().load();
+    const mine = generation;
+    const load = loadBundle;
+    let entries: ExtensionEntry[];
+    try {
+      entries = await fetchExtensions();
+      if (!Array.isArray(entries)) return;
+    } catch {
+      // The daemon did not answer: what is shown stays.
+      return;
+    }
+    const before = new Map(get().extensions.map((item) => [item.entry.id, item]));
+    const next = await Promise.all(
+      entries.map((entry) => {
+        const known = before.get(entry.id);
+        if (known && known.status !== "loading" && JSON.stringify(known.entry) === JSON.stringify(entry)) {
+          return known;
+        }
+        return loadOne(entry, load);
+      }),
+    );
+    if (mine !== generation) return;
+    set({ extensions: next, loaded: true });
   },
 }));
 

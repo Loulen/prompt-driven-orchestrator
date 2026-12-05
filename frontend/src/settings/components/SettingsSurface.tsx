@@ -3,7 +3,6 @@ import FullWindowShell from "../../shared/ui/FullWindowShell";
 import { SettingsIcon } from "../../shared/ui/brand/AccentIcons";
 import { harnessCatalog } from "../../harness/model/catalog";
 import { useSkillBank } from "../../skill/store/useSkillBank";
-import { useSettingsPanels } from "../../shared/extensions/catalogue";
 import { requestLeave } from "../../shared/extensions/closeGuard";
 import { leaveSettingsPage } from "../../shared/extensions/deepLink";
 import {
@@ -97,7 +96,6 @@ export default function SettingsSurface({
   const [category, setCategory] = useState<string>(
     () => initialPosition?.category ?? settingsPageOpen()?.key ?? "general",
   );
-  const extensionPanels = useSettingsPanels();
   const [lastSection, setLastSection] = useState<
     Partial<Record<SettingsCategoryId, SettingsSectionId>>
   >(() =>
@@ -180,11 +178,11 @@ export default function SettingsSurface({
 
   const rail = settingsRail(
     SETTINGS_CATEGORIES.map((item) => ({ id: item.id, label: item.label, dirty: rollup.categories.has(item.id) })),
-    [...(extensionPanels.length > 0 ? [{ id: EXTENSIONS, label: "Extensions" }] : []), ...extensionPages.rail],
+    [{ id: EXTENSIONS, label: "Extensions" }, ...extensionPages.rail],
   );
   const known = SETTINGS_CATEGORIES.some((item) => item.id === category) || extensionPages.active;
   // An extension page (or the Extensions entry) whose extension left: back to General.
-  const shownCategory = known || (category === EXTENSIONS && extensionPanels.length > 0) ? category : "general";
+  const shownCategory = known || category === EXTENSIONS ? category : "general";
   const catalog = settings ? harnessCatalog(settings.harness_descriptors) : null;
   const instanceSetField = lockedSetter(setField, updateRefused);
   const formProps = values && settings ? { values, settings, dirty: rollup.fields, setField: instanceSetField } : null;
@@ -350,8 +348,9 @@ export default function SettingsSurface({
                 )}
               </CategoryPage>
             ))}
-              {extensionPanels.length > 0 && !inSearch && (
-                <ExtensionPanels active={shownCategory === EXTENSIONS} navSlot={navSlot} />
+              {!inSearch && (
+                <ExtensionPanels active={shownCategory === EXTENSIONS} navSlot={navSlot}
+                  onOpenPage={selectCategory} onOpenScreen={requestClose} />
               )}
               {!inSearch && extensionPages.content}
               {inSearch && found.sections === 0 && (

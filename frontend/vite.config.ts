@@ -83,6 +83,10 @@ export default defineConfig({
       // included). Same trap as the others: without it a dev GET /ext answers
       // 200 with the SPA and no extension ever shows up.
       '/ext': daemonTarget,
+      // The installed extensions (`GET/POST /installed-extensions`, `DELETE`
+      // and `POST …/restart` on one). Same trap: without it a dev GET answers
+      // the SPA and the Installed list stays empty.
+      '/installed-extensions': daemonTarget,
       // 0.8: who the UI is (`GET /actors/me`) and the Actors' display names
       // (`POST /actors/display`). Same trap: without it the sign-in gate reads
       // the SPA shell and never redirects.

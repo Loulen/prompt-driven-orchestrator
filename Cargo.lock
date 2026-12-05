@@ -2129,8 +2129,13 @@ dependencies = [
  "clap",
  "filetime",
  "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "libc",
  "mime_guess",
  "pdo-extension-api",
+ "pdo-extension-kit",
  "pdo-harness",
  "pdo-kernel",
  "pdo-pipeline",
@@ -2175,6 +2180,17 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+]
+
+[[package]]
+name = "pdo-extension-kit"
+version = "0.52.0"
+dependencies = [
+ "axum",
+ "pdo-extension-api",
+ "serde_json",
+ "tokio",
+ "tower-service",
 ]
 
 [[package]]

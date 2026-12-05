@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
-.PHONY: help dev build fast scoped gate test e2e release-bump bench-gates run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
+.PHONY: help dev build fast scoped gate test e2e release-bump bench-gates run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
 
 PORT := 6172
 VITE_PORT := 5174
@@ -64,6 +64,7 @@ help:
 	@echo "  make clean   cargo clean (embedded frontend included) + rm a stray frontend/dist"
 	@echo "  make demo-daemon PORT=<p> [TEST_EXT=1] [BIND=0.0.0.0]  Start a demo daemon for an agentic test: this branch's pdo, fresh HOME under /tmp/pdo-demo-<p>"
 	@echo "  make demo-daemon-stop PORT=<p>          Stop it: its pid and its tmux socket pdo-<p>, nothing else"
+	@echo "  make example-extension DIR=<dir>        Build the test extension as an installed extension into <dir>/extension, ready for 'pdo ext install --file <dir>'"
 	@echo "  make demo-daemon-resync PORT=<p>        Copy the host's harness logins into its HOME again (« Login expired »)"
 	@echo "  make support-table  Regenerate the harness support table in docs/reference/harnesses.md from the code"
 	@echo "  make readme-media [SCENE=stats]   Record the README media (2 variants per scene) into .readme-media/ — see scripts/readme-media/README.md"
@@ -219,6 +220,15 @@ DEMO_PORT = $(if $(filter command line environment,$(origin PORT)),$(PORT),$(err
 
 demo-daemon:
 	@$(DEMO_DAEMON) start $(DEMO_PORT) $(if $(filter 1,$(TEST_EXT)),--test-ext) $(if $(DEMO_ENV),--env '$(DEMO_ENV)') $(if $(BIND),--bind '$(BIND)',$(if $(filter 1,$(BIND_ALL)),--bind 0.0.0.0))
+
+# The internal test extension as an installable executable (CORE-452): built
+# through the extension kit, copied to `<DIR>/extension` (the name the daemon
+# looks for), then `pdo ext install --file <DIR>` installs it.
+example-extension:
+	@test -n "$(DIR)" || { echo "usage: make example-extension DIR=<dir>" >&2; exit 2; }
+	PDO_SKIP_FRONTEND_BUILD=1 cargo build -p pdo-daemon --example test_extension
+	mkdir -p "$(DIR)" && cp target/debug/examples/test_extension "$(DIR)/extension"
+	@echo "Built: pdo ext install --file $(DIR)"
 
 demo-daemon-stop:
 	@$(DEMO_DAEMON) stop $(DEMO_PORT) $(if $(filter 1,$(KEEP)),--keep)

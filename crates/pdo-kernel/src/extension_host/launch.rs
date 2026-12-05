@@ -85,7 +85,7 @@ pub(super) fn session_launch(extensions: &Extensions, launch: &SessionLaunch) ->
     let mut env = BTreeMap::new();
     let mut preambles = Vec::new();
     let agent = runs_an_agent(launch);
-    for r in &extensions.registry.registered {
+    for r in extensions.registry.snapshot().iter() {
         let id = &r.manifest.id;
         match catch_unwind(AssertUnwindSafe(|| r.extension.session_env(launch))) {
             Ok(vars) => {
@@ -129,7 +129,7 @@ pub(super) fn trigger_suspension(
     extensions: &Extensions,
     trigger: &TriggerRef,
 ) -> Option<TriggerSuspension> {
-    extensions.registry.registered.iter().find_map(|r| {
+    extensions.registry.snapshot().iter().find_map(|r| {
         match catch_unwind(AssertUnwindSafe(|| r.extension.trigger_suspension(trigger))) {
             Ok(Some(reason)) => Some(TriggerSuspension {
                 extension: r.manifest.id.clone(),

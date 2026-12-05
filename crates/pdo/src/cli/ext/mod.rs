@@ -25,19 +25,26 @@ use reqwest::StatusCode;
 
 use crate::extension_cli::{ExtensionCliRequest, ExtensionCliResponse};
 
+mod gestures;
+
 /// `pdo ext [<id> <args…>]`.
 pub fn run_ext(args: Vec<String>) -> ExitCode {
     let daemon = Daemon::from_env();
     match args.split_first() {
         None => list(&daemon),
+        // The gestures on the instance's extensions come before the command
+        // lines: their names are reserved ids.
+        Some((gesture, rest)) if gestures::is_gesture(gesture) => {
+            gestures::run(&daemon, gesture, rest)
+        }
         Some((id, args)) => relay(&daemon, id, args.to_vec()),
     }
 }
 
 /// The daemon the CLI talks to, and the node session it runs in.
-struct Daemon {
+pub(super) struct Daemon {
     url: String,
-    client: Client,
+    pub(super) client: Client,
     session: Option<(String, String)>,
 }
 
@@ -64,7 +71,7 @@ impl Daemon {
     }
 
     /// `request`, from the CLI of this node session, if any.
-    fn identified(&self, request: RequestBuilder) -> RequestBuilder {
+    pub(super) fn identified(&self, request: RequestBuilder) -> RequestBuilder {
         let request = request.header("X-PDO-Actor", "cli");
         match &self.session {
             Some((run, node)) => request
@@ -74,7 +81,11 @@ impl Daemon {
         }
     }
 
-    fn unreachable(&self, error: reqwest::Error) -> ExitCode {
+    pub(super) fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub(super) fn unreachable(&self, error: reqwest::Error) -> ExitCode {
         eprintln!("Error: failed to reach daemon at {}: {error}", self.url);
         ExitCode::FAILURE
     }

@@ -125,6 +125,9 @@ pub enum ResourceKind {
     PriceTable,
     /// The audit journal of the instance: the actions done on it.
     Audit,
+    /// An extension installed on the running instance (installing it from a
+    /// file, restarting it, removing it): an Opération hors Projet.
+    InstalledExtension,
     /// A kind of entity an extension owns and mutates itself (a note of the
     /// extension `test`: `extension: "test"`, `kind: "note"`). Its Operations go
     /// through the same Autorisation d'opération as the core's, by the
@@ -160,6 +163,7 @@ impl ResourceKind {
         ResourceKind::StatsAbsorption,
         ResourceKind::PriceTable,
         ResourceKind::Audit,
+        ResourceKind::InstalledExtension,
     ];
 
     /// The kind whose wire name is `name`: one of [`ResourceKind::CORE`], or
@@ -209,6 +213,7 @@ impl ResourceKind {
             ResourceKind::StatsAbsorption => "stats_absorption",
             ResourceKind::PriceTable => "price_table",
             ResourceKind::Audit => "audit",
+            ResourceKind::InstalledExtension => "installed_extension",
             ResourceKind::Extension { extension, kind } => return format!("{extension}/{kind}"),
         };
         core.to_string()

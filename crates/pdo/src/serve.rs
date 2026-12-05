@@ -23,6 +23,7 @@ use crate::brand::Brand;
 use crate::contexts::{self, ContextResources};
 use crate::extensions;
 use crate::identify::with_identify;
+use crate::installed::{self, ExtensionSupervisor};
 
 /// How to start a daemon.
 pub struct Config {
@@ -300,8 +301,14 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
     let host: Arc<dyn ExtensionHost> = Arc::new(extensions.clone());
     let contexts_host = host.clone();
     let started = extensions.clone();
+    // The extensions installed while the daemon runs (CORE-452): one
+    // supervisor, shared by the relay of their routes, the gestures on them and
+    // the boot that starts the ones of the previous run again.
+    let supervisor = Arc::new(ExtensionSupervisor::new(extensions.clone()));
+    let booted = supervisor.clone();
     RouterLayer::new(move |router| {
-        let router = extensions::mount(router, &extensions);
+        let router = extensions::mount(router, &extensions, &supervisor);
+        let router = router.merge(installed::http::router(host.clone(), supervisor.clone()));
         let router = match &inner {
             Some(inner) => inner.apply(router),
             None => router,
@@ -314,6 +321,12 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
             bus: resources.bus.clone(),
             data_root: extensions_data_root(&resources),
         });
+        // The extensions the previous run installed start again, in the
+        // background.
+        booted.boot(
+            extensions_data_root(&resources),
+            extension_bin_root_of(resources.home_root.as_deref(), &resources.repo_root),
+        );
         // API 0.11: an extension's `Host::project_name` reads the names the
         // workspace context keeps current.
         started.serve_project_names(resources.project_names.clone());
@@ -355,6 +368,18 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
 /// home.
 fn extensions_data_root(resources: &ContextResources) -> PathBuf {
     extensions_data_root_of(resources.home_root.as_deref(), &resources.repo_root)
+}
+
+/// Where the installed extensions' executables are kept: `.pdo/extension-bin`
+/// under the home, else under the repo root, apart from their data.
+pub(crate) fn extension_bin_root_of(
+    home_root: Option<&std::path::Path>,
+    repo_root: &std::path::Path,
+) -> PathBuf {
+    home_root
+        .unwrap_or(repo_root)
+        .join(".pdo")
+        .join("extension-bin")
 }
 
 /// The extensions' data folder: `.pdo/extensions` under the home, else under

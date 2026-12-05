@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.119.0
 
 - A mermaid diagram of a markdown output opens large: Expand, last in its block's bar, opens it in
   the viewer, fitted, redrawn from its source as a vector in the current Theme and mode (sharp at

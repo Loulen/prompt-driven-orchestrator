@@ -20,7 +20,26 @@ pub enum ExtensionKind {
 pub enum ExtensionState {
     Running,
     Starting,
+    /// The process ended on its own and the daemon starts it again after a
+    /// delay (`restart` says which try, and when).
+    Restarting,
+    /// It could not be kept running: it stopped after too many crashes, or a
+    /// start was refused. `Restart` in its menu tries again.
     Failed,
+}
+
+/// How a crashing extension is being brought back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct RestartView {
+    /// The crash this is: 1 for the first one.
+    pub attempt: u32,
+    /// How many crashes the daemon puts up with before it stops trying.
+    pub max: u32,
+    /// Milliseconds until the next start, while `state` is `restarting`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next_try_in_ms: Option<u64>,
 }
 
 /// One extension of the instance, as the screen and `pdo ext list` show it.
@@ -32,7 +51,7 @@ pub struct ExtensionView {
     pub version: String,
     pub kind: ExtensionKind,
     pub state: ExtensionState,
-    /// Why it failed, when it did.
+    /// Why it failed or crashed, when it did (the exit status).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub detail: Option<String>,
@@ -43,4 +62,9 @@ pub struct ExtensionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pid: Option<u32>,
+    /// The crashes the process had, while it is restarted or after the daemon
+    /// gave up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub restart: Option<RestartView>,
 }

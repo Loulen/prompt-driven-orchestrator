@@ -106,3 +106,68 @@ Il n'ouvre aucun port TCP.
 Le **kit d'extension** (`pdo-extension-kit`) écrit ce côté une fois : une extension écrite contre
 le trait Rust passe en installée en changeant son `main` pour `pdo_extension_kit::run(extension)`.
 
+## Les hooks par le canal (CORE-454)
+
+Tous les hooks d'ADR-0081 passent par le canal, sauf `runner_provider` et `runner_transport`
+(voir plus haut). Un hook est un `POST /_pdo/hook/<nom>` dont le corps et la réponse sont du JSON ;
+les types qui traversent le canal se lisent et s'écrivent dans les deux sens, et leur forme JSON est
+figée par `crates/pdo-extension-api/tests/hook_wire.rs`.
+
+- **Déclaration.** L'Extension annonce au handshake les hooks qu'elle implémente, et le daemon ne
+  lui envoie que ceux-là. Le kit les tire du bloc `impl Extension` lui-même (attribut
+  `#[pdo_extension_kit::extension]`), donc la déclaration ne peut pas s'écarter du code. Sans
+  l'attribut, rien n'est déclaré : le daemon envoie tous les hooks (correct, plus lent) et le kit le
+  dit sur sa sortie d'erreur au démarrage. Un hook implémenté mais non déclaré ne peut donc pas
+  exister avec l'attribut, et sans lui l'oubli se voit au lancement.
+- **Neutre en cas de défaillance.** Process arrêté, silencieux au-delà du délai, en erreur (un
+  panic) ou répondant autre chose qu'une réponse : `authorize` refuse, `validate_create` refuse,
+  `receive_bug_report` échoue, tous les autres hooks prennent le défaut du trait. Un hook non
+  déclaré ne refuse jamais. Seule exception : restart et retrait de l'Extension elle-même restent
+  permis tant qu'elle est indisponible, sinon celle qui refuse tout verrouillerait sa propre
+  réparation.
+- **Pas de trou au redémarrage du daemon.** Le handshake est gardé avec l'enregistrement de
+  l'Extension installée : au démarrage, elle est inscrite au registre avant que son process ne
+  réponde, et son `authorize` refuse jusque-là.
+- **Délais.** Chemin des requêtes (`identify`, `admit`, `display_name`, `authorize`,
+  `validate_create`, `trigger_suspension`, `bug_report_destinations`) : 1 s. Chemin de lancement
+  d'une session, hooks sans réponse et `on_create` : 2 s. `receive_bug_report`, qui crée un élément
+  ailleurs, hors du chemin des requêtes : 30 s. Passé le délai, la réponse neutre est rendue et le
+  retard est journalisé avec l'id de l'Extension. Ensuite l'Extension répond neutre sans qu'on la
+  questionne pendant 3 s : une liste de Runs demande `authorize` une fois par Run, et attendre le
+  délai à chaque ligne figerait la liste.
+- **Les hooks sont synchrones, appelés depuis des handlers async.** L'appel est une socket `std`
+  avec des délais, déclarée à tokio par `block_in_place` : le thread qui attend laisse ses autres
+  tâches à un autre worker. Un test lance une Opération qui reste suspendue sur une Extension
+  bloquée 30 s : dix requêtes du daemon répondent chacune en moins de 500 ms pendant ce temps, et
+  l'Opération est refusée au bout d'un délai.
+- **Isolation des événements.** `on_event` est reçu par le kit dans une file et livré sur le thread
+  de l'Extension, dans l'ordre, comme pour une Extension compilée ; le daemon y envoie sur le
+  thread de livraison propre à chaque Extension, et ne lui envoie jamais ses propres événements
+  (règle du registre, inchangée).
+- **Redémarrage.** Un process qui sort de lui-même est relancé après 1 s, puis 2 s, 4 s, 8 s (plafond
+  30 s). Cinq plantages d'affilée l'arrêtent (« Stopped after 5 crashes », `Restart` dans le menu de
+  la ligne) ; un process qui a tenu une minute repart de zéro. États affichés : en marche, en
+  démarrage, en redémarrage (« 2 of 5 », sortie et prochaine tentative en infobulle), arrêté. Ses
+  routes répondent `502 extension_unavailable` pendant ce temps.
+
+### Mesure : le coût d'un hook avec N Extensions installées
+
+`crates/pdo/tests/extension_hook_cost.rs`, sur une instance Linux, médiane de 60 Opérations
+(création d'un Projet, qui demande `authorize` à chaque Extension), N Extensions factices
+installées, chacune déclarant `authorize` seul ou `on_event` seul :
+
+| N | `authorize` déclaré | `on_event` seul |
+| --- | --- | --- |
+| 0 | 5 à 11 ms (le bruit de la machine) | idem |
+| 1 | +1 à +2 ms | +0,3 à +2 ms |
+| 5 | +4 ms (0,8 ms par Extension) | +1,5 à +2 ms (0,3 ms) |
+| 10 | +8 ms (0,8 ms par Extension) | +3 à +8 ms (0,3 ms) |
+
+Un aller-retour de hook coûte donc de l'ordre de 0,5 à 0,8 ms (une connexion par appel, un process
+Rust minimal derrière), et rien de plus pour un hook non déclaré : seuls les événements arrivent
+encore à une Extension qui n'a déclaré que `on_event`. Dix Extensions qui répondent `authorize`
+ajoutent environ 8 ms à une Opération. Les délais ci-dessus bornent le pire cas, d'un à deux ordres
+de grandeur au-dessus de ces chiffres. Le test rend le tableau avec `-- --nocapture` ; ses
+assertions sont larges (30 ms par Extension qui répond `authorize`, 5 ms par Extension qui ne le
+déclare pas) pour ne rougir que si un hook devient dix fois plus cher.
+

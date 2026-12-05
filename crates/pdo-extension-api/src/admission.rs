@@ -1,6 +1,10 @@
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// The head of an HTTP request, as `identify` and `admit` see it: method, URI,
+/// headers. Never the body, which a hook must not consume.
+pub type RequestParts = axum::http::request::Parts;
 
 /// The `error` slug of a request refused by [`Extension::admit`](crate::Extension::admit).
 pub const UNAUTHENTICATED: &str = "unauthenticated";
@@ -12,7 +16,7 @@ pub const UNAUTHENTICATED: &str = "unauthenticated";
 /// `/ext/<id>/` included, `/ws` and the terminals' PTY too), never for the
 /// SPA's own files: the interface always loads, and follows the redirection
 /// its first call to the API gets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "admission", rename_all = "snake_case")]
 #[must_use]
 pub enum Admission {

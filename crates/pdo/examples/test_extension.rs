@@ -10,9 +10,11 @@
 //! pdo ext install --file /tmp/test-extension
 //! ```
 //!
-//! (`make example-extension DIR=<dir>` does the three steps' first two.) Only
-//! what crosses the channel in this version works: its manifest, its routes
-//! and its screen; the hooks and the Host come with the next tickets.
+//! (`make example-extension DIR=<dir>` does the three steps' first two.) Its
+//! hooks cross the channel (CORE-454), declared by `#[extension]` on the
+//! `TestExtension` block; the Host's calls come with the next ticket. Over
+//! HTTP, `POST /ext/test/refusal {"refuse": "project:create"}` makes it refuse
+//! that Operation, and `GET /ext/test/events` shows what it received.
 #![allow(dead_code, unused_imports)]
 
 #[path = "../tests/test_extension/mod.rs"]

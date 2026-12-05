@@ -11,7 +11,7 @@ const REFUSED_LEAD = /^the Run is refused:\s*/i;
  * Mounted only while its `last_outcome` is `refused`.
  */
 export default function LastFireRefused({ triggerId, refreshKey }: { triggerId: string; refreshKey?: number }) {
-  const { fires } = useTriggerFires(triggerId, refreshKey);
+  const { fires } = useTriggerFires(triggerId, [], refreshKey);
   const last = fires[0];
   if (last?.outcome !== "refused") return null;
   const at = formatFireTs(last.ts);

@@ -91,7 +91,7 @@ const OUTCOME_OPTIONS: SelectOption<FireOutcome>[] = FIRE_OUTCOMES.map((o) => ({
   icon: OUTCOME_ICONS[o],
 }));
 
-/** The « Outcome » menu: the six outcomes; none ticked is every outcome. */
+/** The « Outcome » menu: the seven outcomes; none ticked is every outcome. */
 function OutcomeFilter({ values, onChange }: { values: FireOutcome[]; onChange: (values: FireOutcome[]) => void }) {
   return (
     <span className="tg-outcome-filter" data-testid="fire-outcome-filter">

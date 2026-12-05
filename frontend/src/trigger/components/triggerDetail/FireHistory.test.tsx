@@ -35,7 +35,7 @@ describe("FireHistory's Outcome filter (CORE-415)", () => {
     daemon();
   });
 
-  it("lists the six outcomes, with their words, and sums the choice up", async () => {
+  it("lists the seven outcomes, with their words, and sums the choice up", async () => {
     const user = userEvent.setup();
     render(<FireHistory triggerId="trg-1" onSelectRun={noop} />);
     await screen.findByTestId("fire-history");
@@ -50,6 +50,7 @@ describe("FireHistory's Outcome filter (CORE-415)", () => {
       "Guard skip",
       "Guard error",
       "Error",
+      "Refused",
     ]);
     await user.click(screen.getByRole("option", { name: "Fired" }));
     expect(menu()).toHaveTextContent("Fired");

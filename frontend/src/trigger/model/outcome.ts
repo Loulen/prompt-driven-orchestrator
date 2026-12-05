@@ -13,6 +13,7 @@ export const FIRE_OUTCOMES = [
   "guard-exit-nonzero",
   "guard-error",
   "error",
+  "refused",
 ] as const;
 
 export type FireOutcome = (typeof FIRE_OUTCOMES)[number];

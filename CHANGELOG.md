@@ -22,6 +22,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   filter that keeps nothing says so, with "Clear filter".
 - `GET /triggers/{id}/fires` accepts `?outcome=fired,error`; an unknown outcome is a `400` naming
   the admitted ones. `pdo trigger fires <id> --outcome fired,error` does the same.
+
 ## 2.118.0
 
 - New Run closes as soon as a Run on a provided Runner is assigned. Its row in the Runs list says

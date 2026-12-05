@@ -82,6 +82,7 @@ async fn the_fires_route_filters_on_the_outcomes_asked_for() {
         "guard-exit-nonzero",
         "guard-error",
         "error",
+        "refused",
     ] {
         assert!(body.contains(admitted), "{admitted} in {body}");
     }

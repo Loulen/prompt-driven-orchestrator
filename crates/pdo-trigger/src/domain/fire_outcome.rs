@@ -3,13 +3,14 @@
 
 /// Every outcome a fire may record, in the order the history's filter lists
 /// them.
-pub const FIRE_OUTCOMES: [&str; 6] = [
+pub const FIRE_OUTCOMES: [&str; 7] = [
     "fired",
     "skipped-overlap",
     "skipped-suspended",
     "guard-exit-nonzero",
     "guard-error",
     "error",
+    "refused",
 ];
 
 /// The outcomes a fire history keeps; none kept means every outcome.
@@ -79,7 +80,7 @@ mod tests {
         assert_eq!(
             err,
             "unknown outcome `nope`: expected one of fired, skipped-overlap, \
-             skipped-suspended, guard-exit-nonzero, guard-error, error"
+             skipped-suspended, guard-exit-nonzero, guard-error, error, refused"
         );
     }
 }

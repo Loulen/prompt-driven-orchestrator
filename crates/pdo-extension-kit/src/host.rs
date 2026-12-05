@@ -362,7 +362,7 @@ impl Host for RemoteHost {
                 actor: actor.clone(),
                 write,
             },
-            |why| NodeNotWritten::unavailable(why),
+            NodeNotWritten::unavailable,
         )
     }
 

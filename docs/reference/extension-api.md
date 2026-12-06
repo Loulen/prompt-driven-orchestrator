@@ -187,7 +187,7 @@ fn manifest(&self) -> Manifest {
 - `id`: lowercase ASCII letters, digits and `-`, unique among the loaded extensions. It prefixes
   the extension's routes (`/ext/<id>/`), its attributes (`<id>/<key>`), its Ressources
   (`<id>/<kind>`) and its data folder.
-- `api_version`: the version of the API it was compiled against (`requiring_api` to override).
+- `api_version`: the version of the API it was compiled against (`requiring_api` to override). Checked for a compiled extension only; an installed one is judged by the Version de contrat (`CONTRACT_VERSION`, `check_contract`, see [extension-development.md](extension-development.md#the-contract-version)).
 - `resources` (0.8): the Ressources the extension owns, its `ResourceKind::Extension { extension,
   kind }`. Each has a `kind`, a `label` (plural, as the interface shows it), a one-line
   `description` and the names of its `verbs`. The core adds them to the catalogue.

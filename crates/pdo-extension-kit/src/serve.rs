@@ -34,7 +34,19 @@ use crate::hooks;
 /// Exits with a failure, saying why on the standard error, when the process
 /// was not started by a daemon (no secret, no channel).
 pub fn run(extension: impl Extension) -> ExitCode {
-    match serve(Arc::new(extension)) {
+    run_built_for(extension, Some(pdo_extension_api::CONTRACT_VERSION))
+}
+
+/// [`run`], saying the extension was built for `contract` instead of the
+/// Version de contrat of this kit (`None`: as a build from before the number
+/// existed). For the tests that play an extension of another contract; an
+/// extension's `main` calls [`run`].
+#[doc(hidden)]
+pub fn run_built_for(
+    extension: impl Extension,
+    contract: Option<pdo_extension_api::ContractVersion>,
+) -> ExitCode {
+    match serve(Arc::new(extension), contract) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("pdo extension: {why}");
@@ -49,9 +61,13 @@ struct Channel {
     /// The daemon's socket for this extension's calls to the Host, when the
     /// daemon named one.
     host: Option<Arc<dyn Host>>,
+    /// The Version de contrat the handshake states.
+    contract: Option<pdo_extension_api::ContractVersion>,
 }
 
-fn channel_from_env() -> Result<Channel, String> {
+fn channel_from_env(
+    contract: Option<pdo_extension_api::ContractVersion>,
+) -> Result<Channel, String> {
     let secret = std::env::var(ENV_SECRET).map_err(|_| {
         format!(
             "{ENV_SECRET} is not set: this executable is an extension, started by a PDO daemon \
@@ -61,11 +77,18 @@ fn channel_from_env() -> Result<Channel, String> {
     let host = std::env::var(ENV_HOST_SOCKET)
         .ok()
         .map(|socket| Arc::new(RemoteHost::new(socket.into(), secret.clone())) as Arc<dyn Host>);
-    Ok(Channel { secret, host })
+    Ok(Channel {
+        secret,
+        host,
+        contract,
+    })
 }
 
-fn serve(extension: Arc<dyn Extension>) -> Result<(), String> {
-    let channel = channel_from_env()?;
+fn serve(
+    extension: Arc<dyn Extension>,
+    contract: Option<pdo_extension_api::ContractVersion>,
+) -> Result<(), String> {
+    let channel = channel_from_env(contract)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -114,7 +137,7 @@ fn exit_with_the_daemon() {
 fn app(extension: Arc<dyn Extension>, channel: Channel) -> Router {
     let routes = extension.routes();
     let declared = extension.hooks();
-    let handshake = handshake(extension.as_ref(), routes.is_some());
+    let handshake = handshake(extension.as_ref(), routes.is_some(), channel.contract);
     let hook_routes = hooks::router(&extension, &declared);
     let started = Arc::new(AtomicBool::new(false));
     let host = channel.host.clone();
@@ -173,7 +196,11 @@ fn app(extension: Arc<dyn Extension>, channel: Channel) -> Router {
         ))
 }
 
-fn handshake(extension: &dyn Extension, routes: bool) -> Handshake {
+fn handshake(
+    extension: &dyn Extension,
+    routes: bool,
+    contract: Option<pdo_extension_api::ContractVersion>,
+) -> Handshake {
     Handshake {
         channel: CHANNEL_VERSION,
         manifest: extension.manifest(),
@@ -187,6 +214,7 @@ fn handshake(extension: &dyn Extension, routes: bool) -> Handshake {
         routes,
         skills: extension.skills(),
         hooks: extension.hooks().map(|set| set.to_vec()),
+        contract,
     }
 }
 
@@ -309,6 +337,7 @@ mod tests {
         Channel {
             secret: "s3cret".into(),
             host: None,
+            contract: Some(pdo_extension_api::CONTRACT_VERSION),
         }
     }
 

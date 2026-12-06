@@ -36,6 +36,26 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   extension seam: `Extensions::replace` swaps a registered extension in one step, with no moment
   when its id is unregistered.
 
+- One number tells whether an extension runs on a PDO: the **contract version**, two parts, shown
+  as **Extension API 1.0** in the header of Settings › Extensions › Installed and printed by the new
+  `pdo ext contract` (`--json`; `GET /installed-extensions/contract`). An additive change raises the
+  minor, a removal, a rename or a change of meaning the major; an extension is accepted when its
+  major is the PDO's and its minor is not above it, and the previous major still runs during a
+  transition. A refusal at install says which side is too old. The shared UI module's major, which
+  was the Rust API crate's major, is now the contract's, and an installed extension is no longer
+  judged on the crate version it requires. **Breaking** for an installed extension built before
+  this: its handshake carries no contract version and it is refused as too old; rebuild it against
+  the kit. The `contract` of a Release manifest is this number (`1.0`), not a crate version.
+- A frozen extension per living major of the contract is kept in the test suite
+  (`crates/pdo/tests/frozen/`): it replays its hooks, its Host calls and its screen against the
+  real daemon, so removing or renaming something an extension uses fails the suite. `make
+  release-bump` refuses a release whose wire or UI surface grew (a `feat` or a breaking commit on
+  the extension API, the kit or the shared module) while the contract number did not move.
+- A development guide for extension authors,
+  [docs/reference/extension-development.md](docs/reference/extension-development.md): the model,
+  a first extension from an empty folder, the protocol without the kit, the contract version and
+  how long a major lives, building per platform, publishing in a Source, and what an installed
+  extension cannot do.
 - **Marketplace.** A new window, opened by the store icon in the top bar (before Stats), lists the
   extensions the instance's **Sources** publish. A Source is a GitHub repository whose Releases
   carry extensions: public, or private with a read token you enter (kept in a private file of the

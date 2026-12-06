@@ -1,8 +1,8 @@
 //! (The Marketplace's gestures, `source …`, `available` and `install <id>`, are
 //! in `market.rs`.)
 //!
-//! `pdo ext install --file <path>`, `pdo ext list`, `pdo ext remove <id> [--yes]` and
-//! `pdo ext restart <id>`: the gestures on the instance's extensions, the CLI
+//! `pdo ext install --file <path>`, `pdo ext list`, `pdo ext contract`,
+//! `pdo ext remove <id> [--yes]` and `pdo ext restart <id>`: the gestures on the instance's extensions, the CLI
 //! twin of Settings › Extensions › Installed. Each takes `--json` and prints
 //! what the daemon answers; without it, one line per extension, or one
 //! sentence.
@@ -18,6 +18,7 @@ use serde_json::Value;
 use super::Daemon;
 
 const GESTURES: &[&str] = &[
+    "contract",
     "install",
     "list",
     "remove",
@@ -72,11 +73,12 @@ pub(super) fn run(daemon: &Daemon, gesture: &str, args: &[String]) -> ExitCode {
     let args = match parse(args) {
         Ok(args) => args,
         Err(why) => {
-            eprintln!("Error: {why}. Usage: pdo ext install --file <path> | list | remove <id> [--yes] | restart <id> [--json]");
+            eprintln!("Error: {why}. Usage: pdo ext install --file <path> | list | contract | remove <id> [--yes] | restart <id> [--json]");
             return ExitCode::FAILURE;
         }
     };
     match gesture {
+        "contract" => contract(daemon, &args),
         "list" => list(daemon, &args),
         "install" => match &args.file {
             Some(file) => install(daemon, &args, file),
@@ -97,6 +99,36 @@ pub(super) fn run(daemon: &Daemon, gesture: &str, args: &[String]) -> ExitCode {
 fn usage(why: &str) -> ExitCode {
     eprintln!("Error: {why}.");
     ExitCode::FAILURE
+}
+
+fn contract(daemon: &Daemon, args: &Arguments) -> ExitCode {
+    match call(
+        daemon,
+        daemon
+            .client
+            .get(format!("{}/installed-extensions/contract", daemon.url())),
+    ) {
+        Ok((_, body)) => {
+            if args.json {
+                println!("{body}");
+            } else {
+                let contract = body["contract"].as_str().unwrap_or("?");
+                let oldest = body["oldest_major"].as_u64();
+                let current = contract
+                    .split('.')
+                    .next()
+                    .and_then(|m| m.parse::<u64>().ok());
+                let runs = match (oldest, current) {
+                    (Some(o), Some(c)) if o == c => format!("major {o} only"),
+                    (Some(o), Some(c)) => format!("majors {o} to {c}"),
+                    _ => "the accepted majors".to_string(),
+                };
+                println!("Extension API {contract} (runs extensions built for {runs})");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(code) => code,
+    }
 }
 
 fn list(daemon: &Daemon, args: &Arguments) -> ExitCode {
@@ -248,6 +280,7 @@ mod tests {
     #[test]
     fn the_gestures_are_the_reserved_words() {
         for word in [
+            "contract",
             "install",
             "list",
             "remove",

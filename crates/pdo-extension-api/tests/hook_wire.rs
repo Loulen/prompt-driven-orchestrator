@@ -53,6 +53,7 @@ fn a_handshake_declares_its_hooks_and_an_older_one_declares_none() {
         routes: false,
         skills: Vec::new(),
         hooks: Some(HookSet::of([Hook::Authorize, Hook::OnEvent]).to_vec()),
+        contract: None,
     };
     let wire = serde_json::to_value(&handshake).unwrap();
     assert_eq!(wire["hooks"], json!(["authorize", "on_event"]));

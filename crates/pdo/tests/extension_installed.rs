@@ -386,7 +386,7 @@ async fn an_executable_that_cannot_be_an_extension_is_refused_with_its_reason_an
         area.path(),
         "dies",
         "fake_extension",
-        &[("FAKE_API", "0.x")],
+        &[("FAKE_CONTRACT", "0.4")],
     );
     // A script that exits before it answers.
     let exits = area.path().join("exits");
@@ -409,7 +409,7 @@ async fn an_executable_that_cannot_be_an_extension_is_refused_with_its_reason_an
         ),
         (nothing, 422, "no_executable", "extension"),
         (exits, 422, "handshake_failed", "exited"),
-        (dies, 422, "invalid_extension", "0.x"),
+        (dies, 422, "invalid_extension", "0.4"),
         (
             stage(
                 area.path(),

@@ -28,6 +28,7 @@ mod identify;
 mod installed;
 mod marketplace;
 mod ports;
+mod release_channel;
 mod serve;
 mod shared_reads;
 mod spa;

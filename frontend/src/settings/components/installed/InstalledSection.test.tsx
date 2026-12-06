@@ -15,6 +15,7 @@ vi.mock("../../../shared/authorization/api", async (importOriginal) => ({
 }));
 vi.mock("../../api/installedExtensions", () => ({
   fetchInstalledExtensions: vi.fn(),
+  fetchExtensionContract: vi.fn(),
   installExtensionFromFile: vi.fn(),
   restartExtension: vi.fn(),
   removeExtension: vi.fn(),
@@ -70,6 +71,7 @@ function mount(extra: Partial<Parameters<typeof InstalledSection>[0]> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.fetchInstalledExtensions).mockResolvedValue(VIEWS);
+  vi.mocked(api.fetchExtensionContract).mockResolvedValue({ contract: "3.0", oldest_major: 2 });
   answer(false);
 });
 
@@ -85,6 +87,11 @@ describe("Settings › Extensions › Installed", () => {
     expect(within(core).getByText("Compiled")).toBeInTheDocument();
     expect(within(core).queryByRole("button", { name: /actions/ })).toBeNull();
     expect(within(screen.getByTestId("installed-extension-broken")).getByText("It exited with 1.")).toBeInTheDocument();
+  });
+
+  it("shows the instance's contract version in the header of the section", async () => {
+    mount();
+    expect(await screen.findByTestId("extension-contract")).toHaveTextContent("Extension API 3.0");
   });
 
   it("shows a crashing extension restarting, then stopped after too many crashes", async () => {

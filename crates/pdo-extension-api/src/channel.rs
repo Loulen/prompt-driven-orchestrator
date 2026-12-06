@@ -113,6 +113,12 @@ pub struct Handshake {
     /// the hooks): every hook is sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hooks: Option<Vec<Hook>>,
+    /// The Version de contrat the extension is built against
+    /// ([`CONTRACT_VERSION`](crate::CONTRACT_VERSION) of the kit that built
+    /// it). `None`: built before the number existed, which the daemon reads
+    /// as an extension too old.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract: Option<crate::ContractVersion>,
 }
 
 /// A hook of the [`Extension`](crate::Extension) trait that crosses the channel.
@@ -365,6 +371,7 @@ mod tests {
             routes: true,
             skills: Vec::new(),
             hooks: None,
+            contract: Some(crate::CONTRACT_VERSION),
         };
         let wire = serde_json::to_value(&handshake).unwrap();
         assert_eq!(wire["manifest"]["id"], json!("demo"));

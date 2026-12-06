@@ -22,7 +22,7 @@ use crate::cli_operator::pdo_in;
 use crate::common::TestDaemon;
 use crate::extension_installed::{example, extensions, get as http_get};
 use crate::test_extension::{Refusal, TestExtension};
-use pdo::extension_api::{ResourceKind, Verb, API_VERSION};
+use pdo::extension_api::{ResourceKind, Verb, CONTRACT_VERSION};
 
 const TARGETS: [&str; 4] = [
     "x86_64-unknown-linux-gnu",
@@ -254,7 +254,7 @@ impl<'a> Publish<'a> {
         Self {
             id,
             version,
-            contract: API_VERSION.to_string(),
+            contract: CONTRACT_VERSION.to_string(),
             hooks: vec!["on_event"],
             capabilities: vec!["add screens", "serve routes"],
             targets: TARGETS.to_vec(),
@@ -503,9 +503,9 @@ async fn a_repository_may_publish_several_extensions_each_with_its_own_readme() 
 async fn each_incompatible_version_says_why() {
     let source = FakeSource::start().await;
     let mut newer = Publish::new("newer", "1.0.0");
-    newer.contract = "99.0.0".into();
+    newer.contract = "99.0".into();
     let mut older = Publish::new("older", "1.0.0");
-    older.contract = "0.0.1".into();
+    older.contract = "0.0".into();
     let mut elsewhere = Publish::new("elsewhere", "1.0.0");
     // A platform that is not this one's.
     elsewhere.targets = if cfg!(target_os = "macos") {

@@ -58,6 +58,7 @@ mod catalogue;
 pub mod channel;
 mod cli;
 mod context;
+mod contract;
 mod display;
 mod entity;
 mod event;
@@ -96,6 +97,10 @@ pub use call::{
 pub use catalogue::{catalogue, core_resources, Resource, ResourceDeclaration};
 pub use cli::{CliInvocation, CliOutput, CliSpec, EXIT_NO_CLI};
 pub use context::ExtensionContext;
+pub use contract::{
+    accepts_contract, check_contract, ContractRefusal, ContractVersion, OldSide,
+    UnreadableContract, CONTRACT_MAJOR, CONTRACT_MINOR, CONTRACT_VERSION, OLDEST_ACCEPTED_MAJOR,
+};
 pub use display::ActorDisplay;
 pub use entity::{Attributes, EntityRef};
 pub use event::{OperationApplied, OPERATION_APPLIED};

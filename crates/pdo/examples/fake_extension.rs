@@ -5,6 +5,8 @@
 //! - `FAKE_ID` (`fake`), `FAKE_NAME` (`Fake`), `FAKE_VERSION` (`0.1.0`): what
 //!   the manifest declares; `FAKE_API`: the extension API version it requires;
 //! - `FAKE_EXIT_MS`: exit that long after `start`, as a crash;
+//! - `FAKE_CONTRACT`: the Version de contrat its handshake states (`2.0`; `none`
+//!   for a build from before the number existed);
 //! - `FAKE_HOOKS` (`a,b`): the hooks it declares at the handshake (`authorize`,
 //!   `on_event`, `identify`, `on_create`); unset, it declares nothing and is
 //!   sent every hook. Each hook it receives is recorded: `GET /calls`;
@@ -196,12 +198,20 @@ async fn echo(mut socket: WebSocket) {
 }
 
 fn main() -> std::process::ExitCode {
-    pdo_extension_kit::run(Fake {
-        id: env("FAKE_ID", "fake"),
-        name: env("FAKE_NAME", "Fake"),
-        version: env("FAKE_VERSION", "0.1.0"),
-        api: std::env::var("FAKE_API").ok(),
-        calls: Arc::default(),
-        data_dir: Arc::default(),
-    })
+    let contract = match std::env::var("FAKE_CONTRACT").as_deref() {
+        Ok("none") => None,
+        Ok(text) => Some(text.parse().expect("FAKE_CONTRACT is MAJOR.MINOR")),
+        Err(_) => Some(pdo_extension_kit::CONTRACT_VERSION),
+    };
+    pdo_extension_kit::run_built_for(
+        Fake {
+            id: env("FAKE_ID", "fake"),
+            name: env("FAKE_NAME", "Fake"),
+            version: env("FAKE_VERSION", "0.1.0"),
+            api: std::env::var("FAKE_API").ok(),
+            calls: Arc::default(),
+            data_dir: Arc::default(),
+        },
+        contract,
+    )
 }

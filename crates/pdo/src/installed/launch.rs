@@ -5,7 +5,8 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use pdo_extension_api::channel::{Handshake, CHANNEL_VERSION};
-use pdo_kernel::registration::{check_manifests, RegistrationError};
+use pdo_extension_api::{accepts_contract, CONTRACT_VERSION};
+use pdo_kernel::registration::check_identities;
 
 use super::channel::Process;
 use super::refusal::Refusal;
@@ -61,11 +62,17 @@ impl ExtensionSupervisor {
                 handshake.channel
             )));
         }
-        check_manifests([&handshake.manifest]).map_err(|e| match e {
-            RegistrationError::IncompatibleApi { .. }
-            | RegistrationError::UnreadableApiVersion { .. } => Refusal::Invalid(e.to_string()),
-            other => Refusal::Invalid(other.to_string()),
-        })
+        check_identities([&handshake.manifest]).map_err(|e| Refusal::Invalid(e.to_string()))?;
+        // The one compatibility rule: the Version de contrat. The Rust API
+        // version a compiled extension requires does not apply to a process.
+        let Some(built_for) = handshake.contract else {
+            return Err(Refusal::Invalid(format!(
+                "it was built before the extension API had a contract version, and this PDO \
+                 speaks extension API {CONTRACT_VERSION}: the extension is too old, ask its \
+                 author for a new build"
+            )));
+        };
+        accepts_contract(built_for).map_err(|why| Refusal::Invalid(why.to_string()))
     }
 
     /// Claim the id of `handshake` for a new entry, or say why it is not free.

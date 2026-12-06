@@ -160,7 +160,7 @@ impl ExtensionSupervisor {
         let data_dir = paths.data_root.join(&record.id);
         std::fs::create_dir_all(&data_dir)
             .map_err(|e| Refusal::Disk(format!("cannot create the data folder: {e}")))?;
-        start(&launched.target, &data_dir).await?;
+        start(&launched.target, &mut launched.process, &data_dir).await?;
         if let Candidate::Staged(staging) = candidate {
             let _ = std::fs::remove_dir_all(&record.dir);
             std::fs::rename(staging, &record.dir).map_err(|e| {

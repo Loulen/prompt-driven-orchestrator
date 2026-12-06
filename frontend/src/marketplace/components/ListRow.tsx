@@ -2,7 +2,7 @@ import { CircleX } from "lucide-react";
 import type { ExtensionListing } from "../../shared/generated/ExtensionListing";
 import { SettingsIcon } from "../../shared/ui/brand/AccentIcons";
 import { Banner, Button, IconButton, StatusIcon, TextTooltip } from "../../shared/ui/kit";
-import { changingLabel, newest, whyNotInstallable, type Changing } from "../model/listing";
+import { changingLabel, newest, newestCompatible, whyNotInstallable, type Changing } from "../model/listing";
 import type { VersionRefusal } from "../store/versionChangeStore";
 import LetterIcon from "./LetterIcon";
 
@@ -43,7 +43,7 @@ export default function ListRow({
   hasSettingsPage: boolean;
   onOpenSettings: () => void;
 }) {
-  const shown = listing.installed?.version ?? newest(listing)?.version ?? "";
+  const shown = listing.installed?.version ?? (newestCompatible(listing) ?? newest(listing))?.version ?? "";
   const blocked = whyNotInstallable(listing);
   const update = listing.installed?.update_available;
   return (

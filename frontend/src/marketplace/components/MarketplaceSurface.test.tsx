@@ -102,6 +102,20 @@ describe("the list", () => {
     expect(within(kept).queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
   });
 
+  it("shows the newest installable version on a row, not a newer one it cannot install", async () => {
+    vi.mocked(market.fetchMarketplace).mockResolvedValue([
+      listing({
+        id: "gap",
+        name: "Gap",
+        versions: [version({ version: "0.4.0", compatible: false, incompatibility: NO_BUILD }), version({ version: "0.3.0" })],
+      }),
+    ]);
+    renderSurface();
+    const row = await screen.findByTestId("marketplace-row-gap");
+    expect(within(row).getByText("0.3.0")).toBeInTheDocument();
+    expect(within(row).queryByText("0.4.0")).not.toBeInTheDocument();
+  });
+
   it("shows why a version cannot be installed instead of the Install button", async () => {
     renderSurface();
     const row = await screen.findByTestId("marketplace-row-other");
@@ -351,7 +365,7 @@ describe("the data a removed extension left", () => {
     await userEvent.click(within(detail).getByRole("button", { name: "Purge its data…" }));
     const dialog = await screen.findByTestId("marketplace-purge-confirm");
     expect(within(dialog).getByText("Delete Demo's data?")).toBeInTheDocument();
-    expect(within(dialog).getByText("/home/me/.pdo/extensions/demo · 2 KB")).toBeInTheDocument();
+    expect(within(dialog).getByText("2 KB · /home/me/.pdo/extensions/demo")).toBeInTheDocument();
     expect(settings.purgeExtensionData).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(settings.purgeExtensionData).toHaveBeenCalledWith("demo"));

@@ -21,7 +21,7 @@ export default function PurgeDataDialog({
     <ConfirmDialog
       title={`Delete ${name}'s data?`}
       consequence="This cannot be undone."
-      target={`${kept.path} · ${sizeLabel(kept.bytes)}`}
+      target={`${sizeLabel(kept.bytes)} · ${kept.path}`}
       actionLabel="Delete"
       danger
       onClose={onClose}

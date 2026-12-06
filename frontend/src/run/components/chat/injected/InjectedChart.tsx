@@ -67,7 +67,7 @@ export default function InjectedChart({ spec }: { spec: ChartSpec }) {
   const rows = toRows(spec);
   const colors = SERIES_TOKENS.map((t) => cssColor(t));
   const pieColors = PIE_TOKENS.map((t) => cssColor(t));
-  const axis = { stroke: CHART.axis, tickLine: false } as const;
+  const axis = { stroke: CHART.axis, tickLine: false, tick: { fill: cssColor("--text-2") } } as const;
   const margin = { top: 8, right: 20, bottom: 0, left: -12 };
 
   let plot: React.ReactElement;

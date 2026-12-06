@@ -67,7 +67,8 @@
     height: 220px;
     padding: var(--g-2) var(--g-1) 0;
   }
-  .inj-chart__plot .recharts-cartesian-axis-tick text {
+  .inj-chart__plot .recharts-cartesian-axis-tick text,
+  .inj-chart__plot .recharts-cartesian-axis-tick-value {
     font-family: var(--font-code);
     font-size: var(--fs-2xs);
     fill: var(--text-2);

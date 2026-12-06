@@ -64,7 +64,7 @@
   .inj-arch__stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   .inj-arch__edges { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
   .inj-arch__group {
-    position: absolute; box-sizing: border-box; padding: 0; text-align: left; cursor: pointer;
+    position: absolute; box-sizing: border-box; padding: 0; text-align: left; cursor: pointer; display: flex; align-items: flex-start;
     border: 1px dashed var(--line-strong); border-radius: var(--radius-pop); background: transparent;
   }
   .inj-arch__group[data-depth="1"] { background: color-mix(in srgb, var(--text) 3%, transparent); }

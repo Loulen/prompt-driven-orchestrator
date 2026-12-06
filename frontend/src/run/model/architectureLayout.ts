@@ -215,7 +215,8 @@ export function layoutArchitecture(spec: ArchSpec): ArchLayout {
       spec: e,
       kind: e.kind ?? "call",
       path: `M${r(p.x)},${r(p.y)} C${r(c1.x)},${r(c1.y)} ${r(c2.x)},${r(c2.y)} ${r(q.x)},${r(q.y)}`,
-      label: e.label ? { x: r((p.x + q.x) / 2), y: r((p.y + q.y) / 2) } : null,
+      // The curve's own middle (t = 0.5), lifted above it so the text clears the line.
+      label: e.label ? { x: r((p.x + 3 * c1.x + 3 * c2.x + q.x) / 8), y: r((p.y + 3 * c1.y + 3 * c2.y + q.y) / 8 - 6) } : null,
     };
   });
 

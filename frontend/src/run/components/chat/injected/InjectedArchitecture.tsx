@@ -23,7 +23,7 @@ const MIN_K = 0.4;
 const MAX_K = 2.5;
 const STEP = 1.25;
 /** Below this, a fitted diagram is too small to read on a phone: it scrolls instead. */
-const READABLE_K = 0.6;
+const READABLE_K = 0.85;
 
 const clamp = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k));
 

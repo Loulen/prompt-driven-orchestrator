@@ -57,6 +57,15 @@ describe("layoutArchitecture", () => {
     expect(l.edges[0].label).not.toBeNull();
   });
 
+  it("puts an edge label above the curve, between its two ends", () => {
+    const l = layoutArchitecture({ nodes: [n("a"), n("b")], edges: [{ from: "a", to: "b", label: "calls" }] });
+    const [, sx, sy, , , , , ex] = l.edges[0].path.match(/M([\d.]+),([\d.]+) C([\d.]+),([\d.]+) ([\d.]+),([\d.]+) ([\d.]+),([\d.]+)/)!.map(Number) as number[];
+    const label = l.edges[0].label!;
+    expect(label.x).toBeGreaterThan(sx);
+    expect(label.x).toBeLessThan(ex);
+    expect(label.y).toBeLessThan(sy);
+  });
+
   it("is empty and finite for an empty spec", () => {
     expect(layoutArchitecture({ nodes: [] })).toMatchObject({ nodes: [], edges: [], groups: [] });
   });

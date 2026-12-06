@@ -4,6 +4,7 @@ import type { ExtensionListing } from "../../shared/generated/ExtensionListing";
 import type { ReadmeView } from "../../shared/generated/ReadmeView";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../shared/markdown/plugins";
 import { fetchReadme } from "../api/marketplace";
+import { readmeRehypePlugins } from "../model/readme";
 
 type Loaded = { key: string; readme: ReadmeView | null };
 
@@ -36,7 +37,11 @@ export default function ReadmeTab({ listing }: { listing: ExtensionListing }) {
         </p>
       )}
       <div className="artifact-markdown mk-readme">
-        <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+        <Markdown
+          remarkPlugins={REMARK_PLUGINS}
+          rehypePlugins={readmeRehypePlugins({ source: listing.source, tag: readme.tag, folder: readme.folder })}
+          components={MARKDOWN_COMPONENTS}
+        >
           {readme.markdown}
         </Markdown>
       </div>

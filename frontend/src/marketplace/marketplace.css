@@ -253,6 +253,15 @@
   .mk-readme {
     font-size: var(--fs-md);
   }
+  /* A README's own HTML, as GitHub renders it: centred blocks, media that fit. */
+  .mk-readme [align="center"] {
+    text-align: center;
+  }
+  .mk-readme img {
+    max-width: 100%;
+    height: auto;
+    vertical-align: middle;
+  }
 
   /* ---------------------------------------------------------------- tabs' content */
   .mk-caps {

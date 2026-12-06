@@ -106,10 +106,13 @@ impl Marketplace {
             .await
             .map_err(source)?
         {
+            let folder = path.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
             return Ok(ReadmeView {
                 markdown,
                 own: true,
                 published,
+                tag: newest.tag.clone(),
+                folder,
             });
         }
         match self
@@ -123,6 +126,8 @@ impl Marketplace {
                 markdown,
                 own: published <= 1,
                 published,
+                tag: newest.tag.clone(),
+                folder: String::new(),
             }),
             None => Err(MarketError::NotFound(format!("`{id}` has no README"))),
         }

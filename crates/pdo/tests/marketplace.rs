@@ -486,6 +486,12 @@ async fn a_repository_may_publish_several_extensions_each_with_its_own_readme() 
         ),
         (Some("# Demo"), Some(true), Some(2))
     );
+    // Where its relative links and images resolve: the Release's tag, the
+    // README's folder in the repository.
+    assert_eq!(
+        (own["tag"].as_str(), own["folder"].as_str()),
+        (Some("v1"), Some("extensions/demo"))
+    );
     let (_, shared) = send(
         &daemon,
         "GET",
@@ -496,6 +502,10 @@ async fn a_repository_may_publish_several_extensions_each_with_its_own_readme() 
     assert_eq!(
         (shared["markdown"].as_str(), shared["own"].as_bool()),
         (Some("# The suite"), Some(false))
+    );
+    assert_eq!(
+        (shared["tag"].as_str(), shared["folder"].as_str()),
+        (Some("v1"), Some(""))
     );
 }
 

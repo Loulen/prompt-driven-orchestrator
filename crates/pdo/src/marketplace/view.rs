@@ -181,6 +181,12 @@ pub struct ReadmeView {
     /// repository's, which publishes `published` extensions.
     pub own: bool,
     pub published: u32,
+    /// The tag of the Release it was read at: its relative links and images
+    /// resolve in the repository at this tag.
+    pub tag: String,
+    /// The folder of the README in the repository (`""` for its root), the
+    /// base of its relative links.
+    pub folder: String,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]

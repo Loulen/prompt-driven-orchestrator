@@ -16,6 +16,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- **An extension's README reads in the Marketplace as it does on GitHub.** Its HTML is kept (a
+  centred title, badges, `<picture>` media, a table of features), sanitized with GitHub's
+  allow-list, and its relative links and images resolve in the Source's repository at the
+  Release's tag (links to the file on GitHub, images from its raw content). `GET
+  /marketplace/readme` adds the `tag` and the README's `folder`. The images of a private Source do
+  not load: the browser has no token to read them.
+
 - **Update, choose a version, remove or purge an installed extension.** The Marketplace shows when a
   Source publishes a newer compatible version (a badge on the store icon, "Installed · 1 update",
   an **Update** button on the row and in Settings › Extensions › Installed); nothing updates by

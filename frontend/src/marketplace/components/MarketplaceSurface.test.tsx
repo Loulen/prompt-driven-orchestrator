@@ -76,7 +76,7 @@ beforeEach(() => {
   useSourcesStore.setState({ sources: null, error: null });
   answer();
   vi.mocked(market.fetchMarketplace).mockResolvedValue(LISTINGS);
-  vi.mocked(market.fetchReadme).mockResolvedValue({ markdown: "# Demo readme", own: true, published: 1 });
+  vi.mocked(market.fetchReadme).mockResolvedValue({ markdown: "# Demo readme", own: true, published: 1, tag: "v0.2.0", folder: "extensions/demo" });
   vi.mocked(sourcesApi.fetchSources).mockResolvedValue([source({ repo: "acme/tools" })]);
 });
 
@@ -163,11 +163,49 @@ describe("the detail", () => {
   });
 
   it("says when the README is the repository's", async () => {
-    vi.mocked(market.fetchReadme).mockResolvedValue({ markdown: "# repo", own: false, published: 3 });
+    vi.mocked(market.fetchReadme).mockResolvedValue({ markdown: "# repo", own: false, published: 3, tag: "v0.2.0", folder: "" });
     renderSurface();
     expect(await screen.findByTestId("marketplace-readme-caption")).toHaveTextContent(
       "Demo has no README of its own: this is the README of acme/tools, which publishes 3 extensions.",
     );
+  });
+
+  it("renders the README's HTML like GitHub, its relative links and media resolved at the Release's tag", async () => {
+    vi.mocked(market.fetchReadme).mockResolvedValue({
+      markdown: [
+        '<h1 align="center">Demo</h1>',
+        "",
+        '<p><picture><source srcset="docs/a.gif" type="image/gif"><img src="docs/a.jpg" alt="A walkthrough" width="100%" /></picture></p>',
+        "",
+        "See [the CLI](docs/cli.md), [the root](../../README.md) and [PDO](https://example.com/pdo).",
+        "",
+        '<img src="x.png" onerror="alert(1)"><script>alert(2)</script>',
+      ].join("\n"),
+      own: true,
+      published: 1,
+      tag: "v0.2.0",
+      folder: "extensions/demo",
+    });
+    renderSurface();
+    const readme = await screen.findByTestId("marketplace-readme");
+    expect(within(readme).getByRole("heading", { name: "Demo", level: 1 })).toBeInTheDocument();
+    const media = within(readme).getByAltText("A walkthrough");
+    expect(media).toHaveAttribute("src", "https://raw.githubusercontent.com/acme/tools/v0.2.0/extensions/demo/docs/a.jpg");
+    expect(readme.querySelector("source")).toHaveAttribute(
+      "srcset",
+      "https://raw.githubusercontent.com/acme/tools/v0.2.0/extensions/demo/docs/a.gif",
+    );
+    expect(within(readme).getByRole("link", { name: "the CLI" })).toHaveAttribute(
+      "href",
+      "https://github.com/acme/tools/blob/v0.2.0/extensions/demo/docs/cli.md",
+    );
+    expect(within(readme).getByRole("link", { name: "the root" })).toHaveAttribute(
+      "href",
+      "https://github.com/acme/tools/blob/v0.2.0/README.md",
+    );
+    expect(within(readme).getByRole("link", { name: "PDO" })).toHaveAttribute("href", "https://example.com/pdo");
+    expect(readme.querySelector("script")).toBeNull();
+    expect(readme.querySelector("[onerror]")).toBeNull();
   });
 
   it("selects a sibling extension", async () => {

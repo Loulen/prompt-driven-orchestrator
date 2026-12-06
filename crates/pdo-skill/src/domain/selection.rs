@@ -145,6 +145,30 @@ pub fn resolve(tiers: &SkillTiers<'_>, bank: &BTreeMap<String, String>) -> Resol
     out
 }
 
+/// Add the skills PDO delivers to every agent node
+/// ([`crate::domain::seed::ALWAYS_DELIVERED`]) to `resolved`, whatever the tiers
+/// selected: no opt-in, no tier attributed. One the bank does not hold (a seed
+/// that was skipped) is left out silently, and one a tier already selected
+/// keeps its place and its tiers.
+pub fn with_always_delivered(
+    mut resolved: ResolvedSkills,
+    always: &[&str],
+    bank: &BTreeMap<String, String>,
+) -> ResolvedSkills {
+    for id in always {
+        let Some(name) = bank.get(*id) else { continue };
+        if resolved.skills.iter().any(|s| s.id == *id) {
+            continue;
+        }
+        resolved.skills.push(ActiveSkill {
+            id: (*id).to_string(),
+            name: name.clone(),
+            tiers: Vec::new(),
+        });
+    }
+    resolved
+}
+
 /// Deserialize a tier's stored JSON list (a nullable TEXT column). `NULL`,
 /// empty or unparseable ⇒ an empty selection — the tier is transparent, never an
 /// error (the same degrade-to-empty as `default_harness_model`).
@@ -207,6 +231,37 @@ mod tests {
             .iter()
             .map(|(id, name)| (id.to_string(), name.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn always_delivered_skills_join_every_node_without_a_tier() {
+        let none = resolve(&SkillTiers::default(), &bank(&[]));
+        let bank = bank(&[("pdo-components", "pdo-components"), ("a", "tdd")]);
+        let out = with_always_delivered(none, &["pdo-components"], &bank);
+        assert_eq!(
+            out.skills,
+            vec![ActiveSkill {
+                id: "pdo-components".into(),
+                name: "pdo-components".into(),
+                tiers: vec![],
+            }]
+        );
+    }
+
+    #[test]
+    fn an_always_delivered_skill_a_tier_selected_is_not_doubled_and_an_absent_one_is_skipped() {
+        let node = [r("pdo-components", "pdo-components")];
+        let bank = bank(&[("pdo-components", "pdo-components")]);
+        let resolved = resolve(
+            &SkillTiers {
+                node: Some(&node),
+                ..SkillTiers::default()
+            },
+            &bank,
+        );
+        let out = with_always_delivered(resolved.clone(), &["pdo-components", "ghost"], &bank);
+        assert_eq!(out, resolved);
+        assert_eq!(out.skills[0].tiers, vec![SkillTier::Node]);
     }
 
     #[test]

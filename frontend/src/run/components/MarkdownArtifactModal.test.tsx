@@ -64,6 +64,22 @@ describe("MarkdownArtifactModal", () => {
     });
   });
 
+  describe("a live artifact of a component (CORE-467)", () => {
+    it("renders its openui block with the catalogue, not as text", async () => {
+      fetchArtifactMock.mockResolvedValue('```openui\nroot = Table(["A"], [["x"]], "Cap")\n```');
+      render(
+        <MarkdownArtifactModal
+          runId="run-1"
+          portName="results"
+          source={{ kind: "static", files: [makeFile("/path/results.md")] }}
+          onClose={() => {}}
+        />,
+      );
+      expect(await screen.findByTestId("injected-table")).toBeInTheDocument();
+      expect(screen.getByTestId("artifact-component")).toBeInTheDocument();
+    });
+  });
+
   describe("footer", () => {
     it("names the Run, then the node, the iteration, the kind and the size", async () => {
       fetchArtifactMock.mockResolvedValue("# Review");

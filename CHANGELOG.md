@@ -14,6 +14,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.122.0
+
+- In Mode Chat, an agent message can carry a table: a fenced `openui` block written in OpenUI Lang
+  shows as a table you sort by clicking a header, readable on a phone. A block PDO cannot render
+  (invalid, unfinished, or not a known component) stays on screen as the text the agent wrote. New
+  seams: `splitInjectedBlocks` and the closed catalogue in `run/components/chat/injected/`.
+
 ## 2.121.0
 
 - Chat view on a phone: the Runs list (menu icon) and the Path with its Files (Path icon) open as
@@ -35,10 +42,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   The list of the Runs sits on the left and the thread of the current node in the centre, with its
   reply box. The top bar's Chat view and Classic view (canvas) icons switch between the two, on the
   same address; the choice is kept per device, and a narrow screen opens the Chat view by default.
-- In Mode Chat, an agent message can carry a table: a fenced `openui` block written in OpenUI Lang
-  shows as a table you sort by clicking a header, readable on a phone. A block PDO cannot render
-  (invalid, unfinished, or not a known component) stays on screen as the text the agent wrote. New
-  seams: `splitInjectedBlocks` and the closed catalogue in `run/components/chat/injected/`.
 
 ## 2.119.0
 

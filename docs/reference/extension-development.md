@@ -39,8 +39,9 @@ cargo new --lib hello && cd hello
 ```
 
 `Cargo.toml`: the kit is the only dependency. It is not on crates.io; it is read from the PDO
-repository by git tag (`tag = "v…"`, the PDO release you build against). While no release tag
-carries the kit, name a commit with `rev = "…"` instead.
+repository, by git tag once a PDO release carries it (`tag = "<release tag>"`). While none does,
+name a commit with `rev`: the value to use is the commit your PDO was built from, or the head of
+`main` (`git ls-remote https://github.com/Loulen/prompt-driven-orchestrator refs/heads/main`).
 
 ```toml
 [package]
@@ -56,7 +57,7 @@ name = "hello"
 path = "src/main.rs"
 
 [dependencies]
-pdo-extension-kit = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag = "v…" }
+pdo-extension-kit = { git = "https://github.com/Loulen/prompt-driven-orchestrator", rev = "<commit sha>" }
 ```
 
 `src/lib.rs`: the extension. `#[extension]` on the `impl` block declares exactly the hooks you

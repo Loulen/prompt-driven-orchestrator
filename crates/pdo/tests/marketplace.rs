@@ -483,9 +483,9 @@ async fn a_repository_may_publish_several_extensions_each_with_its_own_readme() 
 async fn each_incompatible_version_says_why() {
     let source = FakeSource::start().await;
     let mut newer = Publish::new("newer", "1.0.0");
-    newer.contract = "99.0.0".into();
+    newer.contract = "99.0".into();
     let mut older = Publish::new("older", "1.0.0");
-    older.contract = "0.0.1".into();
+    older.contract = "0.0".into();
     let mut elsewhere = Publish::new("elsewhere", "1.0.0");
     // A platform that is not this one's.
     elsewhere.targets = if cfg!(target_os = "macos") {

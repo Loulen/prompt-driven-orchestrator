@@ -7,6 +7,7 @@ import { PageContext } from "../settingsSurface/search";
 
 vi.mock("../../api/installedExtensions", () => ({
   fetchInstalledExtensions: vi.fn(),
+  fetchExtensionContract: vi.fn().mockResolvedValue({ contract: "1.0", oldest_major: 1 }),
   installExtensionFromFile: vi.fn(),
   restartExtension: vi.fn(),
   removeExtension: vi.fn(),

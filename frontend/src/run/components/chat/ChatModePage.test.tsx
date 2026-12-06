@@ -20,6 +20,10 @@ vi.mock("../../api/transcript", () => ({
   fetchTranscriptPage: (...args: unknown[]) => fetchTranscriptPage(...args),
   fetchToolCallDetail: vi.fn(),
 }));
+vi.mock("../../api/nodes", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchNodeIO: () => Promise.resolve({ inputs: [], outputs: [] }),
+}));
 const replyToNode = vi.fn();
 vi.mock("../../../session/api/sessions", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -56,6 +60,8 @@ function run(nodes: NodeState[], defs: Record<string, unknown> = {}): RunState {
       ...(defs[n.node_id] as object),
     })),
     nodes: Object.fromEntries(nodes.map((n) => [n.node_id, n])),
+    edges: [],
+    loop_states: {},
   } as unknown as RunState;
 }
 
@@ -147,6 +153,19 @@ describe("ChatModePage", () => {
       "b",
       1,
     ]);
+  });
+
+  it("puts the Path of the current node on the right, from the edges it is given", () => {
+    renderPage(run([node("a", { status: "completed" }), node("b")]), {
+      edges: [
+        { source: { node: "a", port: "out" }, target: { node: "b", port: "in" } },
+        { source: { node: "b", port: "out" }, target: { node: "a", port: "in" }, else: true },
+      ] as never,
+    });
+    const zone = screen.getByTestId("chat-path-zone");
+    expect(zone).toContainElement(screen.getByTestId("chat-path"));
+    expect(screen.getByTestId("chat-path-previous")).toHaveTextContent("Node a");
+    expect(screen.getByTestId("chat-exit-condition")).toHaveTextContent("else");
   });
 
   it("reads the node the Sélection names, not the one that needs a look", async () => {

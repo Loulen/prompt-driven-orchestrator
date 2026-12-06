@@ -1,0 +1,68 @@
+import { useEffect, useState } from "react";
+import { fetchNodeIO, type FileInfo, type NodeIO, type PortIO } from "../api/nodes";
+
+/** `current`: the iteration the node is at; `all`: every iteration it ran. */
+export type FilesScope = "current" | "all";
+
+/** Ports of several iterations as one list: a port's files, deduplicated by path. */
+export function mergePorts(lists: PortIO[][]): PortIO[] {
+  const byName = new Map<string, PortIO>();
+  for (const ports of lists) {
+    for (const p of ports) {
+      const held = byName.get(p.port);
+      if (!held) {
+        byName.set(p.port, { ...p, files: [...p.files] });
+        continue;
+      }
+      const have = new Set(held.files.map((f: FileInfo) => f.path));
+      held.files.push(...p.files.filter((f) => !have.has(f.path)));
+      held.missing = held.missing && p.missing;
+    }
+  }
+  return [...byName.values()];
+}
+
+/**
+ * The Files of the current node (CORE-463): its Inputs and Outputs, read through
+ * the same `GET /runs/{id}/nodes/{node}/io` as the node's panel. Polled while the
+ * node works (its files appear), read once otherwise.
+ */
+export function useChatFiles(
+  runId: string | null,
+  nodeId: string | null,
+  iter: number,
+  scope: FilesScope,
+  live: boolean,
+): { inputs: PortIO[]; outputs: PortIO[]; loaded: boolean } {
+  const [io, setIo] = useState<{ key: string; inputs: PortIO[]; outputs: PortIO[] } | null>(null);
+  const key = `${runId}/${nodeId}/${scope === "all" ? "all" : iter}`;
+
+  useEffect(() => {
+    if (!runId || !nodeId) return;
+    let stop = false;
+    const load = async () => {
+      try {
+        const iters = scope === "all" ? Array.from({ length: iter + 1 }, (_, i) => i) : [iter];
+        const results: NodeIO[] = await Promise.all(iters.map((i) => fetchNodeIO(runId, nodeId, i)));
+        if (stop) return;
+        setIo({
+          key,
+          inputs: mergePorts(results.map((r) => r.inputs)),
+          outputs: mergePorts(results.map((r) => r.outputs)),
+        });
+      } catch {
+        // A node that has not started has no I/O yet: the lists stay empty.
+        if (!stop) setIo({ key, inputs: [], outputs: [] });
+      }
+    };
+    void load();
+    const timer = live ? setInterval(() => void load(), 4000) : null;
+    return () => {
+      stop = true;
+      if (timer) clearInterval(timer);
+    };
+  }, [runId, nodeId, iter, scope, live, key]);
+
+  const shown = io && io.key === key ? io : null;
+  return { inputs: shown?.inputs ?? [], outputs: shown?.outputs ?? [], loaded: shown != null };
+}

@@ -102,7 +102,7 @@ describe("the UI slots", () => {
     renderTopBar();
     const entry = await screen.findByTestId("extension-nav-test:events");
     expect(entry).toHaveTextContent("Test events");
-    expect(loader).toHaveBeenCalledWith("/ext/test/ui.js");
+    expect(loader).toHaveBeenCalledWith("/ext/test/ui.js", "0.0.0");
     fireEvent.click(entry);
     expect(await screen.findByTestId("extension-page")).toBeInTheDocument();
     expect(screen.getByText("events page of the extension")).toBeInTheDocument();

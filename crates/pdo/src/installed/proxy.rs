@@ -50,10 +50,10 @@ impl RemoteExtension {
         }
     }
 
-    /// Whether `operation` restarts or removes this very extension.
+    /// Whether `operation` restarts, updates or removes this very extension.
     fn is_own_repair(&self, operation: &Operation) -> bool {
         let repair = match &operation.verb {
-            Verb::Delete => true,
+            Verb::Delete | Verb::Update => true,
             Verb::Action(action) => action == "restart",
             _ => false,
         };

@@ -5,6 +5,8 @@ use std::time::Instant;
 
 use tokio::sync::oneshot;
 
+use pdo_extension_api::channel::{Handshake, Hook};
+
 use super::link::Link;
 use super::store::{Origin, Record};
 use super::supervisor::Target;
@@ -79,6 +81,12 @@ impl Entry {
                 Origin::Detached { .. } => "No Source".to_string(),
             },
             pid: self.pid,
+            data_dir: None,
+            answers_rights: self
+                .record
+                .as_ref()
+                .and_then(|record| record.handshake.as_ref())
+                .is_some_and(answers_rights),
             restart: self.crashes.map(|(attempt, max)| RestartView {
                 attempt,
                 max,
@@ -88,4 +96,15 @@ impl Entry {
             }),
         }
     }
+}
+
+/// Whether the handshake declares a hook that answers who is who or who may do
+/// what. An extension that declares nothing is sent every hook, and is not
+/// said to answer them: the confirmation follows what it declared.
+pub(super) fn answers_rights(handshake: &Handshake) -> bool {
+    handshake.hooks.as_ref().is_some_and(|hooks| {
+        hooks
+            .iter()
+            .any(|hook| matches!(hook, Hook::Authorize | Hook::Identify | Hook::Admit))
+    })
 }

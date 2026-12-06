@@ -1,11 +1,15 @@
 import { useMemo, useState } from "react";
-import { Download, FileUp, Lock, MoreHorizontal, RefreshCw, Store, Trash2 } from "lucide-react";
-import { IconButton, Menu, StatusIcon, TextTooltip, avatarHue, toast } from "../../../shared/ui/kit";
+import { ArrowUpCircle, Download, FileUp, Lock, MoreHorizontal, RefreshCw, Store, Trash2 } from "lucide-react";
+import { Button, Chip, IconButton, Menu, StatusIcon, TextTooltip, avatarHue, toast } from "../../../shared/ui/kit";
 import type { ExtensionView } from "../../../shared/generated/ExtensionView";
 import { useRefusals } from "../../../shared/authorization/useRefusals";
 import type { OperationQuestion } from "../../../shared/authorization/api";
 import { SettingsIcon } from "../../../shared/ui/brand/AccentIcons";
 import { restartExtension } from "../../api/installedExtensions";
+import { useMarketplaceStore } from "../../../marketplace/store/marketplaceStore";
+import { useMarketplaceSync } from "../../../marketplace/store/useMarketplaceSync";
+import { changingOf, changingLabel, listingKey } from "../../../marketplace/model/listing";
+import { useVersionChange } from "../../../marketplace/components/useVersionChange";
 import { useInstalledExtensions } from "../../store/useInstalledExtensions";
 import Section from "../settingsSurface/Section";
 import InstallFromFileModal from "./InstallFromFileModal";
@@ -16,6 +20,7 @@ const RESOURCE = "installed_extension";
 /** The Operations the gestures make, asked once to grey what the caller may not do. */
 const QUESTIONS: OperationQuestion[] = [
   { resource: RESOURCE, verb: "create" },
+  { resource: RESOURCE, verb: "update" },
   { resource: RESOURCE, verb: { action: "restart" } },
   { resource: RESOURCE, verb: "delete" },
 ];
@@ -52,7 +57,13 @@ export default function InstalledSection({
   const [installing, setInstalling] = useState(false);
   const [removing, setRemoving] = useState<ExtensionView | null>(null);
   const questions = useMemo(() => QUESTIONS, []);
-  const [create, restart, remove] = useRefusals(questions, active);
+  const [create, update, restart, remove] = useRefusals(questions, active);
+  useMarketplaceSync(active);
+  const listings = useMarketplaceStore((state) => state.listings);
+  const change = useVersionChange({
+    hasScreen: (id) => pages.some((item) => item.extensionId === id),
+    open: onOpenExtension,
+  });
 
   const restartIt = (extension: ExtensionView) =>
     restartExtension(extension.id).then(
@@ -90,6 +101,11 @@ export default function InstalledSection({
         {extensions?.map((extension) => {
           const page = pages.find((item) => item.extensionId === extension.id);
           const installed = extension.kind === "installed";
+          const published = listings?.find(
+            (item) => item.id === extension.id && item.source === extension.source && item.installed,
+          );
+          const newer = published?.installed?.update_available;
+          const changing = published ? changingOf(published, change.pending[listingKey(published)]) : null;
           return (
             <div className="set-iext" role="row" key={extension.id} data-testid={`installed-extension-${extension.id}`}>
               <span className="set-iext__name">
@@ -104,7 +120,14 @@ export default function InstalledSection({
                   <span className="d-chip__t">{installed ? "Installed" : "Compiled"}</span>
                 </span>
               </span>
-              <span className="set-iext__version">{extension.version}</span>
+              <span className="set-iext__version">
+                {extension.version}
+                {newer && (
+                  <Chip tone="awaiting" icon={ArrowUpCircle} mono title={`Version ${newer} is available`}>
+                    {newer}
+                  </Chip>
+                )}
+              </span>
               <span className="set-ellipsis" title={extension.source}>
                 {extension.source}
               </span>
@@ -112,6 +135,23 @@ export default function InstalledSection({
                 <State extension={extension} />
               </span>
               <span className="set-iext__acts">
+                {published && changing && (
+                  <span className="set-iext__changing">
+                    <StatusIcon kind="tone" status="running" label={changingLabel(changing)} size="sm" />
+                    {changingLabel(changing)}
+                  </span>
+                )}
+                {published && newer && !changing && (
+                  <Button
+                    size="sm"
+                    icon={ArrowUpCircle}
+                    data-testid={`installed-update-${extension.id}`}
+                    disabledReason={update}
+                    onClick={() => change.request(published, newer)}
+                  >
+                    Update
+                  </Button>
+                )}
                 {page && (
                   <IconButton
                     icon={SettingsIcon}
@@ -171,6 +211,7 @@ export default function InstalledSection({
           }}
         />
       )}
+      {change.dialog}
       {removing && (
         <RemoveExtensionDialog
           extension={removing}

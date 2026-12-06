@@ -54,3 +54,79 @@ export function publishedDay(at: string | undefined): string | null {
 export function letterOf(name: string): string {
   return (name.trim().slice(0, 1) || "?").toUpperCase();
 }
+
+/** `1.2.3` as numbers, for ordering; `null` when it is not `MAJOR[.MINOR[.PATCH]]` (a suffix after `-` or `+` is ignored). */
+export function versionNumbers(version: string): [number, number, number] | null {
+  const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?$/.exec(version.trim());
+  return match ? [Number(match[1]), Number(match[2] ?? 0), Number(match[3] ?? 0)] : null;
+}
+
+/** Whether running `to` instead of `from` goes back in time. */
+export function isRollBack(from: string, to: string): boolean {
+  const a = versionNumbers(from);
+  const b = versionNumbers(to);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return b[i] < a[i];
+  return false;
+}
+
+/** A change of version going on, for the row and the button. */
+export interface Changing {
+  version: string;
+  phase: "downloading" | "starting";
+}
+
+/** The change in flight: the daemon's word once it gave one, else what this window just asked. */
+export function changingOf(listing: ExtensionListing, pendingVersion: string | undefined): Changing | null {
+  const updating = listing.installed?.updating;
+  if (updating) return { version: updating.version, phase: updating.phase };
+  return pendingVersion ? { version: pendingVersion, phase: "downloading" } : null;
+}
+
+/** `1.3.0 · Downloading…`: the words of a change in flight. */
+export function changingLabel(changing: Changing): string {
+  return `${changing.version} · ${changing.phase === "starting" ? "Starting…" : "Downloading…"}`;
+}
+
+/** What the Administrator is asked to confirm before an installed extension runs another version. */
+export interface VersionConfirmation {
+  title: string;
+  /** The sentence that names what may go wrong. */
+  consequence: string;
+  /** More lines, under the target. */
+  lines: string[];
+  /** `1.2.0 → 1.1.4`. */
+  target: string;
+  action: string;
+}
+
+/**
+ * The confirmation a change to `version` asks, or `null` when it asks none: an
+ * update of an ordinary extension is one click (the previous version stays on
+ * disk); a roll back, and any change to an extension that answers authorization
+ * or identity, name their consequence first.
+ */
+export function confirmationFor(listing: ExtensionListing, version: string): VersionConfirmation | null {
+  const installed = listing.installed;
+  if (!installed) return null;
+  const back = isRollBack(installed.version, version);
+  const rights = installed.answers_rights === true;
+  if (!back && !rights) return null;
+  const lines = rights ? ["It decides who may do what (authorization or identity)."] : [];
+  return {
+    title: `${back ? "Roll back" : "Update"} ${listing.name}?`,
+    consequence: back
+      ? `Content written by ${installed.version} may not read in ${version}.`
+      : "Requests are refused during the swap.",
+    lines: back && rights ? [...lines, "Requests are refused during the swap."] : lines,
+    target: `${installed.version} → ${version}`,
+    action: back ? "Roll back" : "Update",
+  };
+}
+
+/** `12 B`, `3 KB`, `1.4 MB`: what a folder weighs. */
+export function sizeLabel(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

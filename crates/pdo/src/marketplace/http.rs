@@ -5,7 +5,11 @@
 //!   `PUT /extension-sources/<owner>/<name>/token` (`{token}`),
 //!   `POST /extension-sources/refresh` and `…/<owner>/<name>/refresh`;
 //! - `GET /marketplace`, `GET /marketplace/readme?source=&id=`,
-//!   `POST /marketplace/install` (`{source, id, version, confirmed}`).
+//!   `POST /marketplace/install` (`{source, id, version, confirmed}`),
+//!   `POST /marketplace/update` (`{source, id, version, confirmed}`): run another
+//!   version, an older one included, of an installed extension. A roll back, or
+//!   an extension that answers authorization or identity, needs `confirmed`
+//!   (else `422` with the `consequences` to show).
 //!
 //! Reads are open. Adding, removing, replacing a token and reading again are
 //! Opérations hors Projet on [`ResourceKind::ExtensionSource`]; an install is
@@ -29,7 +33,7 @@ use serde::Deserialize;
 
 use super::error::MarketError;
 use super::service::Marketplace;
-use super::view::{AddSourceRequest, InstallRequest, ReplaceTokenRequest};
+use super::view::{AddSourceRequest, InstallRequest, ReplaceTokenRequest, SwitchRequest};
 use crate::installed::Refusal;
 
 #[derive(Clone)]
@@ -57,6 +61,7 @@ pub(crate) fn router(host: Arc<dyn ExtensionHost>, market: Arc<Marketplace>) -> 
         .route("/marketplace", get(listing))
         .route("/marketplace/readme", get(readme))
         .route("/marketplace/install", post(install))
+        .route("/marketplace/update", post(update))
         .with_state(State_ { host, market })
 }
 
@@ -193,6 +198,21 @@ async fn install(
     }
 }
 
+async fn update(
+    State(state): State<State_>,
+    Extension(actor): Extension<Actor>,
+    Json(request): Json<SwitchRequest>,
+) -> Response {
+    let operation = Operation::new(ResourceKind::InstalledExtension, Verb::Update).on(&request.id);
+    if let Err(denied) = allowed(&state, &actor, operation) {
+        return *denied;
+    }
+    match state.market.switch(&request).await {
+        Ok(view) => Json(view).into_response(),
+        Err(e) => refused(e),
+    }
+}
+
 /// `{"error": <slug>, "message": <sentence>}` with the status of the refusal;
 /// a confirmation that is missing also carries the `capabilities` to show.
 fn refused(error: MarketError) -> Response {
@@ -206,8 +226,12 @@ fn refused(error: MarketError) -> Response {
         MarketError::Source(_) => StatusCode::BAD_GATEWAY,
         MarketError::Disk(_) => StatusCode::INTERNAL_SERVER_ERROR,
         MarketError::Refused(refusal) => match refusal {
-            Refusal::NotFound(_) | Refusal::UnknownId(_) => StatusCode::NOT_FOUND,
-            Refusal::IdTaken { .. } | Refusal::Compiled(_) => StatusCode::CONFLICT,
+            Refusal::NotFound(_) | Refusal::UnknownId(_) | Refusal::NoData(_) => {
+                StatusCode::NOT_FOUND
+            }
+            Refusal::IdTaken { .. } | Refusal::Compiled(_) | Refusal::StillInstalled(_) => {
+                StatusCode::CONFLICT
+            }
             Refusal::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Refusal::Disk(_) => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::UNPROCESSABLE_ENTITY,
@@ -216,6 +240,9 @@ fn refused(error: MarketError) -> Response {
     let mut body = serde_json::json!({ "error": error.slug(), "message": error.to_string() });
     if let MarketError::ConfirmationRequired { capabilities, .. } = &error {
         body["capabilities"] = serde_json::json!(capabilities);
+    }
+    if let MarketError::Refused(Refusal::Consequences(what)) = &error {
+        body["consequences"] = serde_json::json!(what);
     }
     (status, Json(body)).into_response()
 }

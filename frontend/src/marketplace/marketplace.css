@@ -123,7 +123,6 @@
     gap: var(--g-3);
   }
   .mk-row__why,
-  .mk-row__update,
   .mk-versions__no {
     display: inline-flex;
     align-items: center;
@@ -138,8 +137,21 @@
   .mk-versions__no svg {
     color: var(--color-st-failed);
   }
-  .mk-row__update {
-    color: var(--primary);
+  .mk-row__busy {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-2);
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+  }
+  .mk-row__refused {
+    margin-top: var(--g-3);
+  }
+  .mk-detail__banner {
+    margin-bottom: var(--g-4);
+  }
+  .mk-danger {
+    color: var(--color-st-failed);
   }
 
   /* ---------------------------------------------------------------- the letter icon */
@@ -261,6 +273,11 @@
     flex: none;
     color: var(--text-3);
   }
+  .mk-versions__act {
+    display: inline-flex;
+    margin-left: auto;
+    align-items: center;
+  }
   .mk-versions__row {
     display: flex;
     align-items: center;
@@ -280,9 +297,6 @@
   }
   .mk-versions__ok svg {
     color: var(--color-st-done);
-  }
-  .mk-versions__reason {
-    color: var(--text-3);
   }
 
   /* ---------------------------------------------------------------- Settings › Sources */

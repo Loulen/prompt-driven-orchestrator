@@ -1,7 +1,7 @@
 //! (The Marketplace's gestures, `source …`, `available` and `install <id>`, are
 //! in `market.rs`.)
 //!
-//! `pdo ext install --file <path>`, `pdo ext list`, `pdo ext remove <id>` and
+//! `pdo ext install --file <path>`, `pdo ext list`, `pdo ext remove <id> [--yes]` and
 //! `pdo ext restart <id>`: the gestures on the instance's extensions, the CLI
 //! twin of Settings › Extensions › Installed. Each takes `--json` and prints
 //! what the daemon answers; without it, one line per extension, or one
@@ -24,6 +24,8 @@ const GESTURES: &[&str] = &[
     "restart",
     "source",
     "available",
+    "update",
+    "purge",
 ];
 
 /// Whether `word` names one of the gestures rather than an extension.
@@ -35,6 +37,7 @@ pub(super) fn is_gesture(word: &str) -> bool {
 #[derive(Debug, PartialEq, Eq)]
 struct Arguments {
     json: bool,
+    yes: bool,
     file: Option<String>,
     id: Option<String>,
 }
@@ -42,6 +45,7 @@ struct Arguments {
 fn parse(args: &[String]) -> Result<Arguments, String> {
     let mut parsed = Arguments {
         json: false,
+        yes: false,
         file: None,
         id: None,
     };
@@ -49,6 +53,7 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--json" => parsed.json = true,
+            "--yes" => parsed.yes = true,
             "--file" => {
                 parsed.file = Some(args.next().ok_or("`--file` needs a path")?.clone());
             }
@@ -67,7 +72,7 @@ pub(super) fn run(daemon: &Daemon, gesture: &str, args: &[String]) -> ExitCode {
     let args = match parse(args) {
         Ok(args) => args,
         Err(why) => {
-            eprintln!("Error: {why}. Usage: pdo ext install --file <path> | list | remove <id> | restart <id> [--json]");
+            eprintln!("Error: {why}. Usage: pdo ext install --file <path> | list | remove <id> [--yes] | restart <id> [--json]");
             return ExitCode::FAILURE;
         }
     };
@@ -129,9 +134,11 @@ fn install(daemon: &Daemon, args: &Arguments, file: &str) -> ExitCode {
 }
 
 fn remove(daemon: &Daemon, args: &Arguments, id: &str) -> ExitCode {
-    let request = daemon
-        .client
-        .delete(format!("{}/installed-extensions/{id}", daemon.url()));
+    let confirmed = if args.yes { "?confirmed=true" } else { "" };
+    let request = daemon.client.delete(format!(
+        "{}/installed-extensions/{id}{confirmed}",
+        daemon.url()
+    ));
     match call(daemon, request) {
         Ok(_) => done(
             args,
@@ -216,13 +223,16 @@ pub(super) fn call(
     if status.is_success() {
         return Ok((status, body));
     }
-    let reason = match pdo_extension_api::Denied::from_body(&body) {
+    let mut reason = match pdo_extension_api::Denied::from_body(&body) {
         Some(denied) => denied.for_an_agent(),
         None => body["message"]
             .as_str()
             .map(str::to_string)
             .unwrap_or_else(|| format!("the daemon answered {status}")),
     };
+    if body["error"] == "consequences_to_confirm" {
+        reason.push_str(" Run it again with `--yes` to confirm.");
+    }
     eprintln!("Error: {reason}");
     Err(ExitCode::FAILURE)
 }
@@ -244,6 +254,8 @@ mod tests {
             "restart",
             "source",
             "available",
+            "update",
+            "purge",
         ] {
             assert!(is_gesture(word));
         }
@@ -256,6 +268,7 @@ mod tests {
             parse(&args(&["--file", "/x", "--json"])).unwrap(),
             Arguments {
                 json: true,
+                yes: false,
                 file: Some("/x".into()),
                 id: None
             }
@@ -264,6 +277,7 @@ mod tests {
             parse(&args(&["demo", "--json"])).unwrap(),
             Arguments {
                 json: true,
+                yes: false,
                 file: None,
                 id: Some("demo".into())
             }

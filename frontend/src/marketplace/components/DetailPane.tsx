@@ -1,9 +1,18 @@
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { ArrowUpCircle, Download, ListTree, Trash2 } from "lucide-react";
 import type { ExtensionListing } from "../../shared/generated/ExtensionListing";
 import { SettingsIcon } from "../../shared/ui/brand/AccentIcons";
-import { Button, Chip, IconButton, Tabs } from "../../shared/ui/kit";
-import { newest, newestCompatible, publishedDay, whyNotInstallable } from "../model/listing";
+import { Banner, Button, IconButton, SplitButton, Tabs } from "../../shared/ui/kit";
+import {
+  changingLabel,
+  newest,
+  newestCompatible,
+  publishedDay,
+  sizeLabel,
+  whyNotInstallable,
+  type Changing,
+} from "../model/listing";
+import type { VersionRefusal } from "../store/versionChangeStore";
 import CapabilitiesList from "./CapabilitiesList";
 import LetterIcon from "./LetterIcon";
 import ReadmeTab from "./ReadmeTab";
@@ -22,6 +31,13 @@ export default function DetailPane({
   onSelectSibling,
   onInstall,
   installRefusal,
+  onChangeVersion,
+  onRemove,
+  onPurge,
+  refusals,
+  changing,
+  failure,
+  onDismiss,
   hasSettingsPage,
   onOpenSettings,
 }: {
@@ -31,6 +47,15 @@ export default function DetailPane({
   onSelectSibling: (listing: ExtensionListing) => void;
   onInstall: () => void;
   installRefusal?: string;
+  /** Run this version (an update, a roll back); the confirmation it needs is asked by the caller. */
+  onChangeVersion: (version: string) => void;
+  onRemove: () => void;
+  onPurge: () => void;
+  /** Why the caller may not do each gesture, when they may not. */
+  refusals: { update?: string; remove?: string; purge?: string };
+  changing: Changing | null;
+  failure?: VersionRefusal;
+  onDismiss: () => void;
   hasSettingsPage: boolean;
   onOpenSettings: () => void;
 }) {
@@ -42,6 +67,8 @@ export default function DetailPane({
   const blocked = whyNotInstallable(listing);
   const capabilities = (latest ?? newest(listing))?.capabilities ?? [];
   const published = publishedDay(shown?.published_at);
+  const update = listing.installed?.update_available;
+  const kept = listing.installed ? undefined : listing.kept_data;
   return (
     <div className="mk-detail" data-testid="marketplace-detail">
       <header className="mk-detail__head">
@@ -58,9 +85,22 @@ export default function DetailPane({
         </div>
         <div className="mk-detail__acts">
           {listing.installed ? (
-            <Chip tone="done" mono>
-              {`Installed · ${listing.installed.version}`}
-            </Chip>
+            <SplitButton
+              tone={update ? "primary" : "default"}
+              icon={update ? ArrowUpCircle : undefined}
+              data-testid="marketplace-primary"
+              disabledReason={update ? refusals.update : undefined}
+              pendingReason={update ? undefined : `${listing.installed.version} is the newest version that runs here`}
+              pending={changing ? changingLabel(changing) : false}
+              onClick={() => update && onChangeVersion(update)}
+              menuLabel={`${listing.name} actions`}
+              entries={[
+                { label: "Choose a version…", icon: ListTree, onSelect: () => setTab("versions") },
+                { label: "Remove…", icon: Trash2, danger: true, disabledReason: refusals.remove, onSelect: onRemove },
+              ]}
+            >
+              {update ? `Update to ${update}` : "Installed"}
+            </SplitButton>
           ) : latest ? (
             <Button tone="primary" icon={Download} disabledReason={installRefusal} onClick={onInstall}>
               {`Install ${latest.version}`}
@@ -69,9 +109,6 @@ export default function DetailPane({
             <Button tone="primary" icon={Download} disabledReason={blocked?.reason}>
               Install
             </Button>
-          )}
-          {listing.installed?.update_available && (
-            <Chip mono>{`Update available · ${listing.installed.update_available}`}</Chip>
           )}
           {listing.installed && hasSettingsPage && (
             <IconButton icon={SettingsIcon} label={`${listing.name} settings`} onClick={onOpenSettings} />
@@ -94,6 +131,38 @@ export default function DetailPane({
           ))}
         </div>
       )}
+      {failure && (
+        <div className="mk-detail__banner">
+          <Banner
+            tone="failed"
+            title="Update refused"
+            detail={failure.reason}
+            detailTestId="marketplace-detail-refused"
+            wrap
+            actions={
+              <Button size="sm" tone="ghost" onClick={onDismiss}>
+                Dismiss
+              </Button>
+            }
+          />
+        </div>
+      )}
+      {kept && (
+        <div className="mk-detail__banner">
+          <Banner
+            tone="awaiting"
+            title="Its data is still here"
+            text="Install finds it again."
+            detail={`${kept.path} · ${sizeLabel(kept.bytes)}`}
+            wrap
+            actions={
+              <Button size="sm" tone="ghost" className="mk-danger" icon={Trash2} disabledReason={refusals.purge} onClick={onPurge}>
+                Purge its data…
+              </Button>
+            }
+          />
+        </div>
+      )}
       <Tabs
         label="Extension"
         value={tab}
@@ -106,7 +175,14 @@ export default function DetailPane({
       />
       <div className="mk-detail__body">
         {tab === "readme" && <ReadmeTab listing={listing} />}
-        {tab === "versions" && <VersionsTab listing={listing} />}
+        {tab === "versions" && (
+          <VersionsTab
+            listing={listing}
+            busy={changing !== null}
+            refusal={refusals.update}
+            onChoose={onChangeVersion}
+          />
+        )}
         {tab === "capabilities" && <CapabilitiesList capabilities={capabilities} />}
       </div>
     </div>

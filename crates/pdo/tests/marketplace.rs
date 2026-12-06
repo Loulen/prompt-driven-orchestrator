@@ -34,18 +34,18 @@ const TARGETS: [&str; 4] = [
 // ---- the fake Source ---------------------------------------------------------
 
 #[derive(Default)]
-struct Repo {
+pub(crate) struct Repo {
     /// The token a private repository wants.
-    token: Option<String>,
+    pub(crate) token: Option<String>,
     /// `Some(status)`: every call answers that status.
-    broken: Option<u16>,
+    pub(crate) broken: Option<u16>,
     /// Newest first.
-    releases: Vec<Release>,
+    pub(crate) releases: Vec<Release>,
     files: BTreeMap<String, String>,
     readme: Option<String>,
 }
 
-struct Release {
+pub(crate) struct Release {
     tag: String,
     assets: Vec<(String, Vec<u8>)>,
 }
@@ -57,13 +57,13 @@ struct World {
 
 type Shared = Arc<Mutex<World>>;
 
-struct FakeSource {
-    base: String,
+pub(crate) struct FakeSource {
+    pub(crate) base: String,
     world: Shared,
 }
 
 impl FakeSource {
-    async fn start() -> Self {
+    pub(crate) async fn start() -> Self {
         let world: Shared = Shared::default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -78,7 +78,7 @@ impl FakeSource {
         Self { base, world }
     }
 
-    fn repo(&self, name: &str, build: impl FnOnce(&mut Repo)) {
+    pub(crate) fn repo(&self, name: &str, build: impl FnOnce(&mut Repo)) {
         let mut world = self.world.lock().unwrap();
         build(world.repos.entry(name.to_string()).or_default());
     }
@@ -231,22 +231,26 @@ fn sha256(bytes: &[u8]) -> String {
 }
 
 /// What an extension release is made of; `Default` is a good one.
-struct Publish<'a> {
-    id: &'a str,
-    version: &'a str,
-    contract: String,
+pub(crate) struct Publish<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) version: &'a str,
+    pub(crate) contract: String,
     /// The hooks the manifest announces; the executable declares `on_event`.
-    hooks: Vec<&'a str>,
-    capabilities: Vec<&'a str>,
-    targets: Vec<&'a str>,
+    pub(crate) hooks: Vec<&'a str>,
+    pub(crate) capabilities: Vec<&'a str>,
+    pub(crate) targets: Vec<&'a str>,
     /// The version the executable declares, when it is not the published one.
-    declares_version: Option<&'a str>,
+    pub(crate) declares_version: Option<&'a str>,
     /// Bytes served in place of the executable the digest was computed on.
-    corrupt: Option<Vec<u8>>,
+    pub(crate) corrupt: Option<Vec<u8>>,
+    /// The hooks the executable declares, when they are not `on_event`.
+    pub(crate) declares_hooks: Option<Vec<&'a str>>,
+    /// The executable exits as it is told to start.
+    pub(crate) exits_at_start: bool,
 }
 
 impl<'a> Publish<'a> {
-    fn new(id: &'a str, version: &'a str) -> Self {
+    pub(crate) fn new(id: &'a str, version: &'a str) -> Self {
         Self {
             id,
             version,
@@ -256,6 +260,8 @@ impl<'a> Publish<'a> {
             targets: TARGETS.to_vec(),
             declares_version: None,
             corrupt: None,
+            declares_hooks: None,
+            exits_at_start: false,
         }
     }
 
@@ -263,8 +269,17 @@ impl<'a> Publish<'a> {
     fn assets(&self) -> Vec<(String, Vec<u8>)> {
         let id = self.id;
         let script = format!(
-            "#!/bin/sh\nexport FAKE_ID='{id}' FAKE_NAME='{id}' FAKE_VERSION='{}' FAKE_HOOKS='on_event'\nexec '{}'\n",
+            "#!/bin/sh\nexport FAKE_ID='{id}' FAKE_NAME='{id}' FAKE_VERSION='{}' FAKE_HOOKS='{}'{}\nexec '{}'\n",
             self.declares_version.unwrap_or(self.version),
+            self.declares_hooks
+                .clone()
+                .unwrap_or_else(|| vec!["on_event"])
+                .join(","),
+            if self.exits_at_start {
+                " FAKE_EXIT_AT_START=1"
+            } else {
+                ""
+            },
             example("fake_extension").display()
         )
         .into_bytes();
@@ -303,7 +318,7 @@ impl<'a> Publish<'a> {
     }
 }
 
-fn release(tag: &str, publishes: &[Publish]) -> Release {
+pub(crate) fn release(tag: &str, publishes: &[Publish]) -> Release {
     Release {
         tag: tag.into(),
         assets: publishes.iter().flat_map(Publish::assets).collect(),
@@ -314,7 +329,7 @@ fn release(tag: &str, publishes: &[Publish]) -> Release {
 
 static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-async fn daemon_reading(source: &FakeSource, refusal: Refusal) -> TestDaemon {
+pub(crate) async fn daemon_reading(source: &FakeSource, refusal: Refusal) -> TestDaemon {
     let _env = ENV.lock().await;
     std::env::set_var("PDO_EXTENSION_SOURCE_API", &source.base);
     let daemon =
@@ -325,7 +340,12 @@ async fn daemon_reading(source: &FakeSource, refusal: Refusal) -> TestDaemon {
     daemon
 }
 
-async fn send(daemon: &TestDaemon, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+pub(crate) async fn send(
+    daemon: &TestDaemon,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> (u16, Value) {
     let client = reqwest::Client::new();
     let url = format!("{}{path}", daemon.url());
     let request = match method {
@@ -343,7 +363,7 @@ async fn send(daemon: &TestDaemon, method: &str, path: &str, body: Option<Value>
     (status, response.json().await.unwrap_or(Value::Null))
 }
 
-async fn add_source(daemon: &TestDaemon, repo: &str) -> (u16, Value) {
+pub(crate) async fn add_source(daemon: &TestDaemon, repo: &str) -> (u16, Value) {
     send(
         daemon,
         "POST",
@@ -353,7 +373,7 @@ async fn add_source(daemon: &TestDaemon, repo: &str) -> (u16, Value) {
     .await
 }
 
-fn listing<'a>(market: &'a Value, id: &str) -> &'a Value {
+pub(crate) fn listing<'a>(market: &'a Value, id: &str) -> &'a Value {
     market["extensions"]
         .as_array()
         .unwrap()
@@ -371,7 +391,7 @@ fn versions(listing: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn installed_ids(listed: &Value) -> Vec<String> {
+pub(crate) fn installed_ids(listed: &Value) -> Vec<String> {
     listed
         .as_array()
         .unwrap()
@@ -381,7 +401,7 @@ fn installed_ids(listed: &Value) -> Vec<String> {
         .collect()
 }
 
-fn install_body(source: &str, id: &str, version: &str, confirmed: bool) -> Value {
+pub(crate) fn install_body(source: &str, id: &str, version: &str, confirmed: bool) -> Value {
     json!({"source": source, "id": id, "version": version, "confirmed": confirmed})
 }
 

@@ -11,17 +11,23 @@ import type { SettingsPosition } from "../../settings/components/settingsSurface
 import AddSourceModal from "../../settings/components/sources/AddSourceModal";
 import SourcesPanel from "../../settings/components/sources/SourcesPanel";
 import InstallFromFileModal from "../../settings/components/installed/InstallFromFileModal";
+import RemoveExtensionDialog from "../../settings/components/installed/RemoveExtensionDialog";
 import { refreshSources } from "../api/sources";
-import { listingKey, updatesAvailable, visibleListings, type MarketplaceTab } from "../model/listing";
+import { changingOf, listingKey, updatesAvailable, visibleListings, type MarketplaceTab } from "../model/listing";
 import { useMarketplaceStore } from "../store/marketplaceStore";
 import { useSourcesStore } from "../store/sourcesStore";
 import { useOpenExtensionScreen } from "../store/useOpenExtensionScreen";
 import DetailPane from "./DetailPane";
 import InstallModal from "./InstallModal";
 import ListColumn from "./ListColumn";
+import PurgeDataDialog from "./PurgeDataDialog";
+import { useVersionChange } from "./useVersionChange";
 
 const QUESTIONS: OperationQuestion[] = [
   { resource: "installed_extension", verb: "create" },
+  { resource: "installed_extension", verb: "update" },
+  { resource: "installed_extension", verb: "delete" },
+  { resource: "installed_extension", verb: { action: "purge" } },
   { resource: "extension_source", verb: "create" },
   { resource: "extension_source", verb: { action: "refresh" } },
 ];
@@ -53,7 +59,8 @@ function Surface({ onClose, initialSelection, onOpenSettings }: Omit<Props, "ope
   const { sources, reload: reloadSources, changed } = useSourcesStore();
   const settingsPages = useSettingsPages();
   const screens = useOpenExtensionScreen(onClose);
-  const [create, addSource, refresh] = useRefusals(useMemo(() => QUESTIONS, []), true);
+  const [create, update, remove, purge, addSource, refresh] = useRefusals(useMemo(() => QUESTIONS, []), true);
+  const change = useVersionChange({ hasScreen: screens.hasScreen, open: screens.open });
 
   const initial = listings?.find(
     (l) => l.source === initialSelection?.source && l.id === initialSelection?.id,
@@ -66,6 +73,8 @@ function Surface({ onClose, initialSelection, onOpenSettings }: Omit<Props, "ope
   const [adding, setAdding] = useState(false);
   const [fromFile, setFromFile] = useState(false);
   const [managing, setManaging] = useState(false);
+  const [removing, setRemoving] = useState<ExtensionListing | null>(null);
+  const [purging, setPurging] = useState<ExtensionListing | null>(null);
 
   useEffect(() => {
     void reload();
@@ -90,6 +99,12 @@ function Surface({ onClose, initialSelection, onOpenSettings }: Omit<Props, "ope
       onAction: () => screens.open(extension.id),
     });
   };
+  /** What a row or the detail shows of the version change of `l`. */
+  const stateOf = (l: ExtensionListing) => ({
+    changing: changingOf(l, change.pending[listingKey(l)]),
+    failure: change.refusals[listingKey(l)],
+    onDismiss: () => change.dismiss(listingKey(l)),
+  });
   const readAgain = () =>
     refreshSources().then(
       () => {
@@ -143,7 +158,12 @@ function Surface({ onClose, initialSelection, onOpenSettings }: Omit<Props, "ope
           onManageSources={() => setManaging(true)}
           onReadAgain={() => void readAgain()}
           onInstallFromFile={() => setFromFile(true)}
-          refusals={{ install: create, addSource, refresh }}
+          refusals={{ install: create, update, addSource, refresh }}
+          onUpdate={(l, version) => {
+            setPicked(listingKey(l));
+            change.request(l, version);
+          }}
+          stateOf={stateOf}
           hasSettingsPage={(id) => pageOf(id) !== undefined}
           onOpenSettings={openSettings}
         />
@@ -159,6 +179,11 @@ function Surface({ onClose, initialSelection, onOpenSettings }: Omit<Props, "ope
               }}
               onInstall={() => setInstalling(selected)}
               installRefusal={create}
+              onChangeVersion={(version) => change.request(selected, version)}
+              onRemove={() => setRemoving(selected)}
+              onPurge={() => setPurging(selected)}
+              refusals={{ update, remove, purge }}
+              {...stateOf(selected)}
               hasSettingsPage={pageOf(selected.id) !== undefined}
               onOpenSettings={() => openSettings(selected.id)}
             />
@@ -181,6 +206,29 @@ function Surface({ onClose, initialSelection, onOpenSettings }: Omit<Props, "ope
           onAdded={(source) => {
             toast(source.error ? `${source.repo} added, but it could not be read.` : `${source.repo} added.`, source.error ? "error" : "success");
             void changed();
+          }}
+        />
+      )}
+      {change.dialog}
+      {removing && (
+        <RemoveExtensionDialog
+          extension={{ id: removing.id, name: removing.name, answers_rights: removing.installed?.answers_rights }}
+          onClose={() => setRemoving(null)}
+          onRemoved={() => {
+            void reload();
+            toast(`${removing.name} removed. Its data is kept.`, "success");
+          }}
+        />
+      )}
+      {purging?.kept_data && (
+        <PurgeDataDialog
+          id={purging.id}
+          name={purging.name}
+          kept={purging.kept_data}
+          onClose={() => setPurging(null)}
+          onPurged={() => {
+            void reload();
+            toast(`${purging.name}'s data is deleted.`, "success");
           }}
         />
       )}

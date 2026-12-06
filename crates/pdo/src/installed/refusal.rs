@@ -29,6 +29,17 @@ pub enum Refusal {
     Compiled(String),
     /// The daemon's own files could not be read or written.
     Disk(String),
+    /// The new version was refused (what it declares, its handshake or its
+    /// start); the previous one runs.
+    UpdateRefused(String),
+    /// The extension is installed: its data cannot be purged.
+    StillInstalled(String),
+    /// No data folder is kept for this id.
+    NoData(String),
+    /// The gesture changes what an extension that answers authorization or
+    /// identity decides, or may lose content: it needs the Administrator's
+    /// confirmation first.
+    Consequences(Vec<String>),
 }
 
 impl Refusal {
@@ -45,6 +56,10 @@ impl Refusal {
             Refusal::UnknownId(_) => "extension_not_installed",
             Refusal::Compiled(_) => "compiled_extension",
             Refusal::Disk(_) => "disk_error",
+            Refusal::UpdateRefused(_) => "update_refused",
+            Refusal::StillInstalled(_) => "extension_installed",
+            Refusal::NoData(_) => "no_data_kept",
+            Refusal::Consequences(_) => "consequences_to_confirm",
         }
     }
 }
@@ -86,7 +101,14 @@ impl fmt::Display for Refusal {
                 "`{id}` is compiled into this PDO: it is not an installed extension and cannot be \
                  removed or restarted"
             ),
-            Refusal::Disk(why) => write!(f, "{why}"),
+            Refusal::Disk(why) | Refusal::UpdateRefused(why) => write!(f, "{why}"),
+            Refusal::StillInstalled(id) => {
+                write!(f, "`{id}` is installed: remove it before purging its data")
+            }
+            Refusal::NoData(id) => write!(f, "no data is kept for `{id}`"),
+            Refusal::Consequences(what) => {
+                write!(f, "needs your confirmation first: {}", what.join(" "))
+            }
         }
     }
 }

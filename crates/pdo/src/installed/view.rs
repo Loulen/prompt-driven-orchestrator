@@ -67,4 +67,26 @@ pub struct ExtensionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub restart: Option<RestartView>,
+    /// The folder of its data, which a removal keeps (installed extensions).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub data_dir: Option<String>,
+    /// It declares the hooks that decide who is who or who may do what
+    /// (`identify`, `admit`, `authorize`): replacing or removing it changes
+    /// what those requests answer, so the screen asks first.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub answers_rights: bool,
+}
+
+/// The data folder a removed extension left, which an install finds again and
+/// a purge deletes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct KeptData {
+    /// The folder, as the daemon's machine names it.
+    pub path: String,
+    /// What the files under it weigh.
+    #[ts(type = "number")]
+    pub bytes: u64,
 }

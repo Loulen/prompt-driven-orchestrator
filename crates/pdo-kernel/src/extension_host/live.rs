@@ -56,6 +56,52 @@ impl Extensions {
         Ok(())
     }
 
+    /// Put `extension` in the place of the registered extension of the same id
+    /// (an extension updated), in one step: there is no moment when the id is
+    /// unregistered, so an extension that answers `authorize` never leaves a
+    /// gap. Its manifest is checked like an added one's. `Ok(false)`: no
+    /// extension has that id, nothing changed. Announces `extensions_changed`.
+    pub fn replace(&self, extension: Box<dyn Extension>) -> Result<bool, RegistrationError> {
+        let extension: Arc<dyn Extension> = Arc::from(extension);
+        let manifest = extension.manifest();
+        let registered = Arc::new(Registered {
+            delivery: Delivery::start(manifest.id.clone(), extension.clone()),
+            manifest,
+            extension,
+        });
+        let replaced = self.registry.change(|list| {
+            let Some(position) = list
+                .iter()
+                .position(|r| r.manifest.id == registered.manifest.id)
+            else {
+                return Ok(false);
+            };
+            let mut manifests: Vec<&Manifest> = list
+                .iter()
+                .filter(|r| r.manifest.id != registered.manifest.id)
+                .map(|r| &r.manifest)
+                .collect();
+            manifests.push(&registered.manifest);
+            check_manifests(manifests)?;
+            list[position] = registered.clone();
+            Ok::<bool, RegistrationError>(true)
+        })?;
+        if !replaced {
+            return Ok(false);
+        }
+        tracing::info!(
+            "extension `{}` replaced by version {} (extension API {})",
+            registered.manifest.id,
+            registered.manifest.version,
+            registered.manifest.api_version
+        );
+        if let Some(data_root) = self.registry.data_root.get() {
+            self.start_one(&registered, data_root);
+        }
+        self.broadcast(extensions_changed());
+        Ok(true)
+    }
+
     /// Take extension `id` out of the registry (an extension removed): it
     /// answers nothing from now on and stops receiving events. `false` when
     /// no extension has that id. Announces `extensions_changed` on the bus.
@@ -116,6 +162,7 @@ mod tests {
     #[derive(Clone)]
     struct Live {
         id: &'static str,
+        version: &'static str,
         refuses: bool,
         started_in: Arc<Mutex<Vec<PathBuf>>>,
         seen: Arc<Mutex<Vec<Value>>>,
@@ -125,6 +172,7 @@ mod tests {
         fn new(id: &'static str) -> Self {
             Self {
                 id,
+                version: "1.0.0",
                 refuses: false,
                 started_in: Arc::default(),
                 seen: Arc::default(),
@@ -134,7 +182,7 @@ mod tests {
 
     impl Extension for Live {
         fn manifest(&self) -> Manifest {
-            Manifest::new(self.id, self.id, "1.0.0")
+            Manifest::new(self.id, self.id, self.version)
         }
         fn start(&self, context: &ExtensionContext) {
             self.started_in
@@ -262,6 +310,45 @@ mod tests {
             .authorize(&crate::Actor::LocalOperator, &operation)
             .is_allowed());
         assert!(extensions.allows_everything());
+    }
+
+    #[tokio::test]
+    async fn a_replaced_extension_takes_the_place_of_the_old_one_in_one_step() {
+        let root = tempfile::tempdir().unwrap();
+        let extensions = Extensions::register(vec![]).unwrap();
+        let bus = started(&extensions, root.path());
+        let mut strict = Live::new("strict");
+        strict.refuses = true;
+        extensions.add(Box::new(strict)).unwrap();
+        let mut events = bus.subscribe();
+        let mut next = Live::new("strict");
+        next.version = "2.0.0";
+        next.refuses = true;
+        let next_seen = next.clone();
+
+        assert_eq!(extensions.replace(Box::new(next)), Ok(true));
+
+        let versions: Vec<_> = extensions.iter().map(|(m, _)| m.version).collect();
+        assert_eq!(versions, ["2.0.0"], "one extension, the new version");
+        let operation = crate::Operation::new(crate::ResourceKind::Run, crate::Verb::Create);
+        assert!(
+            !extensions
+                .authorize(&crate::Actor::LocalOperator, &operation)
+                .is_allowed(),
+            "the new one answers"
+        );
+        assert_eq!(
+            *next_seen.started_in.lock().unwrap(),
+            [root.path().join("strict")]
+        );
+        assert_eq!(events.recv().await.unwrap()["type"], EXTENSIONS_CHANGED);
+    }
+
+    #[tokio::test]
+    async fn replacing_an_extension_nobody_registered_changes_nothing() {
+        let extensions = Extensions::register(vec![]).unwrap();
+        assert_eq!(extensions.replace(Box::new(Live::new("ghost"))), Ok(false));
+        assert_eq!(extensions.len(), 0);
     }
 
     #[tokio::test]

@@ -221,3 +221,31 @@ Marketplace n'en dit rien.
   Projet sur la Ressource `extension_source` ; installer est le `create` de `installed_extension`.
   Les lectures restent ouvertes.
 - **Retirer une Source** garde ses extensions installées en marche : elles passent à « No Source ».
+
+## Changer de version, retirer, purger (CORE-457)
+
+Une mise à jour vérifie avant de remplacer. Le nouvel exécutable est téléchargé, comparé au manifeste
+(taille, SHA-256), lancé et interrogé à son handshake **pendant que l'ancien tourne** : id, nom,
+version, contrat et hooks doivent être ceux que la Release a publiés. Un échec à ce stade ne touche à
+rien. Ensuite seulement l'ancien process s'arrête (les hooks rendent leur réponse neutre, donc
+`authorize` refuse, le temps de l'échange), le nouveau démarre sur **le même dossier de données**, et
+l'entrée du registre change de place en une seule étape (`Extensions::replace`) : l'id n'est jamais
+désenregistré, une Extension de droits ne laisse donc aucun trou. Si le nouveau ne démarre pas, l'ancien
+est relancé et la raison est montrée.
+
+- **Versions sur le disque.** Chaque version vit dans `<id>/<version>/` ; la précédente reste après un
+  échange. Choisir une version déjà sur le disque ne télécharge rien, même quand la Source est
+  injoignable. Retirer l'Extension efface ses exécutables, jamais son dossier de données.
+- **Retour arrière.** Toute version publiée peut être choisie, une version plus ancienne comprise ; le
+  serveur exige la confirmation (`consequences_to_confirm`) parce que le contenu écrit par la version
+  plus récente peut ne pas se relire.
+- **Extension qui répond à l'identité ou à l'Autorisation.** Elle est reconnue à ses hooks déclarés
+  (`identify`, `admit`, `authorize`), pas à ses Pouvoirs déclarés en clair, que le core ne lit pas.
+  Une Extension qui ne déclare aucun hook reçoit tous les hooks sans être dite « de droits ». La mise à
+  jour, le retour arrière et le retrait de celle-là demandent toujours une confirmation qui nomme la
+  conséquence. Elle n'est jamais refusée de s'échanger ou de se retirer elle-même.
+- **Purge.** Supprimer le dossier de données d'une Extension retirée est une Opération à part (`purge`),
+  refusée tant que l'Extension est installée ou compilée. L'écran et la CLI (`--yes`) la confirment en
+  nommant le dossier et son poids.
+- **Fenêtre de l'interface.** L'URL du bundle d'UI porte la version (`?v=`) : un module ES est mis en
+  cache par URL, sans cela l'écran d'une Extension mise à jour garderait l'ancien code.

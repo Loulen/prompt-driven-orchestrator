@@ -35,14 +35,10 @@ impl Marketplace {
                 continue;
             };
             for (id, versions) in &catalogue.extensions {
-                extensions.push(listing_of(
-                    &record.repo,
-                    id,
-                    versions,
-                    catalogue,
-                    &instance,
-                    &installed,
-                ));
+                let mut listing =
+                    listing_of(&record.repo, id, versions, catalogue, &instance, &installed);
+                self.decorate(&mut listing);
+                extensions.push(listing);
             }
         }
         extensions.sort_by(|a, b| {
@@ -52,6 +48,21 @@ impl Marketplace {
                 .then_with(|| a.source.cmp(&b.source))
         });
         Ok(MarketplaceView { extensions })
+    }
+
+    /// What only this instance knows of a listing: the versions it holds, a
+    /// change in progress, the data a removed extension left.
+    fn decorate(&self, listing: &mut ExtensionListing) {
+        match &mut listing.installed {
+            Some(installed) => {
+                installed.updating = self.updating().get(&listing.id).cloned();
+                let on_disk = self.supervisor.versions_on_disk(&listing.id);
+                for version in &mut listing.versions {
+                    version.on_disk = on_disk.contains(&version.version);
+                }
+            }
+            None => listing.kept_data = self.supervisor.kept_data(&listing.id),
+        }
     }
 
     pub(super) fn published(
@@ -140,6 +151,7 @@ fn listing_of(
                 incompatibility: problem,
                 capabilities: p.manifest.capabilities.clone(),
                 hooks: p.manifest.hooks.clone(),
+                on_disk: false,
             }
         })
         .collect();
@@ -149,6 +161,8 @@ fn listing_of(
         .map(|e| InstalledView {
             version: e.version.clone(),
             state: e.state,
+            answers_rights: e.answers_rights,
+            updating: None,
             update_available: views
                 .iter()
                 .find(|v| v.compatible)
@@ -172,5 +186,6 @@ fn listing_of(
             })
             .collect(),
         installed,
+        kept_data: None,
     }
 }

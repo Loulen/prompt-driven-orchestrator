@@ -709,7 +709,17 @@
     font-weight: var(--w-medium);
   }
   .set-iext__version {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-3);
     font-family: var(--font-code);
+  }
+  .set-iext__changing {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-2);
+    color: var(--text-2);
+    font-size: var(--fs-sm);
   }
   .set-iext__state {
     display: inline-flex;
@@ -732,6 +742,7 @@
   }
   .set-iext__acts {
     display: inline-flex;
+    align-items: center;
     justify-content: flex-end;
     gap: var(--g-1);
   }

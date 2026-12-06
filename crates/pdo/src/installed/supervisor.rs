@@ -37,6 +37,8 @@ pub(super) const RESERVED_IDS: &[&str] = &[
     "restart",
     "source",
     "available",
+    "update",
+    "purge",
 ];
 
 /// What the relay needs to reach a running extension.
@@ -73,6 +75,8 @@ pub struct ExtensionSupervisor {
     /// Where the skills of an installed extension go, once the daemon wired
     /// its contexts.
     skills: OnceLock<Arc<dyn SkillBank>>,
+    /// One change of version at a time.
+    pub(super) swaps: tokio::sync::Mutex<()>,
 }
 
 /// What a started process told the daemon.
@@ -94,6 +98,7 @@ impl ExtensionSupervisor {
             next_socket: AtomicU64::new(0),
             policy: RestartPolicy::from_env(),
             skills: OnceLock::new(),
+            swaps: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -231,9 +236,18 @@ impl ExtensionSupervisor {
                 source: "PDO".to_string(),
                 pid: None,
                 restart: None,
+                data_dir: None,
+                answers_rights: false,
             })
             .collect();
-        views.extend(entries.iter().map(Entry::view));
+        views.extend(entries.iter().map(|entry| {
+            let mut view = entry.view();
+            view.data_dir = self
+                .paths()
+                .ok()
+                .map(|paths| paths.data_root.join(&entry.id).display().to_string());
+            view
+        }));
         views
     }
 

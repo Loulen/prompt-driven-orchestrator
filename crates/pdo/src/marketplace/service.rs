@@ -13,7 +13,7 @@ use super::catalogue::{current_target, Catalogue, ManifestBytes};
 use super::error::MarketError;
 use super::github::{GithubClient, ReadError, Release, Token};
 use super::sources::{parse_repo, SourceRecord, SourceStore};
-use super::view::{SourceAccess, SourceView};
+use super::view::{SourceAccess, SourceView, UpdatingView};
 
 /// The largest manifest a Release may carry.
 const LARGEST_MANIFEST: u64 = 1 << 20;
@@ -32,6 +32,8 @@ pub struct Marketplace {
     pub(super) changes: tokio::sync::Mutex<()>,
     pub(super) reads: Mutex<BTreeMap<String, Arc<Read>>>,
     pub(super) target: Option<&'static str>,
+    /// The changes of version in progress, by extension id.
+    pub(super) updating: Mutex<BTreeMap<String, UpdatingView>>,
 }
 
 impl Marketplace {
@@ -43,6 +45,7 @@ impl Marketplace {
             changes: tokio::sync::Mutex::new(()),
             reads: Mutex::default(),
             target: current_target(),
+            updating: Mutex::default(),
         }
     }
 

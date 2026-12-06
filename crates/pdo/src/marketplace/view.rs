@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::installed::ExtensionState;
+use crate::installed::{ExtensionState, KeptData};
 
 /// How a Source is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -83,6 +83,11 @@ pub struct VersionView {
     /// The Pouvoirs déclarés (« Capabilities » on screen).
     pub capabilities: Vec<String>,
     pub hooks: Vec<String>,
+    /// The instance still holds this version's executable (it ran before):
+    /// choosing it needs no download.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub on_disk: bool,
 }
 
 /// An extension published by the same repository.
@@ -93,12 +98,39 @@ pub struct SiblingView {
     pub name: String,
 }
 
+/// Where a change of version stands, for the row and the button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum UpdatePhase {
+    /// The new version is being downloaded and checked.
+    Downloading,
+    /// It is downloaded: the old process stops, the new one starts.
+    Starting,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct UpdatingView {
+    pub version: String,
+    pub phase: UpdatePhase,
+}
+
 /// What of a listed extension is installed on this instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct InstalledView {
     pub version: String,
     pub state: ExtensionState,
+    /// It declares the hooks that answer authorization or identity: replacing
+    /// or removing it asks for a confirmation that says so.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub answers_rights: bool,
+    /// A change of version in progress.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub updating: Option<UpdatingView>,
     /// A newer compatible version the Source publishes.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -125,6 +157,11 @@ pub struct ExtensionListing {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub installed: Option<InstalledView>,
+    /// Not installed, but the data folder a previous install left is still
+    /// there: installing finds it again, a purge deletes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kept_data: Option<KeptData>,
 }
 
 /// Everything the Sources publish. A Source that cannot be read is absent
@@ -171,6 +208,21 @@ pub struct InstallRequest {
     pub version: String,
     /// The Administrator saw the Capabilities and confirms. Without it the
     /// install is refused with them.
+    #[serde(default)]
+    pub confirmed: bool,
+}
+
+/// Run another version of an installed extension: an update, or any published
+/// version, an older one included.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export)]
+pub struct SwitchRequest {
+    pub source: String,
+    pub id: String,
+    pub version: String,
+    /// The Administrator saw the consequences (a roll back, an extension that
+    /// answers authorization or identity) and confirms. Without it the change
+    /// is refused with them when there are any.
     #[serde(default)]
     pub confirmed: bool,
 }

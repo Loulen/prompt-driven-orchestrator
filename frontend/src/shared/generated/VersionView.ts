@@ -20,4 +20,9 @@ contract: string, compatible: boolean, incompatibility?: Incompatibility,
 /**
  * The Pouvoirs déclarés (« Capabilities » on screen).
  */
-capabilities: Array<string>, hooks: Array<string>, };
+capabilities: Array<string>, hooks: Array<string>, 
+/**
+ * The instance still holds this version's executable (it ran before):
+ * choosing it needs no download.
+ */
+on_disk?: boolean, };

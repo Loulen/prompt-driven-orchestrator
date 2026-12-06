@@ -40,6 +40,7 @@ mod restart;
 mod skill_bank;
 mod store;
 mod supervisor;
+mod swap;
 mod view;
 mod wire;
 
@@ -48,4 +49,5 @@ pub use release::{is_reserved_id, Declared};
 pub(crate) use skill_bank::seed_provided;
 pub use skill_bank::SqliteSkillBank;
 pub use supervisor::ExtensionSupervisor;
-pub(crate) use view::{ExtensionKind, ExtensionState, ExtensionView};
+pub use swap::Candidate;
+pub(crate) use view::{ExtensionKind, ExtensionState, ExtensionView, KeptData};

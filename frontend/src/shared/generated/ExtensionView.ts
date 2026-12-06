@@ -24,4 +24,14 @@ pid?: number,
  * The crashes the process had, while it is restarted or after the daemon
  * gave up.
  */
-restart?: RestartView, };
+restart?: RestartView, 
+/**
+ * The folder of its data, which a removal keeps (installed extensions).
+ */
+data_dir?: string, 
+/**
+ * It declares the hooks that decide who is who or who may do what
+ * (`identify`, `admit`, `authorize`): replacing or removing it changes
+ * what those requests answer, so the screen asks first.
+ */
+answers_rights?: boolean, };

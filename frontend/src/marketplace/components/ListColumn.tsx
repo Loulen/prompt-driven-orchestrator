@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import { FileUp, FolderGit2, MoreHorizontal, Plus, RefreshCw, Search, Store } from "lucide-react";
 import type { ExtensionListing } from "../../shared/generated/ExtensionListing";
 import { EmptyState, IconButton, Menu, Segmented, TextInput } from "../../shared/ui/kit";
-import { listingKey, type MarketplaceTab } from "../model/listing";
+import { listingKey, type Changing, type MarketplaceTab } from "../model/listing";
+import type { VersionRefusal } from "../store/versionChangeStore";
 import ListRow from "./ListRow";
 
 /** What the list column asks of its surface. */
@@ -20,13 +21,16 @@ export interface ListColumnProps {
   selectedKey: string | null;
   onSelect: (listing: ExtensionListing) => void;
   onInstall: (listing: ExtensionListing) => void;
+  onUpdate: (listing: ExtensionListing, version: string) => void;
+  /** The change of version in flight, its refusal and the dismissal of it, of one listing. */
+  stateOf: (listing: ExtensionListing) => { changing: Changing | null; failure?: VersionRefusal; onDismiss: () => void };
   sourceCount: number;
   onAddSource: () => void;
   onManageSources: () => void;
   onReadAgain: () => void;
   onInstallFromFile: () => void;
   /** The refusals of the gestures the column offers. */
-  refusals: { install?: string; addSource?: string; refresh?: string };
+  refusals: { install?: string; update?: string; addSource?: string; refresh?: string };
   hasSettingsPage: (id: string) => boolean;
   onOpenSettings: (id: string) => void;
 }
@@ -115,6 +119,9 @@ export default function ListColumn(props: ListColumnProps) {
               onSelect={() => props.onSelect(listing)}
               onInstall={() => props.onInstall(listing)}
               installRefusal={refusals.install}
+              onUpdate={(version) => props.onUpdate(listing, version)}
+              updateRefusal={refusals.update}
+              {...props.stateOf(listing)}
               hasSettingsPage={props.hasSettingsPage(listing.id)}
               onOpenSettings={() => props.onOpenSettings(listing.id)}
             />

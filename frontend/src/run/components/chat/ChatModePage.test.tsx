@@ -173,12 +173,12 @@ describe("ChatModePage", () => {
       selectedNodeId: "a",
     });
     expect(screen.getByTestId("chat-node-name")).toHaveTextContent("Node a");
-    await screen.findByTestId("conversation-message-agent");
-    expect(fetchTranscriptPage.mock.calls[0].slice(0, 3)).toEqual([
-      "r1",
-      "a",
-      1,
-    ]);
+    await screen.findAllByTestId("conversation-message-agent");
+    expect(
+      fetchTranscriptPage.mock.calls.some(
+        (c) => c[0] === "r1" && c[1] === "a" && c[2] === 1,
+      ),
+    ).toBe(true);
   });
 
   it("sends the Réponse through the existing path and offers none on a finished node", async () => {

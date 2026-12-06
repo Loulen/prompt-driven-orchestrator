@@ -283,6 +283,9 @@ mod extension_hook_cost;
 #[path = "extension_installed_failure.rs"]
 mod extension_installed_failure;
 
+#[path = "marketplace.rs"]
+mod marketplace;
+
 // CORE-5: the reads (Runs, `/ws`, Projets, the disk) and the question of
 // authorization, with the measure of `GET /runs` over 500 Runs.
 #[path = "extension_reads.rs"]

@@ -75,6 +75,7 @@ export default function SettingsSurface({
   onSaved,
   initialPosition,
   onOpenStats,
+  onOpenMarketplace,
   onOpenChangelog,
   onRequestUpdate,
   onStartTour,
@@ -350,7 +351,7 @@ export default function SettingsSurface({
             ))}
               {!inSearch && (
                 <ExtensionPanels active={shownCategory === EXTENSIONS} navSlot={navSlot}
-                  onOpenPage={selectCategory} onOpenScreen={requestClose} />
+                  onOpenPage={selectCategory} onOpenScreen={requestClose} onOpenMarketplace={onOpenMarketplace} />
               )}
               {!inSearch && extensionPages.content}
               {inSearch && found.sections === 0 && (

@@ -220,3 +220,32 @@ trop ancien.
   kit, module partagé) a reçu un `feat` ou un commit cassant sans que le numéro ait bougé, sauf
   trailer `Contract: unchanged (<raison>)`. Il juge des commits, pas du sens : un `fix` qui change un
   comportement n'est attrapé que par l'extension figée.
+
+## Les Sources et l'installation (CORE-456)
+
+Une Source est un dépôt GitHub, public ou privé. Le daemon lit ses 30 dernières Releases publiées,
+puis les manifestes qu'elles portent. Un manifeste qui ne tient pas est un problème de cette
+Release, montré sur la Source ; le reste de la Source et les autres Sources restent listés. Une
+Source illisible (injoignable, jeton refusé, dépôt inconnu) montre son erreur dans Settings, et le
+Marketplace n'en dit rien.
+
+- **Jeton.** Le jeton d'une Source privée est gardé dans `.pdo/extension-sources/tokens.json`
+  (mode 0600), à part de la liste des Sources. Aucune réponse de l'API ne le renvoie, aucun journal
+  ne l'écrit (le type qui le porte s'imprime vide) ; le remplacer relit la Source. Une Source
+  publique télécharge par l'adresse publique des assets, qui ne consomme pas le quota de l'API ;
+  une Source privée par l'API, avec le jeton.
+- **Vérifier avant d'exécuter.** Le téléchargement est comparé au SHA-256 du manifeste, à sa taille
+  si le manifeste la donne et à celle que GitHub annonce pour l'asset : une différence n'installe
+  rien. Une fois lancé, l'exécutable doit déclarer au handshake ce que le manifeste a publié (id,
+  nom, version, contrat, hooks) : sinon l'installation est refusée et le dossier d'attente est
+  supprimé.
+- **Compatibilité.** Première forme : l'id n'est ni une extension compilée ni un mot de `pdo ext`,
+  le contrat est un que ce core implémente, l'exécutable de la plateforme existe. CORE-458 fixe les
+  règles du numéro de contrat.
+- **Confirmation.** Les Pouvoirs déclarés s'affichent avant l'installation. L'écran demande la
+  confirmation dans la fenêtre d'installation, la CLI exige `--accept-capabilities` et le serveur
+  refuse sans `confirmed` (`422`, avec la liste à montrer).
+- **Droits.** Ajouter, retirer, relire une Source et remplacer son jeton sont des Opérations hors
+  Projet sur la Ressource `extension_source` ; installer est le `create` de `installed_extension`.
+  Les lectures restent ouvertes.
+- **Retirer une Source** garde ses extensions installées en marche : elles passent à « No Source ».

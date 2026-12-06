@@ -86,15 +86,17 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 libc = "0.2"
 uuid.workspace = true
+# The Marketplace (`marketplace/`): the digest a download is checked against,
+# and the reads of several Sources at once.
+sha2.workspace = true
+futures-util = "0.3"
 
 [dev-dependencies]
 # The kit the example test extension is built through (CORE-452).
 pdo-extension-kit.workspace = true
 serde_yaml.workspace = true
 chrono.workspace = true
-sha2.workspace = true
 zip = { version = "2", default-features = false, features = ["deflate"] }
-futures-util = "0.3"
 tokio-tungstenite = "0.26"
 tower = { version = "0.5", features = ["util"] }
 pretty_assertions.workspace = true

@@ -1,4 +1,5 @@
 import SettingsSurface from "../settings/components/SettingsSurface";
+import MarketplaceSurface from "../marketplace/components/MarketplaceSurface";
 import StatsModal from "../stats/components/StatsModal";
 import type { useSurfaces } from "./useSurfaces";
 import type { ProjectsSource } from "../settings/components/settingsSurface/ProjectsSections";
@@ -18,7 +19,7 @@ interface Props {
   entities: AppearanceEntities;
 }
 
-/** Settings and Stats (#690), opened under the top bar (CORE-183), one open at a time. */
+/** Settings, Stats (#690) and the Marketplace (CORE-456), opened under the top bar (CORE-183), one open at a time. */
 export default function AppSurfaces({
   surfaces,
   liveSessions,
@@ -47,6 +48,7 @@ export default function AppSurfaces({
         onSaved={onSessionsSaved}
         initialPosition={surfaces.settingsEntry.position}
         onOpenStats={surfaces.openStats}
+        onOpenMarketplace={surfaces.openMarketplace}
         // « What's new » and « Update » leave Settings first, through its draft
         // guard (the surface closes, then calls them): their modals open over the
         // app (`UpdateModals`, mounted after this), never under it.
@@ -56,6 +58,14 @@ export default function AppSurfaces({
         onStartFullTour={onStartFullTour}
         projects={projects}
         entities={entities}
+      />
+      <MarketplaceSurface
+        // #717: sibling keys must never collide.
+        key={"marketplace-" + surfaces.marketplaceEntry.key}
+        open={surfaces.marketplaceOpen}
+        onClose={() => surfaces.setMarketplaceOpen(false)}
+        initialSelection={surfaces.marketplaceEntry.selection}
+        onOpenSettings={surfaces.openSettings}
       />
       <StatsModal
         // #717: see the SettingsSurface key above — sibling keys must never collide.

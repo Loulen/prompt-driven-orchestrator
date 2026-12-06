@@ -24,6 +24,7 @@ use crate::contexts::{self, ContextResources};
 use crate::extensions;
 use crate::identify::with_identify;
 use crate::installed::{self, ExtensionSupervisor};
+use crate::marketplace::{self, Marketplace};
 
 /// How to start a daemon.
 pub struct Config {
@@ -306,9 +307,12 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
     // the boot that starts the ones of the previous run again.
     let supervisor = Arc::new(ExtensionSupervisor::new(extensions.clone()));
     let booted = supervisor.clone();
+    let market = Arc::new(Marketplace::from_env(supervisor.clone()));
+    let market_booted = market.clone();
     RouterLayer::new(move |router| {
         let router = extensions::mount(router, &extensions, &supervisor);
         let router = router.merge(installed::http::router(host.clone(), supervisor.clone()));
+        let router = router.merge(marketplace::http::router(host.clone(), market.clone()));
         let router = match &inner {
             Some(inner) => inner.apply(router),
             None => router,
@@ -331,6 +335,7 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
             extensions_data_root(&resources),
             extension_bin_root_of(resources.home_root.as_deref(), &resources.repo_root),
         );
+        market_booted.boot(resources.home_root.as_deref(), &resources.repo_root);
         // API 0.11: an extension's `Host::project_name` reads the names the
         // workspace context keeps current.
         started.serve_project_names(resources.project_names.clone());

@@ -87,6 +87,12 @@ export default defineConfig({
       // and `POST …/restart` on one). Same trap: without it a dev GET answers
       // the SPA and the Installed list stays empty.
       '/installed-extensions': daemonTarget,
+      // The Marketplace: the Sources d'extensions (`/extension-sources`, its
+      // token and refresh on one) and what they publish (`/marketplace`, its
+      // `readme` and `install`). Same trap: without them the Marketplace and
+      // Settings › Sources read the SPA shell and stay empty.
+      '/extension-sources': daemonTarget,
+      '/marketplace': daemonTarget,
       // 0.8: who the UI is (`GET /actors/me`) and the Actors' display names
       // (`POST /actors/display`). Same trap: without it the sign-in gate reads
       // the SPA shell and never redirects.

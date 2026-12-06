@@ -22,6 +22,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   field left empty is flagged before anything is sent; a form already answered is not sent twice.
   New seams: the `Form` component of the catalogue and `formReplyText` / `formErrors` in
   `run/model/formReply.ts`.
+- Every agent node now receives a short, locked "pdo-components" skill (badge "Built in"):
+  it teaches the `openui` syntax and asks the agent to also publish each component as a live
+  artifact, a Markdown file in `live/` holding the same block. Guidance only, never required.
+- A live artifact that holds an `openui` block renders as the component, in the Mode Chat thread
+  and in the artifact viewer of the Canvas view, with no "injected" label in its header.
 
 ## 2.122.0
 

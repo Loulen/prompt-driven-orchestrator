@@ -171,6 +171,12 @@ pub(super) async fn skills(
         for missing in &resolved.missing {
             warn_missing_skill_once(run_id, missing);
         }
+        // CORE-467: the skills PDO delivers to every agent node, no opt-in.
+        let resolved = pdo_skill::domain::selection::with_always_delivered(
+            resolved,
+            pdo_skill::domain::seed::ALWAYS_DELIVERED,
+            &bank,
+        );
         Some(resolved)
     };
     resolved_skills

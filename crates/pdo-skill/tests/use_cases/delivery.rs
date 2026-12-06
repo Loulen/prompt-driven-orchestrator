@@ -98,7 +98,12 @@ async fn the_managed_skills_go_to_a_folder_outside_any_run_and_no_other() {
     delivered.sort();
     assert_eq!(
         delivered,
-        vec!["pdo-interactive", "pdo-orchestrate", "test-cli"],
+        vec![
+            "pdo-components",
+            "pdo-interactive",
+            "pdo-orchestrate",
+            "test-cli"
+        ],
         "the core's and the extension's, never a skill of the person's"
     );
     let folders = f.delivery.folder_deliveries.lock().unwrap().clone();

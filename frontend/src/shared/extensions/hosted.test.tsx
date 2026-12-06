@@ -222,7 +222,7 @@ describe("the shared module @pdo/extension-ui", () => {
     expect(banner).toHaveTextContent(
       `The interface of the extension Extension a was not loaded: it was built for the extension UI module ${UI_MODULE_MAJOR + 1}, and the app runs version ${UI_MODULE_MAJOR}.`,
     );
-    await waitFor(() => expect(loader).toHaveBeenCalledWith("/ext/b/ui.js"));
+    await waitFor(() => expect(loader).toHaveBeenCalledWith("/ext/b/ui.js", "1.0.0"));
     expect(loader).not.toHaveBeenCalledWith("/ext/a/ui.js");
   });
 });

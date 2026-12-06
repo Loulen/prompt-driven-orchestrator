@@ -60,6 +60,29 @@ pub(super) fn pick<'a>(
     }
 }
 
+/// The listing of the installed extension `id`: the one of `source` when named,
+/// else the only one an installed extension comes from.
+pub(super) fn pick_installed<'a>(
+    body: &'a Value,
+    id: &str,
+    source: Option<&str>,
+) -> Result<&'a Value, String> {
+    let installed: Vec<&Value> = body["extensions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|l| l["id"] == id && l["installed"].is_object())
+        .filter(|l| source.is_none_or(|s| l["source"] == s))
+        .collect();
+    match installed.as_slice() {
+        [one] => Ok(one),
+        [] => Err(format!(
+            "`{id}` is not installed from a Source (`pdo ext list` shows what is installed)"
+        )),
+        _ => Err(format!("name the Source of `{id}` with `--source`")),
+    }
+}
+
 /// The version asked for, else the newest that fits this instance.
 pub(super) fn choose_version(listing: &Value, wanted: Option<&str>) -> Result<String, String> {
     let versions = listing["versions"].as_array().cloned().unwrap_or_default();
@@ -109,6 +132,20 @@ mod tests {
         assert!(pick(&body, "demo", None).unwrap_err().contains("--source"));
         assert!(pick(&body, "demo", Some("acme/tools")).is_ok());
         assert!(pick(&body, "nope", None).is_err());
+    }
+
+    #[test]
+    fn the_installed_listing_is_the_one_an_update_is_about() {
+        let body = json!({"extensions": [
+            {"id": "demo", "source": "acme/tools", "installed": {"version": "1.0.0"}, "versions": []},
+            {"id": "demo", "source": "acme/other", "versions": []}
+        ]});
+        assert_eq!(
+            pick_installed(&body, "demo", None).unwrap()["source"],
+            "acme/tools"
+        );
+        assert!(pick_installed(&body, "demo", Some("acme/other")).is_err());
+        assert!(pick_installed(&body, "nope", None).is_err());
     }
 
     #[test]

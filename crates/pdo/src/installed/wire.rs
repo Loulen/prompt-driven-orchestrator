@@ -75,10 +75,28 @@ pub(super) async fn handshake(
             Ok(Err(Asked::NotYet(_))) if Instant::now() < limit => {
                 tokio::time::sleep(Duration::from_millis(40)).await
             }
-            Ok(Err(Asked::NotYet(why))) => return Err(format!("{}: {why}", silent())),
-            Ok(Err(Asked::Refused(why))) => return Err(why),
+            Ok(Err(Asked::NotYet(why))) => {
+                let why = format!("{}: {why}", silent());
+                return Err(explain_exit(process, "before answering", why).await);
+            }
+            Ok(Err(Asked::Refused(why))) => {
+                return Err(explain_exit(process, "before answering", why).await)
+            }
         }
     }
+}
+
+/// `why`, unless the process ended meanwhile: a process that dies while it is
+/// being asked shows as a dropped connection, and the useful news is that it
+/// exited. The exit may take a moment to be seen.
+async fn explain_exit(process: &mut Process, when: &str, why: String) -> String {
+    for _ in 0..5 {
+        if let Some(status) = process.exited() {
+            return format!("the executable exited ({status}) {when}");
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    why
 }
 
 enum Asked {
@@ -118,7 +136,11 @@ async fn ask(target: &Target) -> Result<Handshake, Asked> {
 }
 
 /// Tell the extension to start, with its data folder.
-pub(super) async fn start(target: &Target, data_dir: &Path) -> Result<(), Refusal> {
+pub(super) async fn start(
+    target: &Target,
+    process: &mut Process,
+    data_dir: &Path,
+) -> Result<(), Refusal> {
     let body = serde_json::to_vec(&StartRequest {
         data_dir: data_dir.display().to_string(),
     })
@@ -130,9 +152,13 @@ pub(super) async fn start(target: &Target, data_dir: &Path) -> Result<(), Refusa
         .header("content-type", "application/json")
         .body(Body::from(body))
         .map_err(|e| Refusal::Handshake(e.to_string()))?;
-    let response = channel::send(&target.socket, request)
-        .await
-        .map_err(|e| Refusal::Handshake(format!("{e:#}")))?;
+    let response = match channel::send(&target.socket, request).await {
+        Ok(response) => response,
+        Err(e) => {
+            let why = explain_exit(process, "when told to start", format!("{e:#}")).await;
+            return Err(Refusal::Handshake(why));
+        }
+    };
     if response.status().is_success() {
         Ok(())
     } else {
@@ -195,6 +221,27 @@ mod tests {
         assert!(why.contains("did not answer"), "{why}");
         assert!(started.elapsed() < Duration::from_secs(5));
         process.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_dropped_connection_of_a_dead_process_says_it_exited() {
+        let dir = SocketDir::create().unwrap();
+        let (_target, mut process, _work) = silent_process(&dir, "exit 3");
+        let why = explain_exit(
+            &mut process,
+            "when told to start",
+            "connection closed".into(),
+        )
+        .await;
+        assert!(
+            why.contains("exited") && why.contains("when told to start"),
+            "{why}"
+        );
+        let other = SocketDir::create().unwrap();
+        let (_target, mut alive, _work) = silent_process(&other, "sleep 30");
+        let why = explain_exit(&mut alive, "when told to start", "connection closed".into()).await;
+        assert_eq!(why, "connection closed");
+        alive.stop().await;
     }
 
     #[tokio::test]

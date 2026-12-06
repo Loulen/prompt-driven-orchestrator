@@ -81,8 +81,9 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   "extensions_changed"}`, and `GET /ext` lists the extensions as they are then.
 - `GET /installed-extensions`, `POST /installed-extensions` (`{"path"}`),
   `POST /installed-extensions/{id}/restart` and `DELETE /installed-extensions/{id}` are
-  Operations outside a Project on the Resource `installed_extension` (`create`, `restart`,
-  `delete`), asked to the rights extensions like the core's own.
+  Operations outside a Project on the Resource `installed_extension` (`create`, `update`,
+  `restart`, `delete`, `purge`), asked to the rights extensions like the core's own. An extension
+  is never refused its own `update`, `restart` or `delete`: it cannot lock its own repair out.
 - The Marketplace adds the Sources d'extensions and the install of what they publish.
   `GET /extension-sources`, `POST /extension-sources` (`{"repo", "token"?}`; a token makes the
   Source private), `DELETE /extension-sources/{owner}/{name}`,
@@ -95,6 +96,18 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   confirmation_required` with the `capabilities` to show. The command line has the same gestures:
   `pdo ext source add|list|remove|refresh|token`, `pdo ext available` and
   `pdo ext install <id> --accept-capabilities`, each with `--json`.
+- A change of version, an update or a roll back, is `POST /marketplace/update` (`{"source", "id",
+  "version", "confirmed"}`), the `update` of `installed_extension` on the extension's id. The
+  response is the extension's view (`200`). A roll back, and any change to an extension whose
+  handshake declares `authorize`, `identify` or `admit`, answers `422 consequences_to_confirm` with
+  the `consequences` to show until `confirmed`; a version that fails its checks, its handshake or its
+  start answers `422 update_refused` and the previous version runs. `DELETE
+  /installed-extensions/{id}` asks the same confirmation (`?confirmed=true`) for such an extension.
+  `GET /installed-extensions/{id}/data` says what a purge would delete and `DELETE
+  /installed-extensions/{id}/data` deletes it (`purge` of `installed_extension`): `409
+  extension_installed` while the extension is installed, `404 no_data_kept` when there is none.
+  `pdo ext update <id> [--version <v>] [--yes]`, `pdo ext purge <id> [--yes]` and `pdo ext remove
+  <id> [--yes]` are the same gestures.
 
 - `POST /_pdo/cli` (a `CliRequest`, a `CliReply`): one `pdo ext <id> …`, with its bytes in
   base64 and its exit code, so a verb works for an installed extension as for a compiled one.

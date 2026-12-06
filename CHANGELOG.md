@@ -16,6 +16,26 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- **Update, choose a version, remove or purge an installed extension.** The Marketplace shows when a
+  Source publishes a newer compatible version (a badge on the store icon, "Installed · 1 update",
+  an **Update** button on the row and in Settings › Extensions › Installed); nothing updates by
+  itself. **Update** is one click: the new version is downloaded and checked first (size, SHA-256,
+  what its executable declares), then the old process stops, the new one starts on the same data
+  folder, and the extension's screen reloads, with no restart of PDO. A version that fails its
+  checks, its handshake or its start leaves the previous one running, with the reason in an
+  "Update refused" banner. The previous version stays on disk, so choosing it again needs no
+  download. The **Versions** tab lists every published version, an older one included ("Roll back
+  to this", which asks first: "Content written by 1.2.0 may not read in 1.1.4."), and an
+  incompatible one says why. **Remove** keeps the extension's data folder; a removed extension with
+  data shows "Its data is still here", **Install** finds it again, and **Purge its data…** deletes
+  it after a confirmation that names the folder (refused while the extension is installed). Updating,
+  rolling back or removing an extension that declares the hooks that answer authorization or identity
+  always asks, naming the consequence. Operations hors Projet on `installed_extension`: the verbs
+  `update` and `purge` join `create`, `delete` and `restart`. On the command line: `pdo ext update
+  <id> [--version <v>] [--yes]`, `pdo ext purge <id> [--yes]`, `pdo ext remove <id> [--yes]`. A new
+  extension seam: `Extensions::replace` swaps a registered extension in one step, with no moment
+  when its id is unregistered.
+
 - One number tells whether an extension runs on a PDO: the **contract version**, two parts, shown
   as **Extension API 1.0** in the header of Settings › Extensions › Installed and printed by the new
   `pdo ext contract` (`--json`; `GET /installed-extensions/contract`). An additive change raises the

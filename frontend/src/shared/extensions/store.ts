@@ -19,9 +19,10 @@ import { UI_MODULE_MAJOR } from "./uiModuleVersion";
 
 /** What an ES bundle exports: its components, by name. */
 export type BundleModule = Record<string, unknown>;
-export type BundleLoader = (url: string) => Promise<BundleModule>;
+/** Imports the bundle served at `url`, of the extension at `version`. */
+export type BundleLoader = (url: string, version: string) => Promise<BundleModule>;
 
-const importBundle: BundleLoader = (url) => import(/* @vite-ignore */ url);
+const importBundle: BundleLoader = (url, version) => import(/* @vite-ignore */ bundleUrlOf(url, version));
 let loadBundle: BundleLoader = importBundle;
 
 /** Replace how bundles are imported (tests); none restores the real `import()`. */
@@ -62,6 +63,15 @@ interface ExtensionsState {
  */
 let generation = 0;
 
+/**
+ * The URL a bundle is imported from: the module cache keys on it, so an
+ * extension updated to another version (same path) is imported afresh. Only
+ * the real import goes through it; a loader a test plugs in gets the plain URL.
+ */
+export function bundleUrlOf(url: string, version: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(version)}`;
+}
+
 async function loadOne(entry: ExtensionEntry, load: BundleLoader): Promise<LoadedExtension> {
   const url = entry.ui?.bundle_url;
   if (!url) return { entry, status: "no-ui", module: null };
@@ -73,7 +83,7 @@ async function loadOne(entry: ExtensionEntry, load: BundleLoader): Promise<Loade
     return { entry, status: "incompatible", module: null, incompatibility: "ui-module" };
   }
   try {
-    return { entry, status: "ready", module: await load(url) };
+    return { entry, status: "ready", module: await load(url, entry.version) };
   } catch (cause) {
     console.warn(`extension ${entry.id}: its UI bundle ${url} did not load`, cause);
     return { entry, status: "failed", module: null };

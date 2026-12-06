@@ -1,15 +1,18 @@
-import { ArrowUpCircle, CircleX } from "lucide-react";
+import { CircleX } from "lucide-react";
 import type { ExtensionListing } from "../../shared/generated/ExtensionListing";
 import { SettingsIcon } from "../../shared/ui/brand/AccentIcons";
-import { Button, IconButton, TextTooltip } from "../../shared/ui/kit";
-import { newest, whyNotInstallable } from "../model/listing";
+import { Banner, Button, IconButton, StatusIcon, TextTooltip } from "../../shared/ui/kit";
+import { changingLabel, newest, newestCompatible, whyNotInstallable, type Changing } from "../model/listing";
+import type { VersionRefusal } from "../store/versionChangeStore";
 import LetterIcon from "./LetterIcon";
 
 /**
  * One extension of one Source in the list: its icon, name, version, one line
  * of description and its Source, and on the right what can be done with it:
- * Install, the cog of an installed one (with « Update available » when its
- * Source publishes a newer version), or why it cannot be installed here.
+ * Install, or for an installed one the cog and « Update » when its Source
+ * publishes a newer version (the change in flight, in words, replaces the
+ * button), or why it cannot be installed here. A refused update stays under
+ * the row until dismissed.
  */
 export default function ListRow({
   listing,
@@ -17,6 +20,11 @@ export default function ListRow({
   onSelect,
   onInstall,
   installRefusal,
+  onUpdate,
+  updateRefusal,
+  changing,
+  failure,
+  onDismiss,
   hasSettingsPage,
   onOpenSettings,
 }: {
@@ -26,11 +34,18 @@ export default function ListRow({
   onInstall: () => void;
   /** Why the caller may not install, when they may not. */
   installRefusal?: string;
+  onUpdate: (version: string) => void;
+  /** Why the caller may not update, when they may not. */
+  updateRefusal?: string;
+  changing: Changing | null;
+  failure?: VersionRefusal;
+  onDismiss: () => void;
   hasSettingsPage: boolean;
   onOpenSettings: () => void;
 }) {
-  const shown = listing.installed?.version ?? newest(listing)?.version ?? "";
+  const shown = listing.installed?.version ?? (newestCompatible(listing) ?? newest(listing))?.version ?? "";
   const blocked = whyNotInstallable(listing);
+  const update = listing.installed?.update_available;
   return (
     <div
       className="mk-row"
@@ -61,12 +76,23 @@ export default function ListRow({
           <span className="mk-row__act" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
             {listing.installed ? (
               <>
-                {listing.installed.update_available && (
-                  <TextTooltip text={`Version ${listing.installed.update_available} is available`}>
-                    <span className="mk-row__update" data-testid={`marketplace-update-${listing.id}`}>
-                      <ArrowUpCircle size={12} aria-hidden /> Update available
-                    </span>
-                  </TextTooltip>
+                {changing ? (
+                  <span className="mk-row__busy" data-testid={`marketplace-changing-${listing.id}`}>
+                    <StatusIcon kind="tone" status="running" label={changingLabel(changing)} size="sm" />
+                    {changingLabel(changing)}
+                  </span>
+                ) : (
+                  update && (
+                    <Button
+                      size="sm"
+                      tone="primary"
+                      data-testid={`marketplace-update-${listing.id}`}
+                      disabledReason={updateRefusal}
+                      onClick={() => onUpdate(update)}
+                    >
+                      Update
+                    </Button>
+                  )
                 )}
                 {hasSettingsPage && (
                   <IconButton
@@ -90,8 +116,23 @@ export default function ListRow({
             )}
           </span>
         </div>
+        {failure && (
+          <div className="mk-row__refused" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+            <Banner
+              tone="failed"
+              title="Update refused"
+              detail={failure.reason}
+              detailTestId={`marketplace-refused-${listing.id}`}
+              wrap
+              actions={
+                <Button size="sm" tone="ghost" onClick={onDismiss}>
+                  Dismiss
+                </Button>
+              }
+            />
+          </div>
+        )}
       </div>
     </div>
   );
 }
-

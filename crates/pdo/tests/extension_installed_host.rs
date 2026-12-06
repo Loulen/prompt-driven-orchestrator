@@ -72,7 +72,10 @@ async fn install(daemon: &TestDaemon, folder: &Path) {
 
 async fn remove(daemon: &TestDaemon, id: &str) {
     let status = reqwest::Client::new()
-        .delete(format!("{}/installed-extensions/{id}", daemon.url()))
+        .delete(format!(
+            "{}/installed-extensions/{id}?confirmed=true",
+            daemon.url()
+        ))
         .send()
         .await
         .unwrap()

@@ -8,6 +8,7 @@ import type { ExtensionView } from "../../shared/generated/ExtensionView";
 import type { InstallRequest } from "../../shared/generated/InstallRequest";
 import type { MarketplaceView } from "../../shared/generated/MarketplaceView";
 import type { ReadmeView } from "../../shared/generated/ReadmeView";
+import type { SwitchRequest } from "../../shared/generated/SwitchRequest";
 import { request } from "../../shared/http/client";
 
 export function fetchMarketplace(): Promise<ExtensionListing[]> {
@@ -23,4 +24,15 @@ export function fetchReadme(source: string, id: string): Promise<ReadmeView> {
 export function installFromSource(source: string, id: string, version: string): Promise<ExtensionView> {
   const body: InstallRequest = { source, id, version, confirmed: true };
   return request<ExtensionView>("POST", "/marketplace/install", { body, label: "Installing extension" });
+}
+
+/**
+ * Run `version` of the installed extension `id` (an update, or an older one to
+ * roll back): the daemon swaps the process on the same data. `confirmed`: the
+ * Administrator saw what the change asks to confirm. Rejects with the reason
+ * when the version is refused; the previous one then keeps running.
+ */
+export function switchVersion(source: string, id: string, version: string, confirmed: boolean): Promise<ExtensionView> {
+  const body: SwitchRequest = { source, id, version, confirmed };
+  return request<ExtensionView>("POST", "/marketplace/update", { body, label: "Updating extension" });
 }

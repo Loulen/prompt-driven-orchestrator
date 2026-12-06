@@ -123,7 +123,7 @@ describe("Settings › Extensions › Installed", () => {
     expect(screen.getByText("Its data is kept.")).toBeInTheDocument();
     expect(api.removeExtension).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(api.removeExtension).toHaveBeenCalledWith("notes"));
+    await waitFor(() => expect(api.removeExtension).toHaveBeenCalledWith("notes", true));
   });
 
   it("restarts an installed extension", async () => {
@@ -160,6 +160,7 @@ describe("Settings › Extensions › Installed", () => {
     expect(screen.queryByTestId("install-extension-modal")).toBeNull();
     expect(vi.mocked(askAuthorization).mock.lastCall?.[0]).toEqual([
       { resource: "installed_extension", verb: "create" },
+      { resource: "installed_extension", verb: "update" },
       { resource: "installed_extension", verb: { action: "restart" } },
       { resource: "installed_extension", verb: "delete" },
     ]);

@@ -93,7 +93,10 @@ pub(crate) async fn install(daemon: &TestDaemon, folder: &Path) -> (u16, Value) 
 
 pub(crate) async fn remove(daemon: &TestDaemon, id: &str) -> u16 {
     reqwest::Client::new()
-        .delete(format!("{}/installed-extensions/{id}", daemon.url()))
+        .delete(format!(
+            "{}/installed-extensions/{id}?confirmed=true",
+            daemon.url()
+        ))
         .send()
         .await
         .unwrap()

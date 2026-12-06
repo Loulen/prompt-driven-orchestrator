@@ -291,8 +291,8 @@ fn core_entry(
         ),
         ResourceKind::InstalledExtension => (
             "Installed extensions",
-            "Install, restart and remove the extensions that run on the instance",
-            &[CREATE, DELETE, "restart"],
+            "Install, update, restart and remove the extensions that run on the instance, and purge the data a removed one left",
+            &[CREATE, UPDATE, DELETE, "restart", "purge"],
         ),
         ResourceKind::ExtensionSource => (
             "Extension Sources",

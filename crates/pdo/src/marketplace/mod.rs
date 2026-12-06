@@ -20,6 +20,7 @@ mod listing;
 mod manifest;
 mod service;
 mod sources;
+mod switch;
 pub mod view;
 
 pub use service::Marketplace;

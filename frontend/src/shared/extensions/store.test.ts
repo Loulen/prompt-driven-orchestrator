@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionEntry } from "../generated/ExtensionEntry";
 import { hostReactMajor } from "./shared";
-import { resetExtensions, setBundleLoader, useExtensionsStore } from "./store";
+import { bundleUrlOf, resetExtensions, setBundleLoader, useExtensionsStore } from "./store";
 
 const ENTRY = {
   id: "test",
@@ -67,6 +67,25 @@ describe("the extensions store", () => {
     entries = [other];
     await useExtensionsStore.getState().reload();
     expect(useExtensionsStore.getState().extensions.map((e) => e.entry.id)).toEqual(["other"]);
+  });
+
+  it("names the version in the URL the real import uses, so an updated extension is imported afresh", () => {
+    expect(bundleUrlOf("/ext/test/ui.js", "2.0.0")).toBe("/ext/test/ui.js?v=2.0.0");
+    expect(bundleUrlOf("/ext/test/ui.js?x=1", "2.0.0")).toBe("/ext/test/ui.js?x=1&v=2.0.0");
+  });
+
+  it("reload imports the bundle again when an extension changed version", async () => {
+    let entries = [ENTRY];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(entries), { status: 200 })));
+    const loader = vi.fn(async (_url: string, version: string) => ({ version }));
+    setBundleLoader(loader);
+    await useExtensionsStore.getState().load();
+
+    entries = [{ ...ENTRY, version: "2.0.0" } as ExtensionEntry];
+    await useExtensionsStore.getState().reload();
+
+    expect(loader.mock.calls.map(([, version]) => version)).toEqual(["1.0.0", "2.0.0"]);
+    expect(useExtensionsStore.getState().extensions[0].module).toEqual({ version: "2.0.0" });
   });
 
   it("reload keeps what is shown when the daemon does not answer", async () => {

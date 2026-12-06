@@ -199,7 +199,8 @@ pub enum Commands {
     /// a command line. Exits 1 when the daemon cannot be reached, 127 when it
     /// has no extension `<id>` or one without a command line. The gestures on
     /// the instance's extensions are reserved words: `pdo ext install --file
-    /// <path>`, `list [--json]`, `contract [--json]`, `remove <id>` and `restart <id>`.
+    /// <path>`, `list [--json]`, `contract [--json]`, `remove <id>`, `restart <id>`, `update <id>`,
+    /// `purge <id>`, `available`, `source …`, and `install <id>` from a Source.
     Ext {
         /// The extension's id, then its arguments, verbatim.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]

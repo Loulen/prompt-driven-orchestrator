@@ -64,6 +64,27 @@ impl Marketplace {
         token: Option<&Token>,
         staging: &std::path::Path,
     ) -> Result<ExtensionView, MarketError> {
+        let declared = self.download_into(published, token, staging).await?;
+        Ok(self
+            .supervisor
+            .install_release(
+                staging.to_path_buf(),
+                &request.source,
+                &published.tag,
+                &declared,
+            )
+            .await?)
+    }
+
+    /// Download the executable of this platform and the UI bundle of
+    /// `published` into `staging`, each checked against the manifest; what the
+    /// manifest announces the executable will declare is returned.
+    pub(super) async fn download_into(
+        &self,
+        published: &Published,
+        token: Option<&Token>,
+        staging: &std::path::Path,
+    ) -> Result<Declared, MarketError> {
         let manifest = &published.manifest;
         let target = self.target.expect("a compatible version has a platform");
         let executable = &manifest.executables[target];
@@ -75,22 +96,7 @@ impl Marketplace {
             .map_err(|e| MarketError::Disk(format!("cannot write the executable: {e}")))?;
         std::fs::write(staging.join("ui.js"), ui)
             .map_err(|e| MarketError::Disk(format!("cannot write the UI bundle: {e}")))?;
-        let declared = Declared {
-            id: manifest.id.clone(),
-            name: manifest.name.clone(),
-            version: manifest.version.clone(),
-            contract: manifest.contract.clone(),
-            hooks: manifest.hooks.clone(),
-        };
-        Ok(self
-            .supervisor
-            .install_release(
-                staging.to_path_buf(),
-                &request.source,
-                &published.tag,
-                &declared,
-            )
-            .await?)
+        Ok(declared_of(manifest))
     }
 
     /// Download `asset_name` of the Release and check it is what the manifest
@@ -130,6 +136,17 @@ impl Marketplace {
             )));
         }
         Ok(bytes)
+    }
+}
+
+/// What `manifest` announces the executable will declare at its handshake.
+pub(super) fn declared_of(manifest: &super::manifest::ReleaseManifest) -> Declared {
+    Declared {
+        id: manifest.id.clone(),
+        name: manifest.name.clone(),
+        version: manifest.version.clone(),
+        contract: manifest.contract.clone(),
+        hooks: manifest.hooks.clone(),
     }
 }
 

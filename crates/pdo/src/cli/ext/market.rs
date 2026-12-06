@@ -7,7 +7,7 @@
 //! - `pdo ext available`: what the Sources publish;
 //! - `pdo ext install <id> [--source <owner/name>] [--version <v>]
 //!   --accept-capabilities`: the explicit flag is the confirmation the screen
-//!   asks for.
+//!   asks for (the version gestures, `update` and `purge`, are in `versions.rs`).
 //!
 //! Each takes `--json` and prints what the daemon answers (the same data as the
 //! screen); without it, one line per item. A token is best given on standard
@@ -23,17 +23,18 @@ use super::gestures::call;
 use super::Daemon;
 
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Arguments {
-    json: bool,
-    token: Option<String>,
-    token_stdin: bool,
-    source: Option<String>,
-    version: Option<String>,
-    accept: bool,
-    words: Vec<String>,
+pub(super) struct Arguments {
+    pub(super) json: bool,
+    pub(super) token: Option<String>,
+    pub(super) token_stdin: bool,
+    pub(super) source: Option<String>,
+    pub(super) version: Option<String>,
+    pub(super) accept: bool,
+    pub(super) yes: bool,
+    pub(super) words: Vec<String>,
 }
 
-fn parse(args: &[String]) -> Result<Arguments, String> {
+pub(super) fn parse(args: &[String]) -> Result<Arguments, String> {
     let mut parsed = Arguments::default();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -46,6 +47,7 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
             "--json" => parsed.json = true,
             "--token-stdin" => parsed.token_stdin = true,
             "--accept-capabilities" => parsed.accept = true,
+            "--yes" => parsed.yes = true,
             "--token" => parsed.token = Some(value("--token")?),
             "--source" => parsed.source = Some(value("--source")?),
             "--version" => parsed.version = Some(value("--version")?),
@@ -61,13 +63,13 @@ fn parse(args: &[String]) -> Result<Arguments, String> {
 /// `--file`).
 pub(super) fn handles(gesture: &str, args: &[String]) -> bool {
     match gesture {
-        "source" | "available" => true,
+        "source" | "available" | "update" | "purge" => true,
         "install" => !args.iter().any(|a| a == "--file"),
         _ => false,
     }
 }
 
-const USAGE: &str = "Usage: pdo ext source add <owner/name> [--token-stdin] | list | remove <owner/name> | refresh [<owner/name>] | token <owner/name> --token-stdin; pdo ext available; pdo ext install <id> [--source <owner/name>] [--version <v>] --accept-capabilities [--json]";
+const USAGE: &str = "Usage: pdo ext source add <owner/name> [--token-stdin] | list | remove <owner/name> | refresh [<owner/name>] | token <owner/name> --token-stdin; pdo ext available; pdo ext install <id> [--source <owner/name>] [--version <v>] --accept-capabilities; pdo ext update <id> [--source <owner/name>] [--version <v>] [--yes]; pdo ext purge <id> [--yes] [--json]";
 
 pub(super) fn run(daemon: &Daemon, gesture: &str, args: &[String]) -> ExitCode {
     let (sub, rest) = match (gesture, args.split_first()) {
@@ -90,11 +92,13 @@ pub(super) fn run(daemon: &Daemon, gesture: &str, args: &[String]) -> ExitCode {
         ("source", other) => usage(&format!("unknown `pdo ext source {other}`")),
         ("available", _) => available(daemon, &args),
         ("install", _) => install(daemon, &args),
+        ("update", _) => super::versions::update(daemon, &args),
+        ("purge", _) => super::versions::purge(daemon, &args),
         _ => unreachable!("only the gestures of the Marketplace reach here"),
     }
 }
 
-fn usage(why: &str) -> ExitCode {
+pub(super) fn usage(why: &str) -> ExitCode {
     eprintln!("Error: {why}. {USAGE}");
     ExitCode::FAILURE
 }
@@ -123,7 +127,11 @@ fn token(args: &Arguments) -> Result<Option<String>, ExitCode> {
     Ok(args.token.clone())
 }
 
-fn print(args: &Arguments, body: &Value, lines: impl FnOnce() -> Vec<String>) -> ExitCode {
+pub(super) fn print(
+    args: &Arguments,
+    body: &Value,
+    lines: impl FnOnce() -> Vec<String>,
+) -> ExitCode {
     if args.json {
         println!("{body}");
     } else {
@@ -246,7 +254,7 @@ fn source_token(daemon: &Daemon, args: &Arguments) -> ExitCode {
     }
 }
 
-fn marketplace(daemon: &Daemon) -> Result<Value, ExitCode> {
+pub(super) fn marketplace(daemon: &Daemon) -> Result<Value, ExitCode> {
     call(
         daemon,
         daemon.client.get(format!("{}/marketplace", daemon.url())),
@@ -341,6 +349,8 @@ mod tests {
     fn the_marketplace_gestures_are_told_from_an_install_of_a_file() {
         assert!(handles("source", &args(&["list"])));
         assert!(handles("available", &[]));
+        assert!(handles("update", &args(&["demo"])));
+        assert!(handles("purge", &args(&["demo", "--yes"])));
         assert!(handles(
             "install",
             &args(&["demo", "--accept-capabilities"])

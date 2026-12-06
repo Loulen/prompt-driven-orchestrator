@@ -10,6 +10,8 @@
 //! - `FAKE_HOOKS` (`a,b`): the hooks it declares at the handshake (`authorize`,
 //!   `on_event`, `identify`, `on_create`); unset, it declares nothing and is
 //!   sent every hook. Each hook it receives is recorded: `GET /calls`;
+//! - `FAKE_EXIT_AT_START`: exit as soon as it is told to start (a version that
+//!   cannot run); `GET /data-dir`: the data folder it was started on;
 //! - `FAKE_HANG_MS`: how long `authorize` sleeps before answering (a hang);
 //! - `FAKE_REFUSE` (`<resource>`): `authorize` refuses an Operation on that
 //!   resource (`project`), with the reason `fake refuses <resource>`;
@@ -42,6 +44,7 @@ struct Fake {
     version: String,
     api: Option<String>,
     calls: Arc<Mutex<Vec<String>>>,
+    data_dir: Arc<Mutex<Option<String>>>,
 }
 
 impl Fake {
@@ -105,7 +108,11 @@ impl Extension for Fake {
         ));
     }
 
-    fn start(&self, _context: &ExtensionContext) {
+    fn start(&self, context: &ExtensionContext) {
+        if std::env::var("FAKE_EXIT_AT_START").is_ok() {
+            std::process::exit(9);
+        }
+        *self.data_dir.lock().unwrap() = Some(context.data_dir.display().to_string());
         if let Ok(ms) = std::env::var("FAKE_EXIT_MS") {
             let ms: u64 = ms.parse().unwrap_or(0);
             std::thread::spawn(move || {
@@ -124,8 +131,16 @@ impl Extension for Fake {
 
     fn routes(&self) -> Option<Router> {
         let calls = self.calls.clone();
+        let data_dir = self.data_dir.clone();
         Some(
             Router::new()
+                .route(
+                    "/data-dir",
+                    get(move || {
+                        let dir = data_dir.lock().unwrap().clone();
+                        async move { Json(dir) }
+                    }),
+                )
                 .route(
                     "/calls",
                     get(move || {
@@ -195,6 +210,7 @@ fn main() -> std::process::ExitCode {
             version: env("FAKE_VERSION", "0.1.0"),
             api: std::env::var("FAKE_API").ok(),
             calls: Arc::default(),
+            data_dir: Arc::default(),
         },
         contract,
     )

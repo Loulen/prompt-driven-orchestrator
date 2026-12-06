@@ -224,10 +224,21 @@ demo-daemon:
 # The internal test extension as an installable executable (CORE-452): built
 # through the extension kit, copied to `<DIR>/extension` (the name the daemon
 # looks for), then `pdo ext install --file <DIR>` installs it.
+#
+# With `EXAMPLE=peer_extension PEER=<id>` (CORE-455) it builds an interop peer of
+# that id instead: two peers installed together call each other by name
+# (`POST /ext/<id>/call`). The peer's id is baked into the `extension` launcher.
+EXAMPLE_NAME = $(or $(EXAMPLE),test_extension)
 example-extension:
-	@test -n "$(DIR)" || { echo "usage: make example-extension DIR=<dir>" >&2; exit 2; }
-	PDO_SKIP_FRONTEND_BUILD=1 cargo build -p pdo-daemon --example test_extension
-	mkdir -p "$(DIR)" && cp target/debug/examples/test_extension "$(DIR)/extension"
+	@test -n "$(DIR)" || { echo "usage: make example-extension DIR=<dir> [EXAMPLE=peer_extension PEER=<id>]" >&2; exit 2; }
+	@test "$(EXAMPLE_NAME)" != peer_extension || test -n "$(PEER)" || { echo "PEER=<id> names the peer" >&2; exit 2; }
+	PDO_SKIP_FRONTEND_BUILD=1 cargo build -p pdo-daemon --example $(EXAMPLE_NAME)
+	mkdir -p "$(DIR)"
+	@if [ "$(EXAMPLE_NAME)" = peer_extension ]; then \
+		cp target/debug/examples/peer_extension "$(DIR)/peer-bin"; \
+		printf '#!/bin/sh\nPDO_TEST_PEER=%s exec "$$(dirname "$$0")/peer-bin"\n' "$(PEER)" > "$(DIR)/extension"; \
+		chmod +x "$(DIR)/extension"; \
+	else cp "target/debug/examples/$(EXAMPLE_NAME)" "$(DIR)/extension"; fi
 	@echo "Built: pdo ext install --file $(DIR)"
 
 demo-daemon-stop:

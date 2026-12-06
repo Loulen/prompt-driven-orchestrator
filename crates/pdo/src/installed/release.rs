@@ -180,6 +180,7 @@ mod tests {
             cli: None,
             routes: false,
             hooks,
+            skills: Vec::new(),
         }
     }
 

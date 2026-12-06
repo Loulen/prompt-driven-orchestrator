@@ -327,6 +327,10 @@ fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterL
         });
         // The extensions the previous run installed start again, in the
         // background.
+        booted.serve_skills(installed::SqliteSkillBank::new(
+            resources.db.clone(),
+            resources.repo_root.clone(),
+        ));
         booted.boot(
             extensions_data_root(&resources),
             extension_bin_root_of(resources.home_root.as_deref(), &resources.repo_root),

@@ -302,6 +302,7 @@ impl ExtensionSupervisor {
             (entry.stop, entry.target.map(|target| target.secret))
         };
         self.extensions.remove(id);
+        self.withdraw_skills(id).await;
         stop_process(stop).await;
         if let Some(secret) = secret {
             self.host.forget(&secret);

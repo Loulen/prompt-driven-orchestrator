@@ -12,7 +12,8 @@
 //!
 //! (`make example-extension DIR=<dir>` does the three steps' first two.) Its
 //! hooks cross the channel (CORE-454), declared by `#[extension]` on the
-//! `TestExtension` block; the Host's calls come with the next ticket. Over
+//! `TestExtension` block, with its command line, its skills and the whole Host
+//! (CORE-455). Over
 //! HTTP, `POST /ext/test/refusal {"refuse": "project:create"}` makes it refuse
 //! that Operation, and `GET /ext/test/events` shows what it received.
 #![allow(dead_code, unused_imports)]

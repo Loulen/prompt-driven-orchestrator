@@ -27,7 +27,10 @@
 //! ([`channel`]): the kit listens on the socket the daemon handed over,
 //! answers the handshake, and serves the extension's routes as a nested
 //! router would see them. Every hook crosses it except `runner_provider` and
-//! `runner_transport`: an installed extension cannot provide a Runner.
+//! `runner_transport`: an installed extension cannot provide a Runner, and
+//! `cli` / `run_cli`, `skills` and `on_call` cross it too. The extension's
+//! [`Host`] is the daemon's, over the same channel (CORE-455): every method
+//! of the trait.
 //!
 //! Put [`extension`] on the `impl Extension` block: the extension then declares
 //! exactly the hooks it overrides, and the daemon sends it no other. Without
@@ -37,7 +40,19 @@
 //! A process the daemon did not start refuses to run: it has no channel.
 
 mod hooks;
+mod host;
+mod host_wire;
 mod serve;
+
+/// The Host of an extension whose daemon listens on `socket` and knows it by
+/// `secret`: what [`run`] hands an extension in its context. For a test that
+/// plays the daemon's side of the channel.
+pub fn remote_host(
+    socket: impl Into<std::path::PathBuf>,
+    secret: impl Into<String>,
+) -> std::sync::Arc<dyn Host> {
+    std::sync::Arc::new(host::RemoteHost::new(socket.into(), secret.into()))
+}
 
 /// The extension API under its own name, for the paths that spell it out.
 pub use pdo_extension_api as extension_api;

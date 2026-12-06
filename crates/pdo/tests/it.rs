@@ -266,6 +266,8 @@ mod extension_catalogue;
 // An extension installed from a file, in its own process (CORE-452).
 #[path = "extension_installed.rs"]
 mod extension_installed;
+#[path = "extension_installed_host.rs"]
+mod extension_installed_host;
 
 // CORE-454: every hook of the extension API, compiled and installed, same assertions.
 #[path = "extension_hooks_installed.rs"]

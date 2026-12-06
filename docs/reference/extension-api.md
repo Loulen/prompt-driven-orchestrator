@@ -96,6 +96,25 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   `pdo ext source add|list|remove|refresh|token`, `pdo ext available` and
   `pdo ext install <id> --accept-capabilities`, each with `--json`.
 
+- `POST /_pdo/cli` (a `CliRequest`, a `CliReply`): one `pdo ext <id> …`, with its bytes in
+  base64 and its exit code, so a verb works for an installed extension as for a compiled one.
+  The handshake's `cli` is what `pdo ext` lists and the interface shows.
+- The handshake also carries the extension's **skills**, which cannot depend on `start`. The
+  daemon seeds them into the Banque de skills when the process is accepted, like a compiled
+  extension's at boot, and removes them with the extension.
+- `POST /_pdo/call` (an `ExtensionCall`, a `CallReply`): an Appel entre Extensions the extension
+  is the callee of ([below](#the-call-between-extensions)).
+- **The Host, in the other direction**: the extension `POST`s a `HostCall`
+  (`pdo_extension_api::channel::host`) to `/host/call` on the Host's socket with its secret. The
+  daemon runs the method on the Host of the extension **the secret names**: no field of the
+  call says who calls, so an extension cannot act under another's id, and a request without a
+  known secret, or from an extension that is gone, is refused. The kit's `RemoteHost` implements
+  the whole `Host` trait over it, so the methods that return futures, the reads and
+  `live_artifact`'s bytes (base64 on the wire) answer what a compiled extension's Host does.
+  Called while the daemon stops or the extension is removed, a method fails cleanly: `authorize`
+  refuses, the futures answer `503`, the reads answer nothing. `runner_lost` and
+  `runner_place_freed` are not carried: a Runner is provided by a compiled extension only.
+
 ### The hooks on the channel
 
 Every hook of the trait crosses the channel except `runner_provider` and `runner_transport` (a
@@ -134,7 +153,7 @@ extension answers neutral for 3 s without being asked. A process that crashes is
 1 s, 2 s, 4 s, 8 s (30 s at most), and stops after 5 crashes in a row, until `Restart`. Restarting
 or removing a down extension is permitted whatever its `authorize` would say.
 
-The Host's calls come on the same channel in the next tickets. The form of the channel and why is in
+The form of the channel and why is in
 the draft ADR « Une extension installée tourne dans son propre process », with the measured cost of a
 hook.
 
@@ -524,10 +543,41 @@ core's mechanisms (amendment #34):
 - `write_to_node(actor, NodeWrite)` (0.23): type a text into the session of a Node that waits
   for a person, on behalf of `actor`, and submit it ([Answering a Node](#answering-a-node-023)).
 
+- `call_extension(actor, callee, name, payload)` (0.53): call another extension by name
+  ([The call between extensions](#the-call-between-extensions)).
+
 `NeutralHost` allows everything, publishes nothing, answers the core's catalogue alone, creates no
 Run (`503`), names no Projet, knows no Run's Projet, signals nothing, sees nobody on a Run, knows no cost and holds no
 Session hébergée (`503`), writes into no Node (`503`) and keeps no history of the Runs (`503`): the host of `ExtensionContext::new`, and
 a stand-in in an extension's tests.
+
+## The call between extensions
+
+*Unreleased, API 0.53.* An extension that needs another **by name** asks the Host, which relays:
+`host.call_extension(&actor, "callee", "name", json!({ … })).await` answers the callee's JSON, or a
+`CallRefused`. The two never talk directly, and the caller does not know whether the callee is
+compiled or installed.
+
+The callee implements `Extension::on_call(&ExtensionCall) -> Result<Value, CallRefused>`:
+`call.name` is what is asked, `call.payload` its JSON, `call.actor` on whose behalf, and
+`call.caller` **the id of the extension that calls**, which the core names (the caller's own id
+for a compiled extension, the one its channel's secret names for an installed one), never a
+field the caller states. `on_call` runs on a blocking thread and may take its time; by default it
+answers `unknown_call`.
+
+A call that has no answer is refused with a typed `CallRefused { status, reason, message }`:
+
+| Cause | Status | `reason` |
+|---|---|---|
+| no extension with that id (never installed, or removed meanwhile) | `404` | `extension_absent` |
+| the callee does not know `name` | `404` | `unknown_call` |
+| the callee panicked, its process is down or answered nonsense | `502` | `call_failed` |
+| a host that relays nothing (`NeutralHost`, a daemon stopping) | `503` | `unavailable` |
+| a refusal of the callee's own | its own | its own |
+
+The call is not an Operation: the callee decides what it lets a caller do, with `call.caller` and
+`call.actor` in hand. Never call it from a hook: it waits for the callee. The additive change
+needs no change of an existing extension.
 
 ## Admission of a request
 

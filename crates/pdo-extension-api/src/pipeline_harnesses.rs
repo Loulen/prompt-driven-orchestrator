@@ -166,7 +166,7 @@ impl PipelineHarnesses {
 
 /// Why the harnesses of a pipeline were not read: an HTTP status and a
 /// message a person reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct HarnessesUnread {
     /// `400` a query that names no pipeline, `403` a read refused, `404` a

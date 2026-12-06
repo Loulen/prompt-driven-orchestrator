@@ -53,6 +53,7 @@ mod actor;
 mod admission;
 mod authorization;
 mod bug_report;
+mod call;
 mod catalogue;
 pub mod channel;
 mod cli;
@@ -88,6 +89,10 @@ pub use actor::Actor;
 pub use admission::{Admission, RequestParts, UNAUTHENTICATED};
 pub use authorization::{Authorization, Denied, GENERIC_REFUSAL, OPERATION_REFUSED};
 pub use bug_report::{BugReport, BugReportDestination, BugReportFields, BugReportSent, Screenshot};
+pub use call::{
+    CallRefused, ExtensionCall, ExtensionCalling, CALL_EXTENSION_ABSENT, CALL_FAILED,
+    CALL_UNAVAILABLE, CALL_UNKNOWN,
+};
 pub use catalogue::{catalogue, core_resources, Resource, ResourceDeclaration};
 pub use cli::{CliInvocation, CliOutput, CliSpec, EXIT_NO_CLI};
 pub use context::ExtensionContext;

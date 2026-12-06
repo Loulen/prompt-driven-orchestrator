@@ -39,6 +39,7 @@ export default function ChatModePage({
   runsPane,
   edges = null,
   onOpenCanvas,
+  onSelectNode,
 }: {
   /** The Run of the Sélection once its state is loaded. */
   run: RunState | null;
@@ -50,6 +51,8 @@ export default function ChatModePage({
   edges?: EdgeDef[] | null;
   /** « Open the whole pipeline »: the Mode Canvas, same address. */
   onOpenCanvas: () => void;
+  /** A node chosen in the thread or the Path becomes the Sélection's node. */
+  onSelectNode?: (nodeId: string) => void;
 }) {
   const nodeId = run ? chatNodeOf(run, selectedNodeId) : null;
   const node = run && nodeId ? (run.nodes[nodeId] ?? null) : null;
@@ -182,8 +185,8 @@ export default function ChatModePage({
             run={run}
             node={node}
             nodeName={def?.name || nodeId}
-            isScript={isScript}
             onOpenCanvas={onOpenCanvas}
+            onSelectNode={(id) => onSelectNode?.(id)}
           />
         )}
       </section>
@@ -201,6 +204,7 @@ export default function ChatModePage({
             edges={edges}
             live={live}
             onOpenCanvas={onOpenCanvas}
+            onSelectNode={onSelectNode}
           />
         )}
       </ChatDrawer>

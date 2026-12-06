@@ -8,7 +8,10 @@ import type { RunStatus } from "../../../shared/generated/RunStatus";
 import { interruptNode } from "../../../session/api/interrupt";
 import { agentWorking, chatApproveShown, producedFiles } from "../../model/chatWork";
 import { approveShown } from "../../model/approve";
-import { proposedAnswers, replyAwaited, replyOffered } from "../../model/reply";
+import { proposedAnswers, replyAwaited } from "../../model/reply";
+import { liveSessionNodes, nodeTone, parallelNodes, replyRecipient } from "../../model/chatNode";
+import { Select } from "../../../shared/ui/kit";
+import NodeSection from "./NodeSection";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
 import ApproveButton from "../nodeDetail/ApproveButton";
@@ -31,14 +34,15 @@ export default function ChatConversation({
   run,
   node,
   nodeName,
-  isScript,
   onOpenCanvas,
+  onSelectNode,
 }: {
   run: RunState;
   node: NodeState;
   nodeName: string;
-  isScript: boolean;
   onOpenCanvas: () => void;
+  /** Open another node's thread (its separator's click). */
+  onSelectNode: (nodeId: string) => void;
 }) {
   const nodeId = node.node_id;
   const iter = node.iter;
@@ -73,7 +77,13 @@ export default function ChatConversation({
   const iteration = node.iterations?.find((i) => i.iter === iter);
   const runStatus: RunStatus = isArchived ? "archived" : run.status;
   const showApprove = chatApproveShown(iteration) && approveShown(node, iter, runStatus);
-  const offered = replyOffered({ node, iter, live, isScript });
+  // The Réponse goes to a node with a live session: the current one by default,
+  // or the one chosen in the selector (CORE-464).
+  const recipients = useMemo(() => liveSessionNodes(run), [run]);
+  const parallel = useMemo(() => parallelNodes(run, nodeId), [run, nodeId]);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const recipientId = replyRecipient(recipients, nodeId, chosen);
+  const recipient = recipientId ? (run.nodes[recipientId] ?? null) : null;
 
   // A form of the thread answers through the same Réponse as the box below it.
   const sendForm = useCallback(
@@ -112,6 +122,19 @@ export default function ChatConversation({
                   onExpand={setExpanded}
                 />
               ))}
+              {parallel.map((p) => {
+                const state = run.nodes[p.id];
+                return state ? (
+                  <NodeSection
+                    key={p.id}
+                    runId={run.run_id}
+                    node={state}
+                    name={p.name}
+                    tone={nodeTone(run, p.id)}
+                    onOpen={onSelectNode}
+                  />
+                ) : null;
+              })}
               {working && (
                 <WorkingBar
                   name={nodeName}
@@ -144,15 +167,28 @@ export default function ChatConversation({
           />
         </div>
       )}
-      {offered && (
+      {recipient && recipientId && (
         <>
+          {(recipients.length > 1 || recipientId !== nodeId) && (
+            <div className="chat-recipient" data-testid="chat-recipient">
+              <span>To</span>
+              <Select
+                size="sm"
+                label="Send the reply to"
+                value={recipientId}
+                onChange={setChosen}
+                options={recipients.map((r) => ({ value: r.id, label: r.name }))}
+              />
+            </div>
+          )}
           <ReplyBox
-            key={`${run.run_id}/${nodeId}/${iter}`}
+            // Not keyed by the recipient: what is typed stays when the person changes it.
+            key={run.run_id}
             runId={run.run_id}
-            nodeId={nodeId}
-            iter={iter}
-            awaiting={replyAwaited(node)}
-            proposed={proposedAnswers(node)}
+            nodeId={recipientId}
+            iter={recipient.iter}
+            awaiting={replyAwaited(recipient)}
+            proposed={proposedAnswers(recipient)}
           />
           <p className="chat-page__hint" data-testid="chat-reply-hint">
             Ctrl+Enter to send · Enter for a new line · to the agent

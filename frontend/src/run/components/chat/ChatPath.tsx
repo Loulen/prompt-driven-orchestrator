@@ -17,7 +17,17 @@ function nodeType(run: RunState, id: string) {
   return run.node_defs.find((d) => d.id === id);
 }
 
-function PathCard({ run, node, role }: { run: RunState; node: PathNode; role: "previous" | "current" }) {
+function PathCard({
+  run,
+  node,
+  role,
+  onSelect,
+}: {
+  run: RunState;
+  node: PathNode;
+  role: "previous" | "current" | "other";
+  onSelect?: (id: string) => void;
+}) {
   const def = nodeType(run, node.id);
   const state = run.nodes[node.id];
   const duration = formatDuration(
@@ -28,9 +38,9 @@ function PathCard({ run, node, role }: { run: RunState; node: PathNode; role: "p
       ? formatCostAmount(state.cost.usd, false, true)
       : null;
   const iterations = state?.iterations?.length ?? 0;
-  return (
+  const card = (
     <NodeCard
-      compact={role === "previous"}
+      compact={role !== "current"}
       status={node.status}
       selected={role === "current"}
     >
@@ -56,6 +66,20 @@ function PathCard({ run, node, role }: { run: RunState; node: PathNode; role: "p
         </dl>
       )}
     </NodeCard>
+  );
+  return onSelect && role !== "current" ? (
+    <button
+      type="button"
+      className="chat-path__pick"
+      title={`Open ${node.name}`}
+      onClick={() => onSelect(node.id)}
+      data-testid="chat-path-pick"
+      data-node={node.id}
+    >
+      {card}
+    </button>
+  ) : (
+    card
   );
 }
 
@@ -104,12 +128,15 @@ export default function ChatPath({
   edges,
   live,
   onOpenCanvas,
+  onSelectNode,
 }: {
   run: RunState;
   nodeId: string;
   edges: EdgeDef[] | null;
   live: boolean;
   onOpenCanvas: () => void;
+  /** Read another node: the Sélection moves to it. */
+  onSelectNode?: (id: string) => void;
 }) {
   const [opened, setOpened] = useState<string | null>(null);
   const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run));
@@ -119,6 +146,11 @@ export default function ChatPath({
     status: run.nodes[nodeId]?.status ?? "pending",
   };
   const iter = run.nodes[nodeId]?.iter ?? 0;
+  // The other nodes that started (running in parallel, or finished): one click reads them.
+  const inPath = new Set([nodeId, ...path.previous.map((p) => p.id)]);
+  const others: PathNode[] = run.node_defs
+    .filter((d) => !inPath.has(d.id) && run.nodes[d.id] && run.nodes[d.id].status !== "pending")
+    .map((d) => ({ id: d.id, name: d.name || d.id, status: run.nodes[d.id].status }));
 
   return (
     <div className="chat-path" data-testid="chat-path">
@@ -138,7 +170,7 @@ export default function ChatPath({
             <h3 className="chat-path__title">Previous</h3>
             {path.previous.map((p) => (
               <div key={p.id} className="chat-path__cardwrap">
-                <PathCard run={run} node={p} role="previous" />
+                <PathCard run={run} node={p} role="previous" onSelect={onSelectNode} />
               </div>
             ))}
           </section>
@@ -149,6 +181,16 @@ export default function ChatPath({
             <PathCard run={run} node={current} role="current" />
           </div>
         </section>
+        {others.length > 0 && (
+          <section aria-label="Other nodes" data-testid="chat-path-others">
+            <h3 className="chat-path__title">Other nodes</h3>
+            {others.map((p) => (
+              <div key={p.id} className="chat-path__cardwrap">
+                <PathCard run={run} node={p} role="other" onSelect={onSelectNode} />
+              </div>
+            ))}
+          </section>
+        )}
         {path.exits.length > 0 && (
           <section aria-label="Node exits" data-testid="chat-path-exits">
             <h3 className="chat-path__title">Node exits</h3>

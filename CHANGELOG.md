@@ -14,6 +14,23 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Chat view: while the agent works, a line under the last event of the thread says what it does
+  (the tool call in progress, or "<node> is working…"), the time since its turn began, and an
+  Interrupt button that presses Escape in the node's terminal (it says so when another browser has
+  control). The live artifacts of the node show in the thread as a cut preview with Expand, which
+  opens the enlarged panel. An interactive node has Approve above the reply box, and the options of
+  a declared wait stay buttons above it. Retry, Start, Restart, Stop, the terminal and the settings
+  stay in the canvas.
+
+## 2.120.0
+
+- Chat view: the page of a Run has a second layout centred on the conversation, next to the canvas.
+  The list of the Runs sits on the left and the thread of the current node in the centre, with its
+  reply box. The top bar's Chat view and Classic view (canvas) icons switch between the two, on the
+  same address; the choice is kept per device, and a narrow screen opens the Chat view by default.
+
 ## 2.119.0
 
 - A mermaid diagram of a markdown output opens large: Expand, last in its block's bar, opens it in

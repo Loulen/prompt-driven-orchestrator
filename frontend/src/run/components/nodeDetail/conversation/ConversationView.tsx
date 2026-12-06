@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { LoaderCircle, MessageSquare, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Button, EmptyState } from "../../../../shared/ui/kit";
@@ -8,6 +8,7 @@ import { usePinToEnd } from "../../../../hooks/usePinToBottom";
 import { brandName } from "../../../../shared/ui/brand/brand";
 import { needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
 import { olderRemaining } from "../../../model/transcript";
+import { currentAction, workingSince, type CurrentAction } from "../../../model/chatWork";
 import { useTranscript } from "../../../store/useTranscript";
 import ActivityRow from "./ActivityRow";
 import BriefRow from "./BriefRow";
@@ -27,6 +28,20 @@ interface ConversationViewProps {
   onUnreadable: (harness: string | null) => void;
   /** « Open the terminal »: this panel only, the Actor's choice stays. */
   onOpenTerminal: () => void;
+  /**
+   * What closes the thread, under its last event (the Mode Chat's « is working… » line and live
+   * artifacts, CORE-462), given the transcript's state: the tool call in progress and the
+   * start of the agent's turn.
+   */
+  renderTail?: (tail: ThreadTail) => ReactNode;
+}
+
+/** What the thread tells its tail: the transcript read so far. */
+export interface ThreadTail {
+  /** The tool call in progress, if any. */
+  action: CurrentAction | null;
+  /** When the agent's turn began (a person's latest message), else `null`. */
+  since: string | null;
 }
 
 /**
@@ -42,7 +57,7 @@ export default function ConversationView(props: ConversationViewProps) {
   return <Thread key={`${props.runId}/${props.node.node_id}/${props.iter}`} {...props} />;
 }
 
-function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: ConversationViewProps) {
+function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail }: ConversationViewProps) {
   const nodeId = node.node_id;
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
@@ -142,6 +157,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: Conve
             />
           ))}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
+          {renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null) })}
         </div>
       </div>
     </div>

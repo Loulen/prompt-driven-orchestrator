@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
+import {
+  agentWorking,
+  chatApproveShown,
+  currentAction,
+  workingSince,
+} from "./chatWork";
+
+const tool = (
+  index: number,
+  status: "pending" | "ok" | "error",
+  name = "Bash",
+  summary = "ls",
+): TranscriptEntry => ({ kind: "tool", index, name, summary, status });
+const msg = (
+  index: number,
+  speaker: "agent" | "prompt",
+  at?: string,
+): TranscriptEntry => ({ kind: "message", index, speaker, text: "x", at });
+
+describe("agentWorking", () => {
+  it("is true on the live iteration of a running node only", () => {
+    const n = { status: "running" as const, iter: 2 };
+    expect(agentWorking(n, 2, true)).toBe(true);
+    expect(agentWorking(n, 1, true)).toBe(false);
+    expect(agentWorking(n, 2, false)).toBe(false);
+    expect(agentWorking({ status: "awaiting_user", iter: 2 }, 2, true)).toBe(false);
+  });
+});
+
+describe("currentAction", () => {
+  it("names the latest tool call still pending", () => {
+    expect(currentAction([tool(1, "ok"), tool(2, "pending", "Read", "a.md")])).toEqual({
+      name: "Read",
+      summary: "a.md",
+    });
+  });
+  it("is null when nothing is pending", () => {
+    expect(currentAction([tool(1, "ok"), msg(2, "agent")])).toBeNull();
+    expect(currentAction([])).toBeNull();
+  });
+});
+
+describe("workingSince", () => {
+  it("is the latest person's message, else the fallback", () => {
+    const entries = [
+      msg(0, "prompt", "2026-01-01T00:00:00Z"),
+      msg(1, "agent", "2026-01-01T00:01:00Z"),
+      msg(2, "prompt", "2026-01-01T00:02:00Z"),
+      tool(3, "pending"),
+    ];
+    expect(workingSince(entries, "2026-01-01T00:00:00Z")).toBe("2026-01-01T00:02:00Z");
+    expect(workingSince([tool(1, "ok")], "fb")).toBe("fb");
+    expect(workingSince([msg(0, "prompt")], null)).toBeNull();
+  });
+});
+
+describe("chatApproveShown", () => {
+  it("offers Approve on an interactive iteration only", () => {
+    expect(chatApproveShown({ interactive: true })).toBe(true);
+    expect(chatApproveShown({ interactive: false })).toBe(false);
+    expect(chatApproveShown(undefined)).toBe(false);
+  });
+});

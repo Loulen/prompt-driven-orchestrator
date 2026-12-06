@@ -264,4 +264,108 @@
       display: none;
     }
   }
+  /* CORE-462: the gestures of the thread. */
+  .chat-page__approve {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    padding: var(--g-2) var(--pad-x) 0;
+  }
+  .chat-working {
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-1);
+    padding: 2px var(--g-2);
+    color: var(--text-3, var(--text-2));
+    font-size: var(--fs-xs, var(--fs-sm));
+  }
+  .chat-working__line {
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
+    min-width: 0;
+  }
+  .chat-working__spin {
+    flex: none;
+    color: var(--color-st-running);
+  }
+  .chat-working__what {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: baseline;
+    gap: var(--g-1);
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .chat-working__what code {
+    overflow: hidden;
+    color: var(--text-2);
+    font-family: var(--font-code);
+    text-overflow: ellipsis;
+  }
+  .chat-working__time {
+    flex: none;
+    font-family: var(--font-code);
+  }
+  .chat-working__refusal {
+    margin: 0;
+    color: var(--color-st-failed);
+  }
+  .chat-art {
+    max-width: 560px;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-pop);
+  }
+  .chat-art__head {
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
+    padding: var(--g-1) var(--g-2);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-2);
+    font-size: var(--fs-sm);
+  }
+  .chat-art__name {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-art__sp {
+    flex: 1;
+  }
+  .chat-art__live {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-1);
+    color: var(--color-st-running);
+    font-family: var(--font-code);
+    font-size: var(--fs-2xs, var(--fs-xs));
+  }
+  .chat-art__live::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    content: "";
+  }
+  .chat-art__body {
+    position: relative;
+    max-height: 150px;
+    overflow: hidden;
+    padding: var(--g-2) var(--pad-x);
+    background: var(--surface-0);
+    font-size: var(--fs-sm);
+  }
+  .chat-art__body::after {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 46px;
+    background: linear-gradient(transparent, var(--surface-0));
+    content: "";
+  }
 }

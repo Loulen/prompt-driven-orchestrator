@@ -15,9 +15,7 @@ import type { RunState } from "../../../shared/generated/RunState";
 import { chatNodeOf } from "../../model/chatNode";
 import { formatCostAmount } from "../../model/costLabel";
 import { formatDuration, useRunDuration } from "../../model/runDuration";
-import { proposedAnswers, replyAwaited, replyOffered } from "../../model/reply";
-import ConversationView from "../nodeDetail/conversation/ConversationView";
-import ReplyBox from "../nodeDetail/conversation/ReplyBox";
+import ChatConversation from "./ChatConversation";
 import { STATUS_LABELS } from "../nodeDetail/labels";
 import "./chatMode.css";
 
@@ -57,12 +55,6 @@ export default function ChatModePage({
       : null;
   const def =
     run && nodeId ? run.node_defs.find((d) => d.id === nodeId) : undefined;
-  const iter = node?.iter ?? 0;
-  const live =
-    !!node &&
-    !notStarted &&
-    run?.status !== "archived" &&
-    (node.status === "running" || node.status === "awaiting_user");
   const isScript = def?.node_type === "script";
 
   return (
@@ -123,53 +115,28 @@ export default function ChatModePage({
             data-testid="chat-open-canvas"
           />
         </header>
-        <div className="chat-page__body">
-          {!run ? (
+        {!run || !node || !nodeId || notStarted || isScript ? (
+          <div className="chat-page__body">
             <EmptyState icon={MessageSquare} layout="row">
-              Loading the Run…
+              {!run
+                ? "Loading the Run…"
+                : !node || !nodeId
+                  ? "This Run has no node"
+                  : notStarted
+                    ? "Not started yet, no conversation to show"
+                    : "A script node has no conversation"}
             </EmptyState>
-          ) : !node || !nodeId ? (
-            <EmptyState icon={MessageSquare} layout="row">
-              This Run has no node
-            </EmptyState>
-          ) : notStarted ? (
-            <EmptyState icon={MessageSquare} layout="row">
-              Not started yet, no conversation to show
-            </EmptyState>
-          ) : isScript ? (
-            <EmptyState icon={MessageSquare} layout="row">
-              A script node has no conversation
-            </EmptyState>
-          ) : (
-            <ConversationView
-              runId={run.run_id}
-              node={node}
-              iter={iter}
-              live={live}
-              onUnreadable={() => {}}
-              onOpenTerminal={onOpenCanvas}
-            />
-          )}
-        </div>
-        {run &&
-          node &&
-          nodeId &&
-          !notStarted &&
-          replyOffered({ node, iter, live, isScript }) && (
-            <>
-              <ReplyBox
-                key={`${run.run_id}/${nodeId}/${iter}`}
-                runId={run.run_id}
-                nodeId={nodeId}
-                iter={iter}
-                awaiting={replyAwaited(node)}
-                proposed={proposedAnswers(node)}
-              />
-              <p className="chat-page__hint" data-testid="chat-reply-hint">
-                Ctrl+Enter to send · Enter for a new line · to the agent
-              </p>
-            </>
-          )}
+          </div>
+        ) : (
+          <ChatConversation
+            key={`${run.run_id}/${nodeId}/${node.iter}`}
+            run={run}
+            node={node}
+            nodeName={def?.name || nodeId}
+            isScript={isScript}
+            onOpenCanvas={onOpenCanvas}
+          />
+        )}
       </section>
     </div>
   );

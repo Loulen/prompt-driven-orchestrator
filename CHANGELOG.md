@@ -14,6 +14,10 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.124.1
+
+- In Mode Chat, form fields are thumb-sized on a phone (53 px high, 16 px text) and the form takes the full width of its bubble.
+
 ## 2.124.0
 
 - In Mode Chat, an agent can ask a short form: fields for a short text, a choice (one or several

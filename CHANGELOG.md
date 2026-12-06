@@ -16,6 +16,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Chat view on a phone: the Runs list (menu icon) and the Path with its Files (Path icon) open as
+  full-screen drawers over the header, closed by their cross or Escape, and the Runs drawer closes
+  when you pick a Run. The hint line above the reply box is gone, touch targets are 44 px, and the
+  page follows the on-screen keyboard. The enlarged artifact panel fills the screen. The canvas on
+  a wide screen is unchanged.
 - Chat view: while the agent works, a line under the last event of the thread says what it does
   (the tool call in progress, or "<node> is working…"), the time since its turn began, and an
   Interrupt button that presses Escape in the node's terminal (it says so when another browser has

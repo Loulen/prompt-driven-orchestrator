@@ -30,6 +30,10 @@ Coût : `react-lang` pèse 53 Ko et `lang-core` 195 Ko non minifiés (`dist/inde
 
 Décisions de format prises par le spike : le bloc est une fence Markdown étiquetée `openui` (le texte autour reste du Markdown) ; le parseur est permissif, donc PDO n'affiche en composant que ce qui se parse **sans aucune erreur** et sans référence non résolue ; le catalogue grandit composant par composant (tickets suivants), en `defineComponent` avec un schéma Zod. Le repli sur la spec JSON n'est pas déclenché.
 
+## Livraison du skill et Artefact live (CORE-467)
+
+Le skill seedé s'appelle `pdo-components` (dossier « PDO », verrouillé). Il n'est pas lié à un toggle : au lancement de chaque nœud agent, le daemon l'ajoute aux skills actifs (`with_always_delivered`), sans opt-in et sans toucher au préambule de base. L'Artefact live d'un composant est un fichier Markdown de `live/` qui contient le même bloc `openui` : aucun nouveau type de port, le visualiseur d'artefact et l'aperçu du fil rendent par le catalogue tout Markdown qui porte un bloc `openui`.
+
 ## Options écartées
 
 - **Spec JSON déclarative maison** : zéro dépendance, types générés depuis Rust, l'agent connaît le JSON. Écartée d'abord parce qu'il faut écrire parseur, validation et génération du prompt ; reste le **repli** si le spike échoue.

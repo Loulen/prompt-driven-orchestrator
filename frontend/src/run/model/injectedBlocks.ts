@@ -32,3 +32,8 @@ export function splitInjectedBlocks(text: string): MessageSegment[] {
 export function blockAsText(source: string): string {
   return "```openui\n" + source + "\n```";
 }
+
+/** Whether `text` holds at least one `openui` block (an artifact worth the catalogue). */
+export function hasInjectedBlock(text: string): boolean {
+  return splitInjectedBlocks(text).some((s) => s.kind === "block");
+}

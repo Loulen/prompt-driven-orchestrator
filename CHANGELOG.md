@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Every agent node now receives a short, locked "pdo-components" skill (badge "Managed by PDO"):
+  it teaches the `openui` syntax and asks the agent to also publish each component as a live
+  artifact, a Markdown file in `live/` holding the same block. Guidance only, never required.
+- A live artifact that holds an `openui` block renders as the component, in the Mode Chat thread
+  and in the artifact viewer of the Canvas view, with no "injected" label in its header.
+
 ## 2.122.0
 
 - In Mode Chat, an agent message can carry a table: a fenced `openui` block written in OpenUI Lang

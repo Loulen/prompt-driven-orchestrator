@@ -44,6 +44,7 @@ vi.mock("../../api/completion", async (importOriginal) => ({
   markNodeDone: (...args: unknown[]) => markNodeDone(...args),
 }));
 let live: LiveArtifactIO[] = [];
+let artifactText = "---\ntitle: x\n---\n# Report body\n\nAll good.";
 vi.mock("../../api/nodes", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchPrompt: async () => "",
@@ -51,7 +52,7 @@ vi.mock("../../api/nodes", async (importOriginal) => ({
 }));
 vi.mock("../../api/artifacts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  fetchArtifact: async () => "---\ntitle: x\n---\n# Report body\n\nAll good.",
+  fetchArtifact: async () => artifactText,
 }));
 
 const { default: ChatModePage } = await import("./ChatModePage");
@@ -104,6 +105,7 @@ beforeEach(() => {
     { kind: "tool", index: 1, name: "Bash", summary: "ls -la", status: "pending" },
   ];
   live = [];
+  artifactText = "---\ntitle: x\n---\n# Report body\n\nAll good.";
   replyToNode.mockReset().mockResolvedValue({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });
   interruptNode.mockReset().mockResolvedValue({ kind: "sent" });
   markNodeDone.mockReset().mockResolvedValue({ kind: "completed" });
@@ -201,6 +203,16 @@ describe("the live artifact", () => {
     await waitFor(() => expect(within(preview).getByTestId("chat-live-body")).toHaveTextContent("Report body"));
     fireEvent.click(within(preview).getByTestId("chat-live-expand"));
     expect(await screen.findByTestId("artifact-modal")).toBeInTheDocument();
+  });
+
+  it("renders a live artifact of a component by the catalogue, with no « injected » label", async () => {
+    artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
+    live = [artifact({ name: "results" })];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    expect(await within(preview).findByTestId("injected-table")).toBeInTheDocument();
+    expect(within(preview).getByTestId("chat-live-component")).toBeInTheDocument();
+    expect(preview.querySelector("header")).not.toHaveTextContent(/injected|graph/i);
   });
 
   it("shows nothing for an artifact not produced yet", async () => {

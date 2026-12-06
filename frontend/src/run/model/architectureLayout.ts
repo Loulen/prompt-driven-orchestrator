@@ -208,7 +208,6 @@ export function layoutArchitecture(spec: ArchSpec): ArchLayout {
 
   // Labels: along each curve, the first spot whose text box clears every node and earlier label.
   const taken: Box[] = [];
-  const hits = (u: Box, v: Box) => u.x < v.x + v.w && v.x < u.x + u.w && u.y < v.y + v.h && v.y < u.y + u.h;
   const placedEdges = edges.map((e): PlacedEdge => {
     const a = abs.get(e.from)!;
     const b = abs.get(e.to)!;
@@ -226,12 +225,15 @@ export function layoutArchitecture(spec: ArchSpec): ArchLayout {
       const w = e.label.length * LABEL_CHAR + 8;
       const boxAt = (c: { x: number; y: number }): Box => ({ x: c.x - w / 2, y: c.y - 6 - LABEL_H, w, h: LABEL_H + 4 });
       // Along the curve first, then lifted or dropped by a few lines when the curve is hidden behind a node.
-      const spots = [0, -16, 16, -32, 32].flatMap((dy) => [0.5, 0.35, 0.65, 0.22, 0.78, 0.12, 0.88].map((t) => ({ ...at(t), y: at(t).y + dy })));
-      const clear = (c: { x: number; y: number }) => {
+      const ts = Array.from({ length: 19 }, (_, i) => 0.5 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.05);
+      const spots = [0, -16, 16, -32, 32, -48, 48].flatMap((dy) => ts.map((t) => ({ ...at(t), y: at(t).y + dy })));
+      const area = (u: Box, v: Box) => Math.max(0, Math.min(u.x + u.w, v.x + v.w) - Math.max(u.x, v.x)) * Math.max(0, Math.min(u.y + u.h, v.y + v.h) - Math.max(u.y, v.y));
+      // Cost of a spot: 0 when clear, else the area it covers (the least-bad spot wins when none is clear).
+      const cost = (c: { x: number; y: number }) => {
         const bx = boxAt(c);
-        return !placedNodes.some((n) => hits(bx, n)) && !taken.some((t) => hits(bx, t));
+        return [...placedNodes, ...taken].reduce((sum, o) => sum + area(bx, o), 0);
       };
-      const c = spots.find(clear) ?? spots[0];
+      const c = spots.find((s) => cost(s) === 0) ?? spots.reduce((best, s) => (cost(s) < cost(best) ? s : best), spots[0]);
       taken.push(boxAt(c));
       label = { x: r(c.x), y: r(c.y - 6) };
     }

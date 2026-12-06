@@ -80,6 +80,23 @@ describe("layoutArchitecture", () => {
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i], boxes[j])).toBe(false);
   });
 
+  it("finds a clear spot for a long label on an edge hidden behind a middle node, in a crowded graph", () => {
+    const l = layoutArchitecture({
+      groups: [{ id: "fe", title: "Frontend" }],
+      nodes: [n("chat", "fe"), n("store", "fe"), n("layout", "fe"), n("api"), n("run")],
+      edges: [
+        { from: "chat", to: "store", label: "reads" },
+        { from: "chat", to: "layout", label: "lays out" },
+        { from: "layout", to: "api", label: "polls" },
+        { from: "chat", to: "api", label: "sends reply" },
+        { from: "api", to: "run", label: "streams events", kind: "event" },
+      ],
+    });
+    const boxes = l.edges.map((e) => ({ x: e.label!.x - (e.spec.label!.length * 6 + 8) / 2, y: e.label!.y - 12, w: e.spec.label!.length * 6 + 8, h: 12 }));
+    for (const b of boxes) for (const node of l.nodes) expect(overlap(b, node)).toBe(false);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i], boxes[j])).toBe(false);
+  });
+
   it("is empty and finite for an empty spec", () => {
     expect(layoutArchitecture({ nodes: [] })).toMatchObject({ nodes: [], edges: [], groups: [] });
   });

@@ -98,7 +98,12 @@ export default function ChatConversation({
     },
     [run.run_id, nodeId, iter],
   );
-  const injectedReply = useMemo<InjectedReply>(() => ({ send: offered ? sendForm : undefined, answered: false }), [offered, sendForm]);
+  // A form belongs to the current node's thread: it answers that node, while it has a live session.
+  const canAnswerForm = recipients.some((r) => r.id === nodeId);
+  const injectedReply = useMemo<InjectedReply>(
+    () => ({ send: canAnswerForm ? sendForm : undefined, answered: false }),
+    [canAnswerForm, sendForm],
+  );
 
   return (
     <>

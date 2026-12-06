@@ -246,4 +246,57 @@ describe("ChatModePage", () => {
     ).toBeInTheDocument();
     expect(screen.queryByTestId("reply-box")).toBeNull();
   });
+
+  describe("phone drawers (CORE-465)", () => {
+    const rows = (
+      <div>
+        <div className="lp-row" data-testid="row-other">
+          Other run
+        </div>
+        <input data-testid="runs-filter" />
+      </div>
+    );
+    const open = (id: string) => fireEvent.click(screen.getByTestId(id));
+    const isOpen = (id: string) => screen.getByTestId(id).hasAttribute("data-open");
+
+    it("keeps both drawers closed until their icon is pressed, and closes them by the cross", () => {
+      renderPage(run([node("b")]), { runsPane: rows });
+      expect(isOpen("chat-runs")).toBe(false);
+      expect(isOpen("chat-path-zone")).toBe(false);
+      open("chat-open-runs");
+      expect(isOpen("chat-runs")).toBe(true);
+      expect(isOpen("chat-path-zone")).toBe(false);
+      open("chat-runs-close");
+      expect(isOpen("chat-runs")).toBe(false);
+      open("chat-open-path");
+      expect(isOpen("chat-path-zone")).toBe(true);
+      expect(screen.getByTestId("chat-path-zone")).toContainElement(screen.getByTestId("chat-path"));
+      open("chat-path-zone-close");
+      expect(isOpen("chat-path-zone")).toBe(false);
+    });
+
+    it("closes an open drawer with Escape", () => {
+      renderPage(run([node("b")]), { runsPane: rows });
+      open("chat-open-path");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(isOpen("chat-path-zone")).toBe(false);
+    });
+
+    it("closes the Runs drawer when a Run is chosen, not when its filter is used", () => {
+      renderPage(run([node("b")]), { runsPane: rows });
+      open("chat-open-runs");
+      fireEvent.click(screen.getByTestId("runs-filter"));
+      expect(isOpen("chat-runs")).toBe(true);
+      fireEvent.click(screen.getByTestId("row-other"));
+      expect(isOpen("chat-runs")).toBe(false);
+    });
+
+    it("closes the drawer when the Run shown changes", () => {
+      const { rerender } = renderPage(run([node("b")]), { runsPane: rows });
+      open("chat-open-runs");
+      const other = { ...run([node("b")]), run_id: "r2" } as RunState;
+      rerender(<ChatModePage run={other} selectedNodeId={null} runsPane={rows} onOpenCanvas={() => {}} />);
+      expect(isOpen("chat-runs")).toBe(false);
+    });
+  });
 });

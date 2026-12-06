@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
+import { useCallback, useState, type MouseEvent, type ReactNode } from "react";
 import {
   ChevronRight,
+  Menu,
   MessageSquare,
+  Route,
   SquareTerminal,
   Workflow,
 } from "lucide-react";
@@ -19,6 +21,7 @@ import ChatConversation from "./ChatConversation";
 import { STATUS_LABELS } from "../nodeDetail/labels";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
 import ChatPath from "./ChatPath";
+import ChatDrawer from "./ChatDrawer";
 import "./chatMode.css";
 
 /**
@@ -70,17 +73,46 @@ export default function ChatModePage({
     (node.status === "running" || node.status === "awaiting_user");
   const isScript = def?.node_type === "script";
 
+  // On a phone the Runs and the Path are full-screen drawers (CORE-465); on a
+  // wide screen the same zones are side columns and these states do nothing.
+  const [drawer, setDrawer] = useState<"runs" | "path" | null>(null);
+  const closeDrawer = useCallback(() => setDrawer(null), []);
+  const runId = run?.run_id;
+  const [drawerRun, setDrawerRun] = useState(runId);
+  if (drawerRun !== runId) {
+    setDrawerRun(runId);
+    setDrawer(null);
+  }
+  /** Choosing a Run in the list closes it: the thread is what was asked for. */
+  const onRunsClick = (e: MouseEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement).closest(".lp-row")) closeDrawer();
+  };
+
   return (
     <div className="chat-page" data-testid="chat-page">
-      <aside className="chat-page__runs" data-testid="chat-runs">
+      <ChatDrawer
+        className="chat-page__runs"
+        testId="chat-runs"
+        label="Runs"
+        open={drawer === "runs"}
+        onClose={closeDrawer}
+        onClick={onRunsClick}
+      >
         {runsPane}
-      </aside>
+      </ChatDrawer>
       <section
         className="chat-page__thread"
         aria-label="Conversation"
         data-testid="chat-thread"
       >
         <header className="chat-page__head">
+          <IconButton
+            icon={Menu}
+            label="Runs"
+            onClick={() => setDrawer("runs")}
+            className="chat-page__only-phone"
+            data-testid="chat-open-runs"
+          />
           {node && (
             <StatusIcon
               kind="node"
@@ -122,6 +154,13 @@ export default function ChatModePage({
             </Button>
           )}
           <IconButton
+            icon={Route}
+            label="Path"
+            onClick={() => setDrawer("path")}
+            className="chat-page__only-phone"
+            data-testid="chat-open-path"
+          />
+          <IconButton
             icon={Workflow}
             label="Open the whole pipeline"
             onClick={onOpenCanvas}
@@ -151,7 +190,13 @@ export default function ChatModePage({
           />
         )}
       </section>
-      <aside className="chat-page__path" aria-label="Path" data-testid="chat-path-zone">
+      <ChatDrawer
+        className="chat-page__path"
+        testId="chat-path-zone"
+        label="Path"
+        open={drawer === "path"}
+        onClose={closeDrawer}
+      >
         {run && nodeId && (
           <ChatPath
             run={run}
@@ -162,7 +207,7 @@ export default function ChatModePage({
             onSelectNode={onSelectNode}
           />
         )}
-      </aside>
+      </ChatDrawer>
     </div>
   );
 }

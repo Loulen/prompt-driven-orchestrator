@@ -56,19 +56,31 @@
     font-size: var(--fs-xs, var(--fs-sm));
     white-space: nowrap;
   }
+  .chat-drawer {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .chat-drawer__body {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .chat-drawer__body > * {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .chat-drawer__bar,
+  .chat-page__only-phone {
+    display: none;
+  }
   .chat-page__hint {
     flex: none;
     margin: 0;
     padding: 0 var(--pad-x) var(--g-2);
     color: var(--text-2);
     font-size: var(--fs-xs, var(--fs-sm));
-  }
-  /* Phone: the Runs list would leave the thread 6px wide; the drawers of
-     CORE-465 bring it back, until then the thread takes the width. */
-  @media (max-width: 768px) {
-    .chat-page__runs {
-      display: none;
-    }
   }
   .chat-page__run,
   .chat-page__status {
@@ -258,12 +270,6 @@
     font-family: var(--font-code);
     font-size: var(--fs-xs, var(--fs-sm));
   }
-  /* Phone: the Path moves into a drawer with CORE-465. */
-  @media (max-width: 768px) {
-    .chat-page__path {
-      display: none;
-    }
-  }
   /* CORE-462: the gestures of the thread. */
   .chat-page__approve {
     display: flex;
@@ -367,6 +373,92 @@
     height: 46px;
     background: linear-gradient(transparent, var(--surface-0));
     content: "";
+  }
+
+  /*
+   * Phone (CORE-465): the thread takes the width; the Runs (menu icon) and the
+   * Path with the Files (Path icon) are full-screen drawers over the header,
+   * closed by their cross or Escape. No hint line above the Réponse box: the
+   * exits are in the Path drawer. Touch targets are 44px, inputs 16px (no
+   * zoom on focus), and the page follows the visual viewport (`dvh`) so the
+   * on-screen keyboard leaves the Réponse box in sight.
+   */
+  @media (max-width: 768px) {
+    .chat-page {
+      height: 100dvh;
+      max-height: 100%;
+    }
+    .chat-page__runs,
+    .chat-page__path {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: none;
+      width: auto;
+      border: 0;
+      background: var(--surface-0);
+    }
+    .chat-page__runs[data-open],
+    .chat-page__path[data-open] {
+      display: flex;
+    }
+    .chat-drawer__bar {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--g-2);
+      min-height: 52px;
+      padding: var(--g-1) var(--pad-x);
+      border-bottom: 1px solid var(--line);
+      background: var(--surface-1);
+    }
+    .chat-drawer__title {
+      font-size: var(--fs-md);
+      font-weight: 600;
+    }
+    .chat-page__only-phone {
+      display: inline-flex;
+    }
+    .chat-page__status,
+    .chat-page__hint {
+      display: none;
+    }
+    .chat-page__head .d-icon,
+    .chat-drawer__bar .d-icon {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .chat-page__head > .d-btn,
+    .chat-page__head > button:not(.d-icon) {
+      min-height: 44px;
+    }
+    .chat-page__approve button,
+    .chat-working .d-icon,
+    .chat-page .ri-cv__briefline {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .chat-page .ri-cv__briefline {
+      min-width: 0;
+    }
+    .chat-path__cond {
+      overflow: visible;
+      text-overflow: clip;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .chat-page .ri-chip,
+    .chat-page .ri-reply button,
+    .chat-page .chat-art button,
+    .chat-page__approve button,
+    .chat-drawer .lp-row,
+    .chat-path__cond {
+      min-height: 44px;
+    }
+    .chat-page textarea {
+      font-size: var(--fs-xl);
+    }
   }
 }
 

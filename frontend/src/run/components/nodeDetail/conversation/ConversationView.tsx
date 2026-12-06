@@ -13,6 +13,7 @@ import { useTranscript } from "../../../store/useTranscript";
 import ActivityRow from "./ActivityRow";
 import BriefRow from "./BriefRow";
 import QuestionCard from "./QuestionCard";
+import MessageBody from "../../chat/injected/MessageBody";
 
 /** How close to the top of the thread the older entries start loading, in px. */
 const LOAD_AHEAD = 160;
@@ -34,6 +35,8 @@ interface ConversationViewProps {
    * start of the agent's turn.
    */
   renderTail?: (tail: ThreadTail) => ReactNode;
+  /** Mode Chat: an agent message may carry injected components (CORE-466). */
+  injected?: boolean;
 }
 
 /** What the thread tells its tail: the transcript read so far. */
@@ -57,7 +60,7 @@ export default function ConversationView(props: ConversationViewProps) {
   return <Thread key={`${props.runId}/${props.node.node_id}/${props.iter}`} {...props} />;
 }
 
-function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail }: ConversationViewProps) {
+function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected }: ConversationViewProps) {
   const nodeId = node.node_id;
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
@@ -154,6 +157,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
               live={live}
               node={node}
               onOpenTerminal={onOpenTerminal}
+              injected={injected}
             />
           ))}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
@@ -172,6 +176,7 @@ export function ThreadRow({
   live,
   node,
   onOpenTerminal,
+  injected,
 }: {
   item: ThreadItem;
   runId: string;
@@ -181,6 +186,7 @@ export function ThreadRow({
   /** The node, for a question card to tell whether it can answer (absent: a preview). */
   node?: ConversationViewProps["node"];
   onOpenTerminal?: () => void;
+  injected?: boolean;
 }) {
   switch (item.kind) {
     case "question":
@@ -214,11 +220,15 @@ export function ThreadRow({
     case "message":
       return (
         <article className="ri-cv__msg" data-from={item.from} data-testid={`conversation-message-${item.from}`}>
-          <div className="artifact-markdown ri-cv__md">
-            <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
-              {item.text}
-            </Markdown>
-          </div>
+          {injected && item.from === "agent" ? (
+            <MessageBody text={item.text} />
+          ) : (
+            <div className="artifact-markdown ri-cv__md">
+              <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+                {item.text}
+              </Markdown>
+            </div>
+          )}
         </article>
       );
   }

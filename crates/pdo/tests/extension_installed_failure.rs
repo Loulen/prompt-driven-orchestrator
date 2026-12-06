@@ -366,8 +366,12 @@ async fn after_a_restart_of_the_daemon_an_extension_that_does_not_start_still_re
 
     // The extension can no longer start: its executable never answers.
     let executable = kept_executable(home.path());
-    std::fs::write(&executable, "#!/bin/sh\nexec sleep 600\n").unwrap();
-    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Replaced by rename: the killed daemon's extension may still be running
+    // the old file, which a write would refuse ("text file busy").
+    let replacement = executable.with_extension("new");
+    std::fs::write(&replacement, "#!/bin/sh\nexec sleep 600\n").unwrap();
+    std::fs::set_permissions(&replacement, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&replacement, &executable).unwrap();
 
     let (mut second, url) = real_daemon(home.path(), &[]).await;
     // Registered from what it declared when it was installed, and down: its

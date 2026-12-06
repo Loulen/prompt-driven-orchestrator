@@ -6,23 +6,14 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use futures_util::future::join_all;
-use sha2::{Digest, Sha256};
 
-use crate::installed::{
-    is_reserved_id, Declared, ExtensionKind, ExtensionSupervisor, ExtensionView,
-};
+use crate::installed::ExtensionSupervisor;
 
-use super::catalogue::{
-    current_target, incompatibility, Catalogue, Instance, ManifestBytes, Published,
-};
+use super::catalogue::{current_target, Catalogue, ManifestBytes};
 use super::error::MarketError;
 use super::github::{GithubClient, ReadError, Release, Token};
-use super::manifest::numbers;
 use super::sources::{parse_repo, SourceRecord, SourceStore};
-use super::view::{
-    ExtensionListing, InstallRequest, InstalledView, MarketplaceView, ReadmeView, SiblingView,
-    SourceAccess, SourceView, VersionView,
-};
+use super::view::{SourceAccess, SourceView};
 
 /// The largest manifest a Release may carry.
 const LARGEST_MANIFEST: u64 = 1 << 20;

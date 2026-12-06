@@ -79,7 +79,8 @@ platform »).
 
 An install downloads the executable of the instance's platform and the UI bundle, checks them,
 starts the executable, and compares what it declares at the handshake (id, name, version, contract,
-hooks) with the manifest: any difference refuses the install and nothing stays on the disk.
+hooks) with the manifest: any difference refuses the install and nothing stays on the disk. An executable that declares no
+hooks at all (a kit older than the hooks) is sent every hook and its hooks are not compared.
 
 A Release missing an executable of a platform is not published: the template's workflow fails
 instead.

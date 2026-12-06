@@ -50,12 +50,14 @@ impl Declared {
                 &manifest.api_version,
             ));
         }
+        // An executable that declares no hooks (a kit older than the hooks)
+        // is sent every hook, a superset of the manifest's: nothing to compare.
+        let Some(hooks) = &handshake.hooks else {
+            return Ok(());
+        };
         let mut published: Vec<&str> = self.hooks.iter().map(String::as_str).collect();
         published.sort_unstable();
-        let mut declared: Vec<&str> = match &handshake.hooks {
-            Some(hooks) => hooks.iter().map(|h| h.name()).collect(),
-            None => vec!["every hook"],
-        };
+        let mut declared: Vec<&str> = hooks.iter().map(|h| h.name()).collect();
         declared.sort_unstable();
         if published != declared {
             return Err(Refusal::Invalid(format!(
@@ -150,4 +152,45 @@ impl ExtensionSupervisor {
 /// Whether `id` is a word of `pdo ext`, which no installed extension may take.
 pub fn is_reserved_id(id: &str) -> bool {
     super::supervisor::RESERVED_IDS.contains(&id)
+}
+
+#[cfg(test)]
+mod tests {
+    use pdo_extension_api::channel::CHANNEL_VERSION;
+    use pdo_extension_api::Manifest;
+
+    use super::*;
+
+    fn declared() -> Declared {
+        let manifest = Manifest::new("stand", "Stand", "0.1.0");
+        Declared {
+            id: "stand".into(),
+            name: "Stand".into(),
+            version: "0.1.0".into(),
+            contract: manifest.api_version,
+            hooks: vec!["on_event".into()],
+        }
+    }
+
+    fn handshake(hooks: Option<Vec<pdo_extension_api::channel::Hook>>) -> Handshake {
+        Handshake {
+            channel: CHANNEL_VERSION,
+            manifest: Manifest::new("stand", "Stand", "0.1.0"),
+            ui: None,
+            cli: None,
+            routes: false,
+            hooks,
+        }
+    }
+
+    #[test]
+    fn an_executable_declaring_no_hooks_matches_whatever_the_manifest_lists() {
+        assert!(declared().check(&handshake(None)).is_ok());
+    }
+
+    #[test]
+    fn declared_hooks_must_be_the_published_ones() {
+        let other = Some(vec![pdo_extension_api::channel::Hook::Authorize]);
+        assert!(declared().check(&handshake(other)).is_err());
+    }
 }

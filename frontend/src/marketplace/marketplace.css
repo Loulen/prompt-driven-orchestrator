@@ -226,6 +226,10 @@
   .mk-chipbtn:hover {
     background: var(--hover);
   }
+  /* the strip is sized by the bar height, not by the pane it sits in */
+  .mk-detail > .d-tabs {
+    height: var(--h-bar);
+  }
   .mk-detail__body {
     min-width: 0;
   }

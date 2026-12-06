@@ -22,7 +22,6 @@ mod service;
 mod sources;
 pub mod view;
 
-pub use github::GithubClient;
 pub use service::Marketplace;
 
 /// Where the Sources d'extensions and the tokens of the private ones are

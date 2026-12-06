@@ -148,6 +148,7 @@ export default function ChatModePage({
               live={live}
               onUnreadable={() => {}}
               onOpenTerminal={onOpenCanvas}
+              injected
             />
           )}
         </div>

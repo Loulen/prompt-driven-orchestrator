@@ -1,0 +1,42 @@
+/* Injected components (CORE-466). Tokens only (`public/shared/tokens.css`). */
+@layer components {
+  .inj-table {
+    margin: var(--g-2) 0;
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pop);
+    background: var(--surface-0);
+    overflow: hidden;
+  }
+  .inj-table__title {
+    padding: var(--g-2) var(--pad-x);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .inj-table__scroll { overflow-x: auto; }
+  .inj-table table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .inj-table th, .inj-table td {
+    padding: var(--g-1) var(--pad-x);
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .inj-table tbody tr:last-child td { border-bottom: 0; }
+  .inj-table td[data-num] { text-align: right; font-variant-numeric: tabular-nums; }
+  .inj-table th button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-1);
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 600;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .inj-table th button:hover, .inj-table th[aria-sort]:not([aria-sort="none"]) button { color: var(--text); }
+}

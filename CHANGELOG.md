@@ -26,6 +26,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   (several series), a pie or scatter points. The legend and the values sit under the plot, so they
   read on a phone; hovering shows the value. A chart with empty, ragged or non-numeric data stays on
   screen as the text the agent wrote.
+
+## 2.123.0
+
 - Every agent node now receives a short, locked "pdo-components" skill (badge "Built in"):
   it teaches the `openui` syntax and asks the agent to also publish each component as a live
   artifact, a Markdown file in `live/` holding the same block. Guidance only, never required.

@@ -399,8 +399,6 @@
   .chat-node__name { color: var(--text); font-weight: 600; }
   .chat-node__state { margin-left: auto; color: var(--text-3); }
   .chat-node .ri-cv__msg[data-from="agent"] {
-    border-color: color-mix(in oklab, var(--node-tone) 55%, var(--line));
-    border-inline-start: 3px solid var(--node-tone);
     background: color-mix(in oklab, var(--node-tone) 22%, transparent);
   }
 
@@ -425,4 +423,11 @@
     text-align: left;
     cursor: pointer;
   }
+}
+
+/* Unlayered on purpose: `.ri-cv__msg` sets its border outside any layer, which
+ * would beat the same rule inside `@layer components`. */
+.chat-node .ri-cv__msg[data-from="agent"] {
+  border-color: color-mix(in oklab, var(--node-tone) 55%, var(--line));
+  border-inline-start: 3px solid var(--node-tone);
 }

@@ -17,6 +17,8 @@ import { formatCostAmount } from "../../model/costLabel";
 import { formatDuration, useRunDuration } from "../../model/runDuration";
 import ChatConversation from "./ChatConversation";
 import { STATUS_LABELS } from "../nodeDetail/labels";
+import type { EdgeDef } from "../../../shared/generated/EdgeDef";
+import ChatPath from "./ChatPath";
 import "./chatMode.css";
 
 /**
@@ -24,14 +26,15 @@ import "./chatMode.css";
  * on the left (`runsPane`, the lines of the current list), the thread of the
  * current node in the centre with its Réponse box. A presentation of the
  * Sélection `run`, with the address of the Mode Canvas: the node of the
- * Sélection (`selectedNodeId`) is the one read. The Path joins on the right
- * with CORE-463. Retry, Start, Stop, the terminal and the node's settings
+ * Sélection (`selectedNodeId`) is the one read. The Path (CORE-463) is on the
+ * right. Retry, Start, Stop, the terminal and the node's settings
  * stay in the Mode Canvas, one click away (« Open the whole pipeline »).
  */
 export default function ChatModePage({
   run,
   selectedNodeId,
   runsPane,
+  edges = null,
   onOpenCanvas,
 }: {
   /** The Run of the Sélection once its state is loaded. */
@@ -40,6 +43,8 @@ export default function ChatModePage({
   selectedNodeId: string | null;
   /** The list of the Runs (the left zone). */
   runsPane: ReactNode;
+  /** The Run's pipeline edges (the open Run tab), for the Path; the snapshot's when absent. */
+  edges?: EdgeDef[] | null;
   /** « Open the whole pipeline »: the Mode Canvas, same address. */
   onOpenCanvas: () => void;
 }) {
@@ -138,6 +143,17 @@ export default function ChatModePage({
           />
         )}
       </section>
+      <aside className="chat-page__path" aria-label="Path" data-testid="chat-path-zone">
+        {run && nodeId && (
+          <ChatPath
+            run={run}
+            nodeId={nodeId}
+            edges={edges}
+            live={live}
+            onOpenCanvas={onOpenCanvas}
+          />
+        )}
+      </aside>
     </div>
   );
 }

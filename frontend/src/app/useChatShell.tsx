@@ -24,6 +24,7 @@ export function useChatShell({
 }) {
   const { mode, setMode } = usePageMode();
   const nodeSelection = useEditStore((s) => s.selection);
+  const editTab = useEditStore((s) => s.openTabs.find((t) => t.id === s.activeTabId));
   const runOfSelection = selectedRunOf(selected);
   const shown = mode === "chat" && runOfSelection != null && !pageShown;
   return {
@@ -37,6 +38,7 @@ export function useChatShell({
         run={selectedRun?.run_id === runOfSelection ? selectedRun : null}
         selectedNodeId={nodeSelection.kind === "node" ? (nodeSelection.id ?? null) : null}
         runsPane={runsPane}
+        edges={editTab?.runId === runOfSelection ? editTab.pipeline.edges : null}
         onOpenCanvas={() => setMode("canvas")}
       />
     ),

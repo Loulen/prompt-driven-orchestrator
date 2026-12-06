@@ -85,6 +85,185 @@
     flex: 1 1 0;
     min-height: 0;
   }
+
+  /* The Path (CORE-463): the right zone, node cards, the exits table, the Files. */
+  .chat-page__path {
+    flex: none;
+    width: 340px;
+    min-width: 0;
+    border-left: 1px solid var(--line);
+    background: var(--surface-1);
+  }
+  .chat-path {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .chat-path__head,
+  .chat-files__head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--g-2);
+    padding: var(--g-2) var(--pad-x);
+  }
+  .chat-path__head {
+    border-bottom: 1px solid var(--line);
+  }
+  .chat-path__scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: var(--g-3);
+  }
+  .chat-path__scroll > section:not(.chat-files) {
+    padding: 0 var(--pad-x) var(--g-2);
+  }
+  .chat-path__title {
+    margin: var(--g-2) 0 var(--g-1);
+    color: var(--text-2);
+    font-size: var(--fs-xs, var(--fs-sm));
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .chat-path__head .chat-path__title,
+  .chat-files__head .chat-path__title {
+    margin: 0;
+  }
+  .chat-path__cardwrap {
+    display: flex;
+    justify-content: center;
+    padding-bottom: var(--g-1);
+  }
+  .chat-path__cardwrap .cv-n {
+    position: relative;
+    width: 214px;
+  }
+  .chat-path__iter,
+  .chat-path__pill {
+    padding: 0 var(--g-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-ui);
+    background: var(--surface-0);
+    color: var(--text-2);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs, var(--fs-sm));
+  }
+  .chat-path__meta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--g-1) var(--g-2);
+    margin: 0;
+    padding: var(--g-1) var(--g-2) var(--g-2);
+    color: var(--text-2);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs, var(--fs-sm));
+  }
+  .chat-path__meta dd {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-path__table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: var(--fs-sm);
+  }
+  .chat-path__table th {
+    padding: var(--g-1) 0;
+    color: var(--text-2);
+    font-weight: 400;
+    text-align: left;
+  }
+  .chat-path__table th:nth-child(3),
+  .chat-path__table td:nth-child(3) {
+    width: 56px;
+    text-align: right;
+  }
+  .chat-path__table td {
+    padding: var(--g-1) 0;
+    border-top: 1px solid var(--line);
+  }
+  .chat-path__cond {
+    display: block;
+    width: 100%;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font-family: var(--font-code);
+    font-size: inherit;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .chat-path__cond:hover,
+  .chat-path__cond[aria-expanded="true"] {
+    text-decoration: underline;
+  }
+  .chat-path__to {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-path__detail {
+    padding: var(--g-1) var(--g-2);
+    border-left: 2px solid var(--line);
+    color: var(--text-2);
+    font-size: var(--fs-xs, var(--fs-sm));
+  }
+  .chat-path__detail p,
+  .chat-path__preds {
+    margin: var(--g-1) 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+  .chat-path__detail code {
+    font-family: var(--font-code);
+  }
+  .chat-files {
+    border-top: 1px solid var(--line);
+  }
+  .chat-files .ri-ports {
+    padding: 0 var(--pad-x);
+  }
+  .chat-files__expected {
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
+    padding: var(--g-2);
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-ui);
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+  }
+  .chat-files__name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-files__tag {
+    flex: none;
+    font-family: var(--font-code);
+    font-size: var(--fs-xs, var(--fs-sm));
+  }
+  /* Phone: the Path moves into a drawer with CORE-465. */
+  @media (max-width: 768px) {
+    .chat-page__path {
+      display: none;
+    }
+  }
   /* CORE-462: the gestures of the thread. */
   .chat-page__approve {
     display: flex;

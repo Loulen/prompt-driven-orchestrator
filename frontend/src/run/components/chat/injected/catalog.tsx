@@ -24,7 +24,7 @@ const text = (what: string) => z.string().describe(what);
 export const Architecture = defineComponent({
   name: "Architecture",
   description:
-    "An interactive architecture or flow diagram: nested groups, nodes and typed edges. Give structure only, never coordinates: PDO lays it out. Clicking a part shows its detail and lets the reader ask about it. Use it to explain how parts of a system relate.",
+    "An interactive architecture or flow diagram: nested groups, nodes and typed edges. Give structure only, never coordinates: the layout is automatic. Clicking a part shows its detail and lets the reader ask about it. Use it to explain how parts of a system relate.",
   props: z.object({
     nodes: z
       .array(

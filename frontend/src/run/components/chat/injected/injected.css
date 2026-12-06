@@ -99,7 +99,7 @@
   .inj-arch__arrow { fill: var(--text-2); }
   .inj-arch__arrow--event { fill: var(--color-st-running); }
   .inj-arch__arrow--return, .inj-arch__arrow--optional { fill: var(--text-3); }
-  .inj-arch__edgelabel { font-size: 11px; fill: var(--text-2); paint-order: stroke; stroke: var(--surface-0); stroke-width: 4px; stroke-linejoin: round; }
+  .inj-arch__edgelabel { font-size: var(--fs-xs); fill: var(--text-2); paint-order: stroke; stroke: var(--surface-0); stroke-width: 4px; stroke-linejoin: round; }
   .inj-arch__legend { display: flex; flex-wrap: wrap; gap: var(--g-1) var(--g-3); margin: 0; padding: var(--g-1) var(--pad-x); border-top: 1px solid var(--line); list-style: none; font-size: var(--fs-xs); color: var(--text-3); }
   .inj-arch__legend li { display: inline-flex; align-items: center; gap: var(--g-1); }
   .inj-arch__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }

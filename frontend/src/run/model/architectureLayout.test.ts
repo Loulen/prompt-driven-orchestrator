@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { layoutArchitecture, type ArchSpec, type Box } from "./architectureLayout";
+
+const inside = (inner: Box, outer: Box) =>
+  inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
+const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const n = (id: string, group?: string) => ({ id, title: id.toUpperCase(), group });
+
+describe("layoutArchitecture", () => {
+  it("puts the target of a call to the right of its source", () => {
+    const l = layoutArchitecture({ nodes: [n("a"), n("b"), n("c")], edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }] });
+    const x = (id: string) => l.nodes.find((p) => p.spec.id === id)!.x;
+    expect(x("a")).toBeLessThan(x("b"));
+    expect(x("b")).toBeLessThan(x("c"));
+    expect(l.edges).toHaveLength(2);
+  });
+
+  it("keeps a node inside its group, and a group inside its parent", () => {
+    const spec: ArchSpec = {
+      groups: [{ id: "outer", title: "Outer" }, { id: "inner", title: "Inner", parent: "outer" }],
+      nodes: [n("a", "inner"), n("b", "inner"), n("c", "outer"), n("d")],
+      edges: [{ from: "a", to: "b" }, { from: "inner", to: "c" }],
+    };
+    const l = layoutArchitecture(spec);
+    const box = (id: string) => [...l.nodes, ...l.groups].find((p) => p.spec.id === id)!;
+    expect(inside(box("a"), box("inner"))).toBe(true);
+    expect(inside(box("inner"), box("outer"))).toBe(true);
+    expect(inside(box("c"), box("outer"))).toBe(true);
+    expect(overlap(box("inner"), box("c"))).toBe(false);
+    expect(overlap(box("outer"), box("d"))).toBe(false);
+    expect(box("inner")).toMatchObject({ depth: 1 });
+  });
+
+  it("never overlaps two nodes", () => {
+    const nodes = Array.from({ length: 8 }, (_, i) => n(`n${i}`));
+    const l = layoutArchitecture({ nodes, edges: [{ from: "n0", to: "n1" }, { from: "n0", to: "n2" }, { from: "n1", to: "n3" }] });
+    for (const a of l.nodes) for (const b of l.nodes) if (a !== b) expect(overlap(a, b)).toBe(false);
+  });
+
+  it("survives a cycle, a return edge, an unknown endpoint and a group cycle", () => {
+    const l = layoutArchitecture({
+      groups: [{ id: "g1", title: "G1", parent: "g2" }, { id: "g2", title: "G2", parent: "g1" }],
+      nodes: [n("a", "g1"), n("b"), n("c", "ghost")],
+      edges: [{ from: "a", to: "b" }, { from: "b", to: "a" }, { from: "b", to: "a", kind: "return" }, { from: "a", to: "nowhere" }, { from: "a", to: "a" }],
+    });
+    expect(l.nodes).toHaveLength(3);
+    expect(l.groups).toHaveLength(2);
+    expect(l.edges).toHaveLength(3);
+    for (const e of l.edges) expect(e.path).not.toContain("NaN");
+    expect(Number.isFinite(l.width) && Number.isFinite(l.height)).toBe(true);
+  });
+
+  it("keeps the first of two nodes sharing an id, and labels an edge at its middle", () => {
+    const l = layoutArchitecture({ nodes: [n("a"), { id: "a", title: "Second" }, n("b")], edges: [{ from: "a", to: "b", label: "calls", kind: "event" }] });
+    expect(l.nodes.map((p) => p.spec.title)).toEqual(["A", "B"]);
+    expect(l.edges[0].kind).toBe("event");
+    expect(l.edges[0].label).not.toBeNull();
+  });
+
+  it("is empty and finite for an empty spec", () => {
+    expect(layoutArchitecture({ nodes: [] })).toMatchObject({ nodes: [], edges: [], groups: [] });
+  });
+});

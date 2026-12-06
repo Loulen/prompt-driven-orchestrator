@@ -1,5 +1,6 @@
 import { createLibrary, createParser, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod/v4";
+import InjectedArchitecture from "./InjectedArchitecture";
 import InjectedTable from "./InjectedTable";
 
 /**
@@ -18,7 +19,54 @@ export const Table = defineComponent({
   component: ({ props }) => <InjectedTable columns={props.columns} rows={props.rows} title={props.title} />,
 });
 
-export const injectedLibrary = createLibrary({ components: [Table], root: "Table" });
+const text = (what: string) => z.string().describe(what);
+
+export const Architecture = defineComponent({
+  name: "Architecture",
+  description:
+    "An interactive architecture or flow diagram: nested groups, nodes and typed edges. Give structure only, never coordinates: PDO lays it out. Clicking a part shows its detail and lets the reader ask about it. Use it to explain how parts of a system relate.",
+  props: z.object({
+    nodes: z
+      .array(
+        z.object({
+          id: text("Unique id, referenced by edges"),
+          title: text("Short name"),
+          description: text("One sentence").optional(),
+          bullets: z.array(z.string()).optional().describe("Short facts or figures"),
+          badges: z.array(z.string()).optional().describe("Small tags such as an owner"),
+          status: z.enum(["exists", "new", "adapt", "event", "external"]).optional().describe("Whether it exists, is to build, to adapt, is an event or is external"),
+          group: text("Id of the group holding it").optional(),
+        }),
+      )
+      .describe("The boxes of the diagram"),
+    edges: z
+      .array(
+        z.object({
+          from: text("Id of a node or group"),
+          to: text("Id of a node or group"),
+          label: text("Short label on the arrow").optional(),
+          kind: z.enum(["call", "event", "return", "optional"]).optional().describe("Defaults to call"),
+        }),
+      )
+      .optional()
+      .describe("Arrows between nodes or groups"),
+    groups: z
+      .array(
+        z.object({
+          id: text("Unique id"),
+          title: text("Name of the group"),
+          parent: text("Id of the group holding it, for nesting").optional(),
+          count: z.number().optional().describe("A count shown next to the title"),
+        }),
+      )
+      .optional()
+      .describe("Boxes that hold nodes or other groups"),
+    title: text("Short caption above the diagram").optional(),
+  }),
+  component: ({ props }) => <InjectedArchitecture nodes={props.nodes} edges={props.edges} groups={props.groups} title={props.title} />,
+});
+
+export const injectedLibrary = createLibrary({ components: [Table, Architecture], root: "Table" });
 
 const parser = createParser(injectedLibrary.toJSONSchema(), injectedLibrary.root);
 

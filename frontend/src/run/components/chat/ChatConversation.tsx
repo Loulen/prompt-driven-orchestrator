@@ -12,6 +12,7 @@ import { useNodeRun } from "../../store/useNodeRun";
 import ApproveButton from "../nodeDetail/ApproveButton";
 import ConversationView from "../nodeDetail/conversation/ConversationView";
 import ReplyBox from "../nodeDetail/conversation/ReplyBox";
+import { InjectedActionsContext, type InjectedActions } from "./injected/InjectedActions";
 import MarkdownArtifactModal, { type ArtifactSource } from "../MarkdownArtifactModal";
 import LivePreview from "./LivePreview";
 import WorkingBar from "./WorkingBar";
@@ -72,8 +73,15 @@ export default function ChatConversation({
   const showApprove = chatApproveShown(iteration) && approveShown(node, iter, runStatus);
   const offered = replyOffered({ node, iter, live, isScript });
 
+  // An injected component may fill the Réponse box, never send it (CORE-469).
+  const [prefill, setPrefill] = useState<{ id: number; text: string } | null>(null);
+  const actions = useMemo<InjectedActions | null>(
+    () => (offered ? { prefillReply: (text) => setPrefill((p) => ({ id: (p?.id ?? 0) + 1, text })) } : null),
+    [offered],
+  );
+
   return (
-    <>
+    <InjectedActionsContext.Provider value={actions}>
       <div className="chat-page__body">
         <ConversationView
           runId={run.run_id}
@@ -133,6 +141,7 @@ export default function ChatConversation({
             iter={iter}
             awaiting={replyAwaited(node)}
             proposed={proposedAnswers(node)}
+            prefill={prefill}
           />
           <p className="chat-page__hint" data-testid="chat-reply-hint">
             Ctrl+Enter to send · Enter for a new line · to the agent
@@ -149,6 +158,6 @@ export default function ChatConversation({
           onClose={closeExpanded}
         />
       )}
-    </>
+    </InjectedActionsContext.Provider>
   );
 }

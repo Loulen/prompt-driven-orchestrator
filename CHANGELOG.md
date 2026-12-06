@@ -14,6 +14,15 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- In Mode Chat, an agent message can carry an interactive diagram: an `openui` block with an
+  `Architecture` component (nested groups, nodes with status and badges, typed edges, a legend)
+  that PDO lays out itself. A click on a part shows its detail, and « Ask about » fills the reply
+  box with « À propos de <part> : » without sending anything. Buttons zoom, reset and go full
+  screen; the wheel zooms in full screen only. It scrolls sideways on a phone. New seams:
+  `layoutArchitecture` and `askAboutText` in `run/model/`.
+
 ## 2.122.0
 
 - In Mode Chat, an agent message can carry a table: a fenced `openui` block written in OpenUI Lang

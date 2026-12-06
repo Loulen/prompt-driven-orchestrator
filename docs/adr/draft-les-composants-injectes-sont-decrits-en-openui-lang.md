@@ -30,6 +30,10 @@ Coût : `react-lang` pèse 53 Ko et `lang-core` 195 Ko non minifiés (`dist/inde
 
 Décisions de format prises par le spike : le bloc est une fence Markdown étiquetée `openui` (le texte autour reste du Markdown) ; le parseur est permissif, donc PDO n'affiche en composant que ce qui se parse **sans aucune erreur** et sans référence non résolue ; le catalogue grandit composant par composant (tickets suivants), en `defineComponent` avec un schéma Zod. Le repli sur la spec JSON n'est pas déclenché.
 
+## Composant Architecture (CORE-469)
+
+Le schéma interactif est un seul composant `Architecture` : groupes imbriqués, nœuds (titre, description, puces, badges, statut), arêtes typées (appel, événement, retour, optionnel) avec libellé, légende, détail au clic. L'agent donne la structure, jamais de coordonnées : PDO calcule la mise en page (`layoutArchitecture`, fonction pure : colonnes par plus long chemin, groupes imbriqués, courbes). **Aucune bibliothèque de mise en page** : elkjs n'a pas été retenu (poids et API non vérifiés pour un besoin de quelques dizaines de boîtes) ; le repli sur l'Architecture D3 n'est pas déclenché. Limites assumées : pas d'optimisation des croisements d'arêtes, ni de couloirs, nœuds numérotés ou forme « décision » (deuxième niveau du design). Un clic sur une partie n'envoie rien : « Ask about » préremplit la Réponse (`askAboutText`) via un contexte fourni par le seul mode Chat, et le bouton est absent quand la saisie n'est pas offerte.
+
 ## Options écartées
 
 - **Spec JSON déclarative maison** : zéro dépendance, types générés depuis Rust, l'agent connaît le JSON. Écartée d'abord parce qu'il faut écrire parseur, validation et génération du prompt ; reste le **repli** si le spike échoue.

@@ -30,6 +30,10 @@ Coût : `react-lang` pèse 53 Ko et `lang-core` 195 Ko non minifiés (`dist/inde
 
 Décisions de format prises par le spike : le bloc est une fence Markdown étiquetée `openui` (le texte autour reste du Markdown) ; le parseur est permissif, donc PDO n'affiche en composant que ce qui se parse **sans aucune erreur** et sans référence non résolue ; le catalogue grandit composant par composant (tickets suivants), en `defineComponent` avec un schéma Zod. Le repli sur la spec JSON n'est pas déclenché.
 
+## Composant graphe (CORE-470)
+
+Un seul composant `Chart(kind, labels, series, title?)` porte les quatre types (`bar`, `line`, `pie`, `scatter`), dessiné par `recharts` (déjà dépendance) aux couleurs des tokens. Les séries sont des objets `{name, values}` (le parseur OpenUI les accepte). La légende et les valeurs sont du HTML sous le tracé (lisibles sans survol sur téléphone). Des données vides, de longueur inégale, non numériques, un secteur négatif ou plus de 6 séries ne se dessinent pas : le bloc reste en texte (`isDrawable`).
+
 ## Options écartées
 
 - **Spec JSON déclarative maison** : zéro dépendance, types générés depuis Rust, l'agent connaît le JSON. Écartée d'abord parce qu'il faut écrire parseur, validation et génération du prompt ; reste le **repli** si le spike échoue.

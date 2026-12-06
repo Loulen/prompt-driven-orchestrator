@@ -40,3 +40,67 @@
   }
   .inj-table th button:hover, .inj-table th[aria-sort]:not([aria-sort="none"]) button { color: var(--text); }
 }
+
+/* Injected chart (CORE-470): the plot is recharts, the legend and the values are HTML. */
+@layer components {
+  .inj-chart {
+    margin: var(--g-2) 0;
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pop);
+    background: var(--surface-0);
+    overflow: hidden;
+  }
+  .inj-chart__title {
+    padding: var(--g-2) var(--pad-x);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .inj-chart__plot {
+    width: 100%;
+    height: 220px;
+    padding: var(--g-2) var(--g-1) 0;
+  }
+  .inj-chart__plot .recharts-cartesian-axis-tick text {
+    font-family: var(--font-code);
+    font-size: var(--fs-2xs);
+    fill: var(--text-3);
+  }
+  .inj-chart__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--g-1) var(--g-3);
+    margin: 0;
+    padding: var(--g-2) var(--pad-x);
+    list-style: none;
+    font-size: var(--fs-xs);
+    color: var(--text-2);
+  }
+  .inj-chart__legend li { display: inline-flex; align-items: center; gap: var(--g-1); }
+  .inj-chart__swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .inj-chart__values { overflow-x: auto; border-top: 1px solid var(--line); }
+  .inj-chart__values table { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
+  .inj-chart__values th, .inj-chart__values td {
+    padding: var(--g-1) var(--pad-x);
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .inj-chart__values th { font-weight: 600; color: var(--text-3); }
+  .inj-chart__values th:first-child, .inj-chart__values th[scope="row"] { text-align: left; }
+  .inj-chart__tip {
+    min-width: 120px;
+    padding: var(--g-2) var(--g-3);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    box-shadow: 0 6px 18px var(--shadow);
+    font-size: var(--fs-xs);
+    color: var(--text);
+  }
+  .inj-chart__tip-head { font-family: var(--font-code); color: var(--text-2); margin-bottom: var(--g-1); }
+  .inj-chart__tip-row { display: flex; align-items: center; gap: var(--g-2); line-height: 18px; }
+  .inj-chart__num { margin-left: auto; padding-left: var(--g-3); font-variant-numeric: tabular-nums; }
+}

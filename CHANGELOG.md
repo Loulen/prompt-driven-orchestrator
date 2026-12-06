@@ -14,6 +14,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- In Mode Chat, an agent message can carry a chart: an `openui` block with `Chart` draws bars, lines
+  (several series), a pie or scatter points. The legend and the values sit under the plot, so they
+  read on a phone; hovering shows the value. A chart with empty, ragged or non-numeric data stays on
+  screen as the text the agent wrote.
+
 ## 2.122.0
 
 - In Mode Chat, an agent message can carry a table: a fenced `openui` block written in OpenUI Lang

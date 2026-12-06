@@ -14,6 +14,15 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- In Mode Chat, an agent can ask a short form: fields for a short text, a choice (one or several
+  options) or a yes/no box, with an optional comment under "Comment". Submit sends your values as
+  your next message in readable text ("Form reply: env: staging, migration: yes"). A required
+  field left empty is flagged before anything is sent; a form already answered is not sent twice.
+  New seams: the `Form` component of the catalogue and `formReplyText` / `formErrors` in
+  `run/model/formReply.ts`.
+
 ## 2.122.0
 
 - In Mode Chat, an agent message can carry a table: a fenced `openui` block written in OpenUI Lang

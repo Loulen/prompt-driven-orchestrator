@@ -1,6 +1,6 @@
 # Les composants injectés sont décrits en OpenUI Lang, rendus par un catalogue fermé
 
-> Statut : proposé. **Verdict du spike (CORE-466) : OpenUI confirmé**, voir « Verdict du spike » (le composant tableau est livré ; les trois autres restent à livrer). Vocabulaire : CONTEXT.md, termes *Mode Chat*, *Fil*, *Composant injecté*, *Réponse*. Prolonge ADR-0028 (aucun code d'agent exécuté dans le navigateur).
+> Statut : proposé. **Verdict du spike (CORE-466) : OpenUI confirmé**, voir « Verdict du spike » (les composants tableau et formulaire sont livrés ; les deux autres restent à livrer). Vocabulaire : CONTEXT.md, termes *Mode Chat*, *Fil*, *Composant injecté*, *Réponse*. Prolonge ADR-0028 (aucun code d'agent exécuté dans le navigateur).
 
 Le **mode Chat** laisse l'agent placer dans son message des éléments d'interface (schéma interactif, tableau, graphe, formulaire) à la place de texte difficile à lire, surtout sur mobile. Nous décidons que l'agent les décrit en **OpenUI Lang**, dans un bloc délimité de son message, et que PDO les rend avec un **catalogue fermé de quatre composants au design Acogni** : seuls `lang-core` et `react-lang` d'OpenUI sont repris, pas sa bibliothèque d'UI, dont le design n'est pas le nôtre. Ce qui n'est pas reconnu (bloc invalide, composant hors catalogue) reste affiché en texte. L'agent n'écrit jamais de HTML ni de JS, comme pour ADR-0028. Une action de l'humain devient une **Réponse en texte lisible**, visible comme bulle de la personne dans le fil.
 

@@ -449,6 +449,9 @@
       overflow-wrap: anywhere;
     }
     .chat-page .ri-chip,
+    .chat-page .inj-form button,
+    .chat-page .inj-form select,
+    .chat-page .inj-form input[type="text"],
     .chat-page .ri-reply button,
     .chat-page .chat-art button,
     .chat-page__approve button,
@@ -456,7 +459,10 @@
     .chat-path__cond {
       min-height: 44px;
     }
-    .chat-page textarea {
+    .chat-page .inj-form .d-check { min-height: 44px; }
+    .chat-page textarea,
+    .chat-page .inj-form select,
+    .chat-page .inj-form input[type="text"] {
       font-size: var(--fs-xl);
     }
   }

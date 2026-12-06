@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 import {
   activityLead,
+  formAnswered,
   harnessNotice,
   activityState,
   conversationRefusal,
   needsTerminal,
   shownMode,
   threadItems,
+  type ThreadItem,
   type ToolEntry,
 } from "./conversation";
 
@@ -128,5 +130,21 @@ describe("Open the terminal", () => {
     expect(needsTerminal(awaiting({ cause: "completion_not_released" }), 2, tool(9, "pending"))).toBe(false);
     expect(needsTerminal(awaiting({ cause: "declared" }), 1, undefined)).toBe(false);
     expect(needsTerminal({ status: "running", iter: 2 }, 2, tool(9, "pending"))).toBe(false);
+  });
+});
+
+describe("formAnswered", () => {
+  const msg = (from: "agent" | "human", text: string, i: number): ThreadItem => ({ kind: "message", key: `m${i}`, index: i, from, text });
+  const act: ThreadItem = { kind: "activity", key: "a", index: 9, tools: [] };
+  it("is true when a form reply follows, tool rows aside", () => {
+    const items = [msg("agent", "form", 0), act, msg("human", "Form reply: env: prod", 1)];
+    expect(formAnswered(items, 0)).toBe(true);
+  });
+  it("is false before any reply, or when the agent speaks again first", () => {
+    expect(formAnswered([msg("agent", "form", 0)], 0)).toBe(false);
+    expect(formAnswered([msg("agent", "form", 0), msg("agent", "more", 1), msg("human", "Form reply: x", 2)], 0)).toBe(false);
+  });
+  it("ignores a person's other message", () => {
+    expect(formAnswered([msg("agent", "form", 0), msg("human", "hello", 1)], 0)).toBe(false);
   });
 });

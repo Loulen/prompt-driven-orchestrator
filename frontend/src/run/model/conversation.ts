@@ -10,6 +10,7 @@ import { brandName } from "../../shared/ui/brand/brand";
 import type { NativeQuestion } from "../../shared/generated/NativeQuestion";
 import type { NodeState } from "../../shared/generated/NodeState";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
+import { FORM_REPLY_PREFIX } from "./formReply";
 
 /** What the runtime prefixes its own messages to the agent with (`steering.rs`). */
 export const RUNTIME_PREFIX = "[pdo-runtime]";
@@ -157,4 +158,19 @@ export function needsTerminal(
   if (last?.kind === "tool" && last.status === "pending") return !last.question;
   if (node.awaiting?.message) return false;
   return !(last?.kind === "message" && last.speaker === "agent");
+}
+
+/**
+ * Whether the agent message at `at` carries a form a person already answered:
+ * a person's « Form reply: » message follows it, before the agent's next message
+ * (CORE-468). A form so answered is not sent a second time, whatever the reload.
+ */
+export function formAnswered(items: readonly ThreadItem[], at: number): boolean {
+  for (let i = at + 1; i < items.length; i++) {
+    const item = items[i];
+    if (item.kind !== "message") continue;
+    if (item.from === "agent") return false;
+    if (item.text.trimStart().startsWith(FORM_REPLY_PREFIX)) return true;
+  }
+  return false;
 }

@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { ApiError, apiErrorMessage } from "../../../shared/http/client";
+import { replyToNode } from "../../../session/api/sessions";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunState } from "../../../shared/generated/RunState";
@@ -13,6 +15,7 @@ import ApproveButton from "../nodeDetail/ApproveButton";
 import ConversationView from "../nodeDetail/conversation/ConversationView";
 import ReplyBox from "../nodeDetail/conversation/ReplyBox";
 import MarkdownArtifactModal, { type ArtifactSource } from "../MarkdownArtifactModal";
+import { InjectedReplyContext, type InjectedReply } from "./injected/replyContext";
 import LivePreview from "./LivePreview";
 import WorkingBar from "./WorkingBar";
 
@@ -72,9 +75,25 @@ export default function ChatConversation({
   const showApprove = chatApproveShown(iteration) && approveShown(node, iter, runStatus);
   const offered = replyOffered({ node, iter, live, isScript });
 
+  // A form of the thread answers through the same Réponse as the box below it.
+  const sendForm = useCallback(
+    async (text: string): Promise<string | null> => {
+      try {
+        const replied = await replyToNode(run.run_id, nodeId, iter, text);
+        return replied ? null : "The reply was not sent";
+      } catch (cause) {
+        if (cause instanceof ApiError) return apiErrorMessage(cause.body, cause.message);
+        return cause instanceof Error ? cause.message : "The reply was not sent";
+      }
+    },
+    [run.run_id, nodeId, iter],
+  );
+  const injectedReply = useMemo<InjectedReply>(() => ({ send: offered ? sendForm : undefined, answered: false }), [offered, sendForm]);
+
   return (
     <>
       <div className="chat-page__body">
+        <InjectedReplyContext.Provider value={injectedReply}>
         <ConversationView
           runId={run.run_id}
           node={node}
@@ -106,6 +125,7 @@ export default function ChatConversation({
             </>
           )}
         />
+        </InjectedReplyContext.Provider>
       </div>
       {showApprove && (
         <div className="chat-page__approve" data-testid="chat-approve-row">

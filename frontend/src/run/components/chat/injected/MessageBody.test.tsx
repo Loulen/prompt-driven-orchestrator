@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import MessageBody from "./MessageBody";
 import { isRenderable } from "./catalog";
+import { InjectedReplyContext } from "./replyContext";
 
 const TABLE = 'root = Table(["Name","Score"], [["b", 10], ["a", 9]], "Results")';
 const msg = (src: string) => "Intro\n```openui\n" + src + "\n```\nOutro";
@@ -46,5 +47,59 @@ describe("MessageBody", () => {
   it("never runs agent HTML", () => {
     const { container } = render(<MessageBody text={msg('<img src=x onerror="alert(1)">')} />);
     expect(container.querySelector("img")).toBeNull();
+  });
+});
+
+describe("the injected form", () => {
+  const FORM =
+    'root = Form([{name: "env", label: "Environment", type: "choice", options: ["staging","prod"], required: true}, {name: "migration", label: "Run migration", type: "check"}], "Deploy")';
+  const withReply = (send: (t: string) => Promise<string | null> | string | null, ui = <MessageBody text={msg(FORM)} />) =>
+    render(<InjectedReplyContext.Provider value={{ send: async (t) => send(t), answered: false }}>{ui}</InjectedReplyContext.Provider>);
+
+  it("is renderable and a field-less one is not shown", () => {
+    expect(isRenderable(FORM)).toBe(true);
+  });
+  it("renders the fields in the thread", () => {
+    withReply(() => null);
+    const form = screen.getByTestId("injected-form");
+    expect(within(form).getByText("Deploy")).toBeInTheDocument();
+    expect(within(form).getByLabelText(/Environment/)).toBeInTheDocument();
+    expect(within(form).getByRole("checkbox")).toBeInTheDocument();
+  });
+  it("flags a required field and sends nothing", async () => {
+    const send = vi.fn(() => null);
+    withReply(send);
+    await userEvent.click(screen.getByTestId("injected-form-submit"));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByTestId("injected-form-invalid")).toBeInTheDocument();
+    expect(screen.getByText("Required")).toBeInTheDocument();
+  });
+  it("sends the readable Réponse once, with the comment, and locks", async () => {
+    const send = vi.fn(() => null);
+    withReply(send);
+    await userEvent.selectOptions(screen.getByLabelText(/Environment/), "staging");
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByTestId("injected-form-comment-toggle"));
+    await userEvent.type(screen.getByTestId("injected-form-comment"), "go");
+    await userEvent.click(screen.getByTestId("injected-form-submit"));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("Form reply: env: staging · migration: yes · comment: go");
+    expect(await screen.findByTestId("injected-form-sent")).toBeInTheDocument();
+    expect(screen.queryByTestId("injected-form-submit")).toBeNull();
+  });
+  it("shows the refusal and stays open to retry", async () => {
+    withReply(() => "The node is not waiting");
+    await userEvent.selectOptions(screen.getByLabelText(/Environment/), "prod");
+    await userEvent.click(screen.getByTestId("injected-form-submit"));
+    expect(await screen.findByTestId("injected-form-refused")).toHaveTextContent("not waiting");
+    expect(screen.getByTestId("injected-form-submit")).toBeInTheDocument();
+  });
+  it("is locked when the thread already holds its answer", () => {
+    render(<MessageBody text={msg(FORM)} answered />);
+    expect(screen.getByTestId("injected-form-sent")).toBeInTheDocument();
+  });
+  it("cannot send when the agent cannot be answered", () => {
+    render(<MessageBody text={msg(FORM)} />);
+    expect(screen.getByTestId("injected-form-submit")).toHaveAttribute("aria-disabled", "true");
   });
 });

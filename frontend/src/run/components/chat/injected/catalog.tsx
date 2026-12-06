@@ -1,5 +1,7 @@
 import { createLibrary, createParser, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod/v4";
+import type { FormField } from "../../../model/formReply";
+import InjectedForm from "./InjectedForm";
 import InjectedTable from "./InjectedTable";
 
 /**
@@ -18,7 +20,45 @@ export const Table = defineComponent({
   component: ({ props }) => <InjectedTable columns={props.columns} rows={props.rows} title={props.title} />,
 });
 
-export const injectedLibrary = createLibrary({ components: [Table], root: "Table" });
+const formField = z.object({
+  name: z.string().describe("Short key the answer is reported under, e.g. env"),
+  label: z.string().describe("What the person reads next to the field"),
+  type: z.enum(["text", "choice", "check"]).describe("text: a short free answer; choice: pick from options; check: a yes/no box"),
+  options: z.array(z.string()).optional().describe("The choices, for type choice"),
+  multiple: z.boolean().optional().describe("Several options can be picked, for type choice"),
+  required: z.boolean().optional().describe("Must be filled (a check must be ticked) before sending"),
+});
+
+/** The fields as the pure side reads them; a choice without options is not a field. */
+export function toFormFields(raw: readonly z.infer<typeof formField>[]): FormField[] {
+  const seen = new Set<string>();
+  const out: FormField[] = [];
+  for (const f of raw) {
+    if (seen.has(f.name) || (f.type === "choice" && !(f.options && f.options.length > 0))) continue;
+    seen.add(f.name);
+    const required = f.required === true;
+    if (f.type === "choice") out.push({ kind: "choice", name: f.name, label: f.label, options: f.options ?? [], multiple: f.multiple === true, required });
+    else out.push({ kind: f.type, name: f.name, label: f.label, required });
+  }
+  return out;
+}
+
+export const Form = defineComponent({
+  name: "Form",
+  description:
+    "A short form the person fills in and submits; the answer comes back to you as their next message, « Form reply: name: value · … ». Use it to ask a few precise questions (a choice, a yes/no, a short text) instead of a long text question.",
+  props: z.object({
+    fields: z.array(formField).describe("One object per field, in the order shown"),
+    title: z.string().optional().describe("Short caption above the form"),
+    submitLabel: z.string().optional().describe("Text of the send button, default Submit"),
+  }),
+  component: ({ props }) => {
+    const fields = toFormFields(props.fields);
+    return fields.length > 0 ? <InjectedForm fields={fields} title={props.title} submitLabel={props.submitLabel} /> : null;
+  },
+});
+
+export const injectedLibrary = createLibrary({ components: [Table, Form], root: "Table" });
 
 const parser = createParser(injectedLibrary.toJSONSchema(), injectedLibrary.root);
 

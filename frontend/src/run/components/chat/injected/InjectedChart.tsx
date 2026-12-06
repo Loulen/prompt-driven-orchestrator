@@ -68,7 +68,7 @@ export default function InjectedChart({ spec }: { spec: ChartSpec }) {
   const colors = SERIES_TOKENS.map((t) => cssColor(t));
   const pieColors = PIE_TOKENS.map((t) => cssColor(t));
   const axis = { stroke: CHART.axis, tickLine: false } as const;
-  const margin = { top: 8, right: 8, bottom: 0, left: -12 };
+  const margin = { top: 8, right: 20, bottom: 0, left: -12 };
 
   let plot: React.ReactElement;
   if (kind === "pie") {

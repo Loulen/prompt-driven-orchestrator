@@ -60,3 +60,5 @@ pub use pdo_extension_api::*;
 
 pub use pdo_extension_macros::extension;
 pub use serve::run;
+#[doc(hidden)]
+pub use serve::run_built_for;

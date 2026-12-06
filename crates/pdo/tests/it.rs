@@ -264,6 +264,10 @@ mod extension_interop;
 mod extension_catalogue;
 
 // An extension installed from a file, in its own process (CORE-452).
+#[path = "extension_contract.rs"]
+mod extension_contract;
+#[path = "extension_frozen.rs"]
+mod extension_frozen;
 #[path = "extension_installed.rs"]
 mod extension_installed;
 #[path = "extension_installed_host.rs"]

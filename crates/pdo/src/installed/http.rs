@@ -2,6 +2,8 @@
 //!
 //! - `GET /installed-extensions`: every extension of the instance (compiled
 //!   or installed, its version, its state) as [`ExtensionView`]s;
+//! - `GET /installed-extensions/contract`: the instance's Version de contrat
+//!   ([`ContractView`]);
 //! - `POST /installed-extensions` `{"path": "<folder or executable>"}`: install
 //!   an extension from a file on the daemon's machine (`201` and its view);
 //! - `POST /installed-extensions/<id>/restart`;
@@ -29,7 +31,7 @@ use serde::Deserialize;
 
 use super::refusal::Refusal;
 use super::supervisor::ExtensionSupervisor;
-use super::view::ExtensionView;
+use super::view::{ContractView, ExtensionView};
 
 #[derive(Clone)]
 struct Gestures {
@@ -40,6 +42,7 @@ struct Gestures {
 pub(crate) fn router(host: Arc<dyn ExtensionHost>, supervisor: Arc<ExtensionSupervisor>) -> Router {
     Router::new()
         .route("/installed-extensions", get(list).post(install))
+        .route("/installed-extensions/contract", get(contract))
         .route("/installed-extensions/{id}", axum::routing::delete(remove))
         .route("/installed-extensions/{id}/restart", post(restart))
         .with_state(Gestures { host, supervisor })
@@ -52,6 +55,10 @@ struct InstallRequest {
 
 async fn list(State(gestures): State<Gestures>) -> Json<Vec<ExtensionView>> {
     Json(gestures.supervisor.list())
+}
+
+async fn contract() -> Json<ContractView> {
+    Json(ContractView::current())
 }
 
 async fn install(

@@ -68,3 +68,25 @@ pub struct ExtensionView {
     #[ts(optional)]
     pub restart: Option<RestartView>,
 }
+
+/// The Version de contrat of the instance: what `pdo ext contract` and the
+/// header of Settings › Extensions show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct ContractView {
+    /// `MAJOR.MINOR`, « Extension API 1.0 » in the interface.
+    pub contract: String,
+    /// The oldest major the instance still runs (the previous one during a
+    /// transition, else the current one).
+    pub oldest_major: u32,
+}
+
+impl ContractView {
+    /// What this build speaks.
+    pub fn current() -> Self {
+        Self {
+            contract: pdo_extension_api::CONTRACT_VERSION.to_string(),
+            oldest_major: pdo_extension_api::OLDEST_ACCEPTED_MAJOR,
+        }
+    }
+}

@@ -1,0 +1,77 @@
+{
+  "handshake": {
+    "channel": 1,
+    "manifest": {
+      "id": "frozen",
+      "name": "Frozen",
+      "version": "1.0.0",
+      "api_version": "0.52.0",
+      "resources": []
+    },
+    "ui": {
+      "bundle_url": "/ext/frozen/ui.js",
+      "react_major": 19,
+      "ui_module_major": null,
+      "slots": [],
+      "contributions": [
+        { "location": "topbar/end", "id": "home", "label": "Frozen", "type": "page", "component": "Home" }
+      ],
+      "commands": [],
+      "locations": []
+    },
+    "cli": null,
+    "routes": true,
+    "skills": [],
+    "hooks": ["authorize", "on_create", "on_event", "display_name"],
+    "contract": "1.0"
+  },
+  "hooks": {
+    "authorize": {
+      "reads": ["/actor/kind", "/operation/resource", "/operation/verb"],
+      "answer": { "decision": "allow" }
+    },
+    "on_create": {
+      "reads": ["/actor/kind", "/entity/kind", "/entity/id"],
+      "answer": {}
+    },
+    "display_name": {
+      "reads": ["/actor/kind"],
+      "answer": { "display": null }
+    },
+    "on_event": {
+      "reads": ["/event/type"],
+      "answer": null
+    }
+  },
+  "host_calls": [
+    {
+      "name": "authorize",
+      "call": {
+        "method": "authorize",
+        "args": {
+          "actor": { "kind": "local_operator" },
+          "operation": { "resource": "project", "verb": "read", "target": null, "projects": [] }
+        }
+      },
+      "answer_reads": ["/decision"]
+    },
+    {
+      "name": "publish",
+      "call": {
+        "method": "publish",
+        "args": { "event": { "name": "frozen_ping", "payload": { "n": 1 } }, "guard": null }
+      },
+      "answer_reads": []
+    },
+    {
+      "name": "public_url",
+      "call": { "method": "public_url" },
+      "answer_reads": []
+    },
+    {
+      "name": "catalogue",
+      "call": { "method": "catalogue" },
+      "answer_reads": []
+    }
+  ]
+}

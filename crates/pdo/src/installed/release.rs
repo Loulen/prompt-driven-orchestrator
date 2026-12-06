@@ -19,7 +19,7 @@ pub struct Declared {
     pub id: String,
     pub name: String,
     pub version: String,
-    /// The Version de contrat, which the handshake's manifest calls its API version.
+    /// The Version de contrat (`MAJOR.MINOR`) the handshake must declare.
     pub contract: String,
     pub hooks: Vec<String>,
 }
@@ -43,12 +43,11 @@ impl Declared {
         if manifest.name != self.name {
             return Err(differs("the name", &self.name, &manifest.name));
         }
-        if manifest.api_version != self.contract {
-            return Err(differs(
-                "the contract",
-                &self.contract,
-                &manifest.api_version,
-            ));
+        let declared = handshake
+            .contract
+            .map_or_else(|| "none".to_string(), |c| c.to_string());
+        if declared != self.contract {
+            return Err(differs("the contract", &self.contract, &declared));
         }
         // An executable that declares no hooks (a kit older than the hooks)
         // is sent every hook, a superset of the manifest's: nothing to compare.
@@ -162,12 +161,11 @@ mod tests {
     use super::*;
 
     fn declared() -> Declared {
-        let manifest = Manifest::new("stand", "Stand", "0.1.0");
         Declared {
             id: "stand".into(),
             name: "Stand".into(),
             version: "0.1.0".into(),
-            contract: manifest.api_version,
+            contract: pdo_extension_api::CONTRACT_VERSION.to_string(),
             hooks: vec!["on_event".into()],
         }
     }
@@ -181,6 +179,7 @@ mod tests {
             routes: false,
             hooks,
             skills: Vec::new(),
+            contract: Some(pdo_extension_api::CONTRACT_VERSION),
         }
     }
 

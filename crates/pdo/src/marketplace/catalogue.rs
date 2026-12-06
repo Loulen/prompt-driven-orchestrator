@@ -3,8 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use pdo_extension_api::{Manifest, API_VERSION};
-use pdo_kernel::registration::{check_manifests, RegistrationError};
+use pdo_extension_api::{accepts_contract, ContractVersion, OldSide};
 
 use super::github::{Asset, Release};
 use super::manifest::{numbers, ReleaseManifest};
@@ -142,40 +141,33 @@ fn no_build(reason: String) -> Incompatibility {
 }
 
 fn contract_problem(manifest: &ReleaseManifest) -> Option<Incompatibility> {
-    let probe = Manifest::new(&manifest.id, &manifest.name, &manifest.version)
-        .requiring_api(&manifest.contract);
-    match check_manifests([&probe]) {
-        Ok(()) => None,
-        Err(RegistrationError::UnreadableApiVersion { required, .. }) => Some(Incompatibility {
-            kind: IncompatibilityKind::Contract,
-            short: "Unreadable contract".into(),
-            reason: format!(
-                "it declares the contract `{required}`, which is not MAJOR.MINOR.PATCH"
-            ),
-        }),
-        Err(_) => {
-            let newer = numbers(&manifest.contract) > numbers(API_VERSION);
-            Some(Incompatibility {
+    let built_for = match manifest.contract.parse::<ContractVersion>() {
+        Ok(version) => version,
+        Err(unreadable) => {
+            return Some(Incompatibility {
                 kind: IncompatibilityKind::Contract,
-                short: if newer {
-                    "Built for a newer PDO"
-                } else {
-                    "Built for an older PDO"
-                }
-                .into(),
-                reason: format!(
-                    "it is built for extension API {}, this PDO implements extension API {API_VERSION}",
-                    manifest.contract
-                ),
+                short: "Unreadable contract".into(),
+                reason: format!("it declares an unreadable contract: {unreadable}"),
             })
         }
-    }
+    };
+    let refusal = accepts_contract(built_for).err()?;
+    let short = match refusal.side {
+        OldSide::Pdo => "Built for a newer PDO",
+        OldSide::Extension => "Built for an older PDO",
+    };
+    Some(Incompatibility {
+        kind: IncompatibilityKind::Contract,
+        short: short.into(),
+        reason: refusal.to_string(),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::marketplace::manifest::ReleaseManifest;
+    use pdo_extension_api::CONTRACT_VERSION;
 
     fn manifest(id: &str, version: &str, contract: &str, targets: &[&str]) -> ReleaseManifest {
         let digest = "b".repeat(64);
@@ -215,7 +207,12 @@ mod tests {
 
     #[test]
     fn a_version_that_fits_has_no_incompatibility() {
-        let p = published(manifest("demo", "1.0.0", API_VERSION, &[LINUX]));
+        let p = published(manifest(
+            "demo",
+            "1.0.0",
+            CONTRACT_VERSION.to_string().as_str(),
+            &[LINUX],
+        ));
         assert!(incompatibility(&p, &instance(&|_| false, &|_| false)).is_none());
     }
 
@@ -225,22 +222,27 @@ mod tests {
         let platform = published(manifest(
             "demo",
             "1.0.0",
-            API_VERSION,
+            CONTRACT_VERSION.to_string().as_str(),
             &["aarch64-apple-darwin"],
         ));
         let found = incompatibility(&platform, &instance(&none, &none)).unwrap();
         assert_eq!(found.kind, IncompatibilityKind::Platform);
         assert_eq!(found.short, "No build for this platform");
 
-        let old = published(manifest("demo", "1.0.0", "0.0.1", &[LINUX]));
+        let old = published(manifest("demo", "1.0.0", "0.0", &[LINUX]));
         let found = incompatibility(&old, &instance(&none, &none)).unwrap();
         assert_eq!(found.short, "Built for an older PDO");
 
-        let new = published(manifest("demo", "1.0.0", "99.0.0", &[LINUX]));
+        let new = published(manifest("demo", "1.0.0", "99.0", &[LINUX]));
         let found = incompatibility(&new, &instance(&none, &none)).unwrap();
         assert_eq!(found.short, "Built for a newer PDO");
 
-        let p = published(manifest("demo", "1.0.0", API_VERSION, &[LINUX]));
+        let p = published(manifest(
+            "demo",
+            "1.0.0",
+            CONTRACT_VERSION.to_string().as_str(),
+            &[LINUX],
+        ));
         let found = incompatibility(&p, &instance(&|id| id == "demo", &none)).unwrap();
         assert_eq!(found.kind, IncompatibilityKind::Compiled);
         let found = incompatibility(&p, &instance(&none, &|id| id == "demo")).unwrap();
@@ -273,11 +275,8 @@ mod tests {
     #[test]
     fn a_repository_may_publish_several_extensions_with_their_own_versions() {
         let catalogue = Catalogue::assemble(&[
-            release(
-                "v0.2.0",
-                &[("a", "0.2.0", "0.52.0"), ("b", "1.0.0", "0.52.0")],
-            ),
-            release("v0.1.0", &[("a", "0.1.0", "0.52.0")]),
+            release("v0.2.0", &[("a", "0.2.0", "1.0"), ("b", "1.0.0", "1.0")]),
+            release("v0.1.0", &[("a", "0.1.0", "1.0")]),
         ]);
         let versions = |id: &str| -> Vec<&str> {
             catalogue.extensions[id]
@@ -296,7 +295,7 @@ mod tests {
         bad.1.push(("a.manifest.json".into(), Ok(b"{".to_vec())));
         bad.1
             .push(("c.manifest.json".into(), Err("it answered 404".into())));
-        let catalogue = Catalogue::assemble(&[bad, release("v0.1.0", &[("a", "0.1.0", "0.52.0")])]);
+        let catalogue = Catalogue::assemble(&[bad, release("v0.1.0", &[("a", "0.1.0", "1.0")])]);
         assert_eq!(catalogue.problems.len(), 2);
         assert!(catalogue.problems[0].starts_with("v0.2.0:"));
         assert_eq!(catalogue.extensions["a"].len(), 1);
@@ -305,8 +304,8 @@ mod tests {
     #[test]
     fn the_same_version_in_two_releases_lists_once_from_the_newest() {
         let catalogue = Catalogue::assemble(&[
-            release("v2", &[("a", "1.0.0", "0.52.0")]),
-            release("v1", &[("a", "1.0.0", "0.52.0")]),
+            release("v2", &[("a", "1.0.0", "1.0")]),
+            release("v1", &[("a", "1.0.0", "1.0")]),
         ]);
         assert_eq!(catalogue.extensions["a"].len(), 1);
         assert_eq!(catalogue.extensions["a"][0].tag, "v2");

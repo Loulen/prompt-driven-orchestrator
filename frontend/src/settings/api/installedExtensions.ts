@@ -4,11 +4,17 @@
  * machine, restart, remove.
  */
 
+import type { ContractView } from "../../shared/generated/ContractView";
 import type { ExtensionView } from "../../shared/generated/ExtensionView";
 import { request } from "../../shared/http/client";
 
 export function fetchInstalledExtensions(): Promise<ExtensionView[]> {
   return request<ExtensionView[]>("GET", "/installed-extensions");
+}
+
+/** The Version de contrat of the instance: « Extension API 1.0 ». */
+export function fetchExtensionContract(): Promise<ContractView> {
+  return request<ContractView>("GET", "/installed-extensions/contract");
 }
 
 export function installExtensionFromFile(path: string): Promise<ExtensionView> {

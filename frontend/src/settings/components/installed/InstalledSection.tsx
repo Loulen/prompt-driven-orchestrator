@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, FileUp, Lock, MoreHorizontal, RefreshCw, Store, Trash2 } from "lucide-react";
 import { IconButton, Menu, StatusIcon, TextTooltip, avatarHue, toast } from "../../../shared/ui/kit";
+import type { ContractView } from "../../../shared/generated/ContractView";
 import type { ExtensionView } from "../../../shared/generated/ExtensionView";
 import { useRefusals } from "../../../shared/authorization/useRefusals";
 import type { OperationQuestion } from "../../../shared/authorization/api";
 import { SettingsIcon } from "../../../shared/ui/brand/AccentIcons";
-import { restartExtension } from "../../api/installedExtensions";
+import { fetchExtensionContract, restartExtension } from "../../api/installedExtensions";
 import { useInstalledExtensions } from "../../store/useInstalledExtensions";
 import Section from "../settingsSurface/Section";
 import InstallFromFileModal from "./InstallFromFileModal";
@@ -51,6 +52,7 @@ export default function InstalledSection({
   const { extensions, error, refresh } = useInstalledExtensions(active);
   const [installing, setInstalling] = useState(false);
   const [removing, setRemoving] = useState<ExtensionView | null>(null);
+  const contract = useContract(active);
   const questions = useMemo(() => QUESTIONS, []);
   const [create, restart, remove] = useRefusals(questions, active);
 
@@ -66,6 +68,7 @@ export default function InstalledSection({
   return (
     <Section
       section={{ id: "installed", label: "Installed", ownPersistence: true }}
+      badge={contract && <ContractChip contract={contract} />}
       tools={
         <IconButton
           icon={FileUp}
@@ -182,6 +185,38 @@ export default function InstalledSection({
         />
       )}
     </Section>
+  );
+}
+
+/** The instance's Version de contrat, read once the section is shown. */
+function useContract(active: boolean): ContractView | null {
+  const [contract, setContract] = useState<ContractView | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    fetchExtensionContract().then(
+      (view) => live && setContract(view),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [active]);
+  return contract;
+}
+
+/** « Extension API 1.0 »: the one number that tells whether an extension runs on this PDO. */
+function ContractChip({ contract }: { contract: ContractView }) {
+  const major = contract.contract.split(".")[0];
+  const text =
+    `An extension runs here when it is built for extension API ${major} and a minor of ${contract.contract} or below` +
+    (Number(major) > contract.oldest_major ? `; the previous major still runs during the transition.` : ".");
+  return (
+    <TextTooltip text={text}>
+      <span className="d-chip" data-testid="extension-contract">
+        <span className="d-chip__t">Extension API {contract.contract}</span>
+      </span>
+    </TextTooltip>
   );
 }
 

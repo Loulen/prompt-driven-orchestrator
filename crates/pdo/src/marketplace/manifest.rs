@@ -118,7 +118,7 @@ mod tests {
     pub(crate) fn json(id: &str, version: &str) -> String {
         let digest = "a".repeat(64);
         format!(
-            r#"{{"format":1,"id":"{id}","name":"{id}","version":"{version}","contract":"0.52.0",
+            r#"{{"format":1,"id":"{id}","name":"{id}","version":"{version}","contract":"1.0",
             "capabilities":["serve routes"],"hooks":["on_event"],
             "ui":{{"asset":"{id}-ui.js","sha256":"{digest}"}},
             "executables":{{"x86_64-unknown-linux-gnu":{{"asset":"{id}-x","sha256":"{digest}"}}}}}}"#

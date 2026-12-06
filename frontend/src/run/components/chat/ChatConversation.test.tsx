@@ -79,6 +79,8 @@ function run(n: NodeState): RunState {
     status: "running",
     node_defs: [{ id: n.node_id, name: "Tester", node_type: "agent" }],
     nodes: { [n.node_id]: n },
+    edges: [],
+    loop_states: {},
   } as unknown as RunState;
 }
 

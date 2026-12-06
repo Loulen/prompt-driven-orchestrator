@@ -60,6 +60,11 @@ export default function ChatModePage({
       : null;
   const def =
     run && nodeId ? run.node_defs.find((d) => d.id === nodeId) : undefined;
+  const live =
+    !!node &&
+    !notStarted &&
+    run?.status !== "archived" &&
+    (node.status === "running" || node.status === "awaiting_user");
   const isScript = def?.node_type === "script";
 
   return (

@@ -59,7 +59,8 @@ When `CONTRACT_MAJOR` goes to N+1 and a transition begins (`OLDEST_ACCEPTED_MAJO
 The suite installs it with a launcher that sets `FROZEN_DIR`. To try it in a running PDO:
 
 1. `cargo build -p pdo --example frozen_extension`;
-2. make a folder `frozen/` holding an executable `frozen` script that runs
-   `FROZEN_DIR=<absolute path of this folder> exec <path of the built example>`, plus an
-   `extension.json` naming it as in `extension_frozen.rs`;
+2. make a folder `frozen/` holding an executable named `extension` (the launcher is always called
+   that) which is a script running
+   `FROZEN_DIR=<absolute path of this folder> exec <path of the built example>`; nothing else is
+   needed, the install reads no `extension.json`;
 3. `pdo ext install --file frozen/`.

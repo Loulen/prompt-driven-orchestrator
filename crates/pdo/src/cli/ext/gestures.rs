@@ -93,11 +93,18 @@ fn contract(daemon: &Daemon, args: &Arguments) -> ExitCode {
             if args.json {
                 println!("{body}");
             } else {
-                println!(
-                    "Extension API {} (runs extensions built for major {} and up)",
-                    body["contract"].as_str().unwrap_or("?"),
-                    body["oldest_major"]
-                );
+                let contract = body["contract"].as_str().unwrap_or("?");
+                let oldest = body["oldest_major"].as_u64();
+                let current = contract
+                    .split('.')
+                    .next()
+                    .and_then(|m| m.parse::<u64>().ok());
+                let runs = match (oldest, current) {
+                    (Some(o), Some(c)) if o == c => format!("major {o} only"),
+                    (Some(o), Some(c)) => format!("majors {o} to {c}"),
+                    _ => "the accepted majors".to_string(),
+                };
+                println!("Extension API {contract} (runs extensions built for {runs})");
             }
             ExitCode::SUCCESS
         }

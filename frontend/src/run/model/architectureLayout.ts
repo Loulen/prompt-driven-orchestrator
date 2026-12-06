@@ -71,6 +71,8 @@ const ROW_GAP = 18;
 const LINE = 16;
 const CHARS_PER_LINE = 30;
 const MARGIN = 8;
+const LABEL_CHAR = 6;
+const LABEL_H = 12;
 
 /** Height of a node card, from the lines its text takes. */
 export function nodeHeight(n: ArchNodeSpec): number {
@@ -204,6 +206,9 @@ export function layoutArchitecture(spec: ArchSpec): ArchLayout {
   };
   walk(top, 0, 0, 0);
 
+  // Labels: along each curve, the first spot whose text box clears every node and earlier label.
+  const taken: Box[] = [];
+  const hits = (u: Box, v: Box) => u.x < v.x + v.w && v.x < u.x + u.w && u.y < v.y + v.h && v.y < u.y + u.h;
   const placedEdges = edges.map((e): PlacedEdge => {
     const a = abs.get(e.from)!;
     const b = abs.get(e.to)!;
@@ -211,12 +216,30 @@ export function layoutArchitecture(spec: ArchSpec): ArchLayout {
     const d = Math.max(24, (horizontal ? Math.abs(q.x - p.x) : Math.abs(q.y - p.y)) / 2);
     const c1 = horizontal ? { x: p.x + Math.sign(q.x - p.x || 1) * d, y: p.y } : { x: p.x, y: p.y + Math.sign(q.y - p.y || 1) * d };
     const c2 = horizontal ? { x: q.x - Math.sign(q.x - p.x || 1) * d, y: q.y } : { x: q.x, y: q.y - Math.sign(q.y - p.y || 1) * d };
+    const at = (t: number) => {
+      const m = 1 - t;
+      const f = (u: number, v: number, w: number, z: number) => m * m * m * u + 3 * m * m * t * v + 3 * m * t * t * w + t * t * t * z;
+      return { x: f(p.x, c1.x, c2.x, q.x), y: f(p.y, c1.y, c2.y, q.y) };
+    };
+    let label: { x: number; y: number } | null = null;
+    if (e.label) {
+      const w = e.label.length * LABEL_CHAR + 8;
+      const boxAt = (c: { x: number; y: number }): Box => ({ x: c.x - w / 2, y: c.y - 6 - LABEL_H, w, h: LABEL_H + 4 });
+      // Along the curve first, then lifted or dropped by a few lines when the curve is hidden behind a node.
+      const spots = [0, -16, 16, -32, 32].flatMap((dy) => [0.5, 0.35, 0.65, 0.22, 0.78, 0.12, 0.88].map((t) => ({ ...at(t), y: at(t).y + dy })));
+      const clear = (c: { x: number; y: number }) => {
+        const bx = boxAt(c);
+        return !placedNodes.some((n) => hits(bx, n)) && !taken.some((t) => hits(bx, t));
+      };
+      const c = spots.find(clear) ?? spots[0];
+      taken.push(boxAt(c));
+      label = { x: r(c.x), y: r(c.y - 6) };
+    }
     return {
       spec: e,
       kind: e.kind ?? "call",
       path: `M${r(p.x)},${r(p.y)} C${r(c1.x)},${r(c1.y)} ${r(c2.x)},${r(c2.y)} ${r(q.x)},${r(q.y)}`,
-      // The curve's own middle (t = 0.5), lifted above it so the text clears the line.
-      label: e.label ? { x: r((p.x + 3 * c1.x + 3 * c2.x + q.x) / 8), y: r((p.y + 3 * c1.y + 3 * c2.y + q.y) / 8 - 6) } : null,
+      label,
     };
   });
 

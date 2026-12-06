@@ -24,6 +24,8 @@ const MAX_K = 2.5;
 const STEP = 1.25;
 /** Below this, a fitted diagram is too small to read on a phone: it scrolls instead. */
 const READABLE_K = 0.85;
+/** Full screen may fit tighter, but never below this: smaller text is unreadable (phone). */
+const FULL_MIN_K = 0.7;
 
 const clamp = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k));
 
@@ -64,7 +66,7 @@ export default function InjectedArchitecture({
     return () => ro.disconnect();
   }, [full]);
 
-  const fitted = layout.width > 0 && width > 0 ? clamp(Math.max(full ? 0 : READABLE_K, Math.min(1, width / layout.width))) : 1;
+  const fitted = layout.width > 0 && width > 0 ? clamp(Math.max(full ? FULL_MIN_K : READABLE_K, Math.min(1, width / layout.width))) : 1;
   const k = zoom ?? fitted;
 
   useEffect(() => {

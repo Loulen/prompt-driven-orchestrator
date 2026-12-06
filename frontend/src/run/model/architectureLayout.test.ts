@@ -66,6 +66,20 @@ describe("layoutArchitecture", () => {
     expect(label.y).toBeLessThan(sy);
   });
 
+  it("keeps edge labels off every node and apart from each other, even for an edge that spans a column", () => {
+    const l = layoutArchitecture({
+      nodes: [n("a"), n("b"), n("c")],
+      edges: [
+        { from: "a", to: "b", label: "lays out" },
+        { from: "b", to: "c", label: "polls" },
+        { from: "a", to: "c", label: "sends reply" },
+      ],
+    });
+    const boxes = l.edges.map((e) => ({ x: e.label!.x - (e.spec.label!.length * 6 + 8) / 2, y: e.label!.y - 12, w: e.spec.label!.length * 6 + 8, h: 12 }));
+    for (const b of boxes) for (const node of l.nodes) expect(overlap(b, node)).toBe(false);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i], boxes[j])).toBe(false);
+  });
+
   it("is empty and finite for an empty spec", () => {
     expect(layoutArchitecture({ nodes: [] })).toMatchObject({ nodes: [], edges: [], groups: [] });
   });

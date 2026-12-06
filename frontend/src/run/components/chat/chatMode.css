@@ -421,7 +421,6 @@
       display: inline-flex;
     }
     .chat-page__status,
-    .chat-page__crumb,
     .chat-page__hint {
       display: none;
     }
@@ -433,6 +432,21 @@
     .chat-page__head > .d-btn,
     .chat-page__head > button:not(.d-icon) {
       min-height: 44px;
+    }
+    .chat-page__approve button,
+    .chat-working .d-icon,
+    .chat-page .ri-cv__briefline {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .chat-page .ri-cv__briefline {
+      min-width: 0;
+    }
+    .chat-path__cond {
+      overflow: visible;
+      text-overflow: clip;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .chat-page .ri-chip,
     .chat-page .ri-reply button,

@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.121.0
 
 - Chat view on a phone: the Runs list (menu icon) and the Path with its Files (Path icon) open as
   full-screen drawers over the header, closed by their cross or Escape, and the Runs drawer closes

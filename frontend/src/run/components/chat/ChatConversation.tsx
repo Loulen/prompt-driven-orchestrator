@@ -82,6 +82,7 @@ export default function ChatConversation({
           live={live}
           onUnreadable={() => {}}
           onOpenTerminal={onOpenCanvas}
+          injected
           renderTail={({ action, since }) => (
             <>
               {previews.map((artifact) => (

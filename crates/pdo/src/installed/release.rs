@@ -1,0 +1,197 @@
+//! Installing what a Source published: the executable is already downloaded
+//! and checked against the manifest's digest (`marketplace/`); here the
+//! process that starts must also be the extension the manifest announced.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use pdo_extension_api::channel::Handshake;
+
+use super::refusal::{Refusal, EXECUTABLE_NAME};
+use super::store::Origin;
+use super::supervisor::ExtensionSupervisor;
+use super::view::ExtensionView;
+
+/// What a published manifest announces the executable will declare at its
+/// handshake.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declared {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    /// The Version de contrat, which the handshake's manifest calls its API version.
+    pub contract: String,
+    pub hooks: Vec<String>,
+}
+
+impl Declared {
+    /// The handshake must say what the published manifest said, or the install
+    /// is refused: a Release cannot announce one extension and ship another.
+    pub(super) fn check(&self, handshake: &Handshake) -> Result<(), Refusal> {
+        let manifest = &handshake.manifest;
+        let differs = |what: &str, published: &str, declared: &str| {
+            Refusal::Invalid(format!(
+                "the executable declares {what} `{declared}`, the published manifest says `{published}`"
+            ))
+        };
+        if manifest.id != self.id {
+            return Err(differs("the id", &self.id, &manifest.id));
+        }
+        if manifest.version != self.version {
+            return Err(differs("the version", &self.version, &manifest.version));
+        }
+        if manifest.name != self.name {
+            return Err(differs("the name", &self.name, &manifest.name));
+        }
+        if manifest.api_version != self.contract {
+            return Err(differs(
+                "the contract",
+                &self.contract,
+                &manifest.api_version,
+            ));
+        }
+        // An executable that declares no hooks (a kit older than the hooks)
+        // is sent every hook, a superset of the manifest's: nothing to compare.
+        let Some(hooks) = &handshake.hooks else {
+            return Ok(());
+        };
+        let mut published: Vec<&str> = self.hooks.iter().map(String::as_str).collect();
+        published.sort_unstable();
+        let mut declared: Vec<&str> = hooks.iter().map(|h| h.name()).collect();
+        declared.sort_unstable();
+        if published != declared {
+            return Err(Refusal::Invalid(format!(
+                "the executable declares the hooks [{}], the published manifest says [{}]",
+                declared.join(", "),
+                published.join(", ")
+            )));
+        }
+        Ok(())
+    }
+}
+
+impl ExtensionSupervisor {
+    /// A fresh folder to put a downloaded extension in before it is installed
+    /// ([`EXECUTABLE_NAME`] is the executable it holds).
+    pub fn new_staging(&self) -> Result<PathBuf, Refusal> {
+        self.paths()?
+            .store
+            .staging_dir()
+            .map_err(|e| Refusal::Disk(format!("cannot prepare the install: {e}")))
+    }
+
+    /// Install the extension a Source published, downloaded into `staging`
+    /// (executable `extension`): start it, check what it declares against
+    /// `declared`, register it. The staging folder is gone, and nothing stays
+    /// registered or running, when it is refused.
+    pub async fn install_release(
+        self: &Arc<Self>,
+        staging: PathBuf,
+        repo: &str,
+        tag: &str,
+        declared: &Declared,
+    ) -> Result<ExtensionView, Refusal> {
+        let origin = Origin::Release {
+            repo: repo.to_string(),
+            tag: tag.to_string(),
+        };
+        let outcome = self
+            .install_staged(origin, EXECUTABLE_NAME, &staging, Some(declared))
+            .await;
+        if outcome.is_err() {
+            let _ = std::fs::remove_dir_all(&staging);
+        }
+        outcome
+    }
+
+    /// The Source `repo` was removed: its extensions keep running and say they
+    /// have no Source. Returns how many.
+    pub fn detach_source(&self, repo: &str) -> usize {
+        let mut detached = 0;
+        let detach = |origin: &mut Origin| {
+            if let Origin::Release { repo: from, tag } = origin {
+                if from == repo {
+                    *origin = Origin::Detached {
+                        repo: from.clone(),
+                        tag: tag.clone(),
+                    };
+                    return true;
+                }
+            }
+            false
+        };
+        for entry in self.entries().iter_mut() {
+            if detach(&mut entry.origin) {
+                detached += 1;
+            }
+            if let Some(record) = entry.record.as_mut() {
+                detach(&mut record.origin);
+            }
+        }
+        if let Ok(paths) = self.paths() {
+            let mut records = paths.store.load();
+            let mut changed = false;
+            for record in records.iter_mut() {
+                changed |= detach(&mut record.origin);
+            }
+            if changed {
+                if let Err(e) = paths.store.save(&records) {
+                    tracing::error!("cannot remember that `{repo}` has no Source any more: {e}");
+                }
+            }
+        }
+        detached
+    }
+
+    /// Whether `id` is an extension compiled into this PDO (not an installed one).
+    pub fn is_compiled(&self, id: &str) -> bool {
+        self.extensions.contains(id) && !self.entries().iter().any(|e| e.id == id)
+    }
+}
+
+/// Whether `id` is a word of `pdo ext`, which no installed extension may take.
+pub fn is_reserved_id(id: &str) -> bool {
+    super::supervisor::RESERVED_IDS.contains(&id)
+}
+
+#[cfg(test)]
+mod tests {
+    use pdo_extension_api::channel::CHANNEL_VERSION;
+    use pdo_extension_api::Manifest;
+
+    use super::*;
+
+    fn declared() -> Declared {
+        let manifest = Manifest::new("stand", "Stand", "0.1.0");
+        Declared {
+            id: "stand".into(),
+            name: "Stand".into(),
+            version: "0.1.0".into(),
+            contract: manifest.api_version,
+            hooks: vec!["on_event".into()],
+        }
+    }
+
+    fn handshake(hooks: Option<Vec<pdo_extension_api::channel::Hook>>) -> Handshake {
+        Handshake {
+            channel: CHANNEL_VERSION,
+            manifest: Manifest::new("stand", "Stand", "0.1.0"),
+            ui: None,
+            cli: None,
+            routes: false,
+            hooks,
+            skills: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_executable_declaring_no_hooks_matches_whatever_the_manifest_lists() {
+        assert!(declared().check(&handshake(None)).is_ok());
+    }
+
+    #[test]
+    fn declared_hooks_must_be_the_published_ones() {
+        let other = Some(vec![pdo_extension_api::channel::Hook::Authorize]);
+        assert!(declared().check(&handshake(other)).is_err());
+    }
+}

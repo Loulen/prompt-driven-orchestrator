@@ -10,6 +10,14 @@ export function announceInstalledExtensionsChanged(): void {
   for (const listener of listeners) listener();
 }
 
+/** Run `listener` whenever the daemon announces a change; returns how to stop. */
+export function subscribeInstalledExtensionsChanged(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /**
  * The extensions of the instance, read from the daemon, again whenever it
  * announces a change. `null` until the first answer; `error` when it fails.

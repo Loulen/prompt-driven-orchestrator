@@ -16,6 +16,22 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- **Marketplace.** A new window, opened by the store icon in the top bar (before Stats), lists the
+  extensions the instance's **Sources** publish. A Source is a GitHub repository whose Releases
+  carry extensions: public, or private with a read token you enter (kept in a private file of the
+  daemon, never shown again, replaceable). Each extension shows its versions, whether each fits
+  this instance and why not ("Built for an older PDO", "No build for this platform", "Compiled
+  in this PDO"), its README and its **Capabilities**, what it declares it will do. **Install**
+  asks you to confirm them, downloads the executable of the instance's platform, checks its size
+  and SHA-256 against the manifest, checks that what the executable declares is what the manifest
+  published, then starts it without restarting PDO. Settings › Extensions gains a **Sources**
+  section (add, read again, replace a token, remove: the extensions installed from a removed Source
+  keep running and show "No Source"). The same gestures exist on the command line: `pdo ext
+  source add|list|remove|refresh|token`, `pdo ext available`, and `pdo ext install <id>
+  --accept-capabilities`, each with `--json`. The new Resource `extension_source` (`create`,
+  `update`, `delete`, `refresh`) is asked to the rights extensions; reading stays open.
+  `source` and `available` join the words an installed extension cannot take as its id.
+
 - A public template repository, [`Loulen/pdo-extension-template`](https://github.com/Loulen/pdo-extension-template),
   gives an extension author a working start: one hook, one route and one screen written with the
   extension kit, `make build` for the screen and the executable, `pdo ext install --file dist/<id>`

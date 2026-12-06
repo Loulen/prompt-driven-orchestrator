@@ -69,7 +69,7 @@ impl ExtensionSupervisor {
     }
 
     /// Claim the id of `handshake` for a new entry, or say why it is not free.
-    pub(super) fn reserve(&self, handshake: &Handshake, path: &Path) -> Result<(), Refusal> {
+    pub(super) fn reserve(&self, handshake: &Handshake, origin: Origin) -> Result<(), Refusal> {
         let id = &handshake.manifest.id;
         if RESERVED_IDS.contains(&id.as_str()) {
             return Err(Refusal::Reserved(id.clone()));
@@ -91,9 +91,7 @@ impl ExtensionSupervisor {
             id,
             &handshake.manifest.name,
             &handshake.manifest.version,
-            Origin::File {
-                path: path.display().to_string(),
-            },
+            origin,
             None,
         ));
         Ok(())

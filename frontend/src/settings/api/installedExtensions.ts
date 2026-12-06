@@ -27,5 +27,7 @@ export function restartExtension(id: string): Promise<ExtensionView> {
 export function removeExtension(id: string): Promise<void> {
   return request<void>("DELETE", `/installed-extensions/${encodeURIComponent(id)}`, {
     label: "Removing extension",
+    // `204`: an empty body is not JSON.
+    responseMode: "void",
   });
 }

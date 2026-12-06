@@ -30,7 +30,14 @@ pub(super) use super::entry::Entry;
 
 /// The names an installed extension may not take: `pdo ext <word>` is a
 /// gesture of the instance before it is the command line of an extension.
-pub(super) const RESERVED_IDS: &[&str] = &["install", "list", "remove", "restart"];
+pub(super) const RESERVED_IDS: &[&str] = &[
+    "install",
+    "list",
+    "remove",
+    "restart",
+    "source",
+    "available",
+];
 
 /// What the relay needs to reach a running extension.
 #[derive(Clone)]

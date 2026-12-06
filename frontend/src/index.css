@@ -16,6 +16,8 @@
 @import "./app/palette/palette.css";
 /* The Settings surface: rail, section column, setting rows, Save bar. */
 @import "./settings/settings.css";
+/* The Marketplace and Settings › Sources. */
+@import "./marketplace/marketplace.css";
 /* Stats: filter bar, figures, charts, tables, absorptions. */
 @import "./stats/stats.css";
 /* The Review page: header, ref bar, file tree, file cards, threads. */

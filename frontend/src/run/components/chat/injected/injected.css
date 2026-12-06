@@ -110,5 +110,5 @@
   .inj-arch__detail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--g-1); padding: var(--g-2) var(--pad-x); border-top: 1px solid var(--line); font-size: var(--fs-sm); }
   .inj-arch__detail h4 { margin: 0; font-weight: 600; }
   .inj-arch__detail p { margin: 0; color: var(--text-2); }
-  .inj-arch__detail ul { margin: 0; padding-left: var(--g-4); color: var(--text-2); }
+  .inj-arch__detail ul { margin: 0; padding-left: var(--g-4); list-style: disc; color: var(--text-2); }
 }

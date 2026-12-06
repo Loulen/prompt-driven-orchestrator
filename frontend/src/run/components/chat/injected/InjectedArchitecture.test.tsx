@@ -46,6 +46,9 @@ describe("Architecture block", () => {
     expect(screen.getByTestId("arch-group-core")).toHaveTextContent("Core");
     expect(screen.getAllByTestId("arch-edge")).toHaveLength(2);
     expect(screen.getByText("writes")).toBeInTheDocument();
+    // Labels are drawn after the nodes (later in the DOM), so a node never hides one.
+    const label = screen.getAllByTestId("arch-edge-label")[0];
+    expect(screen.getByTestId("arch-node-bus").compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const legend = screen.getByTestId("arch-legend");
     expect(within(legend).getByText("Event")).toBeInTheDocument();
     expect(within(legend).getByText("to build")).toBeInTheDocument();

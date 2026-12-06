@@ -64,7 +64,7 @@ export default function InjectedArchitecture({
     return () => ro.disconnect();
   }, [full]);
 
-  const fitted = layout.width > 0 && width > 0 ? clamp(Math.max(READABLE_K, Math.min(1, width / layout.width))) : 1;
+  const fitted = layout.width > 0 && width > 0 ? clamp(Math.max(full ? 0 : READABLE_K, Math.min(1, width / layout.width))) : 1;
   const k = zoom ?? fitted;
 
   useEffect(() => {
@@ -139,17 +139,23 @@ export default function InjectedArchitecture({
               {layout.edges.map((e, i) => (
                 <g key={i} data-testid="arch-edge" data-kind={e.kind}>
                   <path d={e.path} className={`inj-arch__edge inj-arch__edge--${e.kind}`} markerEnd={`url(#arch-arrow-${e.kind})`} />
-                  {e.label && (
-                    <text x={e.label.x} y={e.label.y} className="inj-arch__edgelabel" textAnchor="middle">
-                      {e.spec.label}
-                    </text>
-                  )}
                 </g>
               ))}
             </svg>
             {layout.nodes.map((n) => (
               <NodeCard key={n.spec.id} placed={n} selected={selected === n.spec.id} onSelect={() => setSelected(selected === n.spec.id ? null : n.spec.id)} />
             ))}
+            {/* Labels sit above the nodes so a node never hides one. */}
+            <svg className="inj-arch__edges" width={layout.width} height={layout.height} aria-hidden="true">
+              {layout.edges.map(
+                (e, i) =>
+                  e.label && (
+                    <text key={i} x={e.label.x} y={e.label.y} className="inj-arch__edgelabel" textAnchor="middle" data-testid="arch-edge-label">
+                      {e.spec.label}
+                    </text>
+                  ),
+              )}
+            </svg>
           </div>
         </div>
       </div>

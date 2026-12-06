@@ -97,6 +97,29 @@ describe("layoutArchitecture", () => {
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i], boxes[j])).toBe(false);
   });
 
+  it("routes an edge around the node standing between its ends", () => {
+    const l = layoutArchitecture({
+      groups: [{ id: "fe", title: "Frontend" }],
+      nodes: [n("chat", "fe"), n("layout", "fe"), n("api")],
+      edges: [
+        { from: "chat", to: "layout" },
+        { from: "layout", to: "api" },
+        { from: "chat", to: "api", label: "sends reply" },
+      ],
+    });
+    const mid = l.nodes.find((x) => x.spec.id === "layout")!;
+    for (const e of l.edges.filter((x) => x.spec.from === "chat" && x.spec.to === "api")) {
+      const [p0, c1, c2, p1] = (e.path.match(/-?\d+(\.\d+)?,-?\d+(\.\d+)?/g) ?? []).map((s) => s.split(",").map(Number));
+      for (let i = 1; i < 40; i++) {
+        const t = i / 40;
+        const m = 1 - t;
+        const f = (k: number) => m * m * m * p0[k] + 3 * m * m * t * c1[k] + 3 * m * t * t * c2[k] + t * t * t * p1[k];
+        const inside = f(0) > mid.x && f(0) < mid.x + mid.w && f(1) > mid.y && f(1) < mid.y + mid.h;
+        expect(inside).toBe(false);
+      }
+    }
+  });
+
   it("is empty and finite for an empty spec", () => {
     expect(layoutArchitecture({ nodes: [] })).toMatchObject({ nodes: [], edges: [], groups: [] });
   });

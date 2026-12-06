@@ -213,8 +213,30 @@ export function layoutArchitecture(spec: ArchSpec): ArchLayout {
     const b = abs.get(e.to)!;
     const [p, q, horizontal] = anchors(a, b);
     const d = Math.max(24, (horizontal ? Math.abs(q.x - p.x) : Math.abs(q.y - p.y)) / 2);
-    const c1 = horizontal ? { x: p.x + Math.sign(q.x - p.x || 1) * d, y: p.y } : { x: p.x, y: p.y + Math.sign(q.y - p.y || 1) * d };
-    const c2 = horizontal ? { x: q.x - Math.sign(q.x - p.x || 1) * d, y: q.y } : { x: q.x, y: q.y - Math.sign(q.y - p.y || 1) * d };
+    const sx = Math.sign(q.x - p.x || 1);
+    const sy = Math.sign(q.y - p.y || 1);
+    // Control points bent sideways by `off`: 0 is the plain curve; larger bends go around a node in the way.
+    const ctrl = (off: number) => ({
+      c1: horizontal ? { x: p.x + sx * d, y: p.y + off } : { x: p.x + off, y: p.y + sy * d },
+      c2: horizontal ? { x: q.x - sx * d, y: q.y + off } : { x: q.x + off, y: q.y - sy * d },
+    });
+    const obstacles = placedNodes.filter((n) => !chain(n.spec.id).includes(e.from) && !chain(n.spec.id).includes(e.to));
+    const crossings = (off: number) => {
+      const { c1, c2 } = ctrl(off);
+      let n = 0;
+      for (let i = 1; i < 40; i++) {
+        const t = i / 40;
+        const m = 1 - t;
+        const f = (u: number, v: number, w: number, z: number) => m * m * m * u + 3 * m * m * t * v + 3 * m * t * t * w + t * t * t * z;
+        const x = f(p.x, c1.x, c2.x, q.x);
+        const y = f(p.y, c1.y, c2.y, q.y);
+        if (obstacles.some((o) => x > o.x && x < o.x + o.w && y > o.y && y < o.y + o.h)) n++;
+      }
+      return n;
+    };
+    const offsets = [0, -60, 60, -120, 120, -200, 200, -300, 300];
+    const off = offsets.find((o) => crossings(o) === 0) ?? offsets.reduce((best, o) => (crossings(o) < crossings(best) ? o : best), 0);
+    const { c1, c2 } = ctrl(off);
     const at = (t: number) => {
       const m = 1 - t;
       const f = (u: number, v: number, w: number, z: number) => m * m * m * u + 3 * m * m * t * v + 3 * m * t * t * w + t * t * t * z;

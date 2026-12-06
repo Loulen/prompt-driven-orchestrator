@@ -45,6 +45,9 @@
 @layer components {
   .inj-chart {
     margin: var(--g-2) 0;
+    /* Fixed basis: the message bubble shrink-wraps its content, so a pure
+       100% would collapse the plot. It still yields to a narrower bubble. */
+    width: 560px;
     max-width: 100%;
     min-width: 0;
     border: 1px solid var(--line);

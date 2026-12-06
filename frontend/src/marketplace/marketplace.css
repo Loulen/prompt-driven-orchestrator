@@ -258,6 +258,8 @@
     text-align: center;
   }
   .mk-readme img {
+    /* Inline like GitHub's (Tailwind's preflight makes it a block): a row of badges stays a row. */
+    display: inline;
     max-width: 100%;
     height: auto;
     vertical-align: middle;

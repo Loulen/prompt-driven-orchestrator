@@ -451,7 +451,7 @@
     .chat-page .ri-chip,
     .chat-page .inj-form button,
     .chat-page .inj-form select,
-    .chat-page .inj-form input[type="text"],
+    .chat-page .inj-form input:not([type="checkbox"]):not([type="radio"]),
     .chat-page .ri-reply button,
     .chat-page .chat-art button,
     .chat-page__approve button,
@@ -462,7 +462,7 @@
     .chat-page .inj-form .d-check { min-height: 44px; }
     .chat-page textarea,
     .chat-page .inj-form select,
-    .chat-page .inj-form input[type="text"] {
+    .chat-page .inj-form input:not([type="checkbox"]):not([type="radio"]) {
       font-size: var(--fs-xl);
     }
   }

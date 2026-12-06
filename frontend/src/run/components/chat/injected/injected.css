@@ -68,8 +68,13 @@
   .inj-form__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--g-2); padding: var(--g-2) var(--pad-x); border-top: 1px solid var(--line); }
   .inj-form__done { display: inline-flex; align-items: center; gap: var(--g-1); font-size: var(--fs-sm); color: var(--text-3); }
   .inj-form[data-state="sent"] .inj-form__fields { opacity: 0.7; }
-  @media (max-width: 640px) {
-    .inj-form__row { grid-template-columns: minmax(0, 1fr); }
+  @media (max-width: 768px) {
+    .inj-form { width: 100%; }
+    .inj-form__row { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+    /* Thumb targets: 44px high, large text (no zoom on focus). */
+    .inj-form__ctl select, .inj-form__ctl input[type="text"], .inj-form__ctl textarea { min-height: 44px; font-size: var(--fs-xl); }
+    .inj-form__foot button { min-height: 44px; align-self: center; }
+    .inj-form__foot { align-items: center; flex-wrap: wrap; }
   }
 }
 

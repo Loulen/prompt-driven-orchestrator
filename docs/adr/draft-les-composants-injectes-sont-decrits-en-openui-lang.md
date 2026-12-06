@@ -30,6 +30,10 @@ Coût : `react-lang` pèse 53 Ko et `lang-core` 195 Ko non minifiés (`dist/inde
 
 Décisions de format prises par le spike : le bloc est une fence Markdown étiquetée `openui` (le texte autour reste du Markdown) ; le parseur est permissif, donc PDO n'affiche en composant que ce qui se parse **sans aucune erreur** et sans référence non résolue ; le catalogue grandit composant par composant (tickets suivants), en `defineComponent` avec un schéma Zod. Le repli sur la spec JSON n'est pas déclenché.
 
+## Composant graphe (CORE-470)
+
+Un seul composant `Chart(kind, labels, series, title?)` porte les quatre types (`bar`, `line`, `pie`, `scatter`), dessiné par `recharts` (déjà dépendance) aux couleurs des tokens. Les séries sont des objets `{name, values}` (le parseur OpenUI les accepte). La légende et les valeurs sont du HTML sous le tracé (lisibles sans survol sur téléphone). Des données vides, de longueur inégale, non numériques, un secteur négatif ou plus de 6 séries ne se dessinent pas : le bloc reste en texte (`isDrawable`).
+
 ## Livraison du skill et Artefact live (CORE-467)
 
 Le skill seedé s'appelle `pdo-components` (dossier « PDO », verrouillé). Il n'est pas lié à un toggle : au lancement de chaque nœud agent, le daemon l'ajoute aux skills actifs (`with_always_delivered`), sans opt-in et sans toucher au préambule de base. L'Artefact live d'un composant est un fichier Markdown de `live/` qui contient le même bloc `openui` : aucun nouveau type de port, le visualiseur d'artefact et l'aperçu du fil rendent par le catalogue tout Markdown qui porte un bloc `openui`.

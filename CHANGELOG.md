@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.124.0
 
 - In Mode Chat, an agent can ask a short form: fields for a short text, a choice (one or several
   options) or a yes/no box, with an optional comment under "Comment". Submit sends your values as
@@ -22,6 +22,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   field left empty is flagged before anything is sent; a form already answered is not sent twice.
   New seams: the `Form` component of the catalogue and `formReplyText` / `formErrors` in
   `run/model/formReply.ts`.
+- In Mode Chat, an agent message can carry a chart: an `openui` block with `Chart` draws bars, lines
+  (several series), a pie or scatter points. The legend and the values sit under the plot, so they
+  read on a phone; hovering shows the value. A chart with empty, ragged or non-numeric data stays on
+  screen as the text the agent wrote.
 - Every agent node now receives a short, locked "pdo-components" skill (badge "Built in"):
   it teaches the `openui` syntax and asks the agent to also publish each component as a live
   artifact, a Markdown file in `live/` holding the same block. Guidance only, never required.

@@ -85,7 +85,7 @@ PDO asks for their bytes.
 | `versions[].version` | The crate's version. **A version appears once per extension**: a duplicate is an error of the Source. Newest first is not required, PDO orders by number. |
 | `versions[].contract` | The Version de contrat the extension is built against, `MAJOR.MINOR` (`1.0`, shown « Extension API 1.0 »): the one number the compatibility rule compares with the PDO's. Read it with `ContractVersion::from_str` and judge it with `accepts_contract`, the function the handshake uses; a value that is not two numbers makes the version incompatible, « Unreadable contract ». The rule and how long a major lives: [extension-development.md](extension-development.md#the-contract-version). |
 | `versions[].hooks` | The hooks of the `Extension` trait the extension overrides. A hook not listed is not called. The handshake must declare the same list. Absent: the extension declares none (a kit older than the hooks) and is sent every hook, which the Marketplace says. Each side must match the other: hooks in the index and none at the handshake, or the reverse, refuse the install. |
-| `versions[].adds` | What the version adds besides running, by name: `screens`, `settings_pages`, `commands`, `web_addresses`, `skills`. Every key is optional; an unknown key is refused. There is **no free-text capabilities field**: the core writes the powers shown before an install from `hooks` and `adds`. |
+| `versions[].adds` | What the version adds besides running, by name: `screens`, `settings_pages`, `commands`, `web_addresses`, `skills`. Every key is optional; an unknown key is refused. The handshake must add the same kinds: a screen is a UI contribution in `topbar/start` or `topbar/end`, a Settings page one in `settings` or `settings/page`, commands its `cli`, web addresses its routes, skills its skills. A kind on one side only refuses the install or the update. There is **no free-text capabilities field**: the core writes the powers shown before an install from `hooks` and `adds`. |
 | `versions[].published_at` | When it was published, RFC 3339. Optional. |
 | `versions[].ui`, `executables` | One entry per file: `url` (a **full** `https://` address: the files may live anywhere, not on the index's host), `sha256` (hex, 64 characters) and `size` (bytes), all three required. `executables` has one entry per platform the version supports, the four PDO publishes binaries for: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`. A platform with no entry is « No build for this platform ». |
 
@@ -104,7 +104,7 @@ platform »).
 An install downloads the executable of the instance's platform and the UI bundle, each from the
 address the index gives, and checks them: the size and the SHA-256 the index announces, one
 mismatch installs nothing. It then starts the executable and compares what it declares at the
-handshake (id, name, version, contract, hooks) with the index: any difference refuses the install
+handshake (id, name, version, contract, hooks, the kinds it adds) with the index: any difference refuses the install
 and nothing stays on the disk. An executable that declares no hooks at all (a kit older than the
 hooks) is sent every hook: its index entry must have no `hooks` either, so that the Marketplace
 said so before the install. Update, roll back and « update

@@ -129,6 +129,22 @@ pub struct Added {
     pub skills: bool,
 }
 
+impl Added {
+    /// The kinds it adds, as the lines of the Pouvoirs déclarés name them.
+    pub fn kinds(&self) -> Vec<&'static str> {
+        [
+            (self.screen, "screen"),
+            (self.settings, "settings"),
+            (self.cli, "cli"),
+            (self.routes, "routes"),
+            (self.skills, "skills"),
+        ]
+        .into_iter()
+        .filter_map(|(on, kind)| on.then_some(kind))
+        .collect()
+    }
+}
+
 /// What an extension declares, as the core reads it: from an index entry, a
 /// handshake, or a compiled extension.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -139,6 +139,7 @@ pub(super) fn declared_of(published: &Published) -> Declared {
         version: published.version.clone(),
         contract: published.contract.clone(),
         hooks: published.hooks.clone(),
+        adds: published.added_kinds(),
     }
 }
 

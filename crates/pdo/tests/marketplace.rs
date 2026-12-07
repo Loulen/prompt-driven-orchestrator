@@ -294,8 +294,9 @@ pub(crate) struct Publish<'a> {
     pub(crate) hooks: Option<Vec<&'a str>>,
     /// The entry still carries the author-written `capabilities` of before.
     pub(crate) legacy_capabilities: bool,
-    /// The screens the version adds.
-    pub(crate) screens: Vec<&'a str>,
+    /// What the index says the version adds. By default what the fake
+    /// executable adds: its web addresses (its UI bundle fills no location).
+    pub(crate) adds: Value,
     pub(crate) targets: Vec<&'a str>,
     /// The version the executable declares, when it is not the published one.
     pub(crate) declares_version: Option<&'a str>,
@@ -318,7 +319,7 @@ impl<'a> Publish<'a> {
             contract: CONTRACT_VERSION.to_string(),
             hooks: Some(vec!["on_event"]),
             legacy_capabilities: false,
-            screens: vec!["Home"],
+            adds: json!({"web_addresses": ["/whoami"]}),
             targets: TARGETS.to_vec(),
             declares_version: None,
             corrupt: None,
@@ -363,7 +364,7 @@ impl<'a> Publish<'a> {
             .into();
         let mut entry = json!({
             "version": version, "contract": self.contract,
-            "adds": {"screens": self.screens}, "published_at": "2026-12-05T10:00:00Z",
+            "adds": self.adds, "published_at": "2026-12-05T10:00:00Z",
             "ui": {"url": format!("@FILE/{id}-{version}-ui.js"), "sha256": sha256(&ui), "size": ui.len()},
             "executables": executables,
         });
@@ -508,7 +509,10 @@ async fn a_public_source_lists_its_extensions_with_their_versions() {
         .all(|v| v["compatible"] == true));
     assert_eq!(demo["source"], "acme/tools");
     assert_eq!(demo["versions"][0]["powers"], demo_powers());
-    assert_eq!(demo["versions"][0]["adds"]["screens"], json!(["Home"]));
+    assert_eq!(
+        demo["versions"][0]["adds"]["web_addresses"],
+        json!(["/whoami"])
+    );
     assert_eq!(demo["versions"][0]["hooks"], json!(["on_event"]));
     assert_eq!(demo["versions"][0]["published_at"], "2026-12-05T10:00:00Z");
     let (again, body) = add_source(&daemon, "acme/tools").await;
@@ -850,7 +854,7 @@ fn demo_powers() -> Value {
     json!({
         "lines": [
             {"group": "does", "label": "Is told of everything that happens: Runs, Nodes, edits", "origin": "on_event"},
-            {"group": "adds", "label": "Adds a screen to the top bar", "origin": "screen"},
+            {"group": "adds", "label": "Answers its own web addresses, under /ext/", "origin": "routes"},
         ],
         "warning": {
             "title": "Runs with PDO's rights, unconfined",
@@ -899,7 +903,7 @@ async fn an_extension_that_answers_rights_is_singled_out_first() {
             pair("rights", "identify"),
             pair("does", "on_event"),
             pair("does", "on_tick"),
-            pair("adds", "screen"),
+            pair("adds", "routes"),
         ]
     );
     assert_eq!(powers["lines"][3]["unknown"], true);
@@ -1017,6 +1021,21 @@ async fn hooks_the_executable_declares_must_be_the_published_ones() {
     let source = FakeSource::start().await;
     let mut publish = Publish::new("demo", "1.0.0");
     publish.hooks = Some(vec!["authorize"]);
+    nothing_installed_after(&source, publish, "invalid_extension").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_executable_adds_must_be_what_the_index_says() {
+    // The executable serves web addresses the index does not announce: the
+    // Administrator confirmed less than it adds.
+    let source = FakeSource::start().await;
+    let mut publish = Publish::new("demo", "1.0.0");
+    publish.adds = json!({});
+    nothing_installed_after(&source, publish, "invalid_extension").await;
+    // The index announces a screen the executable does not add.
+    let source = FakeSource::start().await;
+    let mut publish = Publish::new("demo", "1.0.0");
+    publish.adds = json!({"screens": ["Home"], "web_addresses": ["/whoami"]});
     nothing_installed_after(&source, publish, "invalid_extension").await;
 }
 
@@ -1291,13 +1310,23 @@ async fn the_cli_shows_the_same_data_and_installs_with_an_explicit_flag() {
     assert!(
         unconfirmed
             .stderr
-            .contains("  - Adds a screen to the top bar  (screen)")
+            .contains("  - Answers its own web addresses, under /ext/  (routes)")
             && unconfirmed
                 .stderr
                 .contains("Runs with PDO's rights, unconfined: It can read and change")
             && unconfirmed.stderr.contains("--accept-capabilities"),
         "{}",
         unconfirmed.stderr
+    );
+    assert!(installed_ids(&extensions(&daemon).await).is_empty());
+    // A script gets the refusal as JSON, with the same powers as the screen.
+    let unconfirmed = pdo_in(&url, &cwd, &["ext", "install", "demo", "--json"]).await;
+    assert_eq!(unconfirmed.code, Some(1));
+    let refusal: Value = serde_json::from_str(&unconfirmed.stdout).unwrap();
+    assert_eq!(refusal["error"], "confirmation_required");
+    assert_eq!(
+        refusal["powers"],
+        listing(&available, "demo")["versions"][0]["powers"]
     );
     assert!(installed_ids(&extensions(&daemon).await).is_empty());
 

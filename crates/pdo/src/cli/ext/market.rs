@@ -319,13 +319,16 @@ fn install(daemon: &Daemon, args: &Arguments) -> ExitCode {
     };
     let name = listing["name"].as_str().unwrap_or(id);
     if !args.accept {
+        let powers = &version_of(listing, &version)["powers"];
+        if args.json {
+            println!("{}", unconfirmed_json(name, powers));
+            return ExitCode::FAILURE;
+        }
         eprintln!("What {name} {version} will do in PDO:");
-        for line in powers_text(&version_of(listing, &version)["powers"]) {
+        for line in powers_text(powers) {
             eprintln!("{line}");
         }
-        eprintln!(
-            "Error: nothing was installed. Add `--accept-capabilities` to confirm that you saw what {name} will do in PDO."
-        );
+        eprintln!("Error: nothing was installed. {}", accept_hint(name));
         return ExitCode::FAILURE;
     }
     let request = daemon
@@ -347,6 +350,20 @@ fn install(daemon: &Daemon, args: &Arguments) -> ExitCode {
         }),
         Err(code) => code,
     }
+}
+
+fn accept_hint(name: &str) -> String {
+    format!("Add `--accept-capabilities` to confirm that you saw what {name} will do in PDO.")
+}
+
+/// The refusal of an install without `--accept-capabilities`, for `--json`:
+/// the daemon's refusal (`error`, `message`, `powers`), the same `powers`.
+fn unconfirmed_json(name: &str, powers: &Value) -> Value {
+    serde_json::json!({
+        "error": "confirmation_required",
+        "message": format!("nothing was installed. {}", accept_hint(name)),
+        "powers": powers,
+    })
 }
 
 /// The Pouvoirs déclarés of a version, as the daemon wrote them, in the lines
@@ -398,6 +415,26 @@ mod tests {
                 "Runs with PDO's rights, unconfined: It can read.",
             ]
         );
+    }
+
+    #[test]
+    fn an_unconfirmed_install_in_json_is_the_daemon_s_refusal_with_the_powers() {
+        let powers = serde_json::json!({"lines": [], "warning": {"title": "t", "text": "x"}});
+        let refusal = unconfirmed_json("Demo", &powers);
+        let mut keys: Vec<&str> = refusal
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["error", "message", "powers"]);
+        assert_eq!(refusal["error"], "confirmation_required");
+        assert_eq!(refusal["powers"], powers);
+        assert!(refusal["message"]
+            .as_str()
+            .unwrap()
+            .contains("--accept-capabilities"));
     }
 
     #[test]

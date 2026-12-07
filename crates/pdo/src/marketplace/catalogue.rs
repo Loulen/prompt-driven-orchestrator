@@ -31,18 +31,23 @@ impl Published {
     /// What the version will do in PDO, as the core writes it from its hooks
     /// and what it adds.
     pub fn powers(&self, product: &str) -> Powers {
-        let adds = &self.adds;
         Declaration {
             hooks: self.hooks.clone(),
-            adds: Added {
-                screen: !adds.screens.is_empty(),
-                settings: !adds.settings_pages.is_empty(),
-                cli: !adds.commands.is_empty(),
-                routes: !adds.web_addresses.is_empty(),
-                skills: !adds.skills.is_empty(),
-            },
+            adds: self.added_kinds(),
         }
         .powers(product)
+    }
+
+    /// The kinds the index says the version adds.
+    pub fn added_kinds(&self) -> Added {
+        let adds = &self.adds;
+        Added {
+            screen: !adds.screens.is_empty(),
+            settings: !adds.settings_pages.is_empty(),
+            cli: !adds.commands.is_empty(),
+            routes: !adds.web_addresses.is_empty(),
+            skills: !adds.skills.is_empty(),
+        }
     }
 }
 

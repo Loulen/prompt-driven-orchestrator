@@ -19,17 +19,20 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - **What an extension will do in PDO is written by the core, with a warning that it runs
   unconfined. Breaking.** The Capabilities tab of the Marketplace, the install window and a new
   "Capabilities…" entry in the menu of every row of Settings › Extensions (compiled extensions
-  included) show the same block: "Rights and identity" first and framed when the extension
-  declares `identify`, `admit` or `authorize`, then what it does (one label of the core per declared
-  hook, a hook PDO cannot describe by its name), then what it adds, each line with its origin.
-  An extension that declares no hook says it receives them all. Under it, always: "Runs with
-  PDO's rights, unconfined". `pdo ext install` without `--accept-capabilities` prints the same
-  list and warning. The author-written capabilities are gone: a version of `GET /marketplace`
+  included) show the same block: "Rights and identity" first and framed when the extension declares
+  `identify`, `admit` or `authorize`, then what it does (one label of the core per declared hook, a
+  hook PDO cannot describe by its name), then what it adds, each line with its origin. An extension
+  that declares no hook says it receives them all. Under it, always: "Runs with PDO's rights,
+  unconfined". `pdo ext install` without `--accept-capabilities` prints the same list and warning
+  (with `--json`, the same refusal as the daemon's, `confirmation_required` and its `powers`, on
+  standard output). The author-written capabilities are gone: a version of `GET /marketplace`
   carries `powers` instead of `capabilities`, so does the `422 confirmation_required` of an install,
   and an extension of `GET /installed-extensions` carries `powers`. An index entry without `hooks`
-  now means "declares none", and the install is refused when the index and the handshake disagree
-  on it either way. The update and remove confirmations of an extension that answers
-  rights say "It decides rights and identity".
+  now means "declares none", and an install, an update or a rollback is refused when the index and
+  the handshake disagree on it either way, or on what the extension adds (a screen, a Settings page,
+  commands, web addresses, skills): an executable cannot add more than the Administrator confirmed.
+  The update and remove confirmations of an extension that answers rights say "It decides rights and
+  identity".
 - **A fresh PDO lists a Source of extensions by default, `Loulen/pdo-extensions`.** Its Marketplace
   is no longer empty, and nothing is installed by itself. The Source shows a "Default" mark in
   Settings > Extensions > Sources and in the Marketplace's Manage Sources (`(default)` in

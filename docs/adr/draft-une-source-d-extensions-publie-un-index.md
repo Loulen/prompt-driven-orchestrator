@@ -51,9 +51,11 @@ et seuls nos deux dépôts publiaient.
   secrets du même dépôt.
 - **Les Pouvoirs déclarés ne sont plus un texte de l'auteur.** Le core les écrit à partir des Hooks
   déclarés et de ce que l'Extension ajoute, et l'écran dit que l'Extension s'exécute avec les droits
-  de PDO, sans confinement. Faire contrôler par le daemon les appels à l'Hôte a été écarté : sans
-  bac à sable, une Extension lit la base et les secrets des autres sur le disque, donc ce contrôle
-  arrêterait une erreur et laisserait croire à une garantie.
+  de PDO, sans confinement. L'Index annonce les Hooks et ce que l'Extension ajoute, l'Administrateur
+  confirme sur cette base : le handshake doit annoncer les mêmes Hooks et les mêmes types d'ajout,
+  sinon l'installation (ou la mise à jour) est refusée. Faire contrôler par le daemon les appels à
+  l'Hôte a été écarté : sans bac à sable, une Extension lit la base et les secrets des autres sur le
+  disque, donc ce contrôle arrêterait une erreur et laisserait croire à une garantie.
 - **Une Distribution déclare ses Sources par défaut.** L'instance les liste d'office et n'installe
   rien. Un retrait tient, ce qui oblige l'instance à se souvenir des Sources par défaut qu'elle a
   déjà proposées, et pas seulement de sa liste courante.

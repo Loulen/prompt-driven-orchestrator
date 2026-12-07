@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use pdo_extension_api::channel::Handshake;
 
+use super::powers::{Added, Declaration};
 use super::refusal::{Refusal, EXECUTABLE_NAME};
 use super::store::Origin;
 use super::supervisor::ExtensionSupervisor;
@@ -23,6 +24,9 @@ pub struct Declared {
     pub contract: String,
     /// `None`: the index declares no hook.
     pub hooks: Option<Vec<String>>,
+    /// The kinds the index says it adds (a screen, a Settings page, commands,
+    /// web addresses, skills): the Administrator confirmed them.
+    pub adds: Added,
 }
 
 impl Declared {
@@ -49,6 +53,16 @@ impl Declared {
             .map_or_else(|| "none".to_string(), |c| c.to_string());
         if declared != self.contract {
             return Err(differs("the contract", &self.contract, &declared));
+        }
+        // What it adds was confirmed from the index: an executable that adds
+        // more (or less) is not the one the Administrator read.
+        let adds = Declaration::of_handshake(handshake).adds;
+        if adds != self.adds {
+            return Err(Refusal::Invalid(format!(
+                "the executable adds [{}], the index says [{}]",
+                adds.kinds().join(", "),
+                self.adds.kinds().join(", ")
+            )));
         }
         // An executable that declares no hooks (a kit older than the hooks)
         // is sent every hook: the index must have said so, or the screen
@@ -183,6 +197,10 @@ mod tests {
             version: "0.1.0".into(),
             contract: pdo_extension_api::CONTRACT_VERSION.to_string(),
             hooks: Some(vec!["on_event".into()]),
+            adds: Added {
+                routes: true,
+                ..Added::default()
+            },
         }
     }
 
@@ -192,7 +210,7 @@ mod tests {
             manifest: Manifest::new("stand", "Stand", "0.1.0"),
             ui: None,
             cli: None,
-            routes: false,
+            routes: true,
             hooks,
             skills: Vec::new(),
             contract: Some(pdo_extension_api::CONTRACT_VERSION),
@@ -221,5 +239,45 @@ mod tests {
         let refusal = index.check(&handshake(some)).unwrap_err().to_string();
         assert!(refusal.contains("the index declares none"), "{refusal}");
         assert!(index.check(&handshake(None)).is_ok());
+    }
+
+    /// Why `index` refuses an executable that declares `on_event`.
+    fn refusal_of(index: Declared) -> String {
+        let hooks = Some(vec![pdo_extension_api::channel::Hook::OnEvent]);
+        index.check(&handshake(hooks)).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn an_executable_that_adds_more_than_the_index_says_is_refused() {
+        let refusal = refusal_of(Declared {
+            adds: Added::default(),
+            ..declared()
+        });
+        assert!(
+            refusal.contains("the executable adds [routes], the index says []"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn an_executable_that_adds_less_than_the_index_says_is_refused() {
+        let refusal = refusal_of(Declared {
+            adds: Added {
+                screen: true,
+                routes: true,
+                ..Added::default()
+            },
+            ..declared()
+        });
+        assert!(
+            refusal.contains("the executable adds [routes], the index says [screen, routes]"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn what_the_index_says_it_adds_and_hooks_installs() {
+        let hooks = Some(vec![pdo_extension_api::channel::Hook::OnEvent]);
+        assert!(declared().check(&handshake(hooks)).is_ok());
     }
 }

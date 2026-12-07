@@ -4,9 +4,11 @@ How to write, try, publish and keep working an **installed extension**: one that
 installs while it runs, from a **Source** (a GitHub repository), with no restart and no rebuild of
 PDO. This is the whole path; the other pages of this folder are the reference it points to.
 
-- A public template to start from: [`Loulen/pdo-extension-template`](https://github.com/Loulen/pdo-extension-template)
-  (one hook, one route, one screen, built and published per platform). Copy it, rename it, replace
-  what it does.
+- An example to start from: [`extensions/example`](https://github.com/Loulen/pdo-extensions/tree/main/extensions/example)
+  in [`Loulen/pdo-extensions`](https://github.com/Loulen/pdo-extensions), the repository of PDO's
+  open source extensions (one hook, one route, one screen, built in its CI, never published). Take
+  it out into your own repository ([below](#start-from-the-example)), rename it, replace what it
+  does.
 - [extension-api.md](extension-api.md): the hooks, the Host, the Manifest.
 - [extension-ui.md](extension-ui.md): the screens an extension adds.
 - [extension-release.md](extension-release.md): the index a Source publishes.
@@ -108,7 +110,32 @@ compatible contract) and only then lets it in. A refusal prints its reason and n
 Settings › Extensions › Installed does the same (Install from a file…). `pdo ext restart hello`
 and `pdo ext remove hello` stop it; remove keeps its data in `~/.pdo/extensions/hello/`.
 
-The template does the build, the screen bundle and the `dist/<id>/` folder with `make build`.
+The repository of the example does the build, the screen bundle and the `dist/<id>/` folder with
+`make build`.
+
+## Start from the example
+
+[`Loulen/pdo-extensions`](https://github.com/Loulen/pdo-extensions) holds one folder per extension
+under `extensions/`, each with its own version, and the tooling that builds, publishes and indexes
+them. Its `extensions/example/` is never published (`"publish": false` in its `extension.json`):
+copy it out.
+
+1. Create your repository and copy, from `Loulen/pdo-extensions`: the workspace `Cargo.toml`,
+   `Cargo.lock`, `Makefile`, `package.json`, `scripts/`, `.github/workflows/`, `LICENSE`, and
+   `extensions/example/` as `extensions/<your id>/`. Do not copy the other extensions nor
+   `pdo-index.json` (the workflow writes yours); the tooling finds the extensions under
+   `extensions/`. Run `cargo update --workspace` once and commit `Cargo.lock`: the build runs
+   with `--locked`.
+2. Rename it: `id`, `name` and `bin` in `extension.json`; `name`, `[lib] name` and `[[bin]] name`
+   in its `Cargo.toml`; the library name in `src/main.rs`; `ID` and `NAME` in `src/lib.rs`.
+   `make test` fails while `extension.json` and the code disagree.
+3. Remove `"publish": false` from `extension.json`: your extension is then published by its tags.
+4. Keep the kit's `git` and `rev` (or `tag`) in the workspace `Cargo.toml`: they name the PDO the
+   extension is built for.
+5. In your repository's settings, turn on immutable Releases, then publish (below) and add
+   `<owner>/<repository>` as a Source in PDO.
+
+The example's README gives the same steps next to the code.
 
 ## The manifest and the Pouvoirs déclarés
 
@@ -117,8 +144,8 @@ What the extension says about itself, in two places that must agree:
 - `manifest()` in the code: `id` (lowercase letters, digits and `-`, starting with a letter or a
   digit; it names `/ext/<id>/` and the data folder and may not be used twice, compiled or installed),
   `name`, `version`, and its Ressources.
-- `extension.json` in the repository (see the template): `description`, `capabilities`, `hooks`,
-  `readme`. A Source publishes the extension's id, name, description, README address, and per
+- `extension.json` in the repository (see the example): `description`, `hooks`, `adds`, `readme`,
+  `contract`. A Source publishes the extension's id, name, description, README address, and per
   version the contract, the hooks, what it adds and its files in its **index** (the layout is in
   [extension-release.md](extension-release.md)); the Marketplace reads the index before installing.
 
@@ -222,9 +249,9 @@ is part of the contract: it only grows within a major.
 
 PDO runs on Linux and macOS, on x86-64 and arm64. A published version carries **one executable per platform**,
 named by target triple: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`,
-`x86_64-apple-darwin`, `aarch64-apple-darwin`. The template's `release` workflow builds the four
-on tag `v*` (the two macOS targets on a macOS runner) and fails rather than publish a version
-missing one. Build the screen bundle once: it is the same on every platform, and the executable
+`x86_64-apple-darwin`, `aarch64-apple-darwin`. The `release` workflow of `Loulen/pdo-extensions`
+builds the four on a tag `<id>-v<version>` (the two macOS targets on a macOS runner) and fails
+rather than publish a version missing one. Build the screen bundle once: it is the same on every platform, and the executable
 serves it.
 
 ## Publishing in a Source
@@ -235,7 +262,14 @@ that can read it) or the https address of an index hosted anywhere. It publishes
 its id, name, description and README address, and per version the Version de contrat (`MAJOR.MINOR`),
 the hooks, what it adds, and the full address, SHA-256 and size of its four executables and its
 bundle. To publish: raise `version` in the crate, build and upload the files, add the version to the
-index, commit. A version appears once per extension. The full layout, and what makes an index an
+index, commit. A version appears once per extension.
+
+In `Loulen/pdo-extensions` (and in a repository taken out of its example), publishing is one tag:
+raise `version` in `extensions/<id>/Cargo.toml`, commit, push the tag `<id>-v<version>`. The
+`release` workflow then checks the tag (a tag whose version is not the crate's fails before
+anything is built), builds that extension only for the four platforms, publishes an immutable
+Release (a draft, every file attached, then published), and regenerates `pdo-index.json` from the
+published Releases and commits it, one publication at a time. The full layout, and what makes an index an
 error of its Source: [extension-release.md](extension-release.md).
 
 ## What an installed extension cannot do

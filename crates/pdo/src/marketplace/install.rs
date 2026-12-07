@@ -5,8 +5,9 @@ use sha2::{Digest, Sha256};
 use crate::installed::{is_reserved_id, Declared, ExtensionView};
 
 use super::catalogue::{incompatibility, Instance, Published};
+use super::client::{Access, ReadError};
 use super::error::MarketError;
-use super::github::Token;
+use super::index::{check_address, File};
 use super::service::Marketplace;
 use super::view::InstallRequest;
 
@@ -15,13 +16,13 @@ impl Marketplace {
 
     /// Install a version of an extension a Source publishes: the Administrator
     /// confirmed its Capabilities, the version fits, the downloads match the
-    /// manifest, and what the executable declares matches the manifest.
+    /// index, and what the executable declares matches the index.
     pub async fn install(&self, request: &InstallRequest) -> Result<ExtensionView, MarketError> {
         self.read_missing().await?;
         let (_, versions) = self.published(&request.source, &request.id)?;
         let published = versions
             .iter()
-            .find(|p| p.manifest.version == request.version)
+            .find(|p| p.version == request.version)
             .ok_or_else(|| {
                 MarketError::NotFound(format!(
                     "`{}` publishes no version {} of `{}`",
@@ -43,13 +44,13 @@ impl Marketplace {
         if !request.confirmed {
             return Err(MarketError::ConfirmationRequired {
                 id: request.id.clone(),
-                capabilities: published.manifest.capabilities.clone(),
+                capabilities: published.declared_lines(),
             });
         }
-        let token = self.store()?.token(&request.source);
+        let access = self.access_to(&request.source)?;
         let staging = self.supervisor.new_staging()?;
         let outcome = self
-            .install_downloaded(request, published, token.as_ref(), &staging)
+            .install_downloaded(request, published, &access, &staging)
             .await;
         if outcome.is_err() {
             let _ = std::fs::remove_dir_all(&staging);
@@ -61,92 +62,83 @@ impl Marketplace {
         &self,
         request: &InstallRequest,
         published: &Published,
-        token: Option<&Token>,
+        access: &Access,
         staging: &std::path::Path,
     ) -> Result<ExtensionView, MarketError> {
-        let declared = self.download_into(published, token, staging).await?;
+        let declared = self.download_into(published, access, staging).await?;
         Ok(self
             .supervisor
             .install_release(
                 staging.to_path_buf(),
                 &request.source,
-                &published.tag,
+                &published.version,
                 &declared,
             )
             .await?)
     }
 
     /// Download the executable of this platform and the UI bundle of
-    /// `published` into `staging`, each checked against the manifest; what the
-    /// manifest announces the executable will declare is returned.
+    /// `published` into `staging`, each checked against the index; what the
+    /// index announces the executable will declare is returned. The token goes
+    /// to the host of the index and to no other.
     pub(super) async fn download_into(
         &self,
         published: &Published,
-        token: Option<&Token>,
+        access: &Access,
         staging: &std::path::Path,
     ) -> Result<Declared, MarketError> {
-        let manifest = &published.manifest;
         let target = self.target.expect("a compatible version has a platform");
-        let executable = &manifest.executables[target];
+        let executable = &published.executables[target];
         let (exe, ui) = tokio::try_join!(
-            self.fetch_checked(published, &executable.asset, executable, token),
-            self.fetch_checked(published, &manifest.ui.asset, &manifest.ui, token),
+            self.fetch_checked(executable, access),
+            self.fetch_checked(&published.ui, access),
         )?;
         write_executable(&staging.join(crate::installed::EXECUTABLE_NAME), &exe)
             .map_err(|e| MarketError::Disk(format!("cannot write the executable: {e}")))?;
         std::fs::write(staging.join("ui.js"), ui)
             .map_err(|e| MarketError::Disk(format!("cannot write the UI bundle: {e}")))?;
-        Ok(declared_of(manifest))
+        Ok(declared_of(published))
     }
 
-    /// Download `asset_name` of the Release and check it is what the manifest
-    /// announces: its digest, and its size when the manifest or the Release
-    /// says it. Nothing is kept on a mismatch.
-    async fn fetch_checked(
-        &self,
-        published: &Published,
-        asset_name: &str,
-        announced: &super::manifest::Announced,
-        token: Option<&Token>,
-    ) -> Result<Vec<u8>, MarketError> {
-        let asset = published.assets.get(asset_name).ok_or_else(|| {
-            MarketError::Mismatch(format!(
-                "the Release {} does not carry `{asset_name}`, which its manifest announces",
-                published.tag
-            ))
-        })?;
-        let bytes = self.client.download(asset, token).await.map_err(|e| {
-            MarketError::Source(format!("`{asset_name}` could not be downloaded: {e}"))
-        })?;
-        for size in [announced.size, Some(asset.size).filter(|s| *s > 0)]
-            .into_iter()
-            .flatten()
-        {
-            if bytes.len() as u64 != size {
-                return Err(MarketError::Mismatch(format!(
-                    "`{asset_name}` is {} bytes, the manifest announces {size}: nothing was installed",
-                    bytes.len()
-                )));
-            }
+    /// Download `file` and check it is what the index announces: its size and
+    /// its digest. Nothing is kept on a mismatch.
+    async fn fetch_checked(&self, file: &File, access: &Access) -> Result<Vec<u8>, MarketError> {
+        let url =
+            check_address(&file.url, "a file", access.local()).map_err(MarketError::Source)?;
+        let bytes = self
+            .client
+            .file(&url, access, file.size)
+            .await
+            .map_err(|e: ReadError| {
+                MarketError::Source(format!("`{}` could not be downloaded: {e}", file.url))
+            })?;
+        if bytes.len() as u64 != file.size {
+            return Err(MarketError::Mismatch(format!(
+                "`{}` is {} bytes, the index announces {}: nothing was installed",
+                file.url,
+                bytes.len(),
+                file.size
+            )));
         }
         let digest = hex(&Sha256::digest(&bytes));
-        if !digest.eq_ignore_ascii_case(&announced.sha256) {
+        if !digest.eq_ignore_ascii_case(&file.sha256) {
             return Err(MarketError::Mismatch(format!(
-                "`{asset_name}` does not match the SHA-256 its manifest announces: nothing was installed"
+                "`{}` does not match the SHA-256 the index announces: nothing was installed",
+                file.url
             )));
         }
         Ok(bytes)
     }
 }
 
-/// What `manifest` announces the executable will declare at its handshake.
-pub(super) fn declared_of(manifest: &super::manifest::ReleaseManifest) -> Declared {
+/// What `published` announces the executable will declare at its handshake.
+pub(super) fn declared_of(published: &Published) -> Declared {
     Declared {
-        id: manifest.id.clone(),
-        name: manifest.name.clone(),
-        version: manifest.version.clone(),
-        contract: manifest.contract.clone(),
-        hooks: manifest.hooks.clone(),
+        id: published.id.clone(),
+        name: published.name.clone(),
+        version: published.version.clone(),
+        contract: published.contract.clone(),
+        hooks: published.hooks.clone(),
     }
 }
 

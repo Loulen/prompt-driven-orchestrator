@@ -5,12 +5,13 @@ use std::sync::Arc;
 use crate::installed::{is_reserved_id, ExtensionKind, ExtensionView};
 
 use super::catalogue::{incompatibility, Catalogue, Instance, Published};
+use super::client::ReadError;
 use super::error::MarketError;
-use super::github::ReadError;
-use super::manifest::numbers;
+use super::index::numbers;
 use super::service::{Marketplace, Read};
 use super::view::{
-    ExtensionListing, InstalledView, MarketplaceView, ReadmeView, SiblingView, VersionView,
+    AddsView, ExtensionListing, InstalledView, MarketplaceView, ReadmeView, SiblingView,
+    VersionView,
 };
 
 impl Marketplace {
@@ -83,54 +84,28 @@ impl Marketplace {
         Ok((read, versions))
     }
 
-    /// The README of `id` in `repo`'s newest Release: its own file, else the
-    /// repository's.
+    /// The README of `id` in `repo`: the address its newest version's index
+    /// entry gives.
     pub async fn readme(&self, repo: &str, id: &str) -> Result<ReadmeView, MarketError> {
         self.read_missing().await?;
-        let (read, versions) = self.published(repo, id)?;
-        let published = match &read.outcome {
-            Ok(c) => c.extensions.len() as u32,
-            Err(_) => 0,
-        };
-        let newest = &versions[0];
-        let token = self.store()?.token(repo);
-        let path = newest
-            .manifest
+        let (_, versions) = self.published(repo, id)?;
+        let address = versions[0]
             .readme
-            .clone()
-            .unwrap_or_else(|| format!("extensions/{id}/README.md"));
-        let source = |e: ReadError| MarketError::Source(e.to_string());
-        if let Some(markdown) = self
+            .as_deref()
+            .ok_or_else(|| MarketError::NotFound(format!("`{id}` has no README")))?;
+        let access = self.access_to(repo)?;
+        let url = super::index::check_address(address, "the README", access.local())
+            .map_err(MarketError::Source)?;
+        let markdown = self
             .client
-            .file(repo, &path, &newest.tag, token.as_ref())
+            .readme(&url, &access)
             .await
-            .map_err(source)?
-        {
-            let folder = path.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
-            return Ok(ReadmeView {
-                markdown,
-                own: true,
-                published,
-                tag: newest.tag.clone(),
-                folder,
-            });
-        }
-        match self
-            .client
-            .repository_readme(repo, &newest.tag, token.as_ref())
-            .await
-            .map_err(source)?
-        {
-            // A repository that publishes one extension is that extension's.
-            Some(markdown) => Ok(ReadmeView {
-                markdown,
-                own: published <= 1,
-                published,
-                tag: newest.tag.clone(),
-                folder: String::new(),
-            }),
-            None => Err(MarketError::NotFound(format!("`{id}` has no README"))),
-        }
+            .map_err(|e: ReadError| MarketError::Source(e.to_string()))?
+            .ok_or_else(|| MarketError::NotFound(format!("`{id}` has no README")))?;
+        Ok(ReadmeView {
+            markdown,
+            base: url.to_string(),
+        })
     }
 }
 
@@ -142,20 +117,20 @@ fn listing_of(
     instance: &Instance,
     installed: &[ExtensionView],
 ) -> ExtensionListing {
-    let newest = &versions[0].manifest;
+    let newest = &versions[0];
     let views: Vec<VersionView> = versions
         .iter()
         .map(|p| {
             let problem = incompatibility(p, instance);
             VersionView {
-                version: p.manifest.version.clone(),
-                tag: p.tag.clone(),
+                version: p.version.clone(),
                 published_at: p.published_at.clone(),
-                contract: p.manifest.contract.clone(),
+                contract: p.contract.clone(),
                 compatible: problem.is_none(),
                 incompatibility: problem,
-                capabilities: p.manifest.capabilities.clone(),
-                hooks: p.manifest.hooks.clone(),
+                capabilities: p.declared_lines(),
+                hooks: p.hooks.clone(),
+                adds: AddsView::of(&p.adds),
                 on_disk: false,
             }
         })
@@ -187,7 +162,7 @@ fn listing_of(
             .filter(|(other, _)| other.as_str() != id)
             .map(|(other, versions)| SiblingView {
                 id: other.clone(),
-                name: versions[0].manifest.name.clone(),
+                name: versions[0].name.clone(),
             })
             .collect(),
         installed,

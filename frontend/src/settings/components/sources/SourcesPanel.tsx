@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { FolderGit2, KeyRound, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { KeyRound, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
 import type { SourceView } from "../../../shared/generated/SourceView";
 import { useRefusals } from "../../../shared/authorization/useRefusals";
 import type { OperationQuestion } from "../../../shared/authorization/api";
 import { Banner, Button, Chip, IconButton, Menu, toast } from "../../../shared/ui/kit";
 import { RelativeDate } from "../../../shared/ui/kit/RelativeDate";
 import { refreshSource } from "../../../marketplace/api/sources";
+import SourceName from "../../../marketplace/components/SourceName";
+import { sourceLabel } from "../../../marketplace/model/source";
 import { useSourcesStore } from "../../../marketplace/store/sourcesStore";
 import { useInstalledExtensions } from "../../store/useInstalledExtensions";
 import RemoveSourceDialog from "./RemoveSourceDialog";
@@ -22,8 +24,8 @@ const SOURCE_QUESTIONS: OperationQuestion[] = [
 ];
 
 /**
- * The Sources d'extensions as a table: repository, access, how many extensions
- * it publishes, when it was read. An unreadable Source says why in a banner
+ * The Sources d'extensions as a table: the Source (a repository, or the address of
+ * an index), access, how many extensions it lists, when it was read. An unreadable Source says why in a banner
  * under its row: this is the only place that does (the Marketplace shows the
  * other Sources' extensions and says nothing of it).
  */
@@ -42,7 +44,7 @@ export default function SourcesPanel({ active, onAdd }: { active: boolean; onAdd
   const readAgain = (source: SourceView) =>
     refreshSource(source.repo).then(
       (read) => {
-        toast(read.error ? `${source.repo} could not be read.` : `${source.repo} read.`, read.error ? "error" : "success");
+        toast(read.error ? `${sourceLabel(source.repo)} could not be read.` : `${sourceLabel(source.repo)} read.`, read.error ? "error" : "success");
         void changed();
       },
       () => undefined,
@@ -52,7 +54,7 @@ export default function SourcesPanel({ active, onAdd }: { active: boolean; onAdd
   return (
     <div className="set-extra" data-testid="extension-sources">
       <div className="set-src set-src--head" role="row">
-        <span>Repository</span>
+        <span>Source</span>
         <span>Access</span>
         <span>Extensions</span>
         <span>Read</span>
@@ -72,8 +74,7 @@ export default function SourcesPanel({ active, onAdd }: { active: boolean; onAdd
         <div key={source.repo} data-testid={`extension-source-${source.repo}`}>
           <div className="set-src" role="row">
             <span className="set-src__repo" title={source.repo}>
-              <FolderGit2 size={14} aria-hidden />
-              <span className="set-ellipsis">{source.repo}</span>
+              <SourceName source={source.repo} icon="always" />
             </span>
             <span>
               {source.access === "private" ? (
@@ -137,16 +138,6 @@ export default function SourcesPanel({ active, onAdd }: { active: boolean; onAdd
               />
             </div>
           )}
-          {source.problems.length > 0 && (
-            <div className="set-src__note" data-testid={`extension-source-problems-${source.repo}`}>
-              <Banner
-                tone="awaiting"
-                title={`${source.problems.length} release${source.problems.length > 1 ? "s" : ""} could not be understood`}
-                detail={source.problems.join("\n")}
-                wrap
-              />
-            </div>
-          )}
         </div>
       ))}
       {replacing && (
@@ -165,7 +156,7 @@ export default function SourcesPanel({ active, onAdd }: { active: boolean; onAdd
           installed={installedFrom(removing)}
           onClose={() => setRemoving(null)}
           onRemoved={() => {
-            toast(`${removing} removed.`, "success");
+            toast(`${sourceLabel(removing)} removed.`, "success");
             void changed();
           }}
         />

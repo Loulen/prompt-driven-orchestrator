@@ -9,7 +9,7 @@ PDO. This is the whole path; the other pages of this folder are the reference it
   what it does.
 - [extension-api.md](extension-api.md): the hooks, the Host, the Manifest.
 - [extension-ui.md](extension-ui.md): the screens an extension adds.
-- [extension-release.md](extension-release.md): the layout of a Release.
+- [extension-release.md](extension-release.md): the index a Source publishes.
 
 ## The model
 
@@ -118,8 +118,9 @@ What the extension says about itself, in two places that must agree:
   digit; it names `/ext/<id>/` and the data folder and may not be used twice, compiled or installed),
   `name`, `version`, and its Ressources.
 - `extension.json` in the repository (see the template): `description`, `capabilities`, `hooks`,
-  `readme`. A Release publishes it as the **manifest** (`<id>.manifest.json`, the layout is in
-  [extension-release.md](extension-release.md)); the Marketplace reads it before installing.
+  `readme`. A Source publishes the extension's id, name, description, README address, and per
+  version the contract, the hooks, what it adds and its files in its **index** (the layout is in
+  [extension-release.md](extension-release.md)); the Marketplace reads the index before installing.
 
 `capabilities` are the **Pouvoirs déclarés**: what the extension can do, in plain words (`add
 screens`, `serve routes`, `read events`, `answer Authorization`…). PDO shows them and asks for a
@@ -219,22 +220,23 @@ is part of the contract: it only grows within a major.
 
 ## Building per platform
 
-PDO runs on Linux and macOS, on x86-64 and arm64. A Release carries **one executable per platform**,
+PDO runs on Linux and macOS, on x86-64 and arm64. A published version carries **one executable per platform**,
 named by target triple: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`,
 `x86_64-apple-darwin`, `aarch64-apple-darwin`. The template's `release` workflow builds the four
-on tag `v*` (the two macOS targets on a macOS runner) and fails rather than publish a Release
+on tag `v*` (the two macOS targets on a macOS runner) and fails rather than publish a version
 missing one. Build the screen bundle once: it is the same on every platform, and the executable
 serves it.
 
 ## Publishing in a Source
 
-A Source is a GitHub repository, public or private (whoever adds a private one gives PDO a token that
-can read it). To publish: raise `version` in the crate, commit, `git tag v0.2.0 && git push origin
-v0.2.0`. The workflow attaches, for each extension of the repository, its manifest
-(`<id>.manifest.json`), its four executables and its bundle (`<id>-ui.js`), each with its SHA-256 in
-the manifest. One repository can publish several extensions. The manifest's `contract` is the
-Version de contrat the extension is built for, `MAJOR.MINOR`. See
-[extension-release.md](extension-release.md).
+A Source is a GitHub repository (public, or private: whoever adds a private one gives PDO a token
+that can read it) or the https address of an index hosted anywhere. It publishes an **index**,
+`pdo-index.json` at the root of the repository's default branch for a repository: per extension
+its id, name, description and README address, and per version the Version de contrat (`MAJOR.MINOR`),
+the hooks, what it adds, and the full address, SHA-256 and size of its four executables and its
+bundle. To publish: raise `version` in the crate, build and upload the files, add the version to the
+index, commit. A version appears once per extension. The full layout, and what makes an index an
+error of its Source: [extension-release.md](extension-release.md).
 
 ## What an installed extension cannot do
 

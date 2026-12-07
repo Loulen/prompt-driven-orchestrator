@@ -159,9 +159,11 @@ async fn a_version_that_fails_its_checks_leaves_the_previous_one_running_with_th
         "{body}"
     );
     let message = body["message"].as_str().unwrap();
-    assert!(
-        message.contains("9.9.9") && message.contains("0.1.0"),
-        "{message}"
+    assert_eq!(
+        message,
+        "0.2.0 was refused: the executable declares the version `9.9.9`, the index says \
+         `0.2.0`. The previous version, 0.1.0, was kept.",
+        "one \"refused\", then why"
     );
     let still = demo(&daemon).await;
     assert_eq!(

@@ -1,10 +1,11 @@
-//! CORE-456 against the real daemon and a fake Source: no network, a GitHub
-//! look-alike on localhost serves the Releases and their assets.
+//! CORE-456 and CORE-473 against the real daemon and a fake Source: no network,
+//! a look-alike on localhost serves the index of a GitHub repository (raw file
+//! or API), the index of an address Source, and the files they list.
 //!
-//! The extensions a Release publishes are the test executable
+//! The extensions a Source publishes are the test executable
 //! (`examples/fake_extension.rs`) behind a one-line script that sets what it
 //! declares, so every case (a mismatching handshake, a corrupt download) is a
-//! Release the fake builds.
+//! publication the fake builds.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::Router;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -33,26 +34,44 @@ const TARGETS: [&str; 4] = [
 
 // ---- the fake Source ---------------------------------------------------------
 
+/// What a Source serves. A GitHub repository is keyed `owner/name`; a Source
+/// given by its address is keyed `mirror/<name>` and its index is at
+/// `<base>/mirror/<name>/index.json`.
 #[derive(Default)]
 pub(crate) struct Repo {
-    /// The token a private repository wants.
+    /// The token a private Source wants.
     pub(crate) token: Option<String>,
     /// `Some(status)`: every call answers that status.
     pub(crate) broken: Option<u16>,
     /// Newest first.
     pub(crate) releases: Vec<Release>,
-    files: BTreeMap<String, String>,
-    readme: Option<String>,
+    /// Files served next to the binaries, by name (`<id>-README.md` is the
+    /// README of `<id>`).
+    pub(crate) files: BTreeMap<String, String>,
+    /// Served in place of the index the releases make.
+    pub(crate) raw_index: Option<Vec<u8>>,
+    /// The `format` of the index.
+    pub(crate) format: Option<u32>,
+    /// Where the files are served from, when it is not the host of the index.
+    pub(crate) files_base: Option<String>,
 }
 
+/// A file a Source serves: its name and its bytes.
+type Asset = (String, Vec<u8>);
+
+/// What one publication adds to the index, and the files it adds.
 pub(crate) struct Release {
-    tag: String,
-    assets: Vec<(String, Vec<u8>)>,
+    assets: Vec<Asset>,
+    /// `(extension id, one entry of its `versions`)`; `@FILE/` stands for the
+    /// folder the files are served from.
+    entries: Vec<(String, Value)>,
 }
 
 #[derive(Default)]
 struct World {
     repos: BTreeMap<String, Repo>,
+    /// Every request: its path and its `Authorization` header.
+    requests: Vec<(String, Option<String>)>,
 }
 
 type Shared = Arc<Mutex<World>>;
@@ -68,11 +87,13 @@ impl FakeSource {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let router = Router::new()
-            .route("/repos/{owner}/{name}/releases", get(releases))
-            .route("/repos/{owner}/{name}/contents/{*path}", get(contents))
-            .route("/repos/{owner}/{name}/readme", get(readme))
-            .route("/dl/{owner}/{name}/{tag}/{asset}", get(download_public))
-            .route("/assets/{owner}/{name}/{tag}/{asset}", get(download_api))
+            .route("/{owner}/{name}/HEAD/pdo-index.json", get(raw_index))
+            .route(
+                "/repos/{owner}/{name}/contents/pdo-index.json",
+                get(api_index),
+            )
+            .route("/mirror/{name}/index.json", get(mirror_index))
+            .route("/files/{owner}/{name}/{file}", get(file))
             .with_state((base.clone(), world.clone()));
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         Self { base, world }
@@ -82,14 +103,41 @@ impl FakeSource {
         let mut world = self.world.lock().unwrap();
         build(world.repos.entry(name.to_string()).or_default());
     }
+
+    /// The address of the index of the Source `mirror/<name>`.
+    pub(crate) fn mirror_address(&self, name: &str) -> String {
+        format!("{}/mirror/{name}/index.json", self.base)
+    }
+
+    /// The same server under another host name: a file there is on another host.
+    pub(crate) fn other_host(&self) -> String {
+        self.base.replace("127.0.0.1", "localhost")
+    }
+
+    /// The `Authorization` headers the requests for `path` carried.
+    pub(crate) fn authorizations(&self, path_contains: &str) -> Vec<Option<String>> {
+        self.world
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|(path, _)| path.contains(path_contains))
+            .map(|(_, auth)| auth.clone())
+            .collect()
+    }
 }
 
 type Ctx = State<(String, Shared)>;
 
 /// `Err` with the answer a call to `repo` gets before anything else: broken,
 /// or a missing / wrong token.
-fn gate(world: &Shared, repo: &str, headers: &HeaderMap) -> Result<(), Box<Response>> {
-    let world = world.lock().unwrap();
+fn gate(world: &Shared, repo: &str, path: &str, headers: &HeaderMap) -> Result<(), Box<Response>> {
+    let mut world = world.lock().unwrap();
+    let auth = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    world.requests.push((path.to_string(), auth.clone()));
     let Some(found) = world.repos.get(repo) else {
         return Err(Box::new(StatusCode::NOT_FOUND.into_response()));
     };
@@ -99,129 +147,135 @@ fn gate(world: &Shared, repo: &str, headers: &HeaderMap) -> Result<(), Box<Respo
         ));
     }
     if let Some(token) = &found.token {
-        let given = headers.get("authorization").and_then(|v| v.to_str().ok());
-        if given != Some(&format!("Bearer {token}")) {
+        if auth.as_deref() != Some(&format!("Bearer {token}")) {
             return Err(Box::new(StatusCode::UNAUTHORIZED.into_response()));
         }
     }
     Ok(())
 }
 
-async fn releases(
+/// The index the releases of `repo` make: each extension once, its versions in
+/// the order of the releases.
+fn index_of(world: &Shared, base: &str, repo: &str) -> Vec<u8> {
+    let world = world.lock().unwrap();
+    let found = &world.repos[repo];
+    if let Some(raw) = &found.raw_index {
+        return raw.clone();
+    }
+    let files = format!(
+        "{}/files/{repo}",
+        found.files_base.as_deref().unwrap_or(base)
+    );
+    let mut extensions: Vec<(String, Vec<Value>)> = Vec::new();
+    for (id, version) in found.releases.iter().flat_map(|r| &r.entries) {
+        match extensions.iter_mut().find(|(known, _)| known == id) {
+            Some((_, versions)) => versions.push(version.clone()),
+            None => extensions.push((id.clone(), vec![version.clone()])),
+        }
+    }
+    let extensions: Vec<Value> = extensions
+        .into_iter()
+        .map(|(id, versions)| {
+            let mut entry = json!({"id": id, "name": id, "description": format!("{id} does one thing."),
+                "versions": versions});
+            if found.files.contains_key(&format!("{id}-README.md")) {
+                entry["readme"] = json!(format!("@FILE/{id}-README.md"));
+            }
+            entry
+        })
+        .collect();
+    let index = json!({"format": found.format.unwrap_or(1), "extensions": extensions});
+    index.to_string().replace("@FILE", &files).into_bytes()
+}
+
+async fn raw_index(
     State((base, world)): Ctx,
     Path((owner, name)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
     let repo = format!("{owner}/{name}");
-    if let Err(answer) = gate(&world, &repo, &headers) {
-        return *answer;
-    }
-    let world = world.lock().unwrap();
-    let list: Vec<Value> = world.repos[&repo]
-        .releases
-        .iter()
-        .map(|r| {
-            let assets: Vec<Value> = r
-                .assets
-                .iter()
-                .enumerate()
-                .map(|(i, (asset, bytes))| {
-                    json!({
-                        "id": i, "name": asset, "size": bytes.len(),
-                        "url": format!("{base}/assets/{repo}/{}/{asset}", r.tag),
-                        "browser_download_url": format!("{base}/dl/{repo}/{}/{asset}", r.tag),
-                    })
-                })
-                .collect();
-            json!({"tag_name": r.tag, "draft": false, "prerelease": false,
-                   "published_at": "2026-12-05T10:00:00Z", "assets": assets})
-        })
-        .collect();
-    Json(list).into_response()
-}
-
-fn bytes_of(world: &Shared, repo: &str, tag: &str, asset: &str) -> Option<Vec<u8>> {
-    let world = world.lock().unwrap();
-    let release = world
-        .repos
-        .get(repo)?
-        .releases
-        .iter()
-        .find(|r| r.tag == tag)?;
-    release
-        .assets
-        .iter()
-        .find(|(name, _)| name == asset)
-        .map(|(_, bytes)| bytes.clone())
-}
-
-async fn download_public(
-    State((_, world)): Ctx,
-    Path((owner, name, tag, asset)): Path<(String, String, String, String)>,
-) -> Response {
-    let repo = format!("{owner}/{name}");
-    if world
+    // A private repository has no public raw file.
+    let private = world
         .lock()
         .unwrap()
         .repos
         .get(&repo)
-        .and_then(|r| r.token.as_ref())
-        .is_some()
-    {
+        .is_some_and(|r| r.token.is_some());
+    if private {
+        world
+            .lock()
+            .unwrap()
+            .requests
+            .push((format!("/raw/{repo}"), None));
         return StatusCode::NOT_FOUND.into_response();
     }
-    match bytes_of(&world, &repo, &tag, &asset) {
-        Some(bytes) => bytes.into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
-async fn download_api(
-    State((_, world)): Ctx,
-    Path((owner, name, tag, asset)): Path<(String, String, String, String)>,
-    headers: HeaderMap,
-) -> Response {
-    let repo = format!("{owner}/{name}");
-    if let Err(answer) = gate(&world, &repo, &headers) {
+    if let Err(answer) = gate(&world, &repo, &format!("/raw/{repo}"), &headers) {
         return *answer;
     }
-    match bytes_of(&world, &repo, &tag, &asset) {
-        Some(bytes) => bytes.into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
+    index_of(&world, &base, &repo).into_response()
 }
 
-async fn contents(
-    State((_, world)): Ctx,
-    Path((owner, name, path)): Path<(String, String, String)>,
-    headers: HeaderMap,
-) -> Response {
-    let repo = format!("{owner}/{name}");
-    if let Err(answer) = gate(&world, &repo, &headers) {
-        return *answer;
-    }
-    match world.lock().unwrap().repos[&repo].files.get(&path) {
-        Some(text) => text.clone().into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
-async fn readme(
-    State((_, world)): Ctx,
+async fn api_index(
+    State((base, world)): Ctx,
     Path((owner, name)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
     let repo = format!("{owner}/{name}");
-    if let Err(answer) = gate(&world, &repo, &headers) {
+    if let Err(answer) = gate(&world, &repo, &format!("/api/{repo}"), &headers) {
         return *answer;
     }
-    match &world.lock().unwrap().repos[&repo].readme {
-        Some(text) => text.clone().into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
+    index_of(&world, &base, &repo).into_response()
 }
 
-// ---- the Releases the fake publishes --------------------------------------------
+async fn mirror_index(
+    State((base, world)): Ctx,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let repo = format!("mirror/{name}");
+    if let Err(answer) = gate(
+        &world,
+        &repo,
+        &format!("/mirror/{name}/index.json"),
+        &headers,
+    ) {
+        return *answer;
+    }
+    index_of(&world, &base, &repo).into_response()
+}
+
+async fn file(
+    State((_, world)): Ctx,
+    Path((owner, name, file)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let repo = format!("{owner}/{name}");
+    // Files are served to anyone: the tests read, in `authorizations`, whether
+    // the token went along.
+    let mut world = world.lock().unwrap();
+    let auth = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    world.requests.push((format!("/files/{repo}/{file}"), auth));
+    let Some(found) = world.repos.get(&repo) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if let Some(text) = found.files.get(&file) {
+        return text.clone().into_response();
+    }
+    found
+        .releases
+        .iter()
+        .flat_map(|r| &r.assets)
+        .find(|(asset, _)| *asset == file)
+        .map_or_else(
+            || StatusCode::NOT_FOUND.into_response(),
+            |(_, bytes)| bytes.clone().into_response(),
+        )
+}
+
+// ---- the publications the fake makes --------------------------------------------
 
 fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -230,19 +284,23 @@ fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// What an extension release is made of; `Default` is a good one.
+/// What an extension publication is made of; `Default` is a good one.
 pub(crate) struct Publish<'a> {
     pub(crate) id: &'a str,
     pub(crate) version: &'a str,
     pub(crate) contract: String,
-    /// The hooks the manifest announces; the executable declares `on_event`.
+    /// The hooks the index announces; the executable declares `on_event`.
     pub(crate) hooks: Vec<&'a str>,
-    pub(crate) capabilities: Vec<&'a str>,
+    /// The screens the version adds.
+    pub(crate) screens: Vec<&'a str>,
     pub(crate) targets: Vec<&'a str>,
     /// The version the executable declares, when it is not the published one.
     pub(crate) declares_version: Option<&'a str>,
-    /// Bytes served in place of the executable the digest was computed on.
+    /// Bytes served in place of the executable the digest was computed on
+    /// (padded to the same size: only the digest tells).
     pub(crate) corrupt: Option<Vec<u8>>,
+    /// The executable is served cut short: its size is not the announced one.
+    pub(crate) truncated: bool,
     /// The hooks the executable declares, when they are not `on_event`.
     pub(crate) declares_hooks: Option<Vec<&'a str>>,
     /// The executable exits as it is told to start.
@@ -256,21 +314,23 @@ impl<'a> Publish<'a> {
             version,
             contract: CONTRACT_VERSION.to_string(),
             hooks: vec!["on_event"],
-            capabilities: vec!["add screens", "serve routes"],
+            screens: vec!["Home"],
             targets: TARGETS.to_vec(),
             declares_version: None,
             corrupt: None,
+            truncated: false,
             declares_hooks: None,
             exits_at_start: false,
         }
     }
 
-    /// The assets of one Release carrying this extension.
-    fn assets(&self) -> Vec<(String, Vec<u8>)> {
+    /// The files of one publication of this extension, and its entry in the index.
+    fn made(&self) -> (Vec<Asset>, (String, Value)) {
         let id = self.id;
+        let version = self.version;
         let script = format!(
             "#!/bin/sh\nexport FAKE_ID='{id}' FAKE_NAME='{id}' FAKE_VERSION='{}' FAKE_HOOKS='{}'{}\nexec '{}'\n",
-            self.declares_version.unwrap_or(self.version),
+            self.declares_version.unwrap_or(version),
             self.declares_hooks
                 .clone()
                 .unwrap_or_else(|| vec!["on_event"])
@@ -283,45 +343,46 @@ impl<'a> Publish<'a> {
             example("fake_extension").display()
         )
         .into_bytes();
-        let ui = format!("// ui of {id}").into_bytes();
+        let script_len = script.len();
+        let ui = format!("// ui of {id} {version}").into_bytes();
         let executables: Value = self
             .targets
             .iter()
             .map(|t| {
                 (
                     t.to_string(),
-                    json!({"asset": format!("{id}-{t}"), "sha256": sha256(&script)}),
+                    json!({"url": format!("@FILE/{id}-{version}-{t}"),
+                           "sha256": sha256(&script), "size": script.len()}),
                 )
             })
             .collect::<serde_json::Map<_, _>>()
             .into();
-        let manifest = json!({
-            "format": 1, "id": id, "name": id, "version": self.version,
-            "description": format!("{id} does one thing."),
-            "contract": self.contract, "capabilities": self.capabilities,
-            "hooks": self.hooks, "readme": format!("extensions/{id}/README.md"),
-            "ui": {"asset": format!("{id}-ui.js"), "sha256": sha256(&ui)},
+        let entry = json!({
+            "version": version, "contract": self.contract, "hooks": self.hooks,
+            "adds": {"screens": self.screens}, "published_at": "2026-12-05T10:00:00Z",
+            "ui": {"url": format!("@FILE/{id}-{version}-ui.js"), "sha256": sha256(&ui), "size": ui.len()},
             "executables": executables,
         });
-        let served = self.corrupt.clone().unwrap_or(script);
-        let mut assets = vec![
-            (
-                format!("{id}.manifest.json"),
-                serde_json::to_vec(&manifest).unwrap(),
-            ),
-            (format!("{id}-ui.js"), ui),
-        ];
-        for t in &self.targets {
-            assets.push((format!("{id}-{t}"), served.clone()));
+        let mut served = self.corrupt.clone().unwrap_or(script);
+        if self.corrupt.is_some() {
+            served.resize(served.len().max(script_len), b' ');
         }
-        assets
+        if self.truncated {
+            served.truncate(served.len() / 2);
+        }
+        let mut assets = vec![(format!("{id}-{version}-ui.js"), ui)];
+        for t in &self.targets {
+            assets.push((format!("{id}-{version}-{t}"), served.clone()));
+        }
+        (assets, (id.to_string(), entry))
     }
 }
 
-pub(crate) fn release(tag: &str, publishes: &[Publish]) -> Release {
+pub(crate) fn release(_tag: &str, publishes: &[Publish]) -> Release {
+    let (assets, entries): (Vec<_>, Vec<_>) = publishes.iter().map(Publish::made).unzip();
     Release {
-        tag: tag.into(),
-        assets: publishes.iter().flat_map(Publish::assets).collect(),
+        assets: assets.into_iter().flatten().collect(),
+        entries,
     }
 }
 
@@ -332,11 +393,13 @@ static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub(crate) async fn daemon_reading(source: &FakeSource, refusal: Refusal) -> TestDaemon {
     let _env = ENV.lock().await;
     std::env::set_var("PDO_EXTENSION_SOURCE_API", &source.base);
+    std::env::set_var("PDO_EXTENSION_SOURCE_RAW", &source.base);
     let daemon =
         TestDaemon::spawn_with_extensions(|_| Ok(()), TestExtension::new(refusal).0.boxed())
             .await
             .unwrap();
     std::env::remove_var("PDO_EXTENSION_SOURCE_API");
+    std::env::remove_var("PDO_EXTENSION_SOURCE_RAW");
     daemon
 }
 
@@ -436,8 +499,11 @@ async fn a_public_source_lists_its_extensions_with_their_versions() {
     assert_eq!(demo["source"], "acme/tools");
     assert_eq!(
         demo["versions"][0]["capabilities"],
-        json!(["add screens", "serve routes"])
+        json!(["hook on_event", "screen Home"])
     );
+    assert_eq!(demo["versions"][0]["adds"]["screens"], json!(["Home"]));
+    assert_eq!(demo["versions"][0]["hooks"], json!(["on_event"]));
+    assert_eq!(demo["versions"][0]["published_at"], "2026-12-05T10:00:00Z");
     let (again, body) = add_source(&daemon, "acme/tools").await;
     assert_eq!(
         (again, body["error"].as_str()),
@@ -446,7 +512,7 @@ async fn a_public_source_lists_its_extensions_with_their_versions() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_repository_may_publish_several_extensions_each_with_its_own_readme() {
+async fn a_source_may_list_several_extensions_each_with_its_own_readme_at_its_address() {
     let source = FakeSource::start().await;
     source.repo("acme/suite", |r| {
         r.releases = vec![release(
@@ -456,9 +522,7 @@ async fn a_repository_may_publish_several_extensions_each_with_its_own_readme() 
                 Publish::new("extras", "2.3.0"),
             ],
         )];
-        r.files
-            .insert("extensions/demo/README.md".into(), "# Demo".into());
-        r.readme = Some("# The suite".into());
+        r.files.insert("demo-README.md".into(), "# Demo".into());
     });
     let daemon = daemon_reading(&source, Refusal::Nothing).await;
     add_source(&daemon, "acme/suite").await;
@@ -474,39 +538,24 @@ async fn a_repository_may_publish_several_extensions_each_with_its_own_readme() 
     let (_, own) = send(
         &daemon,
         "GET",
-        "/marketplace/readme?source=acme/suite&id=demo",
+        "/marketplace/readme?source=acme%2Fsuite&id=demo",
         None,
     )
     .await;
+    assert_eq!(own["markdown"], "# Demo");
+    // Where its relative links and images resolve: the address it was read at.
     assert_eq!(
-        (
-            own["markdown"].as_str(),
-            own["own"].as_bool(),
-            own["published"].as_u64()
-        ),
-        (Some("# Demo"), Some(true), Some(2))
+        own["base"].as_str(),
+        Some(format!("{}/files/acme/suite/demo-README.md", source.base).as_str())
     );
-    // Where its relative links and images resolve: the Release's tag, the
-    // README's folder in the repository.
-    assert_eq!(
-        (own["tag"].as_str(), own["folder"].as_str()),
-        (Some("v1"), Some("extensions/demo"))
-    );
-    let (_, shared) = send(
+    let (status, none) = send(
         &daemon,
         "GET",
-        "/marketplace/readme?source=acme/suite&id=extras",
+        "/marketplace/readme?source=acme%2Fsuite&id=extras",
         None,
     )
     .await;
-    assert_eq!(
-        (shared["markdown"].as_str(), shared["own"].as_bool()),
-        (Some("# The suite"), Some(false))
-    );
-    assert_eq!(
-        (shared["tag"].as_str(), shared["folder"].as_str()),
-        (Some("v1"), Some(""))
-    );
+    assert_eq!((status, none["error"].as_str()), (404, Some("not_found")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -571,42 +620,61 @@ async fn a_source_that_fails_shows_its_error_and_hides_nothing_of_the_others() {
         r.releases = vec![release("v1", &[Publish::new("hidden", "1.0.0")])];
     });
     source.repo("acme/malformed", |r| {
-        let mut bad = release("v2", &[]);
-        bad.assets
-            .push(("broken.manifest.json".into(), b"{ not json".to_vec()));
-        r.releases = vec![bad, release("v1", &[Publish::new("older-good", "1.0.0")])];
+        r.raw_index = Some(b"{ not json".to_vec())
+    });
+    source.repo("acme/future", |r| {
+        r.format = Some(2);
+        r.releases = vec![release("v1", &[Publish::new("later", "1.0.0")])];
+    });
+    source.repo("acme/twice", |r| {
+        r.releases = vec![
+            release("v1", &[Publish::new("again", "1.0.0")]),
+            release("v1b", &[Publish::new("again", "1.0.0")]),
+        ];
+    });
+    source.repo("acme/other-good", |r| {
+        r.releases = vec![release("v1", &[Publish::new("fine", "1.0.0")])];
     });
     let daemon = daemon_reading(&source, Refusal::Nothing).await;
-    for repo in ["acme/good", "acme/down", "acme/secret", "acme/malformed"] {
+    let all = [
+        "acme/good",
+        "acme/down",
+        "acme/secret",
+        "acme/malformed",
+        "acme/future",
+        "acme/twice",
+        "acme/missing",
+        "acme/other-good",
+    ];
+    for repo in all {
         add_source(&daemon, repo).await;
     }
 
     let (_, sources) = send(&daemon, "GET", "/extension-sources", None).await;
-    let of = |repo: &str| {
+    let error_of = |repo: &str| {
         sources
             .as_array()
             .unwrap()
             .iter()
             .find(|s| s["repo"] == repo)
-            .unwrap()
-            .clone()
+            .unwrap()["error"]
+            .as_str()
+            .map(str::to_string)
     };
 
-    assert!(of("acme/good")["error"].is_null());
-    assert!(
-        of("acme/down")["error"].as_str().unwrap().contains("500"),
-        "{sources}"
-    );
-    assert!(
-        of("acme/secret")["error"].as_str().unwrap().contains("401"),
-        "{sources}"
-    );
-    assert!(of("acme/malformed")["error"].is_null());
-    assert_eq!(
-        of("acme/malformed")["problems"].as_array().unwrap().len(),
-        1,
-        "{sources}"
-    );
+    assert_eq!(error_of("acme/good"), None);
+    assert_eq!(error_of("acme/other-good"), None);
+    for (repo, says) in [
+        ("acme/down", "500"),
+        ("acme/secret", "404"),
+        ("acme/malformed", "not one PDO reads"),
+        ("acme/future", "format 2"),
+        ("acme/twice", "twice"),
+        ("acme/missing", "404"),
+    ] {
+        let error = error_of(repo).unwrap_or_else(|| panic!("{repo} has no error: {sources}"));
+        assert!(error.contains(says), "{repo}: {error}");
+    }
     let (_, market) = send(&daemon, "GET", "/marketplace", None).await;
     let ids: Vec<&str> = market["extensions"]
         .as_array()
@@ -614,7 +682,7 @@ async fn a_source_that_fails_shows_its_error_and_hides_nothing_of_the_others() {
         .iter()
         .map(|e| e["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["demo", "older-good"]);
+    assert_eq!(ids, ["demo", "fine"]);
 }
 
 // ---- the token of a private Source -------------------------------------------------
@@ -645,7 +713,7 @@ async fn a_private_source_is_read_with_its_token_which_is_never_returned() {
     let (_, fixed) = send(
         &daemon,
         "PUT",
-        "/extension-sources/acme/private/token",
+        "/extension-sources/acme%2Fprivate/token",
         Some(json!({"token": "s3cret-token"})),
     )
     .await;
@@ -674,6 +742,9 @@ async fn a_private_source_is_read_with_its_token_which_is_never_returned() {
     )
     .await;
     assert_eq!(status, 201, "{view}");
+    // The files come from the host of the index: the token went along.
+    let sent = source.authorizations("/files/acme/private/demo-1.0.0-ui.js");
+    assert_eq!(sent, [Some("Bearer s3cret-token".to_string())]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -735,7 +806,7 @@ async fn an_install_asks_for_the_confirmation_then_runs_the_extension() {
     );
     assert_eq!(
         refused["capabilities"],
-        json!(["add screens", "serve routes"])
+        json!(["hook on_event", "screen Home"])
     );
     assert!(installed_ids(&extensions(&daemon).await).is_empty());
 
@@ -801,7 +872,7 @@ async fn nothing_installed_after(source: &FakeSource, publish: Publish<'_>, expe
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_download_that_does_not_match_the_manifest_installs_nothing() {
+async fn a_download_that_does_not_match_the_announced_digest_installs_nothing() {
     let source = FakeSource::start().await;
     let mut publish = Publish::new("demo", "1.0.0");
     publish.corrupt = Some(b"#!/bin/sh\nexit 0\n".to_vec());
@@ -824,6 +895,144 @@ async fn hooks_the_executable_declares_must_be_the_published_ones() {
     nothing_installed_after(&source, publish, "invalid_extension").await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_is_not_the_announced_size_installs_nothing() {
+    let source = FakeSource::start().await;
+    let mut publish = Publish::new("demo", "1.0.0");
+    publish.truncated = true;
+    nothing_installed_after(&source, publish, "download_mismatch").await;
+}
+
+// ---- a Source given by its address ------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_given_by_the_address_of_its_index_lists_and_installs() {
+    let source = FakeSource::start().await;
+    source.repo("mirror/closed", |r| {
+        r.releases = vec![release("v1", &[Publish::new("demo", "1.0.0")])];
+        r.files
+            .insert("demo-README.md".into(), "# From a mirror".into());
+    });
+    let daemon = daemon_reading(&source, Refusal::Nothing).await;
+    let address = source.mirror_address("closed");
+
+    let (status, view) = add_source(&daemon, &address).await;
+
+    assert_eq!(status, 201, "{view}");
+    assert_eq!(view["repo"], address.as_str());
+    assert_eq!(view["extension_count"], 1);
+    assert!(view["error"].is_null(), "{view}");
+    let (_, market) = send(&daemon, "GET", "/marketplace", None).await;
+    assert_eq!(listing(&market, "demo")["source"], address.as_str());
+    let readme = send(
+        &daemon,
+        "GET",
+        &format!("/marketplace/readme?source={}&id=demo", encoded(&address)),
+        None,
+    )
+    .await
+    .1;
+    assert_eq!(readme["markdown"], "# From a mirror");
+    let (status, view) = send(
+        &daemon,
+        "POST",
+        "/marketplace/install",
+        Some(install_body(&address, "demo", "1.0.0", true)),
+    )
+    .await;
+    assert_eq!(status, 201, "{view}");
+    assert_eq!(view["source"], address.as_str());
+    assert_eq!(http_get(&daemon, "/ext/demo/whoami").await.0, 200);
+
+    let path = format!("/extension-sources/{}", encoded(&address));
+    let (status, _) = send(&daemon, "POST", &format!("{path}/refresh"), None).await;
+    assert_eq!(status, 200);
+    let (status, _) = send(&daemon, "DELETE", &path, None).await;
+    assert_eq!(status, 204);
+}
+
+fn encoded(source: &str) -> String {
+    reqwest::Url::parse_with_params("http://x/", [("s", source)])
+        .unwrap()
+        .query()
+        .unwrap()
+        .trim_start_matches("s=")
+        .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_that_is_neither_a_repository_nor_an_https_address_is_refused_with_what_is_accepted(
+) {
+    // `http://` is read to this machine only: any other host is refused.
+    let daemon = TestDaemon::spawn_with_extensions(
+        |_| Ok(()),
+        TestExtension::new(Refusal::Nothing).0.boxed(),
+    )
+    .await
+    .unwrap();
+
+    for (input, says) in [
+        (
+            "http://mirror.example.org/index.json",
+            "Only https addresses",
+        ),
+        ("acme", "Give owner/name"),
+        ("ftp://mirror.example.org/index.json", "Give owner/name"),
+        ("a b/c", "Give owner/name"),
+    ] {
+        let (status, body) = add_source(&daemon, input).await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (422, Some("invalid_request")),
+            "{input}: {body}"
+        );
+        assert!(body["message"].as_str().unwrap().contains(says), "{body}");
+    }
+    assert_eq!(
+        send(&daemon, "GET", "/extension-sources", None).await.1,
+        json!([])
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_token_goes_to_the_host_of_the_index_and_to_no_other_host() {
+    let source = FakeSource::start().await;
+    source.repo("mirror/private", |r| {
+        r.token = Some("s3cret-token".into());
+        r.releases = vec![release("v1", &[Publish::new("demo", "1.0.0")])];
+        // The files are on another host than the index.
+        r.files_base = Some(source.other_host());
+    });
+    let daemon = daemon_reading(&source, Refusal::Nothing).await;
+    let address = source.mirror_address("private");
+    let (_, added) = send(
+        &daemon,
+        "POST",
+        "/extension-sources",
+        Some(json!({"repo": address, "token": "s3cret-token"})),
+    )
+    .await;
+    assert!(added["error"].is_null(), "{added}");
+
+    let (status, view) = send(
+        &daemon,
+        "POST",
+        "/marketplace/install",
+        Some(install_body(&address, "demo", "1.0.0", true)),
+    )
+    .await;
+
+    assert_eq!(status, 201, "{view}");
+    assert_eq!(
+        source.authorizations("/mirror/private/index.json"),
+        [Some("Bearer s3cret-token".to_string())],
+        "the index is read with the token"
+    );
+    let files = source.authorizations("/files/mirror/private/");
+    assert!(!files.is_empty());
+    assert!(files.iter().all(Option::is_none), "{files:?}");
+}
+
 // ---- removing a Source ----------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
@@ -837,7 +1046,7 @@ async fn removing_a_source_keeps_its_installed_extensions_running_without_a_sour
     )
     .await;
 
-    let (status, _) = send(&daemon, "DELETE", "/extension-sources/acme/tools", None).await;
+    let (status, _) = send(&daemon, "DELETE", "/extension-sources/acme%2Ftools", None).await;
 
     assert_eq!(status, 204);
     let listed = extensions(&daemon).await;
@@ -856,7 +1065,7 @@ async fn removing_a_source_keeps_its_installed_extensions_running_without_a_sour
     assert_eq!(sources, json!([]));
     let (_, market) = send(&daemon, "GET", "/marketplace", None).await;
     assert_eq!(market, json!({"extensions": []}));
-    let (gone, body) = send(&daemon, "DELETE", "/extension-sources/acme/tools", None).await;
+    let (gone, body) = send(&daemon, "DELETE", "/extension-sources/acme%2Ftools", None).await;
     assert_eq!((gone, body["error"].as_str()), (404, Some("not_found")));
 }
 
@@ -955,7 +1164,7 @@ async fn the_cli_shows_the_same_data_and_installs_with_an_explicit_flag() {
     let unconfirmed = pdo_in(&url, &cwd, &["ext", "install", "demo"]).await;
     assert_eq!(unconfirmed.code, Some(1));
     assert!(
-        unconfirmed.stderr.contains("serve routes")
+        unconfirmed.stderr.contains("screen Home")
             && unconfirmed.stderr.contains("--accept-capabilities"),
         "{}",
         unconfirmed.stderr
@@ -998,7 +1207,7 @@ async fn the_cli_shows_the_same_data_and_installs_with_an_explicit_flag() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn reading_again_picks_up_a_new_release_of_one_source_or_of_all() {
+async fn reading_again_picks_up_a_new_version_of_one_source_or_of_all() {
     let (source, daemon) = fake_demo_source().await;
     source.repo("acme/tools", |r| {
         r.releases
@@ -1010,7 +1219,7 @@ async fn reading_again_picks_up_a_new_release_of_one_source_or_of_all() {
     let (status, one) = send(
         &daemon,
         "POST",
-        "/extension-sources/acme/tools/refresh",
+        "/extension-sources/acme%2Ftools/refresh",
         None,
     )
     .await;
@@ -1023,7 +1232,7 @@ async fn reading_again_picks_up_a_new_release_of_one_source_or_of_all() {
     let (status, body) = send(
         &daemon,
         "POST",
-        "/extension-sources/acme/nope/refresh",
+        "/extension-sources/acme%2Fnope/refresh",
         None,
     )
     .await;

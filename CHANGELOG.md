@@ -16,11 +16,28 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- **A Source publishes an index, and the core reads only that. Breaking.** An Administrator adds a
+  Source as a GitHub repository (`owner/name`, or its URL: PDO reads `pdo-index.json` on the
+  default branch, without the API quota for a public repository, with the token for a private one)
+  or as the **https address of an index** hosted anywhere. The Marketplace lists each extension of
+  the index with its versions and installs from the addresses the index gives; the size and the
+  SHA-256 it announces are checked, then the handshake must match. An unreachable, refused,
+  malformed or unknown-format index (or a version listed twice) is an error of that Source and
+  hides nothing of the others. The token of a private Source is presented to the host of the
+  index only. Reading GitHub Releases and the per-Release manifest are gone, with no fallback.
+  The field of "Add a Source" is "Source": it says which form it recognised, refuses `http://` (but to this machine) and any other form with a sentence, and a Source given by an address shows without `https://`,
+  with a globe. `GET /marketplace/readme` returns `{markdown, base}` (the README's address,
+  against which its relative links resolve); a version has no `tag` and carries `adds`; a Source
+  has no `problems`; the API path of a Source is one percent-encoded segment
+  (`/extension-sources/<source>`). `pdo ext source add` takes either form. The layout of the index
+  is in `docs/reference/extension-release.md`. A Field's error now sits under its control instead
+  of narrowing it.
+
 - **An extension's README reads in the Marketplace as it does on GitHub.** Its HTML is kept (a
   centred title, badges, `<picture>` media, a table of features), sanitized with GitHub's
-  allow-list, and its relative links and images resolve in the Source's repository at the
-  Release's tag (links to the file on GitHub, images from its raw content). `GET
-  /marketplace/readme` adds the `tag` and the README's `folder`. The images of a private Source do
+  allow-list, and its relative links and images resolve against the address the README was read at
+  (links to a file on GitHub, images from its raw content). `GET /marketplace/readme` adds the
+  README's `base` address. The images of a private Source do
   not load: the browser has no token to read them.
 
 - **Update, choose a version, remove or purge an installed extension.** The Marketplace shows when a

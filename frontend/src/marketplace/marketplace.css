@@ -109,6 +109,17 @@
     gap: var(--g-3);
     min-height: 20px;
   }
+  .mk-row__source,
+  .mk-detail__meta > .mk-mono {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-2);
+    min-width: 0;
+  }
+  .mk-row__source svg,
+  .mk-detail__meta > .mk-mono svg {
+    flex: none;
+  }
   .mk-row__source {
     overflow: hidden;
     color: var(--text-3);
@@ -249,6 +260,11 @@
     margin: 0 0 var(--g-4);
     color: var(--text-2);
     font-size: var(--fs-sm);
+  }
+  .mk-note > svg {
+    display: inline;
+    vertical-align: -2px;
+    color: var(--text-3);
   }
   .mk-readme {
     font-size: var(--fs-md);

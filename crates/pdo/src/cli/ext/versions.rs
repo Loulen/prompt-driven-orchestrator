@@ -1,4 +1,4 @@
-//! `pdo ext update <id> [--source <owner/name>] [--version <v>] [--yes]` and
+//! `pdo ext update <id> [--source <source>] [--version <v>] [--yes]` and
 //! `pdo ext purge <id> [--yes]`: the CLI twin of the Update, Versions and Purge
 //! gestures of the Marketplace.
 //!

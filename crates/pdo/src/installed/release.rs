@@ -1,6 +1,6 @@
 //! Installing what a Source published: the executable is already downloaded
-//! and checked against the manifest's digest (`marketplace/`); here the
-//! process that starts must also be the extension the manifest announced.
+//! and checked against the index's digest (`marketplace/`); here the
+//! process that starts must also be the extension the index announced.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use super::store::Origin;
 use super::supervisor::ExtensionSupervisor;
 use super::view::ExtensionView;
 
-/// What a published manifest announces the executable will declare at its
+/// What a Source's index announces the executable will declare at its
 /// handshake.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Declared {
@@ -25,13 +25,13 @@ pub struct Declared {
 }
 
 impl Declared {
-    /// The handshake must say what the published manifest said, or the install
-    /// is refused: a Release cannot announce one extension and ship another.
+    /// The handshake must say what the index said, or the install is refused:
+    /// a Source cannot announce one extension and ship another.
     pub(super) fn check(&self, handshake: &Handshake) -> Result<(), Refusal> {
         let manifest = &handshake.manifest;
         let differs = |what: &str, published: &str, declared: &str| {
             Refusal::Invalid(format!(
-                "the executable declares {what} `{declared}`, the published manifest says `{published}`"
+                "the executable declares {what} `{declared}`, the index says `{published}`"
             ))
         };
         if manifest.id != self.id {
@@ -50,7 +50,7 @@ impl Declared {
             return Err(differs("the contract", &self.contract, &declared));
         }
         // An executable that declares no hooks (a kit older than the hooks)
-        // is sent every hook, a superset of the manifest's: nothing to compare.
+        // is sent every hook, a superset of the index's: nothing to compare.
         let Some(hooks) = &handshake.hooks else {
             return Ok(());
         };
@@ -60,7 +60,7 @@ impl Declared {
         declared.sort_unstable();
         if published != declared {
             return Err(Refusal::Invalid(format!(
-                "the executable declares the hooks [{}], the published manifest says [{}]",
+                "the executable declares the hooks [{}], the index says [{}]",
                 declared.join(", "),
                 published.join(", ")
             )));
@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn an_executable_declaring_no_hooks_matches_whatever_the_manifest_lists() {
+    fn an_executable_declaring_no_hooks_matches_whatever_the_index_lists() {
         assert!(declared().check(&handshake(None)).is_ok());
     }
 

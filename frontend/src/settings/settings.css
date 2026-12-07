@@ -664,7 +664,8 @@
   /* ---------------------------------------------------------------- installed extensions */
   .set-iext {
     display: grid;
-    grid-template-columns: minmax(120px, 1.3fr) 96px 88px minmax(80px, 1.2fr) minmax(96px, 1.2fr) 64px;
+    /* Version holds the version and its update chip (`0.10.0 ↑0.11.0`) side by side. */
+    grid-template-columns: minmax(120px, 1.3fr) 96px 136px minmax(80px, 1.2fr) minmax(96px, 1.2fr) 64px;
     column-gap: var(--g-4);
     align-items: center;
     min-height: 32px;
@@ -712,6 +713,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--g-3);
+    overflow: hidden;
     font-family: var(--font-code);
   }
   .set-iext__changing {

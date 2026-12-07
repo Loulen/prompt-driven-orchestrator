@@ -9,8 +9,8 @@ import { readmeRehypePlugins } from "../model/readme";
 type Loaded = { key: string; readme: ReadmeView | null };
 
 /**
- * The extension's README. A repository that publishes several extensions gives
- * each its own; one without says so and shows the repository's.
+ * The extension's README, read at the address its Source's index gives; one
+ * without says so.
  */
 export default function ReadmeTab({ listing }: { listing: ExtensionListing }) {
   const key = `${listing.source}:${listing.id}`;
@@ -30,16 +30,10 @@ export default function ReadmeTab({ listing }: { listing: ExtensionListing }) {
   if (!readme) return <p className="mk-note">This extension has no README.</p>;
   return (
     <div data-testid="marketplace-readme">
-      {!readme.own && (
-        <p className="mk-note" data-testid="marketplace-readme-caption">
-          {listing.name} has no README of its own: this is the README of {listing.source}, which publishes{" "}
-          {readme.published} extensions.
-        </p>
-      )}
       <div className="artifact-markdown mk-readme">
         <Markdown
           remarkPlugins={REMARK_PLUGINS}
-          rehypePlugins={readmeRehypePlugins({ source: listing.source, tag: readme.tag, folder: readme.folder })}
+          rehypePlugins={readmeRehypePlugins({ base: readme.base })}
           components={MARKDOWN_COMPONENTS}
         >
           {readme.markdown}

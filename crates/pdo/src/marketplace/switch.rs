@@ -7,8 +7,8 @@ use crate::installed::{is_reserved_id, Candidate, ExtensionKind, ExtensionView, 
 
 use super::catalogue::{incompatibility, Instance, Published};
 use super::error::MarketError;
+use super::index::numbers;
 use super::install::declared_of;
-use super::manifest::numbers;
 use super::service::Marketplace;
 use super::view::{SwitchRequest, UpdatePhase, UpdatingView};
 
@@ -22,7 +22,7 @@ impl Marketplace {
         let (_, versions) = self.published(&request.source, &request.id)?;
         let published = versions
             .iter()
-            .find(|p| p.manifest.version == request.version)
+            .find(|p| p.version == request.version)
             .ok_or_else(|| {
                 MarketError::NotFound(format!(
                     "`{}` publishes no version {} of `{}`",
@@ -103,17 +103,15 @@ impl Marketplace {
                     &request.id,
                     Candidate::OnDisk,
                     &request.source,
-                    &published.tag,
-                    &declared_of(&published.manifest),
+                    &published.version,
+                    &declared_of(published),
                 )
                 .await?);
         }
-        let token = self.store()?.token(&request.source);
+        let access = self.access_to(&request.source)?;
         let staging = self.supervisor.new_staging()?;
         let outcome = async {
-            let declared = self
-                .download_into(published, token.as_ref(), &staging)
-                .await?;
+            let declared = self.download_into(published, &access, &staging).await?;
             self.starting(&request.id);
             Ok(self
                 .supervisor
@@ -121,7 +119,7 @@ impl Marketplace {
                     &request.id,
                     Candidate::Staged(staging.clone()),
                     &request.source,
-                    &published.tag,
+                    &published.version,
                     &declared,
                 )
                 .await?)

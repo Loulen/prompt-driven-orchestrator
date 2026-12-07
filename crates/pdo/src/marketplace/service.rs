@@ -9,14 +9,13 @@ use futures_util::future::join_all;
 
 use crate::installed::ExtensionSupervisor;
 
-use super::catalogue::{current_target, Catalogue, ManifestBytes};
+use super::address::SourceAddress;
+use super::catalogue::{current_target, Catalogue};
+use super::client::{Access, ReadError, SourceClient, Token};
 use super::error::MarketError;
-use super::github::{GithubClient, ReadError, Release, Token};
-use super::sources::{parse_repo, SourceRecord, SourceStore};
+use super::index::Index;
+use super::sources::{SourceRecord, SourceStore};
 use super::view::{SourceAccess, SourceView, UpdatingView};
-
-/// The largest manifest a Release may carry.
-const LARGEST_MANIFEST: u64 = 1 << 20;
 
 /// What the last read of a Source found.
 pub(super) struct Read {
@@ -26,7 +25,7 @@ pub(super) struct Read {
 
 pub struct Marketplace {
     pub(super) supervisor: Arc<ExtensionSupervisor>,
-    pub(super) client: GithubClient,
+    pub(super) client: SourceClient,
     pub(super) store: OnceLock<SourceStore>,
     /// Serializes the gestures that change the list of Sources.
     pub(super) changes: tokio::sync::Mutex<()>,
@@ -37,7 +36,7 @@ pub struct Marketplace {
 }
 
 impl Marketplace {
-    pub fn new(supervisor: Arc<ExtensionSupervisor>, client: GithubClient) -> Self {
+    pub fn new(supervisor: Arc<ExtensionSupervisor>, client: SourceClient) -> Self {
         Self {
             supervisor,
             client,
@@ -49,10 +48,10 @@ impl Marketplace {
         }
     }
 
-    /// A Marketplace reading the API `PDO_EXTENSION_SOURCE_API` names, GitHub's
-    /// by default.
+    /// A Marketplace reading the hosts `PDO_EXTENSION_SOURCE_API` and
+    /// `PDO_EXTENSION_SOURCE_RAW` name, GitHub's by default.
     pub fn from_env(supervisor: Arc<ExtensionSupervisor>) -> Self {
-        Self::new(supervisor, GithubClient::from_env())
+        Self::new(supervisor, SourceClient::from_env())
     }
 
     /// Know where the Sources are kept: under the home, else the repo root.
@@ -88,18 +87,15 @@ impl Marketplace {
 
     fn view_of(&self, record: &SourceRecord) -> SourceView {
         let read = self.read_of(&record.repo);
-        let (extension_count, last_read_at, error, problems) = match read.as_deref() {
-            None => (0, None, None, Vec::new()),
-            Some(Read { at, outcome: Ok(c) }) => (
-                c.extensions.len() as u32,
-                Some(at.clone()),
-                None,
-                c.problems.clone(),
-            ),
+        let (extension_count, last_read_at, error) = match read.as_deref() {
+            None => (0, None, None),
+            Some(Read { at, outcome: Ok(c) }) => {
+                (c.extensions.len() as u32, Some(at.clone()), None)
+            }
             Some(Read {
                 at,
                 outcome: Err(e),
-            }) => (0, Some(at.clone()), Some(e.to_string()), Vec::new()),
+            }) => (0, Some(at.clone()), Some(e.to_string())),
         };
         SourceView {
             repo: record.repo.clone(),
@@ -111,14 +107,16 @@ impl Marketplace {
             extension_count,
             last_read_at,
             error,
-            problems,
         }
     }
 
-    /// Add a Source: public, or private with `token`. It is read at once; a
+    /// Add a Source (`owner/name` or the https address of an index): public, or
+    /// private with `token`. It is read at once; a
     /// Source that cannot be read is still added, with its error shown.
     pub async fn add(&self, repo: &str, token: Option<&str>) -> Result<SourceView, MarketError> {
-        let repo = parse_repo(repo).map_err(MarketError::Invalid)?;
+        let repo = SourceAddress::parse(repo)
+            .map_err(MarketError::Invalid)?
+            .canonical();
         let token = match token {
             Some(raw) => Some(Token::new(raw).ok_or_else(|| {
                 MarketError::Invalid("the token is empty: leave it out for a public Source".into())
@@ -222,11 +220,11 @@ impl Marketplace {
         Ok(())
     }
 
-    /// Read `repo`'s Releases and keep what they publish. A failure is kept as
+    /// Read `repo`'s index and keep what it publishes. A failure is kept as
     /// the Source's error; it touches no other Source.
     async fn read(&self, repo: &str) {
         let token = self.store.get().and_then(|s| s.token(repo));
-        let outcome = self.read_releases(repo, token.as_ref()).await;
+        let outcome = self.read_index(repo, token.as_ref()).await;
         if let Err(e) = &outcome {
             tracing::warn!("extension Source `{repo}` cannot be read: {e}");
         }
@@ -244,36 +242,26 @@ impl Marketplace {
         }
     }
 
-    async fn read_releases(
-        &self,
-        repo: &str,
-        token: Option<&Token>,
-    ) -> Result<Catalogue, ReadError> {
-        let releases = self.client.releases(repo, token).await?;
-        let read_manifests = releases.into_iter().map(|release| async move {
-            let manifests = self.manifests_of(&release, token).await;
-            (release, manifests)
-        });
-        let releases = join_all(read_manifests).await;
-        Ok(Catalogue::assemble(&releases))
+    async fn read_index(&self, repo: &str, token: Option<&Token>) -> Result<Catalogue, ReadError> {
+        let address = self.address_of(repo)?;
+        let bytes = self.client.index(&address, token).await?;
+        let local = self.client.access(&address, token.cloned()).local();
+        let index = Index::parse(&bytes, local).map_err(ReadError::Other)?;
+        Ok(Catalogue::from_index(index))
     }
 
-    async fn manifests_of(&self, release: &Release, token: Option<&Token>) -> ManifestBytes {
-        let manifests = release
-            .assets
-            .iter()
-            .filter(|a| a.name.ends_with(".manifest.json"));
-        join_all(manifests.map(|asset| async move {
-            let bytes = if asset.size > LARGEST_MANIFEST {
-                Err("it is too large to be a manifest".to_string())
-            } else {
-                self.client
-                    .download(asset, token)
-                    .await
-                    .map_err(|e| format!("`{}` could not be read: {e}", asset.name))
-            };
-            (asset.name.clone(), bytes)
-        }))
-        .await
+    /// How the Source `repo` is read: its token and the host it goes to.
+    pub(super) fn access_to(&self, repo: &str) -> Result<Access, MarketError> {
+        let address = self
+            .address_of(repo)
+            .map_err(|e| MarketError::Source(e.to_string()))?;
+        let token = self.store()?.token(repo);
+        Ok(self.client.access(&address, token))
+    }
+
+    /// A persisted Source as an address.
+    fn address_of(&self, source: &str) -> Result<SourceAddress, ReadError> {
+        SourceAddress::from_stored(source)
+            .ok_or_else(|| ReadError::Other(format!("`{source}` is not a Source PDO can read")))
     }
 }

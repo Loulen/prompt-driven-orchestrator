@@ -45,7 +45,7 @@ const { default: MarketplaceSurface } = await import("./MarketplaceSurface");
 const NO_BUILD = {
   kind: "platform" as const,
   short: "No build for this platform",
-  reason: "this release has no executable for x86_64-unknown-linux-gnu",
+  reason: "this version has no executable for x86_64-unknown-linux-gnu",
 };
 
 const LISTINGS = [
@@ -76,7 +76,7 @@ beforeEach(() => {
   useSourcesStore.setState({ sources: null, error: null });
   answer();
   vi.mocked(market.fetchMarketplace).mockResolvedValue(LISTINGS);
-  vi.mocked(market.fetchReadme).mockResolvedValue({ markdown: "# Demo readme", own: true, published: 1, tag: "v0.2.0", folder: "extensions/demo" });
+  vi.mocked(market.fetchReadme).mockResolvedValue({ markdown: "# Demo readme", base: "https://raw.githubusercontent.com/acme/tools/main/extensions/demo/README.md" });
   vi.mocked(sourcesApi.fetchSources).mockResolvedValue([source({ repo: "acme/tools" })]);
 });
 
@@ -162,15 +162,13 @@ describe("the detail", () => {
     expect(screen.getByTestId("marketplace-version-0.1.0")).toHaveTextContent("Compatible");
   });
 
-  it("says when the README is the repository's", async () => {
-    vi.mocked(market.fetchReadme).mockResolvedValue({ markdown: "# repo", own: false, published: 3, tag: "v0.2.0", folder: "" });
+  it("says when the extension has no README", async () => {
+    vi.mocked(market.fetchReadme).mockRejectedValue(new Error("`demo` has no README"));
     renderSurface();
-    expect(await screen.findByTestId("marketplace-readme-caption")).toHaveTextContent(
-      "Demo has no README of its own: this is the README of acme/tools, which publishes 3 extensions.",
-    );
+    expect(await screen.findByText("This extension has no README.")).toBeInTheDocument();
   });
 
-  it("renders the README's HTML like GitHub, its relative links and media resolved at the Release's tag", async () => {
+  it("renders the README's HTML like GitHub, its relative links and media resolved against its address", async () => {
     vi.mocked(market.fetchReadme).mockResolvedValue({
       markdown: [
         '<h1 align="center">Demo</h1>',
@@ -181,10 +179,7 @@ describe("the detail", () => {
         "",
         '<img src="x.png" onerror="alert(1)"><script>alert(2)</script>',
       ].join("\n"),
-      own: true,
-      published: 1,
-      tag: "v0.2.0",
-      folder: "extensions/demo",
+      base: "https://raw.githubusercontent.com/acme/tools/v0.2.0/extensions/demo/README.md",
     });
     renderSurface();
     const readme = await screen.findByTestId("marketplace-readme");
@@ -206,6 +201,20 @@ describe("the detail", () => {
     expect(within(readme).getByRole("link", { name: "PDO" })).toHaveAttribute("href", "https://example.com/pdo");
     expect(readme.querySelector("script")).toBeNull();
     expect(readme.querySelector("[onerror]")).toBeNull();
+  });
+
+  it("shows a Source given by an address without its https://, with the globe, and « Also from » takes its host", async () => {
+    const address = "https://mirror.example.org/pdo/index.json";
+    vi.mocked(market.fetchMarketplace).mockResolvedValue([
+      listing({ id: "demo", source: address, siblings: [{ id: "other", name: "Other" }] }),
+      listing({ id: "other", name: "Other", source: address }),
+    ]);
+    renderSurface();
+    const row = await screen.findByTestId("marketplace-row-demo");
+    expect(within(row).getByText("mirror.example.org/pdo/index.json")).toBeInTheDocument();
+    expect(within(row).getByTestId("source-globe")).toBeInTheDocument();
+    expect(within(screen.getByTestId("marketplace-siblings")).getByText("Also from mirror.example.org:")).toBeInTheDocument();
+    expect(within(screen.getByTestId("marketplace-detail")).getByTestId("source-globe")).toBeInTheDocument();
   });
 
   it("selects a sibling extension", async () => {

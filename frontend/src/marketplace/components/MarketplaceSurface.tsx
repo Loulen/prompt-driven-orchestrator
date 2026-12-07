@@ -14,6 +14,7 @@ import InstallFromFileModal from "../../settings/components/installed/InstallFro
 import RemoveExtensionDialog from "../../settings/components/installed/RemoveExtensionDialog";
 import { refreshSources } from "../api/sources";
 import { changingOf, listingKey, updatesAvailable, visibleListings, type MarketplaceTab } from "../model/listing";
+import { sourceLabel } from "../model/source";
 import { useMarketplaceStore } from "../store/marketplaceStore";
 import { useSourcesStore } from "../store/sourcesStore";
 import { useOpenExtensionScreen } from "../store/useOpenExtensionScreen";
@@ -204,7 +205,7 @@ function Surface({ onClose, initialSelection, onOpenSettings }: Omit<Props, "ope
         <AddSourceModal
           onClose={() => setAdding(false)}
           onAdded={(source) => {
-            toast(source.error ? `${source.repo} added, but it could not be read.` : `${source.repo} added.`, source.error ? "error" : "success");
+            toast(source.error ? `${sourceLabel(source.repo)} added, but it could not be read.` : `${sourceLabel(source.repo)} added.`, source.error ? "error" : "success");
             void changed();
           }}
         />

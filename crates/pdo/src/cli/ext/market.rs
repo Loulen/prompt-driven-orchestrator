@@ -1,11 +1,11 @@
 //! The Marketplace from the command line, the twin of the Marketplace screen
 //! and of Settings › Extensions › Sources:
 //!
-//! - `pdo ext source add <owner/name> [--token-stdin | --token <t>]`,
-//!   `source list`, `source remove <owner/name>`, `source refresh [<owner/name>]`,
-//!   `source token <owner/name> (--token-stdin | --token <t>)`;
+//! - `pdo ext source add <owner/name | https address of an index> [--token-stdin | --token <t>]`,
+//!   `source list`, `source remove <source>`, `source refresh [<source>]`,
+//!   `source token <source> (--token-stdin | --token <t>)`;
 //! - `pdo ext available`: what the Sources publish;
-//! - `pdo ext install <id> [--source <owner/name>] [--version <v>]
+//! - `pdo ext install <id> [--source <source>] [--version <v>]
 //!   --accept-capabilities`: the explicit flag is the confirmation the screen
 //!   asks for (the version gestures, `update` and `purge`, are in `versions.rs`).
 //!
@@ -69,7 +69,7 @@ pub(super) fn handles(gesture: &str, args: &[String]) -> bool {
     }
 }
 
-const USAGE: &str = "Usage: pdo ext source add <owner/name> [--token-stdin] | list | remove <owner/name> | refresh [<owner/name>] | token <owner/name> --token-stdin; pdo ext available; pdo ext install <id> [--source <owner/name>] [--version <v>] --accept-capabilities; pdo ext update <id> [--source <owner/name>] [--version <v>] [--yes]; pdo ext purge <id> [--yes] [--json]";
+const USAGE: &str = "Usage: pdo ext source add <owner/name|https-address> [--token-stdin] | list | remove <source> | refresh [<source>] | token <source> --token-stdin; pdo ext available; pdo ext install <id> [--source <source>] [--version <v>] --accept-capabilities; pdo ext update <id> [--source <source>] [--version <v>] [--yes]; pdo ext purge <id> [--yes] [--json]";
 
 pub(super) fn run(daemon: &Daemon, gesture: &str, args: &[String]) -> ExitCode {
     let (sub, rest) = match (gesture, args.split_first()) {
@@ -103,11 +103,27 @@ pub(super) fn usage(why: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn repo<'a>(args: &'a Arguments, what: &str) -> Result<&'a str, ExitCode> {
+fn source<'a>(args: &'a Arguments, what: &str) -> Result<&'a str, ExitCode> {
     match args.words.as_slice() {
         [repo] => Ok(repo),
-        _ => Err(usage(&format!("{what} needs one repository, `owner/name`"))),
+        _ => Err(usage(&format!(
+            "{what} needs one Source: `owner/name` or the https address of an index"
+        ))),
     }
+}
+
+/// The address of a Source's endpoint: the Source is ONE percent-encoded path
+/// segment (an address holds slashes), then `tail`.
+fn source_endpoint(daemon: &Daemon, source: &str, tail: &[&str]) -> String {
+    let mut url = reqwest::Url::parse(daemon.url()).expect("the daemon's address is an address");
+    if let Ok(mut segments) = url.path_segments_mut() {
+        segments
+            .pop_if_empty()
+            .push("extension-sources")
+            .push(source)
+            .extend(tail);
+    }
+    url.to_string()
 }
 
 /// The token the arguments give: standard input, or `--token`.
@@ -154,14 +170,11 @@ fn source_line(source: &Value) -> String {
     if let Some(error) = source["error"].as_str() {
         line.push_str(&format!("\terror: {error}"));
     }
-    for problem in source["problems"].as_array().into_iter().flatten() {
-        line.push_str(&format!("\tproblem: {}", problem.as_str().unwrap_or("?")));
-    }
     line
 }
 
 fn source_add(daemon: &Daemon, args: &Arguments) -> ExitCode {
-    let repo = match repo(args, "`pdo ext source add`") {
+    let repo = match source(args, "`pdo ext source add`") {
         Ok(repo) => repo,
         Err(code) => return code,
     };
@@ -196,13 +209,11 @@ fn source_list(daemon: &Daemon, args: &Arguments) -> ExitCode {
 }
 
 fn source_remove(daemon: &Daemon, args: &Arguments) -> ExitCode {
-    let repo = match repo(args, "`pdo ext source remove`") {
+    let repo = match source(args, "`pdo ext source remove`") {
         Ok(repo) => repo,
         Err(code) => return code,
     };
-    let request = daemon
-        .client
-        .delete(format!("{}/extension-sources/{repo}", daemon.url()));
+    let request = daemon.client.delete(source_endpoint(daemon, repo, &[]));
     match call(daemon, request) {
         Ok(_) => {
             print(
@@ -220,8 +231,8 @@ fn source_remove(daemon: &Daemon, args: &Arguments) -> ExitCode {
 fn source_refresh(daemon: &Daemon, args: &Arguments) -> ExitCode {
     let url = match args.words.as_slice() {
         [] => format!("{}/extension-sources/refresh", daemon.url()),
-        [repo] => format!("{}/extension-sources/{repo}/refresh", daemon.url()),
-        _ => return usage("`pdo ext source refresh` takes at most one repository"),
+        [repo] => source_endpoint(daemon, repo, &["refresh"]),
+        _ => return usage("`pdo ext source refresh` takes at most one Source"),
     };
     match call(daemon, daemon.client.post(url)) {
         Ok((_, body)) => print(args, &body, || match &body {
@@ -233,7 +244,7 @@ fn source_refresh(daemon: &Daemon, args: &Arguments) -> ExitCode {
 }
 
 fn source_token(daemon: &Daemon, args: &Arguments) -> ExitCode {
-    let repo = match repo(args, "`pdo ext source token`") {
+    let repo = match source(args, "`pdo ext source token`") {
         Ok(repo) => repo,
         Err(code) => return code,
     };
@@ -246,7 +257,7 @@ fn source_token(daemon: &Daemon, args: &Arguments) -> ExitCode {
     };
     let request = daemon
         .client
-        .put(format!("{}/extension-sources/{repo}/token", daemon.url()))
+        .put(source_endpoint(daemon, repo, &["token"]))
         .json(&serde_json::json!({ "token": token }));
     match call(daemon, request) {
         Ok((_, body)) => print(args, &body, || vec![source_line(&body)]),

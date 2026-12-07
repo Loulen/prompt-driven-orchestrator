@@ -3,7 +3,7 @@
 //!
 //! A swap checks the new version first, while the old one still runs: the new
 //! executable starts, answers its handshake, and what it declares is compared
-//! with what its Release published. Only then does the old process stop, the
+//! with what the index announced. Only then does the old process stop, the
 //! new one start on the same data folder, and the registry entry change place
 //! in one step. A new version that cannot start leaves the previous one running
 //! again; the previous version's folder stays on disk, so choosing it later
@@ -31,7 +31,7 @@ pub enum Candidate {
 
 impl ExtensionSupervisor {
     /// Make extension `id` run the version `declared` describes, taken from
-    /// the Release `tag` of `repo`: the same data folder, no restart of PDO.
+    /// the version `tag` of the Source `repo`: the same data folder, no restart of PDO.
     /// Refused, the previous version runs (again) and `Refusal::UpdateRefused`
     /// says why.
     pub async fn switch_version(
@@ -56,6 +56,12 @@ impl ExtensionSupervisor {
             Candidate::OnDisk => paths.store.version_dir(id, &declared.version),
         };
         let refused = |why: &Refusal| {
+            // `Invalid` already says why; its own "the extension is refused"
+            // would repeat the sentence's "was refused".
+            let why = match why {
+                Refusal::Invalid(reason) => reason.clone(),
+                other => other.to_string(),
+            };
             Refusal::UpdateRefused(format!(
                 "{} was refused: {why}. The previous version, {}, was kept.",
                 declared.version, old.version

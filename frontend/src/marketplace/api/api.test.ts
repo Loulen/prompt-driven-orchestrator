@@ -49,16 +49,19 @@ describe("the Sources api", () => {
     expect(lastCall(f).body).toEqual({ repo: "acme/tools", token: "s3cret" });
   });
 
-  it("addresses a Source by owner and name", async () => {
+  it("addresses a Source by one encoded segment, a repository or an address", async () => {
     let f = serve(null, 204);
     await removeSource("acme/tools");
-    expect(lastCall(f)).toMatchObject({ url: "/extension-sources/acme/tools", method: "DELETE" });
+    expect(lastCall(f)).toMatchObject({ url: "/extension-sources/acme%2Ftools", method: "DELETE" });
     f = serve({});
     await replaceSourceToken("acme/tools", "new");
-    expect(lastCall(f)).toMatchObject({ url: "/extension-sources/acme/tools/token", method: "PUT", body: { token: "new" } });
+    expect(lastCall(f)).toMatchObject({ url: "/extension-sources/acme%2Ftools/token", method: "PUT", body: { token: "new" } });
     f = serve({});
     await refreshSource("acme/tools");
-    expect(lastCall(f).url).toBe("/extension-sources/acme/tools/refresh");
+    expect(lastCall(f).url).toBe("/extension-sources/acme%2Ftools/refresh");
+    f = serve({});
+    await refreshSource("https://mirror.example.org/pdo/index.json");
+    expect(lastCall(f).url).toBe("/extension-sources/https%3A%2F%2Fmirror.example.org%2Fpdo%2Findex.json/refresh");
     f = serve([]);
     await refreshSources();
     expect(lastCall(f)).toMatchObject({ url: "/extension-sources/refresh", method: "POST" });

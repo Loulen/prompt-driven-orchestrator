@@ -13,15 +13,15 @@ export type ExtensionListing = { id: string,
  */
 name: string, description: string, 
 /**
- * The repository (`owner/name`) of its Source.
+ * Its Source: `owner/name`, or the https address of its index.
  */
 source: string, versions: Array<VersionView>, 
 /**
- * The path of its README in the repository, from the manifest.
+ * The full address of its README, from the index.
  */
 readme?: string, 
 /**
- * The other extensions the same repository publishes.
+ * The other extensions the same Source lists.
  */
 siblings: Array<SiblingView>, installed?: InstalledView, 
 /**

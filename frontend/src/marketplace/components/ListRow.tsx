@@ -5,6 +5,7 @@ import { Banner, Button, IconButton, StatusIcon, TextTooltip } from "../../share
 import { changingLabel, newest, newestCompatible, whyNotInstallable, type Changing } from "../model/listing";
 import type { VersionRefusal } from "../store/versionChangeStore";
 import LetterIcon from "./LetterIcon";
+import SourceName from "./SourceName";
 
 /**
  * One extension of one Source in the list: its icon, name, version, one line
@@ -71,7 +72,7 @@ export default function ListRow({
         <div className="mk-row__desc">{listing.description}</div>
         <div className="mk-row__foot">
           <span className="mk-row__source" title={listing.source}>
-            {listing.source}
+            <SourceName source={listing.source} />
           </span>
           <span className="mk-row__act" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
             {listing.installed ? (

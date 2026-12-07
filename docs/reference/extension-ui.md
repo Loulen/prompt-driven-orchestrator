@@ -130,7 +130,7 @@ selected Run, or when its repository belongs to no Projet.
 
 - **Accepts**: page, panel (since 0.20), action.
 - **Renders**: a 24 px icon button per element in the top bar's right-hand group, **before the
-  core's icons** (New run, Stats, Settings, the Dark mode), a hairline after them, the label as
+  core's icons** (New run, Stats, the Dark mode, Settings), a hairline after them, the label as
   tooltip. With many, the group keeps its icons aligned and is clipped before it overlaps the
   command field. A page's button opens it full-window under the top bar, **without rail**: the
   page brings its own navigation. The button of the page on screen is selected (`aria-pressed`); a

@@ -16,12 +16,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+## 2.125.0
+
 - In Mode Chat, an agent message can carry an interactive diagram: an `openui` block with an
   `Architecture` component (nested groups, nodes with status and badges, typed edges, a legend)
   that PDO lays out itself. A click on a part shows its detail, and "Ask about" fills the reply
   box with a sentence about that part, left unsent. Buttons zoom, reset and go full
   screen; the wheel zooms in full screen only. It scrolls sideways on a phone. New seams:
   `layoutArchitecture` and `askAboutText` in `run/model/`.
+
 ## 2.124.1
 
 - In Mode Chat, form fields are thumb-sized on a phone (53 px high, 16 px text) and the form takes the full width of its bubble.

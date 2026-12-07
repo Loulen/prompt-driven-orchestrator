@@ -997,6 +997,11 @@
     height: auto;
     min-height: 44px;
   }
+  /* A file's name opens it too: a 44px target, however short the name. */
+  .chat-page__path button.ri-port__name {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .chat-page__path .chat-flow__loop {
     height: 44px;
   }
@@ -1006,6 +1011,8 @@
    */
   .chat-page__path .chat-flow__cond {
     height: 44px;
+    min-width: 44px;
+    text-align: center;
     margin-block: -14px;
     border-width: 15px 1px;
     border-color: transparent;

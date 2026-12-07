@@ -7,8 +7,9 @@ import { stripFrontmatter } from "../../model/frontmatter";
 import { liveFileLabel, producedFiles, writtenAt } from "../../model/chatWork";
 import { splitInjectedBlocks } from "../../model/injectedBlocks";
 import ComponentFrame from "./ComponentFrame";
-import { blockHead, injectedLibrary } from "./injected/catalog";
+import { blockHead, injectedLibrary, isRenderable } from "./injected/catalog";
 import MessageBody from "./injected/MessageBody";
+import { InjectedReplyContext, useInjectedReply } from "./injected/replyContext";
 import { Renderer } from "@openuidev/react-lang";
 
 /**
@@ -16,16 +17,20 @@ import { Renderer } from "@openuidev/react-lang";
  * whose header holds the kind, the caption, the file, a « live » mark and the
  * time of the write, then Expand, which opens the enlarged panel. An artifact
  * that is one component of the catalogue shows it whole, its tools in the
- * header and no frame of its own; any other markdown shows its text, cut; any
- * other type shows its header, Expand reaching the rest.
+ * header and no frame of its own; markdown mixing text and components shows
+ * whole; text alone shows cut; any other type shows its header, Expand
+ * reaching the rest. A form stays sent once the thread holds its Réponse.
  */
 export default function LivePreview({
   runId,
   artifact,
+  answered = false,
   onExpand,
 }: {
   runId: string;
   artifact: LiveArtifactIO;
+  /** Its form already has its Réponse in the thread: it stays sent after a reload. */
+  answered?: boolean;
   onExpand: (artifact: LiveArtifactIO) => void;
 }) {
   const file = producedFiles(artifact)[0];
@@ -36,7 +41,9 @@ export default function LivePreview({
   // A component alone in its file: the frame is the component's.
   const only = segments.length === 1 && segments[0].kind === "block" ? segments[0].source : null;
   const head = useMemo(() => (only ? blockHead(only) : null), [only]);
-  const anyBlock = segments.some((s) => s.kind === "block");
+  const anyBlock = segments.some((s) => s.kind === "block" && isRenderable(s.source));
+  const { send } = useInjectedReply();
+  const reply = useMemo(() => ({ send, answered }), [send, answered]);
   return (
     <ComponentFrame
       kind={head?.kind}
@@ -45,7 +52,8 @@ export default function LivePreview({
       live
       time={writtenAt(artifact.updated_at)}
       onExpand={() => onExpand(artifact)}
-      cut={!head}
+      // Text alone is cut to a preview; components show whole (a table among text keeps its rows).
+      cut={!anyBlock}
       testId="chat-live-preview"
       dataLive={artifact.name}
     >
@@ -54,12 +62,14 @@ export default function LivePreview({
           {body !== null &&
             (head && only ? (
               <div data-testid="chat-live-component">
-                <Renderer response={only} library={injectedLibrary} />
+                <InjectedReplyContext.Provider value={reply}>
+                  <Renderer response={only} library={injectedLibrary} />
+                </InjectedReplyContext.Provider>
               </div>
             ) : anyBlock ? (
               // CORE-467: a live artifact of components and text, rendered by the catalogue.
               <div data-testid="chat-live-component">
-                <MessageBody text={body} textClassName="artifact-markdown" />
+                <MessageBody text={body} answered={answered} textClassName="artifact-markdown" />
               </div>
             ) : (
               <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>

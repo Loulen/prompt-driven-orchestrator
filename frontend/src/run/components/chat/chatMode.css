@@ -419,11 +419,11 @@
   .chat-art__body:not([data-cut]) > .artifact-markdown {
     padding: 0;
   }
-  /* What sits in the frame draws no frame of its own: one frame only. */
-  .chat-art .inj-table,
-  .chat-art .inj-chart,
-  .chat-art .inj-form,
-  .chat-art .inj-arch {
+  /* What sits in a frame (the thread's, or the enlarged panel's header) draws no frame of its own: one frame only. */
+  .inj-table[data-framed],
+  .inj-chart[data-framed],
+  .inj-form[data-framed],
+  .inj-arch[data-framed] {
     width: auto;
     max-width: none;
     margin: 0;
@@ -431,8 +431,15 @@
     border-radius: 0;
     background: transparent;
   }
-  .chat-art .inj-arch[data-full] {
+  .inj-arch[data-framed][data-full] {
     background: var(--surface-0);
+  }
+  /* Enlarged, a component takes the panel's width, not the 76 characters of a long read. */
+  .art__read:has([data-framed]) {
+    max-width: none;
+  }
+  .art [data-framed]:is(.inj-table, .inj-chart, .inj-form, .inj-arch) {
+    width: 100%;
   }
 
   /*
@@ -520,6 +527,11 @@
       min-height: 44px;
     }
     .chat-page .inj-form .d-check { min-height: 44px; }
+    /* A narrow frame header wraps its tools to a second line rather than cut the caption to a letter. */
+    .chat-page .chat-art__head {
+      flex-wrap: wrap;
+      row-gap: var(--g-1);
+    }
     .chat-page textarea,
     .chat-page .inj-form select,
     .chat-page .inj-form input:not([type="checkbox"]):not([type="radio"]) {
@@ -610,6 +622,11 @@
 }
 .chat-node .ri-cv__msg[data-from="agent"] {
   background: color-mix(in oklab, var(--node-tone) 20%, var(--surface-0));
+}
+/* Its actions carry its colour too: they read as that node's, not the current one's. */
+.chat-node .ri-cv__act {
+  border-left: 2px solid var(--node-tone);
+  border-radius: 0;
 }
 
 /* Unlayered too, for the same reason: they refine rules of `inspector.css`. */

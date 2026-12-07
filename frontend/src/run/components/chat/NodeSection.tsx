@@ -1,11 +1,14 @@
 import { useEffect, useMemo } from "react";
 import { StatusIcon } from "../../../shared/ui/kit";
 import type { NodeState } from "../../../shared/generated/NodeState";
-import { threadItems, type ThreadItem } from "../../model/conversation";
+import { formAnswered, threadItems, type ThreadItem } from "../../model/conversation";
 import { olderRemaining } from "../../model/transcript";
 import { useTranscript } from "../../store/useTranscript";
 import { STATUS_LABELS } from "../nodeDetail/labels";
 import { ThreadRow } from "../nodeDetail/conversation/ConversationView";
+import { InjectedReplyContext, type InjectedReply } from "./injected/replyContext";
+
+const NO_REPLY: InjectedReply = { answered: false };
 
 /**
  * Reads the Transcript of a node running alongside the current one (its last
@@ -70,9 +73,23 @@ export default function NodeSection({
         <StatusIcon kind="node" status={node.status} title={STATUS_LABELS[node.status]} />
         <span className="chat-node__name">{name}</span>
       </button>
-      {items.map((item) => (
-        <ThreadRow key={item.key} item={item} runId={runId} nodeId={node.node_id} iter={node.iter} live node={node} />
-      ))}
+      {/* Read like the current node's rows (one-line actions, components in their frame); a form
+          here does not answer: the thread's Réponse goes to the current node. */}
+      <InjectedReplyContext.Provider value={NO_REPLY}>
+        {items.map((item, at) => (
+          <ThreadRow
+            key={item.key}
+            item={item}
+            runId={runId}
+            nodeId={node.node_id}
+            iter={node.iter}
+            live
+            node={node}
+            injected
+            formAnswered={item.kind === "message" && item.from === "agent" && formAnswered(items, at)}
+          />
+        ))}
+      </InjectedReplyContext.Provider>
     </section>
   );
 }

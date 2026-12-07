@@ -4,7 +4,8 @@ import { Renderer } from "@openuidev/react-lang";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
 import { blockAsText, splitInjectedBlocks, threadParts, type MessageSegment } from "../../../model/injectedBlocks";
 import MarkdownArtifactModal from "../../MarkdownArtifactModal";
-import ComponentFrame from "../ComponentFrame";
+import ComponentFrame, { KindIcon } from "../ComponentFrame";
+import { ComponentFrameContext } from "./frame";
 import { blockHead, injectedLibrary, isRenderable } from "./catalog";
 import { InjectedReplyContext, useInjectedReply } from "./replyContext";
 import "./injected.css";
@@ -80,10 +81,16 @@ function SegmentText({ segment, components, className }: { segment: MessageSegme
 
 const READ_ONLY = { answered: false };
 
-/** A component written in a message, in its frame; Expand reads it in the enlarged panel. */
+/**
+ * A component written in a message, in its frame; Expand reads it in the
+ * enlarged panel, whose header is the frame's: the kind, the caption once, the
+ * component's tools. The component inside draws no caption nor border.
+ */
 function BlockFrame({ source }: { source: string }) {
   const head = useMemo(() => blockHead(source), [source]);
   const [expanded, setExpanded] = useState(false);
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const slot = useMemo(() => ({ tools }), [tools]);
   const title = head?.title ?? head?.kind ?? "Component";
   return (
     <>
@@ -93,13 +100,24 @@ function BlockFrame({ source }: { source: string }) {
       {expanded && (
         // The enlarged copy reads; the form in the thread is the one that answers.
         <InjectedReplyContext.Provider value={READ_ONLY}>
-          <MarkdownArtifactModal
-            runId=""
-            portName={title}
-            portType="markdown"
-            source={{ kind: "inline", content: blockAsText(source) }}
-            onClose={() => setExpanded(false)}
-          />
+          <ComponentFrameContext.Provider value={slot}>
+            <MarkdownArtifactModal
+              runId=""
+              portName={title}
+              portType="markdown"
+              source={{ kind: "inline", content: blockAsText(source) }}
+              onClose={() => setExpanded(false)}
+              header={
+                <span className="art__title" data-testid="chat-expanded-head">
+                  <KindIcon kind={head?.kind} />
+                  <span className="art__port" title={title}>
+                    {title}
+                  </span>
+                  <span ref={setTools} className="chat-art__tools" data-testid="chat-expanded-tools" />
+                </span>
+              }
+            />
+          </ComponentFrameContext.Provider>
         </InjectedReplyContext.Provider>
       )}
     </>

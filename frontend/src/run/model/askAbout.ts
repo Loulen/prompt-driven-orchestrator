@@ -1,10 +1,10 @@
 /**
  * The text an interactive diagram prefills the Réponse box with (CORE-469):
- * « À propos de <partie> : ». It is only a start: the person completes it and
+ * « About <part>: », in the interface's language. It is only a start: the person completes it and
  * sends it themselves, so nothing leaves on a click.
  */
 export function askAboutText(part: string): string {
-  return `À propos de ${part.trim().replace(/\s+/g, " ")} : `;
+  return `About ${part.trim().replace(/\s+/g, " ")}: `;
 }
 
 /** The box's text once a prefill lands: it replaces an empty box and goes under what the person already wrote. */

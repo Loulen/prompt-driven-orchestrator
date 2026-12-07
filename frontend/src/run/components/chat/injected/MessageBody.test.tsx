@@ -210,9 +210,13 @@ describe("in the thread: text in bubbles, each component in one frame (CORE-482)
     expect(screen.queryByTestId("chat-component")).toBeNull();
   });
 
-  it("reads a component enlarged with Expand", async () => {
+  it("reads a component enlarged with Expand, its caption said once, in the panel's header", async () => {
     render(<MessageBody text={msg(TABLE)} bubbles />);
     await userEvent.click(within(screen.getByTestId("chat-component")).getByTestId("chat-live-expand"));
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog");
+    const table = await within(dialog).findByTestId("injected-table");
+    expect(table).toHaveAttribute("data-framed");
+    expect(within(dialog).getByTestId("chat-expanded-head")).toHaveTextContent("Results");
+    expect(within(dialog).getAllByText("Results")).toHaveLength(1);
   });
 });

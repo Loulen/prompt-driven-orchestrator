@@ -61,7 +61,7 @@ describe("Architecture block", () => {
     expect(within(screen.getByTestId("arch-detail")).getByText("99.9 %")).toBeInTheDocument();
     await userEvent.click(screen.getByTestId("arch-ask"));
     const input = screen.getByTestId("reply-input") as HTMLTextAreaElement;
-    expect(input.value).toBe("À propos de Billing API : ");
+    expect(input.value).toBe("About Billing API: ");
     expect(input).toHaveFocus();
     expect(replyToNode).not.toHaveBeenCalled();
   });
@@ -73,7 +73,7 @@ describe("Architecture block", () => {
     await userEvent.keyboard("how are writes retried?");
     await userEvent.click(screen.getByTestId("reply-send"));
     expect(replyToNode).toHaveBeenCalledTimes(1);
-    expect(replyToNode).toHaveBeenCalledWith("r", "n", 1, "À propos de Ledger DB : how are writes retried?");
+    expect(replyToNode).toHaveBeenCalledWith("r", "n", 1, "About Ledger DB: how are writes retried?");
   });
 
   it("asks about a group too, and again about another part", async () => {
@@ -82,7 +82,7 @@ describe("Architecture block", () => {
     await userEvent.click(screen.getByTestId("arch-ask"));
     await userEvent.click(screen.getByTestId("arch-node-bus"));
     await userEvent.click(screen.getByTestId("arch-ask"));
-    expect((screen.getByTestId("reply-input") as HTMLTextAreaElement).value).toBe("À propos de Core :\nÀ propos de Event bus : ");
+    expect((screen.getByTestId("reply-input") as HTMLTextAreaElement).value).toBe("About Core:\nAbout Event bus: ");
   });
 
   it("hides « Ask about » when there is no Réponse box to fill", async () => {

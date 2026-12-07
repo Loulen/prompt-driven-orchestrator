@@ -11,6 +11,7 @@ import type { NativeQuestion } from "../../shared/generated/NativeQuestion";
 import type { NodeState } from "../../shared/generated/NodeState";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 import { FORM_REPLY_PREFIX } from "./formReply";
+import { liveFileLabel } from "./chatWork";
 
 /** What the runtime prefixes its own messages to the agent with (`steering.rs`). */
 export const RUNTIME_PREFIX = "[pdo-runtime]";
@@ -121,9 +122,28 @@ export function activityCount(n: number): string {
   return `${n} ${n === 1 ? "action" : "actions"}`;
 }
 
-/** Every call of an activity row, named with its detail: « Bash ls, Read README.md » (Mode Chat). */
-export function activityDigest(tools: readonly ToolEntry[]): string {
-  return tools.map((t) => (t.summary ? `${t.name} ${t.summary}` : t.name)).join(", ");
+/**
+ * Every call of an activity row, named with its detail: « Bash ls, Read README.md »
+ * (Mode Chat). A detail that is an absolute path (Read, Write, Edit get one) is
+ * shortened to what a reader recognises (`live/architecture.md`, else the file
+ * name); `full` keeps it whole, for the line's tooltip.
+ */
+export function activityDigest(tools: readonly ToolEntry[], full = false): string {
+  return tools
+    .map((t) => {
+      const detail = full || !FILE_TOOLS.has(t.name) ? t.summary : shortDetail(t.summary);
+      return detail ? `${t.name} ${detail}` : t.name;
+    })
+    .join(", ");
+}
+
+/** The tools whose detail is the file they touch. */
+const FILE_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+/** An absolute path (no space in it) from `live/` on, else its file name; any other detail as is. */
+function shortDetail(summary: string): string {
+  if (!/^\/\S+$/.test(summary)) return summary;
+  return liveFileLabel(summary.replace(/\/+$/, "")) || summary;
 }
 
 /** The call an activity row names: the step in progress, else the first. */
@@ -173,6 +193,26 @@ export function needsTerminal(
   if (last?.kind === "tool" && last.status === "pending") return !last.question;
   if (node.awaiting?.message) return false;
   return !(last?.kind === "message" && last.speaker === "agent");
+}
+
+/**
+ * Whether a live artifact's form already has its Réponse (CORE-482): a person
+ * sent a « Form reply » after the artifact's latest write. A new write poses
+ * a new form. `null` or an unreadable time: not answered. Limits: a Réponse
+ * does not name its form, so with several forms posed at once, the first one
+ * answered marks the others too; only the rows loaded so far are read.
+ */
+export function liveFormAnswered(items: readonly ThreadItem[], writtenAt: string | null): boolean {
+  const since = writtenAt ? Date.parse(writtenAt) : Number.NaN;
+  if (Number.isNaN(since)) return false;
+  return items.some(
+    (item) =>
+      item.kind === "message" &&
+      item.from !== "agent" &&
+      !!item.at &&
+      Date.parse(item.at) >= since &&
+      item.text.trimStart().startsWith(FORM_REPLY_PREFIX),
+  );
 }
 
 /**

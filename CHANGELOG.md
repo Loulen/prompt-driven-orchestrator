@@ -30,6 +30,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Conversation keeps Ctrl+Enter. New seams: `threadParts` (`run/model/injectedBlocks`),
   `interleave` (`run/model/threadInterleave`), `sendsReply` (`run/model/reply`), `blockHead`
   (injected catalogue), `ComponentFrame` and the frame slot `useComponentFrame` / `FrameTools`.
+- Mode Chat, around the thread: a file the agent read or wrote reads `live/architecture.md` (or its
+  name) in the actions line, the full path in its tooltip; a node alongside folds its actions the
+  same way, marked with its colour. A live artifact that mixes text and components shows whole. A
+  live form stays "Sent" after a reload once the thread holds its reply. Expand on a component
+  says its caption once and gives it the panel's width. A diagram's return edge stays inside its
+  frame. "Ask about" prefills "About <part>: " (it was in French). Picking a node in the thread or
+  the Path puts it in the address (`#/runs/<id>/nodes/<node>`), so Back returns to the node read
+  before. New seams: `liveFormAnswered` (`run/model/conversation`), `writeNodeAddress`
+  (`app/useSelectionAddress`).
 
 ## 2.125.0
 

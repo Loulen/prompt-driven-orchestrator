@@ -224,7 +224,7 @@ describe("the roles of the thread (CORE-482)", () => {
       { kind: "tool", index: 2, name: "Bash", summary: "ls", status: "ok" },
       { kind: "tool", index: 3, name: "Read", summary: "README.md", status: "ok" },
       { kind: "message", index: 4, speaker: "prompt", text: "Stripe" },
-    ] as TranscriptEntry[];
+    ];
     renderPage(node());
     expect(await screen.findByTestId("conversation-message-agent")).toHaveAttribute("data-from", "agent");
     expect(screen.getByTestId("conversation-message-human")).toHaveAttribute("data-from", "human");
@@ -291,6 +291,49 @@ describe("the live artifact", () => {
     expect(table).toHaveAttribute("data-framed");
     expect(within(preview).getAllByText("Results")).toHaveLength(1);
     expect(table.closest(".ri-cv__msg")).toBeNull();
+  });
+
+  it("shows a table among text whole, not cut to a preview (CORE-482)", async () => {
+    artifactText = 'Some context.\n\n```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```\n\nMore text.';
+    live = [artifact({ name: "mixed" })];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    await within(preview).findByTestId("injected-table");
+    expect(preview.querySelector(".chat-art__body")).not.toHaveAttribute("data-cut");
+  });
+
+  it("cuts an artifact of text alone to a preview", async () => {
+    live = [artifact()];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    await waitFor(() => expect(within(preview).getByTestId("chat-live-body")).toHaveTextContent("Report body"));
+    expect(preview.querySelector(".chat-art__body")).toHaveAttribute("data-cut");
+  });
+
+  it("keeps a form sent once the thread holds its Réponse, written after the artifact (reload, CORE-482)", async () => {
+    artifactText = '```openui\nroot = Form([{name: "env", label: "Environment", type: "choice", options: ["staging","prod"]}], "Deploy")\n```';
+    live = [artifact({ name: "deploy", updated_at: "2026-01-01T00:00:00Z" })];
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go", at: "2025-12-31T23:59:00Z" },
+      { kind: "message", index: 1, speaker: "prompt", text: "Form reply: env: staging", at: "2026-01-01T00:01:00Z" },
+    ];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    const form = await within(preview).findByTestId("injected-form");
+    expect(form).toHaveAttribute("data-state", "sent");
+  });
+
+  it("poses the form again when the artifact is written after the last Réponse", async () => {
+    artifactText = '```openui\nroot = Form([{name: "env", label: "Environment", type: "choice", options: ["staging","prod"]}], "Deploy")\n```';
+    live = [artifact({ name: "deploy", updated_at: "2026-01-01T00:05:00Z" })];
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go", at: "2025-12-31T23:59:00Z" },
+      { kind: "message", index: 1, speaker: "prompt", text: "Form reply: env: staging", at: "2026-01-01T00:01:00Z" },
+    ];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    const form = await within(preview).findByTestId("injected-form");
+    expect(form).not.toHaveAttribute("data-state");
   });
 
   it("shows nothing for an artifact not produced yet", async () => {

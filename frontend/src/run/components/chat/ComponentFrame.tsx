@@ -11,6 +11,12 @@ const KIND_ICON: Record<InjectedKind, LucideIcon> = {
   Architecture: Network,
 };
 
+/** The icon of a component's kind; a plain artifact's without one. */
+export function KindIcon({ kind, className }: { kind?: InjectedKind; className?: string }) {
+  const Icon = kind ? KIND_ICON[kind] : FileText;
+  return <Icon size={14} strokeWidth={1.5} className={className} aria-hidden />;
+}
+
 /**
  * The single frame of a thing posed in the Mode Chat's thread (design
  * CORE-482): a component, or the preview of a live artifact. Its header holds
@@ -47,7 +53,6 @@ export default function ComponentFrame({
 }) {
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const slot = useMemo(() => ({ tools }), [tools]);
-  const Icon = kind ? KIND_ICON[kind] : FileText;
   return (
     <section
       className="chat-art"
@@ -57,7 +62,7 @@ export default function ComponentFrame({
       aria-label={title}
     >
       <header className="chat-art__head">
-        <Icon size={14} strokeWidth={1.5} className="chat-art__icon" aria-hidden />
+        <KindIcon kind={kind} className="chat-art__icon" />
         <span className="chat-art__name" data-testid="chat-frame-title">
           {title}
         </span>

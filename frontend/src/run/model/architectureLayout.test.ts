@@ -134,4 +134,30 @@ describe("layoutArchitecture", () => {
   it("is empty and finite for an empty spec", () => {
     expect(layoutArchitecture({ nodes: [] })).toMatchObject({ nodes: [], edges: [], groups: [] });
   });
+
+  it("keeps a return edge bent around a node inside the drawing (inline, CORE-482)", () => {
+    const l = layoutArchitecture({
+      direction: "TB",
+      nodes: [n("a"), n("b"), n("c")],
+      edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "a", kind: "return", label: "redirect" }],
+    });
+    // Points along each cubic curve (its control points may lie outside; the stroke does not).
+    const coords = l.edges.flatMap((e) => {
+      const [p, c1, c2, q] = [...e.path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+      return Array.from({ length: 21 }, (_, i) => {
+        const t = i / 20;
+        const m = 1 - t;
+        const f = (u: number, v: number, w: number, z: number) => m * m * m * u + 3 * m * m * t * v + 3 * m * t * t * w + t * t * t * z;
+        return { x: f(p.x, c1.x, c2.x, q.x), y: f(p.y, c1.y, c2.y, q.y) };
+      });
+    });
+    expect(coords.length).toBeGreaterThan(0);
+    for (const c of coords) {
+      expect(c.x).toBeGreaterThanOrEqual(0);
+      expect(c.x).toBeLessThanOrEqual(l.width);
+      expect(c.y).toBeGreaterThanOrEqual(0);
+      expect(c.y).toBeLessThanOrEqual(l.height);
+    }
+    for (const b of [...l.nodes, ...l.groups]) expect(inside(b, { x: 0, y: 0, w: l.width, h: l.height })).toBe(true);
+  });
 });

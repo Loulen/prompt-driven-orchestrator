@@ -54,6 +54,8 @@ export interface ThreadTail {
   action: CurrentAction | null;
   /** When the agent's turn began (a person's latest message), else `null`. */
   since: string | null;
+  /** The current node's rows read so far (a live artifact's form looks for its Réponse there). */
+  items: readonly ThreadItem[];
 }
 
 /**
@@ -185,7 +187,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
             );
           })}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
-          {renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null) })}
+          {renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null), items })}
         </div>
       </div>
     </div>

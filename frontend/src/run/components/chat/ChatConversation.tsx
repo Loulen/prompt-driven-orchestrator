@@ -12,7 +12,7 @@ import { proposedAnswers, replyAwaited } from "../../model/reply";
 import { liveSessionNodes, nodeTone, parallelNodes, replyRecipient } from "../../model/chatNode";
 import { Select } from "../../../shared/ui/kit";
 import NodeSection, { NodeFeedSource } from "./NodeSection";
-import type { ThreadItem } from "../../model/conversation";
+import { liveFormAnswered, type ThreadItem } from "../../model/conversation";
 import type { NodeFeed } from "../../model/threadInterleave";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
@@ -158,13 +158,14 @@ export default function ChatConversation({
           onOpenTerminal={onOpenCanvas}
           injected
           parallel={parallelRows}
-          renderTail={({ action, since }) => (
+          renderTail={({ action, since, items }) => (
             <>
               {previews.map((artifact) => (
                 <LivePreview
                   key={`${artifact.declared ? "d" : "f"}:${artifact.name}`}
                   runId={run.run_id}
                   artifact={artifact}
+                  answered={liveFormAnswered(items, artifact.updated_at)}
                   onExpand={setExpanded}
                 />
               ))}

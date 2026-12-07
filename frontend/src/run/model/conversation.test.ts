@@ -161,6 +161,16 @@ describe("an activity row in the Mode Chat (CORE-482)", () => {
       "Bash ls, Read README.md, TodoWrite",
     );
   });
+  it("shortens an absolute path to what a reader recognises, the tooltip keeps it whole", () => {
+    const calls = [
+      call(1, "Write", "/tmp/shop/.pdo/runs/2026/worktree/.pdo/artifacts/planner/iter-1/live/architecture.md"),
+      call(2, "Read", "/home/me/repo/src/app.ts"),
+      call(3, "Bash", "cat /etc/hosts"),
+      call(4, "Glob", "/home/me/repo/src"),
+    ];
+    expect(activityDigest(calls)).toBe("Write live/architecture.md, Read app.ts, Bash cat /etc/hosts, Glob /home/me/repo/src");
+    expect(activityDigest(calls, true)).toContain("Read /home/me/repo/src/app.ts");
+  });
   it("stamps a row with the time its entry was written", () => {
     const items = threadItems(
       [{ kind: "message", index: 4, speaker: "agent", text: "hi", at: "2026-12-07T12:00:00Z" }],

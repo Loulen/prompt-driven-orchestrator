@@ -136,6 +136,20 @@ describe("the multi-node thread", () => {
     }
   });
 
+  it("reads the parallel node's actions like the current node's, on one line inside its section (CORE-482)", async () => {
+    const saved = transcripts.watcher;
+    transcripts.watcher = [{ kind: "tool", index: 0, name: "Bash", summary: "sleep 240", status: "ok" }];
+    try {
+      renderPage();
+      const section = await screen.findByTestId("chat-node-section");
+      const line = await within(section).findByTestId("conversation-activity");
+      expect(line).toHaveTextContent("1 action");
+      expect(line).toHaveTextContent("Bash sleep 240");
+    } finally {
+      transcripts.watcher = saved;
+    }
+  });
+
   it("opens the parallel node from its separator", async () => {
     renderPage();
     fireEvent.click(await screen.findByTestId("chat-node-separator"));

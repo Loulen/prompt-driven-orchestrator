@@ -38,7 +38,7 @@ export default function ActivityRow({
         {digest ? (
           <>
             <span className="ri-cv__actlead">{activityCount(tools.length)}</span>
-            <span className="ri-cv__actsum" title={activityDigest(tools)}>
+            <span className="ri-cv__actsum" title={activityDigest(tools, true)}>
               · {activityDigest(tools)}
             </span>
           </>

@@ -4,6 +4,8 @@ import ChatModePage from "../run/components/chat/ChatModePage";
 import type { RunState } from "../shared/generated/RunState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { selectedRunOf, type Selection } from "./selection";
+import { writeNodeAddress } from "./useSelectionAddress";
+import { chatNodeOf } from "../run/model/chatNode";
 
 /**
  * The Mode Chat in the shell (CONTEXT.md « Mode Chat », CORE-461): shown when
@@ -41,7 +43,12 @@ export function useChatShell({
         runsPane={runsPane}
         edges={editTab?.runId === runOfSelection ? editTab.pipeline.edges : null}
         onOpenCanvas={() => setMode("canvas")}
-        onSelectNode={(id) => setSelection({ kind: "node", id })}
+        onSelectNode={(id) => {
+          // The node read names itself in the address: « Back » goes back to the one before (CORE-482).
+          const run = selectedRun?.run_id === runOfSelection ? selectedRun : null;
+          if (run) writeNodeAddress(run.run_id, chatNodeOf(run, nodeSelection.kind === "node" ? (nodeSelection.id ?? null) : null), id);
+          setSelection({ kind: "node", id });
+        }}
       />
     ),
   };

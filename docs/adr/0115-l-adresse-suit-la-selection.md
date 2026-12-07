@@ -6,6 +6,8 @@ L'interface effaçait `#/runs/<id>` de l'adresse dès l'ouverture du Run (« l'a
 
 Nous décidons que la **Sélection est l'onglet actif du canvas**, et que **l'adresse la dit toujours** : ouvrir un Run, un Pipeline ou une vue d'extension **pousse** une entrée d'historique, « Précédent » rend la Sélection d'avant, et l'adresse nue est l'accueil. Le Pipeline gagne `#/pipelines/<portée>/<id>` : la portée fait partie de l'adresse, parce qu'un Pipeline de bibliothèque et un Pipeline de dépôt peuvent partager un id. La Présence suit la Sélection : ouvrir un Pipeline fait quitter le Run.
 
+**Amendement (CORE-482)** : en Mode Chat, choisir un nœud (étiquette du fil, carte du Path) pousse aussi `#/runs/<id>/nodes/<nœud>`, et l'entrée quittée nomme d'abord le nœud qu'elle montrait : « Précédent » rend le nœud lu avant. Le canvas n'écrit pas le nœud dans l'adresse ; l'adresse peut donc nommer un nœud que le canvas a quitté depuis, et la Sélection reste l'onglet actif.
+
 ## Options écartées
 
 - **Replace au lieu de push** : l'adresse se partage, mais « Précédent » sort de l'application au lieu de défaire une ouverture, ce qui était la plainte d'origine.

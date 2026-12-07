@@ -15,7 +15,7 @@ import { conditionLabel } from "./conditionLabel";
 export interface PathNode {
   id: string;
   name: string;
-  /** `null` for Start and End, which have no status of their own. */
+  /** `null` for End, and for Start before the Run starts: they have no status of their own. */
   status: NodeStatus | null;
 }
 
@@ -29,8 +29,6 @@ export interface PathExit {
   isElse: boolean;
   /** The edge's source already evaluated it and its target started. */
   taken: boolean;
-  /** The exit the Run is most probably heading to (forward progress, not a loop-back). */
-  likely: boolean;
   /** `2/5` on an exit that goes back to a node that already ran, when a loop caps it. */
   loop: string | null;
 }
@@ -49,13 +47,18 @@ export function edgesOfRunState(run: RunState): EdgeDef[] {
   })) as EdgeDef[];
 }
 
+function started(run: RunState): boolean {
+  return Object.values(run.nodes).some((n) => n.status !== "pending");
+}
+
 function pathNode(run: RunState, id: string): PathNode {
   const def = run.node_defs.find((d) => d.id === id);
   if (def) {
     return { id, name: def.name || id, status: run.nodes[id]?.status ?? "pending" };
   }
   if (run.end_node?.id === id) return { id, name: "End", status: null };
-  if (id === "start") return { id, name: "Start", status: null };
+  // Start has no status of its own: a Run that has a node going is past it.
+  if (id === "start") return { id, name: "Start", status: started(run) ? "completed" : null };
   return { id, name: id, status: run.nodes[id]?.status ?? null };
 }
 
@@ -77,8 +80,6 @@ export function chatPathOf(run: RunState, nodeId: string, edges: EdgeDef[]): Cha
     seen.add(e.source.node);
     previous.push(pathNode(run, e.source.node));
   }
-  const node = run.nodes[nodeId];
-  const live = node?.status === "running" || node?.status === "awaiting_user";
   const out = edges.filter((e) => e.source.node === nodeId);
   const exits: PathExit[] = out.map((edge) => {
     const target = pathNode(run, edge.target.node);
@@ -90,13 +91,8 @@ export function chatPathOf(run: RunState, nodeId: string, edges: EdgeDef[]): Cha
       label: conditionLabel(edge.when, edge.else === true),
       isElse: edge.else === true,
       taken: deriveEdgeTrigger(run, edge)?.fired === true,
-      likely: false,
       loop,
     };
   });
-  if (live) {
-    const forward = exits.find((x) => x.loop == null && !x.isElse && x.target.status !== "completed");
-    if (forward) forward.likely = true;
-  }
   return { previous, exits };
 }

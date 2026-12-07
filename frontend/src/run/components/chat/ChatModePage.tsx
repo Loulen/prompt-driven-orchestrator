@@ -1,4 +1,4 @@
-import { useCallback, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import {
   ChevronRight,
   Menu,
@@ -8,20 +8,20 @@ import {
   Workflow,
 } from "lucide-react";
 import {
-  Button,
   EmptyState,
   IconButton,
   StatusIcon,
 } from "../../../shared/ui/kit";
 import type { RunState } from "../../../shared/generated/RunState";
 import { chatNodeOf } from "../../model/chatNode";
-import { formatCostAmount } from "../../model/costLabel";
-import { formatDuration, useRunDuration } from "../../model/runDuration";
 import ChatConversation from "./ChatConversation";
 import { STATUS_LABELS } from "../nodeDetail/labels";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
+import { usePanelCollapse, usePanelHotkeys } from "../../../hooks/usePanelCollapse";
+import { PanelRail } from "../../../shared/ui/PanelRail";
 import ChatPath from "./ChatPath";
 import ChatDrawer from "./ChatDrawer";
+import { ApproveSlotsContext } from "./approveSlots";
 import "./chatMode.css";
 
 /**
@@ -31,12 +31,20 @@ import "./chatMode.css";
  * Sélection `run`, with the address of the Mode Canvas: the node of the
  * Sélection (`selectedNodeId`) is the one read. The Path (CORE-463) is on the
  * right. Retry, Start, Stop, the terminal and the node's settings
- * stay in the Mode Canvas, one click away (« Open the whole pipeline »).
+ * stay in the Mode Canvas, one click away (« Canvas view »).
+ *
+ * The head of the thread is one line (CORE-481): the node's status, the
+ * breadcrumb (pipeline › node), then icons: Approve, Terminal, the switch to
+ * the Mode Canvas. The Run's name, its duration and cost are in the Runs list
+ * and the Path. On a wide screen the Runs and the Path collapse to a rail
+ * (their header's button, `[` and `]`), kept on the device; on a phone they
+ * are drawers instead.
  */
 export default function ChatModePage({
   run,
   selectedNodeId,
   runsPane,
+  runsRail,
   edges = null,
   onOpenCanvas,
   onSelectNode,
@@ -47,9 +55,11 @@ export default function ChatModePage({
   selectedNodeId: string | null;
   /** The list of the Runs (the left zone). */
   runsPane: ReactNode;
+  /** The Runs list collapsed: its rail (the Runs that need an eye). */
+  runsRail?: ReactNode;
   /** The Run's pipeline edges (the open Run tab), for the Path; the snapshot's when absent. */
   edges?: EdgeDef[] | null;
-  /** « Open the whole pipeline »: the Mode Canvas, same address. */
+  /** « Canvas view »: the Mode Canvas, same address. */
   onOpenCanvas: () => void;
   /** A node chosen in the thread or the Path becomes the Sélection's node. */
   onSelectNode?: (nodeId: string) => void;
@@ -57,21 +67,25 @@ export default function ChatModePage({
   const nodeId = run ? chatNodeOf(run, selectedNodeId) : null;
   const node = run && nodeId ? (run.nodes[nodeId] ?? null) : null;
   const notStarted = !!nodeId && (!node || node.status === "pending");
-  const duration = formatDuration(
-    useRunDuration(run?.started_at, run?.completed_at, run?.status),
-  );
-  const cost =
-    run?.cost && !run.cost.partial && run.cost.usd > 0
-      ? formatCostAmount(run.cost.usd, false, true)
-      : null;
   const def =
     run && nodeId ? run.node_defs.find((d) => d.id === nodeId) : undefined;
+  const nodeName = def?.name || nodeId;
   const live =
     !!node &&
     !notStarted &&
     run?.status !== "archived" &&
     (node.status === "running" || node.status === "awaiting_user");
   const isScript = def?.node_type === "script";
+  const iterations = node?.iterations?.length ?? 0;
+
+  // CORE-481: the Runs and the Path collapse to a rail on a wide screen.
+  const runsPanel = usePanelCollapse("runs");
+  const pathPanel = usePanelCollapse("path");
+  usePanelHotkeys(runsPanel.toggle, pathPanel.toggle);
+  // The two places of Approve, filled by the thread (`ChatApprove`).
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
+  const [pathSlot, setPathSlot] = useState<HTMLElement | null>(null);
+  const slots = useMemo(() => ({ head: headSlot, path: pathSlot }), [headSlot, pathSlot]);
 
   // On a phone the Runs and the Path are full-screen drawers (CORE-465); on a
   // wide screen the same zones are side columns and these states do nothing.
@@ -89,6 +103,7 @@ export default function ChatModePage({
   };
 
   return (
+    <ApproveSlotsContext.Provider value={slots}>
     <div className="chat-page" data-testid="chat-page">
       <ChatDrawer
         className="chat-page__runs"
@@ -97,6 +112,8 @@ export default function ChatModePage({
         open={drawer === "runs"}
         onClose={closeDrawer}
         onClick={onRunsClick}
+        collapsed={runsPanel.collapsed}
+        rail={runsRail}
       >
         {runsPane}
       </ChatDrawer>
@@ -120,38 +137,39 @@ export default function ChatModePage({
               title={STATUS_LABELS[node.status]}
             />
           )}
-          <div className="chat-page__title">
-            <span className="chat-page__node" data-testid="chat-node-name">
-              {def?.name || nodeId || run?.name || "Run"}
-            </span>
+          <nav className="chat-page__crumb" aria-label="Breadcrumb" data-testid="chat-breadcrumb">
             {run && (
-              <span className="chat-page__run" data-testid="chat-run-name">
-                {run.name || run.pipeline_name}
-                {(duration || cost) &&
-                  ` · ${[duration, cost].filter(Boolean).join(" · ")}`}
+              <span className="chat-page__crumb-pipe" title={`Pipeline: ${run.pipeline_name}`}>
+                {run.pipeline_name}
               </span>
             )}
             {run && nodeId && (
-              <span className="chat-page__crumb" data-testid="chat-breadcrumb">
-                {run.pipeline_name}
-                <ChevronRight size={12} aria-hidden="true" />
-                {def?.name || nodeId}
-              </span>
+              <>
+                <ChevronRight size={12} aria-hidden="true" className="chat-page__crumb-chev" />
+                <span className="chat-page__crumb-node" title={`Node: ${nodeName}`} data-testid="chat-node-name">
+                  {nodeName}
+                </span>
+                {node && iterations > 1 && (
+                  <span
+                    className="chat-page__crumb-iter"
+                    title={`Iteration ${node.iter} of ${iterations}`}
+                    data-testid="chat-node-iter"
+                  >
+                    {node.iter}/{iterations}
+                  </span>
+                )}
+              </>
             )}
-          </div>
-          {node && (
-            <span className="chat-page__status">
-              {STATUS_LABELS[node.status]}
-            </span>
-          )}
+          </nav>
+          <span ref={setHeadSlot} className="chat-page__approve-slot" />
           {run && node && !notStarted && !isScript && (
-            <Button
+            <IconButton
               icon={SquareTerminal}
+              label="Terminal"
+              description="Opens the canvas on this node"
               onClick={onOpenCanvas}
               data-testid="chat-open-terminal"
-            >
-              Terminal
-            </Button>
+            />
           )}
           <IconButton
             icon={Route}
@@ -162,7 +180,8 @@ export default function ChatModePage({
           />
           <IconButton
             icon={Workflow}
-            label="Open the whole pipeline"
+            label="Canvas view"
+            description="The whole pipeline"
             onClick={onOpenCanvas}
             data-testid="chat-open-canvas"
           />
@@ -184,7 +203,7 @@ export default function ChatModePage({
             key={`${run.run_id}/${nodeId}/${node.iter}`}
             run={run}
             node={node}
-            nodeName={def?.name || nodeId}
+            nodeName={nodeName || nodeId}
             onOpenCanvas={onOpenCanvas}
             onSelectNode={(id) => onSelectNode?.(id)}
           />
@@ -196,6 +215,17 @@ export default function ChatModePage({
         label="Path"
         open={drawer === "path"}
         onClose={closeDrawer}
+        collapsed={pathPanel.collapsed}
+        rail={
+          <PanelRail
+            side="right"
+            label="Path"
+            expandLabel="Expand the Path"
+            kbd="]"
+            onExpand={() => pathPanel.setCollapsed(false)}
+            testId="path-rail"
+          />
+        }
       >
         {run && nodeId && (
           <ChatPath
@@ -203,11 +233,13 @@ export default function ChatModePage({
             nodeId={nodeId}
             edges={edges}
             live={live}
-            onOpenCanvas={onOpenCanvas}
             onSelectNode={onSelectNode}
+            onCollapse={() => pathPanel.setCollapsed(true)}
+            approveSlot={setPathSlot}
           />
         )}
       </ChatDrawer>
     </div>
+    </ApproveSlotsContext.Provider>
   );
 }

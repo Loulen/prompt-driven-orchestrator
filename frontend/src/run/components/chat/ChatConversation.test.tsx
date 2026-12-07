@@ -177,11 +177,22 @@ describe("Approve", () => {
       awaiting: { cause: "completion_not_released", since: "2026-01-01T00:00:00Z" },
     } as Partial<NodeState>);
 
-  it("releases an interactive node that is ready", async () => {
+  it("releases an interactive node that is ready, from the Path", async () => {
     renderPage(ready());
     const button = await screen.findByTestId("chat-approve-btn");
+    expect(screen.getByTestId("chat-path-current")).toContainElement(button);
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
+    await waitFor(() => expect(markNodeDone).toHaveBeenCalledWith("r1", "b", 1));
+  });
+
+  it("is also a check in the head of the thread, the same action", async () => {
+    renderPage(ready());
+    const check = await screen.findByTestId("chat-approve-head-btn");
+    expect(check).toHaveAccessibleName("Approve");
+    expect(check.closest("header")).not.toBeNull();
+    await waitFor(() => expect(check).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(check);
     await waitFor(() => expect(markNodeDone).toHaveBeenCalledWith("r1", "b", 1));
   });
 
@@ -190,7 +201,8 @@ describe("Approve", () => {
     n.iterations = [{ iter: 1, status: "awaiting_user", started_at: null, completed_at: null, interactive: false }];
     renderPage(n);
     await screen.findByTestId("reply-box");
-    expect(screen.queryByTestId("chat-approve-row")).toBeNull();
+    expect(screen.queryByTestId("chat-approve")).toBeNull();
+    expect(screen.queryByTestId("chat-approve-head")).toBeNull();
   });
 });
 

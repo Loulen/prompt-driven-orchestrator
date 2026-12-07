@@ -476,3 +476,20 @@ describe("TabBar — editor tabs (Workbench)", () => {
     expect(target).not.toHaveAttribute("data-drop");
   });
 });
+
+describe("TabBar, the switch to the Mode Chat (CORE-481)", () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it("is on a Run's tab only, and keeps the choice on the device", async () => {
+    const { PAGE_MODE_STORAGE_KEY } = await import("../../lib/pageMode");
+    seed([tab("p"), tab("r", { scope: "run", runId: "r1" })], "p");
+    const { rerender } = render(<TabBar />);
+    expect(screen.queryByTestId("run-chat-mode")).toBeNull();
+    seed([tab("p"), tab("r", { scope: "run", runId: "r1" })], "r");
+    rerender(<TabBar />);
+    fireEvent.click(screen.getByRole("button", { name: "Chat view" }));
+    expect(localStorage.getItem(PAGE_MODE_STORAGE_KEY)).toBe("chat");
+  });
+});

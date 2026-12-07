@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
-import { BadgeCheck, Save } from "lucide-react";
+import { BadgeCheck, MessagesSquare, Save } from "lucide-react";
+import { usePageMode } from "../../hooks/usePageMode";
 import { useEditStore } from "../store/editStore";
 import { hasUnsavedWork, isTabLocked } from "../store/editState";
 import type { OpenPipeline } from "../store/editState";
@@ -14,7 +15,7 @@ import type { Project } from "../../workspace/model/project";
 import { PageTabActions, PageTabButtons } from "../../platform/components/PageTabs";
 import { useMountedPages } from "../../platform/store/mountedPages";
 import type { RunListEntry } from "../../shared/generated/RunListEntry";
-import { Button, Tooltip, usePending } from "../../shared/ui/kit";
+import { Button, IconButton, Tooltip, usePending } from "../../shared/ui/kit";
 import { RelativeDate } from "../../shared/ui/kit/RelativeDate";
 import { useOverflowing } from "../../hooks/useOverflowing";
 import { useActiveTabInView } from "../../hooks/useActiveTabInView";
@@ -28,7 +29,9 @@ import { useTabDrag } from "../../shared/ui/useTabDrag";
  * The tab bar of the centre, editor style: one tab per open Run, pipeline and
  * mounted page (the active one on the canvas colour, a ruby line on top),
  * scrolled sideways when they overflow, with a menu of them all; drag a tab to
- * reorder it. On the right, what the active tab offers: Validate and Save.
+ * reorder it. On the right, what the active tab offers: Validate and Save,
+ * and on a Run's tab the switch to its Mode Chat (CORE-481), at the end of
+ * the row like the Mode Chat's switch at the end of the thread's head.
  */
 export default function TabBar({
   projects = [],
@@ -64,6 +67,7 @@ export default function TabBar({
   const showPage = useMountedPages((s) => s.showPage);
   // The Validate modal of the active Pipeline tab (CONTEXT.md « Pipeline validé »).
   const [validateOpen, setValidateOpen] = useState(false);
+  const { setMode } = usePageMode();
 
   // Right-click context menu (#342): viewport coords so it doesn't drift when
   // the tab strip scrolls. Null = closed.
@@ -206,6 +210,15 @@ export default function TabBar({
                   {activeDraft ? "Save…" : "Save"}
                 </Button>
               </Tooltip>
+            )}
+            {activeTab?.runId != null && (
+              <IconButton
+                icon={MessagesSquare}
+                label="Chat view"
+                description="The conversation with the agent"
+                onClick={() => setMode("chat")}
+                data-testid="run-chat-mode"
+              />
             )}
           </>
         )}

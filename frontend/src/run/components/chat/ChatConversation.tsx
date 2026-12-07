@@ -14,7 +14,7 @@ import { Select } from "../../../shared/ui/kit";
 import NodeSection from "./NodeSection";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
-import ApproveButton from "../nodeDetail/ApproveButton";
+import ChatApprove from "./ChatApprove";
 import ConversationView from "../nodeDetail/conversation/ConversationView";
 import ReplyBox from "../nodeDetail/conversation/ReplyBox";
 import { InjectedActionsContext, type InjectedActions } from "./injected/InjectedActions";
@@ -26,7 +26,8 @@ import WorkingBar from "./WorkingBar";
 /**
  * The thread of the current node and what the Mode Chat lets a person do in it
  * (CORE-462): while the agent works, the « is working… » line with Interrupt;
- * its live artifacts as previews with Expand; Approve on an interactive node;
+ * its live artifacts as previews with Expand; Approve on an interactive node
+ * (in the head and the Path, `ChatApprove`);
  * the Réponse box with the options of a declared wait. The gestures are the
  * ones of the Mode Canvas (`useNodeRun`, the Rights asked once for the Run);
  * Retry, Start, Restart and Stop are not here.
@@ -164,21 +165,17 @@ export default function ChatConversation({
         </InjectedReplyContext.Provider>
       </div>
       {showApprove && (
-        <div className="chat-page__approve" data-testid="chat-approve-row">
-          <ApproveButton
-            node={node}
-            selectedIter={iter}
-            runStatus={runStatus}
-            outputs={gestures.outputsIter === iter ? gestures.outputs : null}
-            refused={refused}
-            markVerdict={gestures.markVerdict}
-            releaseVerdict={gestures.releaseVerdict}
-            markComplete={gestures.markComplete}
-            release={gestures.releaseCompletion}
-            size="md"
-            testIdBase="chat-approve"
-          />
-        </div>
+        <ChatApprove
+          node={node}
+          selectedIter={iter}
+          runStatus={runStatus}
+          outputs={gestures.outputsIter === iter ? gestures.outputs : null}
+          refused={refused}
+          markVerdict={gestures.markVerdict}
+          releaseVerdict={gestures.releaseVerdict}
+          markComplete={gestures.markComplete}
+          release={gestures.releaseCompletion}
+        />
       )}
       {recipient && recipientId && (
         <>

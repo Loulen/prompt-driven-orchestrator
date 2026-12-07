@@ -56,14 +56,18 @@ describe("chatPathOf", () => {
     ]);
   });
 
-  it("marks the forward exit likely and counts the loop on the one going back", () => {
-    expect(path.exits.map((x) => x.likely)).toEqual([true, false, false]);
+  it("counts the loop on the exit going back", () => {
     expect(path.exits.map((x) => x.loop)).toEqual([null, "2/5", null]);
   });
 
-  it("marks nothing likely once the node is no longer working", () => {
-    const done = chatPathOf(run({ impl: "completed", test: "completed", ship: "pending" }), "test", edges);
-    expect(done.exits.some((x) => x.likely)).toBe(false);
+  it("guesses no exit: nothing but the taken one and the loop counter", () => {
+    for (const x of path.exits) expect(Object.keys(x)).not.toContain("likely");
+    expect(path.exits.some((x) => x.taken)).toBe(false);
+  });
+
+  it("marks Start passed once the Run started", () => {
+    const fromStart = chatPathOf(run({ impl: "running" }), "impl", [edge("start", "impl")]);
+    expect(fromStart.previous).toEqual([{ id: "start", name: "Start", status: "completed" }]);
   });
 
   it("marks an exit taken once its target started", () => {

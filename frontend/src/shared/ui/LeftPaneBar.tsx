@@ -1,11 +1,13 @@
 import { useContext, type ReactNode } from "react";
 import { LeftTabsContext } from "./leftTabs";
 import { Tooltip } from "./kit";
+import { CollapseButton } from "./PanelRail";
 
 /**
  * The 32 px header of a pane of the left panel: the strip of tab icons, the
  * pane's title in capitals, then its actions (icon buttons) on the right.
  * Outside the left panel (a pane rendered alone), the title and the actions.
+ * Last, the button that collapses the left panel to its rail (CORE-481).
  */
 export default function LeftPaneBar({
   title,
@@ -56,7 +58,20 @@ export default function LeftPaneBar({
       <span className="d-caps sh-left-head__title" title={title}>
         {title}
       </span>
-      {children && <div className="sh-left-head__acts">{children}</div>}
+      {(children || tabs?.onCollapse) && (
+        <div className="sh-left-head__acts">
+          {children}
+          {tabs?.onCollapse && (
+            <CollapseButton
+              side="left"
+              label="Collapse the Runs list"
+              kbd="["
+              onCollapse={tabs.onCollapse}
+              testId="left-panel-collapse"
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

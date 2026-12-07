@@ -16,12 +16,25 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- The Run's page is tidied in both modes. The top bar no longer switches between Mode Chat and Mode
+  Canvas: the switch is an icon at the end of the Run's tab row (Mode Canvas, "Chat view") and at
+  the end of the thread's head (Mode Chat, "Canvas view"). The thread's head is one line: the
+  node's status, the breadcrumb pipeline › node, then icons (Approve as a check, Terminal, the
+  switch); the Run's name, duration and cost leave it. The Path reads as a small flow (previous,
+  current node with Approve at its foot, "Next · when it completes" with each condition as the
+  canvas's edge pill and a loop as a dashed card) and no longer guesses a "likely" exit. The Runs
+  list, the Path and the node's detail panel collapse to a rail from a button in their header, or
+  with `[` and `]`; the state is kept on the device. On a phone the drawers stay, with no collapse.
+
+## 2.125.0
+
 - In Mode Chat, an agent message can carry an interactive diagram: an `openui` block with an
   `Architecture` component (nested groups, nodes with status and badges, typed edges, a legend)
   that PDO lays out itself. A click on a part shows its detail, and "Ask about" fills the reply
   box with a sentence about that part, left unsent. Buttons zoom, reset and go full
   screen; the wheel zooms in full screen only. It scrolls sideways on a phone. New seams:
   `layoutArchitecture` and `askAboutText` in `run/model/`.
+
 ## 2.124.1
 
 - In Mode Chat, form fields are thumb-sized on a phone (53 px high, 16 px text) and the form takes the full width of its bubble.

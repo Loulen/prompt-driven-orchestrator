@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { nextSort, sortRows, type Cell, type TableSort } from "../../../model/tableSort";
+import { useComponentFrame } from "./frame";
 
 /** The injected table (T4 Sortable): a click on a header sorts, no filter. */
 export default function InjectedTable({
@@ -14,9 +15,11 @@ export default function InjectedTable({
 }) {
   const [sort, setSort] = useState<TableSort | null>(null);
   const shown = useMemo(() => sortRows(rows, sort), [rows, sort]);
+  // In the thread's frame, the frame's header says the caption.
+  const framed = useComponentFrame() !== null;
   return (
-    <figure className="inj-table" data-testid="injected-table">
-      {title && <figcaption className="inj-table__title">{title}</figcaption>}
+    <figure className="inj-table" data-framed={framed ? "" : undefined} data-testid="injected-table">
+      {title && !framed && <figcaption className="inj-table__title">{title}</figcaption>}
       <div className="inj-table__scroll">
         <table>
           <thead>

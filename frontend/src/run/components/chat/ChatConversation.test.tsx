@@ -158,15 +158,77 @@ describe("the agent at work", () => {
 });
 
 describe("options of a declared wait", () => {
-  it("a click on an option is the Réponse", async () => {
+  const waiting = () =>
+    node({
+      status: "awaiting_user",
+      awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z", message: "Which?", options: ["Staging", "Prod"] },
+    } as Partial<NodeState>);
+
+  it("are the answers the node proposes; a click fills the line, Enter sends it (CORE-482)", async () => {
+    renderPage(waiting());
+    const options = await screen.findByTestId("reply-options");
+    expect(options).toHaveTextContent("Tester proposes");
+    fireEvent.click(screen.getByTestId("reply-option-1"));
+    const input = within(screen.getByTestId("reply-box")).getByRole("textbox");
+    expect(input).toHaveValue("Prod");
+    expect(input).toHaveFocus();
+    expect(replyToNode).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "Prod"));
+  });
+
+  it("with several answers allowed, are checked then sent together, as in the node panel", async () => {
     renderPage(
       node({
         status: "awaiting_user",
-        awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z", message: "Which?", options: ["Staging", "Prod"] },
+        awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z", message: "Which?", options: ["Staging", "Prod"], multi: true },
       } as Partial<NodeState>),
     );
-    fireEvent.click(await screen.findByTestId("reply-option-1"));
-    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "Prod"));
+    fireEvent.click(await screen.findByTestId("reply-option-0"));
+    fireEvent.click(screen.getByTestId("reply-option-1"));
+    expect(within(screen.getByTestId("reply-box")).getByRole("textbox")).toHaveValue("");
+    fireEvent.click(screen.getByTestId("reply-options-send"));
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, expect.stringContaining("Staging")));
+  });
+
+  it("are absent when the node declared none", async () => {
+    renderPage(node({ status: "awaiting_user", awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z" } } as Partial<NodeState>));
+    await screen.findByTestId("reply-box");
+    expect(screen.queryByTestId("reply-options")).toBeNull();
+    expect(screen.getByTestId("reply-box")).toHaveAttribute("data-awaiting");
+  });
+});
+
+describe("the Réponse line (CORE-482)", () => {
+  it("sends on Enter and breaks the line on Shift+Enter, to the node named in it", async () => {
+    renderPage(node());
+    const box = await screen.findByTestId("reply-box");
+    expect(within(box).getByTestId("chat-recipient")).toHaveTextContent("To");
+    const input = within(box).getByRole("textbox");
+    expect(input).toHaveAttribute("placeholder", "Message Tester…");
+    fireEvent.change(input, { target: { value: "first line" } });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(replyToNode).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "first line"));
+    expect(screen.getByTestId("chat-reply-hint")).toHaveTextContent("Enter to send · Shift+Enter for a new line");
+    expect(screen.getByTestId("chat-reply-hint")).not.toHaveTextContent("to the agent");
+  });
+});
+
+describe("the roles of the thread (CORE-482)", () => {
+  it("tells the agent, the person, the tool calls and PDO's brief apart", async () => {
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go" },
+      { kind: "message", index: 1, speaker: "agent", text: "Looking" },
+      { kind: "tool", index: 2, name: "Bash", summary: "ls", status: "ok" },
+      { kind: "tool", index: 3, name: "Read", summary: "README.md", status: "ok" },
+      { kind: "message", index: 4, speaker: "prompt", text: "Stripe" },
+    ] as TranscriptEntry[];
+    renderPage(node());
+    expect(await screen.findByTestId("conversation-message-agent")).toHaveAttribute("data-from", "agent");
+    expect(screen.getByTestId("conversation-message-human")).toHaveAttribute("data-from", "human");
+    expect(screen.getByTestId("conversation-activity")).toHaveTextContent("2 actions· Bash ls, Read README.md");
   });
 });
 
@@ -213,6 +275,22 @@ describe("the live artifact", () => {
     expect(await within(preview).findByTestId("injected-table")).toBeInTheDocument();
     expect(within(preview).getByTestId("chat-live-component")).toBeInTheDocument();
     expect(preview.querySelector("header")).not.toHaveTextContent(/injected|graph/i);
+  });
+
+  it("frames a component's artifact once: kind, caption, file, live and time in the header (CORE-482)", async () => {
+    artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
+    live = [artifact({ name: "results", files: [{ path: "b/iter-1/live/results.md", exists: true, size: 10, frontmatter: null }] })];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    const table = await within(preview).findByTestId("injected-table");
+    await waitFor(() => expect(preview).toHaveAttribute("data-kind", "Table"));
+    const head = preview.querySelector("header")!;
+    expect(within(head).getByTestId("chat-frame-title")).toHaveTextContent("Results");
+    expect(head).toHaveTextContent("live/results.md");
+    expect(head).toHaveTextContent(/\d\d:\d\d/);
+    expect(table).toHaveAttribute("data-framed");
+    expect(within(preview).getAllByText("Results")).toHaveLength(1);
+    expect(table.closest(".ri-cv__msg")).toBeNull();
   });
 
   it("shows nothing for an artifact not produced yet", async () => {

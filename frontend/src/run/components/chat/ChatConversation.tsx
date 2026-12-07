@@ -11,7 +11,9 @@ import { approveShown } from "../../model/approve";
 import { proposedAnswers, replyAwaited } from "../../model/reply";
 import { liveSessionNodes, nodeTone, parallelNodes, replyRecipient } from "../../model/chatNode";
 import { Select } from "../../../shared/ui/kit";
-import NodeSection from "./NodeSection";
+import NodeSection, { NodeFeedSource } from "./NodeSection";
+import type { ThreadItem } from "../../model/conversation";
+import type { NodeFeed } from "../../model/threadInterleave";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
 import ApproveButton from "../nodeDetail/ApproveButton";
@@ -27,7 +29,8 @@ import WorkingBar from "./WorkingBar";
  * The thread of the current node and what the Mode Chat lets a person do in it
  * (CORE-462): while the agent works, the « is working… » line with Interrupt;
  * its live artifacts as previews with Expand; Approve on an interactive node;
- * the Réponse box with the options of a declared wait. The gestures are the
+ * the Réponse box with the options of a declared wait. The nodes running
+ * alongside slot their rows in the thread at their time (CORE-482). The gestures are the
  * ones of the Mode Canvas (`useNodeRun`, the Rights asked once for the Run);
  * Retry, Start, Restart and Stop are not here.
  */
@@ -82,6 +85,35 @@ export default function ChatConversation({
   // or the one chosen in the selector (CORE-464).
   const recipients = useMemo(() => liveSessionNodes(run), [run]);
   const parallel = useMemo(() => parallelNodes(run, nodeId), [run, nodeId]);
+  // The rows of the nodes running alongside, slotted in the thread at their time (CORE-482).
+  const [feedItems, setFeedItems] = useState<Record<string, ThreadItem[]>>({});
+  const onFeedItems = useCallback(
+    (id: string, items: ThreadItem[]) => setFeedItems((f) => (f[id] === items ? f : { ...f, [id]: items })),
+    [],
+  );
+  const feeds = useMemo<NodeFeed[]>(
+    () => parallel.map((p) => ({ nodeId: p.id, items: feedItems[p.id] ?? [] })),
+    [parallel, feedItems],
+  );
+  const renderFeed = useCallback(
+    (id: string, items: ThreadItem[], key: string) => {
+      const state = run.nodes[id];
+      const name = parallel.find((p) => p.id === id)?.name ?? id;
+      return state ? (
+        <NodeSection
+          key={key}
+          runId={run.run_id}
+          node={state}
+          name={name}
+          tone={nodeTone(run, id)}
+          items={items}
+          onOpen={onSelectNode}
+        />
+      ) : null;
+    },
+    [run, parallel, onSelectNode],
+  );
+  const parallelRows = useMemo(() => ({ feeds, renderFeed }), [feeds, renderFeed]);
   const [chosen, setChosen] = useState<string | null>(null);
   const recipientId = replyRecipient(recipients, nodeId, chosen);
   const recipient = recipientId ? (run.nodes[recipientId] ?? null) : null;
@@ -125,6 +157,7 @@ export default function ChatConversation({
           onUnreadable={() => {}}
           onOpenTerminal={onOpenCanvas}
           injected
+          parallel={parallelRows}
           renderTail={({ action, since }) => (
             <>
               {previews.map((artifact) => (
@@ -135,19 +168,6 @@ export default function ChatConversation({
                   onExpand={setExpanded}
                 />
               ))}
-              {parallel.map((p) => {
-                const state = run.nodes[p.id];
-                return state ? (
-                  <NodeSection
-                    key={p.id}
-                    runId={run.run_id}
-                    node={state}
-                    name={p.name}
-                    tone={nodeTone(run, p.id)}
-                    onOpen={onSelectNode}
-                  />
-                ) : null;
-              })}
               {working && (
                 <WorkingBar
                   name={nodeName}
@@ -162,6 +182,10 @@ export default function ChatConversation({
           )}
         />
         </InjectedReplyContext.Provider>
+        {parallel.map((p) => {
+          const state = run.nodes[p.id];
+          return state ? <NodeFeedSource key={`${p.id}/${state.iter}`} runId={run.run_id} node={state} onItems={onFeedItems} /> : null;
+        })}
       </div>
       {showApprove && (
         <div className="chat-page__approve" data-testid="chat-approve-row">
@@ -182,18 +206,6 @@ export default function ChatConversation({
       )}
       {recipient && recipientId && (
         <>
-          {(recipients.length > 1 || recipientId !== nodeId) && (
-            <div className="chat-recipient" data-testid="chat-recipient">
-              <span>To</span>
-              <Select
-                size="sm"
-                label="Send the reply to"
-                value={recipientId}
-                onChange={setChosen}
-                options={recipients.map((r) => ({ value: r.id, label: r.name }))}
-              />
-            </div>
-          )}
           <ReplyBox
             // Not keyed by the recipient: what is typed stays when the person changes it.
             key={run.run_id}
@@ -203,9 +215,24 @@ export default function ChatConversation({
             awaiting={replyAwaited(recipient)}
             proposed={proposedAnswers(recipient)}
             prefill={prefill}
+            line={{
+              name: recipients.find((r) => r.id === recipientId)?.name ?? recipientId,
+              leading: (
+                <div className="chat-recipient" data-testid="chat-recipient">
+                  <span>To</span>
+                  <Select
+                    size="sm"
+                    label="Send the reply to"
+                    value={recipientId}
+                    onChange={setChosen}
+                    options={recipients.map((r) => ({ value: r.id, label: r.name }))}
+                  />
+                </div>
+              ),
+            }}
           />
           <p className="chat-page__hint" data-testid="chat-reply-hint">
-            Ctrl+Enter to send · Enter for a new line · to the agent
+            Enter to send · Shift+Enter for a new line
           </p>
         </>
       )}

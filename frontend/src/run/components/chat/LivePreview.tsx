@@ -1,20 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Markdown from "react-markdown";
-import { Maximize2 } from "lucide-react";
-import { Button } from "../../../shared/ui/kit";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../shared/markdown/plugins";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import { fetchArtifact } from "../../api/artifacts";
 import { stripFrontmatter } from "../../model/frontmatter";
-import { producedFiles } from "../../model/chatWork";
-import { hasInjectedBlock } from "../../model/injectedBlocks";
+import { liveFileLabel, producedFiles, writtenAt } from "../../model/chatWork";
+import { splitInjectedBlocks } from "../../model/injectedBlocks";
+import ComponentFrame from "./ComponentFrame";
+import { blockHead, injectedLibrary } from "./injected/catalog";
 import MessageBody from "./injected/MessageBody";
+import { Renderer } from "@openuidev/react-lang";
 
 /**
- * A live artifact in the thread (design A2 « Inline preview », CORE-462): the
- * artifact itself, cut, under a header with its name, a « live » mark and
- * Expand, which opens the enlarged panel. Only a markdown artifact shows its
- * text; any other type shows its header, Expand reaching the rest.
+ * A live artifact in the thread (CORE-462, single frame CORE-482): one frame
+ * whose header holds the kind, the caption, the file, a « live » mark and the
+ * time of the write, then Expand, which opens the enlarged panel. An artifact
+ * that is one component of the catalogue shows it whole, its tools in the
+ * header and no frame of its own; any other markdown shows its text, cut; any
+ * other type shows its header, Expand reaching the rest.
  */
 export default function LivePreview({
   runId,
@@ -28,34 +31,44 @@ export default function LivePreview({
   const file = producedFiles(artifact)[0];
   const markdown = artifact.port_type === "markdown" && !!file;
   const text = useArtifactText(runId, markdown ? file.path : null, artifact.updated_at);
+  const body = text === null ? null : stripFrontmatter(text);
+  const segments = useMemo(() => (body === null ? [] : splitInjectedBlocks(body)), [body]);
+  // A component alone in its file: the frame is the component's.
+  const only = segments.length === 1 && segments[0].kind === "block" ? segments[0].source : null;
+  const head = useMemo(() => (only ? blockHead(only) : null), [only]);
+  const anyBlock = segments.some((s) => s.kind === "block");
   return (
-    <section className="chat-art" data-testid="chat-live-preview" data-live={artifact.name} aria-label={artifact.name}>
-      <header className="chat-art__head">
-        <span className="chat-art__name">{artifact.name}</span>
-        <span className="chat-art__live" data-testid="chat-live-mark">
-          live
-        </span>
-        <span className="chat-art__sp" />
-        <Button size="sm" icon={Maximize2} onClick={() => onExpand(artifact)} data-testid="chat-live-expand">
-          Expand
-        </Button>
-      </header>
+    <ComponentFrame
+      kind={head?.kind}
+      title={head?.title ?? artifact.name}
+      file={file ? liveFileLabel(file.path) : undefined}
+      live
+      time={writtenAt(artifact.updated_at)}
+      onExpand={() => onExpand(artifact)}
+      cut={!head}
+      testId="chat-live-preview"
+      dataLive={artifact.name}
+    >
       {markdown && (
-        <div className="chat-art__body artifact-markdown" data-testid="chat-live-body">
-          {text !== null &&
-            (hasInjectedBlock(text) ? (
-              // CORE-467: a live artifact of a component, rendered by the catalogue.
+        <div className="artifact-markdown" data-testid="chat-live-body">
+          {body !== null &&
+            (head && only ? (
               <div data-testid="chat-live-component">
-                <MessageBody text={stripFrontmatter(text)} textClassName="artifact-markdown" />
+                <Renderer response={only} library={injectedLibrary} />
+              </div>
+            ) : anyBlock ? (
+              // CORE-467: a live artifact of components and text, rendered by the catalogue.
+              <div data-testid="chat-live-component">
+                <MessageBody text={body} textClassName="artifact-markdown" />
               </div>
             ) : (
               <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
-                {stripFrontmatter(text)}
+                {body}
               </Markdown>
             ))}
         </div>
       )}
-    </section>
+    </ComponentFrame>
   );
 }
 

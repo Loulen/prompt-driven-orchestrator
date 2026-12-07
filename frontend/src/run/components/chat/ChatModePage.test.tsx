@@ -232,7 +232,7 @@ describe("ChatModePage", () => {
     fireEvent.click(screen.getByTestId("chat-open-terminal"));
     expect(onOpenCanvas).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("chat-reply-hint")).toHaveTextContent(
-      "Ctrl+Enter to send",
+      "Enter to send · Shift+Enter for a new line",
     );
   });
 

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Check as CheckIcon } from "lucide-react";
 import { Button, Checkbox, TextArea, TextInput } from "../../../../shared/ui/kit";
 import { formErrors, formReplyText, type FormField, type FormValues } from "../../../model/formReply";
 import { useInjectedReply } from "./replyContext";
+import { useComponentFrame } from "./frame";
 
 /**
  * The injected form (Fo2 Inline row): one row per field, a « Comment ▾ » that
@@ -28,6 +29,7 @@ export default function InjectedForm({
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const locked = sent || answered;
+  const framed = useComponentFrame() !== null;
 
   const set = (name: string, value: FormValues[string]) => {
     setValues((v) => ({ ...v, [name]: value }));
@@ -55,8 +57,8 @@ export default function InjectedForm({
   };
 
   return (
-    <form className="inj-form" data-testid="injected-form" data-state={locked ? "sent" : undefined} onSubmit={(e) => void submit(e)} noValidate>
-      {title && <div className="inj-form__title">{title}</div>}
+    <form className="inj-form" data-framed={framed ? "" : undefined} data-testid="injected-form" data-state={locked ? "sent" : undefined} onSubmit={(e) => void submit(e)} noValidate>
+      {title && !framed && <div className="inj-form__title">{title}</div>}
       <fieldset className="inj-form__fields" disabled={locked || busy}>
         {fields.map((f) => (
           <FieldRow key={f.name} field={f} value={values[f.name]} error={flagged[f.name]} onChange={(v) => set(f.name, v)} />
@@ -90,7 +92,7 @@ export default function InjectedForm({
         </Button>
         {locked ? (
           <span className="inj-form__done" role="status" data-testid="injected-form-sent">
-            <CheckIcon size={14} aria-hidden /> Sent
+            <CheckIcon size={14} aria-hidden /> Sent as your reply
           </span>
         ) : (
           <Button

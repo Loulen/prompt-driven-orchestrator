@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  sendsReply,
   pickedReply,
   proposedAnswers,
   REPLY_SENT,
@@ -80,5 +81,29 @@ describe("pickedReply / sendPickedLabel", () => {
   it("counts the picks on the button", () => {
     expect(sendPickedLabel(0)).toBe("Send selection");
     expect(sendPickedLabel(2)).toBe("Send 2 selected");
+  });
+});
+
+describe("sendsReply (CORE-482)", () => {
+  const k = (over: Partial<Parameters<typeof sendsReply>[0]> = {}) => ({
+    key: "Enter",
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    isComposing: false,
+    ...over,
+  });
+  it("sends on Enter in the Mode Chat's line, breaks the line on Shift+Enter", () => {
+    expect(sendsReply(k(), true)).toBe(true);
+    expect(sendsReply(k({ shiftKey: true }), true)).toBe(false);
+  });
+  it("keeps Enter a line break elsewhere, Ctrl/⌘+Enter sending everywhere", () => {
+    expect(sendsReply(k(), false)).toBe(false);
+    expect(sendsReply(k({ ctrlKey: true }), false)).toBe(true);
+    expect(sendsReply(k({ metaKey: true }), true)).toBe(true);
+  });
+  it("sends nothing while an input method composes, nor on another key", () => {
+    expect(sendsReply(k({ isComposing: true }), true)).toBe(false);
+    expect(sendsReply(k({ key: "a" }), true)).toBe(false);
   });
 });

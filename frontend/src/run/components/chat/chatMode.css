@@ -318,32 +318,72 @@
     margin: 0;
     color: var(--color-st-failed);
   }
+  /*
+   * The one frame of a thing posed in the thread (CORE-482): a component or a
+   * live artifact, at the thread's width. Its header holds the kind, the
+   * caption, the file, « live », the time, the component's tools and Expand;
+   * what is inside draws no frame of its own.
+   */
   .chat-art {
-    max-width: 560px;
+    min-width: 0;
     overflow: hidden;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-pop);
+    background: var(--surface-0);
   }
   .chat-art__head {
     display: flex;
     align-items: center;
-    gap: var(--g-2);
-    padding: var(--g-1) var(--g-2);
+    gap: var(--g-3);
+    min-width: 0;
+    padding: var(--g-2) var(--g-4);
     border-bottom: 1px solid var(--line);
-    background: var(--surface-2);
+    background: var(--surface-1);
     font-size: var(--fs-sm);
   }
+  .chat-art__icon {
+    flex: none;
+    color: var(--text-2);
+  }
   .chat-art__name {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-art__file {
+    flex: 0 2 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .chat-art__sp {
     flex: 1;
   }
+  .chat-art__time {
+    flex: none;
+    color: var(--text-3);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
+  }
+  .chat-art__tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--g-1);
+  }
+  .chat-art__tools:empty {
+    display: none;
+  }
   .chat-art__live {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: var(--g-1);
     color: var(--color-st-running);
@@ -359,13 +399,15 @@
   }
   .chat-art__body {
     position: relative;
+    min-width: 0;
+    font-size: var(--fs-sm);
+  }
+  .chat-art__body[data-cut] {
     max-height: 150px;
     overflow: hidden;
     padding: var(--g-2) var(--pad-x);
-    background: var(--surface-0);
-    font-size: var(--fs-sm);
   }
-  .chat-art__body::after {
+  .chat-art__body[data-cut]::after {
     position: absolute;
     right: 0;
     bottom: 0;
@@ -373,6 +415,24 @@
     height: 46px;
     background: linear-gradient(transparent, var(--surface-0));
     content: "";
+  }
+  .chat-art__body:not([data-cut]) > .artifact-markdown {
+    padding: 0;
+  }
+  /* What sits in the frame draws no frame of its own: one frame only. */
+  .chat-art .inj-table,
+  .chat-art .inj-chart,
+  .chat-art .inj-form,
+  .chat-art .inj-arch {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .chat-art .inj-arch[data-full] {
+    background: var(--surface-0);
   }
 
   /*
@@ -483,22 +543,25 @@
   .chat-node__sep {
     display: flex;
     align-items: center;
-    gap: var(--g-2);
-    padding: var(--g-1) 0;
+    align-self: flex-start;
+    gap: var(--g-1);
+    padding: var(--g-1) 0 0;
     border: 0;
-    border-bottom: 1px solid color-mix(in oklab, var(--node-tone) 45%, var(--line));
     background: none;
     color: var(--text-2);
     font-size: var(--fs-xs);
     cursor: pointer;
     text-align: left;
   }
-  .chat-node__sep:hover { color: var(--text); }
-  .chat-node__name { color: var(--text); font-weight: 600; }
-  .chat-node__state { margin-left: auto; color: var(--text-3); }
-  .chat-node .ri-cv__msg[data-from="agent"] {
-    background: color-mix(in oklab, var(--node-tone) 22%, transparent);
+  .chat-node__sep:hover .chat-node__name { text-decoration: underline; }
+  .chat-node__dot {
+    flex: none;
+    width: var(--g-4);
+    height: var(--g-4);
+    border-radius: var(--radius-ui);
+    background: var(--node-tone);
   }
+  .chat-node__name { color: var(--text); font-weight: 600; }
 
   .chat-recipient {
     display: flex;
@@ -523,9 +586,87 @@
   }
 }
 
-/* Unlayered on purpose: `.ri-cv__msg` sets its border outside any layer, which
- * would beat the same rule inside `@layer components`. */
+/*
+ * The bubbles of the thread (CORE-482): the agent's neutral on the left, a
+ * person's tinted primary on the right, another node's tinted by its colour.
+ * Unlayered on purpose: `.ri-cv__msg` is set outside any layer, which would
+ * beat the same rule inside `@layer components`.
+ */
+.chat-page .ri-cv__msg {
+  max-width: 85%;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pop);
+}
+.chat-page .ri-cv__msg[data-from="agent"] {
+  background: var(--surface-2);
+}
+.chat-page .ri-cv__msg[data-from="human"] {
+  border-color: color-mix(in oklab, var(--primary) 45%, var(--line));
+  background: color-mix(in oklab, var(--primary) 18%, var(--surface-0));
+}
+.chat-page .ri-cv__act,
+.chat-page .ri-cv__brief {
+  border: 0;
+}
 .chat-node .ri-cv__msg[data-from="agent"] {
-  border-color: color-mix(in oklab, var(--node-tone) 55%, var(--line));
-  border-inline-start: 3px solid var(--node-tone);
+  background: color-mix(in oklab, var(--node-tone) 20%, var(--surface-0));
+}
+
+/* Unlayered too, for the same reason: they refine rules of `inspector.css`. */
+/* The thread's roles (CORE-482): tool calls and PDO's brief read as quiet lines. */
+.chat-page .ri-cv__actline,
+.chat-page .ri-cv__briefline {
+  gap: var(--g-2);
+  padding: var(--g-1) var(--g-2);
+  font-size: var(--fs-xs);
+}
+.chat-page .ri-cv__actlead {
+  flex: none;
+  color: var(--text-2);
+}
+.chat-page .ri-cv__actsum {
+  color: var(--text-3);
+  font-family: var(--font-code);
+}
+.chat-page .ri-cv__actline > svg:last-child {
+  margin-left: auto;
+}
+
+/* The Réponse as one line (CORE-482): recipient, a field that grows, the send icon. Mode Chat only. */
+.chat-page .ri-reply[data-line] .ri-reply__row {
+  align-items: flex-end;
+  gap: var(--g-2);
+}
+.chat-page .ri-reply[data-line] .chat-recipient {
+  padding: 0;
+  align-self: flex-end;
+  min-height: var(--h-control);
+}
+.chat-page .ri-reply[data-line] .ri-reply__input {
+  min-height: var(--h-control);
+  resize: none;
+  overflow-y: auto;
+}
+.chat-page .ri-reply .ri-reply__send {
+  flex: none;
+  width: var(--h-control);
+  height: var(--h-control);
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+.chat-page .ri-reply .ri-reply__send:hover {
+  background: var(--primary-hi);
+}
+.chat-page .ri-reply .ri-reply__send[aria-disabled="true"] {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.chat-page .ri-reply__proposes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-1);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
 }

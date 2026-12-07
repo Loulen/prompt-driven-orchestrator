@@ -95,9 +95,18 @@
     background: var(--surface-0);
     overflow: hidden;
   }
-  .inj-chart__title {
-    padding: var(--g-2) var(--pad-x);
+  .inj-chart__bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--g-2);
+    padding: var(--g-1) var(--pad-x);
     border-bottom: 1px solid var(--line);
+  }
+  .inj-chart__bar[hidden] { display: none; }
+  .inj-chart__title {
+    flex: 1;
+    min-width: 0;
     font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--text);

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, CircleCheck, CircleX, LoaderCircle } from "lucide-react";
-import { activityLead, activityState, type ToolEntry } from "../../../model/conversation";
+import { activityCount, activityDigest, activityLead, activityState, type ToolEntry } from "../../../model/conversation";
 import ToolCallRow from "../transcript/ToolCallRow";
 
 const STATE_ICON = { running: LoaderCircle, error: CircleX, done: CircleCheck } as const;
@@ -16,12 +16,15 @@ export default function ActivityRow({
   iter,
   tools,
   live,
+  digest = false,
 }: {
   runId: string;
   nodeId: string;
   iter: number;
   tools: ToolEntry[];
   live: boolean;
+  /** Mode Chat (CORE-482): « ✓ 3 actions · Bash ls, Read a.md », every call named on one quiet line. */
+  digest?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const state = activityState(tools, live);
@@ -32,11 +35,22 @@ export default function ActivityRow({
     <div className="ri-cv__act" data-testid="conversation-activity" data-state={state}>
       <button type="button" className="ri-cv__actline" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon size={14} strokeWidth={1.75} className={state === "running" ? "d-spin ri-cv__acticon" : "ri-cv__acticon"} aria-hidden />
-        <span className="ri-cv__actname">{lead.name}</span>
-        <span className="ri-cv__actsum" title={lead.summary}>
-          {lead.summary ? `· ${lead.summary}` : ""}
-        </span>
-        {tools.length > 1 && (
+        {digest ? (
+          <>
+            <span className="ri-cv__actlead">{activityCount(tools.length)}</span>
+            <span className="ri-cv__actsum" title={activityDigest(tools)}>
+              · {activityDigest(tools)}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="ri-cv__actname">{lead.name}</span>
+            <span className="ri-cv__actsum" title={lead.summary}>
+              {lead.summary ? `· ${lead.summary}` : ""}
+            </span>
+          </>
+        )}
+        {!digest && tools.length > 1 && (
           <span className="ri-cv__actn" data-testid="conversation-activity-more">
             +{tools.length - 1}
           </span>

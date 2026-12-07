@@ -8,6 +8,7 @@ import { usePinToEnd } from "../../../../hooks/usePinToBottom";
 import { brandName } from "../../../../shared/ui/brand/brand";
 import { formAnswered, needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
 import { olderRemaining } from "../../../model/transcript";
+import { interleave, type NodeFeed } from "../../../model/threadInterleave";
 import { currentAction, workingSince, type CurrentAction } from "../../../model/chatWork";
 import { useTranscript } from "../../../store/useTranscript";
 import ActivityRow from "./ActivityRow";
@@ -37,6 +38,14 @@ interface ConversationViewProps {
   renderTail?: (tail: ThreadTail) => ReactNode;
   /** Mode Chat: an agent message may carry injected components (CORE-466). */
   injected?: boolean;
+  /**
+   * Mode Chat: the nodes running alongside (CORE-482). Their rows slot in at
+   * their time; `renderFeed` draws one run of rows of one node.
+   */
+  parallel?: {
+    feeds: readonly NodeFeed[];
+    renderFeed: (nodeId: string, items: ThreadItem[], key: string) => ReactNode;
+  };
 }
 
 /** What the thread tells its tail: the transcript read so far. */
@@ -60,7 +69,7 @@ export default function ConversationView(props: ConversationViewProps) {
   return <Thread key={`${props.runId}/${props.node.node_id}/${props.iter}`} {...props} />;
 }
 
-function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected }: ConversationViewProps) {
+function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected, parallel }: ConversationViewProps) {
   const nodeId = node.node_id;
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
@@ -68,6 +77,12 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
   const { pinnedRef, handleScroll } = usePinToEnd(scrollRef, nodeId, iter, "bottom");
   const older = olderRemaining(view);
   const items = useMemo(() => threadItems(view.entries, older === 0), [view.entries, older]);
+  const feeds = parallel?.feeds;
+  const rows = useMemo(
+    () => (feeds && feeds.length > 0 ? interleave(items, feeds) : items.map((item) => ({ kind: "own" as const, item }))),
+    [items, feeds],
+  );
+  const position = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items]);
   const last = view.entries[view.entries.length - 1];
   // The last entry must be the transcript's last to tell what the agent is blocked on.
   const showTerminalCard = needsTerminal(node, iter, last && last.index === view.total - 1 ? last : undefined);
@@ -147,20 +162,28 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
               </div>
             )
           )}
-          {items.map((item, at) => (
-            <ThreadRow
-              key={item.key}
-              item={item}
-              runId={runId}
-              nodeId={nodeId}
-              iter={iter}
-              live={live}
-              node={node}
-              onOpenTerminal={onOpenTerminal}
-              injected={injected}
-              formAnswered={injected && item.kind === "message" && item.from === "agent" ? formAnswered(items, at) : false}
-            />
-          ))}
+          {rows.map((row) => {
+            if (row.kind === "node") return parallel?.renderFeed(row.nodeId, row.items, row.key);
+            const { item } = row;
+            return (
+              <ThreadRow
+                key={item.key}
+                item={item}
+                runId={runId}
+                nodeId={nodeId}
+                iter={iter}
+                live={live}
+                node={node}
+                onOpenTerminal={onOpenTerminal}
+                injected={injected}
+                formAnswered={
+                  injected && item.kind === "message" && item.from === "agent"
+                    ? formAnswered(items, position.get(item.key) ?? 0)
+                    : false
+                }
+              />
+            );
+          })}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
           {renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null) })}
         </div>
@@ -208,7 +231,7 @@ export function ThreadRow({
     case "brief":
       return <BriefRow text={item.text} />;
     case "activity":
-      return <ActivityRow runId={runId} nodeId={nodeId} iter={iter} tools={item.tools} live={live} />;
+      return <ActivityRow runId={runId} nodeId={nodeId} iter={iter} tools={item.tools} live={live} digest={injected} />;
     case "runtime":
       return (
         <div className="ri-cv__pdo" data-testid="conversation-runtime" title={item.text}>
@@ -222,17 +245,15 @@ export function ThreadRow({
         </div>
       );
     case "message":
+      // Mode Chat: the message's text in bubbles, each component in its own frame beside them (CORE-482).
+      if (injected && item.from === "agent") return <MessageBody text={item.text} answered={answered} bubbles />;
       return (
         <article className="ri-cv__msg" data-from={item.from} data-testid={`conversation-message-${item.from}`}>
-          {injected && item.from === "agent" ? (
-            <MessageBody text={item.text} answered={answered} />
-          ) : (
-            <div className="artifact-markdown ri-cv__md">
-              <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
-                {item.text}
-              </Markdown>
-            </div>
-          )}
+          <div className="artifact-markdown ri-cv__md">
+            <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+              {item.text}
+            </Markdown>
+          </div>
         </article>
       );
   }

@@ -87,3 +87,24 @@ export function sendPickedLabel(count: number): string {
 
 /** Why « Send selection » is greyed while nothing is checked (ADR-0099). */
 export const PICK_EMPTY_REASON = "Check at least one answer first";
+
+/** A key press in the Réponse box, as far as sending goes. */
+export interface ReplyKey {
+  key: string;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  /** An input method is composing (the Enter confirms a character, it sends nothing). */
+  isComposing: boolean;
+}
+
+/**
+ * Whether the key sends the Réponse. Ctrl/⌘+Enter always does. In the Mode
+ * Chat's line (`enterSends`, CORE-482), Enter alone sends and Shift+Enter is a
+ * line break; elsewhere Enter is a line break.
+ */
+export function sendsReply(k: ReplyKey, enterSends: boolean): boolean {
+  if (k.key !== "Enter" || k.isComposing) return false;
+  if (k.ctrlKey || k.metaKey) return true;
+  return enterSends && !k.shiftKey;
+}

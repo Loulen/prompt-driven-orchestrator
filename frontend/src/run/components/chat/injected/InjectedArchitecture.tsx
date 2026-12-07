@@ -11,6 +11,8 @@ import {
   type PlacedNode,
 } from "../../../model/architectureLayout";
 import { useInjectedActions } from "./InjectedActions";
+import { useComponentFrame } from "./frame";
+import { FrameTools } from "./FrameTools";
 
 const STATUS_LABEL = { exists: "exists", new: "to build", adapt: "to adapt", event: "event", external: "external" } as const;
 const KINDS: { kind: EdgeKind; label: string }[] = [
@@ -52,6 +54,7 @@ export default function InjectedArchitecture({
   const wide = useMemo(() => layoutArchitecture({ nodes, edges, groups }), [nodes, edges, groups]);
   const tall = useMemo(() => layoutArchitecture({ nodes, edges, groups, direction: "TB" }), [nodes, edges, groups]);
   const actions = useInjectedActions();
+  const frame = useComponentFrame();
   const [selected, setSelected] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const [zoom, setZoom] = useState<number | null>(null); // null: the fitted view
@@ -102,23 +105,38 @@ export default function InjectedArchitecture({
   const used = KINDS.filter((x) => layout.edges.some((e) => e.kind === x.kind));
   const statuses = [...new Set(layout.nodes.map((n) => n.spec.status).filter((s): s is NonNullable<typeof s> => !!s))];
 
+  // In the thread's frame, the zoom tools sit in its header (CORE-482); full screen brings its own bar.
+  const toolsInHeader = frame !== null && !full;
+  const tools = (
+    <div className="inj-arch__tools" role="toolbar" aria-label="Diagram zoom">
+      <IconButton icon={ZoomIn} label="Zoom in" size="sm" onClick={() => setZoom(clamp(k * STEP))} disabledReason={k >= MAX_K ? "Largest zoom reached." : undefined} data-testid="arch-zoom-in" />
+      <IconButton icon={ZoomOut} label="Zoom out" size="sm" onClick={() => setZoom(clamp(k / STEP))} disabledReason={k <= MIN_K ? "Smallest zoom reached." : undefined} data-testid="arch-zoom-out" />
+      <IconButton icon={RotateCcw} label="Reset" size="sm" onClick={() => setZoom(null)} disabledReason={zoom === null ? "The diagram is at its starting view." : undefined} data-testid="arch-reset" />
+      <IconButton
+        icon={full ? Minimize2 : Maximize2}
+        label={full ? "Exit full screen" : "Full screen"}
+        size="sm"
+        onClick={() => setFull((f) => !f)}
+        data-testid="arch-fullscreen"
+      />
+    </div>
+  );
+
   return (
-    <figure className="inj-arch" data-full={full ? "" : undefined} data-testid="injected-architecture">
-      <div className="inj-arch__bar">
-        {title && <figcaption className="inj-arch__title">{title}</figcaption>}
-        <div className="inj-arch__tools" role="toolbar" aria-label="Diagram zoom">
-          <IconButton icon={ZoomIn} label="Zoom in" size="sm" onClick={() => setZoom(clamp(k * STEP))} disabledReason={k >= MAX_K ? "Largest zoom reached." : undefined} data-testid="arch-zoom-in" />
-          <IconButton icon={ZoomOut} label="Zoom out" size="sm" onClick={() => setZoom(clamp(k / STEP))} disabledReason={k <= MIN_K ? "Smallest zoom reached." : undefined} data-testid="arch-zoom-out" />
-          <IconButton icon={RotateCcw} label="Reset" size="sm" onClick={() => setZoom(null)} disabledReason={zoom === null ? "The diagram is at its starting view." : undefined} data-testid="arch-reset" />
-          <IconButton
-            icon={full ? Minimize2 : Maximize2}
-            label={full ? "Exit full screen" : "Full screen"}
-            size="sm"
-            onClick={() => setFull((f) => !f)}
-            data-testid="arch-fullscreen"
-          />
+    <figure
+      className="inj-arch"
+      data-full={full ? "" : undefined}
+      data-framed={frame !== null ? "" : undefined}
+      data-testid="injected-architecture"
+    >
+      {toolsInHeader ? (
+        <FrameTools>{tools}</FrameTools>
+      ) : (
+        <div className="inj-arch__bar">
+          {title && <figcaption className="inj-arch__title">{title}</figcaption>}
+          {tools}
         </div>
-      </div>
+      )}
       <div ref={viewport} className="inj-arch__viewport" data-testid="arch-viewport">
         <div className="inj-arch__sizer" style={{ width: layout.width * k, height: layout.height * k }}>
           <div className="inj-arch__stage" style={{ width: layout.width, height: layout.height, transform: `scale(${k})` }} data-zoom={k} data-testid="arch-stage">

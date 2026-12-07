@@ -9,6 +9,8 @@ import {
   needsTerminal,
   shownMode,
   threadItems,
+  activityCount,
+  activityDigest,
   type ThreadItem,
   type ToolEntry,
 } from "./conversation";
@@ -146,5 +148,24 @@ describe("formAnswered", () => {
   });
   it("ignores a person's other message", () => {
     expect(formAnswered([msg("agent", "form", 0), msg("human", "hello", 1)], 0)).toBe(false);
+  });
+});
+
+describe("an activity row in the Mode Chat (CORE-482)", () => {
+  const call = (index: number, name: string, summary: string) =>
+    ({ kind: "tool", index, name, summary, status: "ok" }) as Parameters<typeof activityDigest>[0][number];
+  it("counts the calls and names each with its detail", () => {
+    expect(activityCount(1)).toBe("1 action");
+    expect(activityCount(3)).toBe("3 actions");
+    expect(activityDigest([call(1, "Bash", "ls"), call(2, "Read", "README.md"), call(3, "TodoWrite", "")])).toBe(
+      "Bash ls, Read README.md, TodoWrite",
+    );
+  });
+  it("stamps a row with the time its entry was written", () => {
+    const items = threadItems(
+      [{ kind: "message", index: 4, speaker: "agent", text: "hi", at: "2026-12-07T12:00:00Z" }],
+      false,
+    );
+    expect(items[0].at).toBe("2026-12-07T12:00:00Z");
   });
 });

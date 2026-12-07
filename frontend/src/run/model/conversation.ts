@@ -20,8 +20,11 @@ export type ToolEntry = Extract<TranscriptEntry, { kind: "tool" }>;
 /** A tool call that is a native question: it carries its questions. */
 export type QuestionEntry = ToolEntry & { question: NativeQuestion };
 
-/** One row of the thread. `key` is stable while the transcript only grows. */
-export type ThreadItem =
+/**
+ * One row of the thread. `key` is stable while the transcript only grows; `at`
+ * is when it was written (an activity: its first call), when the harness says.
+ */
+export type ThreadItem = { at?: string } & (
   /** The prompt PDO gave the agent, folded (« Instructions PDO gave the agent »). */
   | { kind: "brief"; key: string; index: number; text: string }
   /** A message of the agent (left) or of a person (right). */
@@ -33,7 +36,8 @@ export type ThreadItem =
   /** Consecutive tool calls, folded on one line. */
   | { kind: "activity"; key: string; index: number; tools: ToolEntry[] }
   /** A native question (CORE-366): a card of its own, never folded. */
-  | { kind: "question"; key: string; index: number; tool: QuestionEntry };
+  | { kind: "question"; key: string; index: number; tool: QuestionEntry }
+);
 
 /**
  * The Transcript's entries (in transcript order) as the thread's rows. The
@@ -46,20 +50,21 @@ export type ThreadItem =
 export function threadItems(entries: readonly TranscriptEntry[], fromStart: boolean): ThreadItem[] {
   const items: ThreadItem[] = [];
   let sawMessage = false;
+  const stamped = (item: ThreadItem, at: string | undefined): ThreadItem => (at ? { ...item, at } : item);
   for (const entry of entries) {
     if (entry.kind === "tool" && entry.question) {
-      items.push({ kind: "question", key: `q${entry.index}`, index: entry.index, tool: entry as QuestionEntry });
+      items.push(stamped({ kind: "question", key: `q${entry.index}`, index: entry.index, tool: entry as QuestionEntry }, entry.at));
       continue;
     }
     if (entry.kind === "tool") {
       const last = items[items.length - 1];
       if (last?.kind === "activity") last.tools.push(entry);
-      else items.push({ kind: "activity", key: `a${entry.index}`, index: entry.index, tools: [entry] });
+      else items.push(stamped({ kind: "activity", key: `a${entry.index}`, index: entry.index, tools: [entry] }, entry.at));
       continue;
     }
     const first = !sawMessage;
     sawMessage = true;
-    items.push(messageItem(entry, first && fromStart));
+    items.push(stamped(messageItem(entry, first && fromStart), entry.at));
   }
   return items;
 }
@@ -109,6 +114,16 @@ export function activityState(tools: readonly ToolEntry[], live: boolean): Activ
   if (live && tools.some((tool) => tool.status === "pending")) return "running";
   if (tools.some((tool) => tool.status === "error")) return "error";
   return "done";
+}
+
+/** « 1 action », « 3 actions ». */
+export function activityCount(n: number): string {
+  return `${n} ${n === 1 ? "action" : "actions"}`;
+}
+
+/** Every call of an activity row, named with its detail: « Bash ls, Read README.md » (Mode Chat). */
+export function activityDigest(tools: readonly ToolEntry[]): string {
+  return tools.map((t) => (t.summary ? `${t.name} ${t.summary}` : t.name)).join(", ");
 }
 
 /** The call an activity row names: the step in progress, else the first. */

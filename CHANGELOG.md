@@ -16,6 +16,21 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Mode Chat's thread reads at a glance: the agent speaks in neutral bubbles on the left, the
+  person in primary-tinted bubbles on the right, tool calls fold into one quiet line ("3 actions ·
+  Bash ls, Read README.md"), and a node running alongside slots its messages in at their time,
+  under a label with its colour, status and name. An injected component (table, chart, form,
+  diagram) leaves the message bubble for one frame at the thread's width; its header holds the
+  kind, the caption, the live file and its write time, the component's own tools (diagram zoom,
+  "Show the values" of a chart, which now hides its values table until asked) and Expand. A block
+  PDO cannot render stays text in its bubble. A sent form reads "Sent as your reply".
+  **Breaking**: in Mode Chat the reply is one line, "To <node>", a field that grows with the text
+  and the send icon; **Enter sends and Shift+Enter breaks the line** (it was Ctrl+Enter). A
+  proposed answer now fills the line instead of sending, under "<node> proposes". The node panel's
+  Conversation keeps Ctrl+Enter. New seams: `threadParts` (`run/model/injectedBlocks`),
+  `interleave` (`run/model/threadInterleave`), `sendsReply` (`run/model/reply`), `blockHead`
+  (injected catalogue), `ComponentFrame` and the frame slot `useComponentFrame` / `FrameTools`.
+
 ## 2.125.0
 
 - In Mode Chat, an agent message can carry an interactive diagram: an `openui` block with an

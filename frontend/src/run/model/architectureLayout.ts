@@ -34,6 +34,8 @@ export interface ArchSpec {
   nodes: readonly ArchNodeSpec[];
   groups?: readonly ArchGroupSpec[];
   edges?: readonly ArchEdgeSpec[];
+  /** "LR": flow runs left to right (default). "TB": top to bottom, narrow enough for a phone. */
+  direction?: "LR" | "TB";
 }
 
 export interface Box {
@@ -68,6 +70,7 @@ const PAD = 14;
 const GROUP_HEAD = 30;
 const COL_GAP = 72;
 const ROW_GAP = 18;
+const LAYER_GAP = 56;
 const LINE = 16;
 const CHARS_PER_LINE = 30;
 const MARGIN = 8;
@@ -172,10 +175,29 @@ export function layoutArchitecture(spec: ArchSpec): ArchLayout {
       for (const [u, v] of forward) rank[v] = Math.max(rank[v], rank[u] + 1);
     const cols: number[][] = [];
     items.forEach((_, i) => (cols[rank[i]] ??= []).push(i));
+    const vertical = spec.direction === "TB";
+    const top = container === null ? 0 : GROUP_HEAD;
+    const left = container === null ? 0 : PAD;
+    if (vertical) {
+      // Layers become rows, centred on the widest one.
+      const rowW = cols.map((c) => (c ?? []).reduce((s, i) => s + items[i].w, 0) + ROW_GAP * Math.max(0, (c ?? []).length - 1));
+      const widest = Math.max(0, ...rowW);
+      let y = top;
+      for (let c = 0; c < cols.length; c++) {
+        const row = cols[c] ?? [];
+        let x = left + (widest - rowW[c]) / 2;
+        for (const i of row) {
+          items[i].x = x;
+          items[i].y = y;
+          x += items[i].w + ROW_GAP;
+        }
+        y += Math.max(0, ...row.map((i) => items[i].h)) + LAYER_GAP;
+      }
+      return items;
+    }
     const colH = cols.map((c) => (c ?? []).reduce((s, i) => s + items[i].h, 0) + ROW_GAP * Math.max(0, (c ?? []).length - 1));
     const tallest = Math.max(0, ...colH);
-    let x = container === null ? 0 : PAD;
-    const top = container === null ? 0 : GROUP_HEAD;
+    let x = left;
     for (let c = 0; c < cols.length; c++) {
       const col = cols[c] ?? [];
       let y = top + (tallest - colH[c]) / 2;

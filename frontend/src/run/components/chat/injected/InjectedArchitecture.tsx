@@ -49,7 +49,8 @@ export default function InjectedArchitecture({
   groups?: readonly ArchGroupSpec[];
   title?: string;
 }) {
-  const layout = useMemo(() => layoutArchitecture({ nodes, edges, groups }), [nodes, edges, groups]);
+  const wide = useMemo(() => layoutArchitecture({ nodes, edges, groups }), [nodes, edges, groups]);
+  const tall = useMemo(() => layoutArchitecture({ nodes, edges, groups, direction: "TB" }), [nodes, edges, groups]);
   const actions = useInjectedActions();
   const [selected, setSelected] = useState<string | null>(null);
   const [full, setFull] = useState(false);
@@ -68,13 +69,14 @@ export default function InjectedArchitecture({
     return () => ro.disconnect();
   }, [full]);
 
-  // In full screen the whole screen is used (width and height, up to FULL_MAX_K); in the thread it only shrinks.
+  // Scale at which a layout fits: full screen uses the whole screen (up to FULL_MAX_K), the thread only shrinks.
+  const scaleOf = (l: { width: number; height: number }) =>
+    full ? Math.min(FULL_MAX_K, size.w / l.width, size.h > 0 ? size.h / l.height : Infinity) : Math.min(1, size.w / l.width);
+  // Left-to-right by default; top-to-bottom when that is clearly more readable in the room available (narrow column, phone).
+  const measured = size.w > 0 && wide.width > 0 && wide.height > 0 && tall.width > 0 && tall.height > 0;
+  const layout = measured && scaleOf(tall) > scaleOf(wide) * 1.15 ? tall : wide;
   const ready = layout.width > 0 && layout.height > 0 && size.w > 0;
-  const fitted = !ready
-    ? 1
-    : full
-      ? clamp(Math.max(FULL_MIN_K, Math.min(FULL_MAX_K, size.w / layout.width, size.h > 0 ? size.h / layout.height : Infinity)))
-      : clamp(Math.max(READABLE_K, Math.min(1, size.w / layout.width)));
+  const fitted = !ready ? 1 : full ? clamp(Math.max(FULL_MIN_K, scaleOf(layout))) : clamp(Math.max(READABLE_K, scaleOf(layout)));
   const k = zoom ?? fitted;
 
   useEffect(() => {

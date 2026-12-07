@@ -15,6 +15,17 @@ describe("layoutArchitecture", () => {
     expect(l.edges).toHaveLength(2);
   });
 
+  it("stacks layers top to bottom in TB direction, narrower than left to right", () => {
+    const spec: ArchSpec = { nodes: [n("a"), n("b"), n("c"), n("d")], edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "d" }] };
+    const lr = layoutArchitecture(spec);
+    const tb = layoutArchitecture({ ...spec, direction: "TB" });
+    const y = (id: string) => tb.nodes.find((p) => p.spec.id === id)!.y;
+    expect(y("a")).toBeLessThan(y("b"));
+    expect(y("c")).toBeLessThan(y("d"));
+    expect(tb.width).toBeLessThan(lr.width / 2);
+    for (const a of tb.nodes) for (const b of tb.nodes) if (a !== b) expect(overlap(a, b)).toBe(false);
+  });
+
   it("keeps a node inside its group, and a group inside its parent", () => {
     const spec: ArchSpec = {
       groups: [{ id: "outer", title: "Outer" }, { id: "inner", title: "Inner", parent: "outer" }],

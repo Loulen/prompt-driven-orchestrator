@@ -32,13 +32,16 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   (injected catalogue), `ComponentFrame` and the frame slot `useComponentFrame` / `FrameTools`.
 - Mode Chat, around the thread: a file the agent read or wrote reads `live/architecture.md` (or its
   name) in the actions line, the full path in its tooltip; a node alongside folds its actions the
-  same way, marked with its colour. A live artifact that mixes text and components shows whole. A
-  live form stays "Sent" after a reload once the thread holds its reply. Expand on a component
-  says its caption once and gives it the panel's width. A diagram's return edge stays inside its
-  frame. "Ask about" prefills "About <part>: " (it was in French). Picking a node in the thread or
-  the Path puts it in the address (`#/runs/<id>/nodes/<node>`), so Back returns to the node read
-  before. New seams: `liveFormAnswered` (`run/model/conversation`), `writeNodeAddress`
-  (`app/useSelectionAddress`).
+  same way, marked with its colour. A live artifact that mixes text and components shows whole,
+  inside the frame's margin. A form already answered stays "Sent" after a reload and shows the
+  values it sent; a live form the agent writes again is posed afresh. Expand on a component, in a
+  message or a live artifact, says its caption once, puts its tools in the header and gives it the
+  panel's width. A diagram's return edge stays inside its frame. "Ask about" prefills
+  "About <part>: " (it was in French). Picking a node in the thread or the Path puts it in the
+  address (`#/runs/<id>/nodes/<node>`), so Back returns to the node read before. New seams:
+  `liveFormAnswer` and `formAnswer` (`run/model/conversation`, the reply text; `formAnswered`
+  is gone), `formReplyValues` (`run/model/formReply`), the injected reply context's `answer`
+  (it was the boolean `answered`), `ExpandedFrame`, `writeNodeAddress` (`app/useSelectionAddress`).
 
 ## 2.125.0
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 import {
   activityLead,
-  formAnswered,
+  formAnswer,
+  liveFormAnswer,
   harnessNotice,
   activityState,
   conversationRefusal,
@@ -135,19 +136,35 @@ describe("Open the terminal", () => {
   });
 });
 
-describe("formAnswered", () => {
+describe("formAnswer", () => {
   const msg = (from: "agent" | "human", text: string, i: number): ThreadItem => ({ kind: "message", key: `m${i}`, index: i, from, text });
   const act: ThreadItem = { kind: "activity", key: "a", index: 9, tools: [] };
-  it("is true when a form reply follows, tool rows aside", () => {
+  it("is the form reply that follows, tool rows aside", () => {
     const items = [msg("agent", "form", 0), act, msg("human", "Form reply: env: prod", 1)];
-    expect(formAnswered(items, 0)).toBe(true);
+    expect(formAnswer(items, 0)).toBe("Form reply: env: prod");
   });
-  it("is false before any reply, or when the agent speaks again first", () => {
-    expect(formAnswered([msg("agent", "form", 0)], 0)).toBe(false);
-    expect(formAnswered([msg("agent", "form", 0), msg("agent", "more", 1), msg("human", "Form reply: x", 2)], 0)).toBe(false);
+  it("is null before any reply, or when the agent speaks again first", () => {
+    expect(formAnswer([msg("agent", "form", 0)], 0)).toBeNull();
+    expect(formAnswer([msg("agent", "form", 0), msg("agent", "more", 1), msg("human", "Form reply: x", 2)], 0)).toBeNull();
   });
   it("ignores a person's other message", () => {
-    expect(formAnswered([msg("agent", "form", 0), msg("human", "hello", 1)], 0)).toBe(false);
+    expect(formAnswer([msg("agent", "form", 0), msg("human", "hello", 1)], 0)).toBeNull();
+  });
+});
+
+describe("liveFormAnswer (CORE-482)", () => {
+  const at = (from: "agent" | "human", text: string, i: number, time: string): ThreadItem => ({ kind: "message", key: `m${i}`, index: i, from, text, at: time });
+  it("is the latest form reply sent since the artifact's write", () => {
+    const items = [
+      at("human", "Form reply: env: staging", 1, "2026-12-07T12:00:00Z"),
+      at("human", "Form reply: env: prod", 2, "2026-12-07T12:05:00Z"),
+    ];
+    expect(liveFormAnswer(items, "2026-12-07T11:59:00Z")).toBe("Form reply: env: prod");
+  });
+  it("is null once the artifact is written again, or without a readable time", () => {
+    const items = [at("human", "Form reply: env: prod", 1, "2026-12-07T12:00:00Z")];
+    expect(liveFormAnswer(items, "2026-12-07T12:01:00Z")).toBeNull();
+    expect(liveFormAnswer(items, null)).toBeNull();
   });
 });
 

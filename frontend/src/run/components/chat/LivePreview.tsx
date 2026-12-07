@@ -7,7 +7,7 @@ import { stripFrontmatter } from "../../model/frontmatter";
 import { liveFileLabel, producedFiles, writtenAt } from "../../model/chatWork";
 import { splitInjectedBlocks } from "../../model/injectedBlocks";
 import ComponentFrame from "./ComponentFrame";
-import { blockHead, injectedLibrary, isRenderable } from "./injected/catalog";
+import { blockHead, injectedLibrary, isRenderable, type BlockHead } from "./injected/catalog";
 import MessageBody from "./injected/MessageBody";
 import { InjectedReplyContext, useInjectedReply } from "./injected/replyContext";
 import { Renderer } from "@openuidev/react-lang";
@@ -19,19 +19,21 @@ import { Renderer } from "@openuidev/react-lang";
  * that is one component of the catalogue shows it whole, its tools in the
  * header and no frame of its own; markdown mixing text and components shows
  * whole; text alone shows cut; any other type shows its header, Expand
- * reaching the rest. A form stays sent once the thread holds its Réponse.
+ * reaching the rest. A form stays sent once the thread holds its Réponse, and
+ * is posed afresh when the agent writes the artifact again. Expand hands the
+ * component's kind and caption on, for the panel to read like the frame.
  */
 export default function LivePreview({
   runId,
   artifact,
-  answered = false,
+  answer = null,
   onExpand,
 }: {
   runId: string;
   artifact: LiveArtifactIO;
-  /** Its form already has its Réponse in the thread: it stays sent after a reload. */
-  answered?: boolean;
-  onExpand: (artifact: LiveArtifactIO) => void;
+  /** The Réponse its form already has in the thread, or `null`: it stays sent after a reload. */
+  answer?: string | null;
+  onExpand: (expand: LiveExpand) => void;
 }) {
   const file = producedFiles(artifact)[0];
   const markdown = artifact.port_type === "markdown" && !!file;
@@ -43,22 +45,24 @@ export default function LivePreview({
   const head = useMemo(() => (only ? blockHead(only) : null), [only]);
   const anyBlock = segments.some((s) => s.kind === "block" && isRenderable(s.source));
   const { send } = useInjectedReply();
-  const reply = useMemo(() => ({ send, answered }), [send, answered]);
+  const reply = useMemo(() => ({ send, answer }), [send, answer]);
+  const title = head?.title ?? artifact.name;
   return (
     <ComponentFrame
       kind={head?.kind}
-      title={head?.title ?? artifact.name}
+      title={title}
       file={file ? liveFileLabel(file.path) : undefined}
       live
       time={writtenAt(artifact.updated_at)}
-      onExpand={() => onExpand(artifact)}
+      onExpand={() => onExpand({ artifact, title, head, answer })}
       // Text alone is cut to a preview; components show whole (a table among text keeps its rows).
       cut={!anyBlock}
       testId="chat-live-preview"
       dataLive={artifact.name}
     >
       {markdown && (
-        <div className="artifact-markdown" data-testid="chat-live-body">
+        // Keyed by its write: a rewrite poses a form afresh, even one sent from here.
+        <div key={artifact.updated_at ?? ""} className="artifact-markdown" data-testid="chat-live-body">
           {body !== null &&
             (head && only ? (
               <div data-testid="chat-live-component">
@@ -68,8 +72,8 @@ export default function LivePreview({
               </div>
             ) : anyBlock ? (
               // CORE-467: a live artifact of components and text, rendered by the catalogue.
-              <div data-testid="chat-live-component">
-                <MessageBody text={body} answered={answered} textClassName="artifact-markdown" />
+              <div className="chat-art__mixed" data-testid="chat-live-component">
+                <MessageBody text={body} answer={answer} textClassName="artifact-markdown" />
               </div>
             ) : (
               <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
@@ -80,6 +84,17 @@ export default function LivePreview({
       )}
     </ComponentFrame>
   );
+}
+
+/** A live artifact enlarged from its frame, read like the frame (CORE-482). */
+export interface LiveExpand {
+  artifact: LiveArtifactIO;
+  /** The frame's caption. */
+  title: string;
+  /** The component the artifact is, alone in its file; `null` otherwise. */
+  head: BlockHead | null;
+  /** The Réponse its form already has, or `null`. */
+  answer: string | null;
 }
 
 /** The text of `path`, read again when the artifact is updated; `null` until read. */

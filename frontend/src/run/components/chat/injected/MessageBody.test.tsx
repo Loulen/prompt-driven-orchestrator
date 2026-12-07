@@ -54,7 +54,7 @@ describe("the injected form", () => {
   const FORM =
     'root = Form([{name: "env", label: "Environment", type: "choice", options: ["staging","prod"], required: true}, {name: "migration", label: "Run migration", type: "check"}], "Deploy")';
   const withReply = (send: (t: string) => Promise<string | null> | string | null, ui = <MessageBody text={msg(FORM)} />) =>
-    render(<InjectedReplyContext.Provider value={{ send: async (t) => send(t), answered: false }}>{ui}</InjectedReplyContext.Provider>);
+    render(<InjectedReplyContext.Provider value={{ send: async (t) => send(t), answer: null }}>{ui}</InjectedReplyContext.Provider>);
 
   it("is renderable and a field-less one is not shown", () => {
     expect(isRenderable(FORM)).toBe(true);
@@ -94,9 +94,20 @@ describe("the injected form", () => {
     expect(await screen.findByTestId("injected-form-refused")).toHaveTextContent("not waiting");
     expect(screen.getByTestId("injected-form-submit")).toBeInTheDocument();
   });
-  it("is locked when the thread already holds its answer", () => {
-    render(<MessageBody text={msg(FORM)} answered />);
+  it("is locked when the thread already holds its answer, showing the values it sent (CORE-482)", () => {
+    render(<MessageBody text={msg(FORM)} answer="Form reply: env: prod · migration: yes · comment: after 18:00" />);
     expect(screen.getByTestId("injected-form-sent")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Environment/)).toHaveValue("prod");
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByTestId("injected-form-comment")).toHaveValue("after 18:00");
+  });
+  it("enlarged once answered, shows the values it sent, locked (CORE-482)", async () => {
+    render(<MessageBody text={msg(FORM)} answer="Form reply: env: prod · migration: no" bubbles />);
+    fireEvent.click(screen.getByTestId("chat-live-expand"));
+    const modal = await screen.findByTestId("artifact-modal");
+    const form = await within(modal).findByTestId("injected-form");
+    expect(form).toHaveAttribute("data-state", "sent");
+    expect(within(form).getByLabelText(/Environment/)).toHaveValue("prod");
   });
   it("cannot send when the agent cannot be answered", () => {
     render(<MessageBody text={msg(FORM)} />);

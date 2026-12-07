@@ -1,7 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, apiErrorMessage } from "../../../shared/http/client";
 import { replyToNode } from "../../../session/api/sessions";
-import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunState } from "../../../shared/generated/RunState";
 import type { RunStatus } from "../../../shared/generated/RunStatus";
@@ -12,7 +11,7 @@ import { proposedAnswers, replyAwaited } from "../../model/reply";
 import { liveSessionNodes, nodeTone, parallelNodes, replyRecipient } from "../../model/chatNode";
 import { Select } from "../../../shared/ui/kit";
 import NodeSection, { NodeFeedSource } from "./NodeSection";
-import { liveFormAnswered, type ThreadItem } from "../../model/conversation";
+import { liveFormAnswer, type ThreadItem } from "../../model/conversation";
 import type { NodeFeed } from "../../model/threadInterleave";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
@@ -22,7 +21,8 @@ import ReplyBox from "../nodeDetail/conversation/ReplyBox";
 import { InjectedActionsContext, type InjectedActions } from "./injected/InjectedActions";
 import MarkdownArtifactModal, { type ArtifactSource } from "../MarkdownArtifactModal";
 import { InjectedReplyContext, type InjectedReply } from "./injected/replyContext";
-import LivePreview from "./LivePreview";
+import LivePreview, { type LiveExpand } from "./LivePreview";
+import ExpandedFrame from "./ExpandedFrame";
 import WorkingBar from "./WorkingBar";
 
 /**
@@ -70,9 +70,10 @@ export default function ChatConversation({
     setInterrupting(false);
   }, [run.run_id, nodeId, iter]);
 
-  const [expanded, setExpanded] = useState<LiveArtifactIO | null>(null);
+  // The live artifact enlarged, and the component it is when alone in its file (CORE-482).
+  const [expanded, setExpanded] = useState<LiveExpand | null>(null);
   const expandedSource = useMemo<ArtifactSource | null>(
-    () => (expanded ? { kind: "static", files: producedFiles(expanded) } : null),
+    () => (expanded ? { kind: "static", files: producedFiles(expanded.artifact) } : null),
     [expanded],
   );
   const closeExpanded = useCallback(() => setExpanded(null), []);
@@ -134,7 +135,7 @@ export default function ChatConversation({
   // A form belongs to the current node's thread: it answers that node, while it has a live session.
   const canAnswerForm = recipients.some((r) => r.id === nodeId);
   const injectedReply = useMemo<InjectedReply>(
-    () => ({ send: canAnswerForm ? sendForm : undefined, answered: false }),
+    () => ({ send: canAnswerForm ? sendForm : undefined, answer: null }),
     [canAnswerForm, sendForm],
   );
 
@@ -165,7 +166,7 @@ export default function ChatConversation({
                   key={`${artifact.declared ? "d" : "f"}:${artifact.name}`}
                   runId={run.run_id}
                   artifact={artifact}
-                  answered={liveFormAnswered(items, artifact.updated_at)}
+                  answer={liveFormAnswer(items, artifact.updated_at)}
                   onExpand={setExpanded}
                 />
               ))}
@@ -238,15 +239,34 @@ export default function ChatConversation({
         </>
       )}
       {expanded && expandedSource && (
-        <MarkdownArtifactModal
-          runId={run.run_id}
-          runName={run.name || run.pipeline_name}
-          portName={expanded.name}
-          portType={expanded.port_type}
-          source={expandedSource}
-          onClose={closeExpanded}
-        />
+        <ExpandedLive expand={expanded}>
+          {(header) => (
+            <MarkdownArtifactModal
+              runId={run.run_id}
+              runName={run.name || run.pipeline_name}
+              portName={expanded.artifact.name}
+              portType={expanded.artifact.port_type}
+              source={expandedSource}
+              onClose={closeExpanded}
+              header={header}
+            />
+          )}
+        </ExpandedLive>
       )}
     </InjectedActionsContext.Provider>
+  );
+}
+
+/**
+ * The panel of a live artifact enlarged: one component reads like its frame,
+ * as a component of a message does (CORE-482); anything else keeps the file's
+ * own header.
+ */
+function ExpandedLive({ expand, children }: { expand: LiveExpand; children: (header?: ReactNode) => ReactNode }) {
+  if (!expand.head) return <>{children()}</>;
+  return (
+    <ExpandedFrame kind={expand.head.kind} title={expand.title} answer={expand.answer}>
+      {children}
+    </ExpandedFrame>
   );
 }

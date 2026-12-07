@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent } from "react";
 import { ChevronDown, ChevronRight, Check as CheckIcon } from "lucide-react";
 import { Button, Checkbox, TextArea, TextInput } from "../../../../shared/ui/kit";
-import { formErrors, formReplyText, type FormField, type FormValues } from "../../../model/formReply";
+import { formErrors, formReplyText, formReplyValues, type FormField, type FormValues } from "../../../model/formReply";
 import { useInjectedReply } from "./replyContext";
 import { useComponentFrame } from "./frame";
 
@@ -9,7 +9,8 @@ import { useComponentFrame } from "./frame";
  * The injected form (Fo2 Inline row): one row per field, a « Comment ▾ » that
  * opens an optional note, « Submit » sends the values as a Réponse in readable
  * text. A required field left empty is flagged and nothing is sent; a form sent
- * once, or already answered in the thread, is locked.
+ * once, or already answered in the thread, is locked. Answered in the thread,
+ * it shows the values its Réponse sent, whatever the reload (CORE-482).
  */
 export default function InjectedForm({
   title,
@@ -20,19 +21,27 @@ export default function InjectedForm({
   fields: readonly FormField[];
   submitLabel?: string;
 }) {
-  const { send, answered } = useInjectedReply();
-  const [values, setValues] = useState<FormValues>({});
-  const [comment, setComment] = useState("");
-  const [commenting, setCommenting] = useState(false);
+  const { send, answer } = useInjectedReply();
+  const [typed, setTyped] = useState<FormValues>({});
+  const [typedComment, setTypedComment] = useState("");
+  const [opened, setOpened] = useState(false);
   const [flagged, setFlagged] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const locked = sent || answered;
+  // Sent from here, the form keeps what was typed; answered before, it reads its Réponse
+  // (blank when the Réponse is not this form's: locked all the same).
+  const replied = useMemo(() => (answer !== null && !sent ? formReplyValues(fields, answer) : null), [answer, sent, fields]);
+  const values = replied?.values ?? typed;
+  const comment = replied ? replied.comment : typedComment;
+  const commenting = replied ? replied.comment !== "" : opened;
+  const locked = sent || answer !== null;
   const framed = useComponentFrame() !== null;
+  // Its own ids: the thread's form and its enlarged copy are both on the page.
+  const uid = useId();
 
   const set = (name: string, value: FormValues[string]) => {
-    setValues((v) => ({ ...v, [name]: value }));
+    setTyped((v) => ({ ...v, [name]: value }));
     if (flagged[name]) {
       setFlagged((f) => {
         const rest = { ...f };
@@ -61,19 +70,19 @@ export default function InjectedForm({
       {title && !framed && <div className="inj-form__title">{title}</div>}
       <fieldset className="inj-form__fields" disabled={locked || busy}>
         {fields.map((f) => (
-          <FieldRow key={f.name} field={f} value={values[f.name]} error={flagged[f.name]} onChange={(v) => set(f.name, v)} />
+          <FieldRow key={f.name} id={`${uid}-${f.name}`} field={f} value={values[f.name]} error={flagged[f.name]} onChange={(v) => set(f.name, v)} />
         ))}
         {commenting && (
           <div className="inj-form__row" data-kind="comment">
-            <label className="inj-form__label" htmlFor={`${fields[0]?.name ?? "f"}-comment`}>
+            <label className="inj-form__label" htmlFor={`${uid}-comment`}>
               Comment
             </label>
             <TextArea
-              id={`${fields[0]?.name ?? "f"}-comment`}
+              id={`${uid}-comment`}
               rows={2}
               value={comment}
               placeholder="Optional"
-              onChange={(e) => setComment(e.target.value)}
+              onChange={(e) => setTypedComment(e.target.value)}
               data-testid="injected-form-comment"
             />
           </div>
@@ -85,7 +94,7 @@ export default function InjectedForm({
           icon={commenting ? ChevronDown : ChevronRight}
           aria-expanded={commenting}
           disabled={locked}
-          onClick={() => setCommenting((c) => !c)}
+          onClick={() => setOpened((c) => !c)}
           data-testid="injected-form-comment-toggle"
         >
           Comment
@@ -121,17 +130,18 @@ export default function InjectedForm({
 }
 
 function FieldRow({
+  id,
   field,
   value,
   error,
   onChange,
 }: {
+  id: string;
   field: FormField;
   value: FormValues[string];
   error?: string;
   onChange: (v: FormValues[string]) => void;
 }) {
-  const id = `inj-${field.name}`;
   const label = (
     <label className="inj-form__label" htmlFor={id}>
       {field.label}

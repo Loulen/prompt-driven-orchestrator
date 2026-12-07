@@ -293,6 +293,20 @@ describe("the live artifact", () => {
     expect(table.closest(".ri-cv__msg")).toBeNull();
   });
 
+  it("enlarges a component's artifact like a component of a message: its caption once, its tools in the header (CORE-482)", async () => {
+    artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
+    live = [artifact({ name: "results" })];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    await within(preview).findByTestId("injected-table");
+    fireEvent.click(within(preview).getByTestId("chat-live-expand"));
+    const modal = await screen.findByTestId("artifact-modal");
+    expect(within(modal).getByTestId("chat-expanded-head")).toHaveTextContent("Results");
+    const table = await within(modal).findByTestId("injected-table");
+    expect(table).toHaveAttribute("data-framed");
+    expect(within(modal).getAllByText("Results")).toHaveLength(1);
+  });
+
   it("shows a table among text whole, not cut to a preview (CORE-482)", async () => {
     artifactText = 'Some context.\n\n```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```\n\nMore text.';
     live = [artifact({ name: "mixed" })];

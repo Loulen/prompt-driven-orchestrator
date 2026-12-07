@@ -419,6 +419,10 @@
   .chat-art__body:not([data-cut]) > .artifact-markdown {
     padding: 0;
   }
+  /* Text and components mixed in a live artifact keep the frame's margin; a component alone fills it. */
+  .chat-art__mixed {
+    padding: var(--g-2) var(--pad-x);
+  }
   /* What sits in a frame (the thread's, or the enlarged panel's header) draws no frame of its own: one frame only. */
   .inj-table[data-framed],
   .inj-chart[data-framed],

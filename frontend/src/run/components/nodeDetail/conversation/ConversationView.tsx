@@ -6,7 +6,7 @@ import type { NodeState } from "../../../../shared/generated/NodeState";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
 import { usePinToEnd } from "../../../../hooks/usePinToBottom";
 import { brandName } from "../../../../shared/ui/brand/brand";
-import { formAnswered, needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
+import { formAnswer, needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
 import { olderRemaining } from "../../../model/transcript";
 import { interleave, type NodeFeed } from "../../../model/threadInterleave";
 import { currentAction, workingSince, type CurrentAction } from "../../../model/chatWork";
@@ -178,10 +178,10 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
                 node={node}
                 onOpenTerminal={onOpenTerminal}
                 injected={injected}
-                formAnswered={
+                formAnswer={
                   injected && item.kind === "message" && item.from === "agent"
-                    ? formAnswered(items, position.get(item.key) ?? 0)
-                    : false
+                    ? formAnswer(items, position.get(item.key) ?? 0)
+                    : null
                 }
               />
             );
@@ -203,7 +203,7 @@ export function ThreadRow({
   node,
   onOpenTerminal,
   injected,
-  formAnswered: answered = false,
+  formAnswer = null,
 }: {
   item: ThreadItem;
   runId: string;
@@ -214,8 +214,8 @@ export function ThreadRow({
   node?: ConversationViewProps["node"];
   onOpenTerminal?: () => void;
   injected?: boolean;
-  /** The agent message's form already has its Réponse (CORE-468). */
-  formAnswered?: boolean;
+  /** The Réponse the agent message's form already has (CORE-468), or `null`. */
+  formAnswer?: string | null;
 }) {
   switch (item.kind) {
     case "question":
@@ -248,7 +248,7 @@ export function ThreadRow({
       );
     case "message":
       // Mode Chat: the message's text in bubbles, each component in its own frame beside them (CORE-482).
-      if (injected && item.from === "agent") return <MessageBody text={item.text} answered={answered} bubbles />;
+      if (injected && item.from === "agent") return <MessageBody text={item.text} answer={formAnswer} bubbles />;
       return (
         <article className="ri-cv__msg" data-from={item.from} data-testid={`conversation-message-${item.from}`}>
           <div className="artifact-markdown ri-cv__md">

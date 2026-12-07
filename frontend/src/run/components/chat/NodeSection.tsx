@@ -1,14 +1,14 @@
 import { useEffect, useMemo } from "react";
 import { StatusIcon } from "../../../shared/ui/kit";
 import type { NodeState } from "../../../shared/generated/NodeState";
-import { formAnswered, threadItems, type ThreadItem } from "../../model/conversation";
+import { formAnswer, threadItems, type ThreadItem } from "../../model/conversation";
 import { olderRemaining } from "../../model/transcript";
 import { useTranscript } from "../../store/useTranscript";
 import { STATUS_LABELS } from "../nodeDetail/labels";
 import { ThreadRow } from "../nodeDetail/conversation/ConversationView";
 import { InjectedReplyContext, type InjectedReply } from "./injected/replyContext";
 
-const NO_REPLY: InjectedReply = { answered: false };
+const NO_REPLY: InjectedReply = { answer: null };
 
 /**
  * Reads the Transcript of a node running alongside the current one (its last
@@ -86,7 +86,7 @@ export default function NodeSection({
             live
             node={node}
             injected
-            formAnswered={item.kind === "message" && item.from === "agent" && formAnswered(items, at)}
+            formAnswer={item.kind === "message" && item.from === "agent" ? formAnswer(items, at) : null}
           />
         ))}
       </InjectedReplyContext.Provider>

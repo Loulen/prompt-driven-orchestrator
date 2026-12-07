@@ -4,8 +4,8 @@ import { Renderer } from "@openuidev/react-lang";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
 import { blockAsText, splitInjectedBlocks, threadParts, type MessageSegment } from "../../../model/injectedBlocks";
 import MarkdownArtifactModal from "../../MarkdownArtifactModal";
-import ComponentFrame, { KindIcon } from "../ComponentFrame";
-import { ComponentFrameContext } from "./frame";
+import ComponentFrame from "../ComponentFrame";
+import ExpandedFrame from "../ExpandedFrame";
 import { blockHead, injectedLibrary, isRenderable } from "./catalog";
 import { InjectedReplyContext, useInjectedReply } from "./replyContext";
 import "./injected.css";
@@ -23,14 +23,17 @@ import "./injected.css";
  */
 export default function MessageBody({
   text,
-  answered = false,
+  answer,
   components = MARKDOWN_COMPONENTS,
   textClassName = "artifact-markdown ri-cv__md",
   bubbles = false,
 }: {
   text: string;
-  /** The message's form already has its Réponse in the thread (CORE-468). */
-  answered?: boolean;
+  /**
+   * The Réponse the message's form already has in the thread (CORE-468), or
+   * `null`; absent, the one around it (an enlarged copy's).
+   */
+  answer?: string | null;
   /** The markdown renderers of the text around the blocks (an artifact viewer passes its own). */
   components?: Components;
   textClassName?: string;
@@ -39,8 +42,10 @@ export default function MessageBody({
 }) {
   const segments = useMemo(() => splitInjectedBlocks(text), [text]);
   const parts = useMemo(() => (bubbles ? threadParts(segments, isRenderable) : null), [bubbles, segments]);
-  const { send } = useInjectedReply();
-  const reply = useMemo(() => ({ send, answered }), [send, answered]);
+  const around = useInjectedReply();
+  const { send } = around;
+  const held = answer === undefined ? around.answer : answer;
+  const reply = useMemo(() => ({ send, answer: held }), [send, held]);
   const textOf = (s: MessageSegment, i: number) => (
     <SegmentText key={i} segment={s} components={components} className={textClassName} />
   );
@@ -79,18 +84,14 @@ function SegmentText({ segment, components, className }: { segment: MessageSegme
   );
 }
 
-const READ_ONLY = { answered: false };
-
 /**
  * A component written in a message, in its frame; Expand reads it in the
- * enlarged panel, whose header is the frame's: the kind, the caption once, the
- * component's tools. The component inside draws no caption nor border.
+ * enlarged panel, whose header is the frame's (`ExpandedFrame`).
  */
 function BlockFrame({ source }: { source: string }) {
   const head = useMemo(() => blockHead(source), [source]);
   const [expanded, setExpanded] = useState(false);
-  const [tools, setTools] = useState<HTMLElement | null>(null);
-  const slot = useMemo(() => ({ tools }), [tools]);
+  const { answer } = useInjectedReply();
   const title = head?.title ?? head?.kind ?? "Component";
   return (
     <>
@@ -98,27 +99,18 @@ function BlockFrame({ source }: { source: string }) {
         <Renderer response={source} library={injectedLibrary} />
       </ComponentFrame>
       {expanded && (
-        // The enlarged copy reads; the form in the thread is the one that answers.
-        <InjectedReplyContext.Provider value={READ_ONLY}>
-          <ComponentFrameContext.Provider value={slot}>
+        <ExpandedFrame kind={head?.kind} title={title} answer={answer}>
+          {(header) => (
             <MarkdownArtifactModal
               runId=""
               portName={title}
               portType="markdown"
               source={{ kind: "inline", content: blockAsText(source) }}
               onClose={() => setExpanded(false)}
-              header={
-                <span className="art__title" data-testid="chat-expanded-head">
-                  <KindIcon kind={head?.kind} />
-                  <span className="art__port" title={title}>
-                    {title}
-                  </span>
-                  <span ref={setTools} className="chat-art__tools" data-testid="chat-expanded-tools" />
-                </span>
-              }
+              header={header}
             />
-          </ComponentFrameContext.Provider>
-        </InjectedReplyContext.Provider>
+          )}
+        </ExpandedFrame>
       )}
     </>
   );

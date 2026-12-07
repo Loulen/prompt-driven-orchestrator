@@ -196,36 +196,45 @@ export function needsTerminal(
 }
 
 /**
- * Whether a live artifact's form already has its Réponse (CORE-482): a person
- * sent a « Form reply » after the artifact's latest write. A new write poses
+ * The Réponse of a live artifact's form (CORE-482): the latest « Form reply »
+ * a person sent after the artifact's latest write, or `null`. A new write poses
  * a new form. `null` or an unreadable time: not answered. Limits: a Réponse
  * does not name its form, so with several forms posed at once, the first one
  * answered marks the others too; only the rows loaded so far are read.
  */
-export function liveFormAnswered(items: readonly ThreadItem[], writtenAt: string | null): boolean {
+export function liveFormAnswer(items: readonly ThreadItem[], writtenAt: string | null): string | null {
   const since = writtenAt ? Date.parse(writtenAt) : Number.NaN;
-  if (Number.isNaN(since)) return false;
-  return items.some(
-    (item) =>
+  if (Number.isNaN(since)) return null;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (
       item.kind === "message" &&
       item.from !== "agent" &&
       !!item.at &&
       Date.parse(item.at) >= since &&
-      item.text.trimStart().startsWith(FORM_REPLY_PREFIX),
-  );
+      isFormReply(item.text)
+    )
+      return item.text;
+  }
+  return null;
 }
 
 /**
- * Whether the agent message at `at` carries a form a person already answered:
- * a person's « Form reply: » message follows it, before the agent's next message
- * (CORE-468). A form so answered is not sent a second time, whatever the reload.
+ * The Réponse of the form the agent message at `at` carries: a person's « Form
+ * reply: » message following it, before the agent's next message, or `null`
+ * (CORE-468). A form so answered is not sent a second time, whatever the reload,
+ * and shows the values it sent (CORE-482).
  */
-export function formAnswered(items: readonly ThreadItem[], at: number): boolean {
+export function formAnswer(items: readonly ThreadItem[], at: number): string | null {
   for (let i = at + 1; i < items.length; i++) {
     const item = items[i];
     if (item.kind !== "message") continue;
-    if (item.from === "agent") return false;
-    if (item.text.trimStart().startsWith(FORM_REPLY_PREFIX)) return true;
+    if (item.from === "agent") return null;
+    if (isFormReply(item.text)) return item.text;
   }
-  return false;
+  return null;
+}
+
+function isFormReply(text: string): boolean {
+  return text.trimStart().startsWith(FORM_REPLY_PREFIX);
 }

@@ -3,9 +3,12 @@
 What a **Source d'extensions** publishes for PDO to list and install (ADR draft « Une Source
 d'extensions publie un Index, le core ne balaie plus les Releases »). A Source publishes **one
 file, its index**, and the files it points to. PDO reads the index and nothing else: it does not
-read GitHub Releases, and a Source that is not on GitHub works the same. The template repository,
-[`Loulen/pdo-extension-template`](https://github.com/Loulen/pdo-extension-template), is the
-author's guide: rename, build, try locally, declare hooks, publish.
+read GitHub Releases, and a Source that is not on GitHub works the same.
+[`Loulen/pdo-extensions`](https://github.com/Loulen/pdo-extensions), the repository of PDO's open
+source extensions, is a Source built this way (see *Publishing*); its never-published
+`extensions/example/` is the author's starting point, and
+[extension-development.md](extension-development.md#start-from-the-example) gives the steps to take
+it out into one's own repository.
 
 ## A Source
 
@@ -115,7 +118,22 @@ a folder expects) and does not need the bundle: the executable serves it.
 ## Publishing
 
 How the files are built and where they live is the Source's choice; the index only gives their
-addresses. A publication writes the new version into the index and commits it (a Source that
+addresses.
+
+`Loulen/pdo-extensions` publishes with **one tag per extension version**, `<id>-v<version>`
+(`demo-v0.2.0`), each extension having its own version in its own `Cargo.toml`:
+
+1. The tag is checked before anything is built: the extension exists, it is published (an
+   extension with `"publish": false` in its `extension.json`, the example, is never published and
+   never in the index), and the tag's version is its crate's. Otherwise the workflow fails.
+2. That extension alone is built for the four platforms.
+3. A GitHub Release is published **immutable** (the repository's immutable Releases setting is on):
+   created as a draft, every file attached (`<id>-<platform>`, `<id>-ui.js` and `<id>.version.json`,
+   the version's entry of the index), then published.
+4. `pdo-index.json` is **regenerated from the published Releases** (the `<id>.version.json` each
+   one carries, the README addressed at the tag so its images resolve) and committed on the default
+   branch. The job runs one publication at a time; a Release without an entry (the layout before
+   the index) is not listed. A publication writes the new version into the index and commits it (a Source that
 publishes from a workflow serializes its publications, because each one rewrites the same file). An
 extension absent from the index is not published. The core ships a fixture for its own tests
 (`crates/pdo/tests/marketplace.rs`, `FakeSource`) that serves an index and its files from localhost,
@@ -129,4 +147,19 @@ of GitHub's API and of its raw files); a real instance sets neither.
 
 An extension depends on `pdo-extension-kit` and on nothing else of PDO. The crate is not on
 crates.io: the extension's `Cargo.toml` names the PDO repository and a git tag (`tag = "v…"`), or a
-commit while no tag carries the kit yet.
+commit while no tag carries the kit yet. A commit pinned this way must stay reachable: pin one of
+`main`, or of an `integration/*` branch, which merges into `main` without rewriting its commits
+(never squashed).
+
+### Release order, when a story changes the kit
+
+Three repositories release in this order:
+
+1. **The core**: the story merges into `main` and is tagged (`make release-bump`, see
+   `docs/agents/git-flow.md`).
+2. **`Loulen/pdo-extensions`**: its workspace `Cargo.toml` pins the kit on that tag
+   (`tag = "v…"` instead of `rev`), `Cargo.lock` follows, and each extension that must run on the
+   new contract raises its version and publishes (`<id>-v<version>`).
+3. **The Distribution** pins the same tag, then releases.
+
+Until step 1, `Loulen/pdo-extensions` builds against a commit of the story's integration branch.

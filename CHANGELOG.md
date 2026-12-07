@@ -16,6 +16,16 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- **PDO's open source extensions are published from one repository, `Loulen/pdo-extensions`.** It is
+  a Source: add it in the Marketplace and its extensions list from its index. Each extension has
+  its own folder and version, and a tag `<id>-v<version>` publishes that one: checked against the
+  crate's version before building, built for the four platforms, an immutable Release, then the
+  index regenerated and committed. The example extension to start from moves there
+  (`extensions/example`, never published) and the template repository is archived: the extension
+  guide gives the steps to take the example out into one's own repository, and the release
+  reference describes the tag and index workflow and the release order of the core, that
+  repository and a Distribution when the kit changes.
+
 - **A Source publishes an index, and the core reads only that. Breaking.** An Administrator adds a
   Source as a GitHub repository (`owner/name`, or its URL: PDO reads `pdo-index.json` on the
   default branch, without the API quota for a public repository, with the token for a private one)

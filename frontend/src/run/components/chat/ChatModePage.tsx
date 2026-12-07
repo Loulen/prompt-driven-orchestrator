@@ -14,6 +14,7 @@ import {
 } from "../../../shared/ui/kit";
 import type { RunState } from "../../../shared/generated/RunState";
 import { chatNodeOf } from "../../model/chatNode";
+import { chatPathOf, edgesOfRunState, nodeCounter } from "../../model/chatPath";
 import ChatConversation from "./ChatConversation";
 import { STATUS_LABELS } from "../nodeDetail/labels";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
@@ -79,7 +80,11 @@ export default function ChatModePage({
     run?.status !== "archived" &&
     (node.status === "running" || node.status === "awaiting_user");
   const isScript = def?.node_type === "script";
-  const iterations = node?.iterations?.length ?? 0;
+  // One counter for the head, the current card and the loop card of the Path.
+  const counter = useMemo(
+    () => (run && nodeId ? nodeCounter(run, nodeId, chatPathOf(run, nodeId, edges ?? edgesOfRunState(run))) : null),
+    [run, nodeId, edges],
+  );
 
   // CORE-481: the Runs and the Path collapse to a rail on a wide screen.
   const runsPanel = usePanelCollapse("runs");
@@ -153,13 +158,9 @@ export default function ChatModePage({
                 <span className="chat-page__crumb-node" title={`Node: ${nodeName}`} data-testid="chat-node-name">
                   {nodeName}
                 </span>
-                {node && iterations > 1 && (
-                  <span
-                    className="chat-page__crumb-iter"
-                    title={`Iteration ${node.iter} of ${iterations}`}
-                    data-testid="chat-node-iter"
-                  >
-                    {node.iter}/{iterations}
+                {node && counter && (
+                  <span className="chat-page__crumb-iter" title={counter.title} data-testid="chat-node-iter">
+                    {counter.label}
                   </span>
                 )}
               </>
@@ -240,6 +241,7 @@ export default function ChatModePage({
             onSelectNode={onSelectNode}
             onCollapse={() => pathPanel.setCollapsed(true)}
             approveSlot={setPathSlot}
+            titled={!narrow}
           />
         )}
       </ChatDrawer>

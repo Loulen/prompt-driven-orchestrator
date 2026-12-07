@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ChartLine, FileText, ListChecks, Maximize2, Network, Table2, type LucideIcon } from "lucide-react";
-import { Button } from "../../../shared/ui/kit";
+import { Button, IconButton } from "../../../shared/ui/kit";
+import { useNarrowScreen } from "../../../hooks/usePanelCollapse";
 import { ComponentFrameContext } from "./injected/frame";
 import type { InjectedKind } from "./injected/catalog";
 
@@ -23,6 +24,10 @@ export function KindIcon({ kind, className }: { kind?: InjectedKind; className?:
  * the icon of the kind, the caption, the file and its « live » mark with the
  * time of the write, the component's own tools, then Expand. The thing inside
  * draws no frame of its own.
+ *
+ * At a phone's width (CORE-484) the header keeps one line: the file and the
+ * time go to the caption's tooltip, Expand is an icon, and the diagram's
+ * tools are left to the enlarged panel (`toolsInExpand`).
  */
 export default function ComponentFrame({
   kind,
@@ -52,7 +57,10 @@ export default function ComponentFrame({
   children?: ReactNode;
 }) {
   const [tools, setTools] = useState<HTMLElement | null>(null);
-  const slot = useMemo(() => ({ tools }), [tools]);
+  const narrow = useNarrowScreen();
+  const toolsInExpand = narrow && !!onExpand;
+  const slot = useMemo(() => ({ tools, toolsInExpand }), [tools, toolsInExpand]);
+  const tip = narrow ? [title, file, time].filter(Boolean).join(" · ") : undefined;
   return (
     <section
       className="chat-art"
@@ -63,23 +71,26 @@ export default function ComponentFrame({
     >
       <header className="chat-art__head">
         <KindIcon kind={kind} className="chat-art__icon" />
-        <span className="chat-art__name" data-testid="chat-frame-title">
+        <span className="chat-art__name" title={tip} data-testid="chat-frame-title">
           {title}
         </span>
-        {file && <code className="chat-art__file">{file}</code>}
+        {file && !narrow && <code className="chat-art__file">{file}</code>}
         {live && (
           <span className="chat-art__live" data-testid="chat-live-mark">
             live
           </span>
         )}
         <span className="chat-art__sp" />
-        {time && <span className="chat-art__time">{time}</span>}
+        {time && !narrow && <span className="chat-art__time">{time}</span>}
         <span ref={setTools} className="chat-art__tools" data-testid="chat-frame-tools" />
-        {onExpand && (
-          <Button size="sm" icon={Maximize2} onClick={onExpand} data-testid="chat-live-expand">
-            Expand
-          </Button>
-        )}
+        {onExpand &&
+          (narrow ? (
+            <IconButton icon={Maximize2} label="Expand" onClick={onExpand} data-testid="chat-live-expand" />
+          ) : (
+            <Button size="sm" icon={Maximize2} onClick={onExpand} data-testid="chat-live-expand">
+              Expand
+            </Button>
+          ))}
       </header>
       {children && (
         <div className="chat-art__body" data-cut={cut ? "" : undefined}>

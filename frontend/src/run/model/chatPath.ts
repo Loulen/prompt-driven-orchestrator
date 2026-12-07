@@ -100,3 +100,26 @@ export function chatPathOf(run: RunState, nodeId: string, edges: EdgeDef[]): Cha
   });
   return { previous, exits };
 }
+
+/** The counter of the current node, shown in the head of the thread and on its Path card. */
+export interface NodeCounter {
+  label: string;
+  title: string;
+}
+
+/**
+ * One counter for the node read, wherever it shows: the loop's lap (`2/5`, the
+ * one its loop card carries) when its Path goes back in a loop, else its
+ * iteration out of the ones it ran (`2/3`); `null` on a first and only run.
+ */
+export function nodeCounter(run: RunState, nodeId: string, path: ChatPath): NodeCounter | null {
+  const loop = path.exits.find((x) => x.loop)?.loop;
+  if (loop) {
+    const [lap, max] = loop.split("/");
+    return { label: loop, title: `Lap ${lap} of ${max} of the loop` };
+  }
+  const state = run.nodes[nodeId];
+  const iterations = state?.iterations?.length ?? 0;
+  if (!state || iterations <= 1) return null;
+  return { label: `${state.iter}/${iterations}`, title: `Iteration ${state.iter} of ${iterations}` };
+}

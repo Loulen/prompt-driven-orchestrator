@@ -9,6 +9,11 @@ import { createContext, useContext } from "react";
 export interface ComponentFrameSlot {
   /** Where the component's tools go in the header; `null` until mounted. */
   tools: HTMLElement | null;
+  /**
+   * The tools a component needs room for (the diagram's zoom and full screen)
+   * are left to Expand: a phone's frame (CORE-484).
+   */
+  toolsInExpand?: boolean;
 }
 
 export const ComponentFrameContext = createContext<ComponentFrameSlot | null>(null);

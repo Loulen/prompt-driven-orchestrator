@@ -10,6 +10,7 @@ import { approveShown } from "../../model/approve";
 import { proposedAnswers, replyAwaited } from "../../model/reply";
 import { liveSessionNodes, nodeTone, parallelNodes, replyRecipient } from "../../model/chatNode";
 import { Select } from "../../../shared/ui/kit";
+import { useNarrowScreen } from "../../../hooks/usePanelCollapse";
 import NodeSection, { NodeFeedSource } from "./NodeSection";
 import { liveFormAnswer, type ThreadItem } from "../../model/conversation";
 import type { NodeFeed } from "../../model/threadInterleave";
@@ -118,6 +119,8 @@ export default function ChatConversation({
   const parallelRows = useMemo(() => ({ feeds, renderFeed }), [feeds, renderFeed]);
   const [chosen, setChosen] = useState<string | null>(null);
   const recipientId = replyRecipient(recipients, nodeId, chosen);
+  // A phone keeps the line to its field (CORE-484): another node is answered from its own thread.
+  const narrow = useNarrowScreen();
   const recipient = recipientId ? (run.nodes[recipientId] ?? null) : null;
 
   // A form of the thread answers through the same Réponse as the box below it.
@@ -216,7 +219,7 @@ export default function ChatConversation({
             prefill={prefill}
             line={{
               name: recipients.find((r) => r.id === recipientId)?.name ?? recipientId,
-              leading: (
+              leading: narrow ? undefined : (
                 <div className="chat-recipient" data-testid="chat-recipient">
                   <span>To</span>
                   <Select
@@ -230,9 +233,11 @@ export default function ChatConversation({
               ),
             }}
           />
-          <p className="chat-page__hint" data-testid="chat-reply-hint">
-            Enter to send · Shift+Enter for a new line
-          </p>
+          {!narrow && (
+            <p className="chat-page__hint" data-testid="chat-reply-hint">
+              Enter to send · Shift+Enter for a new line
+            </p>
+          )}
         </>
       )}
       {expanded && expandedSource && (

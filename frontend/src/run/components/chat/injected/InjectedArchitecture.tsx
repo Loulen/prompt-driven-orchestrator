@@ -79,7 +79,9 @@ export default function InjectedArchitecture({
   const measured = size.w > 0 && wide.width > 0 && wide.height > 0 && tall.width > 0 && tall.height > 0;
   const layout = measured && scaleOf(tall) > scaleOf(wide) * 1.15 ? tall : wide;
   const ready = layout.width > 0 && layout.height > 0 && size.w > 0;
-  const fitted = !ready ? 1 : full ? clamp(Math.max(FULL_MIN_K, scaleOf(layout))) : clamp(Math.max(READABLE_K, scaleOf(layout)));
+  // A phone's frame fits the diagram to its width, no readable floor: zooming in is Expand's (CORE-484).
+  const floor = full ? FULL_MIN_K : frame?.toolsInExpand ? MIN_K : READABLE_K;
+  const fitted = !ready ? 1 : clamp(Math.max(floor, scaleOf(layout)));
   const k = zoom ?? fitted;
 
   useEffect(() => {
@@ -107,6 +109,8 @@ export default function InjectedArchitecture({
 
   // In the thread's frame, the zoom tools sit in its header (CORE-482); full screen brings its own bar.
   const toolsInHeader = frame !== null && !full;
+  // A phone's frame leaves them to Expand, whose panel has room for them (CORE-484).
+  const noTools = toolsInHeader && frame.toolsInExpand === true;
   const tools = (
     <div className="inj-arch__tools" role="toolbar" aria-label="Diagram zoom">
       <IconButton icon={ZoomIn} label="Zoom in" size="sm" onClick={() => setZoom(clamp(k * STEP))} disabledReason={k >= MAX_K ? "Largest zoom reached." : undefined} data-testid="arch-zoom-in" />
@@ -129,7 +133,7 @@ export default function InjectedArchitecture({
       data-framed={frame !== null ? "" : undefined}
       data-testid="injected-architecture"
     >
-      {toolsInHeader ? (
+      {noTools ? null : toolsInHeader ? (
         <FrameTools>{tools}</FrameTools>
       ) : (
         <div className="inj-arch__bar">

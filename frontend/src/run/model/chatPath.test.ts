@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { RunState } from "../../shared/generated/RunState";
-import { chatPathOf, edgesOfRunState } from "./chatPath";
+import { chatPathOf, edgesOfRunState, nodeCounter } from "./chatPath";
 
 const edge = (from: string, to: string, extra: Partial<EdgeDef> = {}): EdgeDef =>
   ({ source: { node: from, port: "out" }, target: { node: to, port: "in" }, ...extra }) as EdgeDef;
@@ -90,6 +90,29 @@ describe("chatPathOf", () => {
   it("marks an exit taken once its target started", () => {
     const after = chatPathOf(run({ impl: "completed", test: "completed", ship: "running" }), "test", edges);
     expect(after.exits.find((x) => x.target.id === "ship")?.taken).toBe(true);
+  });
+});
+
+describe("nodeCounter", () => {
+  const laps = (iter: number, n: number) =>
+    ({ iter, iterations: Array.from({ length: n }, (_, i) => ({ iter: i + 1 })) }) as never;
+
+  it("is the loop's counter when the Path shows a loop: the head and the loop card read the same", () => {
+    const r = run({ plan: "running", impl: "pending" }, {
+      loop_states: { l: { loop_node_id: "l", current_iter: 2, max_iter: 5, break_received: false, done: false } },
+    } as Partial<RunState>);
+    Object.assign(r.nodes.plan, laps(2, 2));
+    const path = chatPathOf(r, "plan", [edge("plan", "impl"), edge("plan", "plan", { when: { verdict: { eq: "NO" } } })]);
+    expect(nodeCounter(r, "plan", path)).toEqual({ label: "2/5", title: "Lap 2 of 5 of the loop" });
+    expect(path.exits.find((x) => x.loop)?.loop).toBe(nodeCounter(r, "plan", path)?.label);
+  });
+
+  it("is the node's iterations out of a loop, and nothing on a first run", () => {
+    const r = run({ plan: "running" });
+    const path = chatPathOf(r, "plan", []);
+    expect(nodeCounter(r, "plan", path)).toBeNull();
+    Object.assign(r.nodes.plan, laps(2, 3));
+    expect(nodeCounter(r, "plan", path)).toEqual({ label: "2/3", title: "Iteration 2 of 3" });
   });
 });
 

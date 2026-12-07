@@ -86,6 +86,19 @@ describe("ChatPath", () => {
     expect(screen.getByTestId("chat-path-exits")).toHaveTextContent("Next · when it completes");
   });
 
+  it("counts the current node as its loop card does, not as its iterations (CORE-484)", () => {
+    renderPath();
+    // `test` ran twice, its loop is at lap 2 of 5: the card reads the lap, as the loop card.
+    expect(screen.getByTestId("chat-path-iter")).toHaveTextContent("2/5");
+    expect(screen.getByTestId("chat-exit-loop")).toHaveTextContent("2/5");
+  });
+
+  it("leaves its title to the phone drawer's bar: « Path » once (CORE-484)", () => {
+    render(<ChatPath run={run} nodeId="test" edges={edges} live={false} titled={false} />);
+    expect(screen.getByTestId("chat-path")).not.toHaveTextContent(/^Path/);
+    expect(screen.queryByRole("heading", { name: "Path" })).toBeNull();
+  });
+
   it("draws each condition as the canvas's edge pill, above its target", () => {
     renderPath();
     const exits = screen.getAllByTestId("chat-exit");

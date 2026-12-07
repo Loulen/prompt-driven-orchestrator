@@ -350,9 +350,12 @@
   .chat-flow__cond:hover {
     color: var(--text);
   }
+  /* The exits share the column's width, never overlapping (CORE-484). */
   .chat-flow__exit .chat-path__pick,
   .chat-flow__exit .cv-n {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
   .chat-flow__loop {
     display: flex;
@@ -678,7 +681,6 @@
     .chat-page .ri-cv__briefline {
       min-width: 0;
     }
-    .chat-page .ri-chip,
     .chat-page .inj-form button,
     .chat-page .inj-form select,
     .chat-page .inj-form input:not([type="checkbox"]):not([type="radio"]),
@@ -689,15 +691,65 @@
       min-height: 44px;
     }
     .chat-page .inj-form .d-check { min-height: 44px; }
-    /* A narrow frame header wraps its tools to a second line rather than cut the caption to a letter. */
-    .chat-page .chat-art__head {
-      flex-wrap: wrap;
-      row-gap: var(--g-1);
-    }
     .chat-page textarea,
     .chat-page .inj-form select,
     .chat-page .inj-form input:not([type="checkbox"]):not([type="radio"]) {
       font-size: var(--fs-xl);
+    }
+
+    /*
+     * CORE-484: the icons of the head and of the drawers' bars sit centred in
+     * targets of one size, 44px square, Approve's check included.
+     */
+    .chat-page__head .d-icon,
+    .chat-page__head .ri-approve .d-btn,
+    .chat-drawer__bar .d-icon,
+    .chat-page__runs .sh-left-head .d-icon {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0;
+    }
+    .chat-page__head .ri-approve .d-split {
+      flex: none;
+    }
+    .chat-page__head .chat-page__crumb {
+      padding-left: var(--g-2);
+    }
+    /* The Runs drawer's bar says « Runs » already; its list keeps its tabs and tools, at the thumb's size. */
+    .chat-page__runs .sh-left-head {
+      height: auto;
+      min-height: 52px;
+    }
+    .chat-page__runs .sh-left-head__title {
+      display: none;
+    }
+    .chat-page__runs .sh-left-head__acts {
+      margin-left: auto;
+    }
+    .chat-flow__approve button {
+      min-height: 44px;
+    }
+    /* A component takes the thread's width; its tools are thumb targets. */
+    .chat-page .chat-art {
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .chat-page .chat-art__head {
+      flex-wrap: nowrap;
+      gap: var(--g-2);
+      padding: var(--g-1) var(--g-1) var(--g-1) var(--pad-x);
+    }
+    .chat-art__tools .d-icon,
+    .chat-art__head > .d-icon {
+      width: 44px;
+      height: 44px;
     }
   }
 }
@@ -848,4 +900,23 @@
   gap: var(--g-1);
   color: var(--text-3);
   font-size: var(--fs-xs);
+}
+
+/*
+ * The Réponse on a phone (CORE-484): one line, a 44px field and send, 36px
+ * proposed answers. Unlayered, as the line's rules above it.
+ */
+@media (max-width: 768px) {
+  .chat-page .ri-reply .ri-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+  }
+  .chat-page .ri-reply[data-line] .ri-reply__input {
+    min-height: 44px;
+  }
+  .chat-page .ri-reply .ri-reply__send {
+    width: 44px;
+    height: 44px;
+  }
 }

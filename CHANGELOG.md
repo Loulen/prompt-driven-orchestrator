@@ -16,6 +16,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Mode Chat on a phone is laid out for 390 px: the head's icons (Runs, Approve, Terminal, Path,
+  Canvas view) and the drawers' icons sit centred in 44 px targets; the Path drawer and the Runs
+  drawer carry their title once; an injected component takes the thread's width on one header
+  line (Expand as an icon, the file and the write time in the caption's tooltip), and a diagram
+  fits that width, its zoom and full screen in Expand; the reply is one 44 px line with 36 px
+  proposed answers, without the recipient selector nor the keyboard hint. The node's counter
+  reads the same in the head, on its Path card and on the loop card (the loop's lap, `2/5`).
+  The Path's exits no longer overlap when two share the column.
 - Mode Chat's thread reads at a glance: the agent speaks in neutral bubbles on the left, the
   person in primary-tinted bubbles on the right, tool calls fold into one quiet line ("3 actions ·
   Bash ls, Read README.md"), and a node running alongside slots its messages in at their time,

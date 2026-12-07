@@ -4,7 +4,7 @@
  * path, the Runs on the left, the one-line head (breadcrumb and icons), the
  * collapse of the side columns, and the way to the Mode Canvas.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetPanelCollapse } from "../../../hooks/usePanelCollapse";
 import { PANEL_COLLAPSE_KEYS } from "../../../lib/panelCollapse";
@@ -256,6 +256,17 @@ describe("ChatModePage", () => {
     expect(screen.getByTestId("chat-node-iter")).toHaveTextContent("2/2");
   });
 
+  it("counts the node in the head as the loop card of its Path does (CORE-484)", () => {
+    const iterations = [1, 2].map((iter) => ({ iter, status: "running", started_at: null, completed_at: null }));
+    const r = run([node("b", { iter: 2, iterations } as Partial<NodeState>)]);
+    r.loop_states = { l: { loop_node_id: "l", current_iter: 2, max_iter: 5, break_received: false, done: false } };
+    const back = { source: { node: "b", port: "out" }, target: { node: "b", port: "in" }, when: { v: { eq: "NO" } } };
+    renderPage(r, { edges: [back] as never });
+    expect(screen.getByTestId("chat-node-iter")).toHaveTextContent("2/5");
+    expect(screen.getByTestId("chat-node-iter")).toHaveAttribute("title", "Lap 2 of 5 of the loop");
+    expect(screen.getByTestId("chat-exit-loop")).toHaveTextContent("2/5");
+  });
+
   it("says so while the Run loads, and for a script node", () => {
     const { unmount } = renderPage(null);
     expect(screen.getByText("Loading the Run…")).toBeInTheDocument();
@@ -336,6 +347,20 @@ describe("ChatModePage", () => {
       expect(screen.getByTestId("chat-path-zone")).toContainElement(screen.getByTestId("chat-path"));
       open("chat-path-zone-close");
       expect(isOpen("chat-path-zone")).toBe(false);
+    });
+
+    it("titles the Path drawer once, in its bar, at a phone's width (CORE-484)", () => {
+      const width = window.innerWidth;
+      window.innerWidth = 390;
+      try {
+        renderPage(run([node("b")]), { runsPane: rows });
+        open("chat-open-path");
+        const drawer = screen.getByTestId("chat-path-zone");
+        expect(within(drawer).getAllByText("Path")).toHaveLength(1);
+        expect(within(drawer).queryByRole("button", { name: "Collapse the Path" })).toBeNull();
+      } finally {
+        window.innerWidth = width;
+      }
     });
 
     it("closes an open drawer with Escape", () => {

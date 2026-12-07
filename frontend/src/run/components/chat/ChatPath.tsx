@@ -8,7 +8,7 @@ import type { EdgeDef } from "../../../shared/generated/EdgeDef";
 import { CollapseButton } from "../../../shared/ui/PanelRail";
 import { deriveEdgeTrigger } from "../../../lib/edgeTrigger";
 import { conditionPredicates } from "../../model/conditionLabel";
-import { chatPathOf, edgesOfRunState, type PathExit, type PathNode } from "../../model/chatPath";
+import { chatPathOf, edgesOfRunState, nodeCounter, type NodeCounter, type PathExit, type PathNode } from "../../model/chatPath";
 import { formatCostAmount } from "../../model/costLabel";
 import { formatDuration, useRunDuration } from "../../model/runDuration";
 import ChatFiles from "./ChatFiles";
@@ -22,11 +22,14 @@ function PathCard({
   run,
   node,
   role,
+  counter = null,
   onSelect,
 }: {
   run: RunState;
   node: PathNode;
   role: "previous" | "current" | "next" | "other";
+  /** The current node's counter, the head's (`nodeCounter`). */
+  counter?: NodeCounter | null;
   onSelect?: (id: string) => void;
 }) {
   const def = nodeType(run, node.id);
@@ -38,7 +41,6 @@ function PathCard({
     state?.cost && !state.cost.partial && (state.cost.usd ?? 0) > 0
       ? formatCostAmount(state.cost.usd, false, true)
       : null;
-  const iterations = state?.iterations?.length ?? 0;
   const card = (
     <NodeCard
       compact={role !== "current"}
@@ -55,7 +57,13 @@ function PathCard({
           />
         }
         name={node.name}
-        flags={role === "current" && iterations > 1 ? <span className="chat-path__iter">{state?.iter ?? 0}/{iterations}</span> : undefined}
+        flags={
+          counter ? (
+            <span className="chat-path__iter" title={counter.title} data-testid="chat-path-iter">
+              {counter.label}
+            </span>
+          ) : undefined
+        }
         status={node.status}
       />
       {role === "current" && (
@@ -134,6 +142,7 @@ export default function ChatPath({
   onSelectNode,
   onCollapse,
   approveSlot,
+  titled = true,
 }: {
   run: RunState;
   nodeId: string;
@@ -145,6 +154,8 @@ export default function ChatPath({
   onCollapse?: () => void;
   /** The place of Approve, under the current node (`ChatApprove`). */
   approveSlot?: (el: HTMLElement | null) => void;
+  /** Its own header (title, collapse); a phone drawer's bar has the title already. */
+  titled?: boolean;
 }) {
   const [opened, setOpened] = useState<string | null>(null);
   const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run));
@@ -163,6 +174,7 @@ export default function ChatPath({
 
   return (
     <div className="chat-path" data-testid="chat-path">
+      {titled && (
       <header className="chat-path__head">
         <h2 className="chat-path__title">Path</h2>
         {onCollapse && (
@@ -176,6 +188,7 @@ export default function ChatPath({
           />
         )}
       </header>
+      )}
       <div className="chat-path__scroll">
         <div className="chat-flow" aria-label="Path of the node">
           {path.previous.length > 0 && (
@@ -193,7 +206,7 @@ export default function ChatPath({
             <h3 className="chat-path__title">Current node</h3>
             <div className="chat-flow__row">
               <div className="chat-flow__current">
-                <PathCard run={run} node={current} role="current" />
+                <PathCard run={run} node={current} role="current" counter={nodeCounter(run, nodeId, path)} />
                 <div ref={approveSlot} className="chat-flow__approve" data-testid="chat-path-approve" />
               </div>
             </div>

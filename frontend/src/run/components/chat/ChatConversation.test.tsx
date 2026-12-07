@@ -214,6 +214,20 @@ describe("the Réponse line (CORE-482)", () => {
     expect(screen.getByTestId("chat-reply-hint")).toHaveTextContent("Enter to send · Shift+Enter for a new line");
     expect(screen.getByTestId("chat-reply-hint")).not.toHaveTextContent("to the agent");
   });
+
+  it("is one field and its send at a phone's width: no recipient, no keyboard hint (CORE-484)", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      renderPage(node());
+      const box = await screen.findByTestId("reply-box");
+      expect(within(box).queryByTestId("chat-recipient")).toBeNull();
+      expect(screen.queryByTestId("chat-reply-hint")).toBeNull();
+      expect(within(box).getByRole("textbox")).toHaveAttribute("placeholder", "Message Tester…");
+    } finally {
+      window.innerWidth = width;
+    }
+  });
 });
 
 describe("the roles of the thread (CORE-482)", () => {

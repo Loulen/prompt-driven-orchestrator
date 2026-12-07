@@ -17,7 +17,9 @@ import type { NodeFeed } from "../../model/threadInterleave";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
 import ChatApprove from "./ChatApprove";
-import ConversationView from "../nodeDetail/conversation/ConversationView";
+import ConversationView, { type ThreadAnchors } from "../nodeDetail/conversation/ConversationView";
+import { placeLiveArtifacts } from "../../model/liveAnchor";
+import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import ReplyBox from "../nodeDetail/conversation/ReplyBox";
 import { InjectedActionsContext, type InjectedActions } from "./injected/InjectedActions";
 import MarkdownArtifactModal, { type ArtifactSource } from "../MarkdownArtifactModal";
@@ -29,7 +31,8 @@ import WorkingBar from "./WorkingBar";
 /**
  * The thread of the current node and what the Mode Chat lets a person do in it
  * (CORE-462): while the agent works, the « is working… » line with Interrupt;
- * its live artifacts as previews with Expand; Approve on an interactive node
+ * its live artifacts as previews with Expand, each under the row of actions
+ * that last wrote it (CORE-483); Approve on an interactive node
  * (in the head and the Path, `ChatApprove`);
  * the Réponse box with the options of a declared wait. The nodes running
  * alongside slot their rows in the thread at their time (CORE-482). The gestures are the
@@ -79,7 +82,27 @@ export default function ChatConversation({
     [expanded],
   );
   const closeExpanded = useCallback(() => setExpanded(null), []);
-  const previews = gestures.live.filter((artifact) => producedFiles(artifact).length > 0);
+  const previews = useMemo(() => gestures.live.filter((artifact) => producedFiles(artifact).length > 0), [gestures.live]);
+  // Each live artifact under the row of actions that last wrote it (CORE-483).
+  const anchor = useCallback(
+    (items: readonly ThreadItem[]): ThreadAnchors => {
+      const { anchored, tail } = placeLiveArtifacts(items, previews);
+      const preview = (artifact: LiveArtifactIO, writes: number) => (
+        <LivePreview
+          key={`${artifact.declared ? "d" : "f"}:${artifact.name}`}
+          runId={run.run_id}
+          artifact={artifact}
+          writes={writes}
+          answer={liveFormAnswer(items, artifact.updated_at)}
+          onExpand={setExpanded}
+        />
+      );
+      const after = new Map<string, ReactNode>();
+      for (const [key, at] of anchored) after.set(key, at.map((a) => preview(a.artifact, a.writes)));
+      return { after, foot: tail.map((artifact) => preview(artifact, 1)) };
+    },
+    [previews, run.run_id],
+  );
 
   const iteration = node.iterations?.find((i) => i.iter === iter);
   const runStatus: RunStatus = isArchived ? "archived" : run.status;
@@ -171,29 +194,19 @@ export default function ChatConversation({
           injected
           parallel={parallelRows}
           sent={sent}
-          renderTail={({ action, since, items }) => (
-            <>
-              {previews.map((artifact) => (
-                <LivePreview
-                  key={`${artifact.declared ? "d" : "f"}:${artifact.name}`}
-                  runId={run.run_id}
-                  artifact={artifact}
-                  answer={liveFormAnswer(items, artifact.updated_at)}
-                  onExpand={setExpanded}
-                />
-              ))}
-              {working && (
-                <WorkingBar
-                  name={nodeName}
-                  action={action}
-                  since={since ?? node.started_at}
-                  pending={interrupting}
-                  refusal={interruptRefusal}
-                  onInterrupt={() => void interrupt()}
-                />
-              )}
-            </>
-          )}
+          anchor={anchor}
+          renderTail={({ action, since }) =>
+            working && (
+              <WorkingBar
+                name={nodeName}
+                action={action}
+                since={since ?? node.started_at}
+                pending={interrupting}
+                refusal={interruptRefusal}
+                onInterrupt={() => void interrupt()}
+              />
+            )
+          }
         />
         </InjectedReplyContext.Provider>
         {parallel.map((p) => {

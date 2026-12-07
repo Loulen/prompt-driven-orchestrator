@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.126.0
 
 - Mode Chat on a phone is laid out for 390 px: the head's icons (Runs, Approve, Terminal, Path,
   Canvas view) and the drawers' icons sit centred in 44 px targets; the Path drawer and the Runs
@@ -34,6 +34,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   they overflow. A thread opens at its bottom even when a component grows once drawn.
   The thread stays on its latest line while components draw and the on-screen keyboard opens; a
   sent reply brings it back down, then the person's bubble into view.
+- An injected component is written once, in a live artifact: the "pdo-components" skill (version
+  3, delivered to every agent node) teaches only the Markdown file of `live/`, no block in the
+  message and no double write, and now lists the chart and the diagram too. The terminal shows the
+  file's write instead of the raw description. In Mode Chat the component sits under the row of
+  actions that wrote its file ("1 action · Write live/results.md"); a rewrite updates it in place
+  and moves it under the newer write, its header reading "12:47 · 2nd write". A live artifact no
+  write of the thread names stays at the thread's foot. A block written in a message (earlier
+  Runs) is still rendered. New seam: `placeLiveArtifacts` (`run/model/liveAnchor`), and
+  `ConversationView`'s `anchor` prop.
 - Mode Chat's thread reads at a glance: the agent speaks in neutral bubbles on the left, the
   person in primary-tinted bubbles on the right, tool calls fold into one quiet line ("3 actions ·
   Bash ls, Read README.md"), and a node running alongside slots its messages in at their time,

@@ -35,6 +35,10 @@ pub struct SourceView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
+    /// A Source par défaut: the instance listed it from its first start (or
+    /// the start after the version that declared it). Removed, it does not
+    /// come back; added again by hand, it is an ordinary Source.
+    pub default: bool,
 }
 
 /// Why a version cannot be installed here.

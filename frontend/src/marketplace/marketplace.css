@@ -356,6 +356,10 @@
     flex: none;
     color: var(--text-3);
   }
+  /* The « Default » mark of a Source par défaut: in the UI's font, not the name's. */
+  .set-src__repo .d-chip {
+    font-family: var(--font-ui);
+  }
   .set-src__bad {
     color: var(--color-st-failed);
   }

@@ -86,10 +86,13 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   is never refused its own `update`, `restart` or `delete`: it cannot lock its own repair out.
 - The Marketplace adds the Sources d'extensions and the install of what they publish.
   `GET /extension-sources`, `POST /extension-sources` (`{"repo", "token"?}`; a token makes the
-  Source private), `DELETE /extension-sources/{owner}/{name}`,
-  `PUT /extension-sources/{owner}/{name}/token` and `POST /extension-sources/refresh` (or
-  `…/{owner}/{name}/refresh`) are Operations outside a Project on the Resource `extension_source`
-  (`create`, `delete`, `update`, `refresh`); reads are open and never return a token.
+  Source private), `DELETE /extension-sources/{source}`,
+  `PUT /extension-sources/{source}/token` and `POST /extension-sources/refresh` (or
+  `…/{source}/refresh`), where `{source}` is the Source as one percent-encoded segment
+  (`owner%2Fname`), are Operations outside a Project on the Resource `extension_source`
+  (`create`, `delete`, `update`, `refresh`); reads are open and never return a token. A Source
+  carries `default: true` when the instance listed it as a Source par défaut
+  ([below](#the-sources-par-défaut-of-a-distribution)); removing one is the same `delete`.
   `GET /marketplace` lists what the readable Sources publish, `GET /marketplace/readme?source=&id=`
   reads a README, and `POST /marketplace/install` (`{"source", "id", "version", "confirmed"}`) is
   the `create` of `installed_extension`; without `confirmed` it answers `422
@@ -127,6 +130,38 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   Called while the daemon stops or the extension is removed, a method fails cleanly: `authorize`
   refuses, the futures answer `503`, the reads answer nothing. `runner_lost` and
   `runner_place_freed` are not carried: a Runner is provided by a compiled extension only.
+
+### The Sources par défaut of a Distribution
+
+A Distribution declares its Sources par défaut where it composes its `pdo`, next to the
+extensions it compiles: `pdo::Config::with_default_sources`, in the `configure` of
+`pdo::main_with_config` (or on the `Config` given to `pdo::serve`). Each is `owner/name` or the
+https address of an index. Without the call, the Distribution inherits PDO's,
+`pdo::DEFAULT_EXTENSION_SOURCES` (`Loulen/pdo-extensions`); an empty list declares none.
+
+```rust
+fn main() -> std::process::ExitCode {
+    pdo::main_with_config(extensions, |config| {
+        // PDO's Sources par défaut, plus the Distribution's own.
+        config.with_default_sources(
+            pdo::DEFAULT_EXTENSION_SOURCES.iter().copied().chain(["acme/pdo-tools"]),
+        )
+    })
+}
+```
+
+- An instance lists each default once, from the start where its binary first declares it: a fresh
+  instance at its first start, an existing one at the start after the update that brings it. It
+  installs nothing. The instance remembers the defaults it offered
+  (`.pdo/extension-sources/defaults-offered.json`): one its Administrator removed does not come
+  back at a restart nor an update; added again by hand, it is an ordinary Source. A default the
+  Administrator had already added by hand stays theirs, unmarked.
+- A default is read like any Source, when the Sources or the Marketplace are asked for: an
+  unreachable one shows its error and blocks nothing, and the daemon starts without network.
+- A default that is not a Source refuses the start, with its name.
+- `PDO_EXTENSION_DEFAULT_SOURCES` replaces the declared list (`off`: none). It is a seam for the
+  demo daemons (`make demo-daemon`, none unless `DEFAULT_SOURCES=1`), the E2E and the smoke test,
+  not for an instance. The test suite's daemons list none unless they ask for one.
 
 ### The hooks on the channel
 

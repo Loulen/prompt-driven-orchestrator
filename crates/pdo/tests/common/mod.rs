@@ -52,6 +52,8 @@ impl TestDaemon {
                 relaunch_command: None,
                 update_seams: Default::default(),
                 allowed_ws_origins: Vec::new(),
+                default_sources: Vec::new(),
+                default_sources_override: None,
                 run_trigger_scheduler_loop: false,
                 nested_daemon: false,
                 router_layer: Some(pdo::composed_router_layer(None)),
@@ -152,6 +154,8 @@ impl TestDaemon {
                 relaunch_command: None,
                 update_seams: Default::default(),
                 allowed_ws_origins: Vec::new(),
+                default_sources: Vec::new(),
+                default_sources_override: None,
                 // #450: tests drive firing via the `run_trigger_tick` seam; the
                 // heartbeat's boot tick would race it.
                 run_trigger_scheduler_loop: false,
@@ -302,9 +306,21 @@ impl TestDaemon {
         home: &Path,
         extensions: Vec<Box<dyn pdo::extension_api::Extension>>,
     ) -> Result<Self> {
+        Self::spawn_at_in_home_offering(repo_root, home, extensions, Vec::new()).await
+    }
+
+    /// [`TestDaemon::spawn_at_in_home`] composed with `default_sources`, the
+    /// Sources par défaut a Distribution declares (CORE-476).
+    pub async fn spawn_at_in_home_offering(
+        repo_root: &Path,
+        home: &Path,
+        extensions: Vec<Box<dyn pdo::extension_api::Extension>>,
+        default_sources: Vec<String>,
+    ) -> Result<Self> {
         let mut config = DaemonConfig {
             tmux_cmd_override: Some("exec sleep 600".to_string()),
             sandbox_home_override: Some(home.to_path_buf()),
+            default_sources,
             ..DaemonConfig::default()
         };
         pdo::compose(&mut config, extensions, None)?;
@@ -372,6 +388,8 @@ impl TestDaemon {
                 relaunch_command: None,
                 update_seams: Default::default(),
                 allowed_ws_origins: Vec::new(),
+                default_sources: Vec::new(),
+                default_sources_override: None,
                 // #450: tests drive firing via the `run_trigger_tick` seam; the
                 // heartbeat's boot tick would race it.
                 run_trigger_scheduler_loop: false,
@@ -435,6 +453,8 @@ impl TestDaemon {
                 relaunch_command: None,
                 update_seams: Default::default(),
                 allowed_ws_origins: Vec::new(),
+                default_sources: Vec::new(),
+                default_sources_override: None,
                 // #450: tests drive firing via the `run_trigger_tick` seam; the
                 // heartbeat's boot tick would race it.
                 run_trigger_scheduler_loop: false,
@@ -501,6 +521,8 @@ impl TestDaemon {
                 relaunch_command: None,
                 update_seams: Default::default(),
                 allowed_ws_origins: Vec::new(),
+                default_sources: Vec::new(),
+                default_sources_override: None,
                 // #450: tests drive firing via the `run_trigger_tick` seam; the
                 // heartbeat's boot tick would race it.
                 run_trigger_scheduler_loop: false,
@@ -556,6 +578,8 @@ impl TestDaemon {
                 relaunch_command: None,
                 update_seams: Default::default(),
                 allowed_ws_origins: Vec::new(),
+                default_sources: Vec::new(),
+                default_sources_override: None,
                 // #450: tests drive firing via the `run_trigger_tick` seam; the
                 // heartbeat's boot tick would race it.
                 run_trigger_scheduler_loop: false,
@@ -620,6 +644,8 @@ impl TestDaemon {
                 relaunch_command: None,
                 update_seams: Default::default(),
                 allowed_ws_origins: Vec::new(),
+                default_sources: Vec::new(),
+                default_sources_override: None,
                 // #450: deterministic tick seam — no background heartbeat.
                 run_trigger_scheduler_loop: false,
                 // See the sibling literals: armed sweeps, per-daemon opt-out.
@@ -679,6 +705,8 @@ impl TestDaemon {
                 relaunch_command: None,
                 update_seams: Default::default(),
                 allowed_ws_origins: Vec::new(),
+                default_sources: Vec::new(),
+                default_sources_override: None,
                 run_trigger_scheduler_loop: false,
                 nested_daemon: false,
                 router_layer: Some(pdo::composed_router_layer(None)),
@@ -734,6 +762,8 @@ impl TestDaemon {
                 relaunch_command: None,
                 update_seams: Default::default(),
                 allowed_ws_origins: Vec::new(),
+                default_sources: Vec::new(),
+                default_sources_override: None,
                 // #450: deterministic tick seam — no background heartbeat.
                 run_trigger_scheduler_loop: false,
                 // See the sibling literals: armed sweeps, per-daemon opt-out.
@@ -799,6 +829,8 @@ impl TestDaemon {
                 router_layer: Some(pdo::composed_router_layer(None)),
                 extension_host: Default::default(),
                 allowed_ws_origins: origins,
+                default_sources: Vec::new(),
+                default_sources_override: None,
             },
         )
         .await?;

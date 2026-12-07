@@ -9,11 +9,15 @@ import { refreshSource } from "../../../marketplace/api/sources";
 import SourceName from "../../../marketplace/components/SourceName";
 import { sourceLabel } from "../../../marketplace/model/source";
 import { useSourcesStore } from "../../../marketplace/store/sourcesStore";
+import { brandName } from "../../../shared/ui/brand/brand";
 import { useInstalledExtensions } from "../../store/useInstalledExtensions";
 import RemoveSourceDialog from "./RemoveSourceDialog";
 import ReplaceTokenModal from "./ReplaceTokenModal";
 
 const RESOURCE = "extension_source";
+
+/** The tooltip of the « Default » mark, under the binary's Marque. */
+const defaultMark = () => `Listed by ${brandName()} from the first start. Removing it is for good.`;
 
 /** The Operations the Sources' gestures make, asked once to grey what the caller may not do. */
 const SOURCE_QUESTIONS: OperationQuestion[] = [
@@ -25,7 +29,7 @@ const SOURCE_QUESTIONS: OperationQuestion[] = [
 
 /**
  * The Sources d'extensions as a table: the Source (a repository, or the address of
- * an index), access, how many extensions it lists, when it was read. An unreadable Source says why in a banner
+ * an index, marked « Default » when the instance listed it by default), access, how many extensions it lists, when it was read. An unreadable Source says why in a banner
  * under its row: this is the only place that does (the Marketplace shows the
  * other Sources' extensions and says nothing of it).
  */
@@ -33,7 +37,7 @@ export default function SourcesPanel({ active, onAdd }: { active: boolean; onAdd
   const { sources, error, reload, changed } = useSourcesStore();
   const { extensions } = useInstalledExtensions(active);
   const [replacing, setReplacing] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<SourceView | null>(null);
   const questions = useMemo(() => SOURCE_QUESTIONS, []);
   const [create, update, remove, refresh] = useRefusals(questions, active);
 
@@ -75,6 +79,7 @@ export default function SourcesPanel({ active, onAdd }: { active: boolean; onAdd
           <div className="set-src" role="row">
             <span className="set-src__repo" title={source.repo}>
               <SourceName source={source.repo} icon="always" />
+              {source.default && <Chip title={defaultMark()}>Default</Chip>}
             </span>
             <span>
               {source.access === "private" ? (
@@ -108,7 +113,7 @@ export default function SourcesPanel({ active, onAdd }: { active: boolean; onAdd
                     icon: Trash2,
                     danger: true,
                     disabledReason: remove,
-                    onSelect: () => setRemoving(source.repo),
+                    onSelect: () => setRemoving(source),
                   },
                 ]}
                 trigger={({ toggle }) => (
@@ -152,11 +157,12 @@ export default function SourcesPanel({ active, onAdd }: { active: boolean; onAdd
       )}
       {removing && (
         <RemoveSourceDialog
-          repo={removing}
-          installed={installedFrom(removing)}
+          repo={removing.repo}
+          byDefault={removing.default}
+          installed={installedFrom(removing.repo)}
           onClose={() => setRemoving(null)}
           onRemoved={() => {
-            toast(`${sourceLabel(removing)} removed.`, "success");
+            toast(`${sourceLabel(removing.repo)} removed.`, "success");
             void changed();
           }}
         />

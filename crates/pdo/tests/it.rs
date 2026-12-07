@@ -289,6 +289,10 @@ mod marketplace;
 #[path = "marketplace_versions.rs"]
 mod marketplace_versions;
 
+// CORE-476: the Sources par défaut a Distribution declares.
+#[path = "marketplace_defaults.rs"]
+mod marketplace_defaults;
+
 // CORE-5: the reads (Runs, `/ws`, Projets, the disk) and the question of
 // authorization, with the measure of `GET /runs` over 500 Runs.
 #[path = "extension_reads.rs"]

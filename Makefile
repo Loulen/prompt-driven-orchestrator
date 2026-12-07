@@ -62,7 +62,7 @@ help:
 	@echo "  make lint    cargo clippy + eslint"
 	@echo "  make fmt     cargo fmt"
 	@echo "  make clean   cargo clean (embedded frontend included) + rm a stray frontend/dist"
-	@echo "  make demo-daemon PORT=<p> [TEST_EXT=1] [BIND=0.0.0.0]  Start a demo daemon for an agentic test: this branch's pdo, fresh HOME under /tmp/pdo-demo-<p>"
+	@echo "  make demo-daemon PORT=<p> [TEST_EXT=1] [DEFAULT_SOURCES=1] [BIND=0.0.0.0]  Start a demo daemon for an agentic test: this branch's pdo, fresh HOME under /tmp/pdo-demo-<p>; no default Source unless DEFAULT_SOURCES=1"
 	@echo "  make demo-daemon-stop PORT=<p>          Stop it: its pid and its tmux socket pdo-<p>, nothing else"
 	@echo "  make example-extension DIR=<dir>        Build the test extension as an installed extension into <dir>/extension, ready for 'pdo ext install --file <dir>'"
 	@echo "  make demo-daemon-resync PORT=<p>        Copy the host's harness logins into its HOME again (« Login expired »)"
@@ -219,7 +219,7 @@ DEMO_PORT_HINT = $(if $(filter demo-daemon-stop demo-daemon-resync,$@),the port 
 DEMO_PORT = $(if $(filter command line environment,$(origin PORT)),$(PORT),$(error PORT=<port> is required, e.g. make $@ PORT=6491 ($(DEMO_PORT_HINT))))
 
 demo-daemon:
-	@$(DEMO_DAEMON) start $(DEMO_PORT) $(if $(filter 1,$(TEST_EXT)),--test-ext) $(if $(DEMO_ENV),--env '$(DEMO_ENV)') $(if $(BIND),--bind '$(BIND)',$(if $(filter 1,$(BIND_ALL)),--bind 0.0.0.0))
+	@$(DEMO_DAEMON) start $(DEMO_PORT) $(if $(filter 1,$(TEST_EXT)),--test-ext) $(if $(filter 1,$(DEFAULT_SOURCES)),--default-sources) $(if $(DEMO_ENV),--env '$(DEMO_ENV)') $(if $(BIND),--bind '$(BIND)',$(if $(filter 1,$(BIND_ALL)),--bind 0.0.0.0))
 
 # The internal test extension as an installable executable (CORE-452): built
 # through the extension kit, copied to `<DIR>/extension` (the name the daemon

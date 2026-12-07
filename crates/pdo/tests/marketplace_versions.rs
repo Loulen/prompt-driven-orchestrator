@@ -537,6 +537,72 @@ async fn removing_or_replacing_an_extension_that_answers_authorization_names_the
     assert!(demo(&daemon).await.is_null());
 }
 
+/// An update that adds a power the Administrator never confirmed asks first,
+/// naming it; the CLI prints it and needs `--yes`.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_that_starts_answering_authorization_names_it_and_asks_first() {
+    let source = FakeSource::start().await;
+    let mut more = Publish::new("demo", "0.2.0");
+    more.hooks = Some(vec!["on_event", "authorize"]);
+    more.declares_hooks = Some(vec!["on_event", "authorize"]);
+    source.repo("acme/tools", |r| {
+        r.releases = vec![
+            release("v0.2.0", &[more]),
+            release("v0.1.0", &[Publish::new("demo", "0.1.0")]),
+        ];
+    });
+    let daemon = daemon_reading(&source, Refusal::Nothing).await;
+    add_source(&daemon, "acme/tools").await;
+    let (status, body) = send(
+        &daemon,
+        "POST",
+        "/marketplace/install",
+        Some(install_body("acme/tools", "demo", "0.1.0", true)),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    let installed = &market_listing(&daemon).await["installed"];
+    assert_eq!(
+        installed["powers"]["lines"][0]["origin"], "on_event",
+        "{installed}"
+    );
+
+    let (status, body) = send(
+        &daemon,
+        "POST",
+        "/marketplace/update",
+        Some(switch_body("0.2.0", false)),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (422, Some("consequences_to_confirm")),
+        "{body}"
+    );
+    assert_eq!(
+        body["consequences"],
+        json!(["0.2.0 does more than 0.1.0: Decides who may do what in every Projet (authorize)."])
+    );
+    assert_eq!(demo(&daemon).await["version"], "0.1.0");
+
+    let url = daemon.url();
+    let cwd = Path::new(".").to_path_buf();
+    let unconfirmed = pdo_in(&url, &cwd, &["ext", "update", "demo"]).await;
+    assert_eq!(unconfirmed.code, Some(1));
+    assert!(
+        unconfirmed.stderr.contains("(authorize)") && unconfirmed.stderr.contains("--yes"),
+        "{}",
+        unconfirmed.stderr
+    );
+    let updated = pdo_in(&url, &cwd, &["ext", "update", "demo", "--yes"]).await;
+    assert!(
+        updated.ok().contains("now runs 0.2.0"),
+        "{}",
+        updated.stdout
+    );
+    assert_eq!(demo(&daemon).await["answers_rights"], true);
+}
+
 // ---- the CLI ------------------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
@@ -586,6 +652,13 @@ async fn the_cli_updates_rolls_back_removes_and_purges() {
     .await
     .json();
     assert_eq!(rolled["version"], "0.1.0");
+
+    // A refusal the CLI makes itself reads as JSON too.
+    let ghost = pdo_in(&url, &cwd, &["ext", "update", "ghost", "--json"]).await;
+    assert_eq!(ghost.code, Some(1));
+    assert!(ghost.stderr.is_empty(), "{}", ghost.stderr);
+    let refusal: serde_json::Value = serde_json::from_str(&ghost.stdout).unwrap();
+    assert_eq!(refusal["error"], "extension_not_installed", "{refusal}");
 
     let nothing_newer = pdo_in(&url, &cwd, &["ext", "update", "demo", "--version", "0.1.0"]).await;
     assert_eq!(nothing_newer.code, Some(1), "already runs it");

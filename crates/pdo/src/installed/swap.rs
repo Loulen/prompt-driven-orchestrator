@@ -74,7 +74,7 @@ impl ExtensionSupervisor {
             .map_err(|why| refused(&why))?;
         let checked = self
             .check(&launched.handshake)
-            .and_then(|()| declared.check(&launched.handshake))
+            .and_then(|()| declared.check(&launched.handshake, self.product))
             .and_then(|()| match launched.handshake.manifest.id == id {
                 true => Ok(()),
                 false => Err(Refusal::Invalid(format!(

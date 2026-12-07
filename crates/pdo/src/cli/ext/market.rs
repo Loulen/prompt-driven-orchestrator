@@ -19,7 +19,7 @@ use std::process::ExitCode;
 use serde_json::Value;
 
 use super::choice::{choose_version, listing_line, pick, version_of};
-use super::gestures::{call, call_as};
+use super::gestures::{call, call_as, refuse};
 use super::Daemon;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -270,16 +270,17 @@ fn source_token(daemon: &Daemon, args: &Arguments) -> ExitCode {
     }
 }
 
-pub(super) fn marketplace(daemon: &Daemon) -> Result<Value, ExitCode> {
-    call(
+pub(super) fn marketplace(daemon: &Daemon, json: bool) -> Result<Value, ExitCode> {
+    call_as(
         daemon,
         daemon.client.get(format!("{}/marketplace", daemon.url())),
+        json,
     )
     .map(|(_, body)| body)
 }
 
 fn available(daemon: &Daemon, args: &Arguments) -> ExitCode {
-    let body = match marketplace(daemon) {
+    let body = match marketplace(daemon, args.json) {
         Ok(body) => body,
         Err(code) => return code,
     };
@@ -299,23 +300,17 @@ fn install(daemon: &Daemon, args: &Arguments) -> ExitCode {
             "`pdo ext install` needs `--file <path>`, or the id of an extension a Source publishes",
         );
     };
-    let body = match marketplace(daemon) {
+    let body = match marketplace(daemon, args.json) {
         Ok(body) => body,
         Err(code) => return code,
     };
     let listing = match pick(&body, id, args.source.as_deref()) {
         Ok(listing) => listing,
-        Err(why) => {
-            eprintln!("Error: {why}");
-            return ExitCode::FAILURE;
-        }
+        Err(why) => return refuse(why.error, &why.message, args.json),
     };
     let version = match choose_version(listing, args.version.as_deref()) {
         Ok(version) => version,
-        Err(why) => {
-            eprintln!("Error: {why}");
-            return ExitCode::FAILURE;
-        }
+        Err(why) => return refuse(why.error, &why.message, args.json),
     };
     let name = listing["name"].as_str().unwrap_or(id);
     if !args.accept {

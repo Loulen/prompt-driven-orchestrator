@@ -3,15 +3,16 @@
 //! gestures of the Marketplace.
 //!
 //! - `update` runs the newest compatible version, or the one named (an older one
-//!   rolls back); `--yes` confirms what a roll back, or an extension that
-//!   answers authorization or identity, asks to confirm;
+//!   rolls back); `--yes` confirms what a roll back, an extension that
+//!   answers authorization or identity, or a version that does more than the
+//!   running one, asks to confirm;
 //! - `purge` deletes the data folder a removed extension left; without `--yes`
 //!   it says what it would delete.
 
 use std::process::ExitCode;
 
 use super::choice::{choose_version, pick_installed};
-use super::gestures::{call, call_as};
+use super::gestures::{call, call_as, refuse};
 use super::market::{marketplace, print, usage, Arguments};
 use super::Daemon;
 
@@ -19,23 +20,17 @@ pub(super) fn update(daemon: &Daemon, args: &Arguments) -> ExitCode {
     let [id] = args.words.as_slice() else {
         return usage("`pdo ext update` needs the id of an installed extension");
     };
-    let body = match marketplace(daemon) {
+    let body = match marketplace(daemon, args.json) {
         Ok(body) => body,
         Err(code) => return code,
     };
     let listing = match pick_installed(&body, id, args.source.as_deref()) {
         Ok(listing) => listing,
-        Err(why) => {
-            eprintln!("Error: {why}");
-            return ExitCode::FAILURE;
-        }
+        Err(why) => return refuse(why.error, &why.message, args.json),
     };
     let version = match choose_version(listing, args.version.as_deref()) {
         Ok(version) => version,
-        Err(why) => {
-            eprintln!("Error: {why}");
-            return ExitCode::FAILURE;
-        }
+        Err(why) => return refuse(why.error, &why.message, args.json),
     };
     let request = daemon
         .client

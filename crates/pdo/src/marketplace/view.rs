@@ -157,6 +157,11 @@ pub struct InstalledView {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub answers_rights: bool,
+    /// What the running version does in PDO, as it declared it: a version
+    /// that does more asks the Administrator to confirm what it adds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub powers: Option<Powers>,
     /// A change of version in progress.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -251,7 +256,8 @@ pub struct SwitchRequest {
     pub id: String,
     pub version: String,
     /// The Administrator saw the consequences (a roll back, an extension that
-    /// answers authorization or identity) and confirms. Without it the change
+    /// answers authorization or identity, a version that does more) and
+    /// confirms. Without it the change
     /// is refused with them when there are any.
     #[serde(default)]
     pub confirmed: bool,

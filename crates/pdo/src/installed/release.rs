@@ -31,8 +31,10 @@ pub struct Declared {
 
 impl Declared {
     /// The handshake must say what the index said, or the install is refused:
-    /// a Source cannot announce one extension and ship another.
-    pub(super) fn check(&self, handshake: &Handshake) -> Result<(), Refusal> {
+    /// a Source cannot announce one extension and ship another. A refusal
+    /// names what differs in the labels of the list, `product` named as the
+    /// Marque names it.
+    pub(super) fn check(&self, handshake: &Handshake, product: &str) -> Result<(), Refusal> {
         let manifest = &handshake.manifest;
         let differs = |what: &str, published: &str, declared: &str| {
             Refusal::Invalid(format!(
@@ -65,49 +67,34 @@ impl Declared {
                 self.adds.described()
             )));
         }
-        // An executable that declares no hooks (a kit older than the hooks)
-        // is sent every hook: the index must have said so, or the screen
-        // showed less than it gets (`authorize` and `identify` included).
-        let Some(hooks) = &handshake.hooks else {
-            return match &self.hooks {
-                None => Ok(()),
-                Some(published) => Err(Refusal::Invalid(format!(
-                    "the executable declares no hooks (it would receive all of them), the index declares {}",
-                    hooks_of(published)
-                ))),
+        // The hooks were confirmed from the index too: an executable that
+        // declares none (a kit older than the hooks) is sent every one, so the
+        // index must have said so, or the screen showed less than it gets.
+        let declared = Declaration::of_handshake(handshake);
+        if sorted(&declared.hooks) != sorted(&self.hooks) {
+            let published = Declaration {
+                hooks: self.hooks.clone(),
+                adds: Added::default(),
             };
-        };
-        let mut declared: Vec<&str> = hooks.iter().map(|h| h.name()).collect();
-        declared.sort_unstable();
-        // The index said it declares none: what the screen showed (every
-        // hook) is not what the executable declares.
-        let Some(published) = &self.hooks else {
             return Err(Refusal::Invalid(format!(
-                "the executable declares {}, the index lists no hooks (it would receive all of them)",
-                hooks_of(&declared)
-            )));
-        };
-        let mut published: Vec<&str> = published.iter().map(String::as_str).collect();
-        published.sort_unstable();
-        if published != declared {
-            return Err(Refusal::Invalid(format!(
-                "the executable declares {}, the index declares {}",
-                hooks_of(&declared),
-                hooks_of(&published)
+                "the executable does not declare the hooks the index announced, which were confirmed. \
+                 It declares: {}. The index announced: {}.",
+                declared.hooks_described(product),
+                published.hooks_described(product)
             )));
         }
         Ok(())
     }
 }
 
-/// A list of hooks in a refusal: `the hooks [a, b]`, or `no hook` rather
-/// than `[]`.
-fn hooks_of(hooks: &[impl AsRef<str>]) -> String {
-    if hooks.is_empty() {
-        return "no hook".to_string();
-    }
-    let names: Vec<&str> = hooks.iter().map(AsRef::as_ref).collect();
-    format!("the hooks [{}]", names.join(", "))
+/// The hooks in a canonical order, to compare two declarations.
+fn sorted(hooks: &Option<Vec<String>>) -> Option<Vec<&str>> {
+    hooks.as_ref().map(|hooks| {
+        let mut names: Vec<&str> = hooks.iter().map(String::as_str).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    })
 }
 
 impl ExtensionSupervisor {
@@ -230,8 +217,18 @@ mod tests {
 
     #[test]
     fn an_executable_declaring_no_hooks_is_refused_when_the_index_lists_some() {
-        let refusal = declared().check(&handshake(None)).unwrap_err().to_string();
-        assert!(refusal.contains("declares no hooks"), "{refusal}");
+        let refusal = declared()
+            .check(&handshake(None), "PDO")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains(
+                "It declares: Receives every hook, those that decide rights included: \
+                 it declares none (no hook declared). The index announced: \
+                 Is told of everything that happens: Runs, Nodes, edits (on_event)."
+            ),
+            "{refusal}"
+        );
     }
 
     #[test]
@@ -241,7 +238,10 @@ mod tests {
             ..declared()
         });
         assert!(
-            refusal.contains("declares the hooks [on_event], the index declares no hook"),
+            refusal.contains(
+                "It declares: Is told of everything that happens: Runs, Nodes, edits (on_event). \
+                 The index announced: no hook."
+            ),
             "{refusal}"
         );
     }
@@ -249,7 +249,18 @@ mod tests {
     #[test]
     fn declared_hooks_must_be_the_published_ones() {
         let other = Some(vec![pdo_extension_api::channel::Hook::Authorize]);
-        assert!(declared().check(&handshake(other)).is_err());
+        let refusal = declared()
+            .check(&handshake(other), "PDO")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains(
+                "It declares: Decides who may do what in every Projet (authorize). \
+                 The index announced: Is told of everything that happens: Runs, Nodes, edits (on_event)."
+            ),
+            "{refusal}"
+        );
+        assert!(!refusal.contains('['), "{refusal}");
     }
 
     #[test]
@@ -259,15 +270,24 @@ mod tests {
             ..declared()
         };
         let some = Some(vec![pdo_extension_api::channel::Hook::OnEvent]);
-        let refusal = index.check(&handshake(some)).unwrap_err().to_string();
-        assert!(refusal.contains("the index lists no hooks"), "{refusal}");
-        assert!(index.check(&handshake(None)).is_ok());
+        let refusal = index
+            .check(&handshake(some), "PDO")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("The index announced: Receives every hook"),
+            "{refusal}"
+        );
+        assert!(index.check(&handshake(None), "PDO").is_ok());
     }
 
     /// Why `index` refuses an executable that declares `on_event`.
     fn refusal_of(index: Declared) -> String {
         let hooks = Some(vec![pdo_extension_api::channel::Hook::OnEvent]);
-        index.check(&handshake(hooks)).unwrap_err().to_string()
+        index
+            .check(&handshake(hooks), "PDO")
+            .unwrap_err()
+            .to_string()
     }
 
     #[test]
@@ -307,6 +327,6 @@ mod tests {
     #[test]
     fn what_the_index_says_it_adds_and_hooks_installs() {
         let hooks = Some(vec![pdo_extension_api::channel::Hook::OnEvent]);
-        assert!(declared().check(&handshake(hooks)).is_ok());
+        assert!(declared().check(&handshake(hooks), "PDO").is_ok());
     }
 }

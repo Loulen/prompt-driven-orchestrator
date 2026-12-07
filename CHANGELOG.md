@@ -31,12 +31,17 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   now means "declares none", and an install, an update or a rollback is refused when the index and
   the handshake disagree on it either way, or on what the extension adds (a screen, a Settings page,
   commands, web addresses, skills): an executable cannot add more than the Administrator confirmed.
-  That refusal names both sides with the labels of the list ("It adds: Answers its own web
-  addresses, under /ext/ (routes). The index announced: nothing."). With `--json`, `pdo ext
-  install` and `pdo ext update` print a refusal of the daemon as it came (`error`, `message`) on
-  standard output, so a script tells the refusals apart by `error`.
+  That refusal names both sides with the labels of the list, for the hooks as for what it adds
+  ("It adds: Answers its own web addresses, under /ext/ (routes). The index announced: nothing.").
+  With `--json`, `pdo ext install` and `pdo ext update` print a refusal as JSON (`error`,
+  `message`) on standard output, the daemon's as it came and the CLI's own (an extension not
+  installed, a version not published), so a script tells the refusals apart by `error`.
   The update and remove confirmations of an extension that answers rights say "It decides rights and
-  identity".
+  identity". An update to a version that does more than the running one asks first, on screen and
+  in the CLI, naming only what it adds ("1.1.0 does more than 1.0.0: Decides who may do what in
+  every Projet (authorize)."): `POST /marketplace/update` answers `422 consequences_to_confirm`
+  without `confirmed`, and `pdo ext update` needs `--yes`. The installed extension of `GET
+  /marketplace` carries its `powers`.
 - **A fresh PDO lists a Source of extensions by default, `Loulen/pdo-extensions`.** Its Marketplace
   is no longer empty, and nothing is installed by itself. The Source shows a "Default" mark in
   Settings > Extensions > Sources and in the Marketplace's Manage Sources (`(default)` in

@@ -113,6 +113,9 @@ const HOOK_LABELS: [(&str, &str); 17] = [
     ("receive_bug_report", "Receives the bug reports sent to it"),
 ];
 
+/// The origin of the line of an extension that declares no hook.
+const NO_HOOK_DECLARED: &str = "no hook declared";
+
 /// The line of an extension that declares no hook.
 const EVERY_HOOK: &str = "Receives every hook, those that decide rights included: it declares none";
 
@@ -216,6 +219,21 @@ impl Declaration {
         })
     }
 
+    /// Its hooks as a sentence an Administrator reads: the labels of the
+    /// list, each with the hooks it comes from; `no hook` when it declares
+    /// an empty list.
+    pub fn hooks_described(&self, product: &str) -> String {
+        let powers = Declaration {
+            hooks: self.hooks.clone(),
+            adds: Added::default(),
+        }
+        .powers(product);
+        if powers.lines.is_empty() {
+            return "no hook".to_string();
+        }
+        Powers::described(&powers.lines.iter().collect::<Vec<_>>())
+    }
+
     /// The Pouvoirs déclarés of this declaration.
     /// `product` is the name of the Marque (`PDO` for the vanilla binary):
     /// the labels name it where they name the product.
@@ -225,7 +243,7 @@ impl Declaration {
         let mut does: Vec<(PowerLine, Vec<&str>)> = Vec::new();
         match &self.hooks {
             None => rights.push((
-                line(PowerGroup::Rights, EVERY_HOOK, "no hook declared"),
+                line(PowerGroup::Rights, EVERY_HOOK, NO_HOOK_DECLARED),
                 vec![],
             )),
             Some(hooks) => {
@@ -302,6 +320,40 @@ fn line(group: PowerGroup, label: &str, origin: &str) -> PowerLine {
 }
 
 impl Powers {
+    /// The lines of `self` that `before` did not show: what a change of
+    /// version adds to what the Administrator confirmed. A line `before` showed
+    /// from fewer hooks (`node_env` alone, now with `session_env`) is new too.
+    /// `before` absent (the running version declared nothing this PDO read:
+    /// not started, stopped, crashed): nothing to compare with, every line is
+    /// new. A `before` sent every hook (it declares none) already received the
+    /// hooks `self` declares: only what it adds can be new.
+    pub fn beyond(&self, before: Option<&Powers>) -> Vec<&PowerLine> {
+        let Some(before) = before else {
+            return self.lines.iter().collect();
+        };
+        let every_hook = before.lines.iter().any(|l| l.origin == NO_HOOK_DECLARED);
+        let origins = |l: &PowerLine| l.origin.split(", ").map(str::to_string).collect::<Vec<_>>();
+        self.lines
+            .iter()
+            .filter(|l| !(every_hook && l.group != PowerGroup::Adds))
+            .filter(|l| {
+                !before.lines.iter().any(|b| {
+                    let shown = origins(b);
+                    b.label == l.label && origins(l).iter().all(|o| shown.contains(o))
+                })
+            })
+            .collect()
+    }
+
+    /// The lines as one sentence: each label with its origin.
+    pub fn described(lines: &[&PowerLine]) -> String {
+        lines
+            .iter()
+            .map(|l| format!("{} ({})", l.label, l.origin))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
     /// The list as `pdo ext` prints it before a confirmation: the rights under
     /// their title, each line with its origin, then the warning.
     pub fn text(&self) -> Vec<String> {
@@ -552,6 +604,77 @@ mod tests {
         assert!(warning
             .text
             .starts_with("It can read and change everything PDO can"));
+    }
+
+    #[test]
+    fn the_hooks_read_in_the_list_s_labels() {
+        assert_eq!(
+            hooks(&["on_event", "authorize"]).hooks_described("PDO"),
+            "Decides who may do what in every Projet (authorize); \
+             Is told of everything that happens: Runs, Nodes, edits (on_event)"
+        );
+        assert_eq!(hooks(&[]).hooks_described("PDO"), "no hook");
+        let none = Declaration {
+            hooks: None,
+            adds: Added::default(),
+        };
+        assert_eq!(
+            none.hooks_described("PDO"),
+            format!("{EVERY_HOOK} (no hook declared)")
+        );
+    }
+
+    #[test]
+    fn a_new_version_shows_only_what_was_not_confirmed() {
+        let before = hooks(&["on_event"]).powers("PDO");
+        let after = Declaration {
+            hooks: Some(vec!["on_event".into(), "authorize".into()]),
+            adds: Added {
+                routes: true,
+                ..Added::default()
+            },
+        }
+        .powers("PDO");
+        let new: Vec<&str> = after
+            .beyond(Some(&before))
+            .iter()
+            .map(|l| l.origin.as_str())
+            .collect();
+        assert_eq!(new, ["authorize", "routes"]);
+        assert!(before.beyond(Some(&after)).is_empty());
+        assert_eq!(after.beyond(None).len(), 3);
+    }
+
+    #[test]
+    fn a_line_shown_from_fewer_hooks_is_new() {
+        let before = hooks(&["node_env"]).powers("PDO");
+        let after = hooks(&["session_env", "node_env"]).powers("PDO");
+        assert_eq!(after.beyond(Some(&before)).len(), 1);
+        let reordered = hooks(&["node_env", "session_env"]).powers("PDO");
+        assert!(reordered.beyond(Some(&after)).is_empty());
+    }
+
+    #[test]
+    fn a_version_that_received_every_hook_gains_none_by_declaring_some() {
+        let before = Declaration {
+            hooks: None,
+            adds: Added::default(),
+        }
+        .powers("PDO");
+        let after = Declaration {
+            hooks: Some(vec!["authorize".into()]),
+            adds: Added {
+                cli: true,
+                ..Added::default()
+            },
+        }
+        .powers("PDO");
+        let new: Vec<&str> = after
+            .beyond(Some(&before))
+            .iter()
+            .map(|l| l.origin.as_str())
+            .collect();
+        assert_eq!(new, ["cli"]);
     }
 
     #[test]

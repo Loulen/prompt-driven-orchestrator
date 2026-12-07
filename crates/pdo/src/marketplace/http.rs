@@ -10,9 +10,10 @@
 //! - `GET /marketplace`, `GET /marketplace/readme?source=&id=`,
 //!   `POST /marketplace/install` (`{source, id, version, confirmed}`),
 //!   `POST /marketplace/update` (`{source, id, version, confirmed}`): run another
-//!   version, an older one included, of an installed extension. A roll back, or
-//!   an extension that answers authorization or identity, needs `confirmed`
-//!   (else `422` with the `consequences` to show).
+//!   version, an older one included, of an installed extension. A roll back,
+//!   an extension that answers authorization or identity, or a version that
+//!   does more than the running one, needs `confirmed` (else `422` with the
+//!   `consequences` to show).
 //!
 //! Reads are open. Adding, removing, replacing a token and reading again are
 //! Opérations hors Projet on [`ResourceKind::ExtensionSource`]; an install is

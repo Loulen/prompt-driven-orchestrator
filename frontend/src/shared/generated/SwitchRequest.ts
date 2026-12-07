@@ -7,7 +7,8 @@
 export type SwitchRequest = { source: string, id: string, version: string, 
 /**
  * The Administrator saw the consequences (a roll back, an extension that
- * answers authorization or identity) and confirms. Without it the change
+ * answers authorization or identity, a version that does more) and
+ * confirms. Without it the change
  * is refused with them when there are any.
  */
 confirmed: boolean, };

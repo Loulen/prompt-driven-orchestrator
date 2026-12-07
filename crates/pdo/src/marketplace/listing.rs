@@ -150,6 +150,7 @@ fn listing_of(
             version: e.version.clone(),
             state: e.state,
             answers_rights: e.answers_rights,
+            powers: e.powers.clone(),
             updating: None,
             update_available: views
                 .iter()

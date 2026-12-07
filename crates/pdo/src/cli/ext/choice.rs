@@ -3,6 +3,18 @@
 
 use serde_json::Value;
 
+/// Why no listing or no version was chosen: the `error` a script reads with
+/// `--json`, and the sentence.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Unchosen {
+    pub error: &'static str,
+    pub message: String,
+}
+
+fn unchosen(error: &'static str, message: String) -> Unchosen {
+    Unchosen { error, message }
+}
+
 /// One extension on one line: id, newest version, Source, whether it fits,
 /// what is installed.
 pub(super) fn listing_line(listing: &Value) -> String {
@@ -37,7 +49,7 @@ pub(super) fn pick<'a>(
     body: &'a Value,
     id: &str,
     source: Option<&str>,
-) -> Result<&'a Value, String> {
+) -> Result<&'a Value, Unchosen> {
     let found: Vec<&Value> = body["extensions"]
         .as_array()
         .into_iter()
@@ -46,16 +58,22 @@ pub(super) fn pick<'a>(
         .collect();
     match found.as_slice() {
         [one] => Ok(one),
-        [] => Err(format!(
-            "no Source publishes an extension `{id}`{}; `pdo ext available` lists what they publish",
-            source.map(|s| format!(" in {s}")).unwrap_or_default()
+        [] => Err(unchosen(
+            "extension_not_published",
+            format!(
+                "no Source publishes an extension `{id}`{}; `pdo ext available` lists what they publish",
+                source.map(|s| format!(" in {s}")).unwrap_or_default()
+            ),
         )),
-        many => Err(format!(
-            "`{id}` is published by several Sources ({}): name one with `--source`",
-            many.iter()
-                .map(|l| l["source"].as_str().unwrap_or("?"))
-                .collect::<Vec<_>>()
-                .join(", ")
+        many => Err(unchosen(
+            "source_to_name",
+            format!(
+                "`{id}` is published by several Sources ({}): name one with `--source`",
+                many.iter()
+                    .map(|l| l["source"].as_str().unwrap_or("?"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         )),
     }
 }
@@ -66,7 +84,7 @@ pub(super) fn pick_installed<'a>(
     body: &'a Value,
     id: &str,
     source: Option<&str>,
-) -> Result<&'a Value, String> {
+) -> Result<&'a Value, Unchosen> {
     let installed: Vec<&Value> = body["extensions"]
         .as_array()
         .into_iter()
@@ -76,32 +94,49 @@ pub(super) fn pick_installed<'a>(
         .collect();
     match installed.as_slice() {
         [one] => Ok(one),
-        [] => Err(format!(
-            "`{id}` is not installed from a Source (`pdo ext list` shows what is installed)"
+        [] => Err(unchosen(
+            "extension_not_installed",
+            format!(
+                "`{id}` is not installed from a Source (`pdo ext list` shows what is installed)"
+            ),
         )),
-        _ => Err(format!("name the Source of `{id}` with `--source`")),
+        _ => Err(unchosen(
+            "source_to_name",
+            format!("name the Source of `{id}` with `--source`"),
+        )),
     }
 }
 
 /// The version asked for, else the newest that fits this instance.
-pub(super) fn choose_version(listing: &Value, wanted: Option<&str>) -> Result<String, String> {
+pub(super) fn choose_version(listing: &Value, wanted: Option<&str>) -> Result<String, Unchosen> {
     let versions = listing["versions"].as_array().cloned().unwrap_or_default();
     match wanted {
         Some(wanted) => match versions.iter().find(|v| v["version"] == wanted) {
             Some(v) if v["compatible"].as_bool().unwrap_or(false) => Ok(wanted.to_string()),
-            Some(v) => Err(format!(
-                "version {wanted} cannot be installed here: {}",
-                v["incompatibility"]["reason"]
-                    .as_str()
-                    .unwrap_or("it does not fit")
+            Some(v) => Err(unchosen(
+                "incompatible_version",
+                format!(
+                    "version {wanted} cannot be installed here: {}",
+                    v["incompatibility"]["reason"]
+                        .as_str()
+                        .unwrap_or("it does not fit")
+                ),
             )),
-            None => Err(format!("no version {wanted} is published")),
+            None => Err(unchosen(
+                "version_not_published",
+                format!("no version {wanted} is published"),
+            )),
         },
         None => versions
             .iter()
             .find(|v| v["compatible"].as_bool().unwrap_or(false))
             .and_then(|v| v["version"].as_str().map(str::to_string))
-            .ok_or_else(|| "no published version fits this instance".to_string()),
+            .ok_or_else(|| {
+                unchosen(
+                    "no_compatible_version",
+                    "no published version fits this instance".to_string(),
+                )
+            }),
     }
 }
 
@@ -129,7 +164,9 @@ mod tests {
     #[test]
     fn an_id_two_sources_publish_needs_a_source() {
         let body = body();
-        assert!(pick(&body, "demo", None).unwrap_err().contains("--source"));
+        let ambiguous = pick(&body, "demo", None).unwrap_err();
+        assert!(ambiguous.message.contains("--source"));
+        assert_eq!(ambiguous.error, "source_to_name");
         assert!(pick(&body, "demo", Some("acme/tools")).is_ok());
         assert!(pick(&body, "nope", None).is_err());
     }
@@ -145,7 +182,10 @@ mod tests {
             "acme/tools"
         );
         assert!(pick_installed(&body, "demo", Some("acme/other")).is_err());
-        assert!(pick_installed(&body, "nope", None).is_err());
+        assert_eq!(
+            pick_installed(&body, "nope", None).unwrap_err().error,
+            "extension_not_installed"
+        );
     }
 
     #[test]
@@ -155,6 +195,7 @@ mod tests {
         assert_eq!(choose_version(listing, None).unwrap(), "1.0.0");
         assert!(choose_version(listing, Some("2.0.0"))
             .unwrap_err()
+            .message
             .contains("too new"));
         assert!(choose_version(listing, Some("9.9.9")).is_err());
     }

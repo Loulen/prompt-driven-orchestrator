@@ -105,8 +105,9 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
 - A change of version, an update or a roll back, is `POST /marketplace/update` (`{"source", "id",
   "version", "confirmed"}`), the `update` of `installed_extension` on the extension's id. The
   response is the extension's view (`200`). A roll back, and any change to an extension whose
-  handshake declares `authorize`, `identify` or `admit`, answers `422 consequences_to_confirm` with
-  the `consequences` to show until `confirmed`; a version that fails its checks, its handshake or its
+  handshake declares `authorize`, `identify` or `admit`, and a version whose Capabilities show a
+  line the running one does not (each is named), answer `422 consequences_to_confirm` with the
+  `consequences` to show until `confirmed`; a version that fails its checks, its handshake or its
   start answers `422 update_refused` and the previous version runs. `DELETE
   /installed-extensions/{id}` asks the same confirmation (`?confirmed=true`) for such an extension.
   `GET /installed-extensions/{id}/data` says what a purge would delete and `DELETE

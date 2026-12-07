@@ -274,6 +274,7 @@ function lifecycle(over: Partial<React.ComponentProps<typeof MarketplaceSurface>
     version: "1.2.0",
     state: "running" as const,
     update_available: "1.3.0",
+    powers: version({ version: "1.2.0" }).powers,
     ...(over.rights ? { answers_rights: true } : {}),
   };
   vi.mocked(market.fetchMarketplace).mockResolvedValue([
@@ -358,6 +359,28 @@ describe("updating, choosing a version, removing", () => {
     expect(market.switchVersion).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Update" }));
     await waitFor(() => expect(market.switchVersion).toHaveBeenCalled());
+  });
+
+  it("asks before an update that does more than the running version, naming what it adds", async () => {
+    lifecycle();
+    const [current] = await vi.mocked(market.fetchMarketplace)();
+    current.versions[0] = version({
+      version: "1.3.0",
+      powers: powers([
+        { group: "rights", label: "Decides who may do what in every Projet", origin: "authorize" },
+        ...version({ version: "1.3.0" }).powers.lines,
+      ]),
+    });
+    vi.mocked(market.fetchMarketplace).mockResolvedValue([current]);
+    vi.mocked(market.switchVersion).mockResolvedValue(RUNNING);
+    renderSurface();
+    await userEvent.click(within(await screen.findByTestId("marketplace-detail")).getByRole("button", { name: "Update to 1.3.0" }));
+    const dialog = await screen.findByTestId("marketplace-version-confirm");
+    expect(within(dialog).getByText("1.3.0 does more than 1.2.0:")).toBeInTheDocument();
+    expect(within(dialog).getByText("Decides who may do what in every Projet (authorize)")).toBeInTheDocument();
+    expect(market.switchVersion).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(market.switchVersion).toHaveBeenCalledWith("acme/tools", "demo", "1.3.0", true));
   });
 
   it("keeps the reason of a refused update under the row and in the detail until dismissed", async () => {

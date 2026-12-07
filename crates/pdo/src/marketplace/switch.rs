@@ -3,7 +3,7 @@
 //! Administrator's confirmation required when the change has consequences,
 //! then the supervisor swaps the process (`installed/swap.rs`).
 
-use crate::installed::{is_reserved_id, Candidate, ExtensionKind, ExtensionView, Refusal};
+use crate::installed::{is_reserved_id, Candidate, ExtensionKind, ExtensionView, Powers, Refusal};
 
 use super::catalogue::{incompatibility, Instance, Published};
 use super::error::MarketError;
@@ -53,7 +53,8 @@ impl Marketplace {
         if let Some(problem) = problem {
             return Err(MarketError::Incompatible(problem.reason));
         }
-        let consequences = consequences(&current, &request.version);
+        let powers = published.powers(self.supervisor.product());
+        let consequences = consequences(&current, &request.version, &powers);
         if !request.confirmed && !consequences.is_empty() {
             return Err(MarketError::Refused(Refusal::Consequences(consequences)));
         }
@@ -145,10 +146,12 @@ impl Marketplace {
     }
 }
 
-/// What the Administrator must confirm before `current` runs `target`: a roll
-/// back may leave content the older version cannot read, and an extension that
-/// answers authorization or identity refuses those requests while it is replaced.
-fn consequences(current: &ExtensionView, target: &str) -> Vec<String> {
+/// What the Administrator must confirm before `current` runs `target`, whose
+/// Capabilities are `powers`: a roll back may leave content the older version
+/// cannot read, an extension that answers authorization or identity refuses
+/// those requests while it is replaced, and a version that does more than the
+/// running one names what it adds to what was confirmed.
+fn consequences(current: &ExtensionView, target: &str, powers: &Powers) -> Vec<String> {
     let mut what = Vec::new();
     if let (Some(from), Some(to)) = (numbers(&current.version), numbers(target)) {
         if to < from {
@@ -164,13 +167,34 @@ fn consequences(current: &ExtensionView, target: &str) -> Vec<String> {
                 .to_string(),
         );
     }
+    let new = powers.beyond(current.powers.as_ref());
+    if !new.is_empty() {
+        what.push(format!(
+            "{target} does more than {}: {}.",
+            current.version,
+            Powers::described(&new)
+        ));
+    }
     what
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::installed::{ExtensionKind, ExtensionState};
+    use crate::installed::{Added, Declaration, ExtensionKind, ExtensionState};
+
+    fn powers(hooks: &[&str]) -> Powers {
+        Declaration {
+            hooks: Some(hooks.iter().map(|h| h.to_string()).collect()),
+            adds: Added::default(),
+        }
+        .powers("PDO")
+    }
+
+    /// The Capabilities of the running version and of every target below.
+    fn same() -> Powers {
+        powers(&["on_event"])
+    }
 
     fn view(version: &str, answers_rights: bool) -> ExtensionView {
         ExtensionView {
@@ -185,24 +209,52 @@ mod tests {
             restart: None,
             data_dir: None,
             answers_rights,
-            powers: None,
+            powers: Some(same()),
         }
     }
 
     #[test]
     fn an_update_of_an_ordinary_extension_asks_nothing() {
-        assert!(consequences(&view("1.2.0", false), "1.3.0").is_empty());
+        assert!(consequences(&view("1.2.0", false), "1.3.0", &same()).is_empty());
     }
 
     #[test]
     fn a_roll_back_names_what_may_not_read() {
-        let what = consequences(&view("1.2.0", false), "1.1.4");
+        let what = consequences(&view("1.2.0", false), "1.1.4", &same());
         assert_eq!(what, ["Content written by 1.2.0 may not read in 1.1.4."]);
     }
 
     #[test]
     fn an_extension_that_answers_rights_always_asks() {
-        assert_eq!(consequences(&view("1.2.0", true), "1.3.0").len(), 1);
-        assert_eq!(consequences(&view("1.2.0", true), "1.0.0").len(), 2);
+        assert_eq!(
+            consequences(&view("1.2.0", true), "1.3.0", &same()).len(),
+            1
+        );
+        assert_eq!(
+            consequences(&view("1.2.0", true), "1.0.0", &same()).len(),
+            2
+        );
+    }
+
+    #[test]
+    fn an_update_that_does_more_names_what_it_adds() {
+        let what = consequences(
+            &view("1.0.0", false),
+            "1.1.0",
+            &powers(&["on_event", "authorize"]),
+        );
+        assert_eq!(
+            what,
+            ["1.1.0 does more than 1.0.0: Decides who may do what in every Projet (authorize)."]
+        );
+    }
+
+    #[test]
+    fn an_update_that_does_less_asks_nothing() {
+        let running = ExtensionView {
+            powers: Some(powers(&["on_event", "authorize"])),
+            ..view("1.1.0", false)
+        };
+        assert!(consequences(&running, "1.2.0", &same()).is_empty());
     }
 }

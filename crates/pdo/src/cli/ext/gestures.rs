@@ -273,6 +273,18 @@ pub(super) fn call_as(
     Err(ExitCode::FAILURE)
 }
 
+/// A refusal the CLI makes itself, before asking the daemon anything, printed
+/// as a refusal of the daemon would be: with `--json`, `{"error", "message"}`
+/// on stdout; else the sentence on stderr.
+pub(super) fn refuse(error: &str, message: &str, json: bool) -> ExitCode {
+    let body = serde_json::json!({ "error": error, "message": message });
+    match refusal(StatusCode::UNPROCESSABLE_ENTITY, &body, json) {
+        Refused::Json(body) => println!("{body}"),
+        Refused::Text(reason) => eprintln!("Error: {reason}"),
+    }
+    ExitCode::FAILURE
+}
+
 /// How a refusal of the daemon is printed.
 #[derive(Debug, PartialEq, Eq)]
 enum Refused {

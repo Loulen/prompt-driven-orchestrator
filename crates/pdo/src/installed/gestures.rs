@@ -64,7 +64,9 @@ impl ExtensionSupervisor {
         let version = handshake.manifest.version.clone();
         let refusal = self
             .check(&handshake)
-            .and_then(|()| expected.map_or(Ok(()), |declared| declared.check(&handshake)))
+            .and_then(|()| {
+                expected.map_or(Ok(()), |declared| declared.check(&handshake, self.product))
+            })
             .and_then(|()| self.reserve(&handshake, origin.clone()));
         if let Err(refusal) = refusal {
             self.discard(&mut launched).await;

@@ -26,7 +26,7 @@ vi.mock("../../../marketplace/api/marketplace", () => ({
 
 const api = await import("../../api/installedExtensions");
 const market = await import("../../../marketplace/api/marketplace");
-const { listing } = await import("../../../marketplace/testing");
+const { listing, version } = await import("../../../marketplace/testing");
 const { default: InstalledSection } = await import("./InstalledSection");
 
 const row = (id: string, source: string): ExtensionView => ({
@@ -82,7 +82,7 @@ describe("Update", () => {
     vi.mocked(market.fetchMarketplace).mockResolvedValue([
       listing({
         id: "demo",
-        installed: { version: "0.1.0", state: "running", update_available: "0.2.0" },
+        installed: { version: "0.1.0", state: "running", update_available: "0.2.0", powers: version({ version: "0.1.0" }).powers },
       }),
       listing({
         id: "gate",

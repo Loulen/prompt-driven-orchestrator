@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { LoaderCircle, MessageSquare, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Button, EmptyState } from "../../../../shared/ui/kit";
@@ -6,12 +6,14 @@ import type { NodeState } from "../../../../shared/generated/NodeState";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
 import { usePinToEnd } from "../../../../hooks/usePinToBottom";
 import { brandName } from "../../../../shared/ui/brand/brand";
-import { needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
+import { formAnswered, needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
 import { olderRemaining } from "../../../model/transcript";
+import { currentAction, workingSince, type CurrentAction } from "../../../model/chatWork";
 import { useTranscript } from "../../../store/useTranscript";
 import ActivityRow from "./ActivityRow";
 import BriefRow from "./BriefRow";
 import QuestionCard from "./QuestionCard";
+import MessageBody from "../../chat/injected/MessageBody";
 
 /** How close to the top of the thread the older entries start loading, in px. */
 const LOAD_AHEAD = 160;
@@ -27,6 +29,22 @@ interface ConversationViewProps {
   onUnreadable: (harness: string | null) => void;
   /** « Open the terminal »: this panel only, the Actor's choice stays. */
   onOpenTerminal: () => void;
+  /**
+   * What closes the thread, under its last event (the Mode Chat's « is working… » line and live
+   * artifacts, CORE-462), given the transcript's state: the tool call in progress and the
+   * start of the agent's turn.
+   */
+  renderTail?: (tail: ThreadTail) => ReactNode;
+  /** Mode Chat: an agent message may carry injected components (CORE-466). */
+  injected?: boolean;
+}
+
+/** What the thread tells its tail: the transcript read so far. */
+export interface ThreadTail {
+  /** The tool call in progress, if any. */
+  action: CurrentAction | null;
+  /** When the agent's turn began (a person's latest message), else `null`. */
+  since: string | null;
 }
 
 /**
@@ -42,7 +60,7 @@ export default function ConversationView(props: ConversationViewProps) {
   return <Thread key={`${props.runId}/${props.node.node_id}/${props.iter}`} {...props} />;
 }
 
-function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: ConversationViewProps) {
+function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected }: ConversationViewProps) {
   const nodeId = node.node_id;
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
@@ -129,7 +147,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: Conve
               </div>
             )
           )}
-          {items.map((item) => (
+          {items.map((item, at) => (
             <ThreadRow
               key={item.key}
               item={item}
@@ -139,9 +157,12 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: Conve
               live={live}
               node={node}
               onOpenTerminal={onOpenTerminal}
+              injected={injected}
+              formAnswered={injected && item.kind === "message" && item.from === "agent" ? formAnswered(items, at) : false}
             />
           ))}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
+          {renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null) })}
         </div>
       </div>
     </div>
@@ -156,6 +177,8 @@ export function ThreadRow({
   live,
   node,
   onOpenTerminal,
+  injected,
+  formAnswered: answered = false,
 }: {
   item: ThreadItem;
   runId: string;
@@ -165,6 +188,9 @@ export function ThreadRow({
   /** The node, for a question card to tell whether it can answer (absent: a preview). */
   node?: ConversationViewProps["node"];
   onOpenTerminal?: () => void;
+  injected?: boolean;
+  /** The agent message's form already has its Réponse (CORE-468). */
+  formAnswered?: boolean;
 }) {
   switch (item.kind) {
     case "question":
@@ -198,11 +224,15 @@ export function ThreadRow({
     case "message":
       return (
         <article className="ri-cv__msg" data-from={item.from} data-testid={`conversation-message-${item.from}`}>
-          <div className="artifact-markdown ri-cv__md">
-            <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
-              {item.text}
-            </Markdown>
-          </div>
+          {injected && item.from === "agent" ? (
+            <MessageBody text={item.text} answered={answered} />
+          ) : (
+            <div className="artifact-markdown ri-cv__md">
+              <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+                {item.text}
+              </Markdown>
+            </div>
+          )}
         </article>
       );
   }

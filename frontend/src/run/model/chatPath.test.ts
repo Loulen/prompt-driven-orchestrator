@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import type { EdgeDef } from "../../shared/generated/EdgeDef";
+import type { RunState } from "../../shared/generated/RunState";
+import { chatPathOf, edgesOfRunState } from "./chatPath";
+
+const edge = (from: string, to: string, extra: Partial<EdgeDef> = {}): EdgeDef =>
+  ({ source: { node: from, port: "out" }, target: { node: to, port: "in" }, ...extra }) as EdgeDef;
+
+function run(statuses: Record<string, string>, extra: Partial<RunState> = {}): RunState {
+  return {
+    run_id: "r1",
+    status: "running",
+    node_defs: Object.keys(statuses).map((id) => ({ id, name: `Node ${id}`, node_type: "agent" })),
+    nodes: Object.fromEntries(
+      Object.entries(statuses).map(([id, status]) => [
+        id,
+        {
+          node_id: id,
+          status,
+          iter: 0,
+          completed_at: null,
+          // `impl` ran first; the others started later, in order.
+          started_at: status === "pending" ? null : `2026-01-01T00:0${id === "impl" ? 0 : 1}:00Z`,
+        },
+      ]),
+    ),
+    edges: [],
+    loop_states: {},
+    ...extra,
+  } as unknown as RunState;
+}
+
+const edges = [
+  edge("impl", "test"),
+  edge("test", "ship", { when: { verdict: { eq: "Pass" } } }),
+  edge("test", "impl", { when: { verdict: { eq: "Fail" } } }),
+  edge("test", "end", { else: true }),
+];
+
+describe("chatPathOf", () => {
+  const r = run(
+    { impl: "completed", test: "running", ship: "pending" },
+    { end_node: { id: "end", ports: [] }, loop_states: { l: { loop_node_id: "l", current_iter: 2, max_iter: 5, break_received: false, done: false } } } as Partial<RunState>,
+  );
+  const path = chatPathOf(r, "test", edges);
+
+  it("names the previous node", () => {
+    expect(path.previous.map((p) => p.name)).toEqual(["Node impl"]);
+  });
+
+  it("lists every exit with its readable condition, else included", () => {
+    expect(path.exits.map((x) => [x.label, x.target.name])).toEqual([
+      ["Verdict = Pass", "Node ship"],
+      ["Verdict = Fail", "Node impl"],
+      ["else", "End"],
+    ]);
+  });
+
+  it("marks the forward exit likely and counts the loop on the one going back", () => {
+    expect(path.exits.map((x) => x.likely)).toEqual([true, false, false]);
+    expect(path.exits.map((x) => x.loop)).toEqual([null, "2/5", null]);
+  });
+
+  it("marks nothing likely once the node is no longer working", () => {
+    const done = chatPathOf(run({ impl: "completed", test: "completed", ship: "pending" }), "test", edges);
+    expect(done.exits.some((x) => x.likely)).toBe(false);
+  });
+
+  it("marks an exit taken once its target started", () => {
+    const after = chatPathOf(run({ impl: "completed", test: "completed", ship: "running" }), "test", edges);
+    expect(after.exits.find((x) => x.target.id === "ship")?.taken).toBe(true);
+  });
+});
+
+describe("edgesOfRunState", () => {
+  it("falls back on the snapshot's edges", () => {
+    const r = run({ a: "running" }, {
+      edges: [{ source_node: "a", source_port: "out", target_node: "b", target_port: "in", when_clause: { x: { eq: 1 } } }],
+    } as Partial<RunState>);
+    expect(edgesOfRunState(r)[0].when).toEqual({ x: { eq: 1 } });
+  });
+});

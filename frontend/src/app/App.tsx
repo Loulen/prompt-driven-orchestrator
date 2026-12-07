@@ -45,6 +45,7 @@ import UpdateModals from "./UpdateModals";
 import EditorModals from "./EditorModals";
 import { usePaletteHostSync } from "./palette/usePaletteHostSync";
 import { useWaitingAlerts } from "../run/store/useWaitingAlerts";
+import { useChatShell } from "./useChatShell";
 
 /** The app shell: the Runs, Triggers and Projets on the left, the canvas in the
  *  center, the inspector on the right, the status bar, and every global modal. */
@@ -224,13 +225,40 @@ export default function App() {
     { selectedTrigger, selectedRun, editTab, canvas: selection, pipelines },
   );
 
+  const leftPanel = (
+    <UnifiedLeftPanel
+        runs={runs}
+        selectedRunId={selectedRunOf(selected)}
+        selectedRunArchived={isArchived && selectedRun?.run_id === selectedRunOf(selected)}
+        onSelectRun={handleSelectRun}
+        onNewRun={() => openNewRunModal({ kind: "run" })}
+        triggers={triggers}
+        selectedTriggerId={selectedTriggerOf(selected)}
+        selectedPipelineId={selectedPipelineOf(selected)}
+        onSelectTrigger={launch.handleSelectTrigger}
+        onNewTrigger={() => openNewRunModal({ kind: "new-trigger" })}
+        onTriggersChanged={refreshTriggers}
+        onRunNowTrigger={launch.handleRunNowTrigger}
+        onEditTrigger={(t) => openNewRunModal({ kind: "edit-trigger", trigger: t })}
+        triggersPaused={triggersPaused}
+        onTogglePause={handleTogglePause}
+        projects={projects}
+        deletedProjects={deletedProjects}
+        onOpenProjectSettings={(project) =>
+          openSettings({ category: "projects", section: "projects", project })
+        }
+      />
+  );
+  const chat = useChatShell({ selected, selectedRun, pageShown: activePage != null });
+
   return (
     <>
     {/* ADR-0081 #29: every extension contribution receives the selected Run and its Projet. */}
     <ExtensionContextProvider selectedRun={contextRunOf(selected, selectedRun, activePage != null)} runs={runs} projects={projects}>
     <div className="flex h-full flex-col bg-surface-0 text-text">
-      <TopBar {...surfaces.topBar} onNewRun={() => openNewRunModal({ kind: "run" })} onHome={handleHome} />
+      <TopBar {...surfaces.topBar} {...chat.topBarProps} onNewRun={() => openNewRunModal({ kind: "run" })} onHome={handleHome} />
       <main className="min-h-0 flex-1">
+        {chat.shown ? chat.page(leftPanel) : (
         <ResizablePanelGroup
           orientation="horizontal"
           defaultLayout={layout.defaultLayout}
@@ -238,31 +266,7 @@ export default function App() {
           // #44: no resizing under an enlarged node terminal.
           disabled={frozen}
         >
-          <ResizablePanel {...left} id="left">
-            <UnifiedLeftPanel
-              runs={runs}
-              selectedRunId={selectedRunOf(selected)}
-              selectedRunArchived={isArchived && selectedRun?.run_id === selectedRunOf(selected)}
-              onSelectRun={handleSelectRun}
-              onNewRun={() => openNewRunModal({ kind: "run" })}
-              triggers={triggers}
-              selectedTriggerId={selectedTriggerOf(selected)}
-              selectedPipelineId={selectedPipelineOf(selected)}
-              onSelectTrigger={launch.handleSelectTrigger}
-              onNewTrigger={() => openNewRunModal({ kind: "new-trigger" })}
-              onTriggersChanged={refreshTriggers}
-              onRunNowTrigger={launch.handleRunNowTrigger}
-              onEditTrigger={(t) => openNewRunModal({ kind: "edit-trigger", trigger: t })}
-              triggersPaused={triggersPaused}
-              onTogglePause={handleTogglePause}
-              projects={projects}
-              deletedProjects={deletedProjects}
-              onOpenProjectSettings={(project) =>
-                openSettings({ category: "projects", section: "projects", project })
-              }
-            />
-          </ResizablePanel>
-
+          <ResizablePanel {...left} id="left">{leftPanel}</ResizablePanel>
           <ResizableHandle />
 
           <ResizablePanel {...center} id="center">
@@ -334,6 +338,7 @@ export default function App() {
             />
           </ResizablePanel>
         </ResizablePanelGroup>
+        )}
       </main>
       <StatusBar
         status={status}

@@ -56,7 +56,11 @@ fn user_skills(bank: &serde_json::Value) -> Vec<&serde_json::Value> {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|s| s["id"] != "pdo-orchestrate" && s["id"] != "pdo-interactive")
+        .filter(|s| {
+            s["id"] != "pdo-orchestrate"
+                && s["id"] != "pdo-interactive"
+                && s["id"] != "pdo-components"
+        })
         .collect()
 }
 
@@ -66,7 +70,9 @@ fn user_skill_dirs(root: &Path) -> usize {
             entries
                 .filter(|e| {
                     let name = e.as_ref().unwrap().file_name();
-                    name != "pdo-orchestrate" && name != "pdo-interactive"
+                    name != "pdo-orchestrate"
+                        && name != "pdo-interactive"
+                        && name != "pdo-components"
                 })
                 .count()
         })
@@ -81,10 +87,13 @@ async fn fp_step_1_a_fresh_instance_has_only_the_seeded_skill() {
     // `pdo-interactive` in « PDO », flagged locked; the user-owned bank is empty.
     assert_eq!(user_skills(&bank), Vec::<&serde_json::Value>::new());
     let skills = bank["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 2, "{bank}");
+    assert_eq!(skills.len(), 3, "{bank}");
     let mut ids: Vec<&str> = skills.iter().map(|s| s["id"].as_str().unwrap()).collect();
     ids.sort();
-    assert_eq!(ids, ["pdo-interactive", "pdo-orchestrate"]);
+    assert_eq!(
+        ids,
+        ["pdo-components", "pdo-interactive", "pdo-orchestrate"]
+    );
     assert!(skills.iter().all(|s| s["locked"] == true), "{bank}");
     let folders = bank["folders"].as_array().unwrap();
     assert_eq!(folders.len(), 1, "{bank}");
@@ -1160,7 +1169,9 @@ async fn skills_of_the_four_tiers_are_unioned_at_spawn_with_their_origin() {
             a["id"].as_str().unwrap(),
             b["id"].as_str().unwrap(),
             d["id"].as_str().unwrap(),
-            c["id"].as_str().unwrap()
+            c["id"].as_str().unwrap(),
+            // CORE-467: delivered to every agent node, after the selected ones.
+            "pdo-components"
         ],
         "union, coarsest tier first, de-duplicated: {payload}"
     );
@@ -1184,7 +1195,7 @@ async fn skills_of_the_four_tiers_are_unioned_at_spawn_with_their_origin() {
     assert_eq!(skill_ids(&state["skills"]), vec![d["id"].as_str().unwrap()]);
     assert_eq!(
         skill_ids(&state["nodes"]["aaaaaaaa"]["skills"]).len(),
-        4,
+        5,
         "{state}"
     );
 }
@@ -1233,7 +1244,7 @@ async fn a_deleted_skill_is_a_warning_on_the_node_never_a_refusal_to_launch() {
     let payload = wait_for_node_started(&daemon, &run_id).await;
     assert_eq!(
         skill_ids(&payload["skills"]),
-        vec![kept["id"].as_str().unwrap()]
+        vec![kept["id"].as_str().unwrap(), "pdo-components"]
     );
     assert_eq!(payload["missing_skills"][0]["id"], gone_id);
     assert_eq!(

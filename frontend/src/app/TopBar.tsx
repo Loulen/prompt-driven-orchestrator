@@ -1,4 +1,4 @@
-import { House, Moon, Plus, Sun } from "lucide-react";
+import { House, MessagesSquare, Moon, Plus, Sun, Workflow } from "lucide-react";
 import type { DecorationContext } from "../shared/extensions/contract";
 import ExtensionAppBanner from "../shared/extensions/ExtensionAppBanner";
 import ExtensionBanner from "../shared/extensions/ExtensionBanner";
@@ -46,6 +46,8 @@ export default function TopBar({
   statsOpen = false,
   onNewRun,
   onHome,
+  onChatMode,
+  onCanvasMode,
 }: {
   /** Settings' icon: opens Settings, or closes it when it is open. */
   onOpenSettings: () => void;
@@ -57,6 +59,10 @@ export default function TopBar({
   onNewRun?: () => void;
   /** The mark and Home: back to the home. Absent: a decorative mark, no Home. */
   onHome?: () => void;
+  /** CORE-461: from the Mode Canvas of a Run, back to the Mode Chat. Absent: no icon. */
+  onChatMode?: () => void;
+  /** CORE-461: in the Mode Chat, « Classic view (canvas) ». Absent: no icon. */
+  onCanvasMode?: () => void;
 }) {
   const diskBanner = diskHealthAppBanner(useDiskHealth());
   return (
@@ -90,6 +96,12 @@ export default function TopBar({
         <div className="sh-tb__end">
           {/* Home, at the head of the extensions' `topbar/end` icons (#29), before the core's. */}
           {onHome && <IconButton icon={House} label="Home" onClick={onHome} data-testid="topbar-home" />}
+          {onChatMode && (
+            <IconButton icon={MessagesSquare} label="Chat view" onClick={onChatMode} data-testid="topbar-chat-mode" />
+          )}
+          {onCanvasMode && (
+            <IconButton icon={Workflow} label="Classic view (canvas)" onClick={onCanvasMode} data-testid="topbar-canvas-mode" />
+          )}
           <ExtensionTopbarEnd />
           {onNewRun && <NewRunButton onNewRun={onNewRun} />}
           <IconButton

@@ -41,7 +41,7 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
 
     // #588 / ADR-0069: two seeded skills, one per node toggle, both locked.
     let skills = bank["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 2, "{bank}");
+    assert_eq!(skills.len(), 3, "{bank}");
     let orchestrate = skills
         .iter()
         .find(|s| s["id"] == SEEDED_ID)
@@ -56,6 +56,19 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
     assert_eq!(interactive["name"], "pdo-interactive");
     assert_eq!(interactive["folder_id"], "skf-pdo");
     assert_eq!(interactive["locked"], true);
+    // CORE-467: the components skill, locked like the others, short.
+    let components = skills
+        .iter()
+        .find(|s| s["id"] == "pdo-components")
+        .expect("pdo-components");
+    assert_eq!(components["folder_id"], "skf-pdo");
+    assert_eq!(components["locked"], true);
+    let components_detail = get_json(&daemon, "/settings/skills/pdo-components").await;
+    assert_eq!(components_detail["frontmatter"]["skill_version"], 2);
+    assert!(components_detail["content"]
+        .as_str()
+        .unwrap()
+        .contains("```openui"));
     let interactive_detail = get_json(&daemon, &format!("/settings/skills/{INTERACTIVE_ID}")).await;
     // v2: the banner is a notification, the message is written in the
     // conversation.
@@ -83,6 +96,20 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
         .join(SEEDED_ID)
         .join("SKILL.md");
     assert!(on_disk.is_file(), "{on_disk:?}");
+}
+
+#[tokio::test]
+async fn the_components_skill_is_locked_against_edit() {
+    let daemon = TestDaemon::spawn(|_| Ok(())).await.unwrap();
+    let resp = put(
+        &daemon,
+        "/settings/skills/pdo-components",
+        serde_json::json!({ "name": "mine-now" }),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["code"], "locked");
 }
 
 #[tokio::test]

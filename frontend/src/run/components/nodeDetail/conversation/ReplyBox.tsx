@@ -1,8 +1,9 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { SendHorizontal } from "lucide-react";
 import { Button, TextArea, usePending } from "../../../../shared/ui/kit";
 import { ApiError, apiErrorMessage } from "../../../../shared/http/client";
 import { replyToNode } from "../../../../session/api/sessions";
+import { withPrefill } from "../../../model/askAbout";
 import {
   PICK_EMPTY_REASON,
   pickedReply,
@@ -21,6 +22,11 @@ interface ReplyBoxProps {
   awaiting: boolean;
   /** The answers its wait proposes (CORE-367): chips above the box. */
   proposed?: ProposedAnswers | null;
+  /**
+   * Text an injected component put in the box (CORE-469): each new `id` lands
+   * once, unsent, and takes the focus. Mode Chat only.
+   */
+  prefill?: { id: number; text: string } | null;
 }
 
 /** Why Send is greyed while the box is empty (ADR-0099). */
@@ -38,8 +44,21 @@ export const REPLY_EMPTY_REASON = "Write a message first";
  * Réponse; with `--multi`, the chips are checked, then « Send N selected »
  * sends them joined. The box stays free for any other answer.
  */
-export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed }: ReplyBoxProps) {
+export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, prefill }: ReplyBoxProps) {
   const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [prefilled, setPrefilled] = useState(prefill?.id);
+  if (prefill && prefilled !== prefill.id) {
+    setPrefilled(prefill.id);
+    setText((t) => withPrefill(t, prefill.text));
+  }
+  useEffect(() => {
+    if (!prefill) return;
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [prefill?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per new prefill
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   // A new wait (even with the same labels) starts with nothing checked.
   const [pickedFor, setPickedFor] = useState(proposed?.since);
@@ -123,6 +142,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed }: Re
       )}
       <div className="ri-reply__row">
         <TextArea
+          ref={input}
           className="ri-reply__input"
           rows={awaiting ? 3 : 2}
           value={text}

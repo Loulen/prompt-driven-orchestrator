@@ -1,0 +1,224 @@
+import { useCallback, useMemo, useRef, useState } from "react";
+import { ApiError, apiErrorMessage } from "../../../shared/http/client";
+import { replyToNode } from "../../../session/api/sessions";
+import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
+import type { NodeState } from "../../../shared/generated/NodeState";
+import type { RunState } from "../../../shared/generated/RunState";
+import type { RunStatus } from "../../../shared/generated/RunStatus";
+import { interruptNode } from "../../../session/api/interrupt";
+import { agentWorking, chatApproveShown, producedFiles } from "../../model/chatWork";
+import { approveShown } from "../../model/approve";
+import { proposedAnswers, replyAwaited } from "../../model/reply";
+import { liveSessionNodes, nodeTone, parallelNodes, replyRecipient } from "../../model/chatNode";
+import { Select } from "../../../shared/ui/kit";
+import NodeSection from "./NodeSection";
+import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
+import { useNodeRun } from "../../store/useNodeRun";
+import ApproveButton from "../nodeDetail/ApproveButton";
+import ConversationView from "../nodeDetail/conversation/ConversationView";
+import ReplyBox from "../nodeDetail/conversation/ReplyBox";
+import { InjectedActionsContext, type InjectedActions } from "./injected/InjectedActions";
+import MarkdownArtifactModal, { type ArtifactSource } from "../MarkdownArtifactModal";
+import { InjectedReplyContext, type InjectedReply } from "./injected/replyContext";
+import LivePreview from "./LivePreview";
+import WorkingBar from "./WorkingBar";
+
+/**
+ * The thread of the current node and what the Mode Chat lets a person do in it
+ * (CORE-462): while the agent works, the « is working… » line with Interrupt;
+ * its live artifacts as previews with Expand; Approve on an interactive node;
+ * the Réponse box with the options of a declared wait. The gestures are the
+ * ones of the Mode Canvas (`useNodeRun`, the Rights asked once for the Run);
+ * Retry, Start, Restart and Stop are not here.
+ */
+export default function ChatConversation({
+  run,
+  node,
+  nodeName,
+  onOpenCanvas,
+  onSelectNode,
+}: {
+  run: RunState;
+  node: NodeState;
+  nodeName: string;
+  onOpenCanvas: () => void;
+  /** Open another node's thread (its separator's click). */
+  onSelectNode: (nodeId: string) => void;
+}) {
+  const nodeId = node.node_id;
+  const iter = node.iter;
+  const isArchived = run.status === "archived";
+  const live = !isArchived && (node.status === "running" || node.status === "awaiting_user");
+  const gestures = useNodeRun(run.run_id, node, iter, { isArchived, nodeName });
+  const refused = useNodeGestureRefusals(run.run_id, nodeId);
+  const working = agentWorking(node, iter, live);
+
+  const [interrupting, setInterrupting] = useState(false);
+  const [interruptRefusal, setInterruptRefusal] = useState<string | null>(null);
+  const interruptBusy = useRef(false);
+  const interrupt = useCallback(async () => {
+    if (interruptBusy.current) return;
+    interruptBusy.current = true;
+    setInterrupting(true);
+    setInterruptRefusal(null);
+    const outcome = await interruptNode(run.run_id, nodeId, iter);
+    if (outcome.kind !== "sent") setInterruptRefusal(outcome.message);
+    interruptBusy.current = false;
+    setInterrupting(false);
+  }, [run.run_id, nodeId, iter]);
+
+  const [expanded, setExpanded] = useState<LiveArtifactIO | null>(null);
+  const expandedSource = useMemo<ArtifactSource | null>(
+    () => (expanded ? { kind: "static", files: producedFiles(expanded) } : null),
+    [expanded],
+  );
+  const closeExpanded = useCallback(() => setExpanded(null), []);
+  const previews = gestures.live.filter((artifact) => producedFiles(artifact).length > 0);
+
+  const iteration = node.iterations?.find((i) => i.iter === iter);
+  const runStatus: RunStatus = isArchived ? "archived" : run.status;
+  const showApprove = chatApproveShown(iteration) && approveShown(node, iter, runStatus);
+  // The Réponse goes to a node with a live session: the current one by default,
+  // or the one chosen in the selector (CORE-464).
+  const recipients = useMemo(() => liveSessionNodes(run), [run]);
+  const parallel = useMemo(() => parallelNodes(run, nodeId), [run, nodeId]);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const recipientId = replyRecipient(recipients, nodeId, chosen);
+  const recipient = recipientId ? (run.nodes[recipientId] ?? null) : null;
+
+  // A form of the thread answers through the same Réponse as the box below it.
+  const sendForm = useCallback(
+    async (text: string): Promise<string | null> => {
+      try {
+        const replied = await replyToNode(run.run_id, nodeId, iter, text);
+        return replied ? null : "The reply was not sent";
+      } catch (cause) {
+        if (cause instanceof ApiError) return apiErrorMessage(cause.body, cause.message);
+        return cause instanceof Error ? cause.message : "The reply was not sent";
+      }
+    },
+    [run.run_id, nodeId, iter],
+  );
+  // A form belongs to the current node's thread: it answers that node, while it has a live session.
+  const canAnswerForm = recipients.some((r) => r.id === nodeId);
+  const injectedReply = useMemo<InjectedReply>(
+    () => ({ send: canAnswerForm ? sendForm : undefined, answered: false }),
+    [canAnswerForm, sendForm],
+  );
+
+  // An injected component may fill the Réponse box, never send it (CORE-469).
+  const [prefill, setPrefill] = useState<{ id: number; text: string } | null>(null);
+  const actions = useMemo<InjectedActions | null>(
+    () => (recipient ? { prefillReply: (text) => setPrefill((p) => ({ id: (p?.id ?? 0) + 1, text })) } : null),
+    [recipient],
+  );
+
+  return (
+    <InjectedActionsContext.Provider value={actions}>
+      <div className="chat-page__body">
+        <InjectedReplyContext.Provider value={injectedReply}>
+        <ConversationView
+          runId={run.run_id}
+          node={node}
+          iter={iter}
+          live={live}
+          onUnreadable={() => {}}
+          onOpenTerminal={onOpenCanvas}
+          injected
+          renderTail={({ action, since }) => (
+            <>
+              {previews.map((artifact) => (
+                <LivePreview
+                  key={`${artifact.declared ? "d" : "f"}:${artifact.name}`}
+                  runId={run.run_id}
+                  artifact={artifact}
+                  onExpand={setExpanded}
+                />
+              ))}
+              {parallel.map((p) => {
+                const state = run.nodes[p.id];
+                return state ? (
+                  <NodeSection
+                    key={p.id}
+                    runId={run.run_id}
+                    node={state}
+                    name={p.name}
+                    tone={nodeTone(run, p.id)}
+                    onOpen={onSelectNode}
+                  />
+                ) : null;
+              })}
+              {working && (
+                <WorkingBar
+                  name={nodeName}
+                  action={action}
+                  since={since ?? node.started_at}
+                  pending={interrupting}
+                  refusal={interruptRefusal}
+                  onInterrupt={() => void interrupt()}
+                />
+              )}
+            </>
+          )}
+        />
+        </InjectedReplyContext.Provider>
+      </div>
+      {showApprove && (
+        <div className="chat-page__approve" data-testid="chat-approve-row">
+          <ApproveButton
+            node={node}
+            selectedIter={iter}
+            runStatus={runStatus}
+            outputs={gestures.outputsIter === iter ? gestures.outputs : null}
+            refused={refused}
+            markVerdict={gestures.markVerdict}
+            releaseVerdict={gestures.releaseVerdict}
+            markComplete={gestures.markComplete}
+            release={gestures.releaseCompletion}
+            size="md"
+            testIdBase="chat-approve"
+          />
+        </div>
+      )}
+      {recipient && recipientId && (
+        <>
+          {(recipients.length > 1 || recipientId !== nodeId) && (
+            <div className="chat-recipient" data-testid="chat-recipient">
+              <span>To</span>
+              <Select
+                size="sm"
+                label="Send the reply to"
+                value={recipientId}
+                onChange={setChosen}
+                options={recipients.map((r) => ({ value: r.id, label: r.name }))}
+              />
+            </div>
+          )}
+          <ReplyBox
+            // Not keyed by the recipient: what is typed stays when the person changes it.
+            key={run.run_id}
+            runId={run.run_id}
+            nodeId={recipientId}
+            iter={recipient.iter}
+            awaiting={replyAwaited(recipient)}
+            proposed={proposedAnswers(recipient)}
+            prefill={prefill}
+          />
+          <p className="chat-page__hint" data-testid="chat-reply-hint">
+            Ctrl+Enter to send · Enter for a new line · to the agent
+          </p>
+        </>
+      )}
+      {expanded && expandedSource && (
+        <MarkdownArtifactModal
+          runId={run.run_id}
+          runName={run.name || run.pipeline_name}
+          portName={expanded.name}
+          portType={expanded.port_type}
+          source={expandedSource}
+          onClose={closeExpanded}
+        />
+      )}
+    </InjectedActionsContext.Provider>
+  );
+}

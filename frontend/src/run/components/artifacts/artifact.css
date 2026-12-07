@@ -355,4 +355,19 @@
     border-bottom: 1px solid var(--line-soft);
     background: var(--surface-1);
   }
+
+  /* Phone (CORE-465): the enlarged panel takes the whole screen. */
+  @media (max-width: 768px) {
+    .art-scrim {
+      display: block;
+    }
+    .art {
+      width: 100vw;
+      max-width: none;
+      height: 100dvh;
+      max-height: none;
+      border: 0;
+      border-radius: 0;
+    }
+  }
 }

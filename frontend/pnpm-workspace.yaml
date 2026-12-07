@@ -1,2 +1,4 @@
 allowBuilds:
   msw: true
+  # Telemetry postinstall of lang-core (CORE-466): refused on purpose, nothing runs at install.
+  "@openuidev/lang-core": false

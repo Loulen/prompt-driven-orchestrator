@@ -8,6 +8,8 @@ import { artifactDownloadUrl, artifactUrl } from "../../api/artifacts";
 import { frontmatterEntries } from "../../model/frontmatter";
 import FrontmatterView from "./FrontmatterView";
 import ImageBody from "./ImageBody";
+import MessageBody from "../chat/injected/MessageBody";
+import { hasInjectedBlock } from "../../model/injectedBlocks";
 
 /** The artifact viewer's body: the images, the html in its sandbox, one file
  *  of a `files` port, or the frontmatter card and the rendered markdown. */
@@ -150,14 +152,21 @@ export default function ArtifactBody({
               Loading...
             </span>
           ) : bodyContent ? (
-            <div className="artifact-markdown art__read">
-              <Markdown
-                remarkPlugins={REMARK_PLUGINS}
-                components={markdownComponents}
-              >
-                {bodyContent}
-              </Markdown>
-            </div>
+            hasInjectedBlock(bodyContent) ? (
+              // CORE-467: a live artifact of a component renders through the catalogue.
+              <div className="art__read" data-testid="artifact-component">
+                <MessageBody text={bodyContent} components={markdownComponents} textClassName="artifact-markdown" />
+              </div>
+            ) : (
+              <div className="artifact-markdown art__read">
+                <Markdown
+                  remarkPlugins={REMARK_PLUGINS}
+                  components={markdownComponents}
+                >
+                  {bodyContent}
+                </Markdown>
+              </div>
+            )
           ) : isInline ? null : (
             <span className="art__state">
               {file?.exists ? "Could not load content." : "File does not exist yet."}

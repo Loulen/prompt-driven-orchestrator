@@ -6,6 +6,7 @@ import { fetchArtifact } from "../../api/artifacts";
 import { stripFrontmatter } from "../../model/frontmatter";
 import { liveFileLabel, producedFiles, writtenAt } from "../../model/chatWork";
 import { splitInjectedBlocks } from "../../model/injectedBlocks";
+import { writeOrdinal } from "../../model/liveAnchor";
 import ComponentFrame from "./ComponentFrame";
 import { blockHead, injectedLibrary, isRenderable, type BlockHead } from "./injected/catalog";
 import MessageBody from "./injected/MessageBody";
@@ -20,17 +21,21 @@ import { Renderer } from "@openuidev/react-lang";
  * header and no frame of its own; markdown mixing text and components shows
  * whole; text alone shows cut; any other type shows its header, Expand
  * reaching the rest. A form stays sent once the thread holds its Réponse, and
- * is posed afresh when the agent writes the artifact again. Expand hands the
+ * is posed afresh when the agent writes the artifact again; from its second
+ * write, the time says so (« 12:47 · 2nd write », CORE-483). Expand hands the
  * component's kind and caption on, for the panel to read like the frame.
  */
 export default function LivePreview({
   runId,
   artifact,
+  writes = 1,
   answer = null,
   onExpand,
 }: {
   runId: string;
   artifact: LiveArtifactIO;
+  /** The writes of its file the thread holds: from the second, the header counts them (CORE-483). */
+  writes?: number;
   /** The Réponse its form already has in the thread, or `null`: it stays sent after a reload. */
   answer?: string | null;
   onExpand: (expand: LiveExpand) => void;
@@ -53,7 +58,7 @@ export default function LivePreview({
       title={title}
       file={file ? liveFileLabel(file.path) : undefined}
       live
-      time={writtenAt(artifact.updated_at)}
+      time={[writtenAt(artifact.updated_at), writeOrdinal(writes)].filter(Boolean).join(" · ") || null}
       onExpand={() => onExpand({ artifact, title, head, answer })}
       // Text alone is cut to a preview; components show whole (a table among text keeps its rows).
       cut={!anyBlock}

@@ -16,6 +16,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- An injected component is written once, in a live artifact: the "pdo-components" skill (version
+  3, delivered to every agent node) teaches only the Markdown file of `live/`, no block in the
+  message and no double write, and now lists the chart and the diagram too. The terminal shows the
+  file's write instead of the raw description. In Mode Chat the component sits under the row of
+  actions that wrote its file ("1 action · Write live/results.md"); a rewrite updates it in place
+  and moves it under the newer write, its header reading "12:47 · 2nd write". A live artifact no
+  write of the thread names stays at the thread's foot. A block written in a message (earlier
+  Runs) is still rendered. New seam: `placeLiveArtifacts` (`run/model/liveAnchor`), and
+  `ConversationView`'s `anchor` prop.
 - Mode Chat's thread reads at a glance: the agent speaks in neutral bubbles on the left, the
   person in primary-tinted bubbles on the right, tool calls fold into one quiet line ("3 actions ·
   Bash ls, Read README.md"), and a node running alongside slots its messages in at their time,

@@ -35,9 +35,13 @@ pub const INTERACTIVE_SKILL_MD: &str = include_str!("seed/pdo-interactive.md");
 
 /// The seeded `pdo-components` `SKILL.md` (CORE-467, ADR draft « Les composants
 /// injectés sont décrits en OpenUI Lang »): the syntax of the injected
-/// components and the guidance to publish each as a live artifact too. Unlike
-/// the toggle skills it is delivered to **every agent node**, with no opt-in
-/// (see [`ALWAYS_DELIVERED`]). Bump `skill_version` when a component joins.
+/// components, written in a live artifact. Unlike the toggle skills it is
+/// delivered to **every agent node**, with no opt-in (see [`ALWAYS_DELIVERED`]).
+/// Bump `skill_version` when a component joins.
+///
+/// v3 (CORE-483): the live artifact is the only write — no block in the
+/// message, no double write; the whole catalogue (Table, Chart, Architecture,
+/// Form).
 pub const COMPONENTS_SKILL_MD: &str = include_str!("seed/pdo-components.md");
 
 /// The seeded skills every agent node receives without selecting them: the
@@ -156,13 +160,23 @@ mod tests {
     }
 
     #[test]
-    fn the_components_skill_is_short_and_teaches_the_syntax_and_the_live_artifact() {
+    fn the_components_skill_teaches_the_live_artifact_as_the_only_write() {
         let md = COMPONENTS_SKILL_MD;
-        assert!(md.contains("skill_version: 2"));
+        // v3 (CORE-483): the live artifact is the only write.
+        assert!(md.contains("skill_version: 3"));
         assert!(md.contains("```openui"));
         assert!(md.contains("root = Table("));
-        assert!(md.contains("live artifact"));
-        assert!(md.contains("live/"));
+        assert!(md.contains("live/results.md"));
+        assert!(md.contains("The file is the only place you write it"));
+        assert!(md.contains("Do not repeat it in"));
+        assert!(md.contains("updates in place"));
+        // No more block in the message, no more double write.
+        assert!(!md.contains("In your message, add"));
+        assert!(!md.contains("Publish it as a live artifact too"));
+        // The whole catalogue.
+        for component in ["Table(", "Chart(", "Architecture(", "Form("] {
+            assert!(md.contains(component), "{component}");
+        }
         // Guided, never required (ADR-0089).
         assert!(md.contains("never a requirement"));
         assert!(md.contains("no HTML and no JavaScript"));

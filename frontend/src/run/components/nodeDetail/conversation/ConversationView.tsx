@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { LoaderCircle, MessageSquare, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Button, EmptyState } from "../../../../shared/ui/kit";
@@ -31,8 +31,8 @@ interface ConversationViewProps {
   /** « Open the terminal »: this panel only, the Actor's choice stays. */
   onOpenTerminal: () => void;
   /**
-   * What closes the thread, under its last event (the Mode Chat's « is working… » line and live
-   * artifacts, CORE-462), given the transcript's state: the tool call in progress and the
+   * What closes the thread, under its last event (the Mode Chat's « is working… » line,
+   * CORE-462), given the transcript's state: the tool call in progress and the
    * start of the agent's turn.
    */
   renderTail?: (tail: ThreadTail) => ReactNode;
@@ -46,6 +46,18 @@ interface ConversationViewProps {
     feeds: readonly NodeFeed[];
     renderFeed: (nodeId: string, items: ThreadItem[], key: string) => ReactNode;
   };
+  /**
+   * Mode Chat: what the thread poses under its own rows (CORE-483, the live
+   * artifacts at their write), given the rows read so far: `after` by the key
+   * of the row it follows, `foot` above the tail.
+   */
+  anchor?: (items: readonly ThreadItem[]) => ThreadAnchors;
+}
+
+/** What the thread poses under its rows (`ConversationViewProps.anchor`). */
+export interface ThreadAnchors {
+  after: ReadonlyMap<string, ReactNode>;
+  foot: ReactNode;
 }
 
 /** What the thread tells its tail: the transcript read so far. */
@@ -54,8 +66,6 @@ export interface ThreadTail {
   action: CurrentAction | null;
   /** When the agent's turn began (a person's latest message), else `null`. */
   since: string | null;
-  /** The current node's rows read so far (a live artifact's form looks for its Réponse there). */
-  items: readonly ThreadItem[];
 }
 
 /**
@@ -71,7 +81,7 @@ export default function ConversationView(props: ConversationViewProps) {
   return <Thread key={`${props.runId}/${props.node.node_id}/${props.iter}`} {...props} />;
 }
 
-function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected, parallel }: ConversationViewProps) {
+function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected, parallel, anchor }: ConversationViewProps) {
   const nodeId = node.node_id;
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
@@ -85,6 +95,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
     [items, feeds],
   );
   const position = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items]);
+  const anchors = useMemo(() => anchor?.(items), [anchor, items]);
   const last = view.entries[view.entries.length - 1];
   // The last entry must be the transcript's last to tell what the agent is blocked on.
   const showTerminalCard = needsTerminal(node, iter, last && last.index === view.total - 1 ? last : undefined);
@@ -167,27 +178,31 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
           {rows.map((row) => {
             if (row.kind === "node") return parallel?.renderFeed(row.nodeId, row.items, row.key);
             const { item } = row;
+            // Always in its fragment: a row an anchor joins or leaves keeps its state (an unfolded row).
             return (
-              <ThreadRow
-                key={item.key}
-                item={item}
-                runId={runId}
-                nodeId={nodeId}
-                iter={iter}
-                live={live}
-                node={node}
-                onOpenTerminal={onOpenTerminal}
-                injected={injected}
-                formAnswer={
-                  injected && item.kind === "message" && item.from === "agent"
-                    ? formAnswer(items, position.get(item.key) ?? 0)
-                    : null
-                }
-              />
+              <Fragment key={item.key}>
+                <ThreadRow
+                  item={item}
+                  runId={runId}
+                  nodeId={nodeId}
+                  iter={iter}
+                  live={live}
+                  node={node}
+                  onOpenTerminal={onOpenTerminal}
+                  injected={injected}
+                  formAnswer={
+                    injected && item.kind === "message" && item.from === "agent"
+                      ? formAnswer(items, position.get(item.key) ?? 0)
+                      : null
+                  }
+                />
+                {anchors?.after.get(item.key)}
+              </Fragment>
             );
           })}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
-          {renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null), items })}
+          {anchors?.foot}
+          {renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null) })}
         </div>
       </div>
     </div>

@@ -1,23 +1,26 @@
 //! The Marketplace (CORE-456): the Sources d'extensions an Administrator adds,
-//! what their Releases publish, whether each version fits this instance, and
+//! what their index publishes, whether each version fits this instance, and
 //! the install of one.
 //!
+//! - `address.rs`: what a Source is (`owner/name` or an https address).
 //! - `sources.rs`: the Sources and the tokens of the private ones.
-//! - `github.rs`: reading a repository's Releases and downloading assets.
-//! - `manifest.rs`, `catalogue.rs`: what a Release publishes, and
+//! - `client.rs`: reading an index, a README, a file; the token goes to the
+//!   host of the index only.
+//! - `index.rs`, `catalogue.rs`: the Index de Source, read and validated, and
 //!   Compatibilité.
 //! - `service.rs`, `listing.rs`, `install.rs`: [`Marketplace`], which the HTTP layer
 //!   (`http.rs`) calls: the Sources, what they publish, the install through [`ExtensionSupervisor`](crate::installed::ExtensionSupervisor).
 
+mod address;
 mod catalogue;
+mod client;
 mod error;
+mod index;
 use std::path::PathBuf;
 
-mod github;
 pub(crate) mod http;
 mod install;
 mod listing;
-mod manifest;
 mod service;
 mod sources;
 mod switch;

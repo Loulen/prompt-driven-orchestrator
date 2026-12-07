@@ -1,5 +1,5 @@
 //! The Sources d'extensions an Administrator added, and the tokens of the
-//! private ones. `sources.json` lists the repositories; the tokens live apart,
+//! private ones. `sources.json` lists the Sources; the tokens live apart,
 //! in `tokens.json` with mode 0600, and are never read back to a caller.
 
 use std::collections::BTreeMap;
@@ -7,47 +7,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::github::Token;
+use super::client::Token;
 
-/// One Source as it is persisted: a repository, public or read with a token.
+/// One Source as it is persisted: a repository or an index address, public
+/// or read with a token.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceRecord {
-    /// `owner/name`.
+    /// `owner/name`, or the https address of the index.
     pub repo: String,
     pub private: bool,
-}
-
-/// `owner/name` of the repository `input` names: `owner/name`,
-/// `https://github.com/owner/name(.git)` or `github.com/owner/name`.
-pub fn parse_repo(input: &str) -> Result<String, String> {
-    let trimmed = input.trim().trim_end_matches('/');
-    let path = trimmed
-        .strip_prefix("https://")
-        .or_else(|| trimmed.strip_prefix("http://"))
-        .unwrap_or(trimmed);
-    let path = path
-        .strip_prefix("www.github.com/")
-        .or_else(|| path.strip_prefix("github.com/"))
-        .unwrap_or(path);
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    let mut parts = path.split('/');
-    let (Some(owner), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
-        return Err(format!(
-            "`{trimmed}` is not a GitHub repository: write it `owner/name`"
-        ));
-    };
-    let valid = |part: &str, dots: bool| {
-        !part.is_empty()
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || (dots && c == '.'))
-    };
-    if !valid(owner, false) || !valid(name, true) || name == "." || name == ".." {
-        return Err(format!(
-            "`{trimmed}` is not a GitHub repository: write it `owner/name`"
-        ));
-    }
-    Ok(format!("{owner}/{name}"))
 }
 
 /// The persisted Sources and their tokens, in a folder.
@@ -144,34 +112,6 @@ fn write_atomically(path: &Path, bytes: &[u8], private: bool) -> std::io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_repository_is_written_in_the_ways_people_copy_it() {
-        for input in [
-            "acme/tools",
-            " acme/tools/ ",
-            "https://github.com/acme/tools",
-            "https://github.com/acme/tools.git",
-            "github.com/acme/tools",
-        ] {
-            assert_eq!(parse_repo(input).unwrap(), "acme/tools", "{input}");
-        }
-    }
-
-    #[test]
-    fn something_else_is_refused() {
-        for input in [
-            "",
-            "acme",
-            "a/b/c",
-            "https://gitlab.com/a/b/c",
-            "a b/c",
-            "../x",
-            "a/..",
-        ] {
-            assert!(parse_repo(input).is_err(), "{input}");
-        }
-    }
 
     #[test]
     fn sources_and_tokens_survive_a_restart_and_the_token_file_is_private() {

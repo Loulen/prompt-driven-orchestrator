@@ -20,22 +20,21 @@ pub enum SourceAccess {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct SourceView {
-    /// `owner/name`.
+    /// The Source: `owner/name` of a GitHub repository, or the https address
+    /// of its index.
     pub repo: String,
     pub access: SourceAccess,
-    /// How many extensions its Releases publish.
+    /// How many extensions its index lists.
     pub extension_count: u32,
     /// When it was last read (RFC 3339), once it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last_read_at: Option<String>,
-    /// Why it cannot be read (unreachable, refused token, no such repository).
+    /// Why it cannot be read (unreachable, refused token, no index, an index
+    /// that does not hold).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub error: Option<String>,
-    /// Releases it could read but not understand (a malformed manifest): the
-    /// rest of the Source is listed.
-    pub problems: Vec<String>,
 }
 
 /// Why a version cannot be installed here.
@@ -63,26 +62,50 @@ pub struct Incompatibility {
     pub reason: String,
 }
 
-/// One version of an extension a Release publishes.
+/// What a version adds to PDO besides running, as its index entry lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct AddsView {
+    pub screens: Vec<String>,
+    pub settings_pages: Vec<String>,
+    pub commands: Vec<String>,
+    pub web_addresses: Vec<String>,
+    pub skills: Vec<String>,
+}
+
+impl AddsView {
+    pub fn of(adds: &super::index::Adds) -> Self {
+        Self {
+            screens: adds.screens.clone(),
+            settings_pages: adds.settings_pages.clone(),
+            commands: adds.commands.clone(),
+            web_addresses: adds.web_addresses.clone(),
+            skills: adds.skills.clone(),
+        }
+    }
+}
+
+/// One version of an extension an index lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct VersionView {
     pub version: String,
-    /// The tag of the Release it comes from.
-    pub tag: String,
-    /// When the Release was published (RFC 3339).
+    /// When it was published (RFC 3339).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub published_at: Option<String>,
-    /// The Version de contrat it is built against, as its manifest says.
+    /// The Version de contrat it is built against, as the index says.
     pub contract: String,
     pub compatible: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub incompatibility: Option<Incompatibility>,
-    /// The Pouvoirs déclarés (« Capabilities » on screen).
+    /// What the screen lists before an install (« Capabilities » on screen),
+    /// until the core writes the Pouvoirs déclarés itself: the hooks, then
+    /// what the version adds.
     pub capabilities: Vec<String>,
     pub hooks: Vec<String>,
+    pub adds: AddsView,
     /// The instance still holds this version's executable (it ran before):
     /// choosing it needs no download.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -90,7 +113,7 @@ pub struct VersionView {
     pub on_disk: bool,
 }
 
-/// An extension published by the same repository.
+/// An extension listed by the same Source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct SiblingView {
@@ -145,14 +168,14 @@ pub struct ExtensionListing {
     /// Name, description and capabilities are those of the newest version.
     pub name: String,
     pub description: String,
-    /// The repository (`owner/name`) of its Source.
+    /// Its Source: `owner/name`, or the https address of its index.
     pub source: String,
     pub versions: Vec<VersionView>,
-    /// The path of its README in the repository, from the manifest.
+    /// The full address of its README, from the index.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub readme: Option<String>,
-    /// The other extensions the same repository publishes.
+    /// The other extensions the same Source lists.
     pub siblings: Vec<SiblingView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -177,22 +200,16 @@ pub struct MarketplaceView {
 #[ts(export)]
 pub struct ReadmeView {
     pub markdown: String,
-    /// `false`: the extension has none of its own and this is the
-    /// repository's, which publishes `published` extensions.
-    pub own: bool,
-    pub published: u32,
-    /// The tag of the Release it was read at: its relative links and images
-    /// resolve in the repository at this tag.
-    pub tag: String,
-    /// The folder of the README in the repository (`""` for its root), the
-    /// base of its relative links.
-    pub folder: String,
+    /// The address it was read at: its relative links and images resolve
+    /// against it.
+    pub base: String,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[ts(export)]
 pub struct AddSourceRequest {
-    /// `owner/name`, or the URL of the repository.
+    /// `owner/name`, the URL of a GitHub repository, or the https address of
+    /// an index.
     pub repo: String,
     /// Makes the Source private: read with this token.
     #[serde(default)]

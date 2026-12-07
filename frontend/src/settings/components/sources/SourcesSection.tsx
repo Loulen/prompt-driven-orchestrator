@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import { useRefusal } from "../../../shared/authorization/useRefusals";
 import { IconButton, toast } from "../../../shared/ui/kit";
+import { sourceLabel } from "../../../marketplace/model/source";
 import { useSourcesStore } from "../../../marketplace/store/sourcesStore";
 import Section from "../settingsSurface/Section";
 import AddSourceModal from "./AddSourceModal";
@@ -21,7 +22,7 @@ export default function SourcesSection({ active }: { active: boolean }) {
         <AddSourceModal
           onClose={() => setAdding(false)}
           onAdded={(source) => {
-            toast(source.error ? `${source.repo} added, but it could not be read.` : `${source.repo} added.`, source.error ? "error" : "success");
+            toast(source.error ? `${sourceLabel(source.repo)} added, but it could not be read.` : `${sourceLabel(source.repo)} added.`, source.error ? "error" : "success");
             void changed();
           }}
         />

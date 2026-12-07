@@ -1,9 +1,12 @@
 //! The gestures on the Sources and the Marketplace, over HTTP:
 //!
-//! - `GET /extension-sources`, `POST /extension-sources` (`{repo, token?}`),
-//!   `DELETE /extension-sources/<owner>/<name>`,
-//!   `PUT /extension-sources/<owner>/<name>/token` (`{token}`),
-//!   `POST /extension-sources/refresh` and `…/<owner>/<name>/refresh`;
+//! - `GET /extension-sources`, `POST /extension-sources` (`{repo, token?}`:
+//!   `owner/name` or the https address of an index),
+//!   `DELETE /extension-sources/<source>`,
+//!   `PUT /extension-sources/<source>/token` (`{token}`),
+//!   `POST /extension-sources/refresh` and `…/<source>/refresh`, where
+//!   `<source>` is the Source as ONE percent-encoded path segment (`owner%2Fname`,
+//!   `https%3A%2F%2Fhost%2Findex.json`);
 //! - `GET /marketplace`, `GET /marketplace/readme?source=&id=`,
 //!   `POST /marketplace/install` (`{source, id, version, confirmed}`),
 //!   `POST /marketplace/update` (`{source, id, version, confirmed}`): run another
@@ -46,18 +49,9 @@ pub(crate) fn router(host: Arc<dyn ExtensionHost>, market: Arc<Marketplace>) -> 
     Router::new()
         .route("/extension-sources", get(sources).post(add))
         .route("/extension-sources/refresh", post(refresh_all))
-        .route(
-            "/extension-sources/{owner}/{name}",
-            axum::routing::delete(remove),
-        )
-        .route(
-            "/extension-sources/{owner}/{name}/token",
-            put(replace_token),
-        )
-        .route(
-            "/extension-sources/{owner}/{name}/refresh",
-            post(refresh_one),
-        )
+        .route("/extension-sources/{source}", axum::routing::delete(remove))
+        .route("/extension-sources/{source}/token", put(replace_token))
+        .route("/extension-sources/{source}/refresh", post(refresh_one))
         .route("/marketplace", get(listing))
         .route("/marketplace/readme", get(readme))
         .route("/marketplace/install", post(install))
@@ -106,9 +100,8 @@ async fn add(
 async fn remove(
     State(state): State<State_>,
     Extension(actor): Extension<Actor>,
-    Path((owner, name)): Path<(String, String)>,
+    Path(repo): Path<String>,
 ) -> Response {
-    let repo = format!("{owner}/{name}");
     if let Err(denied) = allowed(&state, &actor, source_operation(Verb::Delete, Some(&repo))) {
         return *denied;
     }
@@ -121,10 +114,9 @@ async fn remove(
 async fn replace_token(
     State(state): State<State_>,
     Extension(actor): Extension<Actor>,
-    Path((owner, name)): Path<(String, String)>,
+    Path(repo): Path<String>,
     Json(request): Json<ReplaceTokenRequest>,
 ) -> Response {
-    let repo = format!("{owner}/{name}");
     if let Err(denied) = allowed(&state, &actor, source_operation(Verb::Update, Some(&repo))) {
         return *denied;
     }
@@ -151,9 +143,8 @@ async fn refresh_all(State(state): State<State_>, Extension(actor): Extension<Ac
 async fn refresh_one(
     State(state): State<State_>,
     Extension(actor): Extension<Actor>,
-    Path((owner, name)): Path<(String, String)>,
+    Path(repo): Path<String>,
 ) -> Response {
-    let repo = format!("{owner}/{name}");
     if let Err(denied) = allowed(&state, &actor, refresh_operation(Some(&repo))) {
         return *denied;
     }

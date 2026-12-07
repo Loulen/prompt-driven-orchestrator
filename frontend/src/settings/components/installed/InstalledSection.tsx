@@ -11,6 +11,7 @@ import { useMarketplaceStore } from "../../../marketplace/store/marketplaceStore
 import { useMarketplaceSync } from "../../../marketplace/store/useMarketplaceSync";
 import { changingOf, changingLabel, listingKey } from "../../../marketplace/model/listing";
 import { useVersionChange } from "../../../marketplace/components/useVersionChange";
+import { sourceForm, sourceLabel } from "../../../marketplace/model/source";
 import { useInstalledExtensions } from "../../store/useInstalledExtensions";
 import Section from "../settingsSurface/Section";
 import InstallFromFileModal from "./InstallFromFileModal";
@@ -132,7 +133,7 @@ export default function InstalledSection({
                 )}
               </span>
               <span className="set-ellipsis" title={extension.source}>
-                {extension.source}
+                {sourceLabel(extension.source)}
               </span>
               <span className="set-iext__state" data-state={extension.state}>
                 <State extension={extension} />
@@ -261,9 +262,9 @@ function ContractChip({ contract }: { contract: ContractView }) {
   );
 }
 
-/** Whether the extension was installed from a Source (its `source` names the repository). */
+/** Whether the extension was installed from a Source (its `source` is a repository or the address of an index). */
 function fromSource(extension: ExtensionView): boolean {
-  return extension.kind === "installed" && /^[^/\s]+\/[^/\s]+$/.test(extension.source);
+  return extension.kind === "installed" && ["repository", "address"].includes(sourceForm(extension.source));
 }
 
 /** « in 2 s », or « in under a second »: the wait before the next try. */

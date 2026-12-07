@@ -2,7 +2,8 @@
 
 export type AddSourceRequest = { 
 /**
- * `owner/name`, or the URL of the repository.
+ * `owner/name`, the URL of a GitHub repository, or the https address of
+ * an index.
  */
 repo: string, 
 /**

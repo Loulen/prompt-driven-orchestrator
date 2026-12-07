@@ -6,11 +6,12 @@ import type { SourceAccess } from "./SourceAccess";
  */
 export type SourceView = { 
 /**
- * `owner/name`.
+ * The Source: `owner/name` of a GitHub repository, or the https address
+ * of its index.
  */
 repo: string, access: SourceAccess, 
 /**
- * How many extensions its Releases publish.
+ * How many extensions its index lists.
  */
 extension_count: number, 
 /**
@@ -18,11 +19,7 @@ extension_count: number,
  */
 last_read_at?: string, 
 /**
- * Why it cannot be read (unreachable, refused token, no such repository).
+ * Why it cannot be read (unreachable, refused token, no index, an index
+ * that does not hold).
  */
-error?: string, 
-/**
- * Releases it could read but not understand (a malformed manifest): the
- * rest of the Source is listed.
- */
-problems: Array<string>, };
+error?: string, };

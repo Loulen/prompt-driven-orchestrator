@@ -2,7 +2,7 @@
  * How the Marketplace renders an extension's README the way GitHub does: its
  * HTML kept (a README often centres a title, a row of badges, `<picture>`
  * media, a table of features), sanitized with GitHub's allow-list, and its
- * relative links and images resolved in the repository at the Release's tag.
+ * relative links and images resolved against the README's address.
  * Without this, react-markdown drops the HTML and a relative link points into
  * PDO itself.
  */
@@ -23,22 +23,28 @@ const SCHEMA: SanitizeSchema = {
   },
 };
 
-/** Where a README's relative URLs lead: links to the file on GitHub, media to its raw bytes. */
-export type ReadmeBase = { source: string; tag: string; folder: string };
+/** Where a README's relative URLs lead: they resolve against the address it was read at. */
+export type ReadmeBase = { base: string };
 
 const ABSOLUTE = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
+const RAW_GITHUB = /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/(.+)$/;
 
-/** `href` (a link) or `src` (an image) relative to the README, made absolute; anything else untouched. */
-export function resolveReadmeUrl(url: string, base: ReadmeBase, kind: "link" | "media"): string {
+/**
+ * `href` (a link) or `src` (an image) relative to the README, made absolute
+ * against its address; anything else untouched. A link into a README read from
+ * GitHub's raw host leads to the file's page on GitHub, not to its bytes.
+ */
+export function resolveReadmeUrl(url: string, { base }: ReadmeBase, kind: "link" | "media"): string {
   if (!url || ABSOLUTE.test(url) || url.startsWith("#")) return url;
-  const root =
-    kind === "link"
-      ? `https://github.com/${base.source}/blob/${base.tag}/`
-      : `https://raw.githubusercontent.com/${base.source}/${base.tag}/`;
-  const folder = base.folder ? `${base.folder.replace(/\/+$/, "")}/` : "";
-  // From the repository's root, so `../` never climbs above it.
-  const resolved = new URL(url.startsWith("/") ? url.slice(1) : folder + url, "https://readme.invalid/");
-  return root + resolved.pathname.slice(1) + resolved.search + resolved.hash;
+  let resolved: URL;
+  try {
+    resolved = new URL(url, base);
+  } catch {
+    return url;
+  }
+  const raw = kind === "link" ? RAW_GITHUB.exec(resolved.href.replace(/[?#].*$/, "")) : null;
+  if (raw) return `https://github.com/${raw[1]}/${raw[2]}/blob/${raw[3]}${resolved.search}${resolved.hash}`;
+  return resolved.href;
 }
 
 function resolveSrcSet(srcSet: unknown, base: ReadmeBase): unknown {

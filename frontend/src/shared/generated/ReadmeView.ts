@@ -5,17 +5,7 @@
  */
 export type ReadmeView = { markdown: string, 
 /**
- * `false`: the extension has none of its own and this is the
- * repository's, which publishes `published` extensions.
+ * The address it was read at: its relative links and images resolve
+ * against it.
  */
-own: boolean, published: number, 
-/**
- * The tag of the Release it was read at: its relative links and images
- * resolve in the repository at this tag.
- */
-tag: string, 
-/**
- * The folder of the README in the repository (`""` for its root), the
- * base of its relative links.
- */
-folder: string, };
+base: string, };

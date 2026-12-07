@@ -12,9 +12,11 @@ import {
   whyNotInstallable,
   type Changing,
 } from "../model/listing";
+import { sourceOrigin } from "../model/source";
 import type { VersionRefusal } from "../store/versionChangeStore";
 import CapabilitiesList from "./CapabilitiesList";
 import LetterIcon from "./LetterIcon";
+import SourceName from "./SourceName";
 import ReadmeTab from "./ReadmeTab";
 import VersionsTab from "./VersionsTab";
 
@@ -77,7 +79,9 @@ export default function DetailPane({
           <h2 className="mk-detail__name">{listing.name}</h2>
           <p className="mk-detail__desc">{listing.description}</p>
           <div className="mk-detail__meta">
-            <span className="mk-mono">{listing.source}</span>
+            <span className="mk-mono" title={listing.source}>
+              <SourceName source={listing.source} />
+            </span>
             {shown && <span className="mk-mono">{shown.version}</span>}
             {shown && <span>Extension API {shown.contract}</span>}
             {published && <span>Published {published}</span>}
@@ -117,7 +121,7 @@ export default function DetailPane({
       </header>
       {siblings.length > 0 && (
         <div className="mk-detail__also" data-testid="marketplace-siblings">
-          <span>Also from {listing.source.split("/")[1] ?? listing.source}:</span>
+          <span>Also from {sourceOrigin(listing.source)}:</span>
           {siblings.map((sibling) => (
             <button
               type="button"

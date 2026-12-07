@@ -1,14 +1,18 @@
 import { useState } from "react";
+import { FolderGit2, Globe } from "lucide-react";
 import { Banner, Button, Field, Modal, Segmented, TextInput, usePending } from "../../../shared/ui/kit";
 import type { SourceView } from "../../../shared/generated/SourceView";
 import { addSource } from "../../../marketplace/api/sources";
+import { brandName } from "../../../shared/ui/brand/brand";
+import { canonicalSource, sourceForm, sourceRefusal } from "../../../marketplace/model/source";
 
 type Access = "public" | "private";
 
 /**
- * « Add a Source »: a GitHub repository, named `owner/name` or by its URL;
- * public, or private and read with a token. The token is sent once and never
- * shown again.
+ * « Add a Source »: a GitHub repository (`owner/name`, or its URL) or the https
+ * address of an index hosted anywhere; public, or private and read with a
+ * token. The form is recognised while typing; a form the daemon would refuse is
+ * refused here, on blur or on Add. The token is sent once and never shown again.
  */
 export default function AddSourceModal({
   onClose,
@@ -18,17 +22,24 @@ export default function AddSourceModal({
   onAdded: (source: SourceView) => void;
 }) {
   const [repo, setRepo] = useState("");
+  const [blurred, setBlurred] = useState(false);
   const [access, setAccess] = useState<Access>("public");
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const adding = usePending();
-  const ready = repo.trim().length > 0 && (access === "public" || token.trim().length > 0);
+  const form = sourceForm(repo);
+  const refusal = sourceRefusal(repo);
+  const recognised = form === "repository" || form === "address";
+  const ready = recognised && (access === "public" || token.trim().length > 0);
 
   const submit = () => {
-    if (!ready) return;
+    if (!ready) {
+      setBlurred(true);
+      return;
+    }
     setError(null);
     void adding
-      .run(() => addSource(repo.trim(), access === "private" ? token.trim() : undefined))
+      .run(() => addSource(canonicalSource(repo), access === "private" ? token.trim() : undefined))
       .then(
         (source) => {
           if (!source) return;
@@ -56,14 +67,33 @@ export default function AddSourceModal({
         </>
       }
     >
-      <Field label="Repository" help="A GitHub repository whose Releases publish extensions.">
+      <Field
+        label="Source"
+        help="A GitHub repository that publishes an index, or the https address of an index hosted anywhere."
+        error={blurred ? refusal : null}
+      >
         <TextInput
           data-autofocus
+          mono
           value={repo}
-          placeholder="owner/name or https://github.com/owner/name"
+          placeholder="owner/name or https://…/index.json"
           onChange={(event) => setRepo(event.target.value)}
+          onBlur={() => setBlurred(true)}
         />
       </Field>
+      {recognised && (
+        <p className="mk-note" data-testid="add-source-form">
+          {form === "repository" ? (
+            <>
+              <FolderGit2 size={14} aria-hidden /> GitHub repository <code>{canonicalSource(repo)}</code>: {brandName()} reads its index on the default branch.
+            </>
+          ) : (
+            <>
+              <Globe size={14} aria-hidden /> Index address: {brandName()} reads it as is, and downloads from the addresses it gives.
+            </>
+          )}
+        </p>
+      )}
       <Field label="Access">
         <Segmented
           label="Access"
@@ -77,7 +107,11 @@ export default function AddSourceModal({
         />
       </Field>
       {access === "private" && (
-        <Field label="Token" help="A read-only token. It is stored on the daemon's machine and never shown again.">
+        <Field label="Token" help={
+            form === "address"
+              ? "Sent only to the host of the index. Stored on the daemon's machine and never shown again."
+              : "A read-only token. It is stored on the daemon's machine and never shown again."
+          }>
           <TextInput
             mono
             type="password"

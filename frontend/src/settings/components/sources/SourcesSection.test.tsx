@@ -69,7 +69,7 @@ beforeEach(() => {
   vi.mocked(api.fetchSources).mockResolvedValue([
     source({ repo: "acme/tools", extension_count: 3 }),
     source({ repo: "acme/private", access: "private", extension_count: 0, error: "GitHub refused the token (401): replace it" }),
-    source({ repo: "acme/odd", problems: ["v0.2.0: `x.manifest.json` is not a manifest PDO reads"] }),
+    source({ repo: "https://mirror.example.org/pdo/index.json", extension_count: 2 }),
   ]);
 });
 
@@ -90,10 +90,13 @@ describe("the table", () => {
     expect(within(screen.getByTestId("extension-source-acme/tools")).queryByText(/refused/)).not.toBeInTheDocument();
   });
 
-  it("lists the releases it could not understand without hiding the Source", async () => {
+  it("shows a Source given by an address without its https://, with the globe, and the column is named Source", async () => {
     renderSection();
-    const problems = await screen.findByTestId("extension-source-problems-acme/odd");
-    expect(problems).toHaveTextContent("is not a manifest PDO reads");
+    const row = await screen.findByTestId("extension-source-https://mirror.example.org/pdo/index.json");
+    expect(within(row).getByText("mirror.example.org/pdo/index.json")).toBeInTheDocument();
+    expect(within(row).getByTestId("source-globe")).toBeInTheDocument();
+    expect(within(row).getByText("mirror.example.org/pdo/index.json")).toHaveTextContent(/^mirror/);
+    expect(screen.getByText("Source", { selector: ".set-src--head span" })).toBeInTheDocument();
   });
 });
 
@@ -128,11 +131,43 @@ describe("adding a Source", () => {
   });
 
   it("keeps the dialog and says why when the daemon refuses", async () => {
-    vi.mocked(api.addSource).mockRejectedValue(new Error("`nope` is not a GitHub repository"));
+    vi.mocked(api.addSource).mockRejectedValue(new Error("The Source answered 500"));
     const modal = await open();
-    await userEvent.type(within(modal).getByPlaceholderText(/owner\/name/), "nope");
+    await userEvent.type(within(modal).getByPlaceholderText(/owner\/name/), "acme/new");
     await userEvent.click(within(modal).getByRole("button", { name: "Add" }));
-    expect(await within(modal).findByText(/is not a GitHub repository/)).toBeInTheDocument();
+    expect(await within(modal).findByText(/The Source answered 500/)).toBeInTheDocument();
+  });
+
+  it("adds a Source by the https address of its index, and says which form it recognised", async () => {
+    vi.mocked(api.addSource).mockResolvedValue(source({ repo: "https://mirror.example.org/pdo/index.json" }));
+    const modal = await open();
+    const field = within(modal).getByPlaceholderText(/owner\/name/);
+    await userEvent.type(field, "https://github.com/acme/new");
+    expect(within(modal).getByTestId("add-source-form")).toHaveTextContent("GitHub repository acme/new");
+    await userEvent.clear(field);
+    await userEvent.type(field, "https://mirror.example.org/pdo/index.json");
+    expect(within(modal).getByTestId("add-source-form")).toHaveTextContent("Index address");
+    await userEvent.click(within(modal).getByRole("radio", { name: "Private, with a token" }));
+    expect(within(modal).getByText("Token")).toBeInTheDocument();
+    await userEvent.click(within(modal).getByRole("radio", { name: "Public" }));
+    await userEvent.click(within(modal).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(api.addSource).toHaveBeenCalledWith("https://mirror.example.org/pdo/index.json", undefined));
+  });
+
+  it("refuses http and an unknown form as the field's error, and Add stays disabled", async () => {
+    const modal = await open();
+    const field = within(modal).getByPlaceholderText(/owner\/name/);
+    await userEvent.type(field, "http://mirror.example.org/index.json");
+    await userEvent.tab();
+    expect(await within(modal).findByText("Only https addresses: the index is read over https.")).toBeInTheDocument();
+    expect(within(modal).getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(within(modal).queryByTestId("add-source-form")).not.toBeInTheDocument();
+    await userEvent.clear(field);
+    await userEvent.type(field, "nope");
+    await userEvent.tab();
+    expect(await within(modal).findByText(/Give owner\/name for a GitHub repository/)).toBeInTheDocument();
+    expect(within(modal).getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(api.addSource).not.toHaveBeenCalled();
   });
 });
 

@@ -1,89 +1,127 @@
-# Publishing an installed extension: the layout of a Release
+# Publishing an installed extension: the Index de Source
 
-What a **Source** (a GitHub repository, public or private) publishes for PDO to list and install
-(ADR draft « Une extension installée tourne dans son propre process »). The public template
-repository, [`Loulen/pdo-extension-template`](https://github.com/Loulen/pdo-extension-template),
-builds and publishes exactly this, and its README is the author's guide: rename, build, try locally,
-declare capabilities and hooks, publish. The Marketplace reads the layout below.
+What a **Source d'extensions** publishes for PDO to list and install (ADR draft « Une Source
+d'extensions publie un Index, le core ne balaie plus les Releases »). A Source publishes **one
+file, its index**, and the files it points to. PDO reads the index and nothing else: it does not
+read GitHub Releases, and a Source that is not on GitHub works the same. The template repository,
+[`Loulen/pdo-extension-template`](https://github.com/Loulen/pdo-extension-template), is the
+author's guide: rename, build, try locally, declare hooks, publish.
 
-## Assets
+## A Source
 
-A Release carries, for **each extension** `<id>` the repository publishes, these assets and no
-others:
+An Administrator adds a Source as one of:
 
-| Asset | Content |
+| Form | Where PDO reads the index |
 | --- | --- |
-| `<id>.manifest.json` | The manifest of the extension at this Release (below). |
-| `<id>-<target>` | The executable of one platform. `<target>` is one of the four platforms PDO publishes binaries for: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`. |
-| `<id>-ui.js` | The extension's UI bundle, the one its executable serves. |
+| `owner/name`, or `https://github.com/owner/name` | **`pdo-index.json` at the root of the repository's default branch.** A public repository is read from `raw.githubusercontent.com`, which has no API quota. A private one, added with a token, is read through GitHub's API with that token. |
+| The `https://` address of an index | That address, as it is: any host, any file name. |
 
-Every asset name starts with the extension's id, so **one repository can publish several
-extensions**: a Release then lists one manifest, one bundle and four executables per extension. The
-Release's tag (`v*`) names the publication. Each extension keeps its own `version`, and a Release may
-carry an extension whose version did not change. To list a Source, read the `*.manifest.json`
-assets of its Releases; each one is one version of one extension.
+Anything else is refused, with a sentence that says what is accepted: `http://` to another machine (« Only https
+addresses »), `ftp://`, a word. A Source given by its address is shown without the `https://`.
 
-PDO installs the executable of its own platform under the name `extension` (the file an install
-from a folder expects) and does not need the bundle: the executable serves it.
+The token of a private Source is presented to **the host that serves the index** (for a GitHub
+repository: GitHub's API and `github.com`) and to no other host. A file the index places on
+another host is downloaded without it.
 
-## The manifest
+## The index
+
+`pdo-index.json` (or the file at the address), UTF-8 JSON, 8 MiB at most:
 
 ```json
 {
   "format": 1,
-  "id": "example",
-  "name": "Example",
-  "version": "0.2.0",
-  "description": "A minimal extension: one hook, one route, one screen.",
-  "contract": "1.0",
-  "capabilities": ["add screens", "serve routes", "read events"],
-  "hooks": ["on_event"],
-  "readme": "extensions/example/README.md",
-  "ui": { "asset": "example-ui.js", "sha256": "…" },
-  "executables": {
-    "x86_64-unknown-linux-gnu": { "asset": "example-x86_64-unknown-linux-gnu", "sha256": "…" },
-    "aarch64-unknown-linux-gnu": { "asset": "example-aarch64-unknown-linux-gnu", "sha256": "…" },
-    "x86_64-apple-darwin": { "asset": "example-x86_64-apple-darwin", "sha256": "…" },
-    "aarch64-apple-darwin": { "asset": "example-aarch64-apple-darwin", "sha256": "…" }
-  }
+  "extensions": [
+    {
+      "id": "example",
+      "name": "Example",
+      "description": "A minimal extension: one hook, one route, one screen.",
+      "readme": "https://raw.githubusercontent.com/acme/tools/main/extensions/example/README.md",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "contract": "1.0",
+          "hooks": ["on_event"],
+          "adds": {
+            "screens": ["Example"],
+            "settings_pages": [],
+            "commands": [],
+            "web_addresses": [],
+            "skills": []
+          },
+          "published_at": "2026-12-05T10:00:00Z",
+          "ui": {
+            "url": "https://github.com/acme/tools/releases/download/example-v0.2.0/example-ui.js",
+            "sha256": "…",
+            "size": 48211
+          },
+          "executables": {
+            "x86_64-unknown-linux-gnu": {
+              "url": "https://github.com/acme/tools/releases/download/example-v0.2.0/example-x86_64-unknown-linux-gnu",
+              "sha256": "…",
+              "size": 9120344
+            },
+            "aarch64-unknown-linux-gnu": { "url": "…", "sha256": "…", "size": 8830012 },
+            "x86_64-apple-darwin": { "url": "…", "sha256": "…", "size": 9011200 },
+            "aarch64-apple-darwin": { "url": "…", "sha256": "…", "size": 8760321 }
+          }
+        }
+      ]
+    }
+  ]
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `format` | The layout of this file, `1`. A reader refuses a format it does not know. |
-| `id`, `name`, `version` | The extension's `manifest()`: the id names its space (`/ext/<id>/`, its data folder), the version is the crate's. The id is also the prefix of every asset. |
-| `description` | One sentence for the list. |
-| `contract` | The Version de contrat the extension is built against, `MAJOR.MINOR` (`1.0`, shown « Extension API 1.0 »): the one number the compatibility rule compares with the PDO's. Read it with `ContractVersion::from_str` and judge it with `accepts_contract`, the function the handshake uses; a value that is not two numbers is an unreadable manifest. The rule and how long a major lives: [extension-development.md](extension-development.md#the-contract-version). |
-| `capabilities` | The Pouvoirs déclarés, in plain words, which the Marketplace shows before an install (« Capabilities of X »). The core does not enforce them. |
-| `hooks` | The hooks of the `Extension` trait the extension overrides. A hook not listed is not called. |
-| `readme` | Path of the extension's README in the repository at the Release's tag; the Marketplace falls back to the repository's README. |
-| `ui` | The bundle asset and its digest. |
-| `executables` | One entry per platform, all four: the asset and its SHA-256 (hex), to detect a corrupt download. |
+| `format` | The layout of this file, `1`. A reader refuses a format it does not know: the Source shows an error, whatever else the file holds. |
+| `extensions[].id` | The extension's `manifest()` id: lowercase letters, digits and `-`, starting with a letter or a digit. It names `/ext/<id>/` and its data folder. Listed once per index. |
+| `extensions[].name`, `description` | What the list shows. `description` is one sentence. |
+| `extensions[].readme` | The **full address** of the README. The Marketplace reads it with the Source's token if it is on the index's host, and resolves the README's relative links and images against this address. Optional: without it the extension has no README. |
+| `versions[].version` | The crate's version. **A version appears once per extension**: a duplicate is an error of the Source. Newest first is not required, PDO orders by number. |
+| `versions[].contract` | The Version de contrat the extension is built against, `MAJOR.MINOR` (`1.0`, shown « Extension API 1.0 »): the one number the compatibility rule compares with the PDO's. Read it with `ContractVersion::from_str` and judge it with `accepts_contract`, the function the handshake uses; a value that is not two numbers makes the version incompatible, « Unreadable contract ». The rule and how long a major lives: [extension-development.md](extension-development.md#the-contract-version). |
+| `versions[].hooks` | The hooks of the `Extension` trait the extension overrides. A hook not listed is not called. The handshake must declare the same list. |
+| `versions[].adds` | What the version adds besides running, by name: `screens`, `settings_pages`, `commands`, `web_addresses`, `skills`. Every key is optional; an unknown key is refused. There is **no free-text capabilities field**: the core writes the powers shown before an install from `hooks` and `adds`. |
+| `versions[].published_at` | When it was published, RFC 3339. Optional. |
+| `versions[].ui`, `executables` | One entry per file: `url` (a **full** `https://` address: the files may live anywhere, not on the index's host), `sha256` (hex, 64 characters) and `size` (bytes), all three required. `executables` has one entry per platform the version supports, the four PDO publishes binaries for: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`. A platform with no entry is « No build for this platform ». |
 
-Each entry of `ui` and `executables` may also carry `"size"`, the asset's size in bytes. The
-Marketplace checks a download against the SHA-256, against `size` when it is there, and against the
-size GitHub reports for the asset; one mismatch installs nothing.
+An index that does not hold (not JSON, an unknown `format`, a version listed twice, an id or a
+digest that is not valid, an address that is not a full `https://` one) is an error **of that
+Source**: it shows on the Source, its extensions are not listed, and the other Sources are
+untouched.
 
-## What the Marketplace does with a Release
-
-A Source lists the manifests of its latest 30 published Releases (drafts and pre-releases are
-skipped). A manifest that does not hold (unknown `format`, an id that is not the asset's prefix, a
-digest that is not SHA-256) is reported on the Source and the rest of the Release still lists. When
-two Releases carry the same version of an extension, the newer Release wins.
+## What the Marketplace does with an index
 
 A version is **compatible** unless its id is an extension compiled into PDO, or a word of `pdo ext`;
 its `contract` is not one this PDO implements (« Built for an older PDO » / « Built for a newer
 PDO »); or `executables` has no entry for the platform of the instance (« No build for this
 platform »).
 
-An install downloads the executable of the instance's platform and the UI bundle, checks them,
-starts the executable, and compares what it declares at the handshake (id, name, version, contract,
-hooks) with the manifest: any difference refuses the install and nothing stays on the disk. An executable that declares no
-hooks at all (a kit older than the hooks) is sent every hook and its hooks are not compared.
+An install downloads the executable of the instance's platform and the UI bundle, each from the
+address the index gives, and checks them: the size and the SHA-256 the index announces, one
+mismatch installs nothing. It then starts the executable and compares what it declares at the
+handshake (id, name, version, contract, hooks) with the index: any difference refuses the install
+and nothing stays on the disk. An executable that declares no hooks at all (a kit older than the
+hooks) is sent every hook and its hooks are not compared. Update, roll back and « update
+available » read the same index.
 
-A Release missing an executable of a platform is not published: the template's workflow fails
-instead.
+The SHA-256 comes from the index itself: it guarantees the download, not who published it. A Source
+that publishes on GitHub should turn on immutable Releases, so a published file does not change.
+
+PDO installs the executable of its own platform under the name `extension` (the file an install from
+a folder expects) and does not need the bundle: the executable serves it.
+
+## Publishing
+
+How the files are built and where they live is the Source's choice; the index only gives their
+addresses. A publication writes the new version into the index and commits it (a Source that
+publishes from a workflow serializes its publications, because each one rewrites the same file). An
+extension absent from the index is not published. The core ships a fixture for its own tests
+(`crates/pdo/tests/marketplace.rs`, `FakeSource`) that serves an index and its files from localhost,
+and an address Source on this machine (`http://localhost`, `http://127.0.0.1`, `http://[::1]`) is
+read over plain http, the one exception to « only https »: the traffic never leaves the machine,
+which is how a test or a demo daemon reads a Source served locally. For a GitHub repository served
+by such a fake, the daemon reads `PDO_EXTENSION_SOURCE_API` and `PDO_EXTENSION_SOURCE_RAW` (the hosts
+of GitHub's API and of its raw files); a real instance sets neither.
 
 ## Where the kit comes from
 

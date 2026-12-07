@@ -184,6 +184,9 @@ déclare pas) pour ne rougir que si un hook devient dix fois plus cher.
 
 ## La forme d'une Release (arrêtée avec le dépôt modèle)
 
+> Remplacé par le draft « Une Source d'extensions publie un Index » (grilling du 2026-12-07) :
+> le core lit un Index de Source, plus les Releases. Ce qui suit décrit la première forme.
+
 Une Source publie, dans chaque Release GitHub et pour chaque extension `<id>` du dépôt : un
 manifeste `<id>.manifest.json`, un exécutable `<id>-<plateforme>` par plateforme du core (les
 quatre triplets de ses binaires) et le bundle d'écran `<id>-ui.js`. Les noms commencent par l'id,
@@ -222,6 +225,9 @@ trop ancien.
   comportement n'est attrapé que par l'extension figée.
 
 ## Les Sources et l'installation (CORE-456)
+
+> Remplacé par le draft « Une Source d'extensions publie un Index » (grilling du 2026-12-07) :
+> le core lit un Index de Source, plus les Releases. Ce qui suit décrit la première forme.
 
 Une Source est un dépôt GitHub, public ou privé. Le daemon lit ses 30 dernières Releases publiées,
 puis les manifestes qu'elles portent. Un manifeste qui ne tient pas est un problème de cette

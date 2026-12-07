@@ -246,6 +246,17 @@ pub(super) fn call(
     daemon: &Daemon,
     request: reqwest::blocking::RequestBuilder,
 ) -> Result<(StatusCode, Value), ExitCode> {
+    call_as(daemon, request, false)
+}
+
+/// [`call`] for a gesture run with `--json`: a refusal the daemon names
+/// (`error`) is printed as it came, on stdout, so a script tells the refusals
+/// apart by their `error` instead of reading text. Without `json`, [`call`].
+pub(super) fn call_as(
+    daemon: &Daemon,
+    request: reqwest::blocking::RequestBuilder,
+    json: bool,
+) -> Result<(StatusCode, Value), ExitCode> {
     let response = daemon
         .identified(request)
         .send()
@@ -255,7 +266,27 @@ pub(super) fn call(
     if status.is_success() {
         return Ok((status, body));
     }
-    let mut reason = match pdo_extension_api::Denied::from_body(&body) {
+    match refusal(status, &body, json) {
+        Refused::Json(body) => println!("{body}"),
+        Refused::Text(reason) => eprintln!("Error: {reason}"),
+    }
+    Err(ExitCode::FAILURE)
+}
+
+/// How a refusal of the daemon is printed.
+#[derive(Debug, PartialEq, Eq)]
+enum Refused {
+    /// On stdout, the daemon's body as it came.
+    Json(Value),
+    /// On stderr, after `Error: `.
+    Text(String),
+}
+
+fn refusal(status: StatusCode, body: &Value, json: bool) -> Refused {
+    if json && body["error"].is_string() {
+        return Refused::Json(body.clone());
+    }
+    let mut reason = match pdo_extension_api::Denied::from_body(body) {
         Some(denied) => denied.for_an_agent(),
         None => body["message"]
             .as_str()
@@ -265,8 +296,7 @@ pub(super) fn call(
     if body["error"] == "consequences_to_confirm" {
         reason.push_str(" Run it again with `--yes` to confirm.");
     }
-    eprintln!("Error: {reason}");
-    Err(ExitCode::FAILURE)
+    Refused::Text(reason)
 }
 
 #[cfg(test)]
@@ -322,5 +352,21 @@ mod tests {
         assert!(parse(&args(&["--nope"])).is_err());
         assert!(parse(&args(&["a", "b"])).is_err());
         assert!(parse(&args(&["--file"])).is_err());
+    }
+
+    #[test]
+    fn a_refusal_in_json_is_the_daemon_s_body_and_in_text_its_message() {
+        let body = serde_json::json!({"error": "invalid_extension", "message": "the executable adds more"});
+        let status = StatusCode::UNPROCESSABLE_ENTITY;
+        assert_eq!(refusal(status, &body, true), Refused::Json(body.clone()));
+        assert_eq!(
+            refusal(status, &body, false),
+            Refused::Text("the executable adds more".to_string())
+        );
+        // A body the daemon did not name stays a text, even with `--json`.
+        assert_eq!(
+            refusal(status, &Value::Null, true),
+            Refused::Text("the daemon answered 422 Unprocessable Entity".to_string())
+        );
     }
 }

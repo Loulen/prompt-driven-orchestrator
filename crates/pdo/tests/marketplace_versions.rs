@@ -559,6 +559,17 @@ async fn the_cli_updates_rolls_back_removes_and_purges() {
         "{}",
         unconfirmed.stderr
     );
+    // A script reads the same refusal as the daemon's body, on stdout.
+    let unconfirmed = pdo_in(
+        &url,
+        &cwd,
+        &["ext", "update", "demo", "--version", "0.1.0", "--json"],
+    )
+    .await;
+    assert_eq!(unconfirmed.code, Some(1));
+    assert!(unconfirmed.stderr.is_empty(), "{}", unconfirmed.stderr);
+    let refusal: serde_json::Value = serde_json::from_str(&unconfirmed.stdout).unwrap();
+    assert_eq!(refusal["error"], "consequences_to_confirm", "{refusal}");
     let rolled = pdo_in(
         &url,
         &cwd,

@@ -19,7 +19,7 @@ use std::process::ExitCode;
 use serde_json::Value;
 
 use super::choice::{choose_version, listing_line, pick, version_of};
-use super::gestures::call;
+use super::gestures::{call, call_as};
 use super::Daemon;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -340,7 +340,7 @@ fn install(daemon: &Daemon, args: &Arguments) -> ExitCode {
             "version": version,
             "confirmed": true,
         }));
-    match call(daemon, request) {
+    match call_as(daemon, request, args.json) {
         Ok((_, body)) => print(args, &body, || {
             vec![format!(
                 "{} {} is installed.",

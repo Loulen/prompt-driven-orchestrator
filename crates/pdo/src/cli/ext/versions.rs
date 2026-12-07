@@ -11,7 +11,7 @@
 use std::process::ExitCode;
 
 use super::choice::{choose_version, pick_installed};
-use super::gestures::call;
+use super::gestures::{call, call_as};
 use super::market::{marketplace, print, usage, Arguments};
 use super::Daemon;
 
@@ -46,7 +46,7 @@ pub(super) fn update(daemon: &Daemon, args: &Arguments) -> ExitCode {
             "version": version,
             "confirmed": args.yes,
         }));
-    match call(daemon, request) {
+    match call_as(daemon, request, args.json) {
         Ok((_, body)) => print(args, &body, || {
             vec![format!(
                 "{} now runs {}. Its data is kept.",

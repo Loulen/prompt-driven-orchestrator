@@ -31,6 +31,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   now means "declares none", and an install, an update or a rollback is refused when the index and
   the handshake disagree on it either way, or on what the extension adds (a screen, a Settings page,
   commands, web addresses, skills): an executable cannot add more than the Administrator confirmed.
+  That refusal names both sides with the labels of the list ("It adds: Answers its own web
+  addresses, under /ext/ (routes). The index announced: nothing."). With `--json`, `pdo ext
+  install` and `pdo ext update` print a refusal of the daemon as it came (`error`, `message`) on
+  standard output, so a script tells the refusals apart by `error`.
   The update and remove confirmations of an extension that answers rights say "It decides rights and
   identity".
 - **A fresh PDO lists a Source of extensions by default, `Loulen/pdo-extensions`.** Its Marketplace

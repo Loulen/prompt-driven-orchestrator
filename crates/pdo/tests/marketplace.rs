@@ -1040,6 +1040,45 @@ async fn what_the_executable_adds_must_be_what_the_index_says() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_cli_in_json_prints_the_daemon_s_refusal_of_a_confirmed_install() {
+    // The index announces nothing added; the executable answers web addresses.
+    let source = FakeSource::start().await;
+    let mut publish = Publish::new("demo", "1.0.0");
+    publish.adds = json!({});
+    source.repo("acme/tools", |r| {
+        r.releases = vec![release("v1", &[publish])]
+    });
+    let daemon = daemon_reading(&source, Refusal::Nothing).await;
+    add_source(&daemon, "acme/tools").await;
+    let (url, cwd) = (daemon.url(), PathBuf::from("."));
+    let args = ["ext", "install", "demo", "--accept-capabilities"];
+
+    let refused = pdo_in(&url, &cwd, &[&args[..], &["--json"]].concat()).await;
+
+    assert_eq!(refused.code, Some(1));
+    assert!(refused.stderr.is_empty(), "{}", refused.stderr);
+    let body: Value = serde_json::from_str(&refused.stdout).unwrap();
+    assert_eq!(body["error"], "invalid_extension", "{body}");
+    let message = body["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains(
+            "It adds: Answers its own web addresses, under /ext/ (routes). \
+             The index announced: nothing."
+        ),
+        "{message}"
+    );
+    // Without `--json`, the same refusal is a text on stderr.
+    let refused = pdo_in(&url, &cwd, &args).await;
+    assert_eq!(refused.code, Some(1));
+    assert!(
+        refused.stdout.is_empty() && refused.stderr.contains(message),
+        "{}",
+        refused.stderr
+    );
+    assert!(installed_ids(&extensions(&daemon).await).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_download_that_is_not_the_announced_size_installs_nothing() {
     let source = FakeSource::start().await;
     let mut publish = Publish::new("demo", "1.0.0");

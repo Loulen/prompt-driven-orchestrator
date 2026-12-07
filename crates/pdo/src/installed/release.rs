@@ -59,9 +59,10 @@ impl Declared {
         let adds = Declaration::of_handshake(handshake).adds;
         if adds != self.adds {
             return Err(Refusal::Invalid(format!(
-                "the executable adds [{}], the index says [{}]",
-                adds.kinds().join(", "),
-                self.adds.kinds().join(", ")
+                "the executable does not add what the index announced, which was confirmed. \
+                 It adds: {}. The index announced: {}.",
+                adds.described(),
+                self.adds.described()
             )));
         }
         // An executable that declares no hooks (a kit older than the hooks)
@@ -71,8 +72,8 @@ impl Declared {
             return match &self.hooks {
                 None => Ok(()),
                 Some(published) => Err(Refusal::Invalid(format!(
-                    "the executable declares no hooks (it would receive all of them), the index says [{}]",
-                    published.join(", ")
+                    "the executable declares no hooks (it would receive all of them), the index declares {}",
+                    hooks_of(published)
                 ))),
             };
         };
@@ -82,21 +83,31 @@ impl Declared {
         // hook) is not what the executable declares.
         let Some(published) = &self.hooks else {
             return Err(Refusal::Invalid(format!(
-                "the executable declares the hooks [{}], the index declares none",
-                declared.join(", ")
+                "the executable declares {}, the index lists no hooks (it would receive all of them)",
+                hooks_of(&declared)
             )));
         };
         let mut published: Vec<&str> = published.iter().map(String::as_str).collect();
         published.sort_unstable();
         if published != declared {
             return Err(Refusal::Invalid(format!(
-                "the executable declares the hooks [{}], the index says [{}]",
-                declared.join(", "),
-                published.join(", ")
+                "the executable declares {}, the index declares {}",
+                hooks_of(&declared),
+                hooks_of(&published)
             )));
         }
         Ok(())
     }
+}
+
+/// A list of hooks in a refusal: `the hooks [a, b]`, or `no hook` rather
+/// than `[]`.
+fn hooks_of(hooks: &[impl AsRef<str>]) -> String {
+    if hooks.is_empty() {
+        return "no hook".to_string();
+    }
+    let names: Vec<&str> = hooks.iter().map(AsRef::as_ref).collect();
+    format!("the hooks [{}]", names.join(", "))
 }
 
 impl ExtensionSupervisor {
@@ -224,6 +235,18 @@ mod tests {
     }
 
     #[test]
+    fn an_index_that_lists_no_hook_is_named_so_in_the_refusal() {
+        let refusal = refusal_of(Declared {
+            hooks: Some(vec![]),
+            ..declared()
+        });
+        assert!(
+            refusal.contains("declares the hooks [on_event], the index declares no hook"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
     fn declared_hooks_must_be_the_published_ones() {
         let other = Some(vec![pdo_extension_api::channel::Hook::Authorize]);
         assert!(declared().check(&handshake(other)).is_err());
@@ -237,7 +260,7 @@ mod tests {
         };
         let some = Some(vec![pdo_extension_api::channel::Hook::OnEvent]);
         let refusal = index.check(&handshake(some)).unwrap_err().to_string();
-        assert!(refusal.contains("the index declares none"), "{refusal}");
+        assert!(refusal.contains("the index lists no hooks"), "{refusal}");
         assert!(index.check(&handshake(None)).is_ok());
     }
 
@@ -254,7 +277,10 @@ mod tests {
             ..declared()
         });
         assert!(
-            refusal.contains("the executable adds [routes], the index says []"),
+            refusal.contains(
+                "It adds: Answers its own web addresses, under /ext/ (routes). \
+                 The index announced: nothing."
+            ),
             "{refusal}"
         );
     }
@@ -270,7 +296,10 @@ mod tests {
             ..declared()
         });
         assert!(
-            refusal.contains("the executable adds [routes], the index says [screen, routes]"),
+            refusal.contains(
+                "The index announced: Adds a screen to the top bar (screen); \
+                 Answers its own web addresses, under /ext/ (routes)."
+            ),
             "{refusal}"
         );
     }

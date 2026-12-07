@@ -104,8 +104,10 @@ platform »).
 An install downloads the executable of the instance's platform and the UI bundle, each from the
 address the index gives, and checks them: the size and the SHA-256 the index announces, one
 mismatch installs nothing. It then starts the executable and compares what it declares at the
-handshake (id, name, version, contract, hooks, the kinds it adds) with the index: any difference refuses the install
-and nothing stays on the disk. An executable that declares no hooks at all (a kit older than the
+handshake (id, name, version, contract, hooks, the kinds it adds) with the index: any
+difference refuses the install and nothing stays on the disk. A difference in what it adds is
+named with the labels the Administrator read (« It adds: … (routes). The index announced:
+nothing. »). An executable that declares no hooks at all (a kit older than the
 hooks) is sent every hook: its index entry must have no `hooks` either, so that the Marketplace
 said so before the install. Update, roll back and « update
 available » read the same index.

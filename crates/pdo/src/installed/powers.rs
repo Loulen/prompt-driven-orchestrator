@@ -130,18 +130,37 @@ pub struct Added {
 }
 
 impl Added {
-    /// The kinds it adds, as the lines of the Pouvoirs déclarés name them.
-    pub fn kinds(&self) -> Vec<&'static str> {
+    /// What it adds, in the order of the list: each kind (the line's origin)
+    /// with the core's label.
+    pub fn lines(&self) -> Vec<(&'static str, &'static str)> {
         [
-            (self.screen, "screen"),
-            (self.settings, "settings"),
-            (self.cli, "cli"),
-            (self.routes, "routes"),
-            (self.skills, "skills"),
+            (self.screen, "screen", "Adds a screen to the top bar"),
+            (self.settings, "settings", "Adds a page to Settings"),
+            (self.cli, "cli", "Adds commands to pdo ext"),
+            (
+                self.routes,
+                "routes",
+                "Answers its own web addresses, under /ext/",
+            ),
+            (self.skills, "skills", "Adds skills to the Banque de skills"),
         ]
         .into_iter()
-        .filter_map(|(on, kind)| on.then_some(kind))
+        .filter_map(|(on, kind, label)| on.then_some((kind, label)))
         .collect()
+    }
+
+    /// What it adds as a sentence an Administrator reads: the labels of the
+    /// list, each with its kind; `nothing` when it adds nothing.
+    pub fn described(&self) -> String {
+        let lines = self.lines();
+        if lines.is_empty() {
+            return "nothing".to_string();
+        }
+        lines
+            .iter()
+            .map(|(kind, label)| format!("{label} ({kind})"))
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 }
 
@@ -239,21 +258,11 @@ impl Declaration {
             }
             l
         });
-        let adds = self.adds;
-        let added = [
-            (adds.screen, "Adds a screen to the top bar", "screen"),
-            (adds.settings, "Adds a page to Settings", "settings"),
-            (adds.cli, "Adds commands to pdo ext", "cli"),
-            (
-                adds.routes,
-                "Answers its own web addresses, under /ext/",
-                "routes",
-            ),
-            (adds.skills, "Adds skills to the Banque de skills", "skills"),
-        ]
-        .into_iter()
-        .filter(|(on, _, _)| *on)
-        .map(|(_, label, kind)| line(PowerGroup::Adds, label, kind));
+        let added = self
+            .adds
+            .lines()
+            .into_iter()
+            .map(|(kind, label)| line(PowerGroup::Adds, label, kind));
         Powers {
             lines: hooks_lines
                 .chain(added)

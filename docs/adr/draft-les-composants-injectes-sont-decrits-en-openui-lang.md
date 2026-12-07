@@ -42,6 +42,10 @@ Un seul composant `Chart(kind, labels, series, title?)` porte les quatre types (
 
 Le skill seedé s'appelle `pdo-components` (dossier « PDO », verrouillé). Il n'est pas lié à un toggle : au lancement de chaque nœud agent, le daemon l'ajoute aux skills actifs (`with_always_delivered`), sans opt-in et sans toucher au préambule de base. L'Artefact live d'un composant est un fichier Markdown de `live/` qui contient le même bloc `openui` : aucun nouveau type de port, le visualiseur d'artefact et l'aperçu du fil rendent par le catalogue tout Markdown qui porte un bloc `openui`.
 
+## L'Artefact live devient la seule écriture (CORE-460, second lot)
+
+Retour d'usage : dans le terminal, un bloc `openui` écrit dans un message s'affiche brut, et la double écriture (message et fichier) dépend de la discipline de l'agent. PDO ne peut pas réécrire ce que le terminal du harnais imprime. Nous décidons donc que l'agent écrit sa description **seulement** dans un fichier Markdown de `live/` : le terminal montre l'écriture du fichier, le fil du mode Chat rend le composant **à l'endroit de cette écriture** (une mise à jour du fichier met à jour le composant en place), le mode Canvas le lit dans les Artefacts live du nœud. Cela remplace la section « Chaque composant a aussi son Artefact live » : il n'y a plus deux écritures. Un bloc écrit dans un message reste rendu (Runs antérieurs, agent qui n'a pas lu le skill), sans être enseigné. Écarté : un Artefact live HTML « interprété », qui ferait écrire du HTML à l'agent ou demanderait un rendu côté daemon, alors que le catalogue rend déjà le Markdown.
+
 ## Options écartées
 
 - **Spec JSON déclarative maison** : zéro dépendance, types générés depuis Rust, l'agent connaît le JSON. Écartée d'abord parce qu'il faut écrire parseur, validation et génération du prompt ; reste le **repli** si le spike échoue.

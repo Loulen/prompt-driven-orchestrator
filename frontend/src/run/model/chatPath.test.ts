@@ -60,6 +60,19 @@ describe("chatPathOf", () => {
     expect(path.exits.map((x) => x.loop)).toEqual([null, "2/5", null]);
   });
 
+  it("counts a loop back onto the current node itself", () => {
+    const self = chatPathOf(
+      run({ plan: "running", impl: "pending" }, {
+        loop_states: { l: { loop_node_id: "l", current_iter: 2, max_iter: 5, break_received: false, done: false } },
+      } as Partial<RunState>),
+      "plan",
+      [edge("plan", "impl", { when: { verdict: { eq: "READY" } } }), edge("plan", "plan", { when: { verdict: { eq: "NEEDS_INFO" } } })],
+    );
+    expect(self.exits.map((x) => [x.target.id, x.loop])).toEqual([["impl", null], ["plan", "2/5"]]);
+    // A self-edge is no « previous » node.
+    expect(self.previous).toEqual([]);
+  });
+
   it("guesses no exit: nothing but the taken one and the loop counter", () => {
     for (const x of path.exits) expect(Object.keys(x)).not.toContain("likely");
     expect(path.exits.some((x) => x.taken)).toBe(false);

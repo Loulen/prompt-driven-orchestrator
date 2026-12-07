@@ -29,7 +29,7 @@ export interface PathExit {
   isElse: boolean;
   /** The edge's source already evaluated it and its target started. */
   taken: boolean;
-  /** `2/5` on an exit that goes back to a node that already ran, when a loop caps it. */
+  /** `2/5` on an exit that goes back to a node that already ran (the current one included), when a loop caps it. */
   loop: string | null;
 }
 
@@ -66,10 +66,12 @@ function pathNode(run: RunState, id: string): PathNode {
 
 /** The loop counter a back-going exit shows, `current/max`, when the Run has an open loop. */
 function loopCounter(run: RunState, current: string, target: PathNode): string | null {
-  // A back edge: its target started before the current node did.
-  const ran = run.nodes[target.id]?.started_at;
-  const here = run.nodes[current]?.started_at;
-  if (!ran || !here || Date.parse(ran) >= Date.parse(here)) return null;
+  // A back edge: onto the current node itself, or to a node that started before it did.
+  if (target.id !== current) {
+    const ran = run.nodes[target.id]?.started_at;
+    const here = run.nodes[current]?.started_at;
+    if (!ran || !here || Date.parse(ran) >= Date.parse(here)) return null;
+  }
   const open = Object.values(run.loop_states ?? {}).find((l) => !l.done);
   return open ? `${open.current_iter}/${open.max_iter}` : null;
 }

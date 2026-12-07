@@ -92,7 +92,7 @@ export default function CenterPane({
   );
   return hasEditTab || pageTabCount > 0 || docTabCount > 0 ? (
     <div className="flex h-full min-w-0 flex-col">
-      <TabBar projects={projects} runs={runs} />
+      <TabBar projects={projects} runs={runs} selectedRunId={selectedRun?.run_id ?? null} />
       {activePage && <MountedPageView page={activePage} />}
       {!hasEditTab && !activePage && placeholder}
       {hasEditTab && (

@@ -52,6 +52,8 @@ interface Props {
   onOpenProjectSettings?: (entry?: ProjectsEntry) => void;
   /** The Pipeline of the Sélection, whose row is highlighted; absent: the active tab's. */
   selectedPipelineId?: string | null;
+  /** CORE-481: collapses the panel to its rail (a button in each pane's header). */
+  onCollapse?: () => void;
 }
 
 export default function UnifiedLeftPanel({
@@ -73,6 +75,7 @@ export default function UnifiedLeftPanel({
   deletedProjects,
   onOpenProjectSettings,
   selectedPipelineId,
+  onCollapse,
 }: Props) {
   const [activeTab, setActiveTab] = useState<LeftTab>("runs");
 
@@ -112,7 +115,7 @@ export default function UnifiedLeftPanel({
   return (
     <aside className="flex h-full min-w-0 flex-col bg-surface-1">
       {/* The header of each pane draws the tab strip, its title and its actions. */}
-      <LeftTabsProvider value={{ tabs, active: activeTab, onChange: (id) => setActiveTab(id as LeftTab) }}>
+      <LeftTabsProvider value={{ tabs, active: activeTab, onChange: (id) => setActiveTab(id as LeftTab), onCollapse }}>
       {/* Runs pane */}
       {activeTab === "runs" && (
         <RunsPane

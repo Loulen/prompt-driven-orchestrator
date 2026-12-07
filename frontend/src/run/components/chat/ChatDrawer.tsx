@@ -6,7 +6,8 @@ import { IconButton } from "../../../shared/ui/kit";
  * A full-screen drawer of the Mode Chat on a phone (design « tiroirs plein
  * écran », CORE-465): the zone covers the header, has a title and a close
  * cross, and closes on Escape. On a wide screen the same element is the
- * zone's side column and its bar is hidden (`chatMode.css`).
+ * zone's side column and its bar is hidden (`chatMode.css`); collapsed
+ * (CORE-481), the column leaves its `rail` alone.
  */
 export default function ChatDrawer({
   className,
@@ -15,6 +16,8 @@ export default function ChatDrawer({
   open,
   onClose,
   onClick,
+  collapsed = false,
+  rail,
   children,
 }: {
   className: string;
@@ -24,6 +27,10 @@ export default function ChatDrawer({
   open: boolean;
   onClose: () => void;
   onClick?: (e: MouseEvent<HTMLElement>) => void;
+  /** On a wide screen, the column is collapsed to its rail. */
+  collapsed?: boolean;
+  /** What the collapsed column shows (`PanelRail`). */
+  rail?: ReactNode;
   children: ReactNode;
 }) {
   useEffect(() => {
@@ -39,9 +46,11 @@ export default function ChatDrawer({
       className={`${className} chat-drawer`}
       data-testid={testId}
       data-open={open ? "" : undefined}
+      data-collapsed={collapsed ? "" : undefined}
       aria-label={label}
       onClick={onClick}
     >
+      {collapsed && rail}
       <div className="chat-drawer__bar">
         <span className="chat-drawer__title">{label}</span>
         <IconButton icon={X} label={`Close ${label}`} onClick={onClose} data-testid={`${testId}-close`} />

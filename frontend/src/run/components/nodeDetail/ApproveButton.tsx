@@ -1,9 +1,9 @@
-import { forwardRef } from "react";
+import { forwardRef, type MouseEvent } from "react";
 import { Check, LockOpen } from "lucide-react";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunStatus } from "../../../shared/generated/RunStatus";
 import type { PortIO } from "../../api/nodes";
-import { SplitButton } from "../../../shared/ui/kit";
+import { Button, SplitButton, Tooltip } from "../../../shared/ui/kit";
 import type { MenuEntry } from "../../../shared/ui/kit";
 import {
   APPROVE_LABEL,
@@ -35,6 +35,8 @@ export interface ApproveButtonProps {
   markComplete: () => void;
   release: () => void;
   size?: "sm" | "md";
+  /** CORE-481: the check alone, no menu (the head of the Mode Chat's thread). */
+  iconOnly?: boolean;
   /** « Show Approve » of the waiting banner: an amber ring around it. */
   ringed?: boolean;
   /** The base of its `data-testid`s: the wrapper takes `<base>`, the button
@@ -64,6 +66,7 @@ const ApproveButton = forwardRef<HTMLButtonElement, ApproveButtonProps>(function
     markComplete,
     release,
     size = "sm",
+    iconOnly = false,
     ringed = false,
     testIdBase = "approve",
   },
@@ -75,6 +78,35 @@ const ApproveButton = forwardRef<HTMLButtonElement, ApproveButtonProps>(function
   const released = iteration?.completion_released === true;
   const releasing = releaseVerdict?.iter === selectedIter && releaseVerdict.kind === "pending";
   const approving = markVerdict?.iter === selectedIter && markVerdict.kind === "pending";
+
+  if (iconOnly) {
+    const waitReason = refused.markComplete ? undefined : approveWaitReason(outputs ? missingOutputs(outputs) : null);
+    const button = (
+      <Button
+        ref={ref}
+        icon={Check}
+        tone="primary"
+        size={size}
+        aria-label={APPROVE_LABEL}
+        data-testid={`${testIdBase}-btn`}
+        data-pending={waitReason ? true : undefined}
+        disabledReason={refused.markComplete}
+        pending={approving}
+        {...(waitReason
+          ? { "aria-disabled": true, onClick: (e: MouseEvent) => e.preventDefault() }
+          : { onClick: markComplete })}
+      />
+    );
+    return (
+      <span className="ri-approve ri-approve--icon" data-ring={ringed || undefined} data-testid={testIdBase}>
+        {refused.markComplete ? button : (
+          <Tooltip label={APPROVE_LABEL} description={waitReason ?? "Releases the node: it completes, then its exits run"}>
+            {button}
+          </Tooltip>
+        )}
+      </span>
+    );
+  }
 
   const entries: MenuEntry[] = canRelease
     ? [

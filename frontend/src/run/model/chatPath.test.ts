@@ -56,14 +56,35 @@ describe("chatPathOf", () => {
     ]);
   });
 
-  it("marks the forward exit likely and counts the loop on the one going back", () => {
-    expect(path.exits.map((x) => x.likely)).toEqual([true, false, false]);
+  it("counts the loop on the exit going back", () => {
     expect(path.exits.map((x) => x.loop)).toEqual([null, "2/5", null]);
   });
 
-  it("marks nothing likely once the node is no longer working", () => {
-    const done = chatPathOf(run({ impl: "completed", test: "completed", ship: "pending" }), "test", edges);
-    expect(done.exits.some((x) => x.likely)).toBe(false);
+  it("counts a loop back onto the current node itself", () => {
+    const self = chatPathOf(
+      run({ plan: "running", impl: "pending" }, {
+        loop_states: { l: { loop_node_id: "l", current_iter: 2, max_iter: 5, break_received: false, done: false } },
+      } as Partial<RunState>),
+      "plan",
+      [edge("plan", "impl", { when: { verdict: { eq: "READY" } } }), edge("plan", "plan", { when: { verdict: { eq: "NEEDS_INFO" } } })],
+    );
+    expect(self.exits.map((x) => [x.target.id, x.loop])).toEqual([["impl", null], ["plan", "2/5"]]);
+    // A self-edge is no « previous » node.
+    expect(self.previous).toEqual([]);
+  });
+
+  it("guesses no exit: nothing but the taken one and the loop counter", () => {
+    for (const x of path.exits) expect(Object.keys(x)).not.toContain("likely");
+    expect(path.exits.some((x) => x.taken)).toBe(false);
+  });
+
+  it("marks Start passed once the Run started", () => {
+    const fromStart = chatPathOf(run({ impl: "running" }), "impl", [edge("start", "impl")]);
+    expect(fromStart.previous).toEqual([{ id: "start", name: "Start", status: "completed" }]);
+    // Start among the node definitions, with no state of its own (a real Run).
+    const r = run({ impl: "running" });
+    r.node_defs.push({ id: "start", name: "Start", node_type: "start" } as never);
+    expect(chatPathOf(r, "impl", [edge("start", "impl")]).previous[0].status).toBe("completed");
   });
 
   it("marks an exit taken once its target started", () => {

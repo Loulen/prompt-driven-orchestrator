@@ -44,6 +44,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `liveFormAnswer` and `formAnswer` (`run/model/conversation`, the reply text; `formAnswered`
   is gone), `formReplyValues` (`run/model/formReply`), the injected reply context's `answer`
   (it was the boolean `answered`), `ExpandedFrame`, `writeNodeAddress` (`app/useSelectionAddress`).
+- The Run's page is tidied in both modes. The top bar no longer switches between Mode Chat and Mode
+  Canvas: the switch is an icon at the end of the Run's tab row (Mode Canvas, "Chat view") and at
+  the end of the thread's head (Mode Chat, "Canvas view"). The thread's head is one line: the
+  node's status, the breadcrumb pipeline › node, then icons (Approve as a check, Terminal, the
+  switch); the Run's name, duration and cost leave it. The Path reads as a small flow (previous,
+  current node with Approve at its foot, "Next · when it completes" with each condition as the
+  canvas's edge pill and a loop as a dashed card) and no longer guesses a "likely" exit. The Runs
+  list, the Path and the node's detail panel collapse to a rail from a button in their header, or
+  with `[` and `]`; the state is kept on the device. On a phone the drawers stay, with no collapse.
 
 ## 2.125.0
 

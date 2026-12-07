@@ -218,6 +218,27 @@ describe("useResizableLayout — collapsible panel (#949)", () => {
   });
 });
 
+describe("useResizableLayout — two collapsible panels (CORE-481)", () => {
+  const defaults = makeLayout(15, 60, 25);
+  const BOTH = [
+    { panelId: "left", absorbInto: "center" },
+    { panelId: "right", absorbInto: "center" },
+  ];
+
+  it("keeps both expanded widths while the Runs list and the detail are collapsed", () => {
+    const { result } = renderHook(() =>
+      useResizableLayout("run", PANEL_IDS, defaults, BOTH),
+    );
+    act(() => result.current.onLayoutChanged(makeLayout(20, 50, 30)));
+    act(() => result.current.onLayoutChanged(makeLayout(0, 70, 30)));
+    act(() => result.current.onLayoutChanged(makeLayout(0, 100, 0)));
+    expect(JSON.parse(localStorage.getItem("pdo.layout.run")!)).toEqual(
+      makeLayout(20, 50, 30),
+    );
+    expect(result.current.persistedSize("left")).toBe(20);
+  });
+});
+
 describe("useResizableLayout — restore", () => {
   it("adapts a stored layout to this window, and leaves the defaults alone", () => {
     const defaults = makeLayout(15, 60, 25);

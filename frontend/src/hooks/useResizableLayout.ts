@@ -101,7 +101,7 @@ export function useResizableLayout(
   mode: "run" | "edit",
   panelIds: string[],
   defaultSizes: Layout,
-  collapsible?: CollapsiblePanel,
+  collapsible?: CollapsiblePanel | CollapsiblePanel[],
   /** Adapts a stored layout to this window before it is used. */
   restore?: (stored: Layout) => Layout,
 ) {
@@ -114,22 +114,22 @@ export function useResizableLayout(
 
   // The last persisted layout — the source of a collapsed panel's width.
   const persistedRef = useRef(defaultLayout);
-  const collapsibleId = collapsible?.panelId;
-  const absorbInto = collapsible?.absorbInto;
+  // One key for the dependencies: the panels, in order.
+  const collapsibleKey = JSON.stringify(
+    collapsible == null ? [] : Array.isArray(collapsible) ? collapsible : [collapsible],
+  );
 
   const onLayoutChanged = useCallback(
     (layout: Layout) => {
-      const toStore =
-        collapsibleId && absorbInto
-          ? keepCollapsedWidth(layout, persistedRef.current, {
-              panelId: collapsibleId,
-              absorbInto,
-            })
-          : layout;
+      const panels = JSON.parse(collapsibleKey) as CollapsiblePanel[];
+      const toStore = panels.reduce(
+        (next, panel) => keepCollapsedWidth(next, persistedRef.current, panel),
+        layout,
+      );
       persistedRef.current = toStore;
       localStorage.setItem(key, JSON.stringify(toStore));
     },
-    [key, collapsibleId, absorbInto],
+    [key, collapsibleKey],
   );
 
   /** The last persisted (expanded) size of a panel, in percent. */

@@ -45,7 +45,7 @@ impl ExtensionSupervisor {
     }
 
     /// Everything after the extension sits in `staging`: start it, check what
-    /// it declares (against what a Release published, when `expected`), claim
+    /// it declares (against what the index announced, when `expected`), claim
     /// its id, move it in place and register it.
     pub(super) async fn install_staged(
         self: &Arc<Self>,

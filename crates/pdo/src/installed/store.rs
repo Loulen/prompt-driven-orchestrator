@@ -18,7 +18,7 @@ pub enum Origin {
     /// executable was downloaded as (an install before the index: the tag of
     /// its Release). The field keeps its name so earlier records still read.
     Release { repo: String, tag: String },
-    /// It came from a Release, and its Source was removed since.
+    /// It came from a Source, and that Source was removed since.
     Detached { repo: String, tag: String },
 }
 

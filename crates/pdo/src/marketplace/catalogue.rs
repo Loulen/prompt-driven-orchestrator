@@ -92,7 +92,7 @@ impl Catalogue {
     }
 }
 
-/// The platform this PDO runs on, as a Release names its executables.
+/// The platform this PDO runs on, as an index names its executables.
 pub fn current_target() -> Option<&'static str> {
     Some(match (std::env::consts::ARCH, std::env::consts::OS) {
         ("x86_64", "linux") => "x86_64-unknown-linux-gnu",
@@ -136,7 +136,7 @@ pub fn incompatibility(published: &Published, instance: &Instance) -> Option<Inc
     match instance.target {
         Some(target) if published.executables.contains_key(target) => None,
         Some(target) => Some(no_build(format!(
-            "this release has no executable for {target}, the platform of this PDO"
+            "this version has no executable for {target}, the platform of this PDO"
         ))),
         None => Some(no_build(
             "PDO publishes no executable for the platform of this instance".into(),

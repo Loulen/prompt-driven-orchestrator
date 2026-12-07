@@ -45,7 +45,7 @@ const { default: MarketplaceSurface } = await import("./MarketplaceSurface");
 const NO_BUILD = {
   kind: "platform" as const,
   short: "No build for this platform",
-  reason: "this release has no executable for x86_64-unknown-linux-gnu",
+  reason: "this version has no executable for x86_64-unknown-linux-gnu",
 };
 
 const LISTINGS = [

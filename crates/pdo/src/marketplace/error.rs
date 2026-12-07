@@ -22,7 +22,7 @@ pub enum MarketError {
     },
     /// The Source could not be read, or a download failed.
     Source(String),
-    /// The download is not what the manifest announces.
+    /// The download is not what the index announces.
     Mismatch(String),
     /// The daemon's own files could not be written.
     Disk(String),

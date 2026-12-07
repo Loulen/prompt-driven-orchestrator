@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { RunState } from "../../shared/generated/RunState";
-import { chatPathOf, edgesOfRunState } from "./chatPath";
+import { chatPathOf, edgesOfRunState, nodeCounter } from "./chatPath";
 
 const edge = (from: string, to: string, extra: Partial<EdgeDef> = {}): EdgeDef =>
   ({ source: { node: from, port: "out" }, target: { node: to, port: "in" }, ...extra }) as EdgeDef;
@@ -56,19 +56,93 @@ describe("chatPathOf", () => {
     ]);
   });
 
-  it("marks the forward exit likely and counts the loop on the one going back", () => {
-    expect(path.exits.map((x) => x.likely)).toEqual([true, false, false]);
+  it("counts the loop on the exit going back", () => {
     expect(path.exits.map((x) => x.loop)).toEqual([null, "2/5", null]);
   });
 
-  it("marks nothing likely once the node is no longer working", () => {
-    const done = chatPathOf(run({ impl: "completed", test: "completed", ship: "pending" }), "test", edges);
-    expect(done.exits.some((x) => x.likely)).toBe(false);
+  it("counts a loop back onto the current node itself", () => {
+    const self = chatPathOf(
+      run({ plan: "running", impl: "pending" }, {
+        loop_states: { l: { loop_node_id: "l", current_iter: 2, max_iter: 5, break_received: false, done: false } },
+      } as Partial<RunState>),
+      "plan",
+      [edge("plan", "impl", { when: { verdict: { eq: "READY" } } }), edge("plan", "plan", { when: { verdict: { eq: "NEEDS_INFO" } } })],
+    );
+    expect(self.exits.map((x) => [x.target.id, x.loop])).toEqual([["impl", null], ["plan", "2/5"]]);
+    // A self-edge is no « previous » node.
+    expect(self.previous).toEqual([]);
+  });
+
+  it("guesses no exit: nothing but the taken one and the loop counter", () => {
+    for (const x of path.exits) expect(Object.keys(x)).not.toContain("likely");
+    expect(path.exits.some((x) => x.taken)).toBe(false);
+  });
+
+  it("marks Start passed once the Run started", () => {
+    const fromStart = chatPathOf(run({ impl: "running" }), "impl", [edge("start", "impl")]);
+    expect(fromStart.previous).toEqual([{ id: "start", name: "Start", status: "completed" }]);
+    // Start among the node definitions, with no state of its own (a real Run).
+    const r = run({ impl: "running" });
+    r.node_defs.push({ id: "start", name: "Start", node_type: "start" } as never);
+    expect(chatPathOf(r, "impl", [edge("start", "impl")]).previous[0].status).toBe("completed");
   });
 
   it("marks an exit taken once its target started", () => {
     const after = chatPathOf(run({ impl: "completed", test: "completed", ship: "running" }), "test", edges);
     expect(after.exits.find((x) => x.target.id === "ship")?.taken).toBe(true);
+  });
+});
+
+describe("nodeCounter", () => {
+  const laps = (iter: number, n: number) =>
+    ({ iter, iterations: Array.from({ length: n }, (_, i) => ({ iter: i + 1 })) }) as never;
+
+  it("is the loop's counter when the Path shows a loop: the head and the loop card read the same", () => {
+    const r = run({ plan: "running", impl: "pending" }, {
+      loop_states: { l: { loop_node_id: "l", current_iter: 2, max_iter: 5, break_received: false, done: false } },
+    } as Partial<RunState>);
+    Object.assign(r.nodes.plan, laps(2, 2));
+    const path = chatPathOf(r, "plan", [edge("plan", "impl"), edge("plan", "plan", { when: { verdict: { eq: "NO" } } })]);
+    expect(nodeCounter(r, "plan", path)).toEqual({ label: "2/5", title: "Lap 2 of 5 of the loop" });
+    expect(path.exits.find((x) => x.loop)?.loop).toBe(nodeCounter(r, "plan", path)?.label);
+  });
+
+  it("reads the node's own loop, not another one open in the Run", () => {
+    const open = (current_iter: number, max_iter: number) => ({ loop_node_id: "x", current_iter, max_iter, break_received: false, done: false });
+    const r = run({ plan: "running", impl: "pending", other: "running" }, {
+      loop_states: { side: open(3, 4), mine: open(2, 5) },
+    } as Partial<RunState>);
+    const back = [edge("plan", "plan", { when: { verdict: { eq: "NO" } } })];
+    const loops = [
+      { id: "side", kind: "bounded", members: ["other"] },
+      { id: "mine", kind: "bounded", members: ["plan"] },
+    ] as never;
+    const path = chatPathOf(r, "plan", back, loops);
+    expect(path.exits[0].loop).toBe("2/5");
+    expect(nodeCounter(r, "plan", path)?.label).toBe("2/5");
+    // Two loops open and no regions to tell them apart: no counter rather than another loop's.
+    expect(chatPathOf(r, "plan", back).exits[0].loop).toBeNull();
+  });
+
+  it("reads the region's first lap before the daemon tracks the loop, as the canvas does", () => {
+    const r = run({ plan: "running", impl: "pending" });
+    Object.assign(r.nodes.plan, laps(1, 1));
+    const back = [edge("plan", "impl", { when: { verdict: { eq: "READY" } } }), edge("plan", "plan", { else: true })];
+    const loops = [{ id: "mine", kind: "bounded", members: ["plan"], max_iter: 5 }] as never;
+    const path = chatPathOf(r, "plan", back, loops);
+    expect(path.exits.map((x) => x.loop)).toEqual([null, "1/5"]);
+    expect(nodeCounter(r, "plan", path)).toEqual({ label: "1/5", title: "Lap 1 of 5 of the loop" });
+    // A collection region counts items, not laps: no lap counter.
+    const fan = [{ id: "mine", kind: "collection", members: ["plan"] }] as never;
+    expect(chatPathOf(r, "plan", back, fan).exits[1].loop).toBeNull();
+  });
+
+  it("is the node's iterations out of a loop, and nothing on a first run", () => {
+    const r = run({ plan: "running" });
+    const path = chatPathOf(r, "plan", []);
+    expect(nodeCounter(r, "plan", path)).toBeNull();
+    Object.assign(r.nodes.plan, laps(2, 3));
+    expect(nodeCounter(r, "plan", path)).toEqual({ label: "2/3", title: "Iteration 2 of 3" });
   });
 });
 

@@ -158,15 +158,164 @@ describe("the agent at work", () => {
 });
 
 describe("options of a declared wait", () => {
-  it("a click on an option is the Réponse", async () => {
+  const waiting = () =>
+    node({
+      status: "awaiting_user",
+      awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z", message: "Which?", options: ["Staging", "Prod"] },
+    } as Partial<NodeState>);
+
+  it("are the answers the node proposes; a click fills the line, Enter sends it (CORE-482)", async () => {
+    renderPage(waiting());
+    const options = await screen.findByTestId("reply-options");
+    expect(options).toHaveTextContent("Tester proposes");
+    fireEvent.click(screen.getByTestId("reply-option-1"));
+    const input = within(screen.getByTestId("reply-box")).getByRole("textbox");
+    expect(input).toHaveValue("Prod");
+    expect(input).toHaveFocus();
+    expect(replyToNode).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "Prod"));
+  });
+
+  it("with several answers allowed, are checked then sent together, as in the node panel", async () => {
     renderPage(
       node({
         status: "awaiting_user",
-        awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z", message: "Which?", options: ["Staging", "Prod"] },
+        awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z", message: "Which?", options: ["Staging", "Prod"], multi: true },
       } as Partial<NodeState>),
     );
-    fireEvent.click(await screen.findByTestId("reply-option-1"));
-    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "Prod"));
+    fireEvent.click(await screen.findByTestId("reply-option-0"));
+    fireEvent.click(screen.getByTestId("reply-option-1"));
+    expect(within(screen.getByTestId("reply-box")).getByRole("textbox")).toHaveValue("");
+    fireEvent.click(screen.getByTestId("reply-options-send"));
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, expect.stringContaining("Staging")));
+  });
+
+  it("are absent when the node declared none", async () => {
+    renderPage(node({ status: "awaiting_user", awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z" } } as Partial<NodeState>));
+    await screen.findByTestId("reply-box");
+    expect(screen.queryByTestId("reply-options")).toBeNull();
+    expect(screen.getByTestId("reply-box")).toHaveAttribute("data-awaiting");
+  });
+});
+
+describe("the Réponse line (CORE-482)", () => {
+  it("sends on Enter and breaks the line on Shift+Enter, to the node named in it", async () => {
+    renderPage(node());
+    const box = await screen.findByTestId("reply-box");
+    expect(within(box).getByTestId("chat-recipient")).toHaveTextContent("To");
+    const input = within(box).getByRole("textbox");
+    expect(input).toHaveAttribute("placeholder", "Message Tester…");
+    fireEvent.change(input, { target: { value: "first line" } });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(replyToNode).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "first line"));
+    expect(screen.getByTestId("chat-reply-hint")).toHaveTextContent("Enter to send · Shift+Enter for a new line");
+    expect(screen.getByTestId("chat-reply-hint")).not.toHaveTextContent("to the agent");
+  });
+
+  it("is one field and its send at a phone's width: no recipient, no keyboard hint (CORE-484)", async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      renderPage(node());
+      const box = await screen.findByTestId("reply-box");
+      expect(within(box).queryByTestId("chat-recipient")).toBeNull();
+      expect(screen.queryByTestId("chat-reply-hint")).toBeNull();
+      expect(within(box).getByRole("textbox")).toHaveAttribute("placeholder", "Message Tester…");
+    } finally {
+      window.innerWidth = width;
+    }
+  });
+});
+
+describe("the thread after a Réponse (CORE-484)", () => {
+  /** A scroll pane of 1000 px of content in 200 px, its scrollTop clamped like a browser's. */
+  function measure(el: HTMLElement) {
+    let top = 0;
+    Object.defineProperty(el, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(el, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(el, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = Math.max(0, Math.min(800, v));
+      },
+    });
+  }
+
+  it("goes back to the bottom on send, then brings the person's bubble into view above what follows it", async () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    // The bubble lands 300 px above the pane's top: a live artifact under it fills the pane.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return { top: this.dataset.from === "human" ? -300 : 0 } as DOMRect;
+    };
+    try {
+      renderPage(node());
+      const scroll = await screen.findByTestId("conversation-scroll");
+      measure(scroll);
+      scroll.scrollTop = 100;
+      fireEvent.scroll(scroll);
+      const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+      fireEvent.change(input, { target: { value: "Prod" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      await waitFor(() => expect(scroll.scrollTop).toBe(800));
+      entries = [...entries, { kind: "message", index: 2, speaker: "prompt", text: "Prod" }];
+      await screen.findByTestId("conversation-message-human", {}, { timeout: 4000 });
+      // 800 + (-300) - the 8 px margin: the bubble at the top of the pane.
+      await waitFor(() => expect(scroll.scrollTop).toBe(492));
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
+});
+
+describe("the thread after a Réponse, the Transcript first (CORE-484)", () => {
+  it("brings the bubble into view even when the Transcript has it before the daemon answers", async () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return { top: this.dataset.from === "human" ? -300 : 0 } as DOMRect;
+    };
+    let answer: (v: unknown) => void = () => {};
+    replyToNode.mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    try {
+      renderPage(node());
+      const scroll = await screen.findByTestId("conversation-scroll");
+      let top = 0;
+      Object.defineProperty(scroll, "scrollHeight", { configurable: true, value: 1000 });
+      Object.defineProperty(scroll, "clientHeight", { configurable: true, value: 200 });
+      Object.defineProperty(scroll, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => (top = Math.max(0, Math.min(800, v))),
+      });
+      const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+      fireEvent.change(input, { target: { value: "Prod" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      entries = [...entries, { kind: "message", index: 2, speaker: "prompt", text: "Prod" }];
+      await screen.findByTestId("conversation-message-human", {}, { timeout: 4000 });
+      await waitFor(() => expect(scroll.scrollTop).toBe(492));
+      answer({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
+});
+
+describe("the roles of the thread (CORE-482)", () => {
+  it("tells the agent, the person, the tool calls and PDO's brief apart", async () => {
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go" },
+      { kind: "message", index: 1, speaker: "agent", text: "Looking" },
+      { kind: "tool", index: 2, name: "Bash", summary: "ls", status: "ok" },
+      { kind: "tool", index: 3, name: "Read", summary: "README.md", status: "ok" },
+      { kind: "message", index: 4, speaker: "prompt", text: "Stripe" },
+    ];
+    renderPage(node());
+    expect(await screen.findByTestId("conversation-message-agent")).toHaveAttribute("data-from", "agent");
+    expect(screen.getByTestId("conversation-message-human")).toHaveAttribute("data-from", "human");
+    expect(screen.getByTestId("conversation-activity")).toHaveTextContent("2 actions· Bash ls, Read README.md");
   });
 });
 
@@ -177,11 +326,22 @@ describe("Approve", () => {
       awaiting: { cause: "completion_not_released", since: "2026-01-01T00:00:00Z" },
     } as Partial<NodeState>);
 
-  it("releases an interactive node that is ready", async () => {
+  it("releases an interactive node that is ready, from the Path", async () => {
     renderPage(ready());
     const button = await screen.findByTestId("chat-approve-btn");
+    expect(screen.getByTestId("chat-path-current")).toContainElement(button);
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
+    await waitFor(() => expect(markNodeDone).toHaveBeenCalledWith("r1", "b", 1));
+  });
+
+  it("is also a check in the head of the thread, the same action", async () => {
+    renderPage(ready());
+    const check = await screen.findByTestId("chat-approve-head-btn");
+    expect(check).toHaveAccessibleName("Approve");
+    expect(check.closest("header")).not.toBeNull();
+    await waitFor(() => expect(check).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(check);
     await waitFor(() => expect(markNodeDone).toHaveBeenCalledWith("r1", "b", 1));
   });
 
@@ -190,7 +350,8 @@ describe("Approve", () => {
     n.iterations = [{ iter: 1, status: "awaiting_user", started_at: null, completed_at: null, interactive: false }];
     renderPage(n);
     await screen.findByTestId("reply-box");
-    expect(screen.queryByTestId("chat-approve-row")).toBeNull();
+    expect(screen.queryByTestId("chat-approve")).toBeNull();
+    expect(screen.queryByTestId("chat-approve-head")).toBeNull();
   });
 });
 
@@ -215,10 +376,211 @@ describe("the live artifact", () => {
     expect(preview.querySelector("header")).not.toHaveTextContent(/injected|graph/i);
   });
 
+  it("frames a component's artifact once: kind, caption, file, live and time in the header (CORE-482)", async () => {
+    artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
+    live = [artifact({ name: "results", files: [{ path: "b/iter-1/live/results.md", exists: true, size: 10, frontmatter: null }] })];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    const table = await within(preview).findByTestId("injected-table");
+    await waitFor(() => expect(preview).toHaveAttribute("data-kind", "Table"));
+    const head = preview.querySelector("header")!;
+    expect(within(head).getByTestId("chat-frame-title")).toHaveTextContent("Results");
+    expect(head).toHaveTextContent("live/results.md");
+    expect(head).toHaveTextContent(/\d\d:\d\d/);
+    expect(table).toHaveAttribute("data-framed");
+    expect(within(preview).getAllByText("Results")).toHaveLength(1);
+    expect(table.closest(".ri-cv__msg")).toBeNull();
+  });
+
+  it("enlarges a component's artifact like a component of a message: its caption once, its tools in the header (CORE-482)", async () => {
+    artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
+    live = [artifact({ name: "results" })];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    await within(preview).findByTestId("injected-table");
+    fireEvent.click(within(preview).getByTestId("chat-live-expand"));
+    const modal = await screen.findByTestId("artifact-modal");
+    expect(within(modal).getByTestId("chat-expanded-head")).toHaveTextContent("Results");
+    const table = await within(modal).findByTestId("injected-table");
+    expect(table).toHaveAttribute("data-framed");
+    expect(within(modal).getAllByText("Results")).toHaveLength(1);
+    // Its meta line names the kind only, as a message's component does: no Run, no size.
+    await waitFor(() => expect(within(modal).getByTestId("artifact-meta")).toHaveTextContent(/^markdown$/));
+  });
+
+  it("names the file and the time of the write in the enlarged panel, which a phone's frame leaves out (CORE-484)", async () => {
+    artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
+    live = [artifact({ name: "results", files: [{ path: "b/iter-1/live/results.md", exists: true, size: 10, frontmatter: null }] })];
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      renderPage(node());
+      const preview = await screen.findByTestId("chat-live-preview");
+      await waitFor(() => expect(preview).toHaveAttribute("data-kind", "Table"));
+      expect(preview.querySelector("header")).not.toHaveTextContent("live/results.md");
+      fireEvent.click(within(preview).getByRole("button", { name: "Expand" }));
+      const head = await screen.findByTestId("chat-expanded-head");
+      expect(head).toHaveTextContent("live/results.md");
+      expect(head).toHaveTextContent(/\d\d:\d\d/);
+    } finally {
+      window.innerWidth = width;
+    }
+  });
+
+  it("shows a table among text whole, not cut to a preview (CORE-482)", async () => {
+    artifactText = 'Some context.\n\n```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```\n\nMore text.';
+    live = [artifact({ name: "mixed" })];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    await within(preview).findByTestId("injected-table");
+    expect(preview.querySelector(".chat-art__body")).not.toHaveAttribute("data-cut");
+  });
+
+  it("cuts an artifact of text alone to a preview", async () => {
+    live = [artifact()];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    await waitFor(() => expect(within(preview).getByTestId("chat-live-body")).toHaveTextContent("Report body"));
+    expect(preview.querySelector(".chat-art__body")).toHaveAttribute("data-cut");
+  });
+
+  it("keeps a form sent once the thread holds its Réponse, written after the artifact (reload, CORE-482)", async () => {
+    artifactText = '```openui\nroot = Form([{name: "env", label: "Environment", type: "choice", options: ["staging","prod"]}], "Deploy")\n```';
+    live = [artifact({ name: "deploy", updated_at: "2026-01-01T00:00:00Z" })];
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go", at: "2025-12-31T23:59:00Z" },
+      { kind: "message", index: 1, speaker: "prompt", text: "Form reply: env: staging", at: "2026-01-01T00:01:00Z" },
+    ];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    const form = await within(preview).findByTestId("injected-form");
+    expect(form).toHaveAttribute("data-state", "sent");
+  });
+
+  it("poses the form again when the artifact is written after the last Réponse", async () => {
+    artifactText = '```openui\nroot = Form([{name: "env", label: "Environment", type: "choice", options: ["staging","prod"]}], "Deploy")\n```';
+    live = [artifact({ name: "deploy", updated_at: "2026-01-01T00:05:00Z" })];
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go", at: "2025-12-31T23:59:00Z" },
+      { kind: "message", index: 1, speaker: "prompt", text: "Form reply: env: staging", at: "2026-01-01T00:01:00Z" },
+    ];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    const form = await within(preview).findByTestId("injected-form");
+    expect(form).not.toHaveAttribute("data-state");
+  });
+
   it("shows nothing for an artifact not produced yet", async () => {
     live = [artifact({ files: [{ path: "p", exists: false, size: null, frontmatter: null }] })];
     renderPage(node());
     await screen.findByTestId("chat-working");
     expect(screen.queryByTestId("chat-live-preview")).toBeNull();
+  });
+});
+
+describe("a component born of a live artifact's write (CORE-483)", () => {
+  const ROOT = "/repo/.pdo/artifacts";
+  const TABLE = '```openui\nroot = Table(["Step","Status"], [["Cart", "done"]], "Checkout steps")\n```';
+  const results = () =>
+    artifact({ name: "results", path: "b/iter-1/live/results.md", files: [{ path: "b/iter-1/live/results.md", exists: true, size: 10, frontmatter: null }] });
+  const write = (index: number, name = "Write", path = `${ROOT}/b/iter-1/live/results.md`): TranscriptEntry => ({
+    kind: "tool",
+    index,
+    name,
+    summary: path,
+    status: "ok",
+  });
+  const say = (index: number, text: string): TranscriptEntry => ({ kind: "message", index, speaker: "agent", text });
+  /** The thread's own rows and frames, in their order on screen. */
+  const order = () =>
+    Array.from(screen.getByTestId("conversation-scroll").querySelectorAll("[data-testid]"))
+      .map((el) => el.getAttribute("data-testid"))
+      .filter((id) => id === "conversation-activity" || id === "chat-live-preview" || id === "conversation-message-agent");
+
+  it("is posed in the thread under the row of actions that wrote its file, not at the foot", async () => {
+    artifactText = TABLE;
+    live = [results()];
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go" },
+      say(1, "Here are the steps."),
+      write(2),
+      say(3, "Anything else?"),
+    ];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    await within(preview).findByTestId("injected-table");
+    expect(order()).toEqual(["conversation-message-agent", "conversation-activity", "chat-live-preview", "conversation-message-agent"]);
+    expect(screen.getByTestId("conversation-activity")).toHaveTextContent("Write live/results.md");
+    expect(preview.querySelector("header")).not.toHaveTextContent("write");
+  });
+
+  it("moves under its latest write once rewritten, still one component, its header counting the writes", async () => {
+    artifactText = TABLE;
+    live = [results()];
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go" },
+      write(1),
+      say(2, "Add a row?"),
+      { kind: "message", index: 3, speaker: "prompt", text: "Yes" },
+      { kind: "tool", index: 4, name: "Edit", summary: "/repo/src/cart.ts", status: "ok" },
+      write(5, "Edit"),
+    ];
+    renderPage(node());
+    await within(await screen.findByTestId("chat-live-preview")).findByTestId("injected-table");
+    expect(screen.getAllByTestId("chat-live-preview")).toHaveLength(1);
+    expect(order()).toEqual(["conversation-activity", "conversation-message-agent", "conversation-activity", "chat-live-preview"]);
+    expect(screen.getByTestId("chat-live-preview").querySelector("header")).toHaveTextContent(/\d\d:\d\d · 2nd write/);
+  });
+
+  it("is written nowhere in the message: a message that only says what it shows stays text", async () => {
+    artifactText = TABLE;
+    live = [results()];
+    entries = [{ kind: "message", index: 0, speaker: "prompt", text: "Go" }, say(1, "The steps are in the table."), write(2)];
+    renderPage(node());
+    await screen.findByTestId("chat-live-preview");
+    expect(screen.queryByTestId("chat-component")).toBeNull();
+  });
+
+  it("still renders a block an agent wrote in its message (earlier Runs)", async () => {
+    entries = [{ kind: "message", index: 0, speaker: "prompt", text: "Go" }, say(1, TABLE)];
+    renderPage(node());
+    const frame = await screen.findByTestId("chat-component");
+    expect(await within(frame).findByTestId("injected-table")).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-live-preview")).toBeNull();
+  });
+
+  it("keeps the preview of a live artifact with no component, at its write", async () => {
+    live = [artifact()];
+    entries = [{ kind: "message", index: 0, speaker: "prompt", text: "Go" }, write(1, "Write", `${ROOT}/b/iter-1/live/report.md`), say(2, "Done.")];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    await waitFor(() => expect(within(preview).getByTestId("chat-live-body")).toHaveTextContent("Report body"));
+    expect(preview.querySelector(".chat-art__body")).toHaveAttribute("data-cut");
+    expect(order()).toEqual(["conversation-activity", "chat-live-preview", "conversation-message-agent"]);
+  });
+
+  it("sends its form's Réponse as readable text and marks it answered", async () => {
+    artifactText = '```openui\nroot = Form([{name: "env", label: "Environment", type: "choice", options: ["staging","prod"], required: true}], "Deploy")\n```';
+    live = [artifact({ name: "deploy", files: [{ path: "b/iter-1/live/deploy.md", exists: true, size: 10, frontmatter: null }] })];
+    entries = [{ kind: "message", index: 0, speaker: "prompt", text: "Go" }, write(1, "Write", `${ROOT}/b/iter-1/live/deploy.md`)];
+    renderPage(node());
+    const form = await within(await screen.findByTestId("chat-live-preview")).findByTestId("injected-form");
+    fireEvent.change(within(form).getByRole("combobox"), { target: { value: "staging" } });
+    fireEvent.click(within(form).getByTestId("injected-form-submit"));
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "Form reply: env: staging"));
+    await waitFor(() => expect(form).toHaveAttribute("data-state", "sent"));
+  });
+
+  it("lets « Ask about » of its diagram fill the Réponse line without sending", async () => {
+    artifactText =
+      '```openui\nroot = Architecture([{id: "api", title: "Checkout API"}, {id: "web", title: "Web shop"}], [{from: "web", to: "api"}], [], "Checkout flow")\n```';
+    live = [artifact({ name: "architecture", files: [{ path: "b/iter-1/live/architecture.md", exists: true, size: 10, frontmatter: null }] })];
+    entries = [{ kind: "message", index: 0, speaker: "prompt", text: "Go" }, write(1, "Write", `${ROOT}/b/iter-1/live/architecture.md`)];
+    renderPage(node());
+    const preview = await screen.findByTestId("chat-live-preview");
+    fireEvent.click(await within(preview).findByTestId("arch-node-api"));
+    fireEvent.click(within(preview).getByTestId("arch-ask"));
+    expect(within(screen.getByTestId("reply-box")).getByRole("textbox")).toHaveValue("About Checkout API: ");
+    expect(replyToNode).not.toHaveBeenCalled();
   });
 });

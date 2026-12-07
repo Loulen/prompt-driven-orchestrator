@@ -7,11 +7,14 @@ export interface InjectedReply {
    * words, or `null` once sent. Absent: the agent cannot be answered now.
    */
   send?: (text: string) => Promise<string | null>;
-  /** The message's form was already answered (the thread holds the Réponse). */
-  answered: boolean;
+  /**
+   * The Réponse the thread holds for the form, or `null`: a form so answered
+   * is locked and shows the values it sent (CORE-468, CORE-482).
+   */
+  answer: string | null;
 }
 
-export const InjectedReplyContext = createContext<InjectedReply>({ answered: false });
+export const InjectedReplyContext = createContext<InjectedReply>({ answer: null });
 
 export function useInjectedReply(): InjectedReply {
   return useContext(InjectedReplyContext);

@@ -127,18 +127,46 @@ export const injectedLibrary = createLibrary({ components: [Table, Chart, Form, 
 
 const parser = createParser(injectedLibrary.toJSONSchema(), injectedLibrary.root);
 
+type Parsed = ReturnType<typeof parser.parse>;
+
+/** The block's parse when PDO renders it, else `null`. */
+function renderedRoot(source: string): NonNullable<Parsed["root"]> | null {
+  try {
+    const r = parser.parse(source);
+    if (r.root === null || r.meta.incomplete || r.meta.errors.length > 0 || r.meta.unresolved.length > 0) return null;
+    // A chart whose data cannot be drawn (empty, ragged, not finite) stays text.
+    if (r.root.typeName === "Chart" && !isDrawable(r.root.props as unknown as ChartSpec)) return null;
+    return r.root;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Whether PDO renders the block: it parses to a complete, error-free
  * component of the catalogue. Anything else (invalid, partial, unknown
  * component, no root) degrades to text.
  */
 export function isRenderable(source: string): boolean {
-  try {
-    const r = parser.parse(source);
-    if (r.root === null || r.meta.incomplete || r.meta.errors.length > 0 || r.meta.unresolved.length > 0) return false;
-    // A chart whose data cannot be drawn (empty, ragged, not finite) stays text.
-    return r.root.typeName !== "Chart" || isDrawable(r.root.props as unknown as ChartSpec);
-  } catch {
-    return false;
-  }
+  return renderedRoot(source) !== null;
+}
+
+/** The kinds of component of the catalogue, as a frame names them. */
+export type InjectedKind = "Table" | "Chart" | "Form" | "Architecture";
+
+/** What a frame's header says of a renderable block: its kind and its caption. */
+export interface BlockHead {
+  kind: InjectedKind;
+  title: string | null;
+}
+
+const KINDS: readonly InjectedKind[] = ["Table", "Chart", "Form", "Architecture"];
+
+/** The kind and caption of a renderable block, `null` for a block that stays text. */
+export function blockHead(source: string): BlockHead | null {
+  const root = renderedRoot(source);
+  const kind = KINDS.find((k) => k === root?.typeName);
+  if (!root || !kind) return null;
+  const title = (root.props as { title?: unknown }).title;
+  return { kind, title: typeof title === "string" && title.trim() !== "" ? title : null };
 }

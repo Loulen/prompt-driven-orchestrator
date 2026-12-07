@@ -1,10 +1,13 @@
 /**
- * CORE-461: the Run's page in Mode Chat. The thread of the current node read
- * from fixtures of a transcript, the Réponse box on the existing path, the
- * Runs on the left, and the way to the Mode Canvas.
+ * CORE-461, CORE-481: the Run's page in Mode Chat. The thread of the current
+ * node read from fixtures of a transcript, the Réponse box on the existing
+ * path, the Runs on the left, the one-line head (breadcrumb and icons), the
+ * collapse of the side columns, and the way to the Mode Canvas.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetPanelCollapse } from "../../../hooks/usePanelCollapse";
+import { PANEL_COLLAPSE_KEYS } from "../../../lib/panelCollapse";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunState } from "../../../shared/generated/RunState";
 import type { TranscriptEntry } from "../../../shared/generated/TranscriptEntry";
@@ -139,9 +142,6 @@ describe("ChatModePage", () => {
     );
     // `b` runs: it is the node that needs a look.
     expect(screen.getByTestId("chat-node-name")).toHaveTextContent("Node b");
-    expect(screen.getByTestId("chat-run-name")).toHaveTextContent(
-      "Nightly build",
-    );
     expect(
       await screen.findByTestId("conversation-message-agent"),
     ).toHaveTextContent("I read the panel.");
@@ -224,16 +224,47 @@ describe("ChatModePage", () => {
     expect(fetchTranscriptPage).not.toHaveBeenCalled();
   });
 
-  it("shows the pipeline > node breadcrumb, a Terminal button and the send hint", () => {
+  it("heads the thread with the breadcrumb and icons only: no Run name, no status word, no duration", () => {
     const onOpenCanvas = vi.fn();
-    renderPage(run([node("b")]), { onOpenCanvas });
+    const r = run([node("b")]);
+    r.cost = { usd: 1.5, partial: false } as RunState["cost"];
+    renderPage(r, { onOpenCanvas });
+    const head = screen.getByTestId("chat-breadcrumb").closest("header")!;
     expect(screen.getByTestId("chat-breadcrumb")).toHaveTextContent("build");
     expect(screen.getByTestId("chat-breadcrumb")).toHaveTextContent("Node b");
-    fireEvent.click(screen.getByTestId("chat-open-terminal"));
+    // What the head writes (an icon's <title> is its name, not text on screen).
+    const written = head.cloneNode(true) as HTMLElement;
+    written.querySelectorAll("title").forEach((t) => t.remove());
+    expect(written.textContent).toBe("buildNode b");
+    expect(screen.queryByTestId("chat-run-name")).toBeNull();
+    // The status stays readable: the icon's name.
+    expect(head.querySelector('[role="img"]')).toHaveAccessibleName("Running");
+    const terminal = screen.getByRole("button", { name: "Terminal" });
+    expect(terminal).not.toHaveTextContent("Terminal");
+    fireEvent.click(terminal);
     expect(onOpenCanvas).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("chat-reply-hint")).toHaveTextContent(
-      "Ctrl+Enter to send",
+      "Enter to send · Shift+Enter for a new line",
     );
+    fireEvent.click(screen.getByRole("button", { name: "Canvas view" }));
+    expect(onOpenCanvas).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts the laps of a node that ran more than once in the breadcrumb", () => {
+    const iterations = [1, 2].map((iter) => ({ iter, status: "running", started_at: null, completed_at: null }));
+    renderPage(run([node("b", { iter: 2, iterations } as Partial<NodeState>)]));
+    expect(screen.getByTestId("chat-node-iter")).toHaveTextContent("2/2");
+  });
+
+  it("counts the node in the head as the loop card of its Path does (CORE-484)", () => {
+    const iterations = [1, 2].map((iter) => ({ iter, status: "running", started_at: null, completed_at: null }));
+    const r = run([node("b", { iter: 2, iterations } as Partial<NodeState>)]);
+    r.loop_states = { l: { loop_node_id: "l", current_iter: 2, max_iter: 5, break_received: false, done: false } };
+    const back = { source: { node: "b", port: "out" }, target: { node: "b", port: "in" }, when: { v: { eq: "NO" } } };
+    renderPage(r, { edges: [back] as never });
+    expect(screen.getByTestId("chat-node-iter")).toHaveTextContent("2/5");
+    expect(screen.getByTestId("chat-node-iter")).toHaveAttribute("title", "Lap 2 of 5 of the loop");
+    expect(screen.getByTestId("chat-exit-loop")).toHaveTextContent("2/5");
   });
 
   it("says so while the Run loads, and for a script node", () => {
@@ -245,6 +276,49 @@ describe("ChatModePage", () => {
       screen.getByText("A script node has no conversation"),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("reply-box")).toBeNull();
+  });
+
+  describe("collapsible columns (CORE-481)", () => {
+    afterEach(() => {
+      localStorage.clear();
+      resetPanelCollapse();
+    });
+    const collapsed = (id: string) => screen.getByTestId(id).hasAttribute("data-collapsed");
+
+    it("collapses the Path to its rail and reopens it, kept on the device", () => {
+      const { unmount } = renderPage(run([node("b")]));
+      expect(collapsed("chat-path-zone")).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Collapse the Path" }));
+      expect(collapsed("chat-path-zone")).toBe(true);
+      expect(localStorage.getItem(PANEL_COLLAPSE_KEYS.path)).toBe("1");
+      unmount();
+      // A reload: still collapsed, its rail reopens it.
+      renderPage(run([node("b")]));
+      expect(collapsed("chat-path-zone")).toBe(true);
+      fireEvent.click(screen.getByTestId("path-rail-expand"));
+      expect(collapsed("chat-path-zone")).toBe(false);
+    });
+
+    it("collapses the Runs to the rail it is given", () => {
+      localStorage.setItem(PANEL_COLLAPSE_KEYS.runs, "1");
+      renderPage(run([node("b")]), { runsRail: <div data-testid="runs-rail-fixture" /> });
+      expect(collapsed("chat-runs")).toBe(true);
+      expect(screen.getByTestId("chat-runs")).toContainElement(screen.getByTestId("runs-rail-fixture"));
+    });
+
+    it("toggles the Runs with `[` and the Path with `]`, not while typing", () => {
+      renderPage(run([node("b")]));
+      fireEvent.keyDown(window, { key: "[" });
+      expect(collapsed("chat-runs")).toBe(true);
+      fireEvent.keyDown(window, { key: "]" });
+      expect(collapsed("chat-path-zone")).toBe(true);
+      fireEvent.keyDown(screen.getByTestId("reply-input"), { key: "]" });
+      expect(collapsed("chat-path-zone")).toBe(true);
+      fireEvent.keyDown(window, { key: "]" });
+      fireEvent.keyDown(window, { key: "[" });
+      expect(collapsed("chat-path-zone")).toBe(false);
+      expect(collapsed("chat-runs")).toBe(false);
+    });
   });
 
   describe("phone drawers (CORE-465)", () => {
@@ -273,6 +347,20 @@ describe("ChatModePage", () => {
       expect(screen.getByTestId("chat-path-zone")).toContainElement(screen.getByTestId("chat-path"));
       open("chat-path-zone-close");
       expect(isOpen("chat-path-zone")).toBe(false);
+    });
+
+    it("titles the Path drawer once, in its bar, at a phone's width (CORE-484)", () => {
+      const width = window.innerWidth;
+      window.innerWidth = 390;
+      try {
+        renderPage(run([node("b")]), { runsPane: rows });
+        open("chat-open-path");
+        const drawer = screen.getByTestId("chat-path-zone");
+        expect(within(drawer).getAllByText("Path")).toHaveLength(1);
+        expect(within(drawer).queryByRole("button", { name: "Collapse the Path" })).toBeNull();
+      } finally {
+        window.innerWidth = width;
+      }
     });
 
     it("closes an open drawer with Escape", () => {

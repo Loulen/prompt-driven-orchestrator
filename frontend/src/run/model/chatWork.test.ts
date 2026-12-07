@@ -4,7 +4,9 @@ import {
   agentWorking,
   chatApproveShown,
   currentAction,
+  liveFileLabel,
   workingSince,
+  writtenAt,
 } from "./chatWork";
 
 const tool = (
@@ -61,5 +63,20 @@ describe("chatApproveShown", () => {
     expect(chatApproveShown({ interactive: true })).toBe(true);
     expect(chatApproveShown({ interactive: false })).toBe(false);
     expect(chatApproveShown(undefined)).toBe(false);
+  });
+});
+
+describe("the file and time of a live artifact (CORE-482)", () => {
+  it("names the file from its live/ folder on, else by its name", () => {
+    expect(liveFileLabel("planner/iter-1/live/costs.md")).toBe("live/costs.md");
+    expect(liveFileLabel("live/costs.md")).toBe("live/costs.md");
+    expect(liveFileLabel("planner/alive/costs.md")).toBe("costs.md");
+    expect(liveFileLabel("costs.md")).toBe("costs.md");
+  });
+  it("says the time of the write in hours and minutes, nothing when unknown", () => {
+    const at = new Date(2026, 11, 7, 9, 5).toISOString();
+    expect(writtenAt(at)).toBe("09:05");
+    expect(writtenAt(null)).toBeNull();
+    expect(writtenAt("not a date")).toBeNull();
   });
 });

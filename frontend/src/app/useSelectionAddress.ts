@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { DEEP_LINK_PREFIX, parsePipelineLink, type PipelineTarget } from "../shared/extensions/deepLink";
+import { DEEP_LINK_PREFIX, formatNodeLink, parsePipelineLink, parseRunTarget, type PipelineTarget } from "../shared/extensions/deepLink";
 import { forgetPipelineReturn } from "../shared/extensions/pipelineLinkReturn";
 import { toast } from "../shared/ui/toast";
 import { addressShows, isBareAddress } from "./selection";
@@ -15,6 +15,21 @@ export function writeAddress(address: string, mode: "push" | "replace"): void {
     window.history.pushState(window.history.state, "", next);
   }
   else window.history.replaceState(window.history.state, "", next);
+}
+
+/**
+ * A node picked in the Mode Chat's thread or Path names itself in the address
+ * (`#/runs/<run>/nodes/<node>`), as a new entry: « Back » gives the node read
+ * before back, not the page before the Run. The entry left is first made to
+ * name the node it showed (`from`), so « Back » returns to it, not to the
+ * Run's landing nor to a node the address named before (a canvas pick does
+ * not write it). Nothing is written when the node does not change.
+ */
+export function writeNodeAddress(runId: string, from: string | null, to: string): void {
+  if (from === to) return;
+  const shown = parseRunTarget(window.location.hash);
+  if (from && shown?.runId === runId && shown.nodeId !== from) writeAddress(formatNodeLink(runId, from), "replace");
+  writeAddress(formatNodeLink(runId, to), "push");
 }
 
 /**

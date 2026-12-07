@@ -37,3 +37,28 @@ export function blockAsText(source: string): string {
 export function hasInjectedBlock(text: string): boolean {
   return splitInjectedBlocks(text).some((s) => s.kind === "block");
 }
+
+/** A part of an agent message in the thread: its text in a bubble, or a component in its own frame. */
+export type ThreadPart =
+  | { kind: "text"; segments: MessageSegment[] }
+  | { kind: "component"; source: string };
+
+/**
+ * The message as the thread lays it out (CORE-482): each renderable block
+ * leaves the bubble for a frame of its own, at its place; the text around it,
+ * and any block PDO cannot render (shown as text), stay together in bubbles,
+ * in the order the agent wrote them.
+ */
+export function threadParts(segments: readonly MessageSegment[], renderable: (source: string) => boolean): ThreadPart[] {
+  const parts: ThreadPart[] = [];
+  for (const s of segments) {
+    if (s.kind === "block" && renderable(s.source)) {
+      parts.push({ kind: "component", source: s.source });
+      continue;
+    }
+    const last = parts[parts.length - 1];
+    if (last?.kind === "text") last.segments.push(s);
+    else parts.push({ kind: "text", segments: [s] });
+  }
+  return parts;
+}

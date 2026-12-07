@@ -1,9 +1,10 @@
 /**
- * CORE-463: the Path of Mode Chat, from fixtures of a RunState: the node
- * before, the current node, the exits with their readable condition and its
- * detail, and the Files (Current / All, an expected output dashed).
+ * CORE-463, CORE-481: the Path of Mode Chat, from fixtures of a RunState: the
+ * node before, the current node, the exits (« Next · when it completes ») with
+ * their readable condition as an edge pill and its detail, no guess of the
+ * exit, the collapse, and the Files (Current / All, an expected output dashed).
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
 import type { RunState } from "../../../shared/generated/RunState";
@@ -56,7 +57,7 @@ const file = (path: string) => ({ path, exists: true, size: 100, frontmatter: nu
 
 function renderPath() {
   return render(
-    <ChatPath run={run} nodeId="test" edges={edges} live={false} onOpenCanvas={() => {}} />,
+    <ChatPath run={run} nodeId="test" edges={edges} live={false} />,
   );
 }
 
@@ -81,8 +82,45 @@ describe("ChatPath", () => {
     expect(screen.getByTestId("chat-path-meta")).toHaveTextContent("sonnet-5.5");
     const labels = screen.getAllByTestId("chat-exit-condition").map((b) => b.textContent);
     expect(labels).toEqual(["Verdict = Pass", "Verdict = Fail", "else"]);
-    expect(screen.getByTestId("chat-exit-likely")).toBeInTheDocument();
+    expect(screen.getByTestId("chat-exit-loop")).toHaveTextContent("Node impl2/5");
+    expect(screen.getByTestId("chat-path-exits")).toHaveTextContent("Next · when it completes");
+  });
+
+  it("counts the current node as its loop card does, not as its iterations (CORE-484)", () => {
+    renderPath();
+    // `test` ran twice, its loop is at lap 2 of 5: the card reads the lap, as the loop card.
+    expect(screen.getByTestId("chat-path-iter")).toHaveTextContent("2/5");
     expect(screen.getByTestId("chat-exit-loop")).toHaveTextContent("2/5");
+  });
+
+  it("leaves its title to the phone drawer's bar: « Path » once (CORE-484)", () => {
+    render(<ChatPath run={run} nodeId="test" edges={edges} live={false} titled={false} />);
+    expect(screen.getByTestId("chat-path")).not.toHaveTextContent(/^Path/);
+    expect(screen.queryByRole("heading", { name: "Path" })).toBeNull();
+  });
+
+  it("draws each condition as the canvas's edge pill, above its target", () => {
+    renderPath();
+    const exits = screen.getAllByTestId("chat-exit");
+    expect(exits).toHaveLength(3);
+    const pill = within(exits[0]).getByTestId("chat-exit-condition");
+    expect(pill).toHaveClass("cv-pill");
+    expect(exits[0]).toHaveTextContent("Node ship");
+    expect(within(exits[2]).getByTestId("chat-exit-condition")).toHaveAttribute("data-else");
+  });
+
+  it("guesses no exit: nothing reads « likely »", () => {
+    renderPath();
+    expect(screen.queryByTestId("chat-exit-likely")).toBeNull();
+    expect(screen.getByTestId("chat-path")).not.toHaveTextContent(/likely/i);
+  });
+
+  it("gives Approve its place under the current node", () => {
+    const slot = vi.fn();
+    render(<ChatPath run={run} nodeId="test" edges={edges} live={false} approveSlot={slot} />);
+    const place = screen.getByTestId("chat-path-approve");
+    expect(slot).toHaveBeenCalledWith(place);
+    expect(screen.getByTestId("chat-path-current")).toContainElement(place);
   });
 
   it("opens the detail of a condition on click: predicates, last value, iteration", () => {
@@ -102,7 +140,7 @@ describe("ChatPath", () => {
       ...run,
       nodes: { ...run.nodes, test: st("test", "completed"), ship: st("ship", "running") },
     } as unknown as RunState;
-    render(<ChatPath run={done} nodeId="test" edges={edges} live={false} onOpenCanvas={() => {}} />);
+    render(<ChatPath run={done} nodeId="test" edges={edges} live={false} />);
     fireEvent.click(screen.getAllByTestId("chat-exit-condition")[0]);
     expect(screen.getByTestId("chat-exit-last-value")).toHaveTextContent("verdict = Pass");
     expect(screen.getByTestId("chat-exit-iter")).toHaveTextContent("Iteration 1 · taken");
@@ -127,10 +165,11 @@ describe("ChatPath", () => {
     expect(fetchNodeIO).toHaveBeenCalledWith("r1", "test", 1);
   });
 
-  it("opens the whole pipeline", () => {
-    const open = vi.fn();
-    render(<ChatPath run={run} nodeId="test" edges={edges} live={false} onOpenCanvas={open} />);
-    fireEvent.click(screen.getByTestId("chat-path-open-canvas"));
-    expect(open).toHaveBeenCalled();
+  it("collapses to its rail from its header's button", () => {
+    const collapse = vi.fn();
+    render(<ChatPath run={run} nodeId="test" edges={edges} live={false} onCollapse={collapse} />);
+    expect(screen.queryByTestId("chat-path-open-canvas")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse the Path" }));
+    expect(collapse).toHaveBeenCalledTimes(1);
   });
 });

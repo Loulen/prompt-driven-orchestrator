@@ -14,7 +14,12 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useState } from "react";
+import { Table2 } from "lucide-react";
 import { useTheme } from "../../../../hooks/useTheme";
+import { IconButton } from "../../../../shared/ui/kit";
+import { useComponentFrame } from "./frame";
+import { FrameTools } from "./FrameTools";
 import { CHART } from "../../../../stats/components/charts/common/chartTheme";
 import { cssColor } from "../../../../lib/cssColor";
 import { toRows, type ChartSpec } from "../../../model/chartData";
@@ -58,11 +63,15 @@ function Tip({ active, payload, label }: { active?: boolean; payload?: readonly 
 
 /**
  * The injected chart: bars, lines, pie or scatter from one description. The
- * legend and the values are HTML under the plot (readable on a phone, where
- * there is no hover); the plot is recharts, painted with the live tokens.
+ * legend is HTML under the plot; hover shows a value, « Show the values »
+ * (in the frame's header, CORE-482) lays them all out as a table, readable on
+ * a phone where there is no hover. The plot is recharts, painted with the live
+ * tokens.
  */
 export default function InjectedChart({ spec }: { spec: ChartSpec }) {
   useTheme(); // recharts bakes colours into props: re-render on a theme switch
+  const framed = useComponentFrame() !== null;
+  const [showValues, setShowValues] = useState(false);
   const { kind, labels, series, title } = spec;
   const rows = toRows(spec);
   const colors = SERIES_TOKENS.map((t) => cssColor(t));
@@ -133,8 +142,21 @@ export default function InjectedChart({ spec }: { spec: ChartSpec }) {
       : series.map((s, i) => ({ name: s.name, color: colors[i] }));
 
   return (
-    <figure className="inj-chart" data-testid="injected-chart" data-kind={kind}>
-      {title && <figcaption className="inj-chart__title">{title}</figcaption>}
+    <figure className="inj-chart" data-framed={framed ? "" : undefined} data-testid="injected-chart" data-kind={kind}>
+      {/* Framed, the bar is empty: its title is the frame's, its tool sits in the frame's header. */}
+      <div className="inj-chart__bar" hidden={framed}>
+        {title && !framed && <figcaption className="inj-chart__title">{title}</figcaption>}
+        <FrameTools>
+          <IconButton
+            icon={Table2}
+            label={showValues ? "Hide the values" : "Show the values"}
+            size="sm"
+            pressed={showValues}
+            onClick={() => setShowValues((v) => !v)}
+            data-testid="injected-chart-values-toggle"
+          />
+        </FrameTools>
+      </div>
       <div className="inj-chart__plot">
         <ResponsiveContainer width="100%" height="100%">
           {plot}
@@ -148,28 +170,30 @@ export default function InjectedChart({ spec }: { spec: ChartSpec }) {
           </li>
         ))}
       </ul>
-      <div className="inj-chart__values">
-        <table data-testid="injected-chart-values">
-          <thead>
-            <tr>
-              <th>{kind === "scatter" ? "x" : ""}</th>
-              {(kind === "pie" ? [series[0]] : series).map((s, i) => (
-                <th key={i}>{kind === "pie" ? "Value" : s.name}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {labels.map((l, ri) => (
-              <tr key={ri}>
-                <th scope="row">{l}</th>
-                {(kind === "pie" ? [series[0]] : series).map((s, si) => (
-                  <td key={si}>{fmt(s.values[ri])}</td>
+      {showValues && (
+        <div className="inj-chart__values">
+          <table data-testid="injected-chart-values">
+            <thead>
+              <tr>
+                <th>{kind === "scatter" ? "x" : ""}</th>
+                {(kind === "pie" ? [series[0]] : series).map((s, i) => (
+                  <th key={i}>{kind === "pie" ? "Value" : s.name}</th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {labels.map((l, ri) => (
+                <tr key={ri}>
+                  <th scope="row">{l}</th>
+                  {(kind === "pie" ? [series[0]] : series).map((s, si) => (
+                    <td key={si}>{fmt(s.values[ri])}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </figure>
   );
 }

@@ -11,6 +11,7 @@ import type { NativeQuestion } from "../../shared/generated/NativeQuestion";
 import type { NodeState } from "../../shared/generated/NodeState";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 import { FORM_REPLY_PREFIX } from "./formReply";
+import { liveFileLabel } from "./chatWork";
 
 /** What the runtime prefixes its own messages to the agent with (`steering.rs`). */
 export const RUNTIME_PREFIX = "[pdo-runtime]";
@@ -20,8 +21,11 @@ export type ToolEntry = Extract<TranscriptEntry, { kind: "tool" }>;
 /** A tool call that is a native question: it carries its questions. */
 export type QuestionEntry = ToolEntry & { question: NativeQuestion };
 
-/** One row of the thread. `key` is stable while the transcript only grows. */
-export type ThreadItem =
+/**
+ * One row of the thread. `key` is stable while the transcript only grows; `at`
+ * is when it was written (an activity: its first call), when the harness says.
+ */
+export type ThreadItem = { at?: string } & (
   /** The prompt PDO gave the agent, folded (« Instructions PDO gave the agent »). */
   | { kind: "brief"; key: string; index: number; text: string }
   /** A message of the agent (left) or of a person (right). */
@@ -33,7 +37,8 @@ export type ThreadItem =
   /** Consecutive tool calls, folded on one line. */
   | { kind: "activity"; key: string; index: number; tools: ToolEntry[] }
   /** A native question (CORE-366): a card of its own, never folded. */
-  | { kind: "question"; key: string; index: number; tool: QuestionEntry };
+  | { kind: "question"; key: string; index: number; tool: QuestionEntry }
+);
 
 /**
  * The Transcript's entries (in transcript order) as the thread's rows. The
@@ -46,20 +51,21 @@ export type ThreadItem =
 export function threadItems(entries: readonly TranscriptEntry[], fromStart: boolean): ThreadItem[] {
   const items: ThreadItem[] = [];
   let sawMessage = false;
+  const stamped = (item: ThreadItem, at: string | undefined): ThreadItem => (at ? { ...item, at } : item);
   for (const entry of entries) {
     if (entry.kind === "tool" && entry.question) {
-      items.push({ kind: "question", key: `q${entry.index}`, index: entry.index, tool: entry as QuestionEntry });
+      items.push(stamped({ kind: "question", key: `q${entry.index}`, index: entry.index, tool: entry as QuestionEntry }, entry.at));
       continue;
     }
     if (entry.kind === "tool") {
       const last = items[items.length - 1];
       if (last?.kind === "activity") last.tools.push(entry);
-      else items.push({ kind: "activity", key: `a${entry.index}`, index: entry.index, tools: [entry] });
+      else items.push(stamped({ kind: "activity", key: `a${entry.index}`, index: entry.index, tools: [entry] }, entry.at));
       continue;
     }
     const first = !sawMessage;
     sawMessage = true;
-    items.push(messageItem(entry, first && fromStart));
+    items.push(stamped(messageItem(entry, first && fromStart), entry.at));
   }
   return items;
 }
@@ -109,6 +115,35 @@ export function activityState(tools: readonly ToolEntry[], live: boolean): Activ
   if (live && tools.some((tool) => tool.status === "pending")) return "running";
   if (tools.some((tool) => tool.status === "error")) return "error";
   return "done";
+}
+
+/** « 1 action », « 3 actions ». */
+export function activityCount(n: number): string {
+  return `${n} ${n === 1 ? "action" : "actions"}`;
+}
+
+/**
+ * Every call of an activity row, named with its detail: « Bash ls, Read README.md »
+ * (Mode Chat). A detail that is an absolute path (Read, Write, Edit get one) is
+ * shortened to what a reader recognises (`live/architecture.md`, else the file
+ * name); `full` keeps it whole, for the line's tooltip.
+ */
+export function activityDigest(tools: readonly ToolEntry[], full = false): string {
+  return tools
+    .map((t) => {
+      const detail = full || !FILE_TOOLS.has(t.name) ? t.summary : shortDetail(t.summary);
+      return detail ? `${t.name} ${detail}` : t.name;
+    })
+    .join(", ");
+}
+
+/** The tools whose detail is the file they touch. */
+const FILE_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+/** An absolute path (no space in it) from `live/` on, else its file name; any other detail as is. */
+function shortDetail(summary: string): string {
+  if (!/^\/\S+$/.test(summary)) return summary;
+  return liveFileLabel(summary.replace(/\/+$/, "")) || summary;
 }
 
 /** The call an activity row names: the step in progress, else the first. */
@@ -161,16 +196,45 @@ export function needsTerminal(
 }
 
 /**
- * Whether the agent message at `at` carries a form a person already answered:
- * a person's « Form reply: » message follows it, before the agent's next message
- * (CORE-468). A form so answered is not sent a second time, whatever the reload.
+ * The Réponse of a live artifact's form (CORE-482): the latest « Form reply »
+ * a person sent after the artifact's latest write, or `null`. A new write poses
+ * a new form. `null` or an unreadable time: not answered. Limits: a Réponse
+ * does not name its form, so with several forms posed at once, the first one
+ * answered marks the others too; only the rows loaded so far are read.
  */
-export function formAnswered(items: readonly ThreadItem[], at: number): boolean {
+export function liveFormAnswer(items: readonly ThreadItem[], writtenAt: string | null): string | null {
+  const since = writtenAt ? Date.parse(writtenAt) : Number.NaN;
+  if (Number.isNaN(since)) return null;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (
+      item.kind === "message" &&
+      item.from !== "agent" &&
+      !!item.at &&
+      Date.parse(item.at) >= since &&
+      isFormReply(item.text)
+    )
+      return item.text;
+  }
+  return null;
+}
+
+/**
+ * The Réponse of the form the agent message at `at` carries: a person's « Form
+ * reply: » message following it, before the agent's next message, or `null`
+ * (CORE-468). A form so answered is not sent a second time, whatever the reload,
+ * and shows the values it sent (CORE-482).
+ */
+export function formAnswer(items: readonly ThreadItem[], at: number): string | null {
   for (let i = at + 1; i < items.length; i++) {
     const item = items[i];
     if (item.kind !== "message") continue;
-    if (item.from === "agent") return false;
-    if (item.text.trimStart().startsWith(FORM_REPLY_PREFIX)) return true;
+    if (item.from === "agent") return null;
+    if (isFormReply(item.text)) return item.text;
   }
-  return false;
+  return null;
+}
+
+function isFormReply(text: string): boolean {
+  return text.trimStart().startsWith(FORM_REPLY_PREFIX);
 }

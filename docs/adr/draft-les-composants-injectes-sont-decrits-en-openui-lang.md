@@ -36,7 +36,7 @@ Le schéma interactif est un seul composant `Architecture` : groupes imbriqués,
 
 ## Composant graphe (CORE-470)
 
-Un seul composant `Chart(kind, labels, series, title?)` porte les quatre types (`bar`, `line`, `pie`, `scatter`), dessiné par `recharts` (déjà dépendance) aux couleurs des tokens. Les séries sont des objets `{name, values}` (le parseur OpenUI les accepte). La légende et les valeurs sont du HTML sous le tracé (lisibles sans survol sur téléphone). Des données vides, de longueur inégale, non numériques, un secteur négatif ou plus de 6 séries ne se dessinent pas : le bloc reste en texte (`isDrawable`).
+Un seul composant `Chart(kind, labels, series, title?)` porte les quatre types (`bar`, `line`, `pie`, `scatter`), dessiné par `recharts` (déjà dépendance) aux couleurs des tokens. Les séries sont des objets `{name, values}` (le parseur OpenUI les accepte). La légende est du HTML sous le tracé ; les valeurs, en tableau HTML, s'ouvrent par « Show the values » dans l'en-tête du cadre (design validé du second lot, CORE-482), lisibles sans survol sur téléphone. Des données vides, de longueur inégale, non numériques, un secteur négatif ou plus de 6 séries ne se dessinent pas : le bloc reste en texte (`isDrawable`).
 
 ## Livraison du skill et Artefact live (CORE-467)
 

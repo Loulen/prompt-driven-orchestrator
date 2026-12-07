@@ -58,3 +58,18 @@ export function chatApproveShown(iteration: Pick<IterationInfo, "interactive"> |
 export function producedFiles(artifact: Pick<LiveArtifactIO, "files">): FileInfo[] {
   return artifact.files.filter((f) => f.exists && !f.inherited);
 }
+
+/** The file a live artifact names in the thread: from its `live/` folder on (`live/costs.md`), else its file name. */
+export function liveFileLabel(path: string): string {
+  const at = path.lastIndexOf("live/");
+  if (at === 0 || (at > 0 && path[at - 1] === "/")) return path.slice(at);
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** When a live artifact was written, as the thread says it (« 12:47 », local time); `null` when unknown. */
+export function writtenAt(updatedAt: string | null): string | null {
+  if (!updatedAt) return null;
+  const d = new Date(updatedAt);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}

@@ -1,13 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { LoaderCircle, MessageSquare, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Button, EmptyState } from "../../../../shared/ui/kit";
 import type { NodeState } from "../../../../shared/generated/NodeState";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
-import { usePinToEnd } from "../../../../hooks/usePinToBottom";
+import { useFollowBottom } from "../../../../hooks/useFollowBottom";
 import { brandName } from "../../../../shared/ui/brand/brand";
-import { formAnswered, needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
+import { formAnswer, needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
 import { olderRemaining } from "../../../model/transcript";
+import { interleave, type NodeFeed } from "../../../model/threadInterleave";
 import { currentAction, workingSince, type CurrentAction } from "../../../model/chatWork";
 import { useTranscript } from "../../../store/useTranscript";
 import ActivityRow from "./ActivityRow";
@@ -30,13 +31,40 @@ interface ConversationViewProps {
   /** « Open the terminal »: this panel only, the Actor's choice stays. */
   onOpenTerminal: () => void;
   /**
-   * What closes the thread, under its last event (the Mode Chat's « is working… » line and live
-   * artifacts, CORE-462), given the transcript's state: the tool call in progress and the
+   * What closes the thread, under its last event (the Mode Chat's « is working… » line,
+   * CORE-462), given the transcript's state: the tool call in progress and the
    * start of the agent's turn.
    */
   renderTail?: (tail: ThreadTail) => ReactNode;
   /** Mode Chat: an agent message may carry injected components (CORE-466). */
   injected?: boolean;
+  /**
+   * Mode Chat: the nodes running alongside (CORE-482). Their rows slot in at
+   * their time; `renderFeed` draws one run of rows of one node.
+   */
+  parallel?: {
+    feeds: readonly NodeFeed[];
+    renderFeed: (nodeId: string, items: ThreadItem[], key: string) => ReactNode;
+  };
+  /**
+   * Mode Chat: the Réponses sent from under the thread, counted as they leave
+   * (CORE-484). Each new count brings the thread back to its bottom; with
+   * `reveal` (the Réponse goes to this node), the person's bubble too, once the
+   * Transcript has it, into view.
+   */
+  sent?: { count: number; reveal: boolean };
+  /**
+   * Mode Chat: what the thread poses under its own rows (CORE-483, the live
+   * artifacts at their write), given the rows read so far: `after` by the key
+   * of the row it follows, `foot` above the tail.
+   */
+  anchor?: (items: readonly ThreadItem[]) => ThreadAnchors;
+}
+
+/** What the thread poses under its rows (`ConversationViewProps.anchor`). */
+export interface ThreadAnchors {
+  after: ReadonlyMap<string, ReactNode>;
+  foot: ReactNode;
 }
 
 /** What the thread tells its tail: the transcript read so far. */
@@ -60,14 +88,38 @@ export default function ConversationView(props: ConversationViewProps) {
   return <Thread key={`${props.runId}/${props.node.node_id}/${props.iter}`} {...props} />;
 }
 
-function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected }: ConversationViewProps) {
+/** The current node's own bubbles of a person, direct rows of the list (not a parallel node's). */
+const OWN_HUMAN_BUBBLES = ':scope > [data-from="human"]';
+/** How long a sent Réponse's bubble is waited for before the thread stops waiting, in ms. */
+const REVEAL_WAIT_MS = 60_000;
+
+/** The Transcript index of each of the current node's bubbles of a person in `list`. */
+function ownBubbles(list: HTMLElement | null): { el: HTMLElement; entry: number }[] {
+  if (!list) return [];
+  return [...list.querySelectorAll<HTMLElement>(OWN_HUMAN_BUBBLES)].map((el) => ({ el, entry: Number(el.dataset.entry) }));
+}
+
+function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected, parallel, sent, anchor }: ConversationViewProps) {
   const nodeId = node.node_id;
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
   const scrollRef = useRef<HTMLDivElement>(null);
-  const { pinnedRef, handleScroll } = usePinToEnd(scrollRef, nodeId, iter, "bottom");
+  const listRef = useRef<HTMLDivElement>(null);
+  const lastHeight = useRef(0);
+  // A component that grows between two renders: an older page landing above measures from there.
+  const onResize = useCallback(() => {
+    if (scrollRef.current) lastHeight.current = scrollRef.current.scrollHeight;
+  }, []);
+  const { followingRef, handleScroll, follow, reveal, scrollTo } = useFollowBottom(scrollRef, listRef, onResize);
   const older = olderRemaining(view);
   const items = useMemo(() => threadItems(view.entries, older === 0), [view.entries, older]);
+  const feeds = parallel?.feeds;
+  const rows = useMemo(
+    () => (feeds && feeds.length > 0 ? interleave(items, feeds) : items.map((item) => ({ kind: "own" as const, item }))),
+    [items, feeds],
+  );
+  const position = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items]);
+  const anchors = useMemo(() => anchor?.(items), [anchor, items]);
   const last = view.entries[view.entries.length - 1];
   // The last entry must be the transcript's last to tell what the agent is blocked on.
   const showTerminalCard = needsTerminal(node, iter, last && last.index === view.total - 1 ? last : undefined);
@@ -77,17 +129,36 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
     if (unreadable) onUnreadable(view.harness);
   }, [unreadable, view.harness, onUnreadable]);
 
-  // Older entries landed above: keep what the reader sees where it is. Else,
-  // a reader at the bottom follows what arrives.
+  // A Réponse leaving: back to the bottom, and wait for its bubble, the first one newer than the
+  // newest shown now; for a while, and as long as the reader does not scroll away.
+  const revealAfter = useRef<number | null>(null);
+  const lastSent = useRef(sent?.count);
+  useLayoutEffect(() => {
+    if (!sent || sent.count === lastSent.current) return;
+    lastSent.current = sent.count;
+    follow();
+    if (!sent.reveal) return;
+    revealAfter.current = Math.max(-1, ...ownBubbles(listRef.current).map((b) => b.entry));
+    const timer = window.setTimeout(() => (revealAfter.current = null), REVEAL_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [sent, follow]);
+
+  // Older entries landed above: keep what the reader sees where it is. The
+  // bubble of a Réponse just sent comes into view. Else, a reader at the
+  // bottom follows what arrives.
   const first = view.entries[0]?.index;
   const lastFirst = useRef<number | undefined>(undefined);
-  const lastHeight = useRef(0);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const prepended = lastFirst.current !== undefined && first !== undefined && first < lastFirst.current;
-    if (prepended) el.scrollTop += el.scrollHeight - lastHeight.current;
-    else if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    const after = revealAfter.current;
+    const bubble = after === null ? undefined : ownBubbles(listRef.current).find((b) => b.entry > after);
+    if (prepended) scrollTo(el.scrollTop + el.scrollHeight - lastHeight.current);
+    else if (bubble) {
+      revealAfter.current = null;
+      reveal(bubble.el);
+    } else if (followingRef.current) scrollTo(el.scrollHeight);
     lastFirst.current = first;
     lastHeight.current = el.scrollHeight;
   });
@@ -100,6 +171,8 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
 
   const onScroll = () => {
     handleScroll();
+    // The reader scrolled away: a bubble arriving later does not pull them back.
+    if (!followingRef.current) revealAfter.current = null;
     const el = scrollRef.current;
     if (el && older > 0 && el.scrollTop < LOAD_AHEAD) loadOlder();
   };
@@ -107,7 +180,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
   return (
     <div className="ri-cv" data-testid="conversation-view">
       <div ref={scrollRef} onScroll={onScroll} className="ri-cv__scroll" data-testid="conversation-scroll">
-        <div className="ri-cv__list">
+        <div ref={listRef} className="ri-cv__list">
           {older > 0 && (
             <button type="button" className="ri-cv__older" data-testid="conversation-older" onClick={loadOlder}>
               +{older} earlier {older === 1 ? "entry" : "entries"} · loaded as you scroll
@@ -147,21 +220,33 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
               </div>
             )
           )}
-          {items.map((item, at) => (
-            <ThreadRow
-              key={item.key}
-              item={item}
-              runId={runId}
-              nodeId={nodeId}
-              iter={iter}
-              live={live}
-              node={node}
-              onOpenTerminal={onOpenTerminal}
-              injected={injected}
-              formAnswered={injected && item.kind === "message" && item.from === "agent" ? formAnswered(items, at) : false}
-            />
-          ))}
+          {rows.map((row) => {
+            if (row.kind === "node") return parallel?.renderFeed(row.nodeId, row.items, row.key);
+            const { item } = row;
+            // Always in its fragment: a row an anchor joins or leaves keeps its state (an unfolded row).
+            return (
+              <Fragment key={item.key}>
+                <ThreadRow
+                  item={item}
+                  runId={runId}
+                  nodeId={nodeId}
+                  iter={iter}
+                  live={live}
+                  node={node}
+                  onOpenTerminal={onOpenTerminal}
+                  injected={injected}
+                  formAnswer={
+                    injected && item.kind === "message" && item.from === "agent"
+                      ? formAnswer(items, position.get(item.key) ?? 0)
+                      : null
+                  }
+                />
+                {anchors?.after.get(item.key)}
+              </Fragment>
+            );
+          })}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
+          {anchors?.foot}
           {renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null) })}
         </div>
       </div>
@@ -178,7 +263,7 @@ export function ThreadRow({
   node,
   onOpenTerminal,
   injected,
-  formAnswered: answered = false,
+  formAnswer = null,
 }: {
   item: ThreadItem;
   runId: string;
@@ -189,8 +274,8 @@ export function ThreadRow({
   node?: ConversationViewProps["node"];
   onOpenTerminal?: () => void;
   injected?: boolean;
-  /** The agent message's form already has its Réponse (CORE-468). */
-  formAnswered?: boolean;
+  /** The Réponse the agent message's form already has (CORE-468), or `null`. */
+  formAnswer?: string | null;
 }) {
   switch (item.kind) {
     case "question":
@@ -208,7 +293,7 @@ export function ThreadRow({
     case "brief":
       return <BriefRow text={item.text} />;
     case "activity":
-      return <ActivityRow runId={runId} nodeId={nodeId} iter={iter} tools={item.tools} live={live} />;
+      return <ActivityRow runId={runId} nodeId={nodeId} iter={iter} tools={item.tools} live={live} digest={injected} />;
     case "runtime":
       return (
         <div className="ri-cv__pdo" data-testid="conversation-runtime" title={item.text}>
@@ -222,17 +307,20 @@ export function ThreadRow({
         </div>
       );
     case "message":
+      // Mode Chat: the message's text in bubbles, each component in its own frame beside them (CORE-482).
+      if (injected && item.from === "agent") return <MessageBody text={item.text} answer={formAnswer} bubbles />;
       return (
-        <article className="ri-cv__msg" data-from={item.from} data-testid={`conversation-message-${item.from}`}>
-          {injected && item.from === "agent" ? (
-            <MessageBody text={item.text} answered={answered} />
-          ) : (
-            <div className="artifact-markdown ri-cv__md">
-              <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
-                {item.text}
-              </Markdown>
-            </div>
-          )}
+        <article
+          className="ri-cv__msg"
+          data-from={item.from}
+          data-entry={item.index}
+          data-testid={`conversation-message-${item.from}`}
+        >
+          <div className="artifact-markdown ri-cv__md">
+            <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+              {item.text}
+            </Markdown>
+          </div>
         </article>
       );
   }

@@ -14,7 +14,74 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.126.0
+
+- Mode Chat on a phone is laid out for 390 px: the head's icons (Runs, Approve, Terminal, Path,
+  Canvas view) and the drawers' icons sit centred in 44 px targets; the Path drawer and the Runs
+  drawer carry their title once; an injected component takes the thread's width on one header
+  line (Expand as an icon; the file and the write time move to the caption's tooltip and to the
+  enlarged panel's header), and a diagram
+  fits that width, its zoom and full screen in Expand; the reply is one 44 px line with 36 px
+  proposed answers, without the recipient selector nor the keyboard hint. The node's counter
+  reads the same in the head, on its Path card and on the loop card (the lap of its own loop,
+  `2/5`, never another loop's), from the loop's first lap on.
+  The Path's exits no longer overlap when two share the column. The Files of the Path drawer, the
+  enlarged panel's Close and the diagram's full-screen exit are 44 px targets too, the Files'
+  tools shown without hover; enlarged, a diagram fits the panel's width. So are the Path drawer's
+  Inputs and Outputs heads, its node cards, loop cards and exit conditions (however short, "else"
+  included), a file's row and the file name that opens it, the row kept within the drawer. The
+  proposed answers of a single choice stay on one line beside "proposes", scrolling sideways when
+  they overflow. A thread opens at its bottom even when a component grows once drawn.
+  The thread stays on its latest line while components draw and the on-screen keyboard opens; a
+  sent reply brings it back down, then the person's bubble into view.
+- An injected component is written once, in a live artifact: the "pdo-components" skill (version
+  3, delivered to every agent node) teaches only the Markdown file of `live/`, no block in the
+  message and no double write, and now lists the chart and the diagram too. The terminal shows the
+  file's write instead of the raw description. In Mode Chat the component sits under the row of
+  actions that wrote its file ("1 action · Write live/results.md"); a rewrite updates it in place
+  and moves it under the newer write, its header reading "12:47 · 2nd write". A live artifact no
+  write of the thread names stays at the thread's foot. A block written in a message (earlier
+  Runs) is still rendered. New seam: `placeLiveArtifacts` (`run/model/liveAnchor`), and
+  `ConversationView`'s `anchor` prop.
+- Mode Chat's thread reads at a glance: the agent speaks in neutral bubbles on the left, the
+  person in primary-tinted bubbles on the right, tool calls fold into one quiet line ("3 actions ·
+  Bash ls, Read README.md"), and a node running alongside slots its messages in at their time,
+  under a label with its colour, status and name. An injected component (table, chart, form,
+  diagram) leaves the message bubble for one frame at the thread's width; its header holds the
+  kind, the caption, the live file and its write time, the component's own tools (diagram zoom,
+  "Show the values" of a chart, which now hides its values table until asked) and Expand. A block
+  PDO cannot render stays text in its bubble. A sent form reads "Sent as your reply".
+  **Breaking**: in Mode Chat the reply is one line, "To <node>", a field that grows with the text
+  and the send icon; **Enter sends and Shift+Enter breaks the line** (it was Ctrl+Enter). A
+  proposed answer now fills the line instead of sending, under "<node> proposes". The node panel's
+  Conversation keeps Ctrl+Enter. New seams: `threadParts` (`run/model/injectedBlocks`),
+  `interleave` (`run/model/threadInterleave`), `sendsReply` (`run/model/reply`), `blockHead`
+  (injected catalogue), `ComponentFrame` and the frame slot `useComponentFrame` / `FrameTools`.
+- Mode Chat, around the thread: a file the agent read or wrote reads `live/architecture.md` (or its
+  name) in the actions line, the full path in its tooltip; a node alongside folds its actions the
+  same way, marked with its colour. A live artifact that mixes text and components shows whole,
+  inside the frame's margin. A form already answered stays "Sent" after a reload and shows the
+  values it sent; a live form the agent writes again is posed afresh. Expand on a component, in a
+  message or a live artifact, says its caption once, puts its tools in the header and gives it the
+  panel's width; its meta line names the kind only (`MarkdownArtifactModal`'s `component`). An
+  opened or answered form says "Comment" once (the toggle gives way to the note). On a phone, the
+  enlarged panel fits the screen whatever the UI scale. A diagram's return edge stays inside its frame. "Ask about" prefills
+  "About <part>: " (it was in French). Picking a node in the thread or the Path puts it in the
+  address (`#/runs/<id>/nodes/<node>`), so Back returns to the node read before. New seams:
+  `liveFormAnswer` and `formAnswer` (`run/model/conversation`, the reply text; `formAnswered`
+  is gone), `formReplyValues` (`run/model/formReply`), the injected reply context's `answer`
+  (it was the boolean `answered`), `ExpandedFrame`, `writeNodeAddress` (`app/useSelectionAddress`).
+- The Run's page is tidied in both modes. The top bar no longer switches between Mode Chat and Mode
+  Canvas: the switch is an icon at the end of the Run's tab row (Mode Canvas, "Chat view") and at
+  the end of the thread's head (Mode Chat, "Canvas view"). The thread's head is one line: the
+  node's status, the breadcrumb pipeline › node, then icons (Approve as a check, Terminal, the
+  switch); the Run's name, duration and cost leave it. The Path reads as a small flow (previous,
+  current node with Approve at its foot, "Next · when it completes" with each condition as the
+  canvas's edge pill and a loop as a dashed card) and no longer guesses a "likely" exit. The Runs
+  list, the Path and the node's detail panel collapse to a rail from a button in their header, or
+  with `[` and `]`; the state is kept on the device. On a phone the drawers stay, with no collapse.
+
+## 2.125.0
 
 - In Mode Chat, an agent message can carry an interactive diagram: an `openui` block with an
   `Architecture` component (nested groups, nodes with status and badges, typed edges, a legend)
@@ -22,6 +89,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   box with a sentence about that part, left unsent. Buttons zoom, reset and go full
   screen; the wheel zooms in full screen only. It scrolls sideways on a phone. New seams:
   `layoutArchitecture` and `askAboutText` in `run/model/`.
+
 ## 2.124.1
 
 - In Mode Chat, form fields are thumb-sized on a phone (53 px high, 16 px text) and the form takes the full width of its bubble.

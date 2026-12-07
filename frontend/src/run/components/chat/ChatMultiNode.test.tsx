@@ -4,7 +4,7 @@
  * under its name, the Réponse goes to the recipient chosen, and a finished
  * node is read from the Path. Fixtures of a multi-node RunState.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunState } from "../../../shared/generated/RunState";
@@ -112,6 +112,44 @@ describe("the multi-node thread", () => {
     expect(await screen.findByText("Tester here")).toBeInTheDocument();
   });
 
+  it("slots the parallel node's bubbles in at their time, under its label (CORE-482)", async () => {
+    const at = (min: number) => `2026-12-07T12:0${min}:00Z`;
+    const saved = { tester: transcripts.tester, watcher: transcripts.watcher };
+    transcripts.tester = [
+      { kind: "message", index: 0, speaker: "agent", text: "Tester first", at: at(1) },
+      { kind: "message", index: 1, speaker: "agent", text: "Tester last", at: at(5) },
+    ];
+    transcripts.watcher = [{ kind: "message", index: 0, speaker: "agent", text: "Watcher between", at: at(3) }];
+    try {
+      renderPage();
+      const between = await screen.findByText("Watcher between");
+      const first = await screen.findByText("Tester first");
+      const last = screen.getByText("Tester last");
+      const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      expect(follows(first, between)).toBe(true);
+      expect(follows(between, last)).toBe(true);
+      const section = screen.getByTestId("chat-node-section");
+      expect(section).toContainElement(between);
+      expect(within(section).getByTestId("chat-node-separator")).toHaveTextContent("Watcher");
+    } finally {
+      Object.assign(transcripts, saved);
+    }
+  });
+
+  it("reads the parallel node's actions like the current node's, on one line inside its section (CORE-482)", async () => {
+    const saved = transcripts.watcher;
+    transcripts.watcher = [{ kind: "tool", index: 0, name: "Bash", summary: "sleep 240", status: "ok" }];
+    try {
+      renderPage();
+      const section = await screen.findByTestId("chat-node-section");
+      const line = await within(section).findByTestId("conversation-activity");
+      expect(line).toHaveTextContent("1 action");
+      expect(line).toHaveTextContent("Bash sleep 240");
+    } finally {
+      transcripts.watcher = saved;
+    }
+  });
+
   it("opens the parallel node from its separator", async () => {
     renderPage();
     fireEvent.click(await screen.findByTestId("chat-node-separator"));
@@ -126,11 +164,29 @@ describe("the recipient of the Réponse", () => {
     fireEvent.change(within(box).getByRole("textbox"), { target: { value: "hello" } });
     fireEvent.click(within(screen.getByTestId("chat-recipient")).getByRole("button"));
     fireEvent.click(await screen.findByRole("option", { name: /Watcher/ }));
-    fireEvent.keyDown(within(screen.getByTestId("reply-box")).getByRole("textbox"), {
-      key: "Enter",
-      ctrlKey: true,
-    });
+    fireEvent.keyDown(within(screen.getByTestId("reply-box")).getByRole("textbox"), { key: "Enter" });
     await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "watcher", 1, "hello"));
+  });
+
+  it("goes back to the node read once the screen narrows to a phone's, which has no selector (CORE-484)", async () => {
+    const width = window.innerWidth;
+    try {
+      renderPage();
+      const box = await screen.findByTestId("reply-box");
+      fireEvent.change(within(box).getByRole("textbox"), { target: { value: "hey" } });
+      fireEvent.click(within(screen.getByTestId("chat-recipient")).getByRole("button"));
+      fireEvent.click(await screen.findByRole("option", { name: /Watcher/ }));
+      act(() => {
+        window.innerWidth = 390;
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(screen.queryByTestId("chat-recipient")).toBeNull();
+      fireEvent.keyDown(within(screen.getByTestId("reply-box")).getByRole("textbox"), { key: "Enter" });
+      await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "tester", 1, "hey"));
+    } finally {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event("resize"));
+    }
   });
 
   it("sends to the current node when nothing else is chosen", async () => {
@@ -138,7 +194,7 @@ describe("the recipient of the Réponse", () => {
     const box = await screen.findByTestId("reply-box");
     const input = within(box).getByRole("textbox");
     fireEvent.change(input, { target: { value: "hi" } });
-    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "tester", 1, "hi"));
   });
 });

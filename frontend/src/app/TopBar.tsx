@@ -1,4 +1,4 @@
-import { House, MessagesSquare, Moon, Plus, Sun, Workflow } from "lucide-react";
+import { House, Moon, Plus, Sun } from "lucide-react";
 import type { DecorationContext } from "../shared/extensions/contract";
 import ExtensionAppBanner from "../shared/extensions/ExtensionAppBanner";
 import ExtensionBanner from "../shared/extensions/ExtensionBanner";
@@ -34,6 +34,9 @@ const ACCOUNT_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = { 
  * Settings and Stats (CORE-183); over everything, the command palette, and
  * the Bug report window it opens.
  *
+ * No entry of the page mode (CORE-481): the switch between the Mode Chat and
+ * the Mode Canvas is the Run's own (its toolbar, the head of the thread).
+ *
  * The entry of the surface open under the bar is selected (`aria-pressed`): a
  * second click on it closes the surface, another entry replaces it. The mark
  * and Home lead to the home (CONTEXT.md « Sélection »): whatever is open under
@@ -46,8 +49,6 @@ export default function TopBar({
   statsOpen = false,
   onNewRun,
   onHome,
-  onChatMode,
-  onCanvasMode,
 }: {
   /** Settings' icon: opens Settings, or closes it when it is open. */
   onOpenSettings: () => void;
@@ -59,10 +60,6 @@ export default function TopBar({
   onNewRun?: () => void;
   /** The mark and Home: back to the home. Absent: a decorative mark, no Home. */
   onHome?: () => void;
-  /** CORE-461: from the Mode Canvas of a Run, back to the Mode Chat. Absent: no icon. */
-  onChatMode?: () => void;
-  /** CORE-461: in the Mode Chat, « Classic view (canvas) ». Absent: no icon. */
-  onCanvasMode?: () => void;
 }) {
   const diskBanner = diskHealthAppBanner(useDiskHealth());
   return (
@@ -96,12 +93,6 @@ export default function TopBar({
         <div className="sh-tb__end">
           {/* Home, at the head of the extensions' `topbar/end` icons (#29), before the core's. */}
           {onHome && <IconButton icon={House} label="Home" onClick={onHome} data-testid="topbar-home" />}
-          {onChatMode && (
-            <IconButton icon={MessagesSquare} label="Chat view" onClick={onChatMode} data-testid="topbar-chat-mode" />
-          )}
-          {onCanvasMode && (
-            <IconButton icon={Workflow} label="Classic view (canvas)" onClick={onCanvasMode} data-testid="topbar-canvas-mode" />
-          )}
           <ExtensionTopbarEnd />
           {onNewRun && <NewRunButton onNewRun={onNewRun} />}
           <IconButton

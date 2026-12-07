@@ -64,7 +64,7 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
     assert_eq!(components["folder_id"], "skf-pdo");
     assert_eq!(components["locked"], true);
     let components_detail = get_json(&daemon, "/settings/skills/pdo-components").await;
-    assert_eq!(components_detail["frontmatter"]["skill_version"], 2);
+    assert_eq!(components_detail["frontmatter"]["skill_version"], 3);
     assert!(components_detail["content"]
         .as_str()
         .unwrap()

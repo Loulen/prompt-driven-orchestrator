@@ -24,37 +24,61 @@
     min-width: 0;
     min-height: 0;
   }
+  /* CORE-481: the head of the thread, one line of the bar's height. */
   .chat-page__head {
     display: flex;
     flex: none;
     align-items: center;
-    gap: var(--g-2);
+    gap: var(--g-1);
     min-width: 0;
-    padding: var(--g-2) var(--pad-x);
+    height: var(--h-bar);
+    box-sizing: border-box;
+    padding: 0 var(--g-2) 0 var(--pad-x);
     border-bottom: 1px solid var(--line);
     background: var(--surface-1);
   }
-  .chat-page__title {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .chat-page__node {
-    overflow: hidden;
-    font-size: var(--fs-md);
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .chat-page__crumb {
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
     gap: var(--g-1);
+    min-width: 0;
     overflow: hidden;
-    color: var(--text-3, var(--text-2));
-    font-size: var(--fs-xs, var(--fs-sm));
+    padding-left: var(--g-1);
+    font-size: var(--fs-md);
     white-space: nowrap;
+  }
+  .chat-page__crumb-pipe {
+    flex: 0 1 auto;
+    min-width: 2ch;
+    overflow: hidden;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+  }
+  .chat-page__crumb-chev {
+    flex: none;
+    color: var(--text-3);
+  }
+  .chat-page__crumb-node {
+    flex: 0 1 auto;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+  .chat-page__crumb-iter {
+    flex: none;
+    padding: 0 var(--g-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-ui);
+    color: var(--text-2);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
+  }
+  .chat-page__approve-slot {
+    display: contents;
+  }
+  .ri-approve--icon .d-btn {
+    padding: 0 var(--g-2);
   }
   .chat-drawer {
     display: flex;
@@ -82,23 +106,39 @@
     color: var(--text-2);
     font-size: var(--fs-xs, var(--fs-sm));
   }
-  .chat-page__run,
-  .chat-page__status {
-    overflow: hidden;
-    color: var(--text-2);
-    font-size: var(--fs-sm);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .chat-page__status {
-    flex: none;
-  }
   .chat-page__body {
     flex: 1 1 0;
     min-height: 0;
   }
 
-  /* The Path (CORE-463): the right zone, node cards, the exits table, the Files. */
+  /* CORE-481: a collapsed column leaves its rail (wide screens; a phone has drawers). */
+  .chat-page__runs,
+  .chat-page__path {
+    transition: width 160ms ease;
+  }
+  .chat-drawer > .sh-rail {
+    display: none;
+  }
+  @media (min-width: 769px) {
+    .chat-drawer[data-collapsed] {
+      width: 36px;
+      border: 0;
+    }
+    .chat-drawer[data-collapsed] > :not(.sh-rail) {
+      display: none;
+    }
+    .chat-drawer[data-collapsed] > .sh-rail {
+      display: flex;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chat-page__runs,
+    .chat-page__path {
+      transition: none;
+    }
+  }
+
+  /* The Path (CORE-463): the right zone, node cards, the exits, the Files. */
   .chat-page__path {
     flex: none;
     width: 340px;
@@ -129,9 +169,6 @@
     min-height: 0;
     overflow-y: auto;
     padding-bottom: var(--g-3);
-  }
-  .chat-path__scroll > section:not(.chat-files) {
-    padding: 0 var(--pad-x) var(--g-2);
   }
   .chat-path__title {
     margin: var(--g-2) 0 var(--g-1);
@@ -180,51 +217,179 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .chat-path__table {
+  /* CORE-481: the Path as a mini flow, centred: previous, current, next. */
+  .chat-flow {
+    padding: 0 var(--pad-x) var(--g-3);
+  }
+  .chat-flow .chat-path__title {
+    text-align: center;
+  }
+  .chat-flow__row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--g-2);
+  }
+  .chat-flow__row .chat-path__pick {
+    width: auto;
+  }
+  .chat-flow__row .cv-n {
+    width: 210px;
+  }
+  .chat-flow__edge {
+    position: relative;
+    width: 1px;
+    height: 18px;
+    margin: 2px auto 0;
+    background: var(--line-strong);
+  }
+  .chat-flow__edge::after {
+    position: absolute;
+    bottom: -1px;
+    left: -4px;
+    border: 4px solid transparent;
+    border-top: 5px solid var(--line-strong);
+    border-bottom: 0;
+    content: "";
+  }
+  .chat-flow__edge--split {
+    margin-top: 0;
+  }
+  .chat-flow__edge--split::after {
+    display: none;
+  }
+  .chat-flow__current {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 210px;
+  }
+  .chat-flow__current .cv-n {
     width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-    font-size: var(--fs-sm);
   }
-  .chat-path__table th {
-    padding: var(--g-1) 0;
-    color: var(--text-2);
-    font-weight: 400;
-    text-align: left;
+  .chat-flow__approve:not(:empty) {
+    display: flex;
+    padding: 6px;
+    border: 1px solid var(--selected-edge, var(--primary));
+    border-top: 0;
+    border-radius: 0 0 var(--radius-ui) var(--radius-ui);
+    background: color-mix(in oklab, var(--primary) 8%, var(--surface-1));
   }
-  .chat-path__table th:nth-child(3),
-  .chat-path__table td:nth-child(3) {
-    width: 56px;
-    text-align: right;
+  .chat-flow__current:has(.chat-flow__approve:not(:empty)) .cv-n {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
   }
-  .chat-path__table td {
-    padding: var(--g-1) 0;
-    border-top: 1px solid var(--line);
-  }
-  .chat-path__cond {
-    display: block;
+  .chat-flow__approve .ri-approve,
+  .chat-flow__approve .d-split {
+    display: flex;
     width: 100%;
-    padding: 0;
-    overflow: hidden;
-    border: 0;
-    background: none;
-    color: var(--text);
-    font-family: var(--font-code);
-    font-size: inherit;
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  .chat-flow__approve .d-split__main,
+  .chat-flow__approve .ri-approve > .d-btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .chat-flow__exits {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--g-2);
+  }
+  .chat-flow__exits[data-count="2"] {
+    grid-template-columns: 1fr 1fr;
+  }
+  .chat-flow__exits[data-count="3"] {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+  /* The split: one line joining the exits' stubs. */
+  .chat-flow__exits[data-count="2"]::before,
+  .chat-flow__exits[data-count="3"]::before {
+    position: absolute;
+    top: 0;
+    height: 1px;
+    background: var(--line-strong);
+    content: "";
+  }
+  .chat-flow__exits[data-count="2"]::before {
+    right: 25%;
+    left: 25%;
+  }
+  .chat-flow__exits[data-count="3"]::before {
+    right: calc(100% / 6);
+    left: calc(100% / 6);
+  }
+  .chat-flow__exit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+  }
+  .chat-flow__stub {
+    flex: none;
+    width: 1px;
+    height: 10px;
+    background: var(--line-strong);
+  }
+  .chat-flow__stub--arrow {
+    position: relative;
+    margin-bottom: 4px;
+  }
+  .chat-flow__stub--arrow::after {
+    position: absolute;
+    bottom: -4px;
+    left: -4px;
+    border: 4px solid transparent;
+    border-top: 5px solid var(--line-strong);
+    border-bottom: 0;
+    content: "";
+  }
+  .chat-flow__cond {
+    max-width: 100%;
     cursor: pointer;
   }
-  .chat-path__cond:hover,
-  .chat-path__cond[aria-expanded="true"] {
-    text-decoration: underline;
+  .chat-flow__cond:hover {
+    color: var(--text);
   }
-  .chat-path__to {
+  /* The exits share the column's width, never overlapping (CORE-484). */
+  .chat-flow__exit .chat-path__pick,
+  .chat-flow__exit .cv-n {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .chat-flow__loop {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--g-1);
+    width: 100%;
+    height: 30px;
+    min-width: 0;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-ui);
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+  .chat-flow__loop:hover {
+    border-color: var(--text-3);
+    color: var(--text);
+  }
+  .chat-flow__loopname {
     overflow: hidden;
-    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .chat-flow__taken {
+    margin-top: var(--g-1);
+  }
+  .chat-flow .chat-path__detail {
+    margin-top: var(--g-2);
+  }
+  .chat-path__others {
+    padding: 0 var(--pad-x) var(--g-2);
   }
   .chat-path__detail {
     padding: var(--g-1) var(--g-2);
@@ -271,12 +436,6 @@
     font-size: var(--fs-xs, var(--fs-sm));
   }
   /* CORE-462: the gestures of the thread. */
-  .chat-page__approve {
-    display: flex;
-    flex: none;
-    justify-content: flex-end;
-    padding: var(--g-2) var(--pad-x) 0;
-  }
   .chat-working {
     display: flex;
     flex-direction: column;
@@ -318,32 +477,78 @@
     margin: 0;
     color: var(--color-st-failed);
   }
+  /*
+   * The one frame of a thing posed in the thread (CORE-482): a component or a
+   * live artifact, at the thread's width. Its header holds the kind, the
+   * caption, the file, « live », the time, the component's tools and Expand;
+   * what is inside draws no frame of its own.
+   */
   .chat-art {
-    max-width: 560px;
+    min-width: 0;
     overflow: hidden;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-pop);
+    background: var(--surface-0);
   }
   .chat-art__head {
     display: flex;
     align-items: center;
-    gap: var(--g-2);
-    padding: var(--g-1) var(--g-2);
+    gap: var(--g-3);
+    min-width: 0;
+    padding: var(--g-2) var(--g-4);
     border-bottom: 1px solid var(--line);
-    background: var(--surface-2);
+    background: var(--surface-1);
     font-size: var(--fs-sm);
   }
+  .chat-art__icon {
+    flex: none;
+    color: var(--text-2);
+  }
   .chat-art__name {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-art__file {
+    flex: 0 2 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .chat-art__sp {
     flex: 1;
   }
+  .chat-art__time {
+    flex: none;
+    color: var(--text-3);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
+  }
+  .chat-art__where {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--g-2);
+    min-width: 0;
+  }
+  .chat-art__tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--g-1);
+  }
+  .chat-art__tools:empty {
+    display: none;
+  }
   .chat-art__live {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: var(--g-1);
     color: var(--color-st-running);
@@ -359,13 +564,15 @@
   }
   .chat-art__body {
     position: relative;
+    min-width: 0;
+    font-size: var(--fs-sm);
+  }
+  .chat-art__body[data-cut] {
     max-height: 150px;
     overflow: hidden;
     padding: var(--g-2) var(--pad-x);
-    background: var(--surface-0);
-    font-size: var(--fs-sm);
   }
-  .chat-art__body::after {
+  .chat-art__body[data-cut]::after {
     position: absolute;
     right: 0;
     bottom: 0;
@@ -373,6 +580,35 @@
     height: 46px;
     background: linear-gradient(transparent, var(--surface-0));
     content: "";
+  }
+  .chat-art__body:not([data-cut]) > .artifact-markdown {
+    padding: 0;
+  }
+  /* Text and components mixed in a live artifact keep the frame's margin; a component alone fills it. */
+  .chat-art__mixed {
+    padding: var(--g-2) var(--pad-x);
+  }
+  /* What sits in a frame (the thread's, or the enlarged panel's header) draws no frame of its own: one frame only. */
+  .inj-table[data-framed],
+  .inj-chart[data-framed],
+  .inj-form[data-framed],
+  .inj-arch[data-framed] {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .inj-arch[data-framed][data-full] {
+    background: var(--surface-0);
+  }
+  /* Enlarged, a component takes the panel's width, not the 76 characters of a long read. */
+  .art__read:has([data-framed]) {
+    max-width: none;
+  }
+  .art [data-framed]:is(.inj-table, .inj-chart, .inj-form, .inj-arch) {
+    width: 100%;
   }
 
   /*
@@ -420,9 +656,17 @@
     .chat-page__only-phone {
       display: inline-flex;
     }
-    .chat-page__status,
-    .chat-page__hint {
+    .chat-page__hint,
+    .chat-page__crumb-pipe,
+    .chat-page__crumb-chev,
+    .chat-page__crumb-iter {
       display: none;
+    }
+    .chat-page__head {
+      height: auto;
+      min-height: 52px;
+      padding: 0 var(--g-1);
+      gap: 0;
     }
     .chat-page__head .d-icon,
     .chat-drawer__bar .d-icon {
@@ -433,7 +677,8 @@
     .chat-page__head > button:not(.d-icon) {
       min-height: 44px;
     }
-    .chat-page__approve button,
+    .chat-page__head .ri-approve .d-btn,
+    .chat-flow__approve button,
     .chat-working .d-icon,
     .chat-page .ri-cv__briefline {
       min-width: 44px;
@@ -442,21 +687,13 @@
     .chat-page .ri-cv__briefline {
       min-width: 0;
     }
-    .chat-path__cond {
-      overflow: visible;
-      text-overflow: clip;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .chat-page .ri-chip,
     .chat-page .inj-form button,
     .chat-page .inj-form select,
     .chat-page .inj-form input:not([type="checkbox"]):not([type="radio"]),
     .chat-page .ri-reply button,
     .chat-page .chat-art button,
-    .chat-page__approve button,
-    .chat-drawer .lp-row,
-    .chat-path__cond {
+    .chat-flow__approve button,
+    .chat-drawer .lp-row {
       min-height: 44px;
     }
     .chat-page .inj-form .d-check { min-height: 44px; }
@@ -464,6 +701,74 @@
     .chat-page .inj-form select,
     .chat-page .inj-form input:not([type="checkbox"]):not([type="radio"]) {
       font-size: var(--fs-xl);
+    }
+
+    /*
+     * CORE-484: the icons of the head and of the drawers' bars sit centred in
+     * targets of one size, 44px square, Approve's check included.
+     */
+    .chat-page__head .d-icon,
+    .chat-page__head .ri-approve .d-btn,
+    .chat-drawer__bar .d-icon,
+    .chat-page__runs .sh-left-head .d-icon {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0;
+    }
+    .chat-page__head .ri-approve .d-split {
+      flex: none;
+    }
+    .chat-page__head .chat-page__crumb {
+      padding-left: var(--g-2);
+    }
+    /* The Runs drawer's bar says « Runs » already; its list keeps its tabs and tools, at the thumb's size. */
+    .chat-page__runs .sh-left-head {
+      height: auto;
+      min-height: 52px;
+    }
+    .chat-page__runs .sh-left-head__title {
+      display: none;
+    }
+    .chat-page__runs .sh-left-head__acts {
+      margin-left: auto;
+    }
+    .chat-flow__approve button {
+      min-height: 44px;
+    }
+    /* A component takes the thread's width; its tools are thumb targets. */
+    .chat-page .chat-art {
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .chat-page .chat-art__head {
+      flex-wrap: nowrap;
+      gap: var(--g-2);
+      padding: var(--g-1) var(--g-1) var(--g-1) var(--pad-x);
+    }
+    /* Enlarged, the file and the time of the write take a line of their own under the caption. */
+    .art__head:has(.chat-art__expanded) {
+      height: auto;
+      min-height: var(--h-bar);
+      padding-block: var(--g-1);
+    }
+    .chat-art__expanded {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .chat-art__expanded .chat-art__where {
+      flex-basis: 100%;
+    }
+    .chat-art__tools .d-icon,
+    .chat-art__head > .d-icon {
+      width: 44px;
+      height: 44px;
     }
   }
 }
@@ -483,22 +788,25 @@
   .chat-node__sep {
     display: flex;
     align-items: center;
-    gap: var(--g-2);
-    padding: var(--g-1) 0;
+    align-self: flex-start;
+    gap: var(--g-1);
+    padding: var(--g-1) 0 0;
     border: 0;
-    border-bottom: 1px solid color-mix(in oklab, var(--node-tone) 45%, var(--line));
     background: none;
     color: var(--text-2);
     font-size: var(--fs-xs);
     cursor: pointer;
     text-align: left;
   }
-  .chat-node__sep:hover { color: var(--text); }
-  .chat-node__name { color: var(--text); font-weight: 600; }
-  .chat-node__state { margin-left: auto; color: var(--text-3); }
-  .chat-node .ri-cv__msg[data-from="agent"] {
-    background: color-mix(in oklab, var(--node-tone) 22%, transparent);
+  .chat-node__sep:hover .chat-node__name { text-decoration: underline; }
+  .chat-node__dot {
+    flex: none;
+    width: var(--g-4);
+    height: var(--g-4);
+    border-radius: var(--radius-ui);
+    background: var(--node-tone);
   }
+  .chat-node__name { color: var(--text); font-weight: 600; }
 
   .chat-recipient {
     display: flex;
@@ -523,9 +831,203 @@
   }
 }
 
-/* Unlayered on purpose: `.ri-cv__msg` sets its border outside any layer, which
- * would beat the same rule inside `@layer components`. */
+/*
+ * The bubbles of the thread (CORE-482): the agent's neutral on the left, a
+ * person's tinted primary on the right, another node's tinted by its colour.
+ * Unlayered on purpose: `.ri-cv__msg` is set outside any layer, which would
+ * beat the same rule inside `@layer components`.
+ */
+.chat-page .ri-cv__msg {
+  max-width: 85%;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pop);
+}
+.chat-page .ri-cv__msg[data-from="agent"] {
+  background: var(--surface-2);
+}
+.chat-page .ri-cv__msg[data-from="human"] {
+  border-color: color-mix(in oklab, var(--primary) 45%, var(--line));
+  background: color-mix(in oklab, var(--primary) 18%, var(--surface-0));
+}
+.chat-page .ri-cv__act,
+.chat-page .ri-cv__brief {
+  border: 0;
+}
 .chat-node .ri-cv__msg[data-from="agent"] {
-  border-color: color-mix(in oklab, var(--node-tone) 55%, var(--line));
-  border-inline-start: 3px solid var(--node-tone);
+  background: color-mix(in oklab, var(--node-tone) 20%, var(--surface-0));
+}
+/* Its actions carry its colour too: they read as that node's, not the current one's. */
+.chat-node .ri-cv__act {
+  border-left: 2px solid var(--node-tone);
+  border-radius: 0;
+}
+
+/* Unlayered too, for the same reason: they refine rules of `inspector.css`. */
+/* The thread's roles (CORE-482): tool calls and PDO's brief read as quiet lines. */
+.chat-page .ri-cv__actline,
+.chat-page .ri-cv__briefline {
+  gap: var(--g-2);
+  padding: var(--g-1) var(--g-2);
+  font-size: var(--fs-xs);
+}
+.chat-page .ri-cv__actlead {
+  flex: none;
+  color: var(--text-2);
+}
+.chat-page .ri-cv__actsum {
+  color: var(--text-3);
+  font-family: var(--font-code);
+}
+.chat-page .ri-cv__actline > svg:last-child {
+  margin-left: auto;
+}
+
+/* The Réponse as one line (CORE-482): recipient, a field that grows, the send icon. Mode Chat only. */
+.chat-page .ri-reply[data-line] .ri-reply__row {
+  align-items: flex-end;
+  gap: var(--g-2);
+}
+.chat-page .ri-reply[data-line] .chat-recipient {
+  padding: 0;
+  align-self: flex-end;
+  min-height: var(--h-control);
+}
+.chat-page .ri-reply[data-line] .ri-reply__input {
+  min-height: var(--h-control);
+  resize: none;
+  overflow-y: auto;
+}
+.chat-page .ri-reply .ri-reply__send {
+  flex: none;
+  width: var(--h-control);
+  height: var(--h-control);
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+.chat-page .ri-reply .ri-reply__send:hover {
+  background: var(--primary-hi);
+}
+.chat-page .ri-reply .ri-reply__send[aria-disabled="true"] {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.chat-page .ri-reply__proposes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-1);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+/*
+ * The Réponse on a phone (CORE-484): one line, a 44px field and send, 36px
+ * proposed answers. The answers of a single choice stay on one line beside
+ * « proposes », each on one line, and scroll sideways when they overflow (a
+ * multiple choice keeps its Send in sight: it wraps). Unlayered, as the line's
+ * rules above it.
+ */
+@media (max-width: 768px) {
+  .chat-page .ri-reply .ri-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+  }
+  .chat-page .ri-reply__options:not([data-multi]) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .chat-page .ri-reply__options:not([data-multi]) > * {
+    flex: none;
+    white-space: nowrap;
+  }
+  .chat-page .ri-reply__options:not([data-multi]) .ri-chip {
+    padding-inline: var(--g-2);
+  }
+  .chat-page .ri-reply__options:not([data-multi]) .ri-chip:focus-visible {
+    outline-offset: -2px;
+  }
+  .chat-page .ri-reply[data-line] .ri-reply__input {
+    min-height: 44px;
+  }
+  .chat-page .ri-reply .ri-reply__send {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/*
+ * The last thumb targets of a phone (CORE-484), unlayered: the Files of the Path
+ * drawer (their tools always shown, no hover on a touch screen; Current / All),
+ * an enlarged panel's own buttons (Close, whatever it shows), and the diagram's
+ * full screen, whose exit is the only way out without Escape. The panel and the
+ * full screen sit outside `.chat-page`: they are scoped to a page that shows it.
+ */
+@media (max-width: 768px) {
+  .chat-page__path .ri-port__tools {
+    opacity: 1;
+  }
+  .chat-page__path .ri-port__tools :is(.d-icon, a, button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  body:has(.chat-page) :is(.art__head .d-icon, .inj-arch[data-full] .inj-arch__tools .d-icon) {
+    width: 44px;
+    height: 44px;
+  }
+  .chat-page__path .chat-files .d-seg {
+    height: 44px;
+  }
+  .chat-page__path .chat-files .d-seg__btn {
+    justify-content: center;
+    min-width: 44px;
+  }
+  /* Inputs / Outputs fold from a 44px head; a node's card and a loop back open at 44px. */
+  .chat-page__path .d-sec__head {
+    height: 44px;
+  }
+  /* The head alone fills 44px: the card's borders snap to device pixels under the phone's zoom. */
+  .chat-page__path .cv-n[data-compact] .cv-n__head {
+    height: 44px;
+  }
+  /* A file's row holds its 44px tools, which would else reach into the heads around it. */
+  .chat-page__path .ri-port__line {
+    height: auto;
+    min-height: 44px;
+  }
+  /* A file's name opens it too: a 44px target, however short the name. */
+  .chat-page__path button.ri-port__name {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* The row's path gives way to the 44px name and tools: the row keeps to the drawer's width. */
+  .chat-page__path .ri-port__where {
+    min-width: 0;
+  }
+  .chat-page__path .chat-flow__loop {
+    height: 44px;
+  }
+  /*
+   * An exit's condition keeps its 16px pill inside a 44px target: the frame moves in, the
+   * transparent band overlaps the connector lines (they let taps through), the corners stay round.
+   */
+  .chat-page__path .chat-flow__cond {
+    height: 44px;
+    min-width: 44px;
+    text-align: center;
+    margin-block: -14px;
+    border-width: 15px 1px;
+    border-color: transparent;
+    border-radius: var(--radius-ui) / calc(var(--radius-ui) + 15px);
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .chat-page__path .chat-flow__stub {
+    pointer-events: none;
+  }
+  .chat-page__path .chat-flow__cond[data-selected] {
+    box-shadow: inset 0 0 0 1px var(--selected-edge);
+  }
 }

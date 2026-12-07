@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { SendHorizontal } from "lucide-react";
-import { Button, TextArea, usePending } from "../../../../shared/ui/kit";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { MessageSquareQuote, SendHorizontal } from "lucide-react";
+import { Button, IconButton, TextArea, usePending } from "../../../../shared/ui/kit";
 import { ApiError, apiErrorMessage } from "../../../../shared/http/client";
 import { replyToNode } from "../../../../session/api/sessions";
 import { withPrefill } from "../../../model/askAbout";
@@ -9,6 +9,7 @@ import {
   pickedReply,
   replyStatus,
   sendPickedLabel,
+  sendsReply,
   type ProposedAnswers,
   type ReplyOutcome,
 } from "../../../model/reply";
@@ -27,7 +28,22 @@ interface ReplyBoxProps {
    * once, unsent, and takes the focus. Mode Chat only.
    */
   prefill?: { id: number; text: string } | null;
+  /**
+   * The Mode Chat's line (CORE-482): `leading` (the recipient) then a field
+   * that grows with the text and the send icon. Enter sends, Shift+Enter is a
+   * line break; a proposed answer fills the field instead of sending, under
+   * « `name` proposes ».
+   */
+  line?: { name: string; leading?: ReactNode };
+  /**
+   * A Réponse leaves, before the daemon answers (the Mode Chat brings its thread back to the
+   * bottom and waits for the bubble, CORE-484: the Transcript may have it before the answer).
+   */
+  onSend?: () => void;
 }
+
+/** How many lines the line's field grows to before it scrolls. */
+const LINE_MAX_ROWS = 6;
 
 /** Why Send is greyed while the box is empty (ADR-0099). */
 export const REPLY_EMPTY_REASON = "Write a message first";
@@ -36,7 +52,7 @@ export const REPLY_EMPTY_REASON = "Write a message first";
  * The Réponse (CONTEXT.md, CORE-365), at the foot of a node's session zone,
  * under both the Conversation and the Terminal: what is written here is pasted
  * and submitted into the agent's session as the user's message. Ctrl/⌘+Enter
- * sends, Enter is a line break. Open to a spectator of the terminal — it takes
+ * sends, Enter is a line break (in the Mode Chat's `line`, Enter sends). Open to a spectator of the terminal — it takes
  * no control. A refusal reads under the box, in the daemon's words.
  *
  * The answers the agent proposed with its wait (`pdo wait-user --option`,
@@ -44,7 +60,7 @@ export const REPLY_EMPTY_REASON = "Write a message first";
  * Réponse; with `--multi`, the chips are checked, then « Send N selected »
  * sends them joined. The box stays free for any other answer.
  */
-export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, prefill }: ReplyBoxProps) {
+export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, prefill, line, onSend }: ReplyBoxProps) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const [prefilled, setPrefilled] = useState(prefill?.id);
@@ -76,6 +92,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
   /** Send `message`; `fromBox`: the box's own text, cleared once sent. */
   const send = async (message: string, fromBox: boolean) => {
     if (message.trim() === "" || pending) return;
+    onSend?.();
     try {
       const replied = await run(() => replyToNode(runId, nodeId, iter, message));
       if (!replied) return;
@@ -94,10 +111,30 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    if (sendsReply({ ...e, isComposing: e.nativeEvent.isComposing === true }, !!line)) {
       e.preventDefault();
       void send(text, true);
     }
+  };
+
+  // The line's field grows with its text, up to LINE_MAX_ROWS lines, then scrolls.
+  const isLine = !!line;
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!isLine || !el) return;
+    el.style.height = "auto";
+    const cs = getComputedStyle(el);
+    const px = (v: string) => parseFloat(v) || 0;
+    const border = px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+    const max = (px(cs.lineHeight) || 20) * LINE_MAX_ROWS + px(cs.paddingTop) + px(cs.paddingBottom) + border;
+    el.style.height = `${Math.min(el.scrollHeight + border, max)}px`;
+  }, [text, isLine]);
+
+  /** A proposed answer in the line fills the field, unsent, and takes the focus. */
+  const fill = (option: string) => {
+    setText(option);
+    if (outcome.kind !== "idle") setOutcome({ kind: "idle" });
+    input.current?.focus();
   };
 
   const toggle = (option: string) => {
@@ -110,9 +147,21 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
 
   const status = replyStatus(outcome);
   return (
-    <div className="ri-reply" data-awaiting={awaiting ? "" : undefined} data-testid="reply-box">
+    <div className="ri-reply" data-awaiting={awaiting ? "" : undefined} data-line={line ? "" : undefined} data-testid="reply-box">
       {proposed && options.length > 0 && (
-        <div className="ri-reply__options" role="group" aria-label="Proposed answers" data-testid="reply-options">
+        <div
+          className="ri-reply__options"
+          role="group"
+          aria-label="Proposed answers"
+          data-multi={proposed.multi ? "" : undefined}
+          data-testid="reply-options"
+        >
+          {line && (
+            <span className="ri-reply__proposes">
+              <MessageSquareQuote size={14} strokeWidth={1.5} aria-hidden />
+              {line.name} proposes
+            </span>
+          )}
           {options.map((option, o) => (
             <button
               key={option}
@@ -121,7 +170,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
               role={proposed.multi ? "checkbox" : undefined}
               aria-checked={proposed.multi ? picked.has(option) : undefined}
               disabled={pending}
-              onClick={() => (proposed.multi ? toggle(option) : void send(option, false))}
+              onClick={() => (proposed.multi ? toggle(option) : line ? fill(option) : void send(option, false))}
               data-testid={`reply-option-${o}`}
             >
               <span className="ri-chip__label">{option}</span>
@@ -141,12 +190,15 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
         </div>
       )}
       <div className="ri-reply__row">
+        {line?.leading}
         <TextArea
           ref={input}
           className="ri-reply__input"
-          rows={awaiting ? 3 : 2}
+          rows={line ? 1 : awaiting ? 3 : 2}
           value={text}
-          placeholder={awaiting ? "Answer the agent…" : "Message the agent…"}
+          placeholder={
+            line ? `${awaiting ? "Answer" : "Message"} ${line.name}…` : awaiting ? "Answer the agent…" : "Message the agent…"
+          }
           aria-label="Reply to the agent"
           onChange={(e) => {
             setText(e.target.value);
@@ -155,16 +207,28 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
           onKeyDown={onKeyDown}
           data-testid="reply-input"
         />
-        <Button
-          icon={SendHorizontal}
-          tone={awaiting && !empty ? "primary" : "default"}
-          disabledReason={empty ? REPLY_EMPTY_REASON : undefined}
-          pending={pending ? "Sending…" : false}
-          onClick={() => void send(text, true)}
-          data-testid="reply-send"
-        >
-          Send
-        </Button>
+        {line ? (
+          <IconButton
+            icon={SendHorizontal}
+            label={pending ? "Sending…" : "Send"}
+            kbd="Enter"
+            className="ri-reply__send"
+            disabledReason={empty ? REPLY_EMPTY_REASON : pending ? "Sending…" : undefined}
+            onClick={() => void send(text, true)}
+            data-testid="reply-send"
+          />
+        ) : (
+          <Button
+            icon={SendHorizontal}
+            tone={awaiting && !empty ? "primary" : "default"}
+            disabledReason={empty ? REPLY_EMPTY_REASON : undefined}
+            pending={pending ? "Sending…" : false}
+            onClick={() => void send(text, true)}
+            data-testid="reply-send"
+          >
+            Send
+          </Button>
+        )}
       </div>
       {status && (
         <p

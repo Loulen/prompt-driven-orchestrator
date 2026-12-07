@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formErrors, formReplyText, type FormField } from "./formReply";
+import { formErrors, formReplyText, formReplyValues, type FormField } from "./formReply";
 
 const fields: FormField[] = [
   { kind: "choice", name: "env", label: "Environment", options: ["staging", "prod"], multiple: false, required: true },
@@ -47,5 +47,29 @@ describe("formErrors", () => {
     ];
     expect(Object.keys(formErrors(req, { ok: false, who: "  ", m: [] })).sort()).toEqual(["m", "ok", "who"]);
     expect(formErrors(req, { ok: true, who: "me", m: ["a"] })).toEqual({});
+  });
+});
+
+describe("formReplyValues (CORE-482)", () => {
+  it("reads back the values a Réponse sent, the comment apart", () => {
+    const text = formReplyText(fields, { env: "prod", migration: true, regions: ["eu", "us"], ticket: "T-1" }, "after 18:00");
+    expect(formReplyValues(fields, text)).toEqual({
+      values: { env: "prod", migration: true, regions: ["eu", "us"], ticket: "T-1" },
+      comment: "after 18:00",
+    });
+  });
+  it("keeps a value holding the separator whole", () => {
+    expect(formReplyValues(fields, "Form reply: migration: no · ticket: a · b")?.values).toEqual({ ticket: "a · b", migration: false });
+  });
+  it("reads nothing from another message", () => {
+    expect(formReplyValues(fields, "hello")).toBeNull();
+  });
+  it("reads nothing from the Réponse of another form, though a field name is shared", () => {
+    expect(formReplyValues(fields, "Form reply: env: prod · region: eu")).toBeNull();
+    expect(formReplyValues(fields.slice(0, 1), "Form reply: env: prod · migration: yes")).toBeNull();
+  });
+  it("reads nothing it could not send back the same (a field named like the comment)", () => {
+    const own: FormField[] = [{ kind: "text", name: "comment", label: "Comment", required: false }];
+    expect(formReplyValues(own, "Form reply: comment: a · comment: b")).toBeNull();
   });
 });

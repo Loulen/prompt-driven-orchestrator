@@ -230,7 +230,9 @@ export function layoutArchitecture(spec: ArchSpec): ArchLayout {
 
   // Labels: along each curve, the first spot whose text box clears every node and earlier label.
   const taken: Box[] = [];
-  const placedEdges = edges.map((e): PlacedEdge => {
+  // Every point a curve or a label reaches, for the drawing's bounds.
+  const reach: { x: number; y: number }[] = [];
+  const drawn = edges.map((e) => {
     const a = abs.get(e.from)!;
     const b = abs.get(e.to)!;
     const [p, q, horizontal] = anchors(a, b);
@@ -278,23 +280,37 @@ export function layoutArchitecture(spec: ArchSpec): ArchLayout {
         return [...placedNodes, ...taken].reduce((sum, o) => sum + area(bx, o), 0);
       };
       const c = spots.find((s) => cost(s) === 0) ?? spots.reduce((best, s) => (cost(s) < cost(best) ? s : best), spots[0]);
-      taken.push(boxAt(c));
-      label = { x: r(c.x), y: r(c.y - 6) };
+      const lb = boxAt(c);
+      taken.push(lb);
+      label = { x: c.x, y: c.y - 6 };
+      reach.push({ x: lb.x, y: lb.y }, { x: lb.x + lb.w, y: lb.y + lb.h });
     }
-    return {
-      spec: e,
-      kind: e.kind ?? "call",
-      path: `M${r(p.x)},${r(p.y)} C${r(c1.x)},${r(c1.y)} ${r(c2.x)},${r(c2.y)} ${r(q.x)},${r(q.y)}`,
-      label,
-    };
+    for (let i = 0; i <= 40; i++) reach.push(at(i / 40));
+    return { spec: e, kind: e.kind ?? "call", pts: [p, c1, c2, q], label };
   });
 
+  // The drawing holds every box and every curve: an edge bent around a node
+  // (a return edge, often) may pass left of or above the boxes; all shifts so
+  // it stays inside.
   const all = [...placedNodes, ...placedGroups];
+  const x0 = Math.min(0, ...reach.map((pt) => pt.x - MARGIN));
+  const y0 = Math.min(0, ...reach.map((pt) => pt.y - MARGIN));
+  const x1 = Math.max(0, ...all.map((b) => b.x + b.w + MARGIN), ...reach.map((pt) => pt.x + MARGIN));
+  const y1 = Math.max(0, ...all.map((b) => b.y + b.h + MARGIN), ...reach.map((pt) => pt.y + MARGIN));
+  const dx = -x0;
+  const dy = -y0;
+  const pt = (v: { x: number; y: number }) => `${r(v.x + dx)},${r(v.y + dy)}`;
+  const placedEdges = drawn.map(({ spec: e, kind, pts: [p, c1, c2, q], label }): PlacedEdge => ({
+    spec: e,
+    kind,
+    path: `M${pt(p)} C${pt(c1)} ${pt(c2)} ${pt(q)}`,
+    label: label && { x: r(label.x + dx), y: r(label.y + dy) },
+  }));
   return {
-    width: Math.max(0, ...all.map((b) => b.x + b.w)) + MARGIN,
-    height: Math.max(0, ...all.map((b) => b.y + b.h)) + MARGIN,
-    nodes: placedNodes,
-    groups: placedGroups,
+    width: x1 - x0,
+    height: y1 - y0,
+    nodes: placedNodes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy })),
+    groups: placedGroups.map((g) => ({ ...g, x: g.x + dx, y: g.y + dy })),
     edges: placedEdges,
   };
 }

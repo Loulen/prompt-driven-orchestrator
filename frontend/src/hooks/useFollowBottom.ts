@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useRef } from "react";
+import { isAtBottom } from "./usePinToBottom";
+
+/** The room kept above a line `reveal` brings into view, in px. */
+const REVEAL_MARGIN = 8;
+/** How far under the hook's own scroll its event may read, snapped to device pixels, in px. */
+const SNAP = 1;
+
+/**
+ * Keeps a thread at its bottom while its reader is there (CORE-484): what
+ * arrives, a component that grows once drawn, a pane that shrinks (a phone's
+ * keyboard opening) all leave the reader on the latest line. A reader who
+ * scrolled up stays where they are. `follow` brings the reader back down and
+ * keeps them there (after sending a Réponse); `reveal` brings a line into
+ * view, at the bottom if it fits there, else at the top (the person's own
+ * bubble, with what follows it under).
+ *
+ * Unlike `usePinToEnd`, a resize does not drop a reader at the bottom: the pane
+ * shrinking under them is not them scrolling away. Nor does the event of a
+ * scroll the hook made: it lands a frame later, maybe after a component grew,
+ * so it measures the pane short of a bottom the reader never left. Only a
+ * scroll above the place the hook put them is the reader's. `scrollTo` places
+ * the reader the same way. The hook lives as long as its thread (the thread is
+ * keyed by node and iteration).
+ */
+export function useFollowBottom(
+  scrollRef: React.RefObject<HTMLElement | null>,
+  contentRef: React.RefObject<HTMLElement | null>,
+  /** Called on each resize of the pane or its content, after the hook followed it. */
+  onResize?: () => void,
+) {
+  const followingRef = useRef(true);
+  // Where the hook's own last scroll left the reader, as the pane clamped it; null once they scrolled.
+  const placedRef = useRef<number | null>(null);
+
+  const scrollTo = useCallback(
+    (top: number) => {
+      const el = scrollRef.current;
+      if (!el) return;
+      el.scrollTop = top;
+      placedRef.current = el.scrollTop;
+    },
+    [scrollRef],
+  );
+
+  const toBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (el) scrollTo(el.scrollHeight);
+  }, [scrollRef, scrollTo]);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (isAtBottom(el)) followingRef.current = true;
+    else if (placedRef.current === null || el.scrollTop < placedRef.current - SNAP) {
+      followingRef.current = false;
+      placedRef.current = null;
+    }
+  }, [scrollRef]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (followingRef.current) toBottom();
+      onResize?.();
+    });
+    observer.observe(el);
+    if (contentRef.current) observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, [scrollRef, contentRef, toBottom, onResize]);
+
+  const follow = useCallback(() => {
+    followingRef.current = true;
+    toBottom();
+  }, [toBottom]);
+
+  const reveal = useCallback(
+    (target: HTMLElement) => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const top = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - REVEAL_MARGIN;
+      scrollTo(Math.max(0, Math.min(el.scrollHeight - el.clientHeight, top)));
+      followingRef.current = isAtBottom(el);
+    },
+    [scrollRef, scrollTo],
+  );
+
+  return { followingRef, handleScroll, follow, reveal, scrollTo };
+}

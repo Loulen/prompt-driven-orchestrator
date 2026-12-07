@@ -60,6 +60,48 @@ describe("useFollowBottom", () => {
     expect(result.current.followingRef.current).toBe(true);
   });
 
+  it("keeps following when a component grew between its scroll to the bottom and that scroll's event", () => {
+    const { el, result } = setup(1000, 800, 200);
+    act(() => result.current.follow());
+    // The scroll event lands after a component grew: the pane measures 400 px above the bottom.
+    Object.defineProperty(el, "scrollHeight", { value: 1400 });
+    act(() => result.current.handleScroll());
+    expect(result.current.followingRef.current).toBe(true);
+    act(() => resized?.());
+    expect(el.scrollTop).toBe(1400);
+  });
+
+  it("stops following when the reader scrolls up from where it put them", () => {
+    const { el, result } = setup(1000, 800, 200);
+    act(() => result.current.follow());
+    el.scrollTop = 600;
+    act(() => result.current.handleScroll());
+    expect(result.current.followingRef.current).toBe(false);
+    el.scrollTop = 700;
+    act(() => result.current.handleScroll());
+    expect(result.current.followingRef.current).toBe(false);
+  });
+
+  it("scrollTo places the reader and counts as its own scroll", () => {
+    const { el, result } = setup(1000, 800, 200);
+    act(() => result.current.scrollTo(500));
+    expect(el.scrollTop).toBe(500);
+    act(() => result.current.handleScroll());
+    expect(result.current.followingRef.current).toBe(true);
+    el.scrollTop = 400;
+    act(() => result.current.handleScroll());
+    expect(result.current.followingRef.current).toBe(false);
+  });
+
+  it("reads its own scroll's event snapped a fraction of a pixel lower as its own", () => {
+    const { el, result } = setup(1000, 800, 200);
+    act(() => result.current.follow());
+    Object.defineProperty(el, "scrollHeight", { value: 1400 });
+    el.scrollTop = 999.67; // follow left it at 1000 (this pane does not clamp)
+    act(() => result.current.handleScroll());
+    expect(result.current.followingRef.current).toBe(true);
+  });
+
   it("leaves a reader who scrolled up where they are", () => {
     const { el, result } = setup(1000, 300, 200);
     act(() => result.current.handleScroll());

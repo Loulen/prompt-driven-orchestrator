@@ -149,7 +149,13 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
   return (
     <div className="ri-reply" data-awaiting={awaiting ? "" : undefined} data-line={line ? "" : undefined} data-testid="reply-box">
       {proposed && options.length > 0 && (
-        <div className="ri-reply__options" role="group" aria-label="Proposed answers" data-testid="reply-options">
+        <div
+          className="ri-reply__options"
+          role="group"
+          aria-label="Proposed answers"
+          data-multi={proposed.multi ? "" : undefined}
+          data-testid="reply-options"
+        >
           {line && (
             <span className="ri-reply__proposes">
               <MessageSquareQuote size={14} strokeWidth={1.5} aria-hidden />

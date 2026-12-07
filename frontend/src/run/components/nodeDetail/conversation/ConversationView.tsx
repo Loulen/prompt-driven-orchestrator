@@ -100,7 +100,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
   const onResize = useCallback(() => {
     if (scrollRef.current) lastHeight.current = scrollRef.current.scrollHeight;
   }, []);
-  const { followingRef, handleScroll, follow, reveal } = useFollowBottom(scrollRef, listRef, onResize);
+  const { followingRef, handleScroll, follow, reveal, scrollTo } = useFollowBottom(scrollRef, listRef, onResize);
   const older = olderRemaining(view);
   const items = useMemo(() => threadItems(view.entries, older === 0), [view.entries, older]);
   const feeds = parallel?.feeds;
@@ -143,11 +143,11 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
     const prepended = lastFirst.current !== undefined && first !== undefined && first < lastFirst.current;
     const after = revealAfter.current;
     const bubble = after === null ? undefined : ownBubbles(listRef.current).find((b) => b.entry > after);
-    if (prepended) el.scrollTop += el.scrollHeight - lastHeight.current;
+    if (prepended) scrollTo(el.scrollTop + el.scrollHeight - lastHeight.current);
     else if (bubble) {
       revealAfter.current = null;
       reveal(bubble.el);
-    } else if (followingRef.current) el.scrollTop = el.scrollHeight;
+    } else if (followingRef.current) scrollTo(el.scrollHeight);
     lastFirst.current = first;
     lastHeight.current = el.scrollHeight;
   });

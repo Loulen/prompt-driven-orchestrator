@@ -923,13 +923,31 @@
 
 /*
  * The Réponse on a phone (CORE-484): one line, a 44px field and send, 36px
- * proposed answers. Unlayered, as the line's rules above it.
+ * proposed answers. The answers of a single choice stay on one line beside
+ * « proposes », each on one line, and scroll sideways when they overflow (a
+ * multiple choice keeps its Send in sight: it wraps). Unlayered, as the line's
+ * rules above it.
  */
 @media (max-width: 768px) {
   .chat-page .ri-reply .ri-chip {
     display: inline-flex;
     align-items: center;
     min-height: 36px;
+  }
+  .chat-page .ri-reply__options:not([data-multi]) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .chat-page .ri-reply__options:not([data-multi]) > * {
+    flex: none;
+    white-space: nowrap;
+  }
+  .chat-page .ri-reply__options:not([data-multi]) .ri-chip {
+    padding-inline: var(--g-2);
+  }
+  .chat-page .ri-reply__options:not([data-multi]) .ri-chip:focus-visible {
+    outline-offset: -2px;
   }
   .chat-page .ri-reply[data-line] .ri-reply__input {
     min-height: 44px;
@@ -965,5 +983,40 @@
   .chat-page__path .chat-files .d-seg__btn {
     justify-content: center;
     min-width: 44px;
+  }
+  /* Inputs / Outputs fold from a 44px head; a node's card and a loop back open at 44px. */
+  .chat-page__path .d-sec__head {
+    height: 44px;
+  }
+  /* The head alone fills 44px: the card's borders snap to device pixels under the phone's zoom. */
+  .chat-page__path .cv-n[data-compact] .cv-n__head {
+    height: 44px;
+  }
+  /* A file's row holds its 44px tools, which would else reach into the heads around it. */
+  .chat-page__path .ri-port__line {
+    height: auto;
+    min-height: 44px;
+  }
+  .chat-page__path .chat-flow__loop {
+    height: 44px;
+  }
+  /*
+   * An exit's condition keeps its 16px pill inside a 44px target: the frame moves in, the
+   * transparent band overlaps the connector lines (they let taps through), the corners stay round.
+   */
+  .chat-page__path .chat-flow__cond {
+    height: 44px;
+    margin-block: -14px;
+    border-width: 15px 1px;
+    border-color: transparent;
+    border-radius: var(--radius-ui) / calc(var(--radius-ui) + 15px);
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .chat-page__path .chat-flow__stub {
+    pointer-events: none;
+  }
+  .chat-page__path .chat-flow__cond[data-selected] {
+    box-shadow: inset 0 0 0 1px var(--selected-edge);
   }
 }

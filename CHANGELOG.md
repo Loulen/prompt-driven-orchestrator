@@ -27,7 +27,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `2/5`, never another loop's), from the loop's first lap on.
   The Path's exits no longer overlap when two share the column. The Files of the Path drawer, the
   enlarged panel's Close and the diagram's full-screen exit are 44 px targets too, the Files'
-  tools shown without hover; enlarged, a diagram fits the panel's width.
+  tools shown without hover; enlarged, a diagram fits the panel's width. So are the Path drawer's
+  Inputs and Outputs heads, its node cards, loop cards and exit conditions, and a file's row. The
+  proposed answers of a single choice stay on one line beside "proposes", scrolling sideways when
+  they overflow. A thread opens at its bottom even when a component grows once drawn.
   The thread stays on its latest line while components draw and the on-screen keyboard opens; a
   sent reply brings it back down, then the person's bubble into view.
 - Mode Chat's thread reads at a glance: the agent speaks in neutral bubbles on the left, the

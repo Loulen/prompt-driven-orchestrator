@@ -13,7 +13,7 @@ use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 
-use crate::PipelineNode;
+use crate::{NodeModel, PipelineNode};
 
 /// The Agent a Run names at its creation, as `POST /runs` takes it
 /// (`agent_choice`, tagged by `mode`): a named agentic profile, or a
@@ -134,6 +134,11 @@ pub struct PipelineHarnesses {
     /// ([`AssignmentRequest::harness_nodes`](crate::AssignmentRequest::harness_nodes)).
     #[serde(default)]
     pub harness_nodes: BTreeMap<String, Vec<PipelineNode>>,
+    /// The harness and the model each agent node would launch (API 0.52), in
+    /// pipeline order, the nodes on `harness` included
+    /// ([`AssignmentRequest::node_models`](crate::AssignmentRequest::node_models)).
+    #[serde(default)]
+    pub node_models: Vec<NodeModel>,
 }
 
 impl PipelineHarnesses {
@@ -144,7 +149,15 @@ impl PipelineHarnesses {
             harnesses: vec![harness.clone()],
             harness,
             harness_nodes: BTreeMap::new(),
+            node_models: Vec::new(),
         }
+    }
+
+    /// The same Run, with `node_model` among the agent nodes it would launch
+    /// (added after the others).
+    pub fn with_node_model(mut self, node_model: NodeModel) -> Self {
+        self.node_models.push(node_model);
+        self
     }
 
     /// The same Run, `node` running on `other`, a harness that is not its
@@ -247,6 +260,23 @@ mod tests {
         assert_eq!(read.harness_nodes["opencode"][0].label(), "Bee");
         let same = read.clone().with_node_on("claude", PipelineNode::new("d"));
         assert_eq!(same, read, "a node on the Run's own harness is not listed");
+    }
+
+    #[test]
+    fn the_models_of_a_pipeline_keep_the_order_and_the_absence_of_a_model() {
+        let read = PipelineHarnesses::new("pi")
+            .with_node_model(NodeModel::new(PipelineNode::new("a"), "pi").on_model("p/one"))
+            .with_node_model(NodeModel::new(PipelineNode::new("b"), "opencode"));
+        let models: Vec<Option<&str>> = read
+            .node_models
+            .iter()
+            .map(|n| n.model.as_deref())
+            .collect();
+        assert_eq!(models, [Some("p/one"), None]);
+        let older: PipelineHarnesses =
+            serde_json::from_value(serde_json::json!({ "harness": "pi", "harnesses": ["pi"] }))
+                .unwrap();
+        assert!(older.node_models.is_empty());
     }
 
     #[test]

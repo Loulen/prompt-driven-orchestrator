@@ -14,6 +14,15 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- An extension that decides where a Run runs reads the model of each agent node of its pipeline,
+  with its harness: `AssignmentRequest::node_models` and `PipelineHarnesses::node_models`
+  (`NodeModel { node, harness, model }`, in pipeline order, the nodes on the Run's own harness
+  included). The model is the one the core resolves when the node launches (its own Agent, the
+  Run's, the Projet's, the default of whoever starts it, the instance's); a node with no explicit
+  model has `model: null`. Additive: a consumer that ignores the field is unchanged.
+
 ## 2.119.0
 
 - A mermaid diagram of a markdown output opens large: Expand, last in its block's bar, opens it in

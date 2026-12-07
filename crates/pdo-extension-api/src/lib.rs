@@ -72,6 +72,7 @@ mod neutral_host;
 mod node_write;
 mod operation;
 mod pipeline_harnesses;
+mod pipeline_node;
 mod public_url;
 mod reference_repos;
 mod run_creation;
@@ -120,6 +121,7 @@ pub use operation::{Operation, ResourceKind, Verb};
 pub use pipeline_harnesses::{
     HarnessesQuery, HarnessesUnread, PipelineHarnesses, PipelineHarnessesRead, RunAgentChoice,
 };
+pub use pipeline_node::{NodeModel, PipelineNode};
 pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
 pub use reference_repos::ReferenceRepos;
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
@@ -132,8 +134,8 @@ pub use run_view::{
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
 pub use runner::{
-    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, PipelineNode,
-    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider,
+    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame,
+    RunnerId, RunnerModeArgs, RunnerProvider,
 };
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,

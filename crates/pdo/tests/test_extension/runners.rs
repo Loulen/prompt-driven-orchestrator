@@ -487,6 +487,7 @@ pub(super) fn routes(runners: Runners) -> Router {
                             "harness": r.harness,
                             "harnesses": r.harnesses,
                             "harness_nodes": r.harness_nodes,
+                            "node_models": r.node_models,
                             "waiting": r.waiting,
                             "sandboxed": r.sandboxed,
                             "relaunch_of": r.relaunch_of.map(|id| id.0),

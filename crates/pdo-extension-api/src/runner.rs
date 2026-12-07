@@ -41,7 +41,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Actor;
+use crate::{Actor, NodeModel, PipelineNode};
 
 /// How a provider names one of its Runners. Opaque to the core, which only
 /// hands it back ([`RunnerProvider::open_link`]) and records it on the Run.
@@ -118,37 +118,12 @@ pub struct AssignmentRequest {
     /// harness. Set by the core on every request; empty only from a request
     /// built without it, or for a Run whose nodes all run on its harness.
     pub harness_nodes: BTreeMap<String, Vec<PipelineNode>>,
-}
-
-/// A node of a pipeline, as people name it (API 0.51): its id, and the name
-/// its pipeline gives it when it gives one (show its id otherwise).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PipelineNode {
-    pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-}
-
-impl PipelineNode {
-    /// The node `id`, without a name.
-    pub fn new(id: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            name: None,
-        }
-    }
-
-    /// The same node, named `name`.
-    pub fn named(mut self, name: impl Into<String>) -> Self {
-        self.name = Some(name.into());
-        self
-    }
-
-    /// How a person reads it: its name, else its id.
-    pub fn label(&self) -> &str {
-        self.name.as_deref().unwrap_or(&self.id)
-    }
+    /// The harness and the model of every agent node of its pipeline (API
+    /// 0.52), in the order the pipeline lists them, the nodes on the Run's
+    /// own harness included. Set by the core on every request; empty only
+    /// from a request built without it, or for a pipeline without agent
+    /// node.
+    pub node_models: Vec<NodeModel>,
 }
 
 impl AssignmentRequest {
@@ -163,6 +138,7 @@ impl AssignmentRequest {
             harness: None,
             harnesses: Vec::new(),
             harness_nodes: BTreeMap::new(),
+            node_models: Vec::new(),
         }
     }
 
@@ -206,6 +182,12 @@ impl AssignmentRequest {
     /// ([`Self::harness_nodes`]).
     pub fn with_harness_nodes(mut self, nodes: BTreeMap<String, Vec<PipelineNode>>) -> Self {
         self.harness_nodes = nodes;
+        self
+    }
+
+    /// The harness and model of each agent node ([`Self::node_models`]).
+    pub fn with_node_models(mut self, node_models: Vec<NodeModel>) -> Self {
+        self.node_models = node_models;
         self
     }
 }

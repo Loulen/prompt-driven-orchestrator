@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.120.2
+
+- The CLI names a skill of the bank by its name as well as its id wherever it selects one:
+  `pdo project skill add|set|remove`, `pdo trigger create|update --skill` and
+  `pdo run create --skills` accept the name `pdo skill list` prints (a skill an extension delivers
+  included), and store the id. The label defaults to the skill's name in the bank, no longer its
+  id.
+
 ## 2.120.1
 
 - In the top bar, Settings sits right of the Dark mode toggle, next to the account: the right-hand

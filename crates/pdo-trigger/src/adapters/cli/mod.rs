@@ -7,7 +7,7 @@ mod render;
 
 use anyhow::{Context, Result};
 use clap::{Subcommand, ValueEnum};
-use pdo_platform::adapters::cli::daemon::{absolute_path, print_json, segment, Daemon};
+use pdo_platform::adapters::cli::daemon::{absolute_path, print_json, segment, skill_bank, Daemon};
 use serde_json::{json, Value};
 
 use body::template_body;
@@ -188,7 +188,8 @@ pub fn run_trigger(action: TriggerAction) -> Result<()> {
             no_auto_name,
             json,
         } => {
-            let mut body = template_body(fields)?;
+            let bank = bank_of(&daemon, &fields)?;
+            let mut body = template_body(fields, &bank)?;
             body.insert("name".into(), json!(name));
             body.insert("pipeline_id".into(), json!(pipeline));
             body.insert("cron".into(), json!(cron));
@@ -216,7 +217,8 @@ pub fn run_trigger(action: TriggerAction) -> Result<()> {
             clear_secondary_repos,
             json,
         } => {
-            let mut body = template_body(fields)?;
+            let bank = bank_of(&daemon, &fields)?;
+            let mut body = template_body(fields, &bank)?;
             for (key, value) in [("name", name), ("pipeline_id", pipeline), ("cron", cron)] {
                 if let Some(value) = value {
                     body.insert(key.into(), json!(value));
@@ -363,4 +365,13 @@ fn switch(daemon: &Daemon, id: Option<String>, all: bool, pause: bool, json: boo
     // the global switch's word (CORE-232).
     done(&trigger, json, if pause { "disabled" } else { "enabled" });
     Ok(())
+}
+
+/// The bank of skills the `--skill` flags are resolved against, read only
+/// when one is given.
+fn bank_of(daemon: &Daemon, fields: &TemplateFields) -> Result<Value> {
+    if fields.skills.is_empty() {
+        return Ok(Value::Null);
+    }
+    skill_bank(daemon)
 }

@@ -11,24 +11,30 @@ pub(super) fn selected(project: &Value) -> Vec<Value> {
     project["skills"].as_array().cloned().unwrap_or_default()
 }
 
-/// The selection `ids` names, each keeping the label `current` gives it.
-pub(super) fn selection_of(current: &[Value], ids: &[String]) -> Vec<Value> {
-    ids.iter()
-        .map(|id| {
+/// Whether the skill `id` is in the selection.
+pub(super) fn is_selected(current: &[Value], id: &str) -> bool {
+    current.iter().any(|s| s["id"] == id)
+}
+
+/// The selection the `{id, name}` references `refs` name (resolved against
+/// the bank), each already selected skill keeping the label `current` gives it.
+pub(super) fn selection_of(current: &[Value], refs: &[Value]) -> Vec<Value> {
+    refs.iter()
+        .map(|skill| {
             current
                 .iter()
-                .find(|s| s["id"] == id.as_str())
-                .cloned()
-                .unwrap_or_else(|| json!({ "id": id, "name": id }))
+                .find(|s| s["id"] == skill["id"])
+                .unwrap_or(skill)
+                .clone()
         })
         .collect()
 }
 
-/// `current` with the skill `id` added last (left as it is when already
-/// there): the whole selection the route replaces.
-pub(super) fn with_skill(mut current: Vec<Value>, id: &str, name: Option<&str>) -> Vec<Value> {
-    if !current.iter().any(|s| s["id"] == id) {
-        current.push(json!({ "id": id, "name": name.unwrap_or(id) }));
+/// `current` with the `{id, name}` reference `skill` added last (left as it
+/// is when its id is already there): the whole selection the route replaces.
+pub(super) fn with_skill(mut current: Vec<Value>, skill: &Value) -> Vec<Value> {
+    if !current.iter().any(|s| s["id"] == skill["id"]) {
+        current.push(skill.clone());
     }
     current
 }
@@ -155,7 +161,10 @@ mod tests {
     #[test]
     fn adding_a_skill_keeps_the_selection_and_never_doubles_it() {
         let current = vec![json!({ "id": "tdd", "name": "TDD" })];
-        let added = with_skill(current.clone(), "review", None);
+        let added = with_skill(
+            current.clone(),
+            &json!({ "id": "review", "name": "review" }),
+        );
         assert_eq!(
             added,
             vec![
@@ -163,7 +172,13 @@ mod tests {
                 json!({ "id": "review", "name": "review" })
             ]
         );
-        assert_eq!(with_skill(current.clone(), "tdd", Some("x")), current);
+        // The same id, resolved from a name, is already there.
+        assert_eq!(
+            with_skill(current.clone(), &json!({ "id": "tdd", "name": "x" })),
+            current
+        );
+        assert!(is_selected(&current, "tdd"));
+        assert!(!is_selected(&current, "TDD"));
         assert_eq!(
             without_skill(added, "tdd"),
             vec![json!({ "id": "review", "name": "review" })]
@@ -173,10 +188,14 @@ mod tests {
     #[test]
     fn a_set_selection_keeps_the_labels_it_already_had() {
         let current = vec![json!({ "id": "tdd", "name": "TDD" })];
+        let refs = [
+            json!({ "id": "ext-a-review", "name": "review" }),
+            json!({ "id": "tdd", "name": "tdd" }),
+        ];
         assert_eq!(
-            selection_of(&current, &["review".into(), "tdd".into()]),
+            selection_of(&current, &refs),
             vec![
-                json!({ "id": "review", "name": "review" }),
+                json!({ "id": "ext-a-review", "name": "review" }),
                 json!({ "id": "tdd", "name": "TDD" })
             ]
         );

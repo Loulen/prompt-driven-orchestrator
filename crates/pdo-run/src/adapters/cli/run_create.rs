@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use pdo_kernel::actor::{SESSION_NODE_HEADER, SESSION_RUN_HEADER};
+use pdo_platform::adapters::cli::daemon::{bank_skill_ref, skill_bank, Daemon};
 
 use super::run_action::RunAction;
 use super::upload::{
@@ -20,19 +21,31 @@ fn parse_json_arg(flag: &str, raw: &str) -> Result<serde_json::Value> {
     serde_json::from_str(raw).with_context(|| format!("invalid JSON for --{flag}: {raw}"))
 }
 
-/// `--skills`: comma-separated ids (`a,b`) or a JSON list of `{id, name}`
-/// objects. Ids become `{id}` objects — the wire shape of the Run tier's
-/// `SkillRef` list (`name` defaults; #668: identity is the id).
-pub(crate) fn parse_skills_arg(raw: &str) -> Result<serde_json::Value> {
+/// `--skills`: comma-separated ids or names of the bank (`a,b`), or a JSON
+/// list of `{id, name}` objects sent as is. Each key becomes the `{id, name}`
+/// of the skill it names in the bank `read_bank` gives (read only for one key
+/// at least), the wire shape of the Run tier's `SkillRef` list (#668: identity
+/// is the id, the name its label). A key the bank does not know passes as is.
+pub(crate) fn parse_skills_arg(
+    raw: &str,
+    read_bank: impl FnOnce() -> Result<serde_json::Value>,
+) -> Result<serde_json::Value> {
     let trimmed = raw.trim();
     if trimmed.starts_with('[') {
         return parse_json_arg("skills", trimmed);
     }
-    let refs: Vec<serde_json::Value> = trimmed
+    let keys: Vec<&str> = trimmed
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|id| serde_json::json!({ "id": id }))
+        .collect();
+    if keys.is_empty() {
+        return Ok(serde_json::json!([]));
+    }
+    let bank = read_bank()?;
+    let refs: Vec<serde_json::Value> = keys
+        .into_iter()
+        .map(|key| bank_skill_ref(&bank, key, None))
         .collect();
     Ok(serde_json::json!(refs))
 }
@@ -217,7 +230,8 @@ pub fn run_run_create(action: RunAction) -> Result<()> {
     }
 
     if let Some(v) = skills {
-        body.insert("skills".into(), parse_skills_arg(&v)?);
+        let read_bank = || skill_bank(&Daemon::from_env());
+        body.insert("skills".into(), parse_skills_arg(&v, read_bank)?);
     }
     if let Some(v) = agent_choice {
         body.insert("agent_choice".into(), parse_json_arg("agent-choice", &v)?);
@@ -501,18 +515,35 @@ mod tests {
     }
 
     #[test]
-    fn run_create_skills_arg_accepts_ids_and_json() {
-        // Comma-separated ids become the wire shape of the Run tier's SkillRef
-        // list — `{id}` objects whose `name` the daemon defaults (#668).
-        let parsed = parse_skills_arg("alpha, beta ,,gamma").unwrap();
+    fn run_create_skills_arg_accepts_ids_names_and_json() {
+        // Comma-separated ids or names become the wire shape of the Run
+        // tier's SkillRef list: the bank's id, labelled by its name (#668).
+        let bank = || {
+            Ok(serde_json::json!({ "skills": [
+                { "id": "ext-test-alpha", "name": "alpha" },
+                { "id": "beta", "name": "beta" },
+            ]}))
+        };
+        let parsed = parse_skills_arg("alpha, beta ,,ext-test-alpha,gamma", bank).unwrap();
         assert_eq!(
             parsed,
-            serde_json::json!([{ "id": "alpha" }, { "id": "beta" }, { "id": "gamma" }])
+            serde_json::json!([
+                { "id": "ext-test-alpha", "name": "alpha" },
+                { "id": "beta", "name": "beta" },
+                { "id": "ext-test-alpha", "name": "alpha" },
+                { "id": "gamma", "name": "gamma" },
+            ])
         );
-        // A JSON list passes through verbatim — `{id, name}` labels survive.
-        let parsed = parse_skills_arg(r#"[{"id":"a","name":"A"}]"#).unwrap();
+        // A JSON list passes through verbatim — `{id, name}` labels survive,
+        // and the bank is not read, nor for no key at all.
+        let unread = || -> Result<serde_json::Value> { panic!("bank read") };
+        let parsed = parse_skills_arg(r#"[{"id":"a","name":"A"}]"#, unread).unwrap();
         assert_eq!(parsed, serde_json::json!([{ "id": "a", "name": "A" }]));
-        assert!(parse_skills_arg("[broken").is_err());
+        assert_eq!(
+            parse_skills_arg(" , ", unread).unwrap(),
+            serde_json::json!([])
+        );
+        assert!(parse_skills_arg("[broken", unread).is_err());
     }
 
     #[test]

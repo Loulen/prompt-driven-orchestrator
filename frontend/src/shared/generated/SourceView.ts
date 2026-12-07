@@ -22,4 +22,10 @@ last_read_at?: string,
  * Why it cannot be read (unreachable, refused token, no index, an index
  * that does not hold).
  */
-error?: string, };
+error?: string, 
+/**
+ * A Source par défaut: the instance listed it from its first start (or
+ * the start after the version that declared it). Removed, it does not
+ * come back; added again by hand, it is an ordinary Source.
+ */
+default: boolean, };

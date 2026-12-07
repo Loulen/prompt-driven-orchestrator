@@ -33,6 +33,8 @@ pub struct Marketplace {
     pub(super) target: Option<&'static str>,
     /// The changes of version in progress, by extension id.
     pub(super) updating: Mutex<BTreeMap<String, UpdatingView>>,
+    /// The Sources par défaut the Distribution declares, canonical.
+    defaults: Vec<String>,
 }
 
 impl Marketplace {
@@ -45,7 +47,15 @@ impl Marketplace {
             reads: Mutex::default(),
             target: current_target(),
             updating: Mutex::default(),
+            defaults: Vec::new(),
         }
+    }
+
+    /// The Sources par défaut this instance lists from its first start, as
+    /// [`super::check_default_sources`] wrote them.
+    pub fn with_default_sources(mut self, defaults: Vec<String>) -> Self {
+        self.defaults = defaults;
+        self
     }
 
     /// A Marketplace reading the hosts `PDO_EXTENSION_SOURCE_API` and
@@ -54,11 +64,26 @@ impl Marketplace {
         Self::new(supervisor, SourceClient::from_env())
     }
 
-    /// Know where the Sources are kept: under the home, else the repo root.
+    /// Know where the Sources are kept (under the home, else the repo root),
+    /// then list the Sources par défaut this instance never offered. Nothing
+    /// is read here: a default is read like any Source, when it is asked for,
+    /// so the daemon starts without network.
     pub fn boot(&self, home_root: Option<&Path>, repo_root: &Path) {
         let root = super::sources_root_of(home_root, repo_root);
         if self.store.set(SourceStore::new(root)).is_err() {
             tracing::warn!("the Marketplace was started twice; the second start is ignored");
+            return;
+        }
+        let Some(store) = self.store.get() else {
+            return;
+        };
+        match store.offer_defaults(&self.defaults) {
+            Ok(listed) => {
+                for source in listed {
+                    tracing::info!("extension Source `{source}` listed by default");
+                }
+            }
+            Err(e) => tracing::error!("the default extension Sources cannot be listed: {e}"),
         }
     }
 
@@ -107,6 +132,7 @@ impl Marketplace {
             extension_count,
             last_read_at,
             error,
+            default: record.default,
         }
     }
 
@@ -133,6 +159,7 @@ impl Marketplace {
             let record = SourceRecord {
                 repo: repo.clone(),
                 private: token.is_some(),
+                default: false,
             };
             store
                 .set_token(&repo, token.as_ref())

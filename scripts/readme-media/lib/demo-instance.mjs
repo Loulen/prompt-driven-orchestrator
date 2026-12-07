@@ -163,6 +163,7 @@ export class DemoInstance {
       // No egress that could put a banner on screen or move the prices.
       PDO_UPDATE_CHECK: "off",
       PDO_PRICE_SYNC: "off",
+      PDO_EXTENSION_DEFAULT_SOURCES: "off",
       // A live reviewer drives Playwright: its browsers stay in the user's
       // cache (read-only use), not a download into the throwaway HOME.
       PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? path.join(os.homedir(), ".cache", "ms-playwright"),

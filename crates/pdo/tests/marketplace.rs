@@ -388,7 +388,7 @@ pub(crate) fn release(_tag: &str, publishes: &[Publish]) -> Release {
 
 // ---- the daemon -------------------------------------------------------------------
 
-static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) async fn daemon_reading(source: &FakeSource, refusal: Refusal) -> TestDaemon {
     let _env = ENV.lock().await;

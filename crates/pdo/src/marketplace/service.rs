@@ -11,7 +11,7 @@ use crate::installed::ExtensionSupervisor;
 
 use super::address::SourceAddress;
 use super::catalogue::{current_target, Catalogue};
-use super::client::{ReadError, SourceClient, Token};
+use super::client::{Access, ReadError, SourceClient, Token};
 use super::error::MarketError;
 use super::index::Index;
 use super::sources::{SourceRecord, SourceStore};
@@ -245,25 +245,20 @@ impl Marketplace {
     async fn read_index(&self, repo: &str, token: Option<&Token>) -> Result<Catalogue, ReadError> {
         let address = self.address_of(repo)?;
         let bytes = self.client.index(&address, token).await?;
-        let index = Index::parse(&bytes).map_err(ReadError::Other)?;
+        let local = self.client.access(&address, token.cloned()).local();
+        let index = Index::parse(&bytes, local).map_err(ReadError::Other)?;
         Ok(Catalogue::from_index(index))
     }
 
-    /// The Source `repo` as an address, and the hosts its token is presented to.
-    pub(super) fn access_to(
-        &self,
-        repo: &str,
-    ) -> Result<(Option<Token>, Vec<reqwest::Url>), MarketError> {
+    /// How the Source `repo` is read: its token and the host it goes to.
+    pub(super) fn access_to(&self, repo: &str) -> Result<Access, MarketError> {
         let address = self
             .address_of(repo)
             .map_err(|e| MarketError::Source(e.to_string()))?;
         let token = self.store()?.token(repo);
-        let hosts = self.client.token_hosts(&address, token.as_ref());
-        Ok((token, hosts))
+        Ok(self.client.access(&address, token))
     }
-}
 
-impl Marketplace {
     /// A persisted Source as an address.
     fn address_of(&self, source: &str) -> Result<SourceAddress, ReadError> {
         SourceAddress::from_stored(source)

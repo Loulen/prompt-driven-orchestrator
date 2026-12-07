@@ -10,9 +10,13 @@ export type SourceForm = "empty" | "repository" | "address" | "http" | "unknown"
 export const NOT_HTTPS = "Only https addresses: the index is read over https.";
 export const NOT_A_SOURCE = "Give owner/name for a GitHub repository, or the https address of an index.";
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const REPOSITORY = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/;
-const GITHUB_URL = /^(?:https:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/;
+const GITHUB_URL = /^(?:https:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i;
+
+/** `localhost`, `127.0.0.0/8` or `[::1]`: the daemon's own rule for this machine. */
+function isLoopback(host: string): boolean {
+  return host === "localhost" || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
 
 /** `owner/name` of a GitHub repository `input` names (`https://github.com/owner/name` included), else null. */
 export function repositoryOf(input: string): string | null {
@@ -29,13 +33,15 @@ export function sourceForm(input: string): SourceForm {
   const text = input.trim();
   if (!text) return "empty";
   if (repositoryOf(text)) return "repository";
+  // GitHub, but not a repository (an owner alone, a page of a repository).
+  if (/^(?:https:\/\/)?(?:www\.)?github\.com\//i.test(text)) return "unknown";
   if (/\s/.test(text)) return "unknown";
   if (/^https?:\/\//i.test(text)) {
     try {
       const url = new URL(text);
       if (!url.host || url.username || url.password) return "unknown";
       // http only to this machine (a fake Source in a test or a demo): the traffic never leaves it.
-      return url.protocol === "https:" || LOOPBACK.has(url.hostname) ? "address" : "http";
+      return url.protocol === "https:" || isLoopback(url.hostname) ? "address" : "http";
     } catch {
       return "unknown";
     }

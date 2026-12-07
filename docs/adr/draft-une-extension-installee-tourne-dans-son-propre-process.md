@@ -235,7 +235,7 @@ les autres Sources restent listées.
 - **Jeton.** Le jeton d'une Source privée est gardé dans `.pdo/extension-sources/tokens.json`
   (mode 0600), à part de la liste des Sources. Aucune réponse de l'API ne le renvoie, aucun journal
   ne l'écrit (le type qui le porte s'imprime vide) ; le remplacer relit la Source. Il n'est
-  présenté qu'à l'hôte qui sert l'Index (pour un dépôt GitHub : l'API et `github.com`), jamais à
+  présenté qu'à l'hôte qui sert l'Index (pour un dépôt GitHub privé : l'API), jamais à
   un autre hôte qu'un fichier de l'Index nomme. Un dépôt public se lit par son adresse brute, qui ne
   consomme pas le quota de l'API.
 - **Vérifier avant d'exécuter.** Le téléchargement est comparé à la taille et au SHA-256 de

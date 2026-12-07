@@ -108,12 +108,10 @@ impl Marketplace {
                 )
                 .await?);
         }
-        let (token, hosts) = self.access_to(&request.source)?;
+        let access = self.access_to(&request.source)?;
         let staging = self.supervisor.new_staging()?;
         let outcome = async {
-            let declared = self
-                .download_into(published, token.as_ref(), &hosts, &staging)
-                .await?;
+            let declared = self.download_into(published, &access, &staging).await?;
             self.starting(&request.id);
             Ok(self
                 .supervisor

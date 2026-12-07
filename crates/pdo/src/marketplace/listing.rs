@@ -93,12 +93,12 @@ impl Marketplace {
             .readme
             .as_deref()
             .ok_or_else(|| MarketError::NotFound(format!("`{id}` has no README")))?;
-        let url =
-            super::index::check_address(address, "the README").map_err(MarketError::Source)?;
-        let (token, hosts) = self.access_to(repo)?;
+        let access = self.access_to(repo)?;
+        let url = super::index::check_address(address, "the README", access.local())
+            .map_err(MarketError::Source)?;
         let markdown = self
             .client
-            .readme(&url, token.as_ref(), &hosts)
+            .readme(&url, &access)
             .await
             .map_err(|e: ReadError| MarketError::Source(e.to_string()))?
             .ok_or_else(|| MarketError::NotFound(format!("`{id}` has no README")))?;

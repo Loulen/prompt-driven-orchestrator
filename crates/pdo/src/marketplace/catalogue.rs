@@ -251,6 +251,7 @@ mod tests {
     fn an_index_lists_several_extensions_with_their_own_versions_newest_first() {
         let index = Index::parse(
             super::super::index::tests::json("a", &["0.1.0", "0.10.0", "0.9.0"]).as_bytes(),
+            false,
         )
         .unwrap();
         let catalogue = Catalogue::from_index(index);

@@ -19,9 +19,11 @@ An Administrator adds a Source as one of:
 Anything else is refused, with a sentence that says what is accepted: `http://` to another machine (« Only https
 addresses »), `ftp://`, a word. A Source given by its address is shown without the `https://`.
 
-The token of a private Source is presented to **the host that serves the index** (for a GitHub
-repository: GitHub's API and `github.com`) and to no other host. A file the index places on
-another host is downloaded without it.
+The token of a private Source is presented to **the host that serves the index** (for a private
+GitHub repository: GitHub's API, `api.github.com`) and to no other host. A file the index places on
+another host is downloaded without it, so a private GitHub repository gives the API addresses of its
+files (`https://api.github.com/repos/<owner>/<name>/releases/assets/<id>` for a Release asset);
+PDO asks for their bytes.
 
 ## The index
 

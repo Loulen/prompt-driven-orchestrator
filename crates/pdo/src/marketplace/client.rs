@@ -4,14 +4,15 @@
 //! fake Source on localhost.
 //!
 //! The token of a private Source is presented to the host that serves the
-//! index, never to another one a file address names.
+//! index (for a private GitHub repository: the API), never to another one a
+//! file address names.
 
 use std::fmt;
 use std::time::Duration;
 
 use reqwest::Url;
 
-use super::address::{same_host, SourceAddress};
+use super::address::{is_loopback, same_host, SourceAddress};
 
 pub const DEFAULT_API: &str = "https://api.github.com";
 pub const DEFAULT_RAW: &str = "https://raw.githubusercontent.com";
@@ -136,15 +137,11 @@ impl SourceClient {
         Url::parse(&url).map_err(|e| ReadError::Other(format!("`{url}` is not an address: {e}")))
     }
 
-    /// The hosts the token of `source` is presented to: the one that serves
-    /// its index and, for a GitHub repository, GitHub's own file host (a
-    /// private Release's files are served there, not by the API).
-    pub fn token_hosts(&self, source: &SourceAddress, token: Option<&Token>) -> Vec<Url> {
-        let mut hosts: Vec<Url> = self.index_request(source, token).into_iter().collect();
-        if matches!(source, SourceAddress::Github(_)) {
-            hosts.extend(Url::parse("https://github.com/"));
-        }
-        hosts
+    /// How `source` is read: its token and the address of its index, the one
+    /// host the token is presented to.
+    pub fn access(&self, source: &SourceAddress, token: Option<Token>) -> Access {
+        let index = self.index_request(source, token.as_ref()).ok();
+        Access { token, index }
     }
 
     /// The bytes of the index of `source`.
@@ -164,39 +161,75 @@ impl SourceClient {
         read_limited(request, LARGEST_INDEX, "the index").await
     }
 
-    /// A file of the Source (a README, an executable, a bundle) at `url`. The
-    /// token goes along only when `url` is on one of `token_hosts`.
+    /// A file of the Source (an executable, a bundle) at `url`, at most
+    /// `largest` bytes. The token goes along only when `url` is on the host
+    /// that serves the index.
     pub async fn file(
         &self,
         url: &Url,
-        token: Option<&Token>,
-        token_hosts: &[Url],
-        largest: Option<u64>,
+        access: &Access,
+        largest: u64,
+    ) -> Result<Vec<u8>, ReadError> {
+        self.fetch(
+            url,
+            access,
+            largest.min(LARGEST_FILE),
+            "application/octet-stream",
+        )
+        .await
+    }
+
+    async fn fetch(
+        &self,
+        url: &Url,
+        access: &Access,
+        largest: u64,
+        accept: &str,
     ) -> Result<Vec<u8>, ReadError> {
         let mut request = self.http.get(url.clone());
-        if let Some(token) = token {
-            if token_hosts.iter().any(|host| same_host(url, host)) {
-                request = request.bearer_auth(token.reveal());
-            }
+        if let Some(token) = access.token_for(url) {
+            // GitHub's API serves a Release asset's bytes, or a file's raw text,
+            // only when asked to.
+            request = request.bearer_auth(token.reveal()).header("accept", accept);
         }
-        read_limited(request, largest.unwrap_or(LARGEST_FILE), "the file").await
+        read_limited(request, largest, "the file").await
     }
 
     /// A README: text, with a smaller limit than a file.
-    pub async fn readme(
-        &self,
-        url: &Url,
-        token: Option<&Token>,
-        token_hosts: &[Url],
-    ) -> Result<Option<String>, ReadError> {
+    pub async fn readme(&self, url: &Url, access: &Access) -> Result<Option<String>, ReadError> {
         match self
-            .file(url, token, token_hosts, Some(LARGEST_README))
+            .fetch(
+                url,
+                access,
+                LARGEST_README,
+                "application/vnd.github.raw+json",
+            )
             .await
         {
             Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
             Err(ReadError::NotFound) => Ok(None),
             Err(other) => Err(other),
         }
+    }
+}
+
+/// What reading one Source needs: its token, and the address of its index.
+pub struct Access {
+    token: Option<Token>,
+    index: Option<Url>,
+}
+
+impl Access {
+    /// The token, for a request to `url`: only on the host of the index.
+    fn token_for(&self, url: &Url) -> Option<&Token> {
+        let index = self.index.as_ref()?;
+        self.token.as_ref().filter(|_| same_host(url, index))
+    }
+
+    /// The index is read on this machine (a fake Source in a test or a demo):
+    /// its files may be plain http to this machine too.
+    pub fn local(&self) -> bool {
+        self.index.as_ref().is_some_and(is_loopback)
     }
 }
 

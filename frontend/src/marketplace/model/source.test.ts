@@ -12,7 +12,7 @@ import {
 
 describe("a Source as typed", () => {
   it("recognises a repository in the ways people copy it", () => {
-    for (const input of ["acme/tools", " acme/tools/ ", "https://github.com/acme/tools", "github.com/acme/tools.git"]) {
+    for (const input of ["acme/tools", " acme/tools/ ", "https://github.com/acme/tools", "github.com/acme/tools.git", "HTTPS://GitHub.com/acme/tools"]) {
       expect(sourceForm(input), input).toBe("repository");
       expect(canonicalSource(input), input).toBe("acme/tools");
     }
@@ -27,13 +27,14 @@ describe("a Source as typed", () => {
 
   it("refuses http with its own sentence, and anything else with what is accepted", () => {
     expect(sourceRefusal("http://mirror.example.org/index.json")).toBe(NOT_HTTPS);
-    for (const input of ["acme", "a/b/c", "a b/c", "ftp://x.org/i.json", "https://u:p@x.org/i.json", "https://"]) {
+    for (const input of ["acme", "a/b/c", "a b/c", "ftp://x.org/i.json", "https://u:p@x.org/i.json", "https://", "https://github.com/acme", "https://github.com/acme/tools/tree/main"]) {
       expect(sourceRefusal(input), input).toBe(NOT_A_SOURCE);
     }
     expect(sourceForm("")).toBe("empty");
     // The one http read: to this machine.
     expect(sourceForm("http://127.0.0.1:8080/index.json")).toBe("address");
     expect(sourceForm("http://localhost/index.json")).toBe("address");
+    expect(sourceForm("http://127.0.0.2/index.json")).toBe("address");
     expect(sourceRefusal("http://192.168.1.4/index.json")).toBe(NOT_HTTPS);
     expect(sourceRefusal("")).toBeNull();
   });

@@ -64,10 +64,10 @@ fn allowed(state: &State_, actor: &Actor, operation: Operation) -> Result<(), Bo
     authorize(state.host.as_ref(), actor, &operation).map_err(|d| Box::new(d.into_response()))
 }
 
-fn source_operation(verb: Verb, repo: Option<&str>) -> Operation {
+fn source_operation(verb: Verb, source: Option<&str>) -> Operation {
     let operation = Operation::new(ResourceKind::ExtensionSource, verb);
-    match repo {
-        Some(repo) => operation.on(repo),
+    match source {
+        Some(source) => operation.on(source),
         None => operation,
     }
 }
@@ -100,12 +100,16 @@ async fn add(
 async fn remove(
     State(state): State<State_>,
     Extension(actor): Extension<Actor>,
-    Path(repo): Path<String>,
+    Path(source): Path<String>,
 ) -> Response {
-    if let Err(denied) = allowed(&state, &actor, source_operation(Verb::Delete, Some(&repo))) {
+    if let Err(denied) = allowed(
+        &state,
+        &actor,
+        source_operation(Verb::Delete, Some(&source)),
+    ) {
         return *denied;
     }
-    match state.market.remove(&repo).await {
+    match state.market.remove(&source).await {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => refused(e),
     }
@@ -114,20 +118,24 @@ async fn remove(
 async fn replace_token(
     State(state): State<State_>,
     Extension(actor): Extension<Actor>,
-    Path(repo): Path<String>,
+    Path(source): Path<String>,
     Json(request): Json<ReplaceTokenRequest>,
 ) -> Response {
-    if let Err(denied) = allowed(&state, &actor, source_operation(Verb::Update, Some(&repo))) {
+    if let Err(denied) = allowed(
+        &state,
+        &actor,
+        source_operation(Verb::Update, Some(&source)),
+    ) {
         return *denied;
     }
-    match state.market.replace_token(&repo, &request.token).await {
+    match state.market.replace_token(&source, &request.token).await {
         Ok(view) => Json(view).into_response(),
         Err(e) => refused(e),
     }
 }
 
-fn refresh_operation(repo: Option<&str>) -> Operation {
-    source_operation(Verb::Action("refresh".into()), repo)
+fn refresh_operation(source: Option<&str>) -> Operation {
+    source_operation(Verb::Action("refresh".into()), source)
 }
 
 async fn refresh_all(State(state): State<State_>, Extension(actor): Extension<Actor>) -> Response {
@@ -143,12 +151,12 @@ async fn refresh_all(State(state): State<State_>, Extension(actor): Extension<Ac
 async fn refresh_one(
     State(state): State<State_>,
     Extension(actor): Extension<Actor>,
-    Path(repo): Path<String>,
+    Path(source): Path<String>,
 ) -> Response {
-    if let Err(denied) = allowed(&state, &actor, refresh_operation(Some(&repo))) {
+    if let Err(denied) = allowed(&state, &actor, refresh_operation(Some(&source))) {
         return *denied;
     }
-    match state.market.refresh(Some(&repo)).await {
+    match state.market.refresh(Some(&source)).await {
         Ok(mut views) => Json(views.remove(0)).into_response(),
         Err(e) => refused(e),
     }

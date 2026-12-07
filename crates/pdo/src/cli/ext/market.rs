@@ -103,7 +103,7 @@ pub(super) fn usage(why: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn repo<'a>(args: &'a Arguments, what: &str) -> Result<&'a str, ExitCode> {
+fn source<'a>(args: &'a Arguments, what: &str) -> Result<&'a str, ExitCode> {
     match args.words.as_slice() {
         [repo] => Ok(repo),
         _ => Err(usage(&format!(
@@ -174,7 +174,7 @@ fn source_line(source: &Value) -> String {
 }
 
 fn source_add(daemon: &Daemon, args: &Arguments) -> ExitCode {
-    let repo = match repo(args, "`pdo ext source add`") {
+    let repo = match source(args, "`pdo ext source add`") {
         Ok(repo) => repo,
         Err(code) => return code,
     };
@@ -209,7 +209,7 @@ fn source_list(daemon: &Daemon, args: &Arguments) -> ExitCode {
 }
 
 fn source_remove(daemon: &Daemon, args: &Arguments) -> ExitCode {
-    let repo = match repo(args, "`pdo ext source remove`") {
+    let repo = match source(args, "`pdo ext source remove`") {
         Ok(repo) => repo,
         Err(code) => return code,
     };
@@ -232,7 +232,7 @@ fn source_refresh(daemon: &Daemon, args: &Arguments) -> ExitCode {
     let url = match args.words.as_slice() {
         [] => format!("{}/extension-sources/refresh", daemon.url()),
         [repo] => source_endpoint(daemon, repo, &["refresh"]),
-        _ => return usage("`pdo ext source refresh` takes at most one repository"),
+        _ => return usage("`pdo ext source refresh` takes at most one Source"),
     };
     match call(daemon, daemon.client.post(url)) {
         Ok((_, body)) => print(args, &body, || match &body {
@@ -244,7 +244,7 @@ fn source_refresh(daemon: &Daemon, args: &Arguments) -> ExitCode {
 }
 
 fn source_token(daemon: &Daemon, args: &Arguments) -> ExitCode {
-    let repo = match repo(args, "`pdo ext source token`") {
+    let repo = match source(args, "`pdo ext source token`") {
         Ok(repo) => repo,
         Err(code) => return code,
     };

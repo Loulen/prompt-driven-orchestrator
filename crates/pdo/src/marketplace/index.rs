@@ -76,7 +76,7 @@ pub struct Index {
 impl Index {
     /// Read the index in `bytes`: well formed, a format this PDO reads, valid
     /// ids, digests and addresses, each version once per extension.
-    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+    pub fn parse(bytes: &[u8], local: bool) -> Result<Self, String> {
         // The format first: a newer layout may not parse as this one.
         #[derive(Deserialize)]
         struct Header {
@@ -92,11 +92,11 @@ impl Index {
         }
         let index: Index = serde_json::from_slice(bytes)
             .map_err(|e| format!("The index is not one PDO reads: {e}"))?;
-        index.validate()?;
+        index.validate(local)?;
         Ok(index)
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self, local: bool) -> Result<(), String> {
         let mut ids = BTreeSet::new();
         for extension in &self.extensions {
             let id = &extension.id;
@@ -115,7 +115,7 @@ impl Index {
                 return Err(format!("`{id}` lists no version in the index"));
             }
             if let Some(readme) = &extension.readme {
-                check_address(readme, &format!("the README of `{id}`"))?;
+                check_address(readme, &format!("the README of `{id}`"), local)?;
             }
             let mut versions = BTreeSet::new();
             for version in &extension.versions {
@@ -128,7 +128,7 @@ impl Index {
                         version.version
                     ));
                 }
-                version.validate(id)?;
+                version.validate(id, local)?;
             }
         }
         Ok(())
@@ -136,7 +136,7 @@ impl Index {
 }
 
 impl VersionEntry {
-    fn validate(&self, id: &str) -> Result<(), String> {
+    fn validate(&self, id: &str, local: bool) -> Result<(), String> {
         let which = format!("{id} {}", self.version);
         if self.executables.is_empty() {
             return Err(format!("{which} lists no executable in the index"));
@@ -150,7 +150,7 @@ impl VersionEntry {
                 &self.ui,
             )));
         for (what, file) in files {
-            check_address(&file.url, &what)?;
+            check_address(&file.url, &what, local)?;
             if file.sha256.len() != 64 || !file.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
                 return Err(format!("{what} has a digest that is not a SHA-256 in hex"));
             }
@@ -168,11 +168,12 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// `url` as a full address PDO may fetch.
-pub fn check_address(url: &str, what: &str) -> Result<Url, String> {
+/// `local`: the index was read on this machine, so plain http to it is allowed.
+pub fn check_address(url: &str, what: &str, local: bool) -> Result<Url, String> {
     let parsed = Url::parse(url).map_err(|_| {
         format!("{what} has `{url}`, which is not a full address: the index gives full addresses")
     })?;
-    if !is_fetchable(&parsed) {
+    if !is_fetchable(&parsed, local) {
         return Err(format!("{what} has `{url}`: only https addresses"));
     }
     Ok(parsed)
@@ -219,7 +220,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_valid_index_is_read() {
-        let index = Index::parse(json("demo", &["1.0.0", "0.9.0"]).as_bytes()).unwrap();
+        let index = Index::parse(json("demo", &["1.0.0", "0.9.0"]).as_bytes(), false).unwrap();
         assert_eq!(index.extensions[0].versions.len(), 2);
         assert_eq!(index.extensions[0].versions[0].adds.screens, ["Home"]);
         assert_eq!(index.extensions[0].versions[0].executables.len(), 1);
@@ -227,34 +228,41 @@ pub(crate) mod tests {
 
     #[test]
     fn a_format_it_does_not_know_is_an_error_even_when_the_rest_differs() {
-        let why = Index::parse(br#"{"format":2,"anything":[]}"#).unwrap_err();
+        let why = Index::parse(br#"{"format":2,"anything":[]}"#, false).unwrap_err();
         assert!(why.contains("format 2"), "{why}");
         let text = json("demo", &["1.0.0"]).replace("\"format\":1", "\"format\":2");
-        assert!(Index::parse(text.as_bytes()).is_err());
+        assert!(Index::parse(text.as_bytes(), false).is_err());
     }
 
     #[test]
     fn a_version_listed_twice_is_an_error() {
-        let why = Index::parse(json("demo", &["1.0.0", "1.0.0"]).as_bytes()).unwrap_err();
+        let why = Index::parse(json("demo", &["1.0.0", "1.0.0"]).as_bytes(), false).unwrap_err();
         assert!(why.contains("1.0.0") && why.contains("twice"), "{why}");
     }
 
     #[test]
     fn garbage_bad_digests_ids_and_addresses_are_refused() {
-        assert!(Index::parse(b"nope").is_err());
+        assert!(Index::parse(b"nope", false).is_err());
         let text = json("demo", &["1.0.0"]).replace(&"a".repeat(64), "zz");
-        assert!(Index::parse(text.as_bytes())
+        assert!(Index::parse(text.as_bytes(), false)
             .unwrap_err()
             .contains("SHA-256"));
-        assert!(Index::parse(json("Demo", &["1.0.0"]).as_bytes()).is_err());
+        assert!(Index::parse(json("Demo", &["1.0.0"]).as_bytes(), false).is_err());
         let relative =
             json("demo", &["1.0.0"]).replace("https://files.example.org/demo-x", "demo-x");
-        assert!(Index::parse(relative.as_bytes())
+        assert!(Index::parse(relative.as_bytes(), false)
             .unwrap_err()
             .contains("full address"));
         let http = json("demo", &["1.0.0"])
             .replace("https://files.example.org/demo-x", "http://x.org/demo-x");
-        assert!(Index::parse(http.as_bytes()).unwrap_err().contains("https"));
+        assert!(Index::parse(http.as_bytes(), false)
+            .unwrap_err()
+            .contains("https"));
+        // A remote index cannot point the daemon at a plain-http service of its own machine.
+        let local = json("demo", &["1.0.0"])
+            .replace("https://files.example.org/demo-x", "http://127.0.0.1:9/x");
+        assert!(Index::parse(local.as_bytes(), false).is_err());
+        assert!(Index::parse(local.as_bytes(), true).is_ok());
     }
 
     #[test]

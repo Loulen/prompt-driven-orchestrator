@@ -68,6 +68,10 @@ describe("chatPathOf", () => {
   it("marks Start passed once the Run started", () => {
     const fromStart = chatPathOf(run({ impl: "running" }), "impl", [edge("start", "impl")]);
     expect(fromStart.previous).toEqual([{ id: "start", name: "Start", status: "completed" }]);
+    // Start among the node definitions, with no state of its own (a real Run).
+    const r = run({ impl: "running" });
+    r.node_defs.push({ id: "start", name: "Start", node_type: "start" } as never);
+    expect(chatPathOf(r, "impl", [edge("start", "impl")]).previous[0].status).toBe("completed");
   });
 
   it("marks an exit taken once its target started", () => {

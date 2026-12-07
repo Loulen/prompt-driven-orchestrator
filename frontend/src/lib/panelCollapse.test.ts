@@ -47,6 +47,27 @@ describe("panelHotkey", () => {
     expect(panelHotkey(key("a"))).toBeNull();
   });
 
+  it("takes AltGr, the way a French keyboard types the brackets", () => {
+    expect(panelHotkey(key("[", { ctrlKey: true, altKey: true }))).toBe("left");
+    const e = key("]");
+    Object.defineProperty(e, "getModifierState", { value: (m: string) => m === "AltGraph" });
+    expect(panelHotkey(e)).toBe("right");
+  });
+
+  it("ignores a held key, a key in a dialog, or any key while a modal is open", () => {
+    expect(panelHotkey(key("[", { repeat: true }))).toBeNull();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const button = document.createElement("button");
+    dialog.appendChild(button);
+    expect(panelHotkey(key("[", {}, button))).toBeNull();
+    dialog.setAttribute("aria-modal", "true");
+    document.body.appendChild(dialog);
+    expect(panelHotkey(key("]"))).toBeNull();
+    dialog.remove();
+    expect(panelHotkey(key("]"))).toBe("right");
+  });
+
   it("ignores the keys with a modifier or while typing", () => {
     expect(panelHotkey(key("[", { ctrlKey: true }))).toBeNull();
     expect(panelHotkey(key("]", { metaKey: true }))).toBeNull();

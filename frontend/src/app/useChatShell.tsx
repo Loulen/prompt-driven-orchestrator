@@ -16,11 +16,14 @@ export function useChatShell({
   selected,
   selectedRun,
   pageShown,
+  surfaceOpen = false,
 }: {
   selected: Selection;
   selectedRun: RunState | null;
   /** A mounted page's tab covers the centre. */
   pageShown: boolean;
+  /** Settings or Stats cover the page: its keys are off. */
+  surfaceOpen?: boolean;
 }) {
   const { mode, setMode } = usePageMode();
   const nodeSelection = useEditStore((s) => s.selection);
@@ -36,6 +39,7 @@ export function useChatShell({
         selectedNodeId={nodeSelection.kind === "node" ? (nodeSelection.id ?? null) : null}
         runsPane={runsPane}
         runsRail={runsRail}
+        hotkeys={!surfaceOpen}
         edges={editTab?.runId === runOfSelection ? editTab.pipeline.edges : null}
         onOpenCanvas={() => setMode("canvas")}
         onSelectNode={(id) => setSelection({ kind: "node", id })}

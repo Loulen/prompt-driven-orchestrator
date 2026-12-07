@@ -1,4 +1,4 @@
-import { usePanelCollapse, usePanelHotkeys } from "../hooks/usePanelCollapse";
+import { useNarrowScreen, usePanelCollapse, usePanelHotkeys } from "../hooks/usePanelCollapse";
 import type { RunListEntry } from "../shared/generated/RunListEntry";
 import { PanelRail } from "../shared/ui/PanelRail";
 import RunsRail from "./RunsRail";
@@ -9,7 +9,8 @@ import RunsRail from "./RunsRail";
  * panel on the right, by their header's button or `[` and `]`. Collapsing the
  * detail changes neither the Sélection nor the address: only the pane goes.
  * The right pane already collapses on its own when it has nothing to show
- * (`routerCollapsed`, #949): no rail then.
+ * (`routerCollapsed`, #949): no rail then. On a phone-width screen nothing is
+ * collapsed and the keys do nothing: the state waits for a wide screen.
  */
 export function useWorkbenchPanels({
   routerCollapsed,
@@ -24,21 +25,24 @@ export function useWorkbenchPanels({
   /** The rail's name of the detail panel: the node's, say. */
   detailLabel: string;
 }) {
+  const narrow = useNarrowScreen();
   const runsPanel = usePanelCollapse("runs");
   const detail = usePanelCollapse("detail");
-  const detailRail = detail.collapsed && !routerCollapsed;
+  const runsCollapsed = runsPanel.collapsed && !narrow;
+  const detailCollapsed = detail.collapsed && !narrow;
+  const detailRail = detailCollapsed && !routerCollapsed;
   usePanelHotkeys(
     runsPanel.toggle,
     () => {
       if (!routerCollapsed) detail.toggle();
     },
-    keysOn,
+    keysOn && !narrow,
   );
   return {
-    leftCollapsed: runsPanel.collapsed,
-    rightCollapsed: routerCollapsed || detail.collapsed,
+    leftCollapsed: runsCollapsed,
+    rightCollapsed: routerCollapsed || detailCollapsed,
     collapseRuns: () => runsPanel.setCollapsed(true),
-    leftRail: runsPanel.collapsed ? <RunsRail runs={runs} /> : null,
+    leftRail: runsCollapsed ? <RunsRail runs={runs} /> : null,
     rightRail: detailRail ? (
       <PanelRail
         side="right"

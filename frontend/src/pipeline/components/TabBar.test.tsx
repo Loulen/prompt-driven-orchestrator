@@ -482,13 +482,15 @@ describe("TabBar, the switch to the Mode Chat (CORE-481)", () => {
     localStorage.clear();
   });
 
-  it("is on a Run's tab only, and keeps the choice on the device", async () => {
+  it("is on the selected Run's tab only, and keeps the choice on the device", async () => {
     const { PAGE_MODE_STORAGE_KEY } = await import("../../lib/pageMode");
     seed([tab("p"), tab("r", { scope: "run", runId: "r1" })], "p");
-    const { rerender } = render(<TabBar />);
+    const { rerender } = render(<TabBar selectedRunId="r1" />);
     expect(screen.queryByTestId("run-chat-mode")).toBeNull();
     seed([tab("p"), tab("r", { scope: "run", runId: "r1" })], "r");
-    rerender(<TabBar />);
+    rerender(<TabBar selectedRunId="r2" />);
+    expect(screen.queryByTestId("run-chat-mode")).toBeNull();
+    rerender(<TabBar selectedRunId="r1" />);
     fireEvent.click(screen.getByRole("button", { name: "Chat view" }));
     expect(localStorage.getItem(PAGE_MODE_STORAGE_KEY)).toBe("chat");
   });

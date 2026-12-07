@@ -88,4 +88,22 @@ describe("useWorkbenchPanels", () => {
     fireEvent.keyDown(window, { key: "]" });
     expect(localStorage.getItem(PANEL_COLLAPSE_KEYS.detail)).toBe("1");
   });
+
+  it("collapses nothing on a phone-width screen, and keeps the state for a wide one", () => {
+    localStorage.setItem(PANEL_COLLAPSE_KEYS.runs, "1");
+    const width = window.innerWidth;
+    try {
+      Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+      render(<Workbench />);
+      expect(collapsed("left")).toBe(false);
+      expect(screen.queryByTestId("runs-rail")).toBeNull();
+      fireEvent.keyDown(window, { key: "[" });
+      expect(localStorage.getItem(PANEL_COLLAPSE_KEYS.runs)).toBe("1");
+      Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true });
+      act(() => window.dispatchEvent(new Event("resize")));
+      expect(collapsed("left")).toBe(true);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+    }
+  });
 });

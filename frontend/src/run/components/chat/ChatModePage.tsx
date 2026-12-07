@@ -17,7 +17,7 @@ import { chatNodeOf } from "../../model/chatNode";
 import ChatConversation from "./ChatConversation";
 import { STATUS_LABELS } from "../nodeDetail/labels";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
-import { usePanelCollapse, usePanelHotkeys } from "../../../hooks/usePanelCollapse";
+import { useNarrowScreen, usePanelCollapse, usePanelHotkeys } from "../../../hooks/usePanelCollapse";
 import { PanelRail } from "../../../shared/ui/PanelRail";
 import ChatPath from "./ChatPath";
 import ChatDrawer from "./ChatDrawer";
@@ -45,6 +45,7 @@ export default function ChatModePage({
   selectedNodeId,
   runsPane,
   runsRail,
+  hotkeys = true,
   edges = null,
   onOpenCanvas,
   onSelectNode,
@@ -57,6 +58,8 @@ export default function ChatModePage({
   runsPane: ReactNode;
   /** The Runs list collapsed: its rail (the Runs that need an eye). */
   runsRail?: ReactNode;
+  /** `[` and `]` collapse the columns; off while a surface covers the page. */
+  hotkeys?: boolean;
   /** The Run's pipeline edges (the open Run tab), for the Path; the snapshot's when absent. */
   edges?: EdgeDef[] | null;
   /** « Canvas view »: the Mode Canvas, same address. */
@@ -81,7 +84,8 @@ export default function ChatModePage({
   // CORE-481: the Runs and the Path collapse to a rail on a wide screen.
   const runsPanel = usePanelCollapse("runs");
   const pathPanel = usePanelCollapse("path");
-  usePanelHotkeys(runsPanel.toggle, pathPanel.toggle);
+  const narrow = useNarrowScreen();
+  usePanelHotkeys(runsPanel.toggle, pathPanel.toggle, hotkeys && !narrow);
   // The two places of Approve, filled by the thread (`ChatApprove`).
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
   const [pathSlot, setPathSlot] = useState<HTMLElement | null>(null);

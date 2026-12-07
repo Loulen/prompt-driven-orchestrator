@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import {
   PANEL_COLLAPSE_KEYS,
-  loadPanelCollapsed,
   panelHotkey,
+  readPanelCollapsed,
   savePanelCollapsed,
   type CollapsiblePanel,
 } from "../lib/panelCollapse";
+import { NARROW_MAX_WIDTH } from "../lib/pageMode";
+import { cssViewport } from "../shared/ui/zoom";
 
 // The state of this session, for a store that cannot keep it.
 const sessionState = new Map<CollapsiblePanel, boolean>();
@@ -31,8 +33,9 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+/** The store when it can be read (another tab may have changed it), else this session's state. */
 function collapsedNow(panel: CollapsiblePanel): boolean {
-  return loadPanelCollapsed(panel) || (sessionState.get(panel) ?? false);
+  return readPanelCollapsed(panel) ?? sessionState.get(panel) ?? false;
 }
 
 /**
@@ -59,6 +62,23 @@ export function usePanelCollapse(panel: CollapsiblePanel): {
   );
   const toggle = useCallback(() => setCollapsed(!collapsedNow(panel)), [panel, setCollapsed]);
   return { collapsed, setCollapsed, toggle };
+}
+
+function subscribeResize(listener: () => void): () => void {
+  window.addEventListener("resize", listener);
+  return () => window.removeEventListener("resize", listener);
+}
+
+/**
+ * A phone-width screen (the width that opens in Mode Chat): its side zones are
+ * drawers, never collapsed, and the collapse keys do nothing there.
+ */
+export function useNarrowScreen(): boolean {
+  return useSyncExternalStore(
+    subscribeResize,
+    () => cssViewport().width <= NARROW_MAX_WIDTH,
+    () => false,
+  );
 }
 
 /** `[` toggles `left`, `]` toggles `right`, while `enabled` (see `panelHotkey`). */

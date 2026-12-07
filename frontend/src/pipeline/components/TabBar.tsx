@@ -36,11 +36,14 @@ import { useTabDrag } from "../../shared/ui/useTabDrag";
 export default function TabBar({
   projects = [],
   runs = [],
+  selectedRunId = null,
 }: {
   /** The Projets the validation indicator names. */
   projects?: Project[];
   /** The Runs, for the name and the status of a Run's tab. */
   runs?: RunListEntry[];
+  /** The Run of the Sélection: the Mode Chat presents it, so its tab offers the switch. */
+  selectedRunId?: string | null;
 } = {}) {
   const openTabs = useEditStore((s) => s.openTabs);
   const activeTabId = useEditStore((s) => s.activeTabId);
@@ -211,7 +214,7 @@ export default function TabBar({
                 </Button>
               </Tooltip>
             )}
-            {activeTab?.runId != null && (
+            {activeTab?.runId != null && activeTab.runId === selectedRunId && (
               <IconButton
                 icon={MessagesSquare}
                 label="Chat view"

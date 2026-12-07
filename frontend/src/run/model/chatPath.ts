@@ -48,17 +48,19 @@ export function edgesOfRunState(run: RunState): EdgeDef[] {
 }
 
 function started(run: RunState): boolean {
-  return Object.values(run.nodes).some((n) => n.status !== "pending");
+  return Object.entries(run.nodes).some(([id, n]) => id !== "start" && n.status !== "pending");
 }
 
 function pathNode(run: RunState, id: string): PathNode {
   const def = run.node_defs.find((d) => d.id === id);
+  // Start has no status of its own: a Run that has a node going is past it.
+  if (id === "start" || def?.node_type === "start") {
+    return { id, name: def?.name || "Start", status: started(run) ? "completed" : null };
+  }
   if (def) {
     return { id, name: def.name || id, status: run.nodes[id]?.status ?? "pending" };
   }
   if (run.end_node?.id === id) return { id, name: "End", status: null };
-  // Start has no status of its own: a Run that has a node going is past it.
-  if (id === "start") return { id, name: "Start", status: started(run) ? "completed" : null };
   return { id, name: id, status: run.nodes[id]?.status ?? null };
 }
 

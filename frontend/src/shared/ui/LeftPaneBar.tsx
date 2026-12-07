@@ -64,7 +64,7 @@ export default function LeftPaneBar({
           {tabs?.onCollapse && (
             <CollapseButton
               side="left"
-              label="Collapse the Runs list"
+              label={`Collapse the ${tabs.tabs.find((t) => t.id === tabs.active)?.label ?? "Runs"} list`}
               kbd="["
               onCollapse={tabs.onCollapse}
               testId="left-panel-collapse"

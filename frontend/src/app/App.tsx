@@ -214,7 +214,12 @@ export default function App() {
   });
 
   useWaitingAlerts({ subscribe, runs, leaveSurfaces: surfaces.closeSurfaces });
-  const chat = useChatShell({ selected, selectedRun, pageShown: activePage != null });
+  const chat = useChatShell({
+    selected,
+    selectedRun,
+    pageShown: activePage != null,
+    surfaceOpen: surfaces.settingsOpen || surfaces.statsOpen,
+  });
   // CORE-481: the Runs list and the detail panel collapse to a rail.
   const selectedCanvasNode =
     selection.kind === "node" && selection.id

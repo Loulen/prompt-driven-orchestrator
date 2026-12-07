@@ -56,6 +56,12 @@ impl ExtensionSupervisor {
             Candidate::OnDisk => paths.store.version_dir(id, &declared.version),
         };
         let refused = |why: &Refusal| {
+            // `Invalid` already says why; its own "the extension is refused"
+            // would repeat the sentence's "was refused".
+            let why = match why {
+                Refusal::Invalid(reason) => reason.clone(),
+                other => other.to_string(),
+            };
             Refusal::UpdateRefused(format!(
                 "{} was refused: {why}. The previous version, {}, was kept.",
                 declared.version, old.version

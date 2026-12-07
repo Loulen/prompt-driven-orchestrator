@@ -26,10 +26,13 @@ to be running.
 make demo-daemon PORT=6491             # this branch's `pdo daemon`
 make demo-daemon PORT=6491 TEST_EXT=1  # the demo daemon of the test extension instead
 make demo-daemon PORT=6491 BIND=0.0.0.0 # a journey with a sandboxed Run
+make demo-daemon PORT=6491 DEFAULT_SOURCES=1 # keep the binary's Sources par défaut (reads the network)
 ```
 
 Without `TEST_EXT`, the demo daemon is the **vanilla core**: this repository's binary with no
-extension loaded, the product published as PDO. The Happy Paths are played on it
+extension loaded, the product published as PDO. It lists no Source d'extensions
+(`PDO_EXTENSION_DEFAULT_SOURCES=off`) unless `DEFAULT_SOURCES=1` keeps the binary's Sources par
+défaut, for a journey on a fresh instance's Marketplace. The Happy Paths are played on it
 (`docs/test-scenarios/README.md` § « The core alone »).
 
 Pick a free port between 6400 and 6999 (another agent may be testing at the same time); the

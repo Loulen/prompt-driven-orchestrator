@@ -30,6 +30,17 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   now means "declares none", and the install is refused when the index and the handshake disagree
   on it either way. The update and remove confirmations of an extension that answers
   rights say "It decides rights and identity".
+- **A fresh PDO lists a Source of extensions by default, `Loulen/pdo-extensions`.** Its Marketplace
+  is no longer empty, and nothing is installed by itself. The Source shows a "Default" mark in
+  Settings > Extensions > Sources and in the Marketplace's Manage Sources (`(default)` in
+  `pdo ext source list`, `"default": true` in `--json` and `GET /extension-sources`). Removing it
+  asks "Remove this default Source?" and is for good: it does not come back at a restart or an
+  update; added again by hand, it is an ordinary Source. An instance updated from an earlier version
+  lists it at its next start. **New seam for Distributions**: `Config::with_default_sources` declares
+  the default Sources where the binary is composed, PDO's (`pdo::DEFAULT_EXTENSION_SOURCES`)
+  without it; a default a later version adds arrives on existing instances, a removed one does not
+  return. `PDO_EXTENSION_DEFAULT_SOURCES=off` lists none (the demo daemons, the E2E, the smoke
+  test).
 
 - **PDO's open source extensions are published from one repository, `Loulen/pdo-extensions`.** It is
   a Source: add it in the Marketplace and its extensions list from its index. Each extension has

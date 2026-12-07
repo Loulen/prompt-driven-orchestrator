@@ -70,6 +70,7 @@ beforeEach(() => {
     source({ repo: "acme/tools", extension_count: 3 }),
     source({ repo: "acme/private", access: "private", extension_count: 0, error: "GitHub refused the token (401): replace it" }),
     source({ repo: "https://mirror.example.org/pdo/index.json", extension_count: 2 }),
+    source({ repo: "acme/defaults", default: true }),
   ]);
 });
 
@@ -97,6 +98,42 @@ describe("the table", () => {
     expect(within(row).getByTestId("source-globe")).toBeInTheDocument();
     expect(within(row).getByText("mirror.example.org/pdo/index.json")).toHaveTextContent(/^mirror/);
     expect(screen.getByText("Source", { selector: ".set-src--head span" })).toBeInTheDocument();
+  });
+});
+
+describe("a Source par défaut", () => {
+  it("is marked Default after its name, with what removing it means; the others are not", async () => {
+    renderSection();
+    const row = await screen.findByTestId("extension-source-acme/defaults");
+    const mark = within(row).getByText("Default");
+    expect(mark.closest(".d-chip")).toHaveAttribute("title", "Listed by PDO from the first start. Removing it is for good.");
+    expect(within(screen.getByTestId("extension-source-acme/tools")).queryByText("Default")).not.toBeInTheDocument();
+  });
+
+  it("says, before it is removed, that it will not come back by itself", async () => {
+    vi.mocked(api.removeSource).mockResolvedValue(undefined);
+    renderSection();
+    const row = await screen.findByTestId("extension-source-acme/defaults");
+    await userEvent.click(within(row).getByRole("button", { name: "acme/defaults actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    expect(await screen.findByText("Remove this default Source?")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "PDO lists it by default. Removed, it does not come back after a restart or an update; add it again by hand to get it back.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No installed extension came from it.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(api.removeSource).toHaveBeenCalledWith("acme/defaults"));
+  });
+
+  it("an ordinary Source keeps the ordinary confirmation", async () => {
+    renderSection();
+    const row = await screen.findByTestId("extension-source-acme/tools");
+    await userEvent.click(within(row).getByRole("button", { name: "acme/tools actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    expect(await screen.findByText("Remove this Source?")).toBeInTheDocument();
+    expect(screen.queryByText(/PDO lists it by default/)).not.toBeInTheDocument();
   });
 });
 

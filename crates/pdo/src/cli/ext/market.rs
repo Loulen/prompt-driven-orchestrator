@@ -160,9 +160,14 @@ pub(super) fn print(
 
 fn source_line(source: &Value) -> String {
     let field = |name: &str| source[name].as_str().unwrap_or("-").to_string();
+    let repo = if source["default"] == Value::Bool(true) {
+        format!("{} (default)", field("repo"))
+    } else {
+        field("repo")
+    };
     let mut line = format!(
         "{}\t{}\t{} extension(s)\t{}",
-        field("repo"),
+        repo,
         field("access"),
         source["extension_count"].as_u64().unwrap_or(0),
         field("last_read_at")
@@ -393,6 +398,18 @@ mod tests {
                 "Runs with PDO's rights, unconfined: It can read.",
             ]
         );
+    }
+
+    #[test]
+    fn a_default_source_says_so_on_its_line() {
+        let line = |default: bool| {
+            source_line(&serde_json::json!({
+                "repo": "acme/tools", "access": "public", "extension_count": 2,
+                "last_read_at": "2026-12-07T10:00:00Z", "default": default,
+            }))
+        };
+        assert!(line(true).starts_with("acme/tools (default)\tpublic\t2 extension(s)"));
+        assert!(line(false).starts_with("acme/tools\tpublic"));
     }
 
     #[test]

@@ -43,5 +43,5 @@ export function listing(over: Partial<ExtensionListing> & { id: string }): Exten
 }
 
 export function source(over: Partial<SourceView> & { repo: string }): SourceView {
-  return { access: "public", extension_count: 1, last_read_at: "2026-12-05T10:00:00Z", ...over };
+  return { access: "public", extension_count: 1, last_read_at: "2026-12-05T10:00:00Z", default: false, ...over };
 }

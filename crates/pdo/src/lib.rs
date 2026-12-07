@@ -9,8 +9,8 @@
 //! its extensions: the whole `pdo` binary, CLI and daemon. [`serve`] starts the
 //! daemon alone (ADR-0081).
 //!
-//! Only [`main_with`], [`main_with_config`], [`serve`], [`Config`], [`ReleaseChannel`], [`Brand`], [`Daemon`] and
-//! the re-exported [`extension_api`] are covered by semver. Everything else in
+//! Only [`main_with`], [`main_with_config`], [`serve`], [`Config`], [`ReleaseChannel`], [`Brand`], [`Daemon`],
+//! [`DEFAULT_EXTENSION_SOURCES`] and the re-exported [`extension_api`] are covered by semver. Everything else in
 //! the workspace promises nothing.
 
 mod actors;
@@ -19,6 +19,7 @@ mod authorize;
 mod brand;
 #[doc(hidden)]
 pub mod cli;
+mod config;
 mod contexts;
 mod daemon;
 mod entry;
@@ -44,6 +45,10 @@ pub use entry::{main_with, main_with_config};
 #[doc(hidden)]
 pub use serve::{compose, composed_router_layer};
 pub use serve::{serve, Config, Daemon, ReleaseChannel};
+
+/// The Sources par défaut of PDO, which a binary lists when it declares none
+/// through [`Config::with_default_sources`].
+pub use marketplace::DEFAULT_SOURCES as DEFAULT_EXTENSION_SOURCES;
 
 /// The extension API this build of PDO implements.
 pub use pdo_extension_api as extension_api;

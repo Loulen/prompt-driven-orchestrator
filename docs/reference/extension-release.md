@@ -133,9 +133,11 @@ addresses.
 4. `pdo-index.json` is **regenerated from the published Releases** (the `<id>.version.json` each
    one carries, the README addressed at the tag so its images resolve) and committed on the default
    branch. The job runs one publication at a time; a Release without an entry (the layout before
-   the index) is not listed. A publication writes the new version into the index and commits it (a Source that
-publishes from a workflow serializes its publications, because each one rewrites the same file). An
-extension absent from the index is not published. The core ships a fixture for its own tests
+   the index) is not listed.
+
+Whatever the Source, a publication writes the new version into the index and commits it; a Source
+that publishes from a workflow serializes its publications, because each one rewrites the same
+file. An extension absent from the index is not published. The core ships a fixture for its own tests
 (`crates/pdo/tests/marketplace.rs`, `FakeSource`) that serves an index and its files from localhost,
 and an address Source on this machine (`http://localhost`, `http://127.0.0.1`, `http://[::1]`) is
 read over plain http, the one exception to « only https »: the traffic never leaves the machine,
@@ -147,8 +149,8 @@ of GitHub's API and of its raw files); a real instance sets neither.
 
 An extension depends on `pdo-extension-kit` and on nothing else of PDO. The crate is not on
 crates.io: the extension's `Cargo.toml` names the PDO repository and a git tag (`tag = "v…"`), or a
-commit while no tag carries the kit yet. A commit pinned this way must stay reachable: pin one of
-`main`, or of an `integration/*` branch, which merges into `main` without rewriting its commits
+commit while no tag carries the kit yet. A commit pinned this way must stay reachable: pin a commit of
+`main` or of an `integration/*` branch, which merges into `main` without rewriting its commits
 (never squashed).
 
 ### Release order, when a story changes the kit

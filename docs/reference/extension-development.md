@@ -121,9 +121,11 @@ them. Its `extensions/example/` is never published (`"publish": false` in its `e
 copy it out.
 
 1. Create your repository and copy, from `Loulen/pdo-extensions`: the workspace `Cargo.toml`,
-   `Makefile`, `package.json`, `scripts/`, `.github/workflows/`, `LICENSE`, and
-   `extensions/example/` as `extensions/<your id>/`. Delete the other extensions' lines from the
-   README; do not copy `pdo-index.json`, the workflow writes yours.
+   `Cargo.lock`, `Makefile`, `package.json`, `scripts/`, `.github/workflows/`, `LICENSE`, and
+   `extensions/example/` as `extensions/<your id>/`. Do not copy the other extensions nor
+   `pdo-index.json` (the workflow writes yours); the tooling finds the extensions under
+   `extensions/`. Run `cargo update --workspace` once and commit `Cargo.lock`: the build runs
+   with `--locked`.
 2. Rename it: `id`, `name` and `bin` in `extension.json`; `name`, `[lib] name` and `[[bin]] name`
    in its `Cargo.toml`; the library name in `src/main.rs`; `ID` and `NAME` in `src/lib.rs`.
    `make test` fails while `extension.json` and the code disagree.

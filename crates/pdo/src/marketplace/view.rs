@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::installed::{ExtensionState, KeptData};
+use crate::installed::{ExtensionState, KeptData, Powers};
 
 /// How a Source is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -100,11 +100,14 @@ pub struct VersionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub incompatibility: Option<Incompatibility>,
-    /// What the screen lists before an install (« Capabilities » on screen),
-    /// until the core writes the Pouvoirs déclarés itself: the hooks, then
-    /// what the version adds.
-    pub capabilities: Vec<String>,
-    pub hooks: Vec<String>,
+    /// What it will do in PDO (« Capabilities » on screen), written by the
+    /// core from its hooks and what it adds, with the warning.
+    pub powers: Powers,
+    /// The hooks it declares; absent when it declares none (it is sent every
+    /// hook).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hooks: Option<Vec<String>>,
     pub adds: AddsView,
     /// The instance still holds this version's executable (it ran before):
     /// choosing it needs no download.
@@ -165,7 +168,7 @@ pub struct InstalledView {
 #[ts(export)]
 pub struct ExtensionListing {
     pub id: String,
-    /// Name, description and capabilities are those of the newest version.
+    /// Name and description are those of the newest version.
     pub name: String,
     pub description: String,
     /// Its Source: `owner/name`, or the https address of its index.
@@ -229,8 +232,8 @@ pub struct InstallRequest {
     pub source: String,
     pub id: String,
     pub version: String,
-    /// The Administrator saw the Capabilities and confirms. Without it the
-    /// install is refused with them.
+    /// The Administrator saw what it will do in PDO (its Pouvoirs déclarés)
+    /// and confirms. Without it the install is refused with them.
     #[serde(default)]
     pub confirmed: bool,
 }

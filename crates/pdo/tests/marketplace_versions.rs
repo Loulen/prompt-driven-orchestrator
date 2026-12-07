@@ -464,7 +464,7 @@ async fn rights_at_0_1_0() -> (FakeSource, TestDaemon) {
     let source = FakeSource::start().await;
     let rights = |version: &'static str| {
         let mut publish = Publish::new("demo", version);
-        publish.hooks = vec!["authorize"];
+        publish.hooks = Some(vec!["authorize"]);
         publish.declares_hooks = Some(vec!["authorize"]);
         publish
     };

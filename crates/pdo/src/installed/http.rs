@@ -133,7 +133,7 @@ async fn remove(
 
 /// What removing an extension that answers authorization or identity changes.
 pub(crate) fn removal_consequence() -> String {
-    "It decides who may do what: once it is removed, those requests are decided by the other extensions only.".to_string()
+    "It decides rights and identity: once it is removed, those requests are decided by the other extensions only.".to_string()
 }
 
 /// What a purge would delete.

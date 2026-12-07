@@ -24,6 +24,7 @@ vi.mock("../../api/installedExtensions", () => ({
 const { askAuthorization } = await import("../../../shared/authorization/api");
 const api = await import("../../api/installedExtensions");
 const { default: InstalledSection } = await import("./InstalledSection");
+const { powers } = await import("../../../marketplace/testing");
 
 const WHY = "You can't change the extensions. Ask an administrator.";
 const VIEWS: ExtensionView[] = [
@@ -173,5 +174,31 @@ describe("Settings › Extensions › Installed", () => {
     await user.click(await screen.findByRole("button", { name: "Notes settings" }));
     expect(onOpenPage).toHaveBeenCalledWith("notes:main");
     expect(screen.queryByRole("button", { name: "Core settings" })).toBeNull();
+  });
+
+  it("shows what a compiled and an installed extension will do in PDO, in the same block", async () => {
+    const rights = powers([
+      { group: "rights", label: "Decides who may do what in every Projet", origin: "authorize" },
+      { group: "adds", label: "Answers its own web addresses, under /ext/", origin: "routes" },
+    ]);
+    vi.mocked(api.fetchInstalledExtensions).mockResolvedValue([
+      { ...VIEWS[0], powers: rights },
+      { ...VIEWS[1], powers: rights },
+    ]);
+    const user = userEvent.setup();
+    mount();
+    for (const name of ["Core", "Notes"]) {
+      await user.click(await screen.findByRole("button", { name: `${name} actions` }));
+      await user.click(await screen.findByRole("menuitem", { name: "Capabilities…" }));
+      const modal = await screen.findByTestId("extension-capabilities-modal");
+      expect(within(modal).getByRole("heading", { name: `Capabilities of ${name}` })).toBeInTheDocument();
+      expect(within(within(modal).getByTestId("marketplace-rights")).getByText("authorize")).toBeInTheDocument();
+      expect(within(modal).getByText("Runs with PDO's rights, unconfined")).toBeInTheDocument();
+      await user.click(within(modal).getAllByRole("button", { name: "Close" }).at(-1)!);
+      await waitFor(() => expect(screen.queryByTestId("extension-capabilities-modal")).toBeNull());
+    }
+    // A compiled extension has no other gesture.
+    await user.click(screen.getByRole("button", { name: "Core actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Restart" })).toBeNull();
   });
 });

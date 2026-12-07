@@ -9,9 +9,10 @@ import CapabilitiesList from "./CapabilitiesList";
 import LetterIcon from "./LetterIcon";
 
 /**
- * « Install <name> »: the version to take, then what the extension declares it
- * will do (its Capabilities). The primary button is the confirmation: nothing
- * is installed before it, and nothing else is asked.
+ * « Install <name> »: the version to take, then what the extension will do in
+ * PDO as the core writes it, and the warning that it runs unconfined. The
+ * primary button is the confirmation: nothing is installed before it, and
+ * nothing else is asked.
  */
 export default function InstallModal({
   listing,
@@ -86,8 +87,7 @@ export default function InstallModal({
           }))}
         />
       </Field>
-      <p className="mk-note">Capabilities of {listing.name}:</p>
-      <CapabilitiesList capabilities={chosen?.capabilities ?? []} />
+      {chosen && <CapabilitiesList powers={chosen.powers} />}
       {error && <Banner tone="failed" title="Not installed" detail={error} />}
     </Modal>
   );

@@ -67,7 +67,7 @@ export default function DetailPane({
     ? (listing.versions.find((v) => v.version === listing.installed?.version) ?? newest(listing))
     : (latest ?? newest(listing));
   const blocked = whyNotInstallable(listing);
-  const capabilities = (latest ?? newest(listing))?.capabilities ?? [];
+  const powers = (latest ?? newest(listing))?.powers;
   const published = publishedDay(shown?.published_at);
   const update = listing.installed?.update_available;
   const kept = listing.installed ? undefined : listing.kept_data;
@@ -174,7 +174,7 @@ export default function DetailPane({
         items={[
           { value: "readme", label: "Readme" },
           { value: "versions", label: "Versions", count: listing.versions.length },
-          { value: "capabilities", label: "Capabilities", count: capabilities.length },
+          { value: "capabilities", label: "Capabilities", count: powers?.lines.length ?? 0 },
         ]}
       />
       <div className="mk-detail__body">
@@ -187,7 +187,7 @@ export default function DetailPane({
             onChoose={onChangeVersion}
           />
         )}
-        {tab === "capabilities" && <CapabilitiesList capabilities={capabilities} />}
+        {tab === "capabilities" && powers && <CapabilitiesList powers={powers} />}
       </div>
     </div>
   );

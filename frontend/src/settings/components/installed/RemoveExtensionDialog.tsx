@@ -29,7 +29,7 @@ export default function RemoveExtensionDialog({
       {!extension.data_dir && <p className="d-confirm__line">Its data is kept.</p>}
       {extension.answers_rights && (
         <p className="d-confirm__line">
-          It decides who may do what: without it, those requests are decided by the other extensions only.
+          It decides rights and identity: without it, those requests are decided by the other extensions only.
         </p>
       )}
     </ConfirmDialog>

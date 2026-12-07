@@ -314,16 +314,12 @@ fn install(daemon: &Daemon, args: &Arguments) -> ExitCode {
     };
     let name = listing["name"].as_str().unwrap_or(id);
     if !args.accept {
-        eprintln!("Capabilities of {name} {version}:");
-        for capability in version_of(listing, &version)["capabilities"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            eprintln!("  - {}", capability.as_str().unwrap_or("?"));
+        eprintln!("What {name} {version} will do in PDO:");
+        for line in powers_text(&version_of(listing, &version)["powers"]) {
+            eprintln!("{line}");
         }
         eprintln!(
-            "Error: nothing was installed. Add `--accept-capabilities` to confirm that you saw what {name} declares it will do."
+            "Error: nothing was installed. Add `--accept-capabilities` to confirm that you saw what {name} will do in PDO."
         );
         return ExitCode::FAILURE;
     }
@@ -348,6 +344,15 @@ fn install(daemon: &Daemon, args: &Arguments) -> ExitCode {
     }
 }
 
+/// The Pouvoirs déclarés of a version, as the daemon wrote them, in the lines
+/// the CLI prints: the same list and warning as the screen.
+fn powers_text(powers: &Value) -> Vec<String> {
+    match serde_json::from_value::<crate::installed::Powers>(powers.clone()) {
+        Ok(powers) => powers.text(),
+        Err(_) => vec!["  (the daemon gave no list)".to_string()],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,6 +373,26 @@ mod tests {
         ));
         assert!(!handles("install", &args(&["--file", "/x"])));
         assert!(!handles("list", &[]));
+    }
+
+    #[test]
+    fn the_powers_print_as_the_screen_lists_them() {
+        let powers = serde_json::json!({
+            "lines": [
+                {"group": "rights", "label": "Decides who may do what in every Projet", "origin": "authorize"},
+                {"group": "does", "label": "Uses the hook on_tick, which this PDO cannot describe", "origin": "on_tick", "unknown": true},
+            ],
+            "warning": {"title": "Runs with PDO's rights, unconfined", "text": "It can read."},
+        });
+        assert_eq!(
+            powers_text(&powers),
+            [
+                "  Rights and identity:",
+                "    ! Decides who may do what in every Projet  (authorize)",
+                "  - Uses the hook on_tick, which this PDO cannot describe  (on_tick)",
+                "Runs with PDO's rights, unconfined: It can read.",
+            ]
+        );
     }
 
     #[test]

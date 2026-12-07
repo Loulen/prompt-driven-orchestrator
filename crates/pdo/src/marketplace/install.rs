@@ -15,7 +15,7 @@ impl Marketplace {
     // ---- the install -----------------------------------------------------------
 
     /// Install a version of an extension a Source publishes: the Administrator
-    /// confirmed its Capabilities, the version fits, the downloads match the
+    /// confirmed its Pouvoirs déclarés, the version fits, the downloads match the
     /// index, and what the executable declares matches the index.
     pub async fn install(&self, request: &InstallRequest) -> Result<ExtensionView, MarketError> {
         self.read_missing().await?;
@@ -44,7 +44,7 @@ impl Marketplace {
         if !request.confirmed {
             return Err(MarketError::ConfirmationRequired {
                 id: request.id.clone(),
-                capabilities: published.declared_lines(),
+                powers: Box::new(published.powers(self.supervisor.product())),
             });
         }
         let access = self.access_to(&request.source)?;

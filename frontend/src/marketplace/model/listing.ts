@@ -112,7 +112,7 @@ export function confirmationFor(listing: ExtensionListing, version: string): Ver
   const back = isRollBack(installed.version, version);
   const rights = installed.answers_rights === true;
   if (!back && !rights) return null;
-  const lines = rights ? ["It decides who may do what (authorization or identity)."] : [];
+  const lines = rights ? ["It decides rights and identity: who is who, who may do what."] : [];
   return {
     title: `${back ? "Roll back" : "Update"} ${listing.name}?`,
     consequence: back

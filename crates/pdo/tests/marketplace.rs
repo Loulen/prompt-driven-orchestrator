@@ -289,8 +289,11 @@ pub(crate) struct Publish<'a> {
     pub(crate) id: &'a str,
     pub(crate) version: &'a str,
     pub(crate) contract: String,
-    /// The hooks the index announces; the executable declares `on_event`.
-    pub(crate) hooks: Vec<&'a str>,
+    /// The hooks the index announces (`None`: the entry has no `hooks`); the
+    /// executable declares `on_event`.
+    pub(crate) hooks: Option<Vec<&'a str>>,
+    /// The entry still carries the author-written `capabilities` of before.
+    pub(crate) legacy_capabilities: bool,
     /// The screens the version adds.
     pub(crate) screens: Vec<&'a str>,
     pub(crate) targets: Vec<&'a str>,
@@ -313,7 +316,8 @@ impl<'a> Publish<'a> {
             id,
             version,
             contract: CONTRACT_VERSION.to_string(),
-            hooks: vec!["on_event"],
+            hooks: Some(vec!["on_event"]),
+            legacy_capabilities: false,
             screens: vec!["Home"],
             targets: TARGETS.to_vec(),
             declares_version: None,
@@ -357,12 +361,18 @@ impl<'a> Publish<'a> {
             })
             .collect::<serde_json::Map<_, _>>()
             .into();
-        let entry = json!({
-            "version": version, "contract": self.contract, "hooks": self.hooks,
+        let mut entry = json!({
+            "version": version, "contract": self.contract,
             "adds": {"screens": self.screens}, "published_at": "2026-12-05T10:00:00Z",
             "ui": {"url": format!("@FILE/{id}-{version}-ui.js"), "sha256": sha256(&ui), "size": ui.len()},
             "executables": executables,
         });
+        if let Some(hooks) = &self.hooks {
+            entry["hooks"] = json!(hooks);
+        }
+        if self.legacy_capabilities {
+            entry["capabilities"] = json!(["read events", "serve routes"]);
+        }
         let mut served = self.corrupt.clone().unwrap_or(script);
         if self.corrupt.is_some() {
             served.resize(served.len().max(script_len), b' ');
@@ -497,10 +507,7 @@ async fn a_public_source_lists_its_extensions_with_their_versions() {
         .iter()
         .all(|v| v["compatible"] == true));
     assert_eq!(demo["source"], "acme/tools");
-    assert_eq!(
-        demo["versions"][0]["capabilities"],
-        json!(["hook on_event", "screen Home"])
-    );
+    assert_eq!(demo["versions"][0]["powers"], demo_powers());
     assert_eq!(demo["versions"][0]["adds"]["screens"], json!(["Home"]));
     assert_eq!(demo["versions"][0]["hooks"], json!(["on_event"]));
     assert_eq!(demo["versions"][0]["published_at"], "2026-12-05T10:00:00Z");
@@ -804,10 +811,7 @@ async fn an_install_asks_for_the_confirmation_then_runs_the_extension() {
         (status, refused["error"].as_str()),
         (422, Some("confirmation_required"))
     );
-    assert_eq!(
-        refused["capabilities"],
-        json!(["hook on_event", "screen Home"])
-    );
+    assert_eq!(refused["powers"], demo_powers());
     assert!(installed_ids(&extensions(&daemon).await).is_empty());
 
     let (status, view) = send(
@@ -839,6 +843,127 @@ async fn an_install_asks_for_the_confirmation_then_runs_the_extension() {
     )
     .await;
     assert_eq!((again, body["error"].as_str()), (409, Some("id_taken")));
+}
+
+/// What `Publish::new("demo", …)` will do in PDO, as the core writes it.
+fn demo_powers() -> Value {
+    json!({
+        "lines": [
+            {"group": "does", "label": "Is told of everything that happens: Runs, Nodes, edits", "origin": "on_event"},
+            {"group": "adds", "label": "Adds a screen to the top bar", "origin": "screen"},
+        ],
+        "warning": {
+            "title": "Runs with PDO's rights, unconfined",
+            "text": "It can read and change everything PDO can on this machine, the other extensions' data and secrets included. Install it only from a Source you trust.",
+        },
+    })
+}
+
+/// The Marketplace's powers of the newest version of `id` in `acme/tools`.
+async fn powers_of(source: &FakeSource, publish: Publish<'_>) -> Value {
+    let id = publish.id.to_string();
+    source.repo("acme/tools", |r| {
+        r.releases = vec![release("v1", &[publish])]
+    });
+    let daemon = daemon_reading(source, Refusal::Nothing).await;
+    add_source(&daemon, "acme/tools").await;
+    let (_, market) = send(&daemon, "GET", "/marketplace", None).await;
+    listing(&market, &id)["versions"][0]["powers"].clone()
+}
+
+fn origins(powers: &Value) -> Vec<(String, String)> {
+    powers["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["group"].as_str().unwrap().to_string(),
+                l["origin"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_extension_that_answers_rights_is_singled_out_first() {
+    let source = FakeSource::start().await;
+    let mut publish = Publish::new("demo", "1.0.0");
+    publish.hooks = Some(vec!["on_event", "on_tick", "authorize", "identify"]);
+    let powers = powers_of(&source, publish).await;
+    let pair = |g: &str, o: &str| (g.to_string(), o.to_string());
+    assert_eq!(
+        origins(&powers),
+        [
+            pair("rights", "authorize"),
+            pair("rights", "identify"),
+            pair("does", "on_event"),
+            pair("does", "on_tick"),
+            pair("adds", "screen"),
+        ]
+    );
+    assert_eq!(powers["lines"][3]["unknown"], true);
+    assert_eq!(
+        powers["lines"][3]["label"],
+        "Uses the hook on_tick, which this PDO cannot describe"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_extension_that_declares_no_hook_says_it_receives_them_all() {
+    let source = FakeSource::start().await;
+    let mut publish = Publish::new("demo", "1.0.0");
+    publish.hooks = None;
+    let powers = powers_of(&source, publish).await;
+    assert_eq!(powers["lines"][0]["group"], "rights");
+    assert_eq!(
+        powers["lines"][0]["label"],
+        "Receives every hook, those that decide rights included: it declares none"
+    );
+    assert_eq!(powers["lines"][0]["origin"], "no hook declared");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_index_that_still_carries_capabilities_is_not_refused_for_it() {
+    let source = FakeSource::start().await;
+    let mut publish = Publish::new("demo", "1.0.0");
+    publish.legacy_capabilities = true;
+    assert_eq!(powers_of(&source, publish).await, demo_powers());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_lists_the_powers_of_a_compiled_and_an_installed_extension_alike() {
+    let (_source, daemon) = fake_demo_source().await;
+    send(
+        &daemon,
+        "POST",
+        "/marketplace/install",
+        Some(install_body("acme/tools", "demo", "1.0.0", true)),
+    )
+    .await;
+    let listed = extensions(&daemon).await;
+    let all = listed.as_array().unwrap();
+    let installed = all.iter().find(|e| e["id"] == "demo").unwrap();
+    // The executable declares `on_event` and serves routes; its UI fills no
+    // location of the top bar.
+    let pair = |g: &str, o: &str| (g.to_string(), o.to_string());
+    assert_eq!(
+        origins(&installed["powers"]),
+        [pair("does", "on_event"), pair("adds", "routes")]
+    );
+    let compiled = all.iter().find(|e| e["kind"] == "compiled").unwrap();
+    assert_eq!(
+        compiled["powers"]["warning"],
+        installed["powers"]["warning"]
+    );
+    // The compiled test extension answers identity: it leads its list too.
+    assert_eq!(
+        (
+            compiled["powers"]["lines"][0]["group"].as_str(),
+            compiled["powers"]["lines"][0]["origin"].as_str()
+        ),
+        (Some("rights"), Some("identify"))
+    );
 }
 
 async fn nothing_installed_after(source: &FakeSource, publish: Publish<'_>, expect_error: &str) {
@@ -891,7 +1016,7 @@ async fn an_executable_that_declares_another_extension_than_published_is_refused
 async fn hooks_the_executable_declares_must_be_the_published_ones() {
     let source = FakeSource::start().await;
     let mut publish = Publish::new("demo", "1.0.0");
-    publish.hooks = vec!["authorize"];
+    publish.hooks = Some(vec!["authorize"]);
     nothing_installed_after(&source, publish, "invalid_extension").await;
 }
 
@@ -1164,7 +1289,12 @@ async fn the_cli_shows_the_same_data_and_installs_with_an_explicit_flag() {
     let unconfirmed = pdo_in(&url, &cwd, &["ext", "install", "demo"]).await;
     assert_eq!(unconfirmed.code, Some(1));
     assert!(
-        unconfirmed.stderr.contains("screen Home")
+        unconfirmed
+            .stderr
+            .contains("  - Adds a screen to the top bar  (screen)")
+            && unconfirmed
+                .stderr
+                .contains("Runs with PDO's rights, unconfined: It can read and change")
             && unconfirmed.stderr.contains("--accept-capabilities"),
         "{}",
         unconfirmed.stderr

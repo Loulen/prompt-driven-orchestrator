@@ -232,7 +232,7 @@ pub fn compose(
 ) -> Result<()> {
     let extensions = Extensions::register(extensions).context("the daemon refused an extension")?;
     daemon.extension_host = ExtensionHostHandle(Arc::new(extensions.clone()));
-    daemon.router_layer = Some(identify_layer(extensions, inner));
+    daemon.router_layer = Some(identify_layer(extensions, inner, daemon.brand));
     Ok(())
 }
 
@@ -240,20 +240,20 @@ pub fn compose(
 /// extension, for the tests that assemble their [`DaemonConfig`] by hand.
 #[doc(hidden)]
 pub fn composed_router_layer(inner: Option<RouterLayer>) -> RouterLayer {
-    identify_layer(Extensions::default(), inner)
+    identify_layer(Extensions::default(), inner, crate::Brand::default())
 }
 
 /// The wiring of the contexts (then the start of the extension
 /// host), the extensions' routes, `inner` (if any), then `identify` asking the
 /// host, in front of everything.
-fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>) -> RouterLayer {
+fn identify_layer(extensions: Extensions, inner: Option<RouterLayer>, brand: Brand) -> RouterLayer {
     let host: Arc<dyn ExtensionHost> = Arc::new(extensions.clone());
     let contexts_host = host.clone();
     let started = extensions.clone();
     // The extensions installed while the daemon runs (CORE-452): one
     // supervisor, shared by the relay of their routes, the gestures on them and
     // the boot that starts the ones of the previous run again.
-    let supervisor = Arc::new(ExtensionSupervisor::new(extensions.clone()));
+    let supervisor = Arc::new(ExtensionSupervisor::new(extensions.clone()).named(brand.name()));
     let booted = supervisor.clone();
     let market = Arc::new(Marketplace::from_env(supervisor.clone()));
     let market_booted = market.clone();

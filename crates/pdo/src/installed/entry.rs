@@ -8,6 +8,7 @@ use tokio::sync::oneshot;
 use pdo_extension_api::channel::{Handshake, Hook};
 
 use super::link::Link;
+use super::powers::Declaration;
 use super::store::{Origin, Record};
 use super::supervisor::Target;
 use super::view::{ExtensionKind, ExtensionState, ExtensionView, RestartView};
@@ -67,7 +68,13 @@ impl Entry {
 }
 
 impl Entry {
-    pub(super) fn view(&self) -> ExtensionView {
+    fn handshake(&self) -> Option<&Handshake> {
+        self.record
+            .as_ref()
+            .and_then(|record| record.handshake.as_ref())
+    }
+
+    pub(super) fn view(&self, product: &str) -> ExtensionView {
         ExtensionView {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -82,11 +89,10 @@ impl Entry {
             },
             pid: self.pid,
             data_dir: None,
-            answers_rights: self
-                .record
-                .as_ref()
-                .and_then(|record| record.handshake.as_ref())
-                .is_some_and(answers_rights),
+            answers_rights: self.handshake().is_some_and(answers_rights),
+            powers: self
+                .handshake()
+                .map(|handshake| Declaration::of_handshake(handshake).powers(product)),
             restart: self.crashes.map(|(attempt, max)| RestartView {
                 attempt,
                 max,
@@ -95,6 +101,29 @@ impl Entry {
                     .map(|at| at.saturating_duration_since(Instant::now()).as_millis() as u64),
             }),
         }
+    }
+}
+
+/// An extension compiled into the binary, as the screen and `pdo ext list`
+/// show it: always running, from PDO, its powers read from its code.
+pub(super) fn compiled_view(
+    manifest: pdo_extension_api::Manifest,
+    extension: &dyn pdo_extension_api::Extension,
+    product: &str,
+) -> ExtensionView {
+    ExtensionView {
+        id: manifest.id,
+        name: manifest.name,
+        version: manifest.version,
+        kind: ExtensionKind::Compiled,
+        state: ExtensionState::Running,
+        detail: None,
+        source: "PDO".to_string(),
+        pid: None,
+        restart: None,
+        data_dir: None,
+        answers_rights: false,
+        powers: Some(Declaration::of_extension(extension).powers(product)),
     }
 }
 

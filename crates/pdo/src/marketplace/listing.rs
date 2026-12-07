@@ -36,8 +36,15 @@ impl Marketplace {
                 continue;
             };
             for (id, versions) in &catalogue.extensions {
-                let mut listing =
-                    listing_of(&record.repo, id, versions, catalogue, &instance, &installed);
+                let mut listing = listing_of(
+                    &record.repo,
+                    id,
+                    versions,
+                    catalogue,
+                    &instance,
+                    &installed,
+                    self.supervisor.product(),
+                );
                 self.decorate(&mut listing);
                 extensions.push(listing);
             }
@@ -116,6 +123,7 @@ fn listing_of(
     catalogue: &Catalogue,
     instance: &Instance,
     installed: &[ExtensionView],
+    product: &str,
 ) -> ExtensionListing {
     let newest = &versions[0];
     let views: Vec<VersionView> = versions
@@ -128,7 +136,7 @@ fn listing_of(
                 contract: p.contract.clone(),
                 compatible: problem.is_none(),
                 incompatibility: problem,
-                capabilities: p.declared_lines(),
+                powers: p.powers(product),
                 hooks: p.hooks.clone(),
                 adds: AddsView::of(&p.adds),
                 on_disk: false,

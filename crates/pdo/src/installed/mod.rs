@@ -32,6 +32,7 @@ mod host_endpoint;
 pub(crate) mod http;
 mod launch;
 mod link;
+mod powers;
 mod proxy;
 mod refusal;
 pub(crate) mod relay;
@@ -44,6 +45,7 @@ mod swap;
 mod view;
 mod wire;
 
+pub use powers::{Added, Declaration, Powers};
 pub use refusal::{Refusal, EXECUTABLE_NAME};
 pub use release::{is_reserved_id, Declared};
 pub(crate) use skill_bank::seed_provided;

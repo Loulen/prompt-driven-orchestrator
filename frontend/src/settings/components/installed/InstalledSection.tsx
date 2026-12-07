@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowUpCircle, Download, FileUp, Lock, MoreHorizontal, RefreshCw, Store, Trash2 } from "lucide-react";
+import { ArrowUpCircle, Download, FileUp, Lock, MoreHorizontal, RefreshCw, ShieldHalf, Store, Trash2 } from "lucide-react";
 import { Button, Chip, IconButton, Menu, StatusIcon, TextTooltip, avatarHue, toast } from "../../../shared/ui/kit";
 import type { ContractView } from "../../../shared/generated/ContractView";
 import type { ExtensionView } from "../../../shared/generated/ExtensionView";
@@ -14,6 +14,7 @@ import { useVersionChange } from "../../../marketplace/components/useVersionChan
 import { sourceForm, sourceLabel } from "../../../marketplace/model/source";
 import { useInstalledExtensions } from "../../store/useInstalledExtensions";
 import Section from "../settingsSurface/Section";
+import CapabilitiesModal from "./CapabilitiesModal";
 import InstallFromFileModal from "./InstallFromFileModal";
 import RemoveExtensionDialog from "./RemoveExtensionDialog";
 
@@ -35,8 +36,9 @@ export interface SettingsPageOf {
 
 /**
  * Settings › Extensions › Installed: every extension of the instance, compiled
- * or installed, with its version, its source and its state; install one from a
- * file, restart or remove an installed one. The gestures the caller may not
+ * or installed, with its version, its source and its state; read what each
+ * will do in PDO (« Capabilities… » in its menu); install one from a file,
+ * restart or remove an installed one. The gestures the caller may not
  * make stay visible, greyed with the reason; a toast closes each gesture.
  */
 export default function InstalledSection({
@@ -58,6 +60,7 @@ export default function InstalledSection({
   const { extensions, error, refresh } = useInstalledExtensions(active);
   const [installing, setInstalling] = useState(false);
   const [removing, setRemoving] = useState<ExtensionView | null>(null);
+  const [reading, setReading] = useState<ExtensionView | null>(null);
   const contract = useContract(active);
   const questions = useMemo(() => QUESTIONS, []);
   const [create, update, restart, remove] = useRefusals(questions, active);
@@ -164,11 +167,14 @@ export default function InstalledSection({
                     onClick={() => onOpenPage(page.key)}
                   />
                 )}
-                {installed && (
+                {(installed || extension.powers) && (
                   <Menu
                     label={`${extension.name} actions`}
                     align="end"
                     entries={[
+                      ...(extension.powers
+                        ? [{ label: "Capabilities…", icon: ShieldHalf, onSelect: () => setReading(extension) }]
+                        : []),
                       ...(onOpenMarketplace && fromSource(extension)
                         ? [
                             {
@@ -178,19 +184,23 @@ export default function InstalledSection({
                             },
                           ]
                         : []),
-                      {
-                        label: "Restart",
-                        icon: RefreshCw,
-                        disabledReason: restart,
-                        onSelect: () => void restartIt(extension),
-                      },
-                      {
-                        label: "Remove…",
-                        icon: Trash2,
-                        danger: true,
-                        disabledReason: remove,
-                        onSelect: () => setRemoving(extension),
-                      },
+                      ...(installed
+                        ? [
+                            {
+                              label: "Restart",
+                              icon: RefreshCw,
+                              disabledReason: restart,
+                              onSelect: () => void restartIt(extension),
+                            },
+                            {
+                              label: "Remove…",
+                              icon: Trash2,
+                              danger: true,
+                              disabledReason: remove,
+                              onSelect: () => setRemoving(extension),
+                            },
+                          ]
+                        : []),
                     ]}
                     trigger={({ toggle }) => (
                       <IconButton icon={MoreHorizontal} label={`${extension.name} actions`} size="sm" onClick={toggle} />
@@ -216,6 +226,9 @@ export default function InstalledSection({
         />
       )}
       {change.dialog}
+      {reading?.powers && (
+        <CapabilitiesModal extension={reading} powers={reading.powers} onClose={() => setReading(null)} />
+      )}
       {removing && (
         <RemoveExtensionDialog
           extension={removing}

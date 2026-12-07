@@ -160,7 +160,7 @@ fn consequences(current: &ExtensionView, target: &str) -> Vec<String> {
     }
     if current.answers_rights {
         what.push(
-            "It decides who may do what: those requests are refused while it is replaced."
+            "It decides rights and identity: those requests are refused while it is replaced."
                 .to_string(),
         );
     }
@@ -185,6 +185,7 @@ mod tests {
             restart: None,
             data_dir: None,
             answers_rights,
+            powers: None,
         }
     }
 

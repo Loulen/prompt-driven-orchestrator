@@ -93,7 +93,10 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   `GET /marketplace` lists what the readable Sources publish, `GET /marketplace/readme?source=&id=`
   reads a README, and `POST /marketplace/install` (`{"source", "id", "version", "confirmed"}`) is
   the `create` of `installed_extension`; without `confirmed` it answers `422
-  confirmation_required` with the `capabilities` to show. The command line has the same gestures:
+  confirmation_required` with the `powers` to show: `{lines, warning}`, each line a `group`
+  (`rights`, `does`, `adds`), a `label` of the core, its `origin` (the hooks, or the kind added)
+  and `unknown` for a hook the core cannot describe; every version of `GET /marketplace` and every
+  extension of `GET /installed-extensions` carries the same `powers`, compiled ones included. The command line has the same gestures:
   `pdo ext source add|list|remove|refresh|token`, `pdo ext available` and
   `pdo ext install <id> --accept-capabilities`, each with `--json`.
 - A change of version, an update or a roll back, is `POST /marketplace/update` (`{"source", "id",

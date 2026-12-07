@@ -121,7 +121,7 @@ mod tests {
         json!({"extensions": [
             {"id": "demo", "name": "Demo", "source": "acme/tools", "versions": [
                 {"version": "2.0.0", "compatible": false, "incompatibility": {"reason": "too new"}},
-                {"version": "1.0.0", "compatible": true, "capabilities": ["serve routes"]}]},
+                {"version": "1.0.0", "compatible": true}]},
             {"id": "demo", "name": "Demo", "source": "acme/other", "versions": []}
         ]})
     }

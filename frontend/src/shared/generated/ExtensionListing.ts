@@ -9,7 +9,7 @@ import type { VersionView } from "./VersionView";
  */
 export type ExtensionListing = { id: string, 
 /**
- * Name, description and capabilities are those of the newest version.
+ * Name and description are those of the newest version.
  */
 name: string, description: string, 
 /**

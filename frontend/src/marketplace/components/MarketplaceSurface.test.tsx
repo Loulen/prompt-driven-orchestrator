@@ -7,7 +7,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Decision } from "../../shared/authorization/api";
-import { listing, source, version } from "../testing";
+import { listing, powers, source, version } from "../testing";
 
 vi.mock("../../shared/authorization/api", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -52,7 +52,17 @@ const LISTINGS = [
   listing({
     id: "demo",
     siblings: [{ id: "other", name: "Other" }],
-    versions: [version({ version: "0.2.0", capabilities: ["add screens", "read events"] }), version({ version: "0.1.0" })],
+    versions: [
+      version({
+        version: "0.2.0",
+        powers: powers([
+          { group: "rights", label: "Decides who may do what in every Projet", origin: "authorize" },
+          { group: "does", label: "Is told of everything that happens: Runs, Nodes, edits", origin: "on_event" },
+          { group: "adds", label: "Adds a page to Settings", origin: "settings" },
+        ]),
+      }),
+      version({ version: "0.1.0" }),
+    ],
   }),
   listing({ id: "other", name: "Other", versions: [version({ version: "1.0.0", compatible: false, incompatibility: NO_BUILD })] }),
   listing({ id: "kept", installed: { version: "0.3.0", state: "running", update_available: "0.4.0" } }),
@@ -156,8 +166,13 @@ describe("the detail", () => {
     expect(within(detail).getByRole("button", { name: "Install 0.2.0" })).toBeInTheDocument();
     expect(await within(detail).findByTestId("marketplace-readme")).toHaveTextContent("Demo readme");
     expect(within(screen.getByTestId("marketplace-siblings")).getByRole("button", { name: "Other" })).toBeInTheDocument();
-    await userEvent.click(within(detail).getByRole("tab", { name: /Capabilities/ }));
-    expect(screen.getByTestId("marketplace-capabilities")).toHaveTextContent("add screens");
+    const tab = within(detail).getByRole("tab", { name: /Capabilities/ });
+    expect(tab).toHaveTextContent("3");
+    await userEvent.click(tab);
+    const block = screen.getByTestId("marketplace-capabilities");
+    expect(within(block).getByTestId("marketplace-rights")).toHaveTextContent("Decides who may do what in every Projet");
+    expect(block).toHaveTextContent("Adds a page to Settings");
+    expect(within(block).getByText("Runs with PDO's rights, unconfined")).toBeInTheDocument();
     await userEvent.click(within(detail).getByRole("tab", { name: /Versions/ }));
     expect(screen.getByTestId("marketplace-version-0.1.0")).toHaveTextContent("Compatible");
   });
@@ -225,15 +240,18 @@ describe("the detail", () => {
 });
 
 describe("the install", () => {
-  it("shows the capabilities before the confirmation and sends it with the chosen version", async () => {
+  it("shows what it will do and the warning before the confirmation, and sends it with the chosen version", async () => {
     vi.mocked(market.installFromSource).mockResolvedValue({
       id: "demo", name: "Demo", version: "0.2.0", kind: "installed", state: "running", source: "acme/tools",
     });
     renderSurface();
     await userEvent.click(await within(await screen.findByTestId("marketplace-row-demo")).findByRole("button", { name: "Install" }));
     const modal = await screen.findByTestId("marketplace-install-modal");
-    expect(within(modal).getByText("Capabilities of Demo:")).toBeInTheDocument();
-    expect(within(modal).getByTestId("marketplace-capabilities")).toHaveTextContent("read events");
+    expect(within(modal).queryByText(/Capabilities of/)).toBeNull();
+    const block = within(modal).getByTestId("marketplace-capabilities");
+    expect(within(block).getByTestId("marketplace-rights")).toHaveTextContent("authorize");
+    expect(block).toHaveTextContent("Is told of everything that happens: Runs, Nodes, edits");
+    expect(within(block).getByText("Runs with PDO's rights, unconfined")).toBeInTheDocument();
     expect(market.installFromSource).not.toHaveBeenCalled();
     await userEvent.click(within(modal).getByRole("button", { name: "Install 0.2.0" }));
     await waitFor(() => expect(market.installFromSource).toHaveBeenCalledWith("acme/tools", "demo", "0.2.0"));
@@ -336,7 +354,7 @@ describe("updating, choosing a version, removing", () => {
     await userEvent.click(within(await screen.findByTestId("marketplace-detail")).getByRole("button", { name: "Update to 1.3.0" }));
     const dialog = await screen.findByTestId("marketplace-version-confirm");
     expect(within(dialog).getByText("Requests are refused during the swap.")).toBeInTheDocument();
-    expect(within(dialog).getByText(/decides who may do what/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/decides rights and identity/)).toBeInTheDocument();
     expect(market.switchVersion).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Update" }));
     await waitFor(() => expect(market.switchVersion).toHaveBeenCalled());

@@ -213,7 +213,7 @@ async fn update(
 }
 
 /// `{"error": <slug>, "message": <sentence>}` with the status of the refusal;
-/// a confirmation that is missing also carries the `capabilities` to show.
+/// a confirmation that is missing also carries the `powers` to show.
 fn refused(error: MarketError) -> Response {
     let status = match &error {
         MarketError::Invalid(_)
@@ -237,8 +237,8 @@ fn refused(error: MarketError) -> Response {
         },
     };
     let mut body = serde_json::json!({ "error": error.slug(), "message": error.to_string() });
-    if let MarketError::ConfirmationRequired { capabilities, .. } = &error {
-        body["capabilities"] = serde_json::json!(capabilities);
+    if let MarketError::ConfirmationRequired { powers, .. } = &error {
+        body["powers"] = serde_json::json!(powers);
     }
     if let MarketError::Refused(Refusal::Consequences(what)) = &error {
         body["consequences"] = serde_json::json!(what);

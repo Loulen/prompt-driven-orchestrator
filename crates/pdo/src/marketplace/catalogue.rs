@@ -7,6 +7,7 @@ use pdo_extension_api::{accepts_contract, ContractVersion, OldSide};
 
 use super::index::{numbers, Adds, ExtensionEntry, File, Index};
 use super::view::{Incompatibility, IncompatibilityKind};
+use crate::installed::{Added, Declaration, Powers};
 
 /// One version of one extension, as the index lists it.
 #[derive(Debug, Clone)]
@@ -18,7 +19,8 @@ pub struct Published {
     pub readme: Option<String>,
     pub version: String,
     pub contract: String,
-    pub hooks: Vec<String>,
+    /// `None`: it declares no hook and is sent every one.
+    pub hooks: Option<Vec<String>>,
     pub adds: Adds,
     pub published_at: Option<String>,
     pub ui: File,
@@ -26,27 +28,21 @@ pub struct Published {
 }
 
 impl Published {
-    /// What the screen lists before an install, until the core writes the
-    /// Pouvoirs déclarés itself: the hooks the version declares, then what it
-    /// adds.
-    pub fn declared_lines(&self) -> Vec<String> {
+    /// What the version will do in PDO, as the core writes it from its hooks
+    /// and what it adds.
+    pub fn powers(&self, product: &str) -> Powers {
         let adds = &self.adds;
-        let groups: [(&str, &Vec<String>); 5] = [
-            ("screen", &adds.screens),
-            ("settings page", &adds.settings_pages),
-            ("command", &adds.commands),
-            ("web address", &adds.web_addresses),
-            ("skill", &adds.skills),
-        ];
-        self.hooks
-            .iter()
-            .map(|hook| format!("hook {hook}"))
-            .chain(
-                groups
-                    .into_iter()
-                    .flat_map(|(kind, names)| names.iter().map(move |n| format!("{kind} {n}"))),
-            )
-            .collect()
+        Declaration {
+            hooks: self.hooks.clone(),
+            adds: Added {
+                screen: !adds.screens.is_empty(),
+                settings: !adds.settings_pages.is_empty(),
+                cli: !adds.commands.is_empty(),
+                routes: !adds.web_addresses.is_empty(),
+                skills: !adds.skills.is_empty(),
+            },
+        }
+        .powers(product)
     }
 }
 
@@ -198,7 +194,7 @@ mod tests {
             readme: None,
             version: version.into(),
             contract: contract.into(),
-            hooks: Vec::new(),
+            hooks: Some(Vec::new()),
             adds: Adds::default(),
             published_at: None,
             ui: file(),

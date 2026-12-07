@@ -44,8 +44,10 @@ pub struct VersionEntry {
     pub version: String,
     /// The Version de contrat the extension is built against.
     pub contract: String,
+    /// The hooks it declares. Absent: it declares none (a kit older than the
+    /// hooks) and is sent every hook.
     #[serde(default)]
-    pub hooks: Vec<String>,
+    pub hooks: Option<Vec<String>>,
     #[serde(default)]
     pub adds: Adds,
     /// When it was published (RFC 3339).

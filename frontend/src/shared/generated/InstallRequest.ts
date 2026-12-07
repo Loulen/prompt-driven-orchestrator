@@ -2,7 +2,7 @@
 
 export type InstallRequest = { source: string, id: string, version: string, 
 /**
- * The Administrator saw the Capabilities and confirms. Without it the
- * install is refused with them.
+ * The Administrator saw what it will do in PDO (its Pouvoirs déclarés)
+ * and confirms. Without it the install is refused with them.
  */
 confirmed: boolean, };

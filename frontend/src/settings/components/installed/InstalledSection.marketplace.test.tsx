@@ -128,6 +128,6 @@ describe("Update", () => {
     const gate = screen.getByTestId("installed-extension-gate");
     await userEvent.click(within(gate).getByRole("button", { name: "gate actions" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
-    expect(await screen.findByText(/decides who may do what/)).toBeInTheDocument();
+    expect(await screen.findByText(/decides rights and identity/)).toBeInTheDocument();
   });
 });

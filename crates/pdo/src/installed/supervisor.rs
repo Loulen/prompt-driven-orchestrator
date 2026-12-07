@@ -24,8 +24,9 @@ use super::refusal::Refusal;
 use super::restart::{RestartPolicy, Running};
 use super::skill_bank::SkillBank;
 use super::store::{Record, Store};
-use super::view::{ExtensionKind, ExtensionState, ExtensionView};
+use super::view::{ExtensionState, ExtensionView};
 
+use super::entry::compiled_view;
 pub(super) use super::entry::Entry;
 
 /// The names an installed extension may not take: `pdo ext <word>` is a
@@ -78,6 +79,8 @@ pub struct ExtensionSupervisor {
     skills: OnceLock<Arc<dyn SkillBank>>,
     /// One change of version at a time.
     pub(super) swaps: tokio::sync::Mutex<()>,
+    /// The product's name, as the Marque says it (`powers.rs`).
+    pub(super) product: &'static str,
 }
 
 /// What a started process told the daemon.
@@ -99,6 +102,7 @@ impl ExtensionSupervisor {
             next_socket: AtomicU64::new(0),
             policy: RestartPolicy::from_env(),
             skills: OnceLock::new(),
+            product: crate::Brand::default().name(),
             swaps: tokio::sync::Mutex::new(()),
         }
     }
@@ -227,22 +231,10 @@ impl ExtensionSupervisor {
             .extensions
             .iter()
             .filter(|(manifest, _)| !entries.iter().any(|e| e.id == manifest.id))
-            .map(|(manifest, _)| ExtensionView {
-                id: manifest.id,
-                name: manifest.name,
-                version: manifest.version,
-                kind: ExtensionKind::Compiled,
-                state: ExtensionState::Running,
-                detail: None,
-                source: "PDO".to_string(),
-                pid: None,
-                restart: None,
-                data_dir: None,
-                answers_rights: false,
-            })
+            .map(|(manifest, extension)| compiled_view(manifest, extension.as_ref(), self.product))
             .collect();
         views.extend(entries.iter().map(|entry| {
-            let mut view = entry.view();
+            let mut view = entry.view(self.product);
             view.data_dir = self
                 .paths()
                 .ok()
@@ -380,7 +372,10 @@ impl ExtensionSupervisor {
     }
 
     pub(super) fn view(&self, id: &str) -> Option<ExtensionView> {
-        self.entries().iter().find(|e| e.id == id).map(Entry::view)
+        self.entries()
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.view(self.product))
     }
 
     pub(super) fn unknown(&self, id: &str) -> Refusal {

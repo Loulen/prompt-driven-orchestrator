@@ -149,10 +149,15 @@ What the extension says about itself, in two places that must agree:
   version the contract, the hooks, what it adds and its files in its **index** (the layout is in
   [extension-release.md](extension-release.md)); the Marketplace reads the index before installing.
 
-`capabilities` are the **Pouvoirs déclarés**: what the extension can do, in plain words (`add
-screens`, `serve routes`, `read events`, `answer Authorization`…). PDO shows them and asks for a
-confirmation. It does not enforce them. Declare honestly: an extension that answers `authorize`
-can veto anything.
+The **Pouvoirs déclarés**, what the Administrator reads before confirming an install, are written
+by PDO, never by you: one label of the core per hook you declare (`authorize` reads « Decides who
+may do what in every Projet ») and per kind of thing you add (a screen, a Settings page, commands,
+web addresses, skills), the hooks that decide rights and identity (`identify`, `admit`,
+`authorize`) singled out first. A hook PDO has no label for shows by its name; an extension that
+declares no hook is said to receive all of them. Under the list, always: the extension runs with
+PDO's rights, unconfined. There is no free-text capabilities field: declare your hooks precisely
+(`#[extension]` does it for you) and list honestly what you add in `adds`. An old declaration that
+still carries `capabilities` is not refused, the field is ignored.
 
 ## Declared hooks
 

@@ -77,6 +77,12 @@ pub struct ExtensionView {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub answers_rights: bool,
+    /// What it does in PDO, written by the core from what it declares, the
+    /// same for a compiled and an installed extension. Absent while an
+    /// installed one has not declared anything yet (no handshake).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub powers: Option<super::Powers>,
 }
 
 /// The data folder a removed extension left, which an install finds again and

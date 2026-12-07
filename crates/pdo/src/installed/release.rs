@@ -21,7 +21,8 @@ pub struct Declared {
     pub version: String,
     /// The Version de contrat (`MAJOR.MINOR`) the handshake must declare.
     pub contract: String,
-    pub hooks: Vec<String>,
+    /// `None`: the index declares no hook.
+    pub hooks: Option<Vec<String>>,
 }
 
 impl Declared {
@@ -50,14 +51,29 @@ impl Declared {
             return Err(differs("the contract", &self.contract, &declared));
         }
         // An executable that declares no hooks (a kit older than the hooks)
-        // is sent every hook, a superset of the index's: nothing to compare.
+        // is sent every hook: the index must have said so, or the screen
+        // showed less than it gets (`authorize` and `identify` included).
         let Some(hooks) = &handshake.hooks else {
-            return Ok(());
+            return match &self.hooks {
+                None => Ok(()),
+                Some(published) => Err(Refusal::Invalid(format!(
+                    "the executable declares no hooks (it would receive all of them), the index says [{}]",
+                    published.join(", ")
+                ))),
+            };
         };
-        let mut published: Vec<&str> = self.hooks.iter().map(String::as_str).collect();
-        published.sort_unstable();
         let mut declared: Vec<&str> = hooks.iter().map(|h| h.name()).collect();
         declared.sort_unstable();
+        // The index said it declares none: what the screen showed (every
+        // hook) is not what the executable declares.
+        let Some(published) = &self.hooks else {
+            return Err(Refusal::Invalid(format!(
+                "the executable declares the hooks [{}], the index declares none",
+                declared.join(", ")
+            )));
+        };
+        let mut published: Vec<&str> = published.iter().map(String::as_str).collect();
+        published.sort_unstable();
         if published != declared {
             return Err(Refusal::Invalid(format!(
                 "the executable declares the hooks [{}], the index says [{}]",
@@ -166,7 +182,7 @@ mod tests {
             name: "Stand".into(),
             version: "0.1.0".into(),
             contract: pdo_extension_api::CONTRACT_VERSION.to_string(),
-            hooks: vec!["on_event".into()],
+            hooks: Some(vec!["on_event".into()]),
         }
     }
 
@@ -184,13 +200,26 @@ mod tests {
     }
 
     #[test]
-    fn an_executable_declaring_no_hooks_matches_whatever_the_index_lists() {
-        assert!(declared().check(&handshake(None)).is_ok());
+    fn an_executable_declaring_no_hooks_is_refused_when_the_index_lists_some() {
+        let refusal = declared().check(&handshake(None)).unwrap_err().to_string();
+        assert!(refusal.contains("declares no hooks"), "{refusal}");
     }
 
     #[test]
     fn declared_hooks_must_be_the_published_ones() {
         let other = Some(vec![pdo_extension_api::channel::Hook::Authorize]);
         assert!(declared().check(&handshake(other)).is_err());
+    }
+
+    #[test]
+    fn an_index_that_declares_no_hook_refuses_an_executable_that_declares_some() {
+        let index = Declared {
+            hooks: None,
+            ..declared()
+        };
+        let some = Some(vec![pdo_extension_api::channel::Hook::OnEvent]);
+        let refusal = index.check(&handshake(some)).unwrap_err().to_string();
+        assert!(refusal.contains("the index declares none"), "{refusal}");
+        assert!(index.check(&handshake(None)).is_ok());
     }
 }

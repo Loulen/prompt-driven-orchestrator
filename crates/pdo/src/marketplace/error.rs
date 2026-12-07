@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::installed::Refusal;
+use crate::installed::{Powers, Refusal};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MarketError {
@@ -14,12 +14,9 @@ pub enum MarketError {
     AlreadyAdded(String),
     /// The version does not fit this instance.
     Incompatible(String),
-    /// The install was not confirmed: the Capabilities are listed for the
-    /// Administrator to see first.
-    ConfirmationRequired {
-        id: String,
-        capabilities: Vec<String>,
-    },
+    /// The install was not confirmed: what it will do in PDO (its Pouvoirs
+    /// déclarés) and the warning are given for the Administrator to see first.
+    ConfirmationRequired { id: String, powers: Box<Powers> },
     /// The Source could not be read, or a download failed.
     Source(String),
     /// The download is not what the index announces.
@@ -56,14 +53,20 @@ impl fmt::Display for MarketError {
             | MarketError::Mismatch(why)
             | MarketError::Disk(why) => write!(f, "{why}"),
             MarketError::AlreadyAdded(repo) => write!(f, "`{repo}` is already a Source"),
-            MarketError::ConfirmationRequired { id, capabilities } => write!(
+            MarketError::ConfirmationRequired { id, powers } => write!(
                 f,
-                "installing `{id}` needs your confirmation of what it declares it will do: {}",
-                if capabilities.is_empty() {
+                "installing `{id}` needs your confirmation of what it will do in PDO: {}. {}",
+                if powers.lines.is_empty() {
                     "nothing declared".to_string()
                 } else {
-                    capabilities.join(", ")
-                }
+                    powers
+                        .lines
+                        .iter()
+                        .map(|line| line.label.as_str())
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                },
+                powers.warning.title
             ),
             MarketError::Refused(refusal) => write!(f, "{refusal}"),
         }

@@ -271,7 +271,7 @@ est relancé et la raison est montrée.
   serveur exige la confirmation (`consequences_to_confirm`) parce que le contenu écrit par la version
   plus récente peut ne pas se relire.
 - **Extension qui répond à l'identité ou à l'Autorisation.** Elle est reconnue à ses hooks déclarés
-  (`identify`, `admit`, `authorize`), pas à ses Pouvoirs déclarés en clair, que le core ne lit pas.
+  (`identify`, `admit`, `authorize`), dont le core écrit lui-même les Pouvoirs déclarés.
   Une Extension qui ne déclare aucun hook reçoit tous les hooks sans être dite « de droits ». La mise à
   jour, le retour arrière et le retrait de celle-là demandent toujours une confirmation qui nomme la
   conséquence. Elle n'est jamais refusée de s'échanger ou de se retirer elle-même.

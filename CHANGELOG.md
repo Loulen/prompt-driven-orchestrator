@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.120.2
 
 - The CLI names a skill of the bank by its name as well as its id wherever it selects one:
   `pdo project skill add|set|remove`, `pdo trigger create|update --skill` and

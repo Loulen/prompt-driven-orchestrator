@@ -26,6 +26,8 @@ const STEP = 1.25;
 const READABLE_K = 0.85;
 /** Full screen may fit tighter, but never below this: smaller text is unreadable (phone). */
 const FULL_MIN_K = 0.7;
+/** Full screen enlarges a small diagram to fill the screen, up to this. */
+const FULL_MAX_K = 1.6;
 
 const clamp = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k));
 
@@ -53,12 +55,12 @@ export default function InjectedArchitecture({
   const [full, setFull] = useState(false);
   const [zoom, setZoom] = useState<number | null>(null); // null: the fitted view
   const viewport = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState({ w: 0, h: 0 });
 
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
-    const read = () => setWidth(el.clientWidth);
+    const read = () => setSize({ w: el.clientWidth, h: el.clientHeight });
     read();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(read);
@@ -66,7 +68,13 @@ export default function InjectedArchitecture({
     return () => ro.disconnect();
   }, [full]);
 
-  const fitted = layout.width > 0 && width > 0 ? clamp(Math.max(full ? FULL_MIN_K : READABLE_K, Math.min(1, width / layout.width))) : 1;
+  // In full screen the whole screen is used (width and height, up to FULL_MAX_K); in the thread it only shrinks.
+  const ready = layout.width > 0 && layout.height > 0 && size.w > 0;
+  const fitted = !ready
+    ? 1
+    : full
+      ? clamp(Math.max(FULL_MIN_K, Math.min(FULL_MAX_K, size.w / layout.width, size.h > 0 ? size.h / layout.height : Infinity)))
+      : clamp(Math.max(READABLE_K, Math.min(1, size.w / layout.width)));
   const k = zoom ?? fitted;
 
   useEffect(() => {

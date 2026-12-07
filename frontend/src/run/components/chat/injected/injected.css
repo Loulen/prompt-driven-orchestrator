@@ -61,6 +61,8 @@
   .inj-arch__viewport { overflow: auto; flex: 1; min-height: 0; max-height: 28rem; overscroll-behavior: contain; }
   .inj-arch[data-full] .inj-arch__viewport { max-height: none; }
   .inj-arch__sizer { position: relative; }
+  .inj-arch[data-full] .inj-arch__viewport { display: flex; }
+  .inj-arch[data-full] .inj-arch__sizer { flex: none; margin: auto; }
   .inj-arch__stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   .inj-arch__edges { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
   .inj-arch__group {

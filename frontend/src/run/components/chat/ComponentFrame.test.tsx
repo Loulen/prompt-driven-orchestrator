@@ -68,6 +68,21 @@ describe("ComponentFrame", () => {
     expect(within(tools).getByTestId("arch-fullscreen")).toBeInTheDocument();
   });
 
+  it("fits the diagram to the panel's width when enlarged at a phone's width: nothing cut, zooming in is the tools'", async () => {
+    atWidth(390);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    // A fan-out: neither direction fits 300 px at a readable scale.
+    const fan =
+      "```openui\n" +
+      'root = Architecture([{id: "api", title: "API", status: "exists"}, {id: "db", title: "DB"}, {id: "bus", title: "Bus"}, {id: "mail", title: "Mailer"}], [{from: "api", to: "db"}, {from: "api", to: "bus"}, {from: "api", to: "mail"}], [], "Fan")' +
+      "\n```";
+    render(<MessageBody text={fan} bubbles />);
+    await userEvent.click(within(screen.getByTestId("chat-component")).getByRole("button", { name: "Expand" }));
+    const panel = screen.getByRole("dialog");
+    const sizer = within(panel).getByTestId("arch-stage").parentElement as HTMLElement;
+    expect(parseFloat(sizer.style.width)).toBeLessThanOrEqual(300);
+  });
+
   it("keeps the diagram's tools in the frame's header on a wide screen", () => {
     atWidth(1280);
     render(<MessageBody text={ARCH} bubbles />);

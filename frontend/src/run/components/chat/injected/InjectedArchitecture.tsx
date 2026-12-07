@@ -13,6 +13,7 @@ import {
 import { useInjectedActions } from "./InjectedActions";
 import { useComponentFrame } from "./frame";
 import { FrameTools } from "./FrameTools";
+import { useNarrowScreen } from "../../../../hooks/usePanelCollapse";
 
 const STATUS_LABEL = { exists: "exists", new: "to build", adapt: "to adapt", event: "event", external: "external" } as const;
 const KINDS: { kind: EdgeKind; label: string }[] = [
@@ -55,6 +56,8 @@ export default function InjectedArchitecture({
   const tall = useMemo(() => layoutArchitecture({ nodes, edges, groups, direction: "TB" }), [nodes, edges, groups]);
   const actions = useInjectedActions();
   const frame = useComponentFrame();
+  // A phone's frame, in the thread or enlarged, fits the diagram to its width (CORE-484).
+  const fitsWidth = useNarrowScreen() && frame !== null;
   const [selected, setSelected] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const [zoom, setZoom] = useState<number | null>(null); // null: the fitted view
@@ -75,12 +78,14 @@ export default function InjectedArchitecture({
   // Scale at which a layout fits: full screen uses the whole screen (up to FULL_MAX_K), the thread only shrinks.
   const scaleOf = (l: { width: number; height: number }) =>
     full ? Math.min(FULL_MAX_K, size.w / l.width, size.h > 0 ? size.h / l.height : Infinity) : Math.min(1, size.w / l.width);
-  // Left-to-right by default; top-to-bottom when that is clearly more readable in the room available (narrow column, phone).
+  // Left-to-right by default; top-to-bottom when that is clearly more readable in the room available
+  // (narrow column); a phone's frame takes whichever direction reads larger.
   const measured = size.w > 0 && wide.width > 0 && wide.height > 0 && tall.width > 0 && tall.height > 0;
-  const layout = measured && scaleOf(tall) > scaleOf(wide) * 1.15 ? tall : wide;
+  const layout = measured && scaleOf(tall) > scaleOf(wide) * (fitsWidth ? 1 : 1.15) ? tall : wide;
   const ready = layout.width > 0 && layout.height > 0 && size.w > 0;
-  // A phone's frame fits the diagram to its width, no readable floor: zooming in is Expand's (CORE-484).
-  const floor = full ? FULL_MIN_K : frame?.toolsInExpand ? MIN_K : READABLE_K;
+  // A phone's frame fits the diagram to its width, no readable floor, nothing cut: zooming in is the
+  // tools' (in Expand's panel, CORE-484).
+  const floor = full ? FULL_MIN_K : fitsWidth ? MIN_K : READABLE_K;
   const fitted = !ready ? 1 : clamp(Math.max(floor, scaleOf(layout)));
   const k = zoom ?? fitted;
 

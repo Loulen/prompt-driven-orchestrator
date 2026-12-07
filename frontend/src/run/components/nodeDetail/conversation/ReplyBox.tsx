@@ -35,6 +35,11 @@ interface ReplyBoxProps {
    * « `name` proposes ».
    */
   line?: { name: string; leading?: ReactNode };
+  /**
+   * A Réponse leaves, before the daemon answers (the Mode Chat brings its thread back to the
+   * bottom and waits for the bubble, CORE-484: the Transcript may have it before the answer).
+   */
+  onSend?: () => void;
 }
 
 /** How many lines the line's field grows to before it scrolls. */
@@ -55,7 +60,7 @@ export const REPLY_EMPTY_REASON = "Write a message first";
  * Réponse; with `--multi`, the chips are checked, then « Send N selected »
  * sends them joined. The box stays free for any other answer.
  */
-export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, prefill, line }: ReplyBoxProps) {
+export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, prefill, line, onSend }: ReplyBoxProps) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const [prefilled, setPrefilled] = useState(prefill?.id);
@@ -87,6 +92,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
   /** Send `message`; `fromBox`: the box's own text, cleared once sent. */
   const send = async (message: string, fromBox: boolean) => {
     if (message.trim() === "" || pending) return;
+    onSend?.();
     try {
       const replied = await run(() => replyToNode(runId, nodeId, iter, message));
       if (!replied) return;

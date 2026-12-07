@@ -124,9 +124,15 @@ export default function ChatConversation({
   const recipientId = replyRecipient(recipients, nodeId, narrow ? null : chosen);
   const recipient = recipientId ? (run.nodes[recipientId] ?? null) : null;
 
+  // Each Réponse leaving brings the thread back to its bottom, then, when it answers the node read,
+  // the person's bubble into view (CORE-484).
+  const [sent, setSent] = useState({ count: 0, reveal: false });
+  const onSend = useCallback((reveal: boolean) => setSent((s) => ({ count: s.count + 1, reveal })), []);
+
   // A form of the thread answers through the same Réponse as the box below it.
   const sendForm = useCallback(
     async (text: string): Promise<string | null> => {
+      onSend(true);
       try {
         const replied = await replyToNode(run.run_id, nodeId, iter, text);
         return replied ? null : "The reply was not sent";
@@ -135,7 +141,7 @@ export default function ChatConversation({
         return cause instanceof Error ? cause.message : "The reply was not sent";
       }
     },
-    [run.run_id, nodeId, iter],
+    [run.run_id, nodeId, iter, onSend],
   );
   // A form belongs to the current node's thread: it answers that node, while it has a live session.
   const canAnswerForm = recipients.some((r) => r.id === nodeId);
@@ -164,6 +170,7 @@ export default function ChatConversation({
           onOpenTerminal={onOpenCanvas}
           injected
           parallel={parallelRows}
+          sent={sent}
           renderTail={({ action, since, items }) => (
             <>
               {previews.map((artifact) => (
@@ -218,6 +225,7 @@ export default function ChatConversation({
             awaiting={replyAwaited(recipient)}
             proposed={proposedAnswers(recipient)}
             prefill={prefill}
+            onSend={() => onSend(recipientId === nodeId)}
             line={{
               name: recipients.find((r) => r.id === recipientId)?.name ?? recipientId,
               leading: narrow ? undefined : (

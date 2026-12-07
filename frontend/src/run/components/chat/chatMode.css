@@ -939,3 +939,31 @@
     height: 44px;
   }
 }
+
+/*
+ * The last thumb targets of a phone (CORE-484), unlayered: the Files of the Path
+ * drawer (their tools always shown, no hover on a touch screen; Current / All),
+ * an enlarged panel's own buttons (Close, whatever it shows), and the diagram's
+ * full screen, whose exit is the only way out without Escape. The panel and the
+ * full screen sit outside `.chat-page`: they are scoped to a page that shows it.
+ */
+@media (max-width: 768px) {
+  .chat-page__path .ri-port__tools {
+    opacity: 1;
+  }
+  .chat-page__path .ri-port__tools :is(.d-icon, a, button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  body:has(.chat-page) :is(.art__head .d-icon, .inj-arch[data-full] .inj-arch__tools .d-icon) {
+    width: 44px;
+    height: 44px;
+  }
+  .chat-page__path .chat-files .d-seg {
+    height: 44px;
+  }
+  .chat-page__path .chat-files .d-seg__btn {
+    justify-content: center;
+    min-width: 44px;
+  }
+}

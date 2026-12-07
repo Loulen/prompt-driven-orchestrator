@@ -124,6 +124,19 @@ describe("nodeCounter", () => {
     expect(chatPathOf(r, "plan", back).exits[0].loop).toBeNull();
   });
 
+  it("reads the region's first lap before the daemon tracks the loop, as the canvas does", () => {
+    const r = run({ plan: "running", impl: "pending" });
+    Object.assign(r.nodes.plan, laps(1, 1));
+    const back = [edge("plan", "impl", { when: { verdict: { eq: "READY" } } }), edge("plan", "plan", { else: true })];
+    const loops = [{ id: "mine", kind: "bounded", members: ["plan"], max_iter: 5 }] as never;
+    const path = chatPathOf(r, "plan", back, loops);
+    expect(path.exits.map((x) => x.loop)).toEqual([null, "1/5"]);
+    expect(nodeCounter(r, "plan", path)).toEqual({ label: "1/5", title: "Lap 1 of 5 of the loop" });
+    // A collection region counts items, not laps: no lap counter.
+    const fan = [{ id: "mine", kind: "collection", members: ["plan"] }] as never;
+    expect(chatPathOf(r, "plan", back, fan).exits[1].loop).toBeNull();
+  });
+
   it("is the node's iterations out of a loop, and nothing on a first run", () => {
     const r = run({ plan: "running" });
     const path = chatPathOf(r, "plan", []);

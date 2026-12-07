@@ -24,8 +24,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   fits that width, its zoom and full screen in Expand; the reply is one 44 px line with 36 px
   proposed answers, without the recipient selector nor the keyboard hint. The node's counter
   reads the same in the head, on its Path card and on the loop card (the lap of its own loop,
-  `2/5`, never another loop's).
-  The Path's exits no longer overlap when two share the column.
+  `2/5`, never another loop's), from the loop's first lap on.
+  The Path's exits no longer overlap when two share the column. The Files of the Path drawer, the
+  enlarged panel's Close and the diagram's full-screen exit are 44 px targets too, the Files'
+  tools shown without hover; enlarged, a diagram fits the panel's width.
+  The thread stays on its latest line while components draw and the on-screen keyboard opens; a
+  sent reply brings it back down, then the person's bubble into view.
 - Mode Chat's thread reads at a glance: the agent speaks in neutral bubbles on the left, the
   person in primary-tinted bubbles on the right, tool calls fold into one quiet line ("3 actions ·
   Bash ls, Read README.md"), and a node running alongside slots its messages in at their time,

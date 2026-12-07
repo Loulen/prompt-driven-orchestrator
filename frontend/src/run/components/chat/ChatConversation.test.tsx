@@ -230,6 +230,79 @@ describe("the Réponse line (CORE-482)", () => {
   });
 });
 
+describe("the thread after a Réponse (CORE-484)", () => {
+  /** A scroll pane of 1000 px of content in 200 px, its scrollTop clamped like a browser's. */
+  function measure(el: HTMLElement) {
+    let top = 0;
+    Object.defineProperty(el, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(el, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(el, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = Math.max(0, Math.min(800, v));
+      },
+    });
+  }
+
+  it("goes back to the bottom on send, then brings the person's bubble into view above what follows it", async () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    // The bubble lands 300 px above the pane's top: a live artifact under it fills the pane.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return { top: this.dataset.from === "human" ? -300 : 0 } as DOMRect;
+    };
+    try {
+      renderPage(node());
+      const scroll = await screen.findByTestId("conversation-scroll");
+      measure(scroll);
+      scroll.scrollTop = 100;
+      fireEvent.scroll(scroll);
+      const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+      fireEvent.change(input, { target: { value: "Prod" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      await waitFor(() => expect(scroll.scrollTop).toBe(800));
+      entries = [...entries, { kind: "message", index: 2, speaker: "prompt", text: "Prod" }];
+      await screen.findByTestId("conversation-message-human", {}, { timeout: 4000 });
+      // 800 + (-300) - the 8 px margin: the bubble at the top of the pane.
+      await waitFor(() => expect(scroll.scrollTop).toBe(492));
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
+});
+
+describe("the thread after a Réponse, the Transcript first (CORE-484)", () => {
+  it("brings the bubble into view even when the Transcript has it before the daemon answers", async () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return { top: this.dataset.from === "human" ? -300 : 0 } as DOMRect;
+    };
+    let answer: (v: unknown) => void = () => {};
+    replyToNode.mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    try {
+      renderPage(node());
+      const scroll = await screen.findByTestId("conversation-scroll");
+      let top = 0;
+      Object.defineProperty(scroll, "scrollHeight", { configurable: true, value: 1000 });
+      Object.defineProperty(scroll, "clientHeight", { configurable: true, value: 200 });
+      Object.defineProperty(scroll, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => (top = Math.max(0, Math.min(800, v))),
+      });
+      const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+      fireEvent.change(input, { target: { value: "Prod" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      entries = [...entries, { kind: "message", index: 2, speaker: "prompt", text: "Prod" }];
+      await screen.findByTestId("conversation-message-human", {}, { timeout: 4000 });
+      await waitFor(() => expect(scroll.scrollTop).toBe(492));
+      answer({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
+});
+
 describe("the roles of the thread (CORE-482)", () => {
   it("tells the agent, the person, the tool calls and PDO's brief apart", async () => {
     entries = [

@@ -18,6 +18,7 @@ import { chatPathOf, edgesOfRunState, nodeCounter } from "../../model/chatPath";
 import ChatConversation from "./ChatConversation";
 import { STATUS_LABELS } from "../nodeDetail/labels";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
+import type { LoopRegion } from "../../../shared/generated/LoopRegion";
 import { useNarrowScreen, usePanelCollapse, usePanelHotkeys } from "../../../hooks/usePanelCollapse";
 import { PanelRail } from "../../../shared/ui/PanelRail";
 import ChatPath from "./ChatPath";
@@ -48,6 +49,7 @@ export default function ChatModePage({
   runsRail,
   hotkeys = true,
   edges = null,
+  loops,
   onOpenCanvas,
   onSelectNode,
 }: {
@@ -63,6 +65,8 @@ export default function ChatModePage({
   hotkeys?: boolean;
   /** The Run's pipeline edges (the open Run tab), for the Path; the snapshot's when absent. */
   edges?: EdgeDef[] | null;
+  /** The pipeline's loop regions (the open Run tab), which tell the node's own loop apart. */
+  loops?: readonly LoopRegion[];
   /** « Canvas view »: the Mode Canvas, same address. */
   onOpenCanvas: () => void;
   /** A node chosen in the thread or the Path becomes the Sélection's node. */
@@ -82,8 +86,8 @@ export default function ChatModePage({
   const isScript = def?.node_type === "script";
   // One counter for the head, the current card and the loop card of the Path.
   const counter = useMemo(
-    () => (run && nodeId ? nodeCounter(run, nodeId, chatPathOf(run, nodeId, edges ?? edgesOfRunState(run))) : null),
-    [run, nodeId, edges],
+    () => (run && nodeId ? nodeCounter(run, nodeId, chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops)) : null),
+    [run, nodeId, edges, loops],
   );
 
   // CORE-481: the Runs and the Path collapse to a rail on a wide screen.
@@ -237,6 +241,8 @@ export default function ChatModePage({
             run={run}
             nodeId={nodeId}
             edges={edges}
+            loops={loops}
+            counter={counter}
             live={live}
             onSelectNode={onSelectNode}
             onCollapse={() => pathPanel.setCollapsed(true)}

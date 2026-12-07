@@ -16,23 +16,34 @@ export default function ExpandedFrame({
   kind,
   title,
   answer = null,
+  file,
+  time,
   children,
 }: {
   kind?: InjectedKind;
   title: string;
   /** The Réponse the form already has in the thread, or `null`. */
   answer?: string | null;
+  /** The live file it is written in, and the time of the write. */
+  file?: string;
+  time?: string | null;
   children: (header: ReactNode) => ReactNode;
 }) {
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const slot = useMemo(() => ({ tools }), [tools]);
   const readOnly = useMemo<InjectedReply>(() => ({ answer }), [answer]);
   const header = (
-    <span className="art__title" data-testid="chat-expanded-head">
+    <span className="art__title chat-art__expanded" data-testid="chat-expanded-head">
       <KindIcon kind={kind} />
       <span className="art__port" title={title}>
         {title}
       </span>
+      {(file || time) && (
+        <span className="chat-art__where">
+          {file && <code className="chat-art__file">{file}</code>}
+          {time && <span className="chat-art__time">{time}</span>}
+        </span>
+      )}
       <span ref={setTools} className="chat-art__tools" data-testid="chat-expanded-tools" />
     </span>
   );

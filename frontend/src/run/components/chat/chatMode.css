@@ -531,6 +531,12 @@
     font-family: var(--font-code);
     font-size: var(--fs-xs);
   }
+  .chat-art__where {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--g-2);
+    min-width: 0;
+  }
   .chat-art__tools {
     display: flex;
     flex: none;
@@ -745,6 +751,19 @@
       flex-wrap: nowrap;
       gap: var(--g-2);
       padding: var(--g-1) var(--g-1) var(--g-1) var(--pad-x);
+    }
+    /* Enlarged, the file and the time of the write take a line of their own under the caption. */
+    .art__head:has(.chat-art__expanded) {
+      height: auto;
+      min-height: var(--h-bar);
+      padding-block: var(--g-1);
+    }
+    .chat-art__expanded {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .chat-art__expanded .chat-art__where {
+      flex-basis: 100%;
     }
     .chat-art__tools .d-icon,
     .chat-art__head > .d-icon {

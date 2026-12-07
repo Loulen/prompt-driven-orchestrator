@@ -1,5 +1,7 @@
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import type { EdgeInfo } from "../../shared/generated/EdgeInfo";
+import type { LoopRegion } from "../../shared/generated/LoopRegion";
+import type { LoopStateInfo } from "../../shared/generated/LoopStateInfo";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { RunState } from "../../shared/generated/RunState";
 import { deriveEdgeTrigger } from "../../lib/edgeTrigger";
@@ -64,19 +66,44 @@ function pathNode(run: RunState, id: string): PathNode {
   return { id, name: id, status: run.nodes[id]?.status ?? null };
 }
 
-/** The loop counter a back-going exit shows, `current/max`, when the Run has an open loop. */
-function loopCounter(run: RunState, current: string, target: PathNode): string | null {
+/**
+ * The open loop the current node runs in: the region holding it, when the
+ * pipeline's regions are known; else the only loop open in the Run. Never
+ * another loop's counter (CORE-484).
+ */
+function ownLoop(run: RunState, current: string, loops: readonly LoopRegion[] | undefined): LoopStateInfo | null {
+  const open = Object.entries(run.loop_states ?? {}).filter(([, l]) => !l.done);
+  if (loops) {
+    const mine = new Set(loops.filter((r) => r.members.includes(current)).map((r) => r.id));
+    return open.find(([id, l]) => mine.has(id) || mine.has(l.loop_node_id))?.[1] ?? null;
+  }
+  return open.length === 1 ? open[0][1] : null;
+}
+
+/** The loop counter a back-going exit shows, `current/max`, when the current node's loop is open. */
+function loopCounter(
+  run: RunState,
+  current: string,
+  target: PathNode,
+  loops: readonly LoopRegion[] | undefined,
+): string | null {
   // A back edge: onto the current node itself, or to a node that started before it did.
   if (target.id !== current) {
     const ran = run.nodes[target.id]?.started_at;
     const here = run.nodes[current]?.started_at;
     if (!ran || !here || Date.parse(ran) >= Date.parse(here)) return null;
   }
-  const open = Object.values(run.loop_states ?? {}).find((l) => !l.done);
+  const open = ownLoop(run, current, loops);
   return open ? `${open.current_iter}/${open.max_iter}` : null;
 }
 
-export function chatPathOf(run: RunState, nodeId: string, edges: EdgeDef[]): ChatPath {
+/** `loops`: the pipeline's regions, which tell the current node's loop apart (the open Run tab's). */
+export function chatPathOf(
+  run: RunState,
+  nodeId: string,
+  edges: EdgeDef[],
+  loops?: readonly LoopRegion[],
+): ChatPath {
   const seen = new Set<string>();
   const previous: PathNode[] = [];
   for (const e of edges) {
@@ -87,7 +114,7 @@ export function chatPathOf(run: RunState, nodeId: string, edges: EdgeDef[]): Cha
   const out = edges.filter((e) => e.source.node === nodeId);
   const exits: PathExit[] = out.map((edge) => {
     const target = pathNode(run, edge.target.node);
-    const loop = loopCounter(run, nodeId, target);
+    const loop = loopCounter(run, nodeId, target, loops);
     return {
       key: `${edge.source.node}.${edge.source.port ?? ""}->${edge.target.node}.${edge.target.port}`,
       edge,

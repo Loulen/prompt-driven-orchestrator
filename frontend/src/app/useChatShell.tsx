@@ -43,6 +43,7 @@ export function useChatShell({
         runsRail={runsRail}
         hotkeys={!surfaceOpen}
         edges={editTab?.runId === runOfSelection ? editTab.pipeline.edges : null}
+        loops={editTab?.runId === runOfSelection ? editTab.pipeline.loops : undefined}
         onOpenCanvas={() => setMode("canvas")}
         onSelectNode={(id) => {
           // The node read names itself in the address: « Back » goes back to the one before (CORE-482).

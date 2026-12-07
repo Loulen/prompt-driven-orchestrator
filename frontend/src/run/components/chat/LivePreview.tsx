@@ -47,14 +47,16 @@ export default function LivePreview({
   const { send } = useInjectedReply();
   const reply = useMemo(() => ({ send, answer }), [send, answer]);
   const title = head?.title ?? artifact.name;
+  const fileLabel = file ? liveFileLabel(file.path) : undefined;
+  const time = writtenAt(artifact.updated_at);
   return (
     <ComponentFrame
       kind={head?.kind}
       title={title}
-      file={file ? liveFileLabel(file.path) : undefined}
+      file={fileLabel}
       live
-      time={writtenAt(artifact.updated_at)}
-      onExpand={() => onExpand({ artifact, title, head, answer })}
+      time={time}
+      onExpand={() => onExpand({ artifact, title, head, answer, file: fileLabel, time })}
       // Text alone is cut to a preview; components show whole (a table among text keeps its rows).
       cut={!anyBlock}
       testId="chat-live-preview"
@@ -95,6 +97,9 @@ export interface LiveExpand {
   head: BlockHead | null;
   /** The Réponse its form already has, or `null`. */
   answer: string | null;
+  /** The file it is written in and the time of the write: a phone's frame leaves them to the panel (CORE-484). */
+  file?: string;
+  time?: string | null;
 }
 
 /** The text of `path`, read again when the artifact is updated; `null` until read. */

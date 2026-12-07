@@ -118,9 +118,10 @@ export default function ChatConversation({
   );
   const parallelRows = useMemo(() => ({ feeds, renderFeed }), [feeds, renderFeed]);
   const [chosen, setChosen] = useState<string | null>(null);
-  const recipientId = replyRecipient(recipients, nodeId, chosen);
-  // A phone keeps the line to its field (CORE-484): another node is answered from its own thread.
+  // A phone keeps the line to its field (CORE-484): another node is answered from its own thread,
+  // so the Réponse goes to the node read, whatever was chosen on a wider screen.
   const narrow = useNarrowScreen();
+  const recipientId = replyRecipient(recipients, nodeId, narrow ? null : chosen);
   const recipient = recipientId ? (run.nodes[recipientId] ?? null) : null;
 
   // A form of the thread answers through the same Réponse as the box below it.
@@ -268,7 +269,13 @@ export default function ChatConversation({
 function ExpandedLive({ expand, children }: { expand: LiveExpand; children: (header?: ReactNode) => ReactNode }) {
   if (!expand.head) return <>{children()}</>;
   return (
-    <ExpandedFrame kind={expand.head.kind} title={expand.title} answer={expand.answer}>
+    <ExpandedFrame
+      kind={expand.head.kind}
+      title={expand.title}
+      answer={expand.answer}
+      file={expand.file}
+      time={expand.time}
+    >
       {children}
     </ExpandedFrame>
   );

@@ -5,6 +5,7 @@ import { NodeCardHead } from "../../../pipeline/components/NodeCardParts";
 import { NodeTypeIcon } from "../../../pipeline/components/NodeTypeIcon";
 import type { RunState } from "../../../shared/generated/RunState";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
+import type { LoopRegion } from "../../../shared/generated/LoopRegion";
 import { CollapseButton } from "../../../shared/ui/PanelRail";
 import { deriveEdgeTrigger } from "../../../lib/edgeTrigger";
 import { conditionPredicates } from "../../model/conditionLabel";
@@ -138,6 +139,8 @@ export default function ChatPath({
   run,
   nodeId,
   edges,
+  loops,
+  counter,
   live,
   onSelectNode,
   onCollapse,
@@ -147,6 +150,10 @@ export default function ChatPath({
   run: RunState;
   nodeId: string;
   edges: EdgeDef[] | null;
+  /** The pipeline's loop regions, which tell the node's own loop apart. */
+  loops?: readonly LoopRegion[];
+  /** The node's counter, the head's (`nodeCounter`); worked out here when not given. */
+  counter?: NodeCounter | null;
   live: boolean;
   /** Read another node: the Sélection moves to it. */
   onSelectNode?: (id: string) => void;
@@ -158,7 +165,7 @@ export default function ChatPath({
   titled?: boolean;
 }) {
   const [opened, setOpened] = useState<string | null>(null);
-  const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run));
+  const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops);
   const current: PathNode = {
     id: nodeId,
     name: nodeType(run, nodeId)?.name || nodeId,
@@ -175,19 +182,19 @@ export default function ChatPath({
   return (
     <div className="chat-path" data-testid="chat-path">
       {titled && (
-      <header className="chat-path__head">
-        <h2 className="chat-path__title">Path</h2>
-        {onCollapse && (
-          <CollapseButton
-            side="right"
-            size="sm"
-            label="Collapse the Path"
-            kbd="]"
-            onCollapse={onCollapse}
-            testId="chat-path-collapse"
-          />
-        )}
-      </header>
+        <header className="chat-path__head">
+          <h2 className="chat-path__title">Path</h2>
+          {onCollapse && (
+            <CollapseButton
+              side="right"
+              size="sm"
+              label="Collapse the Path"
+              kbd="]"
+              onCollapse={onCollapse}
+              testId="chat-path-collapse"
+            />
+          )}
+        </header>
       )}
       <div className="chat-path__scroll">
         <div className="chat-flow" aria-label="Path of the node">
@@ -206,7 +213,7 @@ export default function ChatPath({
             <h3 className="chat-path__title">Current node</h3>
             <div className="chat-flow__row">
               <div className="chat-flow__current">
-                <PathCard run={run} node={current} role="current" counter={nodeCounter(run, nodeId, path)} />
+                <PathCard run={run} node={current} role="current" counter={counter === undefined ? nodeCounter(run, nodeId, path) : counter} />
                 <div ref={approveSlot} className="chat-flow__approve" data-testid="chat-path-approve" />
               </div>
             </div>

@@ -107,6 +107,23 @@ describe("nodeCounter", () => {
     expect(path.exits.find((x) => x.loop)?.loop).toBe(nodeCounter(r, "plan", path)?.label);
   });
 
+  it("reads the node's own loop, not another one open in the Run", () => {
+    const open = (current_iter: number, max_iter: number) => ({ loop_node_id: "x", current_iter, max_iter, break_received: false, done: false });
+    const r = run({ plan: "running", impl: "pending", other: "running" }, {
+      loop_states: { side: open(3, 4), mine: open(2, 5) },
+    } as Partial<RunState>);
+    const back = [edge("plan", "plan", { when: { verdict: { eq: "NO" } } })];
+    const loops = [
+      { id: "side", kind: "bounded", members: ["other"] },
+      { id: "mine", kind: "bounded", members: ["plan"] },
+    ] as never;
+    const path = chatPathOf(r, "plan", back, loops);
+    expect(path.exits[0].loop).toBe("2/5");
+    expect(nodeCounter(r, "plan", path)?.label).toBe("2/5");
+    // Two loops open and no regions to tell them apart: no counter rather than another loop's.
+    expect(chatPathOf(r, "plan", back).exits[0].loop).toBeNull();
+  });
+
   it("is the node's iterations out of a loop, and nothing on a first run", () => {
     const r = run({ plan: "running" });
     const path = chatPathOf(r, "plan", []);

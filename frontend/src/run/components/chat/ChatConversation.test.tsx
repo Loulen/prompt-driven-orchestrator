@@ -335,6 +335,25 @@ describe("the live artifact", () => {
     await waitFor(() => expect(within(modal).getByTestId("artifact-meta")).toHaveTextContent(/^markdown$/));
   });
 
+  it("names the file and the time of the write in the enlarged panel, which a phone's frame leaves out (CORE-484)", async () => {
+    artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
+    live = [artifact({ name: "results", files: [{ path: "b/iter-1/live/results.md", exists: true, size: 10, frontmatter: null }] })];
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      renderPage(node());
+      const preview = await screen.findByTestId("chat-live-preview");
+      await waitFor(() => expect(preview).toHaveAttribute("data-kind", "Table"));
+      expect(preview.querySelector("header")).not.toHaveTextContent("live/results.md");
+      fireEvent.click(within(preview).getByRole("button", { name: "Expand" }));
+      const head = await screen.findByTestId("chat-expanded-head");
+      expect(head).toHaveTextContent("live/results.md");
+      expect(head).toHaveTextContent(/\d\d:\d\d/);
+    } finally {
+      window.innerWidth = width;
+    }
+  });
+
   it("shows a table among text whole, not cut to a preview (CORE-482)", async () => {
     artifactText = 'Some context.\n\n```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```\n\nMore text.';
     live = [artifact({ name: "mixed" })];

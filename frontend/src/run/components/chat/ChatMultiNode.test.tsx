@@ -4,7 +4,7 @@
  * under its name, the Réponse goes to the recipient chosen, and a finished
  * node is read from the Path. Fixtures of a multi-node RunState.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunState } from "../../../shared/generated/RunState";
@@ -166,6 +166,27 @@ describe("the recipient of the Réponse", () => {
     fireEvent.click(await screen.findByRole("option", { name: /Watcher/ }));
     fireEvent.keyDown(within(screen.getByTestId("reply-box")).getByRole("textbox"), { key: "Enter" });
     await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "watcher", 1, "hello"));
+  });
+
+  it("goes back to the node read once the screen narrows to a phone's, which has no selector (CORE-484)", async () => {
+    const width = window.innerWidth;
+    try {
+      renderPage();
+      const box = await screen.findByTestId("reply-box");
+      fireEvent.change(within(box).getByRole("textbox"), { target: { value: "hey" } });
+      fireEvent.click(within(screen.getByTestId("chat-recipient")).getByRole("button"));
+      fireEvent.click(await screen.findByRole("option", { name: /Watcher/ }));
+      act(() => {
+        window.innerWidth = 390;
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(screen.queryByTestId("chat-recipient")).toBeNull();
+      fireEvent.keyDown(within(screen.getByTestId("reply-box")).getByRole("textbox"), { key: "Enter" });
+      await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "tester", 1, "hey"));
+    } finally {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event("resize"));
+    }
   });
 
   it("sends to the current node when nothing else is chosen", async () => {

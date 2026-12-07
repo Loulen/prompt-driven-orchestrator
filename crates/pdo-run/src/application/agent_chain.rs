@@ -114,7 +114,7 @@ pub struct RunHarnesses {
     /// order, with the nodes that run on it, in pipeline order (API 0.51).
     pub nodes: BTreeMap<String, Vec<PipelineNode>>,
     /// The harness and the model of every agent node, in pipeline order, the
-    /// nodes on the Run's own harness included (API 0.52).
+    /// nodes on the Run's own harness included (API 0.53).
     pub node_models: Vec<NodeModel>,
 }
 

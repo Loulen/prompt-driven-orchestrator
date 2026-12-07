@@ -201,5 +201,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `RunnerModeArgs::reference_repos`; 0.50 only added the `preparing` status
 /// of a Run, on the wire; 0.51 only added `AssignmentRequest::harness_nodes`,
 /// `PipelineNode`, `Host::pipeline_harnesses` and the types of its query and
-/// answer).
+/// answer; 0.53 only added `NodeModel`, `AssignmentRequest::node_models` and
+/// `PipelineHarnesses::node_models`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

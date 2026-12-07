@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046); 0.51 the nodes of each other harness in the Affectation, `AssignmentRequest::harness_nodes`, and the harnesses of a pipeline before its Run exists, `Host::pipeline_harnesses`; the next minor the model of every agent node, `AssignmentRequest::node_models`, `PipelineHarnesses::node_models`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046); 0.51 the nodes of each other harness in the Affectation, `AssignmentRequest::harness_nodes`, and the harnesses of a pipeline before its Run exists, `Host::pipeline_harnesses`; 0.53 the model of every agent node, `AssignmentRequest::node_models`, `PipelineHarnesses::node_models`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks

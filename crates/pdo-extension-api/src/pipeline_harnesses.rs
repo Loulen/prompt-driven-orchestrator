@@ -134,7 +134,7 @@ pub struct PipelineHarnesses {
     /// ([`AssignmentRequest::harness_nodes`](crate::AssignmentRequest::harness_nodes)).
     #[serde(default)]
     pub harness_nodes: BTreeMap<String, Vec<PipelineNode>>,
-    /// The harness and the model each agent node would launch (API 0.52), in
+    /// The harness and the model each agent node would launch (API 0.53), in
     /// pipeline order, the nodes on `harness` included
     /// ([`AssignmentRequest::node_models`](crate::AssignmentRequest::node_models)).
     #[serde(default)]

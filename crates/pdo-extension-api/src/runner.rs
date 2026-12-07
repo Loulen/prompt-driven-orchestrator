@@ -119,7 +119,7 @@ pub struct AssignmentRequest {
     /// built without it, or for a Run whose nodes all run on its harness.
     pub harness_nodes: BTreeMap<String, Vec<PipelineNode>>,
     /// The harness and the model of every agent node of its pipeline (API
-    /// 0.52), in the order the pipeline lists them, the nodes on the Run's
+    /// 0.53), in the order the pipeline lists them, the nodes on the Run's
     /// own harness included. Set by the core on every request; empty only
     /// from a request built without it, or for a pipeline without agent
     /// node.

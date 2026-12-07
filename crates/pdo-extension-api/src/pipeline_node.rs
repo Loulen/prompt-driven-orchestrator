@@ -1,10 +1,10 @@
-//! The nodes of a pipeline as an extension reads them (API 0.51, 0.52): what
+//! The nodes of a pipeline as an extension reads them (API 0.51, 0.53): what
 //! [`AssignmentRequest`](crate::AssignmentRequest) and
 //! [`PipelineHarnesses`](crate::PipelineHarnesses) name them with.
 
 use serde::{Deserialize, Serialize};
 
-/// What an agent node of a pipeline would launch (API 0.52): the harness and
+/// What an agent node of a pipeline would launch (API 0.53): the harness and
 /// the model the core resolves for it at its launch (its own Agent or pin,
 /// the Run's, the Projet's, the Défaut of whoever starts it, the instance's),
 /// for the person who asks. A node on a harness other than the Run's keeps

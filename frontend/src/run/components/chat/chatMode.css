@@ -1002,6 +1002,10 @@
     min-width: 44px;
     min-height: 44px;
   }
+  /* The row's path gives way to the 44px name and tools: the row keeps to the drawer's width. */
+  .chat-page__path .ri-port__where {
+    min-width: 0;
+  }
   .chat-page__path .chat-flow__loop {
     height: 44px;
   }

@@ -29,7 +29,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   enlarged panel's Close and the diagram's full-screen exit are 44 px targets too, the Files'
   tools shown without hover; enlarged, a diagram fits the panel's width. So are the Path drawer's
   Inputs and Outputs heads, its node cards, loop cards and exit conditions (however short, "else"
-  included), a file's row and the file name that opens it. The
+  included), a file's row and the file name that opens it, the row kept within the drawer. The
   proposed answers of a single choice stay on one line beside "proposes", scrolling sideways when
   they overflow. A thread opens at its bottom even when a component grows once drawn.
   The thread stays on its latest line while components draw and the on-screen keyboard opens; a

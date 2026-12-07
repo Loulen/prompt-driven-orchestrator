@@ -12,7 +12,7 @@
 //! - `POST /ext/test/pipeline-harnesses` `{"pipeline_id", "project_id"?,
 //!   "harness"?, "agent_choice"?}`: the harnesses that pipeline would launch
 //!   for the caller, as `Host::pipeline_harnesses` answers them (API 0.51):
-//!   `{"harness", "harnesses", "harness_nodes"}`, or the refusal's status and
+//!   `{"harness", "harnesses", "harness_nodes", "node_models"}`, or the refusal's status and
 //!   `{"error"}`;
 //! - `GET /ext/test/act-as?actor=<id>`: signs the browser in as the Actor
 //!   `<id>` (the cookie [`ACTOR_COOKIE`], read by `identify` like the

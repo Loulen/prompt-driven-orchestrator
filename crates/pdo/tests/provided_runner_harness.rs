@@ -369,6 +369,109 @@ fn asked_nodes(f: &Fixture, run_id: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// `start → one → two → plain → other → end`: agents on `pi` with two
+/// different models, one with no explicit model, one on `opencode`.
+const MODELS_YAML: &str = r#"name: two-on-runner
+version: "1.0"
+nodes:
+  - id: start
+    name: Start
+    type: start
+    outputs:
+      - name: user_prompt
+  - id: one
+    name: One
+    type: agent
+    agent_choice: { mode: custom, harness: pi, model: litellm/one }
+    outputs:
+      - name: out
+  - id: two
+    name: two
+    type: agent
+    agent_choice: { mode: custom, harness: pi, model: litellm/two }
+    outputs:
+      - name: out
+  - id: plain
+    name: plain
+    type: agent
+    agent_choice: { mode: custom, harness: pi }
+    outputs:
+      - name: out
+  - id: other
+    name: other
+    type: agent
+    agent_choice: { mode: custom, harness: opencode, model: vendor/three }
+    outputs:
+      - name: out
+  - id: end
+    name: End
+    type: end
+    inputs:
+      - name: result
+edges:
+  - source: { node: start, port: user_prompt }
+    target: { node: one, port: in }
+  - source: { node: one, port: out }
+    target: { node: two, port: in }
+  - source: { node: two, port: out }
+    target: { node: plain, port: in }
+  - source: { node: plain, port: out }
+    target: { node: other, port: in }
+  - source: { node: other, port: out }
+    target: { node: end, port: result }
+"#;
+
+/// The harness, model and node of each agent node, as the wire carries them.
+fn expected_node_models() -> Value {
+    json!([
+        { "node": { "id": "one", "name": "One" }, "harness": "pi", "model": "litellm/one" },
+        { "node": { "id": "two", "name": "two" }, "harness": "pi", "model": "litellm/two" },
+        { "node": { "id": "plain", "name": "plain" }, "harness": "pi", "model": null },
+        { "node": { "id": "other", "name": "other" }, "harness": "opencode", "model": "vendor/three" },
+    ])
+}
+
+fn models_root() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    seed(
+        MODELS_YAML,
+        ["one", "two", "plain", "other"]
+            .map(|id| (id, "do it".to_string()))
+            .to_vec(),
+    )(root.path())
+    .unwrap();
+    root
+}
+
+#[tokio::test]
+async fn the_models_of_the_nodes_come_with_the_harnesses_of_a_pipeline() {
+    let root = models_root();
+    let f = full_runners(root.path()).await;
+
+    // Each node keeps its own model, whichever harness the Run runs on, and
+    // a node with no explicit model says so.
+    let (status, read) = preview(
+        &f,
+        None,
+        json!({ "pipeline_id": PIPELINE, "harness": "pi" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{read}");
+    assert_eq!(read["node_models"], expected_node_models(), "{read:#}");
+
+    // The Affectation of the Run asks with the same models.
+    let created = post_run(&f, root.path(), json!({ "harness": "pi" })).await;
+    let asked = f
+        .control
+        .runners
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|r| r.run_id == created)
+        .map(|r| serde_json::to_value(r.node_models).unwrap());
+    assert_eq!(asked, Some(expected_node_models()));
+}
+
 /// A seeded root with [`PINNED_YAML`].
 fn pinned_root() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();

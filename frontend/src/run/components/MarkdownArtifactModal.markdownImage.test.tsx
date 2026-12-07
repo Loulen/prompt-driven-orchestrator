@@ -31,13 +31,13 @@ function makeFile(path: string, exists = true): FileInfo {
   return { path, exists, size: 0, frontmatter: null };
 }
 
-describe("MarkdownArtifactModal embedded-image lightbox", () => {
+describe("MarkdownArtifactModal embedded-Visionneuse", () => {
   beforeEach(() => {
     fetchArtifactMock.mockReset();
     fetchNodeIOMock.mockReset();
   });
 
-  it("opens the lightbox when an image embedded in markdown is clicked", async () => {
+  it("opens the Visionneuse when an image embedded in markdown is clicked", async () => {
     fetchArtifactMock.mockResolvedValue(
       "# demo\n\n![shot](/runs/run-1/artifact?path=embedded.png)\n",
     );
@@ -55,12 +55,32 @@ describe("MarkdownArtifactModal embedded-image lightbox", () => {
     const img = await screen.findByAltText("shot");
     expect(img.getAttribute("src")).toBe("/runs/run-1/artifact?path=embedded.png");
 
-    expect(screen.queryByTestId("image-lightbox")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
     fireEvent.click(img);
 
-    expect(screen.getByTestId("image-lightbox")).toBeInTheDocument();
-    expect(screen.getByTestId("lightbox-image").getAttribute("src")).toBe(
+    expect(screen.getByTestId("viewer")).toBeInTheDocument();
+    expect(screen.getByTestId("viewer-image").getAttribute("src")).toBe(
       "/runs/run-1/artifact?path=embedded.png",
     );
+  });
+
+  it("gives the focus back to the clicked image when the Visionneuse closes", async () => {
+    fetchArtifactMock.mockResolvedValue("![shot](/runs/run-1/artifact?path=embedded.png)\n");
+    render(
+      <MarkdownArtifactModal
+        runId="run-1"
+        portName="out"
+        source={{ kind: "static", files: [makeFile("artifacts/node/iter-1/out/output.md")] }}
+        onClose={() => {}}
+      />,
+    );
+    await screen.findByAltText("shot");
+    const opener = screen.getByRole("button", { name: "Open shot" });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByTestId("viewer")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(opener);
   });
 });

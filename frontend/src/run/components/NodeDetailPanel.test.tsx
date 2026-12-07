@@ -1248,7 +1248,7 @@ describe("NodeDetailPanel", () => {
       expect(screen.queryByTestId("image-thumbnails")).not.toBeInTheDocument();
     });
 
-    it("opens the lightbox when a thumbnail is clicked", async () => {
+    it("opens the Visionneuse when a thumbnail is clicked", async () => {
       fetchNodeIOMock.mockResolvedValue({
         inputs: [],
         outputs: [
@@ -1268,12 +1268,12 @@ describe("NodeDetailPanel", () => {
       );
 
       await act(async () => {});
-      expect(screen.queryByTestId("image-lightbox")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId("thumbnail-0"));
 
-      expect(screen.getByTestId("image-lightbox")).toBeInTheDocument();
-      expect(screen.getByTestId("lightbox-image").getAttribute("src")).toContain(
+      expect(screen.getByTestId("viewer")).toBeInTheDocument();
+      expect(screen.getByTestId("viewer-image").getAttribute("src")).toContain(
         "capture.png",
       );
     });

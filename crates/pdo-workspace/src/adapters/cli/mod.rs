@@ -10,12 +10,14 @@ mod render;
 use anyhow::Result;
 use clap::{Subcommand, ValueEnum};
 use pdo_platform::adapters::cli::daemon::{
-    absolute_path as member_path, env_lines, print_json, read_json_file, rules_lines, segment,
-    Daemon,
+    absolute_path as member_path, bank_skill_id, bank_skill_refs, env_lines, print_json,
+    read_json_file, rules_lines, segment, skill_bank, Daemon,
 };
 use serde_json::{json, Map, Value};
 
-use body::{selected, selection_of, update_body, with_skill, without_skill, UpdateFlags};
+use body::{
+    is_selected, selected, selection_of, update_body, with_skill, without_skill, UpdateFlags,
+};
 use member::member;
 pub use member::{MemberAction, RoleArg};
 use render::{done, list_lines, show, skill_lines};
@@ -136,25 +138,25 @@ pub enum SkillAction {
         #[arg(long)]
         json: bool,
     },
-    /// Add a skill of the bank to the selection.
+    /// Add a skill of the bank to the selection, named by its id or its name.
     Add {
         id: String,
         skill: String,
-        /// The label shown beside it; defaults to the skill id.
+        /// The label shown beside it; defaults to the skill's name in the bank.
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
         json: bool,
     },
-    /// Remove a skill from the selection.
+    /// Remove a skill from the selection, named by its id or its name.
     Remove {
         id: String,
         skill: String,
         #[arg(long)]
         json: bool,
     },
-    /// Replace the whole selection; no skill clears it. A skill already
-    /// selected keeps its label.
+    /// Replace the whole selection, each skill named by its id or its name;
+    /// no skill clears it. A skill already selected keeps its label.
     Set {
         id: String,
         skills: Vec<String>,
@@ -327,18 +329,28 @@ fn skill(daemon: &Daemon, action: SkillAction) -> Result<()> {
             json,
         } => {
             let current = selected(&read(&id)?);
-            (id, with_skill(current, &skill, name.as_deref()), json)
+            let refs = bank_skill_refs(daemon, &[(skill, name)])?;
+            (id, with_skill(current, &refs[0]), json)
         }
         SkillAction::Remove { id, skill, json } => {
             let current = selected(&read(&id)?);
-            if !current.iter().any(|s| s["id"] == skill.as_str()) {
+            // A selected id names itself; otherwise the bank tells which
+            // skill the word names.
+            let target = if is_selected(&current, &skill) {
+                skill.clone()
+            } else {
+                bank_skill_id(&skill_bank(daemon)?, &skill)
+            };
+            if !is_selected(&current, &target) {
                 anyhow::bail!("{skill} is not a skill of this Project");
             }
-            (id, without_skill(current, &skill), json)
+            (id, without_skill(current, &target), json)
         }
         SkillAction::Set { id, skills, json } => {
             let current = selected(&read(&id)?);
-            (id, selection_of(&current, &skills), json)
+            let keys: Vec<_> = skills.into_iter().map(|key| (key, None)).collect();
+            let refs = bank_skill_refs(daemon, &keys)?;
+            (id, selection_of(&current, &refs), json)
         }
     };
     let project = patch(daemon, &id, &json!({ "skills": skills }))?;

@@ -25,7 +25,7 @@ const ACCOUNT_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = { 
 /**
  * The app's top bar, 36 px: the mark of the Marque, the extensions' `topbar/start`
  * entries, the command field in the middle, then the right-hand group: Home and
- * the extensions' `topbar/end` icons, New run, the Marketplace, Stats, Settings, the Dark mode, and the
+ * the extensions' `topbar/end` icons, New run, the Marketplace, Stats, the Dark mode, Settings (CORE-373), and the
  * extensions' `topbar/account` components (an avatar menu, say). Under it, the
  * disk banner at `critical` (CORE-396) then the extensions' application
  * banners (`app/banner`, full width, on every screen),
@@ -119,6 +119,7 @@ export default function TopBar({
             onClick={onOpenStats}
             data-testid="open-stats"
           />
+          <DarkModeToggle />
           <IconButton
             icon={SettingsIcon}
             label="Settings"
@@ -127,7 +128,6 @@ export default function TopBar({
             onClick={onOpenSettings}
             data-testid="open-settings"
           />
-          <DarkModeToggle />
           {/* 0.8: the `topbar/account` components, at the far right (none without extension). */}
           <ExtensionDecorations<DecorationContext>
             location="topbar/account"

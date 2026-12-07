@@ -76,6 +76,7 @@ mod neutral_host;
 mod node_write;
 mod operation;
 mod pipeline_harnesses;
+mod pipeline_node;
 mod public_url;
 mod reference_repos;
 mod run_creation;
@@ -132,6 +133,7 @@ pub use operation::{Operation, ResourceKind, Verb};
 pub use pipeline_harnesses::{
     HarnessesQuery, HarnessesUnread, PipelineHarnesses, PipelineHarnessesRead, RunAgentChoice,
 };
+pub use pipeline_node::{NodeModel, PipelineNode};
 pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
 pub use reference_repos::ReferenceRepos;
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
@@ -144,8 +146,8 @@ pub use run_view::{
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
 pub use runner::{
-    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, PipelineNode,
-    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider,
+    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame,
+    RunnerId, RunnerModeArgs, RunnerProvider,
 };
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
@@ -211,5 +213,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `RunnerModeArgs::reference_repos`; 0.50 only added the `preparing` status
 /// of a Run, on the wire; 0.51 only added `AssignmentRequest::harness_nodes`,
 /// `PipelineNode`, `Host::pipeline_harnesses` and the types of its query and
-/// answer).
+/// answer; 0.53 only added `NodeModel`, `AssignmentRequest::node_models` and
+/// `PipelineHarnesses::node_models`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

@@ -343,6 +343,23 @@ body {
   height: auto;
   display: inline-block;
 }
+/* CORE-276: the zoomable mermaid block of the preview (shared/ui/ZoomableMermaid).
+   The frame of .mermaid-block; the diagram is drawn at its natural size and
+   scaled by the zoom's transform, its height capped by the component. */
+.artifact-markdown .mermaid-zoom {
+  margin: 0.75em 0;
+  background: var(--surface-0);
+  border: 1px solid var(--line);
+}
+.mermaid-zoom__content svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none !important; /* override mermaid's inline max-width attr */
+}
+.mermaid-zoom__hint {
+  background: color-mix(in srgb, var(--surface-0) 70%, transparent);
+}
 
 /* #779: the attachments zone flashes once when a drop is refused. */
 @keyframes pdo-attach-shake {

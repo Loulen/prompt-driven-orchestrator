@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046); 0.51 the nodes of each other harness in the Affectation, `AssignmentRequest::harness_nodes`, and the harnesses of a pipeline before its Run exists, `Host::pipeline_harnesses`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046); 0.51 the nodes of each other harness in the Affectation, `AssignmentRequest::harness_nodes`, and the harnesses of a pipeline before its Run exists, `Host::pipeline_harnesses`; 0.53 the model of every agent node, `AssignmentRequest::node_models`, `PipelineHarnesses::node_models`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks
@@ -523,7 +523,7 @@ core's mechanisms (amendment #34):
   "custom", "harness", "model"?, "effort"?}`). The core resolves them for `actor` as it resolves
   the Run `actor` creates so: each agent node over its own Agent and the harness it pins, then the
   Run's choice, the Projet's, the Défaut of `actor`, the instance's, the agentic profiles read
-  where they are named. The answer, `PipelineHarnesses { harness, harnesses, harness_nodes }`,
+  where they are named. The answer, `PipelineHarnesses { harness, harnesses, harness_nodes, node_models }`,
   is what the Affectation of that Run would carry (`AssignmentRequest`, see
   [Runners](#runners-041)). Nothing is created and no provider is asked. It refuses what `actor`
   may not see: `pipeline` × `read` (as `GET /pipelines/<id>` asks it, in no Projet), then `project` × `read` on the Projet it
@@ -1274,8 +1274,13 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     interrupt that node at its launch; the Pipeline Manager, started on demand, resolves its own),
     since 0.51 the nodes that run on each harness but `harness` (`harness_nodes`: harness →
     `[PipelineNode { id, name? }]`, in pipeline order, `name` absent when the pipeline gives none;
-    the nodes to name in a refusal) and, on a relaunch, the Runner that was lost (`relaunch_of`).
-    `Host::pipeline_harnesses` reads the same three fields before the Run exists. Asked once per Run,
+    the nodes to name in a refusal), the harness and model of every agent node (`node_models`:
+    `[NodeModel { node: PipelineNode, harness, model }]`, in pipeline order, the nodes on `harness`
+    included; `model` is the one the core resolves at the node's launch, from its own Agent or
+    pin, the Run's, the Projet's, the Défaut of whoever starts it and the instance's; it is
+    `None`, serialized as `"model": null`, when no tier names one; a node on another harness
+    keeps its own model) and, on a relaunch, the Runner that was lost (`relaunch_of`).
+    `Host::pipeline_harnesses` reads the same fields before the Run exists. Asked once per Run,
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
     `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.

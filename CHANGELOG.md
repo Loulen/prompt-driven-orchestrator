@@ -207,6 +207,51 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   with its screenshot as base64, `BugReportDestination`) are now deserializable; the new
   `channel::Hook`, `HookSet` and the hook request types are documented in the reference.
 
+## 2.120.2
+
+- The CLI names a skill of the bank by its name as well as its id wherever it selects one:
+  `pdo project skill add|set|remove`, `pdo trigger create|update --skill` and
+  `pdo run create --skills` accept the name `pdo skill list` prints (a skill an extension delivers
+  included), and store the id. The label defaults to the skill's name in the bank, no longer its
+  id.
+
+## 2.120.1
+
+- In the top bar, Settings sits right of the Dark mode toggle, next to the account: the right-hand
+  group reads New run, Stats, Dark mode, Settings, then the account.
+
+## 2.120.0
+
+- An extension that decides where a Run runs reads the model of each agent node of its pipeline,
+  with its harness: `AssignmentRequest::node_models` and `PipelineHarnesses::node_models`
+  (`NodeModel { node, harness, model }`, in pipeline order, the nodes on the Run's own harness
+  included). The model is the one the core resolves when the node launches (its own Agent, the
+  Run's, the Projet's, the default of whoever starts it, the instance's); a node with no explicit
+  model has `model: null`. Additive: a consumer that ignores the field is unchanged.
+
+## 2.119.0
+
+- A mermaid diagram of a markdown output opens large: Expand, last in its block's bar, opens it in
+  the viewer, fitted, redrawn from its source as a vector in the current Theme and mode (sharp at
+  any zoom) on a card, with the same zoom, pan and closing as an image. The images and diagrams of
+  a markdown output form one series in the order of the document: Expand on a diagram or a click
+  on an image opens the viewer on it, ‹ › and ← → go through the others, "N of M" counts them
+  (two identical ones stay two). An invalid diagram has no Expand and is left out of the series.
+- A mermaid diagram of a markdown output zooms in place: its block keeps the diagram's natural
+  height, capped at 420 px, and opens fitted (a small diagram stays at its natural size). Ctrl +
+  wheel or a pinch zooms toward the pointer without zooming the page, a drag pans, and a bar shown
+  on hover or keyboard focus holds Fit, Zoom in and Zoom out; zoom out stops at the fitted view,
+  zoom in at 4 ×. The wheel alone still scrolls the document and shows, for a moment, "Pinch or
+  Ctrl + scroll to zoom". An invalid diagram stays raw code, with no bar.
+- The image lightbox becomes a zoomable viewer: an image opened large (an `image` / `image_list`
+  output, a node's thumbnails, the Start's input images, an image of a markdown output) zooms with
+  the wheel or a pinch toward the pointer, without zooming the page, and pans by dragging anywhere.
+  A bar at the bottom holds Zoom out, the zoom in % of the natural size, Zoom in, Fit and "N of M".
+  It opens fitted to the screen within a 48 px margin, never past the image's natural size, at any
+  UI scale (100 % is one screen pixel per image pixel), and comes back fitted on every change of
+  image; zoom out stops at the fitted view, zoom in at 8 ×. **Breaking** (behaviour): a click on the image no longer closes it; Escape, ✕ or
+  a click on the backdrop made without dragging do, and the focus goes back to the opener (the images
+  of an `image` / `image_list` output and of a markdown output are now buttons, reachable with Tab).
 ## 2.118.0
 
 - New Run closes as soon as a Run on a provided Runner is assigned. Its row in the Runs list says

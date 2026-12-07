@@ -6,6 +6,7 @@
 //! reaches the daemon with.
 
 mod audit;
+mod bank;
 mod bug_report;
 pub mod daemon;
 mod page;

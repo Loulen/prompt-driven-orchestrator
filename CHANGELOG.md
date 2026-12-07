@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.126.0
 
 - An injected component is written once, in a live artifact: the "pdo-components" skill (version
   3, delivered to every agent node) teaches only the Markdown file of `live/`, no block in the

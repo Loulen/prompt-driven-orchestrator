@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { ApiError, apiErrorMessage } from "../../../shared/http/client";
+import { replyToNode } from "../../../session/api/sessions";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunState } from "../../../shared/generated/RunState";
@@ -6,7 +8,10 @@ import type { RunStatus } from "../../../shared/generated/RunStatus";
 import { interruptNode } from "../../../session/api/interrupt";
 import { agentWorking, chatApproveShown, producedFiles } from "../../model/chatWork";
 import { approveShown } from "../../model/approve";
-import { proposedAnswers, replyAwaited, replyOffered } from "../../model/reply";
+import { proposedAnswers, replyAwaited } from "../../model/reply";
+import { liveSessionNodes, nodeTone, parallelNodes, replyRecipient } from "../../model/chatNode";
+import { Select } from "../../../shared/ui/kit";
+import NodeSection from "./NodeSection";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
 import ApproveButton from "../nodeDetail/ApproveButton";
@@ -14,6 +19,7 @@ import ConversationView from "../nodeDetail/conversation/ConversationView";
 import ReplyBox from "../nodeDetail/conversation/ReplyBox";
 import { InjectedActionsContext, type InjectedActions } from "./injected/InjectedActions";
 import MarkdownArtifactModal, { type ArtifactSource } from "../MarkdownArtifactModal";
+import { InjectedReplyContext, type InjectedReply } from "./injected/replyContext";
 import LivePreview from "./LivePreview";
 import WorkingBar from "./WorkingBar";
 
@@ -29,14 +35,15 @@ export default function ChatConversation({
   run,
   node,
   nodeName,
-  isScript,
   onOpenCanvas,
+  onSelectNode,
 }: {
   run: RunState;
   node: NodeState;
   nodeName: string;
-  isScript: boolean;
   onOpenCanvas: () => void;
+  /** Open another node's thread (its separator's click). */
+  onSelectNode: (nodeId: string) => void;
 }) {
   const nodeId = node.node_id;
   const iter = node.iter;
@@ -71,18 +78,45 @@ export default function ChatConversation({
   const iteration = node.iterations?.find((i) => i.iter === iter);
   const runStatus: RunStatus = isArchived ? "archived" : run.status;
   const showApprove = chatApproveShown(iteration) && approveShown(node, iter, runStatus);
-  const offered = replyOffered({ node, iter, live, isScript });
+  // The Réponse goes to a node with a live session: the current one by default,
+  // or the one chosen in the selector (CORE-464).
+  const recipients = useMemo(() => liveSessionNodes(run), [run]);
+  const parallel = useMemo(() => parallelNodes(run, nodeId), [run, nodeId]);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const recipientId = replyRecipient(recipients, nodeId, chosen);
+  const recipient = recipientId ? (run.nodes[recipientId] ?? null) : null;
+
+  // A form of the thread answers through the same Réponse as the box below it.
+  const sendForm = useCallback(
+    async (text: string): Promise<string | null> => {
+      try {
+        const replied = await replyToNode(run.run_id, nodeId, iter, text);
+        return replied ? null : "The reply was not sent";
+      } catch (cause) {
+        if (cause instanceof ApiError) return apiErrorMessage(cause.body, cause.message);
+        return cause instanceof Error ? cause.message : "The reply was not sent";
+      }
+    },
+    [run.run_id, nodeId, iter],
+  );
+  // A form belongs to the current node's thread: it answers that node, while it has a live session.
+  const canAnswerForm = recipients.some((r) => r.id === nodeId);
+  const injectedReply = useMemo<InjectedReply>(
+    () => ({ send: canAnswerForm ? sendForm : undefined, answered: false }),
+    [canAnswerForm, sendForm],
+  );
 
   // An injected component may fill the Réponse box, never send it (CORE-469).
   const [prefill, setPrefill] = useState<{ id: number; text: string } | null>(null);
   const actions = useMemo<InjectedActions | null>(
-    () => (offered ? { prefillReply: (text) => setPrefill((p) => ({ id: (p?.id ?? 0) + 1, text })) } : null),
-    [offered],
+    () => (recipient ? { prefillReply: (text) => setPrefill((p) => ({ id: (p?.id ?? 0) + 1, text })) } : null),
+    [recipient],
   );
 
   return (
     <InjectedActionsContext.Provider value={actions}>
       <div className="chat-page__body">
+        <InjectedReplyContext.Provider value={injectedReply}>
         <ConversationView
           runId={run.run_id}
           node={node}
@@ -101,6 +135,19 @@ export default function ChatConversation({
                   onExpand={setExpanded}
                 />
               ))}
+              {parallel.map((p) => {
+                const state = run.nodes[p.id];
+                return state ? (
+                  <NodeSection
+                    key={p.id}
+                    runId={run.run_id}
+                    node={state}
+                    name={p.name}
+                    tone={nodeTone(run, p.id)}
+                    onOpen={onSelectNode}
+                  />
+                ) : null;
+              })}
               {working && (
                 <WorkingBar
                   name={nodeName}
@@ -114,6 +161,7 @@ export default function ChatConversation({
             </>
           )}
         />
+        </InjectedReplyContext.Provider>
       </div>
       {showApprove && (
         <div className="chat-page__approve" data-testid="chat-approve-row">
@@ -132,15 +180,28 @@ export default function ChatConversation({
           />
         </div>
       )}
-      {offered && (
+      {recipient && recipientId && (
         <>
+          {(recipients.length > 1 || recipientId !== nodeId) && (
+            <div className="chat-recipient" data-testid="chat-recipient">
+              <span>To</span>
+              <Select
+                size="sm"
+                label="Send the reply to"
+                value={recipientId}
+                onChange={setChosen}
+                options={recipients.map((r) => ({ value: r.id, label: r.name }))}
+              />
+            </div>
+          )}
           <ReplyBox
-            key={`${run.run_id}/${nodeId}/${iter}`}
+            // Not keyed by the recipient: what is typed stays when the person changes it.
+            key={run.run_id}
             runId={run.run_id}
-            nodeId={nodeId}
-            iter={iter}
-            awaiting={replyAwaited(node)}
-            proposed={proposedAnswers(node)}
+            nodeId={recipientId}
+            iter={recipient.iter}
+            awaiting={replyAwaited(recipient)}
+            proposed={proposedAnswers(recipient)}
             prefill={prefill}
           />
           <p className="chat-page__hint" data-testid="chat-reply-hint">

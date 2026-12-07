@@ -22,6 +22,30 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   box with a sentence about that part, left unsent. Buttons zoom, reset and go full
   screen; the wheel zooms in full screen only. It scrolls sideways on a phone. New seams:
   `layoutArchitecture` and `askAboutText` in `run/model/`.
+## 2.124.1
+
+- In Mode Chat, form fields are thumb-sized on a phone (53 px high, 16 px text) and the form takes the full width of its bubble.
+
+## 2.124.0
+
+- In Mode Chat, an agent can ask a short form: fields for a short text, a choice (one or several
+  options) or a yes/no box, with an optional comment under "Comment". Submit sends your values as
+  your next message in readable text ("Form reply: env: staging, migration: yes"). A required
+  field left empty is flagged before anything is sent; a form already answered is not sent twice.
+  New seams: the `Form` component of the catalogue and `formReplyText` / `formErrors` in
+  `run/model/formReply.ts`.
+- In Mode Chat, an agent message can carry a chart: an `openui` block with `Chart` draws bars, lines
+  (several series), a pie or scatter points. The legend and the values sit under the plot, so they
+  read on a phone; hovering shows the value. A chart with empty, ragged or non-numeric data stays on
+  screen as the text the agent wrote.
+
+## 2.123.0
+
+- Every agent node now receives a short, locked "pdo-components" skill (badge "Built in"):
+  it teaches the `openui` syntax and asks the agent to also publish each component as a live
+  artifact, a Markdown file in `live/` holding the same block. Guidance only, never required.
+- A live artifact that holds an `openui` block renders as the component, in the Mode Chat thread
+  and in the artifact viewer of the Canvas view, with no "injected" label in its header.
 
 ## 2.122.0
 

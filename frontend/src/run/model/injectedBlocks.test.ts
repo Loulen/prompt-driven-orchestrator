@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockAsText, splitInjectedBlocks } from "./injectedBlocks";
+import { blockAsText, hasInjectedBlock, splitInjectedBlocks } from "./injectedBlocks";
 
 describe("splitInjectedBlocks", () => {
   it("keeps plain text as one text segment", () => {
@@ -23,5 +23,15 @@ describe("splitInjectedBlocks", () => {
   });
   it("round-trips a block to text", () => {
     expect(blockAsText("root = X()")).toBe("```openui\nroot = X()\n```");
+  });
+});
+
+describe("hasInjectedBlock", () => {
+  it("is true for a message with an openui block", () =>
+    expect(hasInjectedBlock("a\n```openui\nroot = Table([\"A\"], [[1]])\n```")).toBe(true));
+  it("is false for plain markdown, another fence or an unclosed fence", () => {
+    expect(hasInjectedBlock("# Title")).toBe(false);
+    expect(hasInjectedBlock("```js\nx\n```")).toBe(false);
+    expect(hasInjectedBlock("```openui\nroot = Table(")).toBe(false);
   });
 });

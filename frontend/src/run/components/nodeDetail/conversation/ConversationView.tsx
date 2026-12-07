@@ -6,7 +6,7 @@ import type { NodeState } from "../../../../shared/generated/NodeState";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
 import { usePinToEnd } from "../../../../hooks/usePinToBottom";
 import { brandName } from "../../../../shared/ui/brand/brand";
-import { needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
+import { formAnswered, needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
 import { olderRemaining } from "../../../model/transcript";
 import { currentAction, workingSince, type CurrentAction } from "../../../model/chatWork";
 import { useTranscript } from "../../../store/useTranscript";
@@ -147,7 +147,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
               </div>
             )
           )}
-          {items.map((item) => (
+          {items.map((item, at) => (
             <ThreadRow
               key={item.key}
               item={item}
@@ -158,6 +158,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
               node={node}
               onOpenTerminal={onOpenTerminal}
               injected={injected}
+              formAnswered={injected && item.kind === "message" && item.from === "agent" ? formAnswered(items, at) : false}
             />
           ))}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
@@ -177,6 +178,7 @@ export function ThreadRow({
   node,
   onOpenTerminal,
   injected,
+  formAnswered: answered = false,
 }: {
   item: ThreadItem;
   runId: string;
@@ -187,6 +189,8 @@ export function ThreadRow({
   node?: ConversationViewProps["node"];
   onOpenTerminal?: () => void;
   injected?: boolean;
+  /** The agent message's form already has its Réponse (CORE-468). */
+  formAnswered?: boolean;
 }) {
   switch (item.kind) {
     case "question":
@@ -221,7 +225,7 @@ export function ThreadRow({
       return (
         <article className="ri-cv__msg" data-from={item.from} data-testid={`conversation-message-${item.from}`}>
           {injected && item.from === "agent" ? (
-            <MessageBody text={item.text} />
+            <MessageBody text={item.text} answered={answered} />
           ) : (
             <div className="artifact-markdown ri-cv__md">
               <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>

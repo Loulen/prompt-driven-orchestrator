@@ -449,6 +449,9 @@
       overflow-wrap: anywhere;
     }
     .chat-page .ri-chip,
+    .chat-page .inj-form button,
+    .chat-page .inj-form select,
+    .chat-page .inj-form input:not([type="checkbox"]):not([type="radio"]),
     .chat-page .ri-reply button,
     .chat-page .chat-art button,
     .chat-page__approve button,
@@ -456,8 +459,73 @@
     .chat-path__cond {
       min-height: 44px;
     }
-    .chat-page textarea {
+    .chat-page .inj-form .d-check { min-height: 44px; }
+    .chat-page textarea,
+    .chat-page .inj-form select,
+    .chat-page .inj-form input:not([type="checkbox"]):not([type="radio"]) {
       font-size: var(--fs-xl);
     }
   }
+}
+
+/* The thread of a Run with several active nodes (CORE-464): one tint per node, status tokens only. */
+@layer components {
+  .chat-node {
+    --node-tone: var(--color-st-running);
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-2);
+    min-width: 0;
+  }
+  .chat-node[data-tone="1"] { --node-tone: var(--color-st-done); }
+  .chat-node[data-tone="2"] { --node-tone: var(--color-st-blocked); }
+  .chat-node[data-tone="3"] { --node-tone: var(--color-st-await); }
+  .chat-node__sep {
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
+    padding: var(--g-1) 0;
+    border: 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--node-tone) 45%, var(--line));
+    background: none;
+    color: var(--text-2);
+    font-size: var(--fs-xs);
+    cursor: pointer;
+    text-align: left;
+  }
+  .chat-node__sep:hover { color: var(--text); }
+  .chat-node__name { color: var(--text); font-weight: 600; }
+  .chat-node__state { margin-left: auto; color: var(--text-3); }
+  .chat-node .ri-cv__msg[data-from="agent"] {
+    background: color-mix(in oklab, var(--node-tone) 22%, transparent);
+  }
+
+  .chat-recipient {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--g-2);
+    padding: var(--g-2) var(--pad-x) 0;
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+  }
+
+  /* A Path card that opens its node's thread. */
+  .chat-path__pick {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+}
+
+/* Unlayered on purpose: `.ri-cv__msg` sets its border outside any layer, which
+ * would beat the same rule inside `@layer components`. */
+.chat-node .ri-cv__msg[data-from="agent"] {
+  border-color: color-mix(in oklab, var(--node-tone) 55%, var(--line));
+  border-inline-start: 3px solid var(--node-tone);
 }

@@ -7,6 +7,8 @@ import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import { fetchArtifact } from "../../api/artifacts";
 import { stripFrontmatter } from "../../model/frontmatter";
 import { producedFiles } from "../../model/chatWork";
+import { hasInjectedBlock } from "../../model/injectedBlocks";
+import MessageBody from "./injected/MessageBody";
 
 /**
  * A live artifact in the thread (design A2 « Inline preview », CORE-462): the
@@ -40,11 +42,17 @@ export default function LivePreview({
       </header>
       {markdown && (
         <div className="chat-art__body artifact-markdown" data-testid="chat-live-body">
-          {text !== null && (
-            <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
-              {stripFrontmatter(text)}
-            </Markdown>
-          )}
+          {text !== null &&
+            (hasInjectedBlock(text) ? (
+              // CORE-467: a live artifact of a component, rendered by the catalogue.
+              <div data-testid="chat-live-component">
+                <MessageBody text={stripFrontmatter(text)} textClassName="artifact-markdown" />
+              </div>
+            ) : (
+              <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+                {stripFrontmatter(text)}
+              </Markdown>
+            ))}
         </div>
       )}
     </section>

@@ -1,6 +1,6 @@
 # Les composants injectés sont décrits en OpenUI Lang, rendus par un catalogue fermé
 
-> Statut : proposé. **Verdict du spike (CORE-466) : OpenUI confirmé**, voir « Verdict du spike » (le composant tableau est livré ; les trois autres restent à livrer). Vocabulaire : CONTEXT.md, termes *Mode Chat*, *Fil*, *Composant injecté*, *Réponse*. Prolonge ADR-0028 (aucun code d'agent exécuté dans le navigateur).
+> Statut : proposé. **Verdict du spike (CORE-466) : OpenUI confirmé**, voir « Verdict du spike » (les composants tableau et formulaire sont livrés ; les deux autres restent à livrer). Vocabulaire : CONTEXT.md, termes *Mode Chat*, *Fil*, *Composant injecté*, *Réponse*. Prolonge ADR-0028 (aucun code d'agent exécuté dans le navigateur).
 
 Le **mode Chat** laisse l'agent placer dans son message des éléments d'interface (schéma interactif, tableau, graphe, formulaire) à la place de texte difficile à lire, surtout sur mobile. Nous décidons que l'agent les décrit en **OpenUI Lang**, dans un bloc délimité de son message, et que PDO les rend avec un **catalogue fermé de quatre composants au design Acogni** : seuls `lang-core` et `react-lang` d'OpenUI sont repris, pas sa bibliothèque d'UI, dont le design n'est pas le nôtre. Ce qui n'est pas reconnu (bloc invalide, composant hors catalogue) reste affiché en texte. L'agent n'écrit jamais de HTML ni de JS, comme pour ADR-0028. Une action de l'humain devient une **Réponse en texte lisible**, visible comme bulle de la personne dans le fil.
 
@@ -33,6 +33,14 @@ Décisions de format prises par le spike : le bloc est une fence Markdown étiqu
 ## Composant Architecture (CORE-469)
 
 Le schéma interactif est un seul composant `Architecture` : groupes imbriqués, nœuds (titre, description, puces, badges, statut), arêtes typées (appel, événement, retour, optionnel) avec libellé, légende, détail au clic. L'agent donne la structure, jamais de coordonnées : PDO calcule la mise en page (`layoutArchitecture`, fonction pure : colonnes par plus long chemin, groupes imbriqués, courbes). **Aucune bibliothèque de mise en page** : elkjs n'a pas été retenu (poids et API non vérifiés pour un besoin de quelques dizaines de boîtes) ; le repli sur l'Architecture D3 n'est pas déclenché. Limites assumées : pas d'optimisation des croisements d'arêtes, ni de couloirs, nœuds numérotés ou forme « décision » (deuxième niveau du design). Un clic sur une partie n'envoie rien : « Ask about » préremplit la Réponse (`askAboutText`) via un contexte fourni par le seul mode Chat, et le bouton est absent quand la saisie n'est pas offerte.
+
+## Composant graphe (CORE-470)
+
+Un seul composant `Chart(kind, labels, series, title?)` porte les quatre types (`bar`, `line`, `pie`, `scatter`), dessiné par `recharts` (déjà dépendance) aux couleurs des tokens. Les séries sont des objets `{name, values}` (le parseur OpenUI les accepte). La légende et les valeurs sont du HTML sous le tracé (lisibles sans survol sur téléphone). Des données vides, de longueur inégale, non numériques, un secteur négatif ou plus de 6 séries ne se dessinent pas : le bloc reste en texte (`isDrawable`).
+
+## Livraison du skill et Artefact live (CORE-467)
+
+Le skill seedé s'appelle `pdo-components` (dossier « PDO », verrouillé). Il n'est pas lié à un toggle : au lancement de chaque nœud agent, le daemon l'ajoute aux skills actifs (`with_always_delivered`), sans opt-in et sans toucher au préambule de base. L'Artefact live d'un composant est un fichier Markdown de `live/` qui contient le même bloc `openui` : aucun nouveau type de port, le visualiseur d'artefact et l'aperçu du fil rendent par le catalogue tout Markdown qui porte un bloc `openui`.
 
 ## Options écartées
 

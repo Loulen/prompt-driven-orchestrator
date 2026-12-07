@@ -3,8 +3,8 @@
 use pdo_skill::application::Upload;
 use pdo_skill::domain::error::SkillError;
 use pdo_skill::domain::seed::{
-    SeedOutcome, INTERACTIVE_SKILL_ID, INTERACTIVE_SKILL_MD, SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME,
-    SEEDED_SKILL_ID, SEEDED_SKILL_MD,
+    SeedOutcome, COMPONENTS_SKILL_ID, COMPONENTS_SKILL_MD, INTERACTIVE_SKILL_ID,
+    INTERACTIVE_SKILL_MD, SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME, SEEDED_SKILL_ID, SEEDED_SKILL_MD,
 };
 
 use crate::fakes::{fixture, op, skill_md, Fixture};
@@ -46,7 +46,16 @@ async fn the_seed_carries_a_list_both_toggle_skills_land_in_the_pdo_folder() {
         vec![
             (SEEDED_SKILL_ID, SeedOutcome::Created),
             (INTERACTIVE_SKILL_ID, SeedOutcome::Created),
+            (COMPONENTS_SKILL_ID, SeedOutcome::Created),
         ]
+    );
+    let components = f.index.one(COMPONENTS_SKILL_ID).unwrap();
+    assert_eq!(components.name, "pdo-components");
+    assert_eq!(components.folder_id.as_deref(), Some(SEEDED_FOLDER_ID));
+    assert!(components.locked);
+    assert_eq!(
+        f.content.text(COMPONENTS_SKILL_ID, "SKILL.md").unwrap(),
+        COMPONENTS_SKILL_MD
     );
     let interactive = f.index.one(INTERACTIVE_SKILL_ID).unwrap();
     assert_eq!(interactive.name, "pdo-interactive");

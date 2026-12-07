@@ -14,6 +14,11 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.120.1
+
+- In the top bar, Settings sits right of the Dark mode toggle, next to the account: the right-hand
+  group reads New run, Stats, Dark mode, Settings, then the account.
+
 ## 2.120.0
 
 - An extension that decides where a Run runs reads the model of each agent node of its pipeline,

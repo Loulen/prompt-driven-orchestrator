@@ -66,6 +66,8 @@
   .inj-form__err { margin: 0; padding: 0 var(--pad-x) var(--g-2); }
   .inj-form__row[data-invalid] select, .inj-form__row[data-invalid] input:not([type="checkbox"]):not([type="radio"]) { border-color: var(--color-st-fail, var(--line-strong)); }
   .inj-form__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--g-2); padding: var(--g-2) var(--pad-x); border-top: 1px solid var(--line); }
+  /* Alone in the foot (the comment toggle gone), the sent mark or Submit keeps to the right. */
+  .inj-form__foot > :last-child { margin-left: auto; }
   .inj-form__done { display: inline-flex; align-items: center; gap: var(--g-1); font-size: var(--fs-sm); color: var(--text-3); }
   .inj-form[data-state="sent"] .inj-form__fields { opacity: 0.7; }
   /* A bubble is sized by its content: one holding a form takes the width the cap allows. */

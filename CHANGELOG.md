@@ -36,7 +36,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   inside the frame's margin. A form already answered stays "Sent" after a reload and shows the
   values it sent; a live form the agent writes again is posed afresh. Expand on a component, in a
   message or a live artifact, says its caption once, puts its tools in the header and gives it the
-  panel's width. A diagram's return edge stays inside its frame. "Ask about" prefills
+  panel's width; its meta line names the kind only (`MarkdownArtifactModal`'s `component`). An
+  opened or answered form says "Comment" once (the toggle gives way to the note). On a phone, the
+  enlarged panel fits the screen whatever the UI scale. A diagram's return edge stays inside its frame. "Ask about" prefills
   "About <part>: " (it was in French). Picking a node in the thread or the Path puts it in the
   address (`#/runs/<id>/nodes/<node>`), so Back returns to the node read before. New seams:
   `liveFormAnswer` and `formAnswer` (`run/model/conversation`, the reply text; `formAnswered`

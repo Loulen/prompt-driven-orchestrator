@@ -1,13 +1,13 @@
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { ChevronDown, ChevronRight, Check as CheckIcon } from "lucide-react";
+import { ChevronRight, Check as CheckIcon } from "lucide-react";
 import { Button, Checkbox, TextArea, TextInput } from "../../../../shared/ui/kit";
 import { formErrors, formReplyText, formReplyValues, type FormField, type FormValues } from "../../../model/formReply";
 import { useInjectedReply } from "./replyContext";
 import { useComponentFrame } from "./frame";
 
 /**
- * The injected form (Fo2 Inline row): one row per field, a « Comment ▾ » that
- * opens an optional note, « Submit » sends the values as a Réponse in readable
+ * The injected form (Fo2 Inline row): one row per field, a « Comment ▸ » that
+ * opens an optional note (the toggle gives way to the note's row), « Submit » sends the values as a Réponse in readable
  * text. A required field left empty is flagged and nothing is sent; a form sent
  * once, or already answered in the thread, is locked. Answered in the thread,
  * it shows the values its Réponse sent, whatever the reload (CORE-482).
@@ -89,16 +89,12 @@ export default function InjectedForm({
         )}
       </fieldset>
       <div className="inj-form__foot">
-        <Button
-          tone="ghost"
-          icon={commenting ? ChevronDown : ChevronRight}
-          aria-expanded={commenting}
-          disabled={locked}
-          onClick={() => setOpened((c) => !c)}
-          data-testid="injected-form-comment-toggle"
-        >
-          Comment
-        </Button>
+        {/* Opened, the note's row names it: the toggle would say « Comment » a second time. */}
+        {!commenting && !locked && (
+          <Button tone="ghost" icon={ChevronRight} aria-expanded={false} onClick={() => setOpened(true)} data-testid="injected-form-comment-toggle">
+            Comment
+          </Button>
+        )}
         {locked ? (
           <span className="inj-form__done" role="status" data-testid="injected-form-sent">
             <CheckIcon size={14} aria-hidden /> Sent as your reply

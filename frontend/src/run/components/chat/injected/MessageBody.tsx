@@ -108,6 +108,7 @@ function BlockFrame({ source }: { source: string }) {
               source={{ kind: "inline", content: blockAsText(source) }}
               onClose={() => setExpanded(false)}
               header={header}
+              component
             />
           )}
         </ExpandedFrame>

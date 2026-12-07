@@ -47,6 +47,9 @@ interface Props {
   banner?: ReactNode;
   /** #698: a fixed bar under the scrolling body, in place of the file's meta line. */
   footer?: ReactNode;
+  /** CORE-482: an injected component enlarged: the meta line names its kind
+   *  only, as for a component written in a message (the file stays in the thread). */
+  component?: boolean;
   /** #698: `l` 900 px for an artifact, `m` 680 px for « What's new ». */
   size?: "m" | "l";
   /** #825: an artifact modal is a *targetable* surface now — the *First run*
@@ -64,6 +67,7 @@ export default function MarkdownArtifactModal({
   header,
   banner,
   footer,
+  component = false,
   size = "l",
   testId = "artifact-modal",
 }: Props) {
@@ -268,13 +272,17 @@ export default function MarkdownArtifactModal({
 
   // The meta line of the file shown: which Run, node and iteration it comes from,
   // its kind and its size.
-  const meta = [
-    runName,
-    source.kind === "iter-nav" ? source.nodeId : null,
-    source.kind === "iter-nav" ? `iter ${iter}` : null,
-    portType,
-    file?.size != null ? formatBytes(file.size) : null,
-  ]
+  const meta = (
+    component
+      ? [portType]
+      : [
+          runName,
+          source.kind === "iter-nav" ? source.nodeId : null,
+          source.kind === "iter-nav" ? `iter ${iter}` : null,
+          portType,
+          file?.size != null ? formatBytes(file.size) : null,
+        ]
+  )
     .filter(Boolean)
     .join(" · ");
 

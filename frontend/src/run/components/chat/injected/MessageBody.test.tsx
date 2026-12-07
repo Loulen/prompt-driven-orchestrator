@@ -100,6 +100,16 @@ describe("the injected form", () => {
     expect(screen.getByLabelText(/Environment/)).toHaveValue("prod");
     expect(screen.getByRole("checkbox")).toBeChecked();
     expect(screen.getByTestId("injected-form-comment")).toHaveValue("after 18:00");
+    // « Comment » once: the note's label, no toggle under it.
+    expect(screen.getAllByText("Comment")).toHaveLength(1);
+    expect(screen.queryByTestId("injected-form-comment-toggle")).toBeNull();
+  });
+  it("opened, the note replaces its toggle: « Comment » reads once", async () => {
+    withReply(vi.fn(() => null));
+    await userEvent.click(screen.getByTestId("injected-form-comment-toggle"));
+    expect(screen.getByTestId("injected-form-comment")).toBeInTheDocument();
+    expect(screen.getAllByText("Comment")).toHaveLength(1);
+    expect(screen.queryByTestId("injected-form-comment-toggle")).toBeNull();
   });
   it("enlarged once answered, shows the values it sent, locked (CORE-482)", async () => {
     render(<MessageBody text={msg(FORM)} answer="Form reply: env: prod · migration: no" bubbles />);

@@ -249,6 +249,7 @@ export default function ChatConversation({
               source={expandedSource}
               onClose={closeExpanded}
               header={header}
+              component={header !== undefined}
             />
           )}
         </ExpandedLive>

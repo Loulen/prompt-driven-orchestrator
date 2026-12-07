@@ -305,6 +305,8 @@ describe("the live artifact", () => {
     const table = await within(modal).findByTestId("injected-table");
     expect(table).toHaveAttribute("data-framed");
     expect(within(modal).getAllByText("Results")).toHaveLength(1);
+    // Its meta line names the kind only, as a message's component does: no Run, no size.
+    await waitFor(() => expect(within(modal).getByTestId("artifact-meta")).toHaveTextContent(/^markdown$/));
   });
 
   it("shows a table among text whole, not cut to a preview (CORE-482)", async () => {

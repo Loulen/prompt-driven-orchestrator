@@ -206,6 +206,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `GitOperation`, `GitEnv`, `GuardEnd`, `NodeLaunch`, `SessionLaunch`, `TriggerRef`, `BugReport`
   with its screenshot as base64, `BugReportDestination`) are now deserializable; the new
   `channel::Hook`, `HookSet` and the hook request types are documented in the reference.
+## 2.121.0
+
+- An extension declares its own icon: `UiContributions::with_icon(url)`, an SVG it serves (API
+  0.54). Its sections in the Projet editor and the New Run form, and the "Added by" mark of its
+  Settings sections, show it before its first page's icon; an extension without a page no longer
+  shows the first letter of its name there. Additive: `icon` is absent from `GET /ext` when the
+  extension declares none, and nothing changes for it.
 
 ## 2.120.2
 

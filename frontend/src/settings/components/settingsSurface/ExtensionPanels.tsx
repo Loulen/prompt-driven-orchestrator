@@ -12,6 +12,7 @@ import { openPage } from "../../../shared/extensions/deepLink";
 import InstalledSection from "../installed/InstalledSection";
 import SourcesSection from "../sources/SourcesSection";
 import { PageContext } from "./search";
+import type { ExtensionEntry } from "../../../shared/generated/ExtensionEntry";
 import Section from "./Section";
 
 /**
@@ -54,9 +55,11 @@ export default function ExtensionPanels({
     openPage({ key: screen.key, extension: extensionId, location: "topbar/start", path: "" });
   };
   const page = useMemo(() => ({ dirty: new Set<string>(), category: "Extensions" }), []);
-  // A section contribution has no icon of its own: its extension's page lends one.
-  const iconOf = (extensionId: string) => {
-    const owned = pages.find((item) => item.extension.id === extensionId)?.contribution;
+  // A section contribution has no icon of its own: its extension's, the one it
+  // declares, else the one of its Settings page.
+  const iconOf = (extension: ExtensionEntry) => {
+    if (extension.ui?.icon) return extension.ui.icon;
+    const owned = pages.find((item) => item.extension.id === extension.id)?.contribution;
     return owned?.type === "page" ? (owned.icon ?? null) : null;
   };
   return (
@@ -125,7 +128,7 @@ export default function ExtensionPanels({
                       className="set-sec__by"
                       title={`Added by the extension ${extension.name} ${extension.version}`}
                     >
-                      <ExtensionIcon url={iconOf(extension.id)} label={extension.name} size={12} />
+                      <ExtensionIcon url={iconOf(extension)} label={extension.name} size={12} />
                       <span className="set-ellipsis">{extension.name}</span>
                     </span>
                   }

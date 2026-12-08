@@ -26,6 +26,8 @@
 //! - `PDO_TEST_EXTENSION_INCOMPATIBLE`: `1` starts with the UI bundle declaring
 //!   a React major the front does not run (`POST /ext/test/incompatible` switches
 //!   it while the daemon runs).
+//! - `PDO_TEST2_NO_ICON`: `1` has the second test extension (`test2`) declare
+//!   no icon of its own: its sections show the letter « S ».
 //! - `PDO_TEST_INTEROP`: `1` also loads the three interop peers `a`, `b`, `c`
 //!   (`test_extension/interop.rs`), which mutate their items through the Host:
 //!   `POST /ext/a/items {"name": …}` creates one, `GET /ext/a/items` lists
@@ -128,8 +130,10 @@
 //! its actor and its Projets (`operation.projects`).
 //!
 //! A second test extension (`test2`) is registered after it: it adds a section
-//! to `project/edit`, so that location shows two extensions' sections, and a
-//! tab to `session/detail`.
+//! to `project/edit`, so that location shows two extensions' sections, one to
+//! `run/new`, and a tab to `session/detail`. It has no page and declares its
+//! own icon, `/ext/test2/icon.svg`, which its sections show
+//! (`PDO_TEST2_NO_ICON=1`: it declares none, they show the letter « S »).
 //!
 //! Its command line answers `PDO_DAEMON_URL=http://127.0.0.1:<port> pdo ext test
 //! echo salut` (stdout `salut`, stderr the Actor it sees), and its skill
@@ -198,7 +202,13 @@ async fn demo_daemon() {
         ));
     }
     let mut extensions = ext.boxed();
-    extensions.push(Box::new(SecondTestExtension));
+    extensions.push(Box::new(
+        if std::env::var("PDO_TEST2_NO_ICON").as_deref() == Ok("1") {
+            SecondTestExtension::without_icon()
+        } else {
+            SecondTestExtension::default()
+        },
+    ));
     let hosted = std::env::var("PDO_DEMO_HOSTED").unwrap_or_default();
     let interop = std::env::var("PDO_TEST_INTEROP").as_deref() == Ok("1");
     assert!(

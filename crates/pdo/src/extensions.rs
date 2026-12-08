@@ -69,6 +69,12 @@ pub struct ExtensionUi {
     /// The major of the shared module `@pdo/extension-ui` the bundle imports,
     /// checked as React's; `null` when it does not import it.
     pub ui_module_major: Option<u32>,
+    /// The SVG it serves as its own icon, shown wherever the front shows the
+    /// extension itself, before its first page's icon; absent when it
+    /// declares none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub icon: Option<String>,
     /// Its contributions, the 0.1 slots already mapped onto their locations,
     /// in declaration order.
     pub contributions: Vec<UiContribution>,
@@ -185,6 +191,7 @@ fn ui_entry(
         bundle_url: ui.bundle_url,
         react_major: ui.react_major,
         ui_module_major: ui.ui_module_major,
+        icon: ui.icon,
         contributions,
         commands: ui.commands,
         locations,
@@ -374,6 +381,7 @@ mod tests {
             let greet = UiCommand::new("demo.greet", "Greet", "greet");
             Some(
                 UiContributions::bundle("/ext/demo/ui.js", 19)
+                    .with_icon("/ext/demo/logo.svg")
                     .with(UiSlot::new(Slot::Navigation, "events", "Events", "Events"))
                     .with(UiSlot::new(
                         Slot::DetailTab {
@@ -416,6 +424,7 @@ mod tests {
                         "bundle_url": "/ext/demo/ui.js",
                         "react_major": 19,
                         "ui_module_major": null,
+                        "icon": "/ext/demo/logo.svg",
                         // The 0.1 detail tab of an agentic profile maps onto no location.
                         "contributions": [
                             {
@@ -458,6 +467,13 @@ mod tests {
                     .contribute(UiContribution::page(UiLocation::TopbarEnd, "p", "Q", "Q")),
             )
         }
+    }
+
+    #[test]
+    fn an_extension_declaring_no_icon_has_none_in_the_index() {
+        let extensions = Extensions::register(vec![Box::new(Second)]).unwrap();
+        let second = serde_json::to_value(&entries(&extensions)[0]).unwrap();
+        assert!(second["ui"].get("icon").is_none(), "{second}");
     }
 
     #[test]

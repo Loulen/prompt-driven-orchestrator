@@ -2173,7 +2173,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-extension-api"
-version = "0.55.1"
+version = "0.56.0"
 dependencies = [
  "axum",
  "base64",

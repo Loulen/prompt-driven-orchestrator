@@ -8,6 +8,7 @@ import SkillFileDropZone, { DropOverlay } from "./SkillFileDropZone";
 import PasteSkillSidebar from "./PasteSkillSidebar";
 import StagedRow from "./StagedFileRow";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 interface Props {
   folders: SkillFolder[];
@@ -95,176 +96,27 @@ export default function PasteSkillModal({
       {...backdrop}
       data-testid="paste-skill-backdrop"
     >
-      <div
-        className={`relative flex w-[1020px] max-w-[calc(96vw/var(--app-zoom,1))] max-h-[calc(88vh/var(--app-zoom,1))] flex-col rounded-lg border bg-surface-2 shadow-xl ${
-          dragging !== null ? "border-primary" : "border-line"
-        }`}
+      <FramedDialog
+        size="l"
+        frameKey="paste-skill"
+        className={dragging !== null ? "border-primary" : undefined}
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-label="New skill from SKILL.md"
         aria-busy={busy || undefined}
         data-testid="paste-skill-modal"
         {...(editing ? dropHandlers : {})}
-      >
-        {dragging !== null && editing && (
-          <DropOverlay count={dragging} hint="A SKILL.md replaces the skill text · folders are refused" />
-        )}
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h3 className="flex items-center gap-2 font-semibold text-text text-lg">
-            <ClipboardPaste size={14} className="text-text-3" />
-            New skill from SKILL.md
-          </h3>
-          <button
-            type="button"
-            onClick={requestClose}
-            disabled={busy}
-            aria-label="Close paste popup"
-            className="grid h-6 w-6 place-items-center rounded text-text-3 hover:bg-active hover:text-text disabled:opacity-30"
-          >
-            <X size={14} />
-          </button>
-        </div>
-
-        <div className="flex min-h-0 flex-1 gap-4 overflow-y-auto p-4">
-          {/* Left: the pasted text + files */}
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <div className="relative flex min-h-[240px] flex-1 flex-col">
-              <textarea
-                ref={textareaRef}
-                value={text}
-                readOnly={!editing}
-                onChange={(event) => {
-                  setText(event.target.value);
-                  setServerError(null);
-                  setConfirmDiscard(false);
-                  setReplacedFrom(null);
-                }}
-                onPaste={() => setConfirmDiscard(false)}
-                spellCheck={false}
-                placeholder={"---\nname: my-skill\ndescription: What it does, when to use it.\n---\n\n# My skill\n\nInstructions…"}
-                aria-label="SKILL.md text"
-                aria-invalid={failing || undefined}
-                data-testid="paste-skill-text"
-                className={`min-h-[240px] flex-1 resize-none rounded-md border bg-surface-0 p-3 font-mono text-text outline-none transition-colors ${
-                  !editing
-                    ? "border-line opacity-60"
-                    : failing
-                      ? "border-st-failed"
-                      : text.trim() && validation.valid
-                        ? "border-primary/60"
-                        : "border-line-strong focus:border-primary"
-                } text-xs`} style={{ lineHeight: 1.55 }}
-              />
-              {replacedFrom !== null && editing && (
-                <div
-                  className="absolute right-3 top-3 flex items-center gap-2 rounded-md border border-primary/40 bg-surface-2 px-2.5 py-1 text-text-2 shadow text-xs"
-                  role="status"
-                  data-testid="paste-skill-replaced"
-                >
-                  Replaced by dropped SKILL.md ·{" "}
-                  <button
-                    type="button"
-                    className="font-medium text-primary hover:underline"
-                    onClick={() => {
-                      setText(replacedFrom);
-                      setReplacedFrom(null);
-                      setServerError(null);
-                    }}
-                    data-testid="paste-skill-undo-replace"
-                  >
-                    ⌘Z to undo
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <SkillFileDropZone
-              disabled={!editing}
-              testId="paste-skill-drop"
-              onBrowse={() => setExplorerOpen(true)}
-              onPickFiles={(files) => acceptFiles(files)}
-              label={
-                staged.length === 0 ? (
-                  <>
-                    <strong className="text-text-2">Files</strong> · drop files anywhere in this window (a SKILL.md replaces
-                    the text above), or
-                  </>
-                ) : (
-                  <>
-                    <strong className="text-text-2">Files · {staged.length}</strong>
-                    {editing ? " · drop more anywhere, or" : ""}
-                  </>
-                )
-              }
-            />
-
-            {(staged.length > 0 || refused.length > 0) && (
-              <ul className="flex flex-col gap-1" data-testid="paste-skill-files">
-                {staged.map((file) => (
-                  <StagedRow
-                    key={file.path}
-                    file={file}
-                    editing={editing}
-                    onRemove={() => removeStaged(file.path)}
-                    onRetry={() => void retry(file)}
-                    onSkip={() => skip(file)}
-                  />
-                ))}
-                {refused.map((item) => (
-                  <li
-                    key={`refused-${item.name}`}
-                    className="flex items-center gap-2 rounded-md border border-st-failed/60 bg-st-failed/14 px-3 py-1.5 text-xs"
-                    data-testid="paste-skill-refused"
-                  >
-                    <Folder size={11} className="shrink-0 text-st-failed" />
-                    <span className="font-mono text-text">{item.name}</span>
-                    <span className="rounded border border-st-failed/60 px-1.5 text-st-failed text-2xs">
-                      refused
-                    </span>
-                    <span className="text-text-2">{item.reason}</span>
-                    <span className="flex-1" />
-                    <button
-                      type="button"
-                      aria-label={`Dismiss ${item.name}`}
-                      onClick={() => setRefused((prev) => prev.filter((other) => other !== item))}
-                      className="grid h-4 w-4 place-items-center rounded text-text-3 hover:text-text"
-                    >
-                      <X size={10} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {staged.length > 0 && editing && (
-              <p className="text-text-3 text-xs">
-                {staged.length} file{staged.length === 1 ? "" : "s"} · {formatBytes(totalStagedBytes(staged))} · uploaded after
-                Create, in this order
-              </p>
-            )}
-            {staged.length === 0 && editing && (
-              <p className="text-text-3 text-xs">
-                Files are stored next to SKILL.md and travel with the skill. You can edit them as plain text once the
-                skill exists.
-              </p>
-            )}
-            {phase === "settle" && failedCount > 0 && (
-              <div
-                role="alert"
-                className="rounded-md border border-st-failed/50 bg-st-failed/14 px-3 py-2 text-text-2 text-xs"
-                data-testid="paste-skill-upload-failed"
-              >
-                <strong className="text-text">Skill created.</strong> {failedCount} of {staged.length} file
-                {staged.length === 1 ? "" : "s"} did not upload. Retry, or skip it and add it later from the skill’s
-                Files tab.
-              </div>
-            )}
-          </div>
-
-          {/* Right: checks, preview, folder */}
-          <PasteSkillSidebar paste={paste} folders={folders} />
-        </div>
-
-        <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3">
+        overlay={
+          dragging !== null &&
+          editing && <DropOverlay count={dragging} hint="A SKILL.md replaces the skill text · folders are refused" />
+        }
+        icon={<ClipboardPaste size={14} strokeWidth={1.5} className="ln-faint" aria-hidden />}
+        title="New skill from SKILL.md"
+        onClose={requestClose}
+        closeLabel="Close paste popup"
+        closeDisabledReason={busy ? "Wait for the upload" : undefined}
+        bodyClassName="flex gap-4"
+        footerNote={
           <span className="text-text-3 text-xs" data-testid="paste-skill-footer">
             {editing
               ? "Validated as you type · nothing touches disk until Create"
@@ -272,7 +124,9 @@ export default function PasteSkillModal({
                 ? `Uploading ${Math.min(uploadingIndex + 1, staged.length)} / ${staged.length} · the skill already exists in the bank`
                 : "The skill already exists in the bank"}
           </span>
-          <div className="flex items-center gap-2">
+        }
+        actions={
+          <>
             {!editing ? (
               <button
                 type="button"
@@ -329,9 +183,146 @@ export default function PasteSkillModal({
                 </button>
               </>
             )}
+          </>
+        }
+      >
+        {/* Left: the pasted text + files */}
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="relative flex min-h-[240px] flex-1 flex-col">
+            <textarea
+              ref={textareaRef}
+              value={text}
+              readOnly={!editing}
+              onChange={(event) => {
+                setText(event.target.value);
+                setServerError(null);
+                setConfirmDiscard(false);
+                setReplacedFrom(null);
+              }}
+              onPaste={() => setConfirmDiscard(false)}
+              spellCheck={false}
+              placeholder={"---\nname: my-skill\ndescription: What it does, when to use it.\n---\n\n# My skill\n\nInstructions…"}
+              aria-label="SKILL.md text"
+              aria-invalid={failing || undefined}
+              data-testid="paste-skill-text"
+              className={`min-h-[240px] flex-1 resize-none rounded-md border bg-surface-0 p-3 font-mono text-text outline-none transition-colors ${
+                !editing
+                  ? "border-line opacity-60"
+                  : failing
+                    ? "border-st-failed"
+                    : text.trim() && validation.valid
+                      ? "border-primary/60"
+                      : "border-line-strong focus:border-primary"
+              } text-xs`} style={{ lineHeight: 1.55 }}
+            />
+            {replacedFrom !== null && editing && (
+              <div
+                className="absolute right-3 top-3 flex items-center gap-2 rounded-md border border-primary/40 bg-surface-2 px-2.5 py-1 text-text-2 shadow text-xs"
+                role="status"
+                data-testid="paste-skill-replaced"
+              >
+                Replaced by dropped SKILL.md ·{" "}
+                <button
+                  type="button"
+                  className="font-medium text-primary hover:underline"
+                  onClick={() => {
+                    setText(replacedFrom);
+                    setReplacedFrom(null);
+                    setServerError(null);
+                  }}
+                  data-testid="paste-skill-undo-replace"
+                >
+                  ⌘Z to undo
+                </button>
+              </div>
+            )}
           </div>
+
+          <SkillFileDropZone
+            disabled={!editing}
+            testId="paste-skill-drop"
+            onBrowse={() => setExplorerOpen(true)}
+            onPickFiles={(files) => acceptFiles(files)}
+            label={
+              staged.length === 0 ? (
+                <>
+                  <strong className="text-text-2">Files</strong> · drop files anywhere in this window (a SKILL.md replaces
+                  the text above), or
+                </>
+              ) : (
+                <>
+                  <strong className="text-text-2">Files · {staged.length}</strong>
+                  {editing ? " · drop more anywhere, or" : ""}
+                </>
+              )
+            }
+          />
+
+          {(staged.length > 0 || refused.length > 0) && (
+            <ul className="flex flex-col gap-1" data-testid="paste-skill-files">
+              {staged.map((file) => (
+                <StagedRow
+                  key={file.path}
+                  file={file}
+                  editing={editing}
+                  onRemove={() => removeStaged(file.path)}
+                  onRetry={() => void retry(file)}
+                  onSkip={() => skip(file)}
+                />
+              ))}
+              {refused.map((item) => (
+                <li
+                  key={`refused-${item.name}`}
+                  className="flex items-center gap-2 rounded-md border border-st-failed/60 bg-st-failed/14 px-3 py-1.5 text-xs"
+                  data-testid="paste-skill-refused"
+                >
+                  <Folder size={11} className="shrink-0 text-st-failed" />
+                  <span className="font-mono text-text">{item.name}</span>
+                  <span className="rounded border border-st-failed/60 px-1.5 text-st-failed text-2xs">
+                    refused
+                  </span>
+                  <span className="text-text-2">{item.reason}</span>
+                  <span className="flex-1" />
+                  <button
+                    type="button"
+                    aria-label={`Dismiss ${item.name}`}
+                    onClick={() => setRefused((prev) => prev.filter((other) => other !== item))}
+                    className="grid h-4 w-4 place-items-center rounded text-text-3 hover:text-text"
+                  >
+                    <X size={10} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {staged.length > 0 && editing && (
+            <p className="text-text-3 text-xs">
+              {staged.length} file{staged.length === 1 ? "" : "s"} · {formatBytes(totalStagedBytes(staged))} · uploaded after
+              Create, in this order
+            </p>
+          )}
+          {staged.length === 0 && editing && (
+            <p className="text-text-3 text-xs">
+              Files are stored next to SKILL.md and travel with the skill. You can edit them as plain text once the
+              skill exists.
+            </p>
+          )}
+          {phase === "settle" && failedCount > 0 && (
+            <div
+              role="alert"
+              className="rounded-md border border-st-failed/50 bg-st-failed/14 px-3 py-2 text-text-2 text-xs"
+              data-testid="paste-skill-upload-failed"
+            >
+              <strong className="text-text">Skill created.</strong> {failedCount} of {staged.length} file
+              {staged.length === 1 ? "" : "s"} did not upload. Retry, or skip it and add it later from the skill’s
+              Files tab.
+            </div>
+          )}
         </div>
-      </div>
+
+        {/* Right: checks, preview, folder */}
+        <PasteSkillSidebar paste={paste} folders={folders} />
+      </FramedDialog>
 
       {explorerOpen && (
         <FsExplorerModal

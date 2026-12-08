@@ -24,7 +24,7 @@ export default function GestureConfirmDialog({
   const { title, consequences, danger, actionLabel, info } = confirmation;
   const last = consequences.length - 1;
   return (
-    <ConfirmDialog title={title} actionLabel={actionLabel} danger={danger} onConfirm={onConfirm} onClose={onClose}>
+    <ConfirmDialog title={title} actionLabel={actionLabel} danger={danger} onConfirm={onConfirm} onClose={onClose} frameKey="gesture-confirm">
       {consequences.map((line, i) => (
         <p key={line} className="d-confirm__line" data-testid="gesture-confirm-line">
           {line}

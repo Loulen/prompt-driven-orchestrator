@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import TopBar from "../../app/TopBar";
@@ -115,6 +115,30 @@ describe("the UI slots", () => {
     const section = screen.getByTestId("extension-settings-test:settings");
     expect(section).toHaveTextContent("Test extension");
     expect(section.querySelector('[title="Added by the extension Test extension 0.0.0"]')).not.toBeNull();
+  });
+
+  it("heads a settings panel with the icon its extension declares", async () => {
+    // Every icon loads: the probe settles at once.
+    vi.stubGlobal(
+      "Image",
+      class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    const declaring = testExtension();
+    declaring.ui = { ...declaring.ui!, icon: "/ext/test/declared.svg" };
+    serve([declaring]);
+    render(<ExtensionSettingsPanels active />);
+    await screen.findByText("settings panel of the extension");
+    const badge = screen
+      .getByTestId("extension-settings-test:settings")
+      .querySelector('[title="Added by the extension Test extension 0.0.0"]') as HTMLElement;
+    await waitFor(() => expect(within(badge).getByTestId("extension-icon")).toBeInTheDocument());
+    expect(within(badge).getByTestId("extension-icon").getAttribute("style")).toContain("/ext/test/declared.svg");
   });
 
   it("adds a list filter that sets the attribute filter", async () => {

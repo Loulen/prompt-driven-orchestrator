@@ -68,6 +68,12 @@ pub struct UiContributions {
     /// The major of the shared module [`UI_MODULE`] the bundle imports; `None`
     /// when it does not import it.
     pub ui_module_major: Option<u32>,
+    /// The SVG the extension serves as its own icon, if it declares one: an
+    /// absolute path, usually under its routes (`/ext/<id>/…`). The host shows
+    /// it wherever it shows the extension itself (the label of its sections),
+    /// before its first page's icon, then the first letter of its name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// The slots of version 0.1 the bundle fills, still honoured.
     pub slots: Vec<UiSlot>,
     /// The contributions to the catalogue's locations, in declaration order.
@@ -87,6 +93,13 @@ impl UiContributions {
             react_major: Some(react_major),
             ..Self::default()
         }
+    }
+
+    /// The same contributions, the extension showing the SVG served at `url`
+    /// as its own icon ([`UiContributions::icon`]).
+    pub fn with_icon(mut self, url: impl Into<String>) -> Self {
+        self.icon = Some(url.into());
+        self
     }
 
     /// The same contributions, filling one more slot of version 0.1.
@@ -173,6 +186,13 @@ mod tests {
                 "locations": [],
             })
         );
+    }
+
+    #[test]
+    fn declares_its_own_icon_on_the_wire() {
+        let ui = UiContributions::bundle("/ext/demo/ui.js", 19).with_icon("/ext/demo/icon.svg");
+        let wire = serde_json::to_value(&ui).unwrap();
+        assert_eq!(wire["icon"], "/ext/demo/icon.svg");
     }
 
     #[test]

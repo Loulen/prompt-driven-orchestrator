@@ -13,8 +13,12 @@ export interface RenderedSection {
   marks?: ElementMarks;
 }
 
-/** The icon an extension shows for itself: the one of its first page, if any. */
+/**
+ * The icon an extension shows for itself: the one it declares (`ui.icon`), else
+ * the one of its first page, if any; `null` leaves the first letter of its name.
+ */
 export function extensionIconUrl(extension: ExtensionEntry): string | null {
+  if (extension.ui?.icon) return extension.ui.icon;
   for (const c of extension.ui?.contributions ?? []) {
     if (c.type === "page" && c.icon) return c.icon;
   }

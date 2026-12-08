@@ -24,11 +24,12 @@ use std::path::{Path, PathBuf};
 
 pub use builtins::{claude, copilot, embedded_floor, opencode, pi};
 pub use descriptor::*;
-pub use input_profile::{
-    bare_box, prompt_box, InputOnScreen, InputProfile, TYPING_CHUNK_CHARS, TYPING_PACE_MS,
-};
 pub use file::{
     launch_makes_binary_leader, parse_descriptors, ParsedDescriptors, RejectedDescriptor,
+};
+pub use input_profile::{
+    bar_box, bare_box, prompt_box, InputFrame, InputOnScreen, InputProfile, TYPING_CHUNK_CHARS,
+    TYPING_PACE_MS,
 };
 
 /// Merge a user-declared disk tier over the embedded floor, **by name**: a disk
@@ -549,12 +550,11 @@ mod tests {
     }
 
     #[test]
-    fn every_builtin_harness_but_opencode_declares_a_measured_input_profile() {
+    fn every_builtin_harness_declares_a_measured_input_profile() {
         assert_eq!(claude().input, Some(prompt_box()));
         assert_eq!(copilot().input, Some(prompt_box()));
         assert_eq!(pi().input, Some(bare_box()));
-        // Not measured: no opencode on the measuring host. A Réponse is pasted.
-        assert_eq!(opencode().input, None);
+        assert_eq!(opencode().input, Some(bar_box()));
     }
 
     #[test]

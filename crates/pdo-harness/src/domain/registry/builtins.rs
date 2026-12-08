@@ -89,9 +89,8 @@ pub fn opencode() -> HarnessDescriptor {
         resume_by_id: String::new(),
         resume_blind: "--continue".to_string(),
         env: vec![],
-        // Not measured (CORE-488: no opencode on the measuring host): without a
-        // profile, a Réponse is pasted and the input is never read.
-        input: None,
+        // Measured on 1.19.6 (CORE-488): a `┃` bar box with a hint when empty.
+        input: Some(bar_box()),
     }
 }
 

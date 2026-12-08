@@ -36,13 +36,34 @@ pub struct InputProfile {
     /// above; pressed once per line the input holds, they empty it. Never
     /// `Escape`: on a harness at work it interrupts the agent's turn.
     pub erase_line: Vec<String>,
+    /// How the box is drawn on screen.
+    #[serde(default)]
+    pub frame: InputFrame,
     /// What opens the input's first line on screen (`❯`), empty when nothing
     /// does.
     #[serde(default)]
     pub prompt: String,
-    /// The width of the indent of the input's next lines on screen.
+    /// The width of the indent of the input's lines on screen: of its next
+    /// lines after a prompt, of every line after a bar.
     #[serde(default)]
     pub indent: usize,
+    /// How the hint an empty input shows begins (`Ask anything…`): read as an
+    /// empty input. Empty when the harness shows none.
+    #[serde(default)]
+    pub placeholder: String,
+}
+
+/// How an input box is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputFrame {
+    /// Its lines between two horizontal rules (`─`), the last two of the
+    /// screen; the rules are as wide as the screen.
+    #[default]
+    Rules,
+    /// Its lines behind a left bar (`┃`): a padding line, the input, a blank
+    /// line and a status line, closed by a `╹▀▀▀` bottom.
+    Bar,
 }
 
 fn down() -> String {
@@ -112,41 +133,46 @@ impl InputProfile {
         keys
     }
 
-    /// The input `screen` shows (escapes allowed): the lines between the last
-    /// two rules of the screen, the prompt and the indent taken off. `None`
-    /// when the screen shows no input box (a dialog, the harness starting).
+    /// The input `screen` shows (escapes allowed), its prompt, bar and
+    /// indent taken off. `None` when the screen shows no input box (a dialog,
+    /// the harness starting).
     pub fn read(&self, screen: &str) -> Option<InputOnScreen> {
         let plain = strip_escapes(screen);
         let lines: Vec<&str> = plain.lines().map(|l| l.trim_end()).collect();
-        let mut rules = lines
+        let (body, width) = match self.frame {
+            InputFrame::Rules => rules_body(&lines)?,
+            InputFrame::Bar => bar_body(&lines)?,
+        };
+        let mut contents: Vec<&str> = body
             .iter()
             .enumerate()
-            .rev()
-            .filter(|(_, l)| is_rule(l))
-            .map(|(i, _)| i);
-        let bottom = rules.next()?;
-        let top = rules.next()?;
-        let width = lines[bottom].trim().chars().count();
-        let body = &lines[top + 1..bottom];
-        if body.is_empty() {
-            return Some(InputOnScreen {
-                text: String::new(),
-                lines: 1,
-            });
+            .map(|(i, raw)| match self.frame {
+                InputFrame::Rules if i == 0 => self.after_prompt(raw),
+                InputFrame::Rules => after_indent(raw, self.indent),
+                InputFrame::Bar => after_indent(after_bar(raw), self.indent),
+            })
+            .collect();
+        let lines_held = contents.len().max(1);
+        if contents.len() == 1
+            && !self.placeholder.is_empty()
+            && contents[0].starts_with(self.placeholder.as_str())
+        {
+            contents.clear();
         }
+        // The text's width: the box's, less the indent on each side of a bar,
+        // less the prompt's (as wide as the indent) between rules.
+        let text_width = match self.frame {
+            InputFrame::Rules => width.saturating_sub(self.indent),
+            InputFrame::Bar => width.saturating_sub(1 + 2 * self.indent),
+        };
         let mut text = String::new();
-        let mut previous_width = 0usize;
-        for (i, raw) in body.iter().enumerate() {
-            let content = if i == 0 {
-                self.after_prompt(raw)
-            } else {
-                after_indent(raw, self.indent)
-            };
+        let mut previous = 0usize;
+        for (i, content) in contents.iter().enumerate() {
             if i > 0 {
                 let first_word = content.split(' ').next().unwrap_or("").chars().count();
-                if previous_width >= width {
-                    // Broken in the middle of a word at the screen's edge.
-                } else if previous_width + 1 + first_word > width && !content.is_empty() {
+                if previous >= text_width {
+                    // Broken in the middle of a word at the box's edge.
+                } else if !content.is_empty() && previous + 1 + first_word > text_width {
                     // Wrapped at a word: the space the wrap took.
                     text.push(' ');
                 } else {
@@ -154,11 +180,11 @@ impl InputProfile {
                 }
             }
             text.push_str(content);
-            previous_width = raw.chars().count();
+            previous = content.chars().count();
         }
         Some(InputOnScreen {
             text: text.trim_end().to_string(),
-            lines: body.len(),
+            lines: lines_held,
         })
     }
 
@@ -174,6 +200,44 @@ impl InputProfile {
 fn after_indent(line: &str, indent: usize) -> &str {
     let spaces = line.chars().take(indent).take_while(|c| *c == ' ').count();
     &line[spaces..]
+}
+
+/// The lines between the last two rules of `lines`, and the rules' width.
+fn rules_body<'a>(lines: &[&'a str]) -> Option<(Vec<&'a str>, usize)> {
+    let mut rules = lines
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, l)| is_rule(l))
+        .map(|(i, _)| i);
+    let bottom = rules.next()?;
+    let top = rules.next()?;
+    let width = lines[bottom].trim().chars().count();
+    Some((lines[top + 1..bottom].to_vec(), width))
+}
+
+/// The input lines of the last bar box of `lines` (its padding line, blank
+/// line and status line left out), and the box's width.
+fn bar_body<'a>(lines: &[&'a str]) -> Option<(Vec<&'a str>, usize)> {
+    let bottom = lines
+        .iter()
+        .rposition(|l| l.trim_start().starts_with('╹'))?;
+    let width = lines[bottom].trim().chars().count();
+    let top = lines[..bottom]
+        .iter()
+        .rposition(|l| !l.trim_start().starts_with('┃'))
+        .map_or(0, |i| i + 1);
+    let block = &lines[top..bottom];
+    if block.len() < 3 {
+        return None;
+    }
+    Some((block[1..block.len() - 2].to_vec(), width))
+}
+
+/// `line` after its bar.
+fn after_bar(line: &str) -> &str {
+    let line = line.trim_start();
+    line.strip_prefix('┃').unwrap_or(line)
 }
 
 /// A horizontal rule: a line of box-drawing dashes only.
@@ -214,8 +278,10 @@ pub fn prompt_box() -> InputProfile {
         down: down(),
         end: end(),
         erase_line: vec!["C-u".to_string(), "BSpace".to_string()],
+        frame: InputFrame::Rules,
         prompt: "❯".to_string(),
         indent: 2,
+        placeholder: String::new(),
     }
 }
 
@@ -226,6 +292,19 @@ pub fn bare_box() -> InputProfile {
     InputProfile {
         prompt: String::new(),
         indent: 0,
+        ..prompt_box()
+    }
+}
+
+/// opencode's input box (measured on 1.19.6): lines behind a `┃` bar,
+/// indented by two, an « Ask anything… » hint when empty. `C-j`, `S-Enter` and
+/// `M-Enter` break a line; `C-u` and `BSpace` erase as on Claude Code.
+pub fn bar_box() -> InputProfile {
+    InputProfile {
+        frame: InputFrame::Bar,
+        prompt: String::new(),
+        indent: 2,
+        placeholder: "Ask anything…".to_string(),
         ..prompt_box()
     }
 }
@@ -294,6 +373,7 @@ mod tests {
     fn the_builtin_profiles_press_only_keys_a_session_may_receive() {
         assert!(prompt_box().unknown_keys().is_empty());
         assert!(bare_box().unknown_keys().is_empty());
+        assert!(bar_box().unknown_keys().is_empty());
         let mut odd = prompt_box();
         odd.erase_line = vec!["Escape".to_string()];
         assert_eq!(odd.unknown_keys(), vec!["Escape".to_string()]);
@@ -358,8 +438,54 @@ mod tests {
         );
     }
 
+    /// An opencode screen, its box 30 columns wide, holding `body`.
+    fn opencode_screen(body: &[&str]) -> String {
+        let mut lines = vec![
+            "   /update to upgrade".to_string(),
+            "   \u{1b}[38;5;75m┃\u{1b}[38;5;15m".to_string(),
+        ];
+        lines.extend(body.iter().map(|l| format!("   ┃  {l}")));
+        lines.push("   ┃".to_string());
+        lines.push("   ┃  Build · Claude Sonnet".to_string());
+        lines.push(format!("   ╹{}", "▀".repeat(29)));
+        lines.push("        tab agents  ctrl+p commands".to_string());
+        lines.join("\n")
+    }
+
+    #[test]
+    fn reads_opencodes_bar_box() {
+        let screen = opencode_screen(&["say <hi>", "", "  again"]);
+        assert_eq!(
+            bar_box().read(&screen),
+            Some(InputOnScreen {
+                text: "say <hi>\n\n  again".to_string(),
+                lines: 3,
+            })
+        );
+    }
+
+    #[test]
+    fn opencodes_hint_reads_as_an_empty_input() {
+        let screen = opencode_screen(&["Ask anything… \"Fix a TODO in the codebase\""]);
+        assert_eq!(bar_box().read(&screen).unwrap().text, "");
+    }
+
+    #[test]
+    fn a_line_wrapped_in_a_bar_box_is_joined_back() {
+        // Box of 30: text width 30 - 1 - 4 = 25. « abcdefghi abcdefghi » (19)
+        // + 1 + 9 = 29 > 25: wrapped.
+        let screen = opencode_screen(&["abcdefghi abcdefghi", "abcdefghi"]);
+        assert_eq!(
+            bar_box().read(&screen).unwrap().text,
+            "abcdefghi abcdefghi abcdefghi"
+        );
+    }
+
     #[test]
     fn a_screen_without_an_input_box_reads_nothing() {
-        assert_eq!(prompt_box().read("Do you trust this folder?\n❯ 1. Yes"), None);
+        assert_eq!(
+            prompt_box().read("Do you trust this folder?\n❯ 1. Yes"),
+            None
+        );
     }
 }

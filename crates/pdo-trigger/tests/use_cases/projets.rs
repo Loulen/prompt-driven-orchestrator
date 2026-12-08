@@ -6,6 +6,7 @@ use pdo_kernel::event_bus::READ_GUARD;
 use pdo_kernel::{Actor, ResourceKind, Verb};
 use pdo_platform::domain::audit::ActorHint;
 use pdo_trigger::application::TriggerError;
+use pdo_trigger::domain::fire_outcome::OutcomeFilter;
 use serde_json::json;
 
 use crate::fakes::{request, world, World, REPO};
@@ -198,7 +199,7 @@ async fn a_refused_read_hides_the_trigger_and_its_fires() {
             .await
             .map(|_| ()),
         w.triggers
-            .fires(&Actor::LocalOperator, &t2)
+            .fires(&Actor::LocalOperator, &t2, &OutcomeFilter::all())
             .await
             .map(|_| ()),
     ] {

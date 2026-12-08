@@ -60,9 +60,11 @@ async function renderDoc(doc = DOC) {
 
 const counter = () => screen.getByTestId("viewer-counter").textContent;
 const viewer = () => within(screen.getByTestId("viewer"));
-// The Expand of each diagram, not the modal's (its frame has one too).
+// The modal frame has its own "Expand": only count the diagrams' toolbars.
 const diagramExpands = () =>
-  screen.getAllByRole("button", { name: "Expand" }).filter((b) => b.dataset.testid !== "modal-expand");
+  screen
+    .getAllByRole("toolbar", { name: "Diagram zoom" })
+    .flatMap((bar) => within(bar).queryAllByRole("button", { name: "Expand" }));
 const closeViewer = () => fireEvent.keyDown(window, { key: "Escape" });
 
 describe("MarkdownArtifactModal, the series of the document", () => {

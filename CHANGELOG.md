@@ -38,6 +38,21 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Harnesses: the resume templates of `claude` and `pi` gain a `{prompt}` hole, empty on every
   resume but one on another Runner.
 
+## 2.125.1
+
+- Developers: the Markdown artifact modal's diagram tests look up the diagram's "Expand" and
+  "Zoom in" buttons inside the "Diagram zoom" toolbar, so the modal frame's buttons of the same
+  name no longer break them. Nothing changes on screen.
+
+## 2.125.0
+
+- Trigger detail: the Fires section gains an "Outcome" menu that keeps only some outcomes (Fired,
+  Skipped overlap, …). The daemon filters before its cap of the last 200 fires, so an old "Fired"
+  buried under overlaps shows up. The browser remembers the choice, the same for every Trigger; a
+  filter that keeps nothing says so, with "Clear filter".
+- `GET /triggers/{id}/fires` accepts `?outcome=fired,error`; an unknown outcome is a `400` naming
+  the admitted ones. `pdo trigger fires <id> --outcome fired,error` does the same.
+
 ## 2.124.0
 
 - Developers: the front's interface texts gain a translation seam (react-i18next, one file of

@@ -9,7 +9,7 @@ const testGuard = vi.fn();
 const fetchSettings = vi.fn();
 
 vi.mock("../api/triggers", () => ({
-  fetchTriggerFires: (id: string) => fetchTriggerFires(id),
+  fetchTriggerFires: (id: string, outcomes: string[]) => fetchTriggerFires(id, outcomes),
 }));
 vi.mock("../api/guard", () => ({
   testGuard: (cmd: string, repo?: string, project?: string) => testGuard(cmd, repo, project),
@@ -117,7 +117,7 @@ describe("TriggerDetailPanel", () => {
     expect(screen.getByText("daily at 09:00 UTC")).toBeInTheDocument();
     expect(screen.getByText("audit the codebase")).toBeInTheDocument();
     expect(screen.getByText(/skip/i)).toBeInTheDocument();
-    await waitFor(() => expect(fetchTriggerFires).toHaveBeenCalledWith("trg-1"));
+    await waitFor(() => expect(fetchTriggerFires).toHaveBeenCalledWith("trg-1", []));
   });
 
   it("renders a fired history entry with its timestamp and a link to the run", async () => {

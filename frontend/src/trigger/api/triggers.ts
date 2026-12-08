@@ -135,8 +135,10 @@ export function fireTrigger(triggerId: string): Promise<FireTriggerResponse> {
   );
 }
 
-export function fetchTriggerFires(triggerId: string): Promise<TriggerFire[]> {
-  return request<TriggerFire[]>("GET", `/triggers/${encodeURIComponent(triggerId)}/fires`);
+/** A Trigger's recent fires, restricted to `outcomes` when some are given (none: every outcome). */
+export function fetchTriggerFires(triggerId: string, outcomes: readonly string[] = []): Promise<TriggerFire[]> {
+  const filter = outcomes.length > 0 ? `?outcome=${encodeURIComponent(outcomes.join(","))}` : "";
+  return request<TriggerFire[]>("GET", `/triggers/${encodeURIComponent(triggerId)}/fires${filter}`);
 }
 
 /**

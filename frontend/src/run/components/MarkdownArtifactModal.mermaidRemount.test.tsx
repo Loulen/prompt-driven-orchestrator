@@ -122,9 +122,11 @@ describe("MarkdownArtifactModal mermaid remount (#369)", () => {
     const fitted = diagram.style.transform;
 
     await act(async () => {
-      // The diagram's own zoom, not the modal's (its frame has one too).
-      const bar = within(screen.getByRole("toolbar", { name: "Diagram zoom" }));
-      fireEvent.click(bar.getByRole("button", { name: "Zoom in" }));
+      fireEvent.click(
+        within(screen.getByRole("toolbar", { name: "Diagram zoom" })).getByRole("button", {
+          name: "Zoom in",
+        }),
+      );
     });
     const zoomed = diagram.style.transform;
     expect(zoomed).not.toBe(fitted);

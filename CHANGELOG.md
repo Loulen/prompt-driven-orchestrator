@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- An extension declares its own icon: `UiContributions::with_icon(url)`, an SVG it serves (API
+  0.54). Its sections in the Projet editor and the New Run form, and the "Added by" mark of its
+  Settings sections, show it before its first page's icon; an extension without a page no longer
+  shows the first letter of its name there. Additive: `icon` is absent from `GET /ext` when the
+  extension declares none, and nothing changes for it.
+
 ## 2.120.2
 
 - The CLI names a skill of the bank by its name as well as its id wherever it selects one:

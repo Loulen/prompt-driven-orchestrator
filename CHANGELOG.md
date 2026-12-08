@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.123.0
 
 - Trigger detail: the Fires section gains an "Outcome" menu that keeps only some outcomes (Fired,
   Skipped overlap, …). The daemon filters before its cap of the last 200 fires, so an old "Fired"

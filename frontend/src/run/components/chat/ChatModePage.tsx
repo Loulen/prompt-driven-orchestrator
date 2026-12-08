@@ -90,7 +90,7 @@ export default function ChatModePage({
   const isScript = def?.node_type === "script";
   // One counter for the head, the current card and the loop card of the Path.
   const counter = useMemo(
-    () => (run && nodeId ? nodeCounter(run, nodeId, chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops)) : null),
+    () => (run && nodeId ? nodeCounter(run, nodeId, chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops), { loops }) : null),
     [run, nodeId, edges, loops],
   );
 

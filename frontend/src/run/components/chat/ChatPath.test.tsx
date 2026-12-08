@@ -262,7 +262,8 @@ describe("the cards of the Path (CORE-489)", () => {
       },
     } as unknown as RunState;
     render(<ChatPath run={twice} nodeId="test" iter={1} edges={edges} live={false} onScreen />);
-    expect(screen.getByTestId("chat-path-iter")).toHaveTextContent("1/2");
+    // In its loop: the lap read, out of the loop's laps, as the current card counts them.
+    expect(screen.getByTestId("chat-path-iter")).toHaveTextContent("1/5");
     expect(screen.getByTestId("chat-path-state")).toHaveTextContent("completed");
     await waitFor(() => expect(fetchNodeIO).toHaveBeenCalledWith("r1", "test", 1));
   });

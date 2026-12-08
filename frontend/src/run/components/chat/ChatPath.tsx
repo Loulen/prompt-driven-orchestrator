@@ -193,14 +193,9 @@ export default function ChatPath({
   const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops);
   const state = run.nodes[nodeId];
   const iter = shownIter ?? state?.iter ?? 0;
-  const iterations = state?.iterations?.length ?? 0;
-  // A past iteration counts as itself, not as the node's latest.
+  // A past iteration counts on the same denominator as the node's latest.
   const shownCounter: NodeCounter | null | undefined =
-    state && shownIter !== undefined && shownIter !== state.iter
-      ? iterations > 1
-        ? { label: `${shownIter}/${iterations}`, title: `Iteration ${shownIter} of ${iterations}` }
-        : null
-      : counter;
+    state && shownIter !== undefined && shownIter !== state.iter ? nodeCounter(run, nodeId, path, { iter: shownIter, loops }) : counter;
   const status =
     shownIter !== undefined && state && shownIter !== state.iter
       ? (state.iterations.find((i) => i.iter === shownIter)?.status ?? state.status)
@@ -268,7 +263,7 @@ export default function ChatPath({
                   node={current}
                   role="current"
                   iter={iter}
-                  counter={shownCounter === undefined ? nodeCounter(run, nodeId, path) : shownCounter}
+                  counter={shownCounter === undefined ? nodeCounter(run, nodeId, path, { loops }) : shownCounter}
                 />
                 {!onScreen && <div ref={approveSlot} className="chat-flow__approve" data-testid="chat-path-approve" />}
               </div>

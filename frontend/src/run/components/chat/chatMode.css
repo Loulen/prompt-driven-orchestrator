@@ -857,7 +857,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--g-2);
-    min-height: 96px;
+    /* About a screen of rows: the sections above stay far enough to load only as they near it. */
+    min-height: 60vh;
   }
   .chat-node__loading > span {
     height: 28px;
@@ -874,6 +875,9 @@
     left: 50%;
     z-index: 3;
     transform: translateX(-50%);
+    /* An opaque pill: the rows it passes over never show through. */
+    border-radius: var(--radius-ui);
+    background: var(--surface-1);
     box-shadow: 0 2px 8px var(--shadow);
   }
 

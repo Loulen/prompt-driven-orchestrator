@@ -86,6 +86,10 @@ export default function ChatThread({
   const anchorRef = useRef<{ el: HTMLElement; top: number } | null>(null);
   const shownRef = useRef<string | null | undefined>(undefined);
   const pendingFocus = useRef<string | null>(null);
+  // The section asked for, held in view while it and the ones around it load, until the reader moves:
+  // where the thread put the reader, where the section then stood, and whether the pane was too short
+  // to bring it to the top (it is brought there once the rows make room).
+  const heldRef = useRef<{ key: string; top: number; offset: number; short: boolean } | null>(null);
   const revealAfter = useRef<{ section: string; after: number } | null>(null);
   const sectionsRef = useRef(sections);
   const onScreenRef = useRef(onScreen);
@@ -95,6 +99,7 @@ export default function ChatThread({
   });
 
   const lastKey = sections[sections.length - 1]?.key;
+  const hasSections = sections.length > 0;
 
   /** Where each section is, which ones load, which one is on screen. */
   const measure = useCallback(() => {
@@ -179,13 +184,21 @@ export default function ChatThread({
     const el = scrollRef.current;
     const list = listRef.current;
     if (!el || !list) return;
-    const focusKey = pendingFocus.current;
+    const held = heldRef.current;
+    const focusKey = pendingFocus.current ?? held?.key;
     const target = focusKey ? sectionEls(list).find((s) => s.dataset.section === focusKey) : undefined;
     const waited = revealAfter.current;
     const bubble = waited ? bubbles(waited.section).find((b) => b.entry > waited.after) : undefined;
-    if (target) {
-      pendingFocus.current = null;
-      reveal(target);
+    const offsetOf = (t: HTMLElement) => t.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    if (target && focusKey) {
+      // Held and still where it was put: nothing moved it. A pane too short to bring it to the top
+      // reveals it on each settle, which keeps the reader at the bottom until the rows make room.
+      if (pendingFocus.current || !held || held.short || Math.abs(offsetOf(target) - held.offset) >= 1) {
+        pendingFocus.current = null;
+        reveal(target);
+        const short = el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+        heldRef.current = { key: focusKey, top: el.scrollTop, offset: offsetOf(target), short };
+      }
     } else if (bubble) {
       revealAfter.current = null;
       reveal(bubble.el);
@@ -203,6 +216,9 @@ export default function ChatThread({
   const lastFocus = useRef<ThreadFocus | null>(null);
   useLayoutEffect(() => {
     if (lastFocus.current && lastFocus.current.nodeId === focus.nodeId && lastFocus.current.n === focus.n) return;
+    // Opened at a node's address before the Run's sections are known: asked again once they are.
+    if (sectionsRef.current.length === 0) return;
+    heldRef.current = null;
     const first = lastFocus.current === null;
     lastFocus.current = focus;
     const target = focus.nodeId ? lastSectionOf(sectionsRef.current, focus.nodeId) : null;
@@ -213,11 +229,12 @@ export default function ChatThread({
     pendingFocus.current = target.key;
     setLoaded((prev) => (prev.has(target.key) ? prev : new Set([...prev, target.key])));
     settleRef.current();
-  }, [focus, follow]);
+  }, [focus, follow, hasSections]);
 
   // « Live node », « Back to … (live) »: down to the bottom.
   const goLive = useCallback(() => {
     pendingFocus.current = null;
+    heldRef.current = null;
     follow();
     measure();
   }, [follow, measure]);
@@ -235,6 +252,7 @@ export default function ChatThread({
     if (sent.count === lastSent.current) return;
     lastSent.current = sent.count;
     pendingFocus.current = null;
+    heldRef.current = null;
     follow();
     const target = sent.nodeId ? sectionsRef.current.find((s) => s.live && s.nodeId === sent.nodeId) : undefined;
     if (!target) return;
@@ -248,7 +266,13 @@ export default function ChatThread({
   useEffect(() => () => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
   }, []);
+  // The reader moves: the section asked for is no longer held.
+  const release = () => {
+    heldRef.current = null;
+  };
   const onScroll = () => {
+    const el = scrollRef.current;
+    if (el && heldRef.current && Math.abs(el.scrollTop - heldRef.current.top) > 1) release();
     handleScroll();
     // The reader scrolled away: a bubble arriving later does not pull them back.
     if (!followingRef.current) revealAfter.current = null;
@@ -264,7 +288,15 @@ export default function ChatThread({
   return (
     <div className="chat-page__body">
       <div className="ri-cv chat-thread" data-testid="conversation-view">
-        <div ref={scrollRef} onScroll={onScroll} className="ri-cv__scroll" data-testid="conversation-scroll">
+        <div
+          ref={scrollRef}
+          onScroll={onScroll}
+          onWheel={release}
+          onTouchMove={release}
+          onKeyDown={release}
+          className="ri-cv__scroll"
+          data-testid="conversation-scroll"
+        >
           <div ref={listRef} className="ri-cv__list chat-thread__list" data-testid="chat-thread-list">
             <p className="chat-thread__start" data-anchor data-testid="chat-run-started">
               Run started{started ? ` · ${started}` : ""} · {run.pipeline_name}

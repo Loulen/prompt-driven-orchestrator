@@ -283,6 +283,29 @@ describe("the thread of the whole Run", () => {
     expect(screen.getByTestId("chat-back-live")).toBeInTheDocument();
   });
 
+  it("brings the section the address names into view on a cold opening, and holds it there while the thread loads", async () => {
+    // Opened at `/nodes/analyst`: nothing is laid out yet, the thread is too short to scroll.
+    layout({ "analyst/1": [-4000, -3000], "reviewer/1": [-3000, -2000], "analyst/2": [-1000, -100], "reviewer/2": [-100, 500] });
+    const { rerender } = render(page(run(), "analyst"));
+    const scroll = screen.getByTestId("conversation-scroll");
+    pane(scroll);
+    // The rows land: the section asked for comes to the top instead of the bottom.
+    expect(await within(sectionOf("analyst/2")).findByText("Analyst lap 2")).toBeInTheDocument();
+    await waitFor(() => expect(scroll.scrollTop).toBe(2500 - 1000 - 8));
+    expect(screen.getByTestId("chat-back-live")).toBeInTheDocument();
+
+    // What lands above moves the section: the thread puts it back at the top.
+    layout({ "analyst/1": [-4000, -3000], "reviewer/1": [-3000, -2000], "analyst/2": [-800, 100], "reviewer/2": [100, 700] });
+    rerender(page(run(), "analyst"));
+    expect(scroll.scrollTop).toBe(1492 - 800 - 8);
+
+    // Once the reader moves, the thread no longer holds the section.
+    scrollTo(scroll, 600);
+    rerender(page(run({ writer: nodeState("writer", "running", [["running", 40, null]]) }), "analyst"));
+    await within(sectionOf("writer/1")).findByText("Writer here");
+    expect(scroll.scrollTop).toBe(600);
+  });
+
   it("hides the brief by default, and shows it in each section by the Apparence", async () => {
     render(page(run()));
     await screen.findByText("Reviewer here");

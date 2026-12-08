@@ -137,6 +137,27 @@ describe("nodeCounter", () => {
     expect(chatPathOf(r, "plan", back, fan).exits[1].loop).toBeNull();
   });
 
+  it("counts an iteration read in the thread on the same denominator as the current one", () => {
+    const r = run({ plan: "completed", impl: "running" }, {
+      loop_states: { mine: { loop_node_id: "mine", current_iter: 2, max_iter: 5, break_received: false, done: false } },
+    } as Partial<RunState>);
+    Object.assign(r.nodes.plan, laps(2, 2));
+    Object.assign(r.nodes.impl, laps(2, 2));
+    const loops = [{ id: "mine", kind: "bounded", members: ["plan", "impl"] }] as never;
+    // `plan` has no exit going back, the region holds it: the loop's lap all the same.
+    const path = chatPathOf(r, "plan", [edge("plan", "impl")], loops);
+    expect(nodeCounter(r, "plan", path, { loops })?.label).toBe("2/5");
+    expect(nodeCounter(r, "plan", path, { loops, iter: 1 })).toEqual({ label: "1/5", title: "Lap 1 of 5 of the loop" });
+    const back = chatPathOf(r, "impl", [edge("impl", "plan", { when: { verdict: { eq: "NO" } } })], loops);
+    expect(nodeCounter(r, "impl", back, { loops, iter: 1 })?.label).toBe("1/5");
+    // The loop closed (a finished Run): still its laps.
+    const closed = { ...r, loop_states: { mine: { ...r.loop_states.mine, done: true } } } as RunState;
+    expect(nodeCounter(closed, "plan", chatPathOf(closed, "plan", [edge("plan", "impl")], loops), { loops, iter: 1 })?.label).toBe("1/5");
+    // Out of a loop: the iteration out of the ones it ran.
+    const alone = chatPathOf(r, "plan", []);
+    expect(nodeCounter(r, "plan", alone, { iter: 1 })?.label).toBe("1/2");
+  });
+
   it("is the node's iterations out of a loop, and nothing on a first run", () => {
     const r = run({ plan: "running" });
     const path = chatPathOf(r, "plan", []);

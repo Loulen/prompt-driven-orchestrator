@@ -590,6 +590,47 @@ edges:
     }
 
     #[test]
+    fn a_condition_the_run_cannot_evaluate_is_a_warning() {
+        // `equals` for `eq`: the edge is kept, but a Run would never take it, silently.
+        let yaml = with_start_end(
+            r#"
+name: conditions
+nodes:
+  - id: ab000001
+    name: reviewer
+    type: agent
+    isolated_worktree: false
+    outputs:
+      - name: review
+  - id: ab000002
+    name: builder
+    type: agent
+    isolated_worktree: false
+    inputs:
+      - name: review
+edges:
+  - source: { node: ab000001, port: review }
+    target: { node: ab000002, port: review }
+    when: { Verdict: { equals: FAIL }, iter: { lt: 3 }, Mode: fast }
+"#,
+        );
+        let result = parse_pipeline(&yaml).unwrap();
+        let warnings: Vec<&str> = result
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Warning)
+            .map(|d| d.message.as_str())
+            .filter(|m| m.contains("never met"))
+            .collect();
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings[0].contains("unknown operator 'equals' on field 'Verdict'")
+                && warnings[0].contains("eq")
+        );
+        assert!(warnings[1].contains("field 'Mode' needs an operator"));
+    }
+
+    #[test]
     fn dangling_edge_references_names_the_edge_and_the_port() {
         // A source-port typo is a dangling reference; the message names both the
         // edge and the missing port so a launch refusal is actionable.

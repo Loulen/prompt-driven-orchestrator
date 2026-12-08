@@ -460,6 +460,8 @@ mod node_done_detach;
 #[path = "node_import.rs"]
 mod node_import;
 
+#[path = "node_agent_input.rs"]
+mod node_agent_input;
 #[path = "node_reply.rs"]
 mod node_reply;
 

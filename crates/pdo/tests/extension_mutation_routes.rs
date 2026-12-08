@@ -475,6 +475,18 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             format!("/runs/{RUN}/nodes/worker/reply"),
             Some(json!({ "text": "hello" })),
         ),
+        call(
+            "POST",
+            "/runs/{run_id}/nodes/{node_id}/input",
+            format!("/runs/{RUN}/nodes/worker/input"),
+            Some(json!({ "text": "hello" })),
+        ),
+        call(
+            "POST",
+            "/runs/{run_id}/nodes/{node_id}/input/take",
+            format!("/runs/{RUN}/nodes/worker/input/take"),
+            Some(json!({})),
+        ),
         // A JSON body where multipart is expected: the refusal comes first.
         call(
             "POST",

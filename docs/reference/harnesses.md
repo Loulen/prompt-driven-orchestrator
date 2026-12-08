@@ -154,6 +154,50 @@ in that home reaches **every** sandboxed Run of the harness. The variables given
 are forwarded to the container, and a `!command` from `models.json` runs inside it, so the tools
 it calls (`printenv` above) must be in the image.
 
+## Typed reply (input profile)
+
+A Réponse, from the Mode Chat or the node panel, is **typed** into the agent's input and then
+submitted, so the agent receives exactly the text, line breaks included, as the person's words.
+A paste would reach Claude Code wrapped in `<pasted_content>` tags. To type, PDO needs a harness's
+**input profile**: the key that breaks a line without submitting, the keys that empty the input,
+and how to read the input box on screen. The Mode Chat's terminal uses the same profile to type
+the draft into the agent's input and to read it back.
+
+| Harness | Measured on | New line | Input box on screen |
+| --- | --- | --- | --- |
+| `claude` | 2.1.333 | `C-j` | a `❯` line between two rules, next lines indented by two |
+| `copilot` | 1.0.105 | `C-j` | same as `claude` |
+| `pi` | 1.5.2 | `C-j` | lines between two rules |
+| `opencode` | 1.19.6 | `C-j` | lines behind a `┃` bar, an « Ask anything… » hint when empty |
+
+Every profile empties the input with `Down`, `End`, then `C-u` and `BSpace` once per line, never
+`Escape`, which would interrupt the agent's turn. PDO types in chunks of 100 characters, 20 ms
+apart: Claude Code reads a longer burst as a paste. A descriptor in `descriptors.yaml` may declare
+its own profile; without one, a Réponse is pasted, and the terminal neither receives the draft nor
+gives it back.
+
+```yaml
+harnesses:
+  my-harness:
+    binary: my-harness
+    launch: ["exec", "my-harness", "--prompt {prompt}"]
+    input:
+      newline: C-j               # breaks a line without submitting
+      erase_line: [C-u, BSpace]  # empties one line, joins it to the one above
+      frame: rules               # `rules` (default) or `bar`
+      prompt: "❯"                # opens the input's first line, if anything does
+      indent: 2                  # the indent of its next lines
+      placeholder: ""            # how the hint of an empty input begins
+```
+
+The keys are tmux key names among `C-j`, `S-Enter`, `M-Enter`, `C-u`, `BSpace`, `Down`, `End` and
+`Home`; a profile pressing any other key is refused with its descriptor. API:
+`POST /runs/<run>/nodes/<node>/input` (`{text, iter?, poste?}`) empties the input and types the
+text without Enter; `POST /runs/<run>/nodes/<node>/input/take` reads the input, then empties it,
+and answers `{text}`. Both ask the « send text into a node's terminal » right, and are refused
+when another poste drives the terminal (`not_pilot`), when the harness has no profile
+(`input_not_supported`) or when the screen shows no input box (`input_unreadable`).
+
 ## Model catalogue
 
 The models and efforts a picker offers come from the installed binary: PDO reads them once,

@@ -76,7 +76,7 @@ async function playDecorations(page: Page, contributions: object[] = [RUN_BADGE]
     },
   };
   await page.route("**/ext", (route) => route.fulfill({ json: [extension] }));
-  await page.route("**/ext/*/ui.js", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
+  await page.route("**/ext/*/ui.js*", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
 }
 
 /**

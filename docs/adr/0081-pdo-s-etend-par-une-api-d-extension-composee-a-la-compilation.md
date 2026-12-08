@@ -19,7 +19,7 @@
 > Amendé par CORE-5 : les lectures passent par l'Autorisation d'opération (verbe `read`), `/ws`
 > est filtré par connexion, l'UI pose la question d'autorisation (§ *Amendement CORE-5*).
 > Amendé par IIP-11 : une Page d'extension peut garder sa fermeture (§ *Amendement IIP-11*).
-> Amendé par ADR draft-une-extension-installee-tourne-dans-son-propre-process : une extension
+> Amendé par ADR-0129 : une extension
 > s'installe aussi à l'exécution, dans son propre process ; la composition à la compilation reste.
 
 ## Contexte
@@ -74,8 +74,7 @@ nomme aucune extension en particulier.
 - **Exposer l'enum d'événements interne.** Chaque refactor du runtime deviendrait une rupture
   d'API.
 - **Des extensions chargées à l'exécution en WASM (wasmtime + WIT).** Écarté : le chargement à
-  l'exécution se fait par un process par extension (ADR
-  draft-une-extension-installee-tourne-dans-son-propre-process, qui dit pourquoi pas WASM).
+  l'exécution se fait par un process par extension (ADR-0129, qui dit pourquoi pas WASM).
 - **Une abstraction requête/réponse maison au lieu d'axum.** Plus de code à maintenir, moins
   expressive. Une montée de majeure d'axum est rare, et elle se paie en montée de majeure de l'API.
 - **Un kit de conformité publié.** L'extensibilité est une capacité, pas une vitrine :

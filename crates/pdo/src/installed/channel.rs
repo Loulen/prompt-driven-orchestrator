@@ -1,7 +1,7 @@
 //! The daemon's end of the Canal d'extension: the private folder the sockets
 //! live in, an HTTP request over a Unix socket, the process started with its
 //! listening socket inherited (the form of the channel is in the ADR draft,
-//! `docs/adr/draft-une-extension-installee-tourne-dans-son-propre-process.md`).
+//! `docs/adr/0129-une-extension-installee-tourne-dans-son-propre-process.md`).
 
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;

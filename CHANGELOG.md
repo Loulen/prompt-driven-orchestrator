@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.122.0
 
 - **What an extension will do in PDO is written by the core, with a warning that it runs
   unconfined. Breaking.** The Capabilities tab of the Marketplace, the install window and a new

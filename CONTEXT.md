@@ -1198,7 +1198,7 @@ La création **depuis un YAML** (#345) est le round-trip natif de l'*Export as Y
 
 ## Extensions
 
-PDO s'étend sans modifier son core, par une **API d'extension** versionnée à part (ADR-0081). Une Extension est **compilée** dans le binaire ou **installée** sur l'instance en marche (ADR draft-une-extension-installee-tourne-dans-son-propre-process). Le core ne nomme aucune extension ; sans extension installée, il se comporte exactement comme avant.
+PDO s'étend sans modifier son core, par une **API d'extension** versionnée à part (ADR-0081). Une Extension est **compilée** dans le binaire ou **installée** sur l'instance en marche (ADR-0129). Le core ne nomme aucune extension ; sans extension installée, il se comporte exactement comme avant.
 
 **Extension** *(terme)* : module tiers, enregistré au démarrage du daemon ou installé pendant qu'il tourne, qui se branche sur les hooks génériques du core (identité, autorisation, attributs, événements, routes, emplacements d'UI). _Éviter_ : « plugin », « module » (le mot désigne le rangement du code), « feature » (une extension n'est pas une option du core).
 

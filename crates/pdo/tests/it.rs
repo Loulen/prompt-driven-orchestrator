@@ -148,6 +148,11 @@ mod provided_runner_files;
 #[path = "provided_runner_recover.rs"]
 mod provided_runner_recover;
 
+// The Point de reprise: pushed at a turn end, restored and the conversation
+// resumed on another Runner after a loss, deleted at the Run's end (ADR-0133).
+#[path = "provided_runner_resume_point.rs"]
+mod provided_runner_resume_point;
+
 // A push the remote refuses at a node's delivery names the push (CORE-405).
 #[path = "provided_runner_queue.rs"]
 mod provided_runner_queue;

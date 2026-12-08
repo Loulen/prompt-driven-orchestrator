@@ -29,6 +29,8 @@ use crate::Runs;
 
 mod relaunch;
 
+pub use relaunch::Moved;
+
 /// The machine reason of a node interrupted because its Runner was lost.
 pub const RUNNER_LOST: &str = "runner_lost";
 
@@ -242,8 +244,8 @@ impl Runs {
                         RUNNER_LOST,
                         format!(
                             "{RUNNER_LOST}: the Runner {name} was declared lost by its \
-                             provider ({detail}); relaunch the node to start it again from \
-                             the last commit that Runner pushed"
+                             provider ({detail}); relaunch the node to resume it on another \
+                             Runner from its last turn end"
                         ),
                     )),
                 };
@@ -336,6 +338,25 @@ pub fn iteration_lost_its_runner(events: &[Event], node_id: &str, iter: i64) -> 
         == Some(RUNNER_LOST)
 }
 
+/// The Runner the iteration `(node, iter)` was on when it was interrupted by
+/// that Runner's loss: the one the last Affectation before it named.
+pub fn runner_lost_by(events: &[Event], node_id: &str, iter: i64) -> Option<String> {
+    let lost_at = events.iter().rposition(|e| {
+        e.kind == EventKind::NodeInterrupted
+            && e.node_id.as_deref() == Some(node_id)
+            && e.iter.unwrap_or(1) == iter
+    })?;
+    events[..lost_at]
+        .iter()
+        .rev()
+        .find(|e| e.kind == EventKind::RunAssigned)?
+        .payload
+        .as_ref()?
+        .get("runner")?
+        .as_str()
+        .map(String::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,6 +396,23 @@ mod tests {
             None
         );
         assert!(iteration_lost_its_runner(&[lost], "n", 1));
+    }
+
+    #[test]
+    fn the_runner_an_iteration_lost_is_the_one_assigned_before_its_interruption() {
+        let on = |runner: &str| {
+            ev(
+                EventKind::RunAssigned,
+                serde_json::json!({ "runner": runner }),
+            )
+        };
+        let lost = ev(
+            EventKind::NodeInterrupted,
+            interrupt_payload(RUNNER_LOST, "runner_lost: gone"),
+        );
+        let events = [on("r1"), lost, on("r2")];
+        assert_eq!(runner_lost_by(&events, "n", 1).as_deref(), Some("r1"));
+        assert_eq!(runner_lost_by(&events, "other", 1), None);
     }
 
     #[test]

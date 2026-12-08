@@ -352,6 +352,34 @@ impl ProvidedRunner for RemoteRunner {
             .map_err(|e| e.context(format!("the Runner `{}` could not take the Run", self.name)))
     }
 
+    fn push_resume_point(
+        &self,
+        run_id: &str,
+        working_dir: &Path,
+        git_ref: &str,
+        message: &str,
+        conversation: Option<&ConversationQuery>,
+    ) -> anyhow::Result<Option<String>> {
+        self.push_resume_point_of(run_id, (working_dir, git_ref, message), conversation)
+    }
+
+    fn restore_resume_point(
+        &self,
+        run_id: &str,
+        working_dir: &Path,
+        refs: &[String],
+    ) -> anyhow::Result<Option<String>> {
+        self.restore_resume_point_of(run_id, working_dir, refs)
+    }
+
+    fn send_conversation(&self, query: &ConversationQuery) -> anyhow::Result<bool> {
+        self.send_conversation_of(query)
+    }
+
+    fn delete_resume_points(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<usize> {
+        self.delete_resume_points_of(run_id, daemon_root)
+    }
+
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {
         let Some(url) = files::push_url(daemon_root) else {
             return Ok(None);

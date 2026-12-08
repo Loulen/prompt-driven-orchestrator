@@ -15,6 +15,7 @@ mod off_workers;
 mod passthrough;
 mod port;
 mod provided;
+mod resume_point;
 mod runs;
 mod workspaces;
 pub(crate) use port::{ALREADY_LAUNCHED, HARNESS_MISSING};
@@ -111,6 +112,9 @@ struct State {
     /// The version the current link settled on ([`OLDEST_PROTOCOL`] while it
     /// opens): every frame sent says it, and what the link carries follows it.
     protocol: u32,
+    /// The revision the current link settled on (0 while it opens): what
+    /// the daemon may ask beyond the version itself.
+    revision: u32,
     /// The last *Santé du disque* the Runner reported, when the daemon got it
     /// (ISO, and as an instant for its age).
     disk: Option<(DiskReport, String, Instant)>,
@@ -159,6 +163,7 @@ impl RemoteRunner {
                 lost: None,
                 own_name: None,
                 protocol: OLDEST_PROTOCOL,
+                revision: 0,
                 disk: None,
                 transcripts_ended: HashSet::new(),
                 relayed: HashMap::new(),
@@ -198,6 +203,7 @@ impl RemoteRunner {
             state.generation += 1;
             // The opening speaks the oldest version: any spoken peer reads it.
             state.protocol = OLDEST_PROTOCOL;
+            state.revision = 0;
             state.generation
         };
         let inbound = Arc::new(Inbound {
@@ -247,6 +253,7 @@ impl RemoteRunner {
             state.link = Some(link.clone());
             state.own_name = Some(welcome.runner.clone());
             state.protocol = welcome.protocol;
+            state.revision = welcome.revision;
             state.probes.beat(Instant::now());
         }
         // What the Runner still holds unacknowledged comes again.

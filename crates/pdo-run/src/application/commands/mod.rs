@@ -27,6 +27,7 @@ mod recover;
 mod reeval;
 mod reeval_pass;
 mod restart;
+mod resume_elsewhere;
 mod routing;
 mod skip;
 
@@ -219,6 +220,17 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
             .await
         }
     }
+}
+
+/// The retry of a node interrupted by the loss of its provided Runner that
+/// resumes its conversation on its new Runner (ADR-0133); `None` for an
+/// ordinary retry.
+pub(crate) async fn retry_as_resume(
+    state: Arc<Runs>,
+    run_id: &str,
+    node_id: &str,
+) -> Option<Response> {
+    resume_elsewhere::retry_as_resume(state, run_id, node_id).await
 }
 
 #[cfg(test)]

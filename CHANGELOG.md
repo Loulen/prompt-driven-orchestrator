@@ -14,6 +14,26 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Provided Runners: a node on a provided Runner leaves a Point de reprise at each turn end, its work
+  in progress (tracked and untracked files, not what git ignores, nor what a delivery leaves out:
+  PDO's artifacts and prompts, provisioned files) pushed on a hidden ref of the Run's remote
+  (`refs/pdo/runs/<run>/<node>/shared` for the Run's worktree, `…/<node>/<iter>` for an isolated
+  iteration), deleted when the Run ends. When its Runner is lost, "Relaunch node" (and
+  `recover_node`) moves the Run to another provided Runner from that ref, and resumes the agent's
+  conversation there when the daemon's mirror holds it (claude with its subagents, mirrored at each
+  turn end; pi with the working directory of its session header rewritten); the agent is told its
+  machine was lost and that its last command may have been cut. Without a conversation to resume,
+  the node restarts as before.
+- Provided Runners: a node resumed on a Runner that did not launch it completes with its outputs
+  (its completion used to reach the daemon without them).
+- Runner contract: protocol revision 2 adds `PushResumePoint` (answered with `PushedResumePoint`),
+  `RestoreResumePoint`, `WriteConversation` and the first message of a `ResumeCommand`. A Runner or
+  a daemon of revision 1 keeps working without the Point de reprise.
+- Harnesses: the resume templates of `claude` and `pi` gain a `{prompt}` hole, empty on every
+  resume but one on another Runner.
+
 ## 2.124.0
 
 - Developers: the front's interface texts gain a translation seam (react-i18next, one file of

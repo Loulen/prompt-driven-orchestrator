@@ -20,6 +20,8 @@ use pdo_runner::domain::contract::{ResumeCommand, SandboxSpec};
 use pdo_session::domain::pane::ReattachOutcome;
 
 /// Re-attach a node's dead-but-non-terminal session in place (ADR-0049 §3(a)).
+/// `first_message` is what the resumed agent reads first, `None` for a plain
+/// resume (ADR-0133: why it resumes on another Runner).
 ///
 /// Pure of the *response* shape: it performs the resume mechanics and returns a
 /// [`ReattachOutcome`] the caller renders. The caller must have already ruled out a
@@ -35,6 +37,7 @@ pub async fn reattach_node_session(
     node_id: &str,
     iter: i64,
     session_name: &str,
+    first_message: Option<String>,
 ) -> ReattachOutcome {
     let node_type = find_node_type(run_state, node_id).unwrap_or("agent");
     // #248 / ADR-0017: never resume a `script` node via `claude --continue`.
@@ -51,7 +54,10 @@ pub async fn reattach_node_session(
         iter,
         node_run_isolation(events, run_state, node_id, iter),
     );
-    if !working_dir.exists() {
+    // On a provided Runner the directory is the Runner's: an isolated node's
+    // sub-worktree has no copy in the daemon's mirror, and a resume that
+    // finds none there fails saying so.
+    if state.runners().runner_of(run_id).is_none() && !working_dir.exists() {
         return ReattachOutcome::WorkingDirMissing;
     }
 
@@ -174,6 +180,7 @@ pub async fn reattach_node_session(
         sandbox: (!run_state.sandbox.is_off()).then_some(SandboxSpec { set_env }),
         turn_end_hook: inject_hook,
         session_env: crate::application::node::extension_launch::env_pairs(&extension),
+        message: first_message,
     };
     if let Err(e) = state.runner().resume_node(&command) {
         return ReattachOutcome::ResumeFailed {

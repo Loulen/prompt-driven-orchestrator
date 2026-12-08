@@ -89,12 +89,13 @@ function interruptedBanner(reason: string | null | undefined): {
     const detail = reason.slice(MERGE_CONFLICT_PREFIX.length);
     return { title: "Merge-back conflict", text: `${detail} · work kept in the node's worktree` };
   }
-  // A lost Runner took its unpushed work with it: the relaunch starts from the
-  // last commit it pushed, so « work presumed intact » would be false.
+  // A lost Runner took the work after the node's last turn end with it: the
+  // relaunch resumes from its Point de reprise (ADR-0133), so « work presumed
+  // intact » would be false.
   if (reason?.startsWith(RUNNER_LOST_PREFIX)) {
     return {
       title: "Runner lost",
-      text: "unpushed work lost · Reopen restarts from the last pushed commit",
+      text: "work since the last turn end lost · Reopen resumes from there",
       children: (
         <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
           <li>{reason.slice(RUNNER_LOST_PREFIX.length)}</li>

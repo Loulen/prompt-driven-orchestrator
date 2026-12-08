@@ -161,6 +161,16 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::ResumeNode(mut command) => {
             let mut none = String::new();
             side.own_daemon_url(&mut none, &mut command.session_env);
+            // This Runner carries the Tentative now, launched here or not (a
+            // node resumed from a lost Runner, ADR-0133): its completion
+            // goes with its outputs.
+            side.launched
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(
+                    (command.key.run_id.clone(), command.key.node_id.clone()),
+                    command.key.clone(),
+                );
             let resumed = side.embedded.resume_node(&command);
             if resumed.is_ok() {
                 side.track(&command.session, &command.key);
@@ -176,6 +186,41 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::Conversation(query) => Reply::ok(super::conversation::conversation_at(
             &side.embedded.transcript_locations(&query.run_id, false),
             &query,
+        )),
+        RunnerRequest::PushResumePoint {
+            run_id,
+            working_dir,
+            git_ref,
+            message,
+            conversation,
+        } => Reply::from_result(super::resume_point::push(
+            side,
+            &run_id,
+            (&working_dir, &git_ref, &message),
+            conversation.as_ref(),
+        )),
+        RunnerRequest::RestoreResumePoint {
+            run_id,
+            working_dir,
+            refs,
+        } => Reply::from_result(super::resume_point::restore(
+            side,
+            &run_id,
+            &working_dir,
+            &refs,
+        )),
+        RunnerRequest::WriteConversation {
+            run_id,
+            harness,
+            working_dir,
+            claude_root,
+            files: blobs,
+        } => Reply::from_result(super::resume_point::write_conversation(
+            side,
+            &run_id,
+            &harness,
+            (&working_dir, claude_root.as_deref()),
+            &blobs,
         )),
         RunnerRequest::EnsureSubWorktree {
             repo,

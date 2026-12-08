@@ -88,6 +88,14 @@ impl Runs {
             return refusal;
         }
 
+        // ADR-0133: « Relaunch node » of a node whose provided Runner was lost
+        // resumes its conversation on its new Runner when the daemon holds it.
+        if let Some(resumed) =
+            crate::application::commands::retry_as_resume(state.clone(), &run_id, &node_id).await
+        {
+            return resumed;
+        }
+
         // Captured BEFORE any invalidation OR re-open: both the self-invalidation below
         // and the re-open's interrupted-node drop remove the node from the projection, so
         // re-deriving the iter afterwards would read 1 and collide branch names.

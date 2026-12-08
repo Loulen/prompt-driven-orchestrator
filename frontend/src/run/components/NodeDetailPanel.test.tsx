@@ -1493,7 +1493,7 @@ describe("NodeDetailPanel", () => {
     // lost Runner, whose unpushed work is gone at the relaunch.
     it("names a lost Runner and says its unpushed work is lost", () => {
       const reason =
-        "runner_lost: the Runner test-runner was declared lost by its provider (its process exited); relaunch the node to start it again from the last commit that Runner pushed";
+        "runner_lost: the Runner test-runner was declared lost by its provider (its process exited); relaunch the node to resume it on another Runner from its last turn end";
       render(
         <>
           <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
@@ -1501,7 +1501,7 @@ describe("NodeDetailPanel", () => {
       );
       expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Runner lost");
       const message = screen.getByTestId("interrupted-banner-message");
-      expect(message).toHaveTextContent("unpushed work lost");
+      expect(message).toHaveTextContent("work since the last turn end lost");
       expect(message).not.toHaveTextContent("presumed intact");
       expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent("declared lost by its provider");
       expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);

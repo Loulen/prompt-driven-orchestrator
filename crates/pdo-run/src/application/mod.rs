@@ -76,6 +76,7 @@ pub mod read_run;
 pub mod refs;
 pub mod release_completion;
 pub mod reopen;
+pub mod resume_point;
 pub mod retry_all;
 pub mod retry_node;
 pub mod retry_preview;

@@ -13,6 +13,7 @@ mod disk;
 mod placed;
 mod provided;
 mod queue;
+mod resume_point;
 mod routing;
 mod routing_workspaces;
 mod sessions;

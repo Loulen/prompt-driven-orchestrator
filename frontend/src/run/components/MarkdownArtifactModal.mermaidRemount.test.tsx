@@ -1,4 +1,4 @@
-import { render, screen, act, fireEvent } from "@testing-library/react";
+import { render, screen, act, fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useRef } from "react";
 
@@ -122,7 +122,9 @@ describe("MarkdownArtifactModal mermaid remount (#369)", () => {
     const fitted = diagram.style.transform;
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      // The diagram's own zoom, not the modal's (its frame has one too).
+      const bar = within(screen.getByRole("toolbar", { name: "Diagram zoom" }));
+      fireEvent.click(bar.getByRole("button", { name: "Zoom in" }));
     });
     const zoomed = diagram.style.transform;
     expect(zoomed).not.toBe(fitted);

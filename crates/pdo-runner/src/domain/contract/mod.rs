@@ -25,8 +25,8 @@ pub use transcript_relay::{
     Cursor, FileIdentity, MirrorVerdict, TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
 };
 pub use wire::{
-    AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, Reply, RunPrepared,
-    RunnerRequest, SessionOp, SessionProbe, ToRunner, WireDeliver,
+    AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, PushedResumePoint,
+    Reply, RunPrepared, RunnerRequest, SessionOp, SessionProbe, ToRunner, WireDeliver,
 };
 
 pub use super::build_cache::PurgeReport;
@@ -65,10 +65,18 @@ pub fn carries_disk(protocol: u32) -> bool {
 /// says none speaks revision 0, and nothing of a later revision reaches it.
 ///
 /// - 1: the Relais de transcript ([`TranscriptDelta`], [`TranscriptLength`]).
-pub const PROTOCOL_REVISION: u32 = 1;
+/// - 2: the Point de reprise (ADR-0133): [`RunnerRequest::PushResumePoint`],
+///   [`RunnerRequest::RestoreResumePoint`], [`RunnerRequest::WriteConversation`]
+///   and the first message of a [`ResumeCommand`].
+pub const PROTOCOL_REVISION: u32 = 2;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
+
+/// The revision from which a Runner keeps a Point de reprise: it pushes a
+/// node's work in progress on a hidden ref, restores it on another clone,
+/// and takes a conversation from the daemon's mirror.
+pub const RESUME_POINT_REVISION: u32 = 2;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -124,6 +124,35 @@ pub fn session_dir_name(working_dir: &Path) -> String {
     format!("--{encoded}--")
 }
 
+/// A pi session `text` moved to `working_dir`: the `cwd` of its header (its first
+/// line, `{"type":"session",…}`) rewritten, every other byte kept. pi refuses a
+/// session whose `cwd` does not exist (measured 2026-12-08), so a conversation
+/// resumed under another working directory (another Runner's clone, ADR-0133)
+/// says the new one. A text whose first line is no session header is returned
+/// unchanged.
+pub fn with_working_dir(text: &[u8], working_dir: &Path) -> Vec<u8> {
+    let end = text.iter().position(|b| *b == b'\n').unwrap_or(text.len());
+    let Ok(mut header) = serde_json::from_slice::<serde_json::Value>(&text[..end]) else {
+        return text.to_vec();
+    };
+    let Some(fields) = header.as_object_mut() else {
+        return text.to_vec();
+    };
+    if fields.get("type").and_then(|t| t.as_str()) != Some("session") {
+        return text.to_vec();
+    }
+    fields.insert(
+        "cwd".to_string(),
+        serde_json::Value::String(working_dir.to_string_lossy().into_owned()),
+    );
+    let Ok(line) = serde_json::to_vec(&header) else {
+        return text.to_vec();
+    };
+    let mut out = line;
+    out.extend_from_slice(&text[end..]);
+    out
+}
+
 /// One assistant message's billing facts: its dedup key (the entry `id`), its
 /// per-turn occupancy and its reported cost (`None` when the message carries no
 /// `usage.cost` at all).
@@ -373,6 +402,33 @@ mod tests {
     /// One more test case (#736): the observed model × effort ventilation of the
     /// fixture — every message carries the model verbatim and the provider, the
     /// thinking level comes from the `thinking_level_change` event before them.
+    #[test]
+    fn a_session_moved_to_another_working_directory_says_it_in_its_header_only() {
+        let text = b"{\"type\":\"session\",\"version\":3,\"id\":\"s\",\"cwd\":\"/runner-a/wt\"}\n\
+                     {\"type\":\"message\",\"cwd\":\"/runner-a/wt\"}\n";
+        let moved = with_working_dir(text, Path::new("/runner-b/wt"));
+        let moved = String::from_utf8(moved).unwrap();
+        let mut lines = moved.lines();
+        let header: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+        assert_eq!(header["cwd"], "/runner-b/wt");
+        assert_eq!(
+            (header["id"].as_str(), header["version"].as_i64()),
+            (Some("s"), Some(3))
+        );
+        assert_eq!(
+            lines.next(),
+            Some("{\"type\":\"message\",\"cwd\":\"/runner-a/wt\"}")
+        );
+        assert!(moved.ends_with('\n'));
+        // No header: nothing to move.
+        let body = b"{\"type\":\"message\"}\n";
+        assert_eq!(with_working_dir(body, Path::new("/b")), body.to_vec());
+        assert_eq!(
+            with_working_dir(b"not json", Path::new("/b")),
+            b"not json".to_vec()
+        );
+    }
+
     #[test]
     fn observed_usage_names_the_model_provider_and_thinking_level_per_message() {
         let usage = observed_usage(TURN_ENDED);

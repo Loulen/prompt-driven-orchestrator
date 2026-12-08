@@ -26,6 +26,7 @@ mod liveness;
 mod options;
 mod reference;
 mod relay;
+mod resume_point;
 mod sent;
 mod terminal;
 mod transcripts;

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::HarnessDescriptor;
+use super::{HarnessDescriptor, InputProfile};
 
 /// A refused disk descriptor and why — the material of BOTH the `warn!` and the
 /// `GET /settings` `reason`, so the two can never drift (idiom of
@@ -48,6 +48,10 @@ struct DescriptorRow {
     resume_blind: String,
     #[serde(default)]
     env: BTreeMap<String, String>,
+    /// The harness's Profil de saisie (CORE-488). Optional: without one, a
+    /// Réponse is pasted and the input is never read back.
+    #[serde(default)]
+    input: Option<InputProfile>,
 }
 
 /// Whether the launch template makes the **declared binary the leader of the
@@ -77,6 +81,11 @@ pub fn launch_makes_binary_leader(launch: &[String], binary: &str) -> bool {
 ///     launch: ["exec", "my-harness", "--auto", "--prompt {prompt}"]
 ///     resume: ["exec", "my-harness", "--auto", "--continue"]   # optional
 ///     env: { FOO: bar }                                        # optional
+///     input:                                                   # optional
+///       newline: C-j               # breaks a line without submitting
+///       erase_line: [C-u, BSpace]  # empties one line, joins it to the one above
+///       prompt: "❯"                # opens the input's first line on screen
+///       indent: 2                  # the indent of its next lines
 /// ```
 ///
 /// A row is **refused whole** (never partially applied) when it lacks the two
@@ -146,6 +155,18 @@ pub fn parse_descriptors(text: &str) -> ParsedDescriptors {
             });
             continue;
         }
+        if let Some(unknown) = row.input.as_ref().map(InputProfile::unknown_keys) {
+            if !unknown.is_empty() {
+                parsed.rejected.push(RejectedDescriptor {
+                    name,
+                    why: format!(
+                        "input presses keys PDO never sends into a session: {}",
+                        unknown.join(", ")
+                    ),
+                });
+                continue;
+            }
+        }
         parsed.descriptors.push(HarnessDescriptor {
             name,
             binary,
@@ -154,6 +175,7 @@ pub fn parse_descriptors(text: &str) -> ParsedDescriptors {
             resume_by_id: row.resume_by_id,
             resume_blind: row.resume_blind,
             env: row.env.into_iter().collect(),
+            input: row.input,
         });
     }
     parsed

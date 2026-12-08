@@ -18,11 +18,15 @@
 mod builtins;
 mod descriptor;
 mod file;
+mod input_profile;
 
 use std::path::{Path, PathBuf};
 
 pub use builtins::{claude, copilot, embedded_floor, opencode, pi};
 pub use descriptor::*;
+pub use input_profile::{
+    bare_box, prompt_box, InputOnScreen, InputProfile, TYPING_CHUNK_CHARS, TYPING_PACE_MS,
+};
 pub use file::{
     launch_makes_binary_leader, parse_descriptors, ParsedDescriptors, RejectedDescriptor,
 };
@@ -421,6 +425,7 @@ mod tests {
             resume_by_id: String::new(),
             resume_blind: String::new(),
             env: vec![],
+            input: None,
         };
         let merged = merge_by_name(embedded_floor(), vec![custom_claude.clone()]);
         let c = merged.iter().find(|d| d.name == CLAUDE).unwrap();
@@ -438,6 +443,7 @@ mod tests {
             resume_by_id: String::new(),
             resume_blind: String::new(),
             env: vec![],
+            input: None,
         };
         let merged = merge_by_name(embedded_floor(), vec![novel]);
         assert!(merged.iter().any(|d| d.name == "novel"));
@@ -540,5 +546,41 @@ mod tests {
         assert_eq!(listing[1].name, OPENCODE);
         assert_eq!(listing[2].name, COPILOT);
         assert_eq!(listing[3].name, PI);
+    }
+
+    #[test]
+    fn every_builtin_harness_but_opencode_declares_a_measured_input_profile() {
+        assert_eq!(claude().input, Some(prompt_box()));
+        assert_eq!(copilot().input, Some(prompt_box()));
+        assert_eq!(pi().input, Some(bare_box()));
+        // Not measured: no opencode on the measuring host. A Réponse is pasted.
+        assert_eq!(opencode().input, None);
+    }
+
+    #[test]
+    fn a_descriptor_file_may_declare_an_input_profile() {
+        let parsed = parse_descriptors(
+            "harnesses:\n  my-harness:\n    binary: my-harness\n    launch: [\"exec\", \"my-harness\"]\n    input:\n      newline: S-Enter\n      erase_line: [C-u, BSpace]\n      prompt: \">\"\n      indent: 2\n",
+        );
+        assert!(parsed.rejected.is_empty(), "{:?}", parsed.rejected);
+        let input = parsed.descriptors[0].input.clone().expect("a profile");
+        assert_eq!(input.newline, "S-Enter");
+        assert_eq!(input.down, "Down");
+        assert_eq!(input.end, "End");
+        assert_eq!(input.prompt, ">");
+        assert_eq!(input.indent, 2);
+        let none = parse_descriptors(
+            "harnesses:\n  bare:\n    binary: bare\n    launch: [\"exec\", \"bare\"]\n",
+        );
+        assert_eq!(none.descriptors[0].input, None);
+    }
+
+    #[test]
+    fn a_profile_pressing_a_key_pdo_never_sends_is_refused_whole() {
+        let parsed = parse_descriptors(
+            "harnesses:\n  my-harness:\n    binary: my-harness\n    launch: [\"exec\", \"my-harness\"]\n    input:\n      newline: C-j\n      erase_line: [Escape]\n",
+        );
+        assert!(parsed.descriptors.is_empty());
+        assert!(parsed.rejected[0].why.contains("Escape"));
     }
 }

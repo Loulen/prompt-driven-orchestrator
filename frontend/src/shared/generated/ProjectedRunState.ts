@@ -12,8 +12,10 @@ import type { LoopStateInfo } from "./LoopStateInfo";
 import type { NodeDefInfo } from "./NodeDefInfo";
 import type { NodeState } from "./NodeState";
 import type { PipelineVersionRef } from "./PipelineVersionRef";
+import type { PreparationFailure } from "./PreparationFailure";
 import type { RepoPin } from "./RepoPin";
 import type { ReviewComment } from "./ReviewComment";
+import type { RunPreparation } from "./RunPreparation";
 import type { RunProvenance } from "./RunProvenance";
 import type { RunStatus } from "./RunStatus";
 import type { SandboxMode } from "./SandboxMode";
@@ -392,4 +394,35 @@ runner_name?: string,
 /**
  * Where that Runner cloned the Run (its workspace root).
  */
-runner_workspace?: string, };
+runner_workspace?: string, 
+/**
+ * How long that Runner took to clone the Run, in milliseconds; absent
+ * from a Runner that does not say, and from an older journal.
+ */
+runner_prepared_in_ms?: number, 
+/**
+ * What that clone did with the Dépôt de référence of the Run's
+ * repository (`created`, `fetched`, `recreated`); absent when the Runner
+ * keeps none.
+ */
+runner_reference?: string, 
+/**
+ * When a Run that waited for a Runner (API 0.46) left the queue and
+ * started: its execution runs from here, its `started_at` staying the
+ * moment it was created. Absent for a Run that never waited, and for one
+ * that is still waiting or was stopped while it waited.
+ */
+left_queue_at?: string, 
+/**
+ * A **Run en préparation** (CORE-441): where it is being prepared and
+ * how far. Present while its status is `preparing`, absent once its
+ * Runner holds its workspace or the Run ended.
+ */
+preparation?: RunPreparation, 
+/**
+ * A Run whose preparation failed (CORE-442): where, at which phase, and
+ * why, kept once the Run failed. Absent for any other Run, and for one
+ * stopped while it was prepared. Boxed: the state of a Run travels by
+ * value through deep futures, and a rare field should not weigh on it.
+ */
+preparation_failure?: PreparationFailure, };

@@ -13,7 +13,11 @@ use pdo_run::Runs;
 use pdo_workspace::domain::provisioning::ProvisioningRules;
 use tracing::warn;
 
-use crate::application::ports::{BoxFuture, RunFromTrigger, TriggerProjects, TriggerRuns};
+use pdo_run::application::run_queue::{refusal_text, RUN_REFUSED};
+
+use crate::application::ports::{
+    BoxFuture, RunFromTrigger, RunNotStarted, TriggerProjects, TriggerRuns,
+};
 use crate::domain::trigger::Trigger;
 
 /// The Runs of the run context.
@@ -40,17 +44,27 @@ impl TriggerRuns for RunsOfTriggers {
         })
     }
 
-    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, String>> {
+    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, RunNotStarted>> {
         Box::pin(async move {
             // `start_run` stamps the Run with its `created_by`, the Trigger,
             // before its first Node.
             match self.0.start_run(request(fire), Vec::new(), None).await {
                 Ok(run_id) => Ok(run_id),
-                Err((_, body)) => Err(body
-                    .get("error")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("run creation failed")
-                    .to_string()),
+                Err((_, body)) => {
+                    let reason = body
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("run creation failed")
+                        .to_string();
+                    // API 0.46: the Runner provider refused it. The fire keeps
+                    // its reason and remedy, not « The Run is refused: »: the
+                    // outcome already says it.
+                    Err(if body["code"] == RUN_REFUSED {
+                        RunNotStarted::refused(refusal_of(&body["refusal"]).unwrap_or(reason))
+                    } else {
+                        RunNotStarted::error(reason)
+                    })
+                }
             }
         })
     }
@@ -149,4 +163,11 @@ fn request(fire: RunFromTrigger) -> CreateRunRequest {
 /// request's shape; an empty/invalid value yields no overrides.
 fn variables(trigger: &Trigger) -> HashMap<String, serde_yaml::Value> {
     serde_json::from_value(trigger.variables.clone()).unwrap_or_default()
+}
+
+/// The refusal of a `409 run_refused` as a fire records it: its reason, then
+/// its remedy.
+fn refusal_of(refusal: &serde_json::Value) -> Option<String> {
+    let reason = refusal["reason"].as_str()?;
+    Some(refusal_text(reason, refusal["remedy"].as_str()))
 }

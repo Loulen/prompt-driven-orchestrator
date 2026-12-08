@@ -23,6 +23,12 @@ react_major: number | null,
  */
 ui_module_major: number | null, 
 /**
+ * The SVG it serves as its own icon, shown wherever the front shows the
+ * extension itself, before its first page's icon; absent when it
+ * declares none.
+ */
+icon?: string, 
+/**
  * Its contributions, the 0.1 slots already mapped onto their locations,
  * in declaration order.
  */

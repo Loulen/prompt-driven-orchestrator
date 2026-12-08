@@ -248,3 +248,66 @@ async fn a_local_source_is_scanned_and_imported() {
     assert_eq!(again.code, Some(1), "nothing new: {}", again.stderr);
     assert!(pdo(&daemon, &["skill", "sources"]).await.ok().len() > 1);
 }
+
+/// CORE-414: a skill of the bank is selected on a Project by the name `pdo
+/// skill list` prints, as by its id, and labelled by that name.
+#[tokio::test]
+async fn a_project_selects_a_skill_of_the_bank_by_its_name() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let skill_md = dir.path().join("SKILL.md");
+    std::fs::write(&skill_md, SKILL_MD).unwrap();
+    let added = pdo(
+        &daemon,
+        &["skill", "add", skill_md.to_str().unwrap(), "--json"],
+    )
+    .await
+    .json();
+    let skill_id = added["id"].as_str().unwrap().to_string();
+    assert_ne!(skill_id, "cli-craft", "the id is not the name");
+    let created = pdo(&daemon, &["project", "create", "Web", "--member", "."]).await;
+    let project = created.ok().split('\t').next().unwrap().to_string();
+
+    let by_name = pdo(&daemon, &["project", "skill", "add", &project, "cli-craft"]).await;
+    assert_eq!(by_name.ok(), format!("{skill_id}\tcli-craft\n"));
+    // By its id: the same skill, not doubled.
+    pdo(&daemon, &["project", "skill", "add", &project, &skill_id])
+        .await
+        .ok();
+    let stored = daemon.get_json(&format!("/projects/{project}")).await;
+    assert_eq!(
+        stored["skills"],
+        serde_json::json!([{ "id": skill_id, "name": "cli-craft" }])
+    );
+
+    let unknown = pdo(
+        &daemon,
+        &["project", "skill", "add", &project, "no-such-skill"],
+    )
+    .await;
+    assert_eq!(unknown.code, Some(1), "{}", unknown.stderr);
+    assert!(
+        unknown
+            .stderr
+            .contains("not a skill of the bank: no-such-skill"),
+        "{}",
+        unknown.stderr
+    );
+
+    let removed = pdo(
+        &daemon,
+        &["project", "skill", "remove", &project, "cli-craft"],
+    )
+    .await;
+    assert_eq!(removed.ok(), "");
+    let set = pdo(
+        &daemon,
+        &["project", "skill", "set", &project, "cli-craft", "--json"],
+    )
+    .await
+    .json();
+    assert_eq!(
+        set,
+        serde_json::json!([{ "id": skill_id, "name": "cli-craft" }])
+    );
+}

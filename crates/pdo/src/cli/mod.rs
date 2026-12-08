@@ -197,7 +197,10 @@ pub enum Commands {
     /// node session the command runs in; its stdout, stderr and exit code
     /// come back as they are. `pdo ext` alone lists the extensions that have
     /// a command line. Exits 1 when the daemon cannot be reached, 127 when it
-    /// has no extension `<id>` or one without a command line.
+    /// has no extension `<id>` or one without a command line. The gestures on
+    /// the instance's extensions are reserved words: `pdo ext install --file
+    /// <path>`, `list [--json]`, `contract [--json]`, `remove <id>`, `restart <id>`, `update <id>`,
+    /// `purge <id>`, `available`, `source …`, and `install <id>` from a Source.
     Ext {
         /// The extension's id, then its arguments, verbatim.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -749,6 +752,7 @@ mod tests {
             "test.cle=valeur",
             "--ext",
             "test2.x=y",
+            "--wait-prepared",
         ])
         .unwrap();
         let Commands::Run { action } = cli.command else {
@@ -776,10 +780,12 @@ mod tests {
             provisioning,
             env,
             ext,
+            wait_prepared,
         } = *action
         else {
             panic!("expected `run create`");
         };
+        assert!(wait_prepared, "--wait-prepared waits for the preparation");
         assert_eq!(
             env,
             vec!["GREETING=run", "CARGO_TARGET_DIR={run_dir}/target"],

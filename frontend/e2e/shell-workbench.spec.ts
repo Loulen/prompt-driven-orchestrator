@@ -85,7 +85,7 @@ async function playThreeExtensions(page: Page) {
     },
   }));
   await page.route("**/ext", (route) => route.fulfill({ json: extensions }));
-  await page.route("**/ext/*/ui.js", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
+  await page.route("**/ext/*/ui.js*", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
 }
 
 async function box(locator: Locator) {

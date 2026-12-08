@@ -1,5 +1,5 @@
-import { render, screen, act } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, act, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useRef } from "react";
 
 // #369 (residual flicker, after #532): a poll-driven parent re-render must NOT
@@ -12,21 +12,23 @@ import { useRef } from "react";
 // frame IS the reported blink.
 //
 // This suite uses the REAL react-markdown (so the `components.pre` routing runs end
-// to end) but mocks <MermaidDiagram> to a bare mount counter. jsdom cannot execute
+// to end) and the real <ZoomableMermaid>, but mocks its render hook to a mount counter. jsdom cannot execute
 // mermaid's render path, so counting the mock's mounts is the deterministic,
 // white-box measurement of the bug the reproduce doc (section B) prescribes.
 
 let mountCount = 0;
-vi.mock("../../shared/ui/MermaidDiagram", () => {
-  function MermaidDiagramStub({ source }: { source: string }) {
+vi.mock("../../shared/ui/useMermaidSvg", () => {
+  // The render hook of the routed <ZoomableMermaid>: counts the mounts of the
+  // component calling it and answers a rendered diagram at once.
+  function useMermaidSvg(source: string) {
     const mounted = useRef(false);
     if (!mounted.current) {
       mounted.current = true;
       mountCount++;
     }
-    return <div data-testid="mermaid-stub">{source}</div>;
+    return { status: "ok" as const, svg: `<svg viewBox="0 0 800 600"><title>${source}</title></svg>` };
   }
-  return { default: MermaidDiagramStub };
+  return { useMermaidSvg };
 });
 
 const fetchArtifactMock = vi.fn();
@@ -61,6 +63,8 @@ const SOURCE: ArtifactSource = {
   files: [makeFile("artifacts/node/iter-1/out/output.md")],
 };
 
+afterEach(() => vi.restoreAllMocks());
+
 describe("MarkdownArtifactModal mermaid remount (#369)", () => {
   beforeEach(() => {
     mountCount = 0;
@@ -81,8 +85,8 @@ describe("MarkdownArtifactModal mermaid remount (#369)", () => {
       />,
     );
 
-    // The fenced block is routed to <MermaidDiagram> once the artifact resolves.
-    await screen.findByTestId("mermaid-stub");
+    // The fenced block is routed to the zoomable diagram once the artifact resolves.
+    await screen.findByTestId("mermaid-diagram");
     expect(mountCount).toBe(1);
 
     // Simulate several poll ticks: NodeDetailPanel re-renders the modal with a
@@ -101,6 +105,34 @@ describe("MarkdownArtifactModal mermaid remount (#369)", () => {
 
     // The diagram was never unmounted+remounted → no blank frame → no flicker.
     expect(mountCount).toBe(1);
-    expect(screen.getByTestId("mermaid-stub")).toBeInTheDocument();
+    expect(screen.getByTestId("mermaid-diagram")).toBeInTheDocument();
+  });
+
+  it("keeps the person's zoom across poll-driven re-renders", async () => {
+    // A 600 × 400 stage (jsdom lays nothing out).
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+    const modal = () => (
+      <MarkdownArtifactModal runId="run-1" portName="out" source={SOURCE} onClose={() => {}} />
+    );
+    const { rerender } = render(modal());
+    const diagram = await screen.findByTestId("mermaid-diagram");
+    // The zoom bar of the block, its buttons named.
+    expect(screen.getByRole("toolbar", { name: "Diagram zoom" })).toBeInTheDocument();
+    const fitted = diagram.style.transform;
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    });
+    const zoomed = diagram.style.transform;
+    expect(zoomed).not.toBe(fitted);
+
+    for (let i = 0; i < 5; i++) {
+      rerender(modal());
+      await act(async () => {});
+    }
+    expect(screen.getByTestId("mermaid-diagram")).toBe(diagram);
+    expect(diagram.style.transform).toBe(zoomed);
+    expect(mountCount).toBe(1);
   });
 });

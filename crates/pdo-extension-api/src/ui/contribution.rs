@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{UiCommand, UiLocation, When};
 
@@ -8,7 +8,7 @@ use super::{UiCommand, UiLocation, When};
 /// Build one with the constructor of its kind ([`UiContribution::page`],
 /// [`UiContribution::action`]…), then refine it ([`UiContribution::with_icon`],
 /// [`UiContribution::when`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]
 pub struct UiContribution {
@@ -53,7 +53,7 @@ pub struct UiContribution {
     /// its switch of Settings › Appearance is off by default, showing it is a
     /// deviation from that default, and « Reset to defaults » hides it again.
     /// Absent from the wire when false: shown by default.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
     pub hidden_by_default: bool,
 }
@@ -65,7 +65,7 @@ pub struct UiContribution {
 /// extension's [`UiCommand`]s: the core renders the entry and calls the command.
 ///
 /// Non-exhaustive: adding a kind is a minor evolution of the API.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]
@@ -136,7 +136,7 @@ pub enum UiElement {
 /// How the text a [`UiElement::Completion`] inserted shows once the text is
 /// rendered: each match of `pattern` (a JavaScript regular expression) in its
 /// plain text is drawn by the exported `component` instead.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]
 pub struct CompletionRender {
@@ -147,7 +147,7 @@ pub struct CompletionRender {
 /// The kind of a [`UiElement`], without what renders it: what a
 /// [`HostedLocation`](super::HostedLocation) accepts. On the wire, the
 /// element's `type`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]

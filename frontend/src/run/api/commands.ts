@@ -39,6 +39,15 @@ export function pauseRun(runId: string): Promise<void> {
   );
 }
 
+/** Stop a Run: its live nodes stopped, the Run `halted` (« cancelled »); a waiting Run ends without starting anything. */
+export function cancelRun(runId: string): Promise<void> {
+  return request<void>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/commands`,
+    { body: { kind: "cancel_run" }, responseMode: "void", label: "Stopping run" },
+  );
+}
+
 export function resumeRun(runId: string): Promise<void> {
   return request<void>(
     "POST",

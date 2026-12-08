@@ -26,6 +26,8 @@
 //! - `PDO_TEST_EXTENSION_INCOMPATIBLE`: `1` starts with the UI bundle declaring
 //!   a React major the front does not run (`POST /ext/test/incompatible` switches
 //!   it while the daemon runs).
+//! - `PDO_TEST2_NO_ICON`: `1` has the second test extension (`test2`) declare
+//!   no icon of its own: its sections show the letter « S ».
 //! - `PDO_TEST_INTEROP`: `1` also loads the three interop peers `a`, `b`, `c`
 //!   (`test_extension/interop.rs`), which mutate their items through the Host:
 //!   `POST /ext/a/items {"name": …}` creates one, `GET /ext/a/items` lists
@@ -53,7 +55,25 @@
 //!   a child process, cloning under `<dir>/runner-root`, with the demo
 //!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
 //!   the embedded Runner. Kill the child (`pgrep -f runner_child`) to lose it.
+//!   `POST /ext/test/runners/test-runner/cut {"cut": true}` cuts its link
+//!   (frames dropped both ways, the link kept open), `{"cut": false}`
+//!   restores it.
 //!   Unset, every Run stays on the embedded Runner.
+//!   Set or not (API 0.46), `PUT /ext/test/runners {"answer": "wait"}` has
+//!   every new Run wait for a Runner, `{"answer": "refuse", "reason": …,
+//!   "remedy": …}` refuses it, `{"answer": "runner"}` goes back to the above;
+//!   `POST /ext/test/runners/place-freed` signals that a place freed, and the
+//!   waiting Runs are asked again, oldest first. `GET
+//!   /ext/test/runners/requests` lists every Affectation asked, with the
+//!   harness of the Run (`harness`), whether it waited and its relaunch.
+//!   `PUT /ext/test/runners/clone {"delay_ms": 10000, "fail": "fatal: …"|null}`
+//!   has the Runner's next clones wait, then fail with those words of git
+//!   when `fail` is given (CORE-441: a Run en préparation, its failed clone);
+//!   `{"delay_ms": 0}` puts them back.
+//! - `PDO_TEST_RUNNER_ANSWER`: what the provider answers when the daemon
+//!   starts (`wait`, `refuse`, `runner` by default), so a restart keeps every
+//!   Runner full; `PDO_TEST_RUNNER_REASON` / `PDO_TEST_RUNNER_REMEDY` word a
+//!   refusal. `PUT /ext/test/runners` changes it afterwards.
 //!
 //! Its Destinations de bug report (API 0.28): « Test inbox » (accepts the
 //! prompts) and « Test board »; a report sent there is readable at `GET
@@ -110,8 +130,10 @@
 //! its actor and its Projets (`operation.projects`).
 //!
 //! A second test extension (`test2`) is registered after it: it adds a section
-//! to `project/edit`, so that location shows two extensions' sections, and a
-//! tab to `session/detail`.
+//! to `project/edit`, so that location shows two extensions' sections, one to
+//! `run/new`, and a tab to `session/detail`. It has no page and declares its
+//! own icon, `/ext/test2/icon.svg`, which its sections show
+//! (`PDO_TEST2_NO_ICON=1`: it declares none, they show the letter « S »).
 //!
 //! Its command line answers `PDO_DAEMON_URL=http://127.0.0.1:<port> pdo ext test
 //! echo salut` (stdout `salut`, stderr the Actor it sees), and its skill
@@ -122,7 +144,7 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use crate::test_extension::hosted::{ContributorB, HostA};
 use crate::test_extension::interop::Peer;
-use crate::test_extension::runners::RunnerSetup;
+use crate::test_extension::runners::{Answer, RunnerSetup};
 use crate::test_extension::{Refusal, SecondTestExtension, TestExtension};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -170,8 +192,23 @@ async fn demo_daemon() {
         }
         control.runners.enable(setup);
     }
+    if let Ok(name) = std::env::var("PDO_TEST_RUNNER_ANSWER") {
+        let reason = std::env::var("PDO_TEST_RUNNER_REASON").ok();
+        let remedy = std::env::var("PDO_TEST_RUNNER_REMEDY").ok();
+        control.runners.answer(Answer::named(
+            name.trim(),
+            reason.as_deref(),
+            remedy.as_deref(),
+        ));
+    }
     let mut extensions = ext.boxed();
-    extensions.push(Box::new(SecondTestExtension));
+    extensions.push(Box::new(
+        if std::env::var("PDO_TEST2_NO_ICON").as_deref() == Ok("1") {
+            SecondTestExtension::without_icon()
+        } else {
+            SecondTestExtension::default()
+        },
+    ));
     let hosted = std::env::var("PDO_DEMO_HOSTED").unwrap_or_default();
     let interop = std::env::var("PDO_TEST_INTEROP").as_deref() == Ok("1");
     assert!(

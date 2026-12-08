@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{ResourceKind, Verb};
 
@@ -12,7 +12,7 @@ use crate::{ResourceKind, Verb};
 /// (`host.open("#/ext/…")`) or open New Run prefilled (0.22,
 /// `host.openNewRun(prefill)`). It may return a promise; a throw or a
 /// rejection reaches the operator in an error toast.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]
 pub struct UiCommand {
@@ -41,7 +41,7 @@ pub struct UiCommand {
 /// The Operation a [`UiCommand`] makes, without its target: the core aims it
 /// at the entity the action acts on (`entity.id` of its location's context),
 /// and places it in the Projets as the question of authorization does.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]
 pub struct CommandOperation {

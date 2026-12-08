@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { announceArchivedRunsChanged } from "../run/store/runsList/useArchivedRuns";
+import { noteArchived } from "../run/store/runsList/archivedSinceLoad";
 import type { useDaemonSocket } from "../run/store/useDaemonSocket";
 import { useEditStore } from "../pipeline/store/editStore";
 import { trailingWindow } from "../shared/lib/trailingWindow";
@@ -8,6 +9,8 @@ import { announceHarnessCatalogueChanged } from "../harness/store/useHarnessCata
 import { announceSettingsWritten } from "../settings/store/useSettings";
 import { announceLaunchOfferChanged } from "../run/store/useLaunchTargets";
 import { syncAppearance } from "../hooks/useAppearance";
+import { useExtensionsStore } from "../shared/extensions/store";
+import { announceInstalledExtensionsChanged } from "../settings/store/useInstalledExtensions";
 import { useSupportAgent } from "../session/store/supportAgentStore";
 
 /** What the live stream refreshes. */
@@ -97,6 +100,13 @@ export function useDaemonEvents({
         sessions();
         lists();
         gestures();
+        return;
+      }
+      // An extension installed, removed, failed or restarted: the top bar, the
+      // Settings pages and the Installed list follow, no reload.
+      if (msg.type === "extensions_changed") {
+        void useExtensionsStore.getState().reload();
+        announceInstalledExtensionsChanged();
         return;
       }
       // A Pipeline file written (a save, a rename, an edit outside PDO): the
@@ -190,14 +200,19 @@ export function useDaemonEvents({
       }
       // #315: an archived run's outputs are now preserved (ADR-0020) and its
       // `/pipeline` endpoint keeps serving, so we no longer prune the open tab
-      // on `run_archived`. `refreshRun` below flips the run's status to
+      // on `run_archived`. `refreshRun` below flips the open run's status to
       // `archived`, which turns the open canvas read-only in place — the run the
-      // user is watching stays put instead of vanishing.
+      // user is watching stays put instead of vanishing, though the list no
+      // longer holds it.
       runs();
       run();
       // CORE-377: an archival leaves the list for the section Archived, which
-      // the daemon pages apart.
-      if (msg.type === "event" && msg.event?.kind === "run_archived") archived();
+      // the daemon pages apart. The page notes the Run archived at once: the
+      // list it refreshes will no longer hold it (CORE-434).
+      if (msg.type === "event" && msg.event?.kind === "run_archived") {
+        noteArchived(msg.event.run_id);
+        archived();
+      }
       // Node start/complete/fail/waiting transitions change the live session
       // count (#159) — keep the status-bar counter current.
       sessions();

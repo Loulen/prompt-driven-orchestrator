@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{ResourceDeclaration, API_VERSION};
 
@@ -22,7 +22,7 @@ use crate::{ResourceDeclaration, API_VERSION};
 /// `<id>/<kind>`. None by default.
 ///
 /// [`Host::catalogue`]: crate::Host::catalogue
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Manifest {
     pub id: String,

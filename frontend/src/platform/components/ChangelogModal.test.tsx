@@ -22,6 +22,10 @@ vi.mock("../../run/api/artifacts", async (importOriginal) => ({
 vi.mock("../../run/api/nodes", () => ({
   fetchNodeIO: vi.fn(),
 }));
+vi.mock("../../shared/authorization/api", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  askAuthorization: vi.fn(),
+}));
 
 // The real react-markdown is ESM-heavy; a passthrough keeps the assertions on the TEXT
 // the viewer receives (headings, bullets, links) — GFM/mermaid rendering is covered by
@@ -32,6 +36,21 @@ vi.mock("react-markdown", () => ({
 vi.mock("remark-gfm", () => ({ default: () => null }));
 
 import ChangelogModal from "./ChangelogModal";
+import { askAuthorization, type Decision, type OperationQuestion } from "../../shared/authorization/api";
+
+const WHY = "Applying an update needs an administrator.";
+
+/** `update` × `apply` refused (or not), every other Operation allowed. */
+function answer(applyRefused: boolean) {
+  vi.mocked(askAuthorization).mockImplementation(async (questions: OperationQuestion[]) =>
+    questions.map(
+      (q): Decision =>
+        applyRefused && q.resource === "update" && typeof q.verb === "object" && q.verb.action === "apply"
+          ? { decision: "deny", reason: "the test rules", sentence: WHY }
+          : { decision: "allow" },
+    ),
+  );
+}
 
 function status(overrides: Partial<UpdateStatus> = {}): UpdateStatus {
   return {
@@ -98,6 +117,8 @@ const FALLBACK: UpdateChangelog = {
 describe("ChangelogModal (#698)", () => {
   beforeEach(() => {
     fetchUpdateChangelogMock.mockReset();
+    vi.mocked(askAuthorization).mockReset();
+    answer(false);
   });
 
   it("fetches the changelog once on mount", async () => {
@@ -246,6 +267,9 @@ describe("ChangelogModal (#698)", () => {
     const btn = screen.getByTestId("changelog-update");
     expect(btn).toHaveTextContent("Update");
     expect(btn).not.toBeDisabled();
+    await waitFor(() => expect(askAuthorization).toHaveBeenCalled());
+    expect(btn).not.toHaveAttribute("aria-disabled");
+    expect(btn).toHaveAttribute("title", "Update PDO from the app");
     fireEvent.click(btn);
     expect(onRequestUpdate).toHaveBeenCalledTimes(1);
     // Copy stays beside it.
@@ -308,6 +332,78 @@ describe("ChangelogModal (#698)", () => {
     const btn = screen.getByTestId("changelog-update");
     expect(btn).toBeDisabled();
     expect(btn).toHaveAttribute("title", "An update attempt (x) is already running.");
+  });
+
+  it("asks whether the caller may apply an update, and greys Update with the refusal's sentence", async () => {
+    fetchUpdateChangelogMock.mockResolvedValue(NEWER);
+    answer(true);
+    const onRequestUpdate = vi.fn();
+    render(
+      <ChangelogModal update={status()} onClose={() => {}} onOpenVersionSettings={() => {}} onRequestUpdate={onRequestUpdate} />,
+    );
+    await screen.findByTestId("markdown-body");
+    expect(askAuthorization).toHaveBeenCalledWith([{ resource: "update", verb: { action: "apply" } }]);
+    const btn = screen.getByTestId("changelog-update");
+    await waitFor(() => expect(btn).toHaveAttribute("aria-disabled", "true"));
+    // Greyed, not disabled: it keeps the focus and tells why.
+    expect(btn).not.toBeDisabled();
+    expect(btn).not.toHaveAttribute("title");
+    fireEvent.focus(btn);
+    expect(await screen.findByText(WHY)).toBeInTheDocument();
+    fireEvent.click(btn);
+    expect(onRequestUpdate).not.toHaveBeenCalled();
+  });
+
+  it("the refusal wins over « nothing to update », as in Settings", async () => {
+    fetchUpdateChangelogMock.mockResolvedValue(NEWER);
+    answer(true);
+    render(
+      <ChangelogModal
+        update={status({ can_apply: false, apply_blocked_reason: "An update attempt (x) is already running." })}
+        onClose={() => {}}
+        onOpenVersionSettings={() => {}}
+        onRequestUpdate={() => {}}
+      />,
+    );
+    await screen.findByTestId("markdown-body");
+    const btn = screen.getByTestId("changelog-update");
+    await waitFor(() => expect(btn).toHaveAttribute("aria-disabled", "true"));
+    // Greyed with the refusal, not natively disabled with the version state's reason.
+    expect(btn).not.toBeDisabled();
+    expect(btn).not.toHaveAttribute("title");
+  });
+
+  it("asks nothing when the footer offers no Update", async () => {
+    fetchUpdateChangelogMock.mockResolvedValue(NEWER);
+    const { rerender } = render(
+      <ChangelogModal update={status()} onClose={() => {}} onOpenVersionSettings={() => {}} />,
+    );
+    await screen.findByTestId("markdown-body");
+    rerender(
+      <ChangelogModal
+        update={status({ install_method: "unknown" })}
+        onClose={() => {}}
+        onOpenVersionSettings={() => {}}
+        onRequestUpdate={() => {}}
+      />,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(askAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("a failed question refuses nothing: Update follows the version state", async () => {
+    fetchUpdateChangelogMock.mockResolvedValue(NEWER);
+    vi.mocked(askAuthorization).mockRejectedValue(new Error("network down"));
+    const onRequestUpdate = vi.fn();
+    render(
+      <ChangelogModal update={status()} onClose={() => {}} onOpenVersionSettings={() => {}} onRequestUpdate={onRequestUpdate} />,
+    );
+    await screen.findByTestId("markdown-body");
+    await waitFor(() => expect(askAuthorization).toHaveBeenCalled());
+    const btn = screen.getByTestId("changelog-update");
+    expect(btn).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(btn);
+    expect(onRequestUpdate).toHaveBeenCalledTimes(1);
   });
 
   it("copies the command, then reads « Copied » for a moment", async () => {

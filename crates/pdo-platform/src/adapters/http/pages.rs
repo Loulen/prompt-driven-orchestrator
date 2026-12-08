@@ -7,6 +7,7 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::{Extension, Json};
+use pdo_kernel::sent_files::SentFile;
 use pdo_kernel::Actor;
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +31,10 @@ pub(super) struct CreatePageMountRequest {
     /// The Projet the page goes in; none by default.
     #[serde(default)]
     project_id: Option<String>,
+    /// The page's files, from a caller whose disk the daemon does not share
+    /// (a node on a Runner): mounted from the daemon's copy of them.
+    #[serde(default)]
+    files: Option<Vec<SentFile>>,
 }
 
 /// The mount, and the instance's Public URL its links are printed under
@@ -66,6 +71,7 @@ pub(super) async fn mount(
         guide: request.guide,
         hint,
         project_id: request.project_id,
+        files: request.files,
     };
     match platform.mount_page.execute(&actor, command).await {
         Ok(mount) => {

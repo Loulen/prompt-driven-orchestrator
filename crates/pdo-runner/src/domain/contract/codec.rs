@@ -20,10 +20,17 @@ pub mod b64 {
     }
 }
 
-/// A frame body for the extension to carry.
+/// A frame body for the extension to carry, in this build's newest version.
 pub fn to_frame<T: Serialize>(message: &T) -> pdo_extension_api::RunnerFrame {
+    to_frame_in(super::PROTOCOL_VERSION, message)
+}
+
+/// A frame body for the extension to carry, in the version its link settled
+/// on ([`super::OLDEST_PROTOCOL`] before it did): a peer of an older spoken
+/// version reads it.
+pub fn to_frame_in<T: Serialize>(protocol: u32, message: &T) -> pdo_extension_api::RunnerFrame {
     pdo_extension_api::RunnerFrame {
-        protocol: super::PROTOCOL_VERSION,
+        protocol,
         body: serde_json::to_value(message).unwrap_or(serde_json::Value::Null),
     }
 }
@@ -33,11 +40,11 @@ pub fn to_frame<T: Serialize>(message: &T) -> pdo_extension_api::RunnerFrame {
 pub fn from_frame<T: for<'de> Deserialize<'de>>(
     frame: pdo_extension_api::RunnerFrame,
 ) -> Result<T, String> {
-    if frame.protocol != super::PROTOCOL_VERSION {
+    if !super::SPOKEN_PROTOCOLS.contains(&frame.protocol) {
         return Err(format!(
-            "runner frame in protocol {}, this build speaks {}",
+            "runner frame in protocol {}, this build speaks {:?}",
             frame.protocol,
-            super::PROTOCOL_VERSION
+            super::SPOKEN_PROTOCOLS
         ));
     }
     serde_json::from_value(frame.body).map_err(|e| format!("malformed runner frame: {e}"))

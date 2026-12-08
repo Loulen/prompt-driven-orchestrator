@@ -27,6 +27,7 @@ export type * from "./paletteContract";
 export type * from "./pageContract";
 // API 0.22: New Run, opened prefilled by an extension's UI.
 export type * from "./newRunContract";
+export type * from "./runFailureContract";
 // API 0.32: the Start and End markers of a Run, `marker/item` and `marker/detail`.
 export type * from "./markerContract";
 // The canvas inspectors' sections: `node/config`, `pipeline/config`.
@@ -154,6 +155,15 @@ export interface RunNewContext extends LocationContext {
   targetProject: ProjectContext | null;
   /** The Trigger being edited, when the form edits one. */
   trigger: string | null;
+  /**
+   * The harness the Run runs on, as the field Agent names it (API 0.46):
+   * the harness of the profile or combination it names, « Inherit » resolved
+   * through the Projet, the caller's default and the instance, as the daemon
+   * resolves it. `null` when it cannot be told: a profile the form does not
+   * know, an « Inherit » before the form read the profiles and the settings.
+   * A new context at each change of the field.
+   */
+  agent: string | null;
   /**
    * The `data` the section's own extension opened the form with (API 0.22,
    * `NewRunPrefill`); absent otherwise, and for every other extension's
@@ -341,6 +351,7 @@ export interface ActionContexts {
   "run/item/menu": ItemContext<RunEntity>;
   "runs/bulk": SelectionContext;
   "run/toolbar": LocationContext;
+  "run/failure": import("./runFailureContract").RunFailureContext;
   "canvas/node/menu": CanvasItemContext<NodeEntity>;
   "canvas/edge/menu": CanvasItemContext<EdgeEntity>;
   "node/toolbar": ItemContext<NodeEntity>;

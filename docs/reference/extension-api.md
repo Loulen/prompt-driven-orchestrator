@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041)). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046); 0.51 the nodes of each other harness in the Affectation, `AssignmentRequest::harness_nodes`, and the harnesses of a pipeline before its Run exists, `Host::pipeline_harnesses`; 0.53 the model of every agent node, `AssignmentRequest::node_models`, `PipelineHarnesses::node_models`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks
@@ -39,7 +39,7 @@ default, and with no extension the daemon behaves as if none existed.
 | `session_env(launch)` (0.13) | at every launch of a session that makes an agent act or runs a script Node: a Node (the core asks this hook, never `node_env` directly), the Pipeline Manager, the library assistant; the first registered wins a name | `node_env` for a Node, none otherwise |
 | `session_preamble(launch)` (0.13) | at every launch of an agent session; texts follow in registration order | `node_preamble` for a Node, none otherwise |
 | `trigger_suspension(trigger)` (0.8) | at every read of a Trigger and every due tick; the first `Some` wins, a panic suspends nothing | not suspended |
-| `git_env(operation)` | at every network git operation the daemon runs for an Actor: the clone of a repository added by its URL, the fetch of New Run, the clone of a Source de skills, the fetch before a Trigger fires; and before a Trigger's guard runs (its dry-run included); the first registered wins a name | none: the daemon's credentials, a guard as before |
+| `git_env(operation)` | at every network git operation the daemon runs for an Actor: the clone of a repository added by its URL, the fetch of New Run, the clone of a Source de skills, the fetch before a Trigger fires; and before a Trigger's guard runs (its dry-run included); the first registered wins a name; since 0.47 the first `hint` given ends the message of a refusal, variables or not | none: the daemon's credentials, a guard as before |
 | `guard_ended(end)` | once a guard `git_env` was asked about has ended, whatever its end (passed, skipped, failed, timed out); in registration order, a panic is ignored | nothing |
 | `bug_report_destinations(actor)` (0.28) | each time the Bug report window opens, and before a report is sent; in registration order, a panic offers none | none |
 | `receive_bug_report(actor, report)` (0.28) | on a blocking thread, for a report sent to one of its destinations; `Err(reason)` reaches the sender, a panic is a failure | a failure |
@@ -55,6 +55,159 @@ one-click Update of a supervised daemon runs it, and a refusal rolls the Update 
 `authorize` are called, **never** `start` nor `skills`: no data folder, no `Host`, no async runtime
 (the `on_event` thread is started but receives nothing). An extension that refuses for lack of its
 state (its database not open) makes `pdo service install` fail on a fresh install.
+
+## Installed extensions
+
+An extension can also run as its own process, installed while the daemon runs
+(`pdo ext install --file`, or Settings › Extensions › Installed). The `Extension` trait stays
+the same: the **extension kit** (`pdo-extension-kit`) serves it over the channel, so the
+extension's `main` is `pdo_extension_kit::run(extension)`.
+
+The channel is HTTP/JSON over Unix sockets in a private folder of the daemon (Linux and macOS):
+the daemon creates the extension's socket and hands it to the process as descriptor 3, with a
+per-extension secret in `PDO_EXTENSION_SECRET` (sent as `x-pdo-extension-secret`) and the Host's
+socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
+`pdo_extension_api::channel`:
+
+- `GET /_pdo/handshake` answers a `Handshake`: the channel version, the manifest, the UI
+  contributions, the command line and the routes. The daemon judges it (id, contract version)
+  before `POST /_pdo/start` gives the data folder.
+- `/ext/<id>/…` reaches the extension without its prefix, headers and streamed body unchanged
+  (upgrades tunnelled). The Actor the daemon resolved is in `x-pdo-actor` (JSON), the original
+  URI in `x-pdo-original-uri`. A path the extension does not serve answers with the
+  `x-pdo-no-route` marker, which the daemon turns into its `not_found` body. The process being
+  down answers `502 extension_unavailable`.
+- The registry changes while the daemon runs: the `/ws` stream carries `{"type":
+  "extensions_changed"}`, and `GET /ext` lists the extensions as they are then.
+- `GET /installed-extensions`, `POST /installed-extensions` (`{"path"}`),
+  `POST /installed-extensions/{id}/restart` and `DELETE /installed-extensions/{id}` are
+  Operations outside a Project on the Resource `installed_extension` (`create`, `update`,
+  `restart`, `delete`, `purge`), asked to the rights extensions like the core's own. An extension
+  is never refused its own `update`, `restart` or `delete`: it cannot lock its own repair out.
+- The Marketplace adds the Sources d'extensions and the install of what they publish.
+  `GET /extension-sources`, `POST /extension-sources` (`{"repo", "token"?}`; a token makes the
+  Source private), `DELETE /extension-sources/{source}`,
+  `PUT /extension-sources/{source}/token` and `POST /extension-sources/refresh` (or
+  `…/{source}/refresh`), where `{source}` is the Source as one percent-encoded segment
+  (`owner%2Fname`), are Operations outside a Project on the Resource `extension_source`
+  (`create`, `delete`, `update`, `refresh`); reads are open and never return a token. A Source
+  carries `default: true` when the instance listed it as a Source par défaut
+  ([below](#the-sources-par-défaut-of-a-distribution)); removing one is the same `delete`.
+  `GET /marketplace` lists what the readable Sources publish, `GET /marketplace/readme?source=&id=`
+  reads a README, and `POST /marketplace/install` (`{"source", "id", "version", "confirmed"}`) is
+  the `create` of `installed_extension`; without `confirmed` it answers `422
+  confirmation_required` with the `powers` to show: `{lines, warning}`, each line a `group`
+  (`rights`, `does`, `adds`), a `label` of the core, its `origin` (the hooks, or the kind added)
+  and `unknown` for a hook the core cannot describe; every version of `GET /marketplace` and every
+  extension of `GET /installed-extensions` carries the same `powers`, compiled ones included. The command line has the same gestures:
+  `pdo ext source add|list|remove|refresh|token`, `pdo ext available` and
+  `pdo ext install <id> --accept-capabilities`, each with `--json`.
+- A change of version, an update or a roll back, is `POST /marketplace/update` (`{"source", "id",
+  "version", "confirmed"}`), the `update` of `installed_extension` on the extension's id. The
+  response is the extension's view (`200`). A roll back, and any change to an extension whose
+  handshake declares `authorize`, `identify` or `admit`, and a version whose Capabilities show a
+  line the running one does not (each is named), answer `422 consequences_to_confirm` with the
+  `consequences` to show until `confirmed`; a version that fails its checks, its handshake or its
+  start answers `422 update_refused` and the previous version runs. `DELETE
+  /installed-extensions/{id}` asks the same confirmation (`?confirmed=true`) for such an extension.
+  `GET /installed-extensions/{id}/data` says what a purge would delete and `DELETE
+  /installed-extensions/{id}/data` deletes it (`purge` of `installed_extension`): `409
+  extension_installed` while the extension is installed, `404 no_data_kept` when there is none.
+  `pdo ext update <id> [--version <v>] [--yes]`, `pdo ext purge <id> [--yes]` and `pdo ext remove
+  <id> [--yes]` are the same gestures.
+
+- `POST /_pdo/cli` (a `CliRequest`, a `CliReply`): one `pdo ext <id> …`, with its bytes in
+  base64 and its exit code, so a verb works for an installed extension as for a compiled one.
+  The handshake's `cli` is what `pdo ext` lists and the interface shows.
+- The handshake also carries the extension's **skills**, which cannot depend on `start`. The
+  daemon seeds them into the Banque de skills when the process is accepted, like a compiled
+  extension's at boot, and removes them with the extension.
+- `POST /_pdo/call` (an `ExtensionCall`, a `CallReply`): an Appel entre Extensions the extension
+  is the callee of ([below](#the-call-between-extensions)).
+- **The Host, in the other direction**: the extension `POST`s a `HostCall`
+  (`pdo_extension_api::channel::host`) to `/host/call` on the Host's socket with its secret. The
+  daemon runs the method on the Host of the extension **the secret names**: no field of the
+  call says who calls, so an extension cannot act under another's id, and a request without a
+  known secret, or from an extension that is gone, is refused. The kit's `RemoteHost` implements
+  the whole `Host` trait over it, so the methods that return futures, the reads and
+  `live_artifact`'s bytes (base64 on the wire) answer what a compiled extension's Host does.
+  Called while the daemon stops or the extension is removed, a method fails cleanly: `authorize`
+  refuses, the futures answer `503`, the reads answer nothing. `runner_lost` and
+  `runner_place_freed` are not carried: a Runner is provided by a compiled extension only.
+
+### The Sources par défaut of a Distribution
+
+A Distribution declares its Sources par défaut where it composes its `pdo`, next to the
+extensions it compiles: `pdo::Config::with_default_sources`, in the `configure` of
+`pdo::main_with_config` (or on the `Config` given to `pdo::serve`). Each is `owner/name` or the
+https address of an index. Without the call, the Distribution inherits PDO's,
+`pdo::DEFAULT_EXTENSION_SOURCES` (`Loulen/pdo-extensions`); an empty list declares none.
+
+```rust
+fn main() -> std::process::ExitCode {
+    pdo::main_with_config(extensions, |config| {
+        // PDO's Sources par défaut, plus the Distribution's own.
+        config.with_default_sources(
+            pdo::DEFAULT_EXTENSION_SOURCES.iter().copied().chain(["acme/pdo-tools"]),
+        )
+    })
+}
+```
+
+- An instance lists each default once, from the start where its binary first declares it: a fresh
+  instance at its first start, an existing one at the start after the update that brings it. It
+  installs nothing. The instance remembers the defaults it offered
+  (`.pdo/extension-sources/defaults-offered.json`): one its Administrator removed does not come
+  back at a restart nor an update; added again by hand, it is an ordinary Source. A default the
+  Administrator had already added by hand stays theirs, unmarked.
+- A default is read like any Source, when the Sources or the Marketplace are asked for: an
+  unreachable one shows its error and blocks nothing, and the daemon starts without network.
+- A default that is not a Source refuses the start, with its name.
+- `PDO_EXTENSION_DEFAULT_SOURCES` replaces the declared list (`off`: none). It is a seam for the
+  demo daemons (`make demo-daemon`, none unless `DEFAULT_SOURCES=1`), the E2E and the smoke test,
+  not for an instance. The test suite's daemons list none unless they ask for one.
+
+### The hooks on the channel
+
+Every hook of the trait crosses the channel except `runner_provider` and `runner_transport` (a
+Runner is provided by a compiled extension only). The daemon posts the hook's request as JSON to
+`POST /_pdo/hook/<name>` (`pdo_extension_api::channel::Hook::path`) and reads the answer as JSON;
+`on_event` and `guard_ended` answer `204`. The request and answer types are in
+`pdo_extension_api::channel` (`AuthorizeRequest`, `CreateRequest`, `ValidateRequest`,
+`ValidateAnswer`, `EventRequest`, `TextAnswer`, `ActorRequest`, `DisplayAnswer`, `RequestHead`,
+`BugReportRequest`) and the types of the trait that cross it (`Actor`, `Operation`, `Authorization`,
+`Admission`, `NodeLaunch`, `SessionLaunch`, `GitOperation`, `GitEnv`, `GuardEnd`, `TriggerRef`,
+`BugReport`…) read and write both ways. `crates/pdo-extension-api/tests/hook_wire.rs` fixes their
+JSON form.
+
+**Declare the hooks.** The handshake carries `hooks`, the list the extension implements, and the
+daemon sends it those and no other. Put `#[pdo_extension_kit::extension]` on the block:
+
+```rust
+#[pdo_extension_kit::extension]
+impl Extension for Guard {
+    fn manifest(&self) -> Manifest { /* … */ }
+    fn authorize(&self, actor: &Actor, operation: &Operation) -> Authorization { /* … */ }
+}
+```
+
+The attribute writes `Extension::hooks` from the methods of the block (`node_env` also declares
+`session_env`, `node_preamble` also `session_preamble`, since the defaults of the second delegate
+to the first). Without it the extension declares nothing and is sent every hook; the kit says so on
+its standard error when it starts.
+
+**When it fails.** A process that is down, past its deadline, in error or answering nonsense gives
+the neutral answer: `authorize` and `validate_create` refuse, `receive_bug_report` fails, every
+other hook takes the trait's default. A hook it did not declare never refuses. The deadlines are 1 s
+for the hooks of the request path, 2 s for those of a session's launch, `on_event` and `on_create`,
+30 s for `receive_bug_report`; past one, the delay is logged with the extension's id and the
+extension answers neutral for 3 s without being asked. A process that crashes is started again after
+1 s, 2 s, 4 s, 8 s (30 s at most), and stops after 5 crashes in a row, until `Restart`. Restarting
+or removing a down extension is permitted whatever its `authorize` would say.
+
+The form of the channel and why is in
+the draft ADR « Une extension installée tourne dans son propre process », with the measured cost of a
+hook.
 
 ## The Manifest
 
@@ -73,7 +226,7 @@ fn manifest(&self) -> Manifest {
 - `id`: lowercase ASCII letters, digits and `-`, unique among the loaded extensions. It prefixes
   the extension's routes (`/ext/<id>/`), its attributes (`<id>/<key>`), its Ressources
   (`<id>/<kind>`) and its data folder.
-- `api_version`: the version of the API it was compiled against (`requiring_api` to override).
+- `api_version`: the version of the API it was compiled against (`requiring_api` to override). Checked for a compiled extension only; an installed one is judged by the Version de contrat (`CONTRACT_VERSION`, `check_contract`, see [extension-development.md](extension-development.md#the-contract-version)).
 - `resources` (0.8): the Ressources the extension owns, its `ResourceKind::Extension { extension,
   kind }`. Each has a `kind`, a `label` (plural, as the interface shows it), a one-line
   `description` and the names of its `verbs`. The core adds them to the catalogue.
@@ -140,7 +293,7 @@ The core asks `authorize` before it serves these reads (0.8, CORE-5), with the v
 | Read | Operation | Refused |
 | --- | --- | --- |
 | `GET /runs`, `/runs/reapable`, `/runs/costs`, `/runs/{id}/children` | `run` × `read`, targeted, per Run listed | the Run is absent |
-| `GET /disk/health`, and so `pdo disk` (CORE-396) | `instance_settings` × `update`, no target, for the figures; then `run` × `read`, targeted, per Run listed | refused `instance_settings` × `update`: only `level`, `thresholds` and `measured_at` (no `filesystems`, no `runs`); refused `run` × `read`: the Run is absent |
+| `GET /disk/health`, and so `pdo disk` (CORE-396) | `instance_settings` × `update`, no target, for the figures; then `run` × `read`, targeted, per Run listed | refused `instance_settings` × `update`: only `level`, `thresholds` and `measured_at` (no `filesystems`, no `runs`, no `runners`); refused `run` × `read`: the Run is absent |
 | any `GET /runs/{id}…` (detail, events, nodes, artifacts, diff, review comments, a node's pane…) | `run` × `read` on `{id}` | `403` `operation_refused` |
 | `/ws` | `run` × `read`, per Run a message is about (its events, `run_forgotten`, `operation_applied` on it or its nodes, its creation included), per connection (answer kept 5 s) | the message is not sent to that connection; a `trigger_fired` is sent without its `run_id` |
 | `GET /projects` | `project` × `read`, per Projet | the Projet is absent |
@@ -338,11 +491,15 @@ core's mechanisms (amendment #34):
 - `run_names(run_id)` (0.37): how people name the Run and its Nodes, `RunNames { name, nodes }`:
   `name` is its display name (its `name`, else its Pipeline's name), `nodes` the name of every
   Node its pipeline names, by Node id (the `node_defs` of `GET /runs/<id>`; a Node without a name
-  is absent, show its id). `None` for a Run the core does not know, an archived Run and a
-  forgotten one: show the ids then. Synchronous and quick, from memory: the core loads the names
-  from the Résumés de Run before it serves and keeps them at each start, renaming and archiving of
-  a Run, before the event is announced. It asks no Actor: hiding a Run's name from who may not
-  read it (`run` × `read`) is the extension's job. A command line (`pdo ext <id> …`) names the Runs
+  is absent, show its id). An archived Run is named too (0.48), though `GET /runs` no longer lists
+  it: an extension names a Run it reads about long after its end. `None` only for a Run the core
+  does not know and a forgotten one: show the ids then. Synchronous and quick, from memory: the
+  core loads the names from the Résumés de Run before it serves and keeps them at each start,
+  renaming and archiving of a Run, before the event is announced; a forgotten Run's names are
+  dropped. The memory this holds is one entry per Run of the log, under 1 KiB each, measured on
+  the largest entry of a real instance (ADR-0125). It
+  asks no Actor: hiding a Run's name from who may not read it (`run` × `read`) is the extension's
+  job. A command line (`pdo ext <id> …`) names the Runs
   so, without the core's HTTP.
 - `run_worktree(run_id)` (0.38): where the files of the Run are, `RunWorktree { path, branch,
   present }`: `path` the absolute folder of the worktree of its primary repository (the one its
@@ -358,6 +515,27 @@ core's mechanisms (amendment #34):
   folder is gone from disk. It asks no Actor: whether the Actor
   may read the Run (`run` × `read`) is the extension's job. An extension that shows or edits a
   Run's files finds them so, without knowing the core's layout.
+- `pipeline_harnesses(actor, HarnessesQuery)` (0.51): the harnesses a Run would launch, read
+  before it exists, for a preview (a refusal shown before New Run is sent, a dry run of the
+  Affectation). `HarnessesQuery { pipeline_id, project_id, harness, agent_choice }` names the
+  pipeline of the library and the choices of the creation, as `POST /runs` takes them
+  (`agent_choice` is a `RunAgentChoice`, `{"mode": "profile", "profile_id"}` or `{"mode":
+  "custom", "harness", "model"?, "effort"?}`). The core resolves them for `actor` as it resolves
+  the Run `actor` creates so: each agent node over its own Agent and the harness it pins, then the
+  Run's choice, the Projet's, the Défaut of `actor`, the instance's, the agentic profiles read
+  where they are named. The answer, `PipelineHarnesses { harness, harnesses, harness_nodes, node_models }`,
+  is what the Affectation of that Run would carry (`AssignmentRequest`, see
+  [Runners](#runners-041)). Nothing is created and no provider is asked. It refuses what `actor`
+  may not see: `pipeline` × `read` (as `GET /pipelines/<id>` asks it, in no Projet), then `project` × `read` on the Projet it
+  names; a refusal that conceals answers `404`, as an unknown pipeline or Projet does, another
+  `403` with its sentence (`HarnessesUnread { status, message }`; `400` without a pipeline, `500`
+  for a pipeline that does not parse). An id that is not a plain name of the library (`../x`) is
+  unknown. Name the Projet: a creation that names none infers it from its repository, a preview
+  has no repository; a Projet that no longer exists is unknown (`404`), where a creation launches
+  in no Projet. `HarnessesQuery` reads back from its wire form, for a route that previews. Reads the pipeline and the settings: await it from a route or a task. By default and
+  with the `NeutralHost`, `503`. An extension that names the node a Runner cannot carry reads it
+  so, without reading the pipeline's file or its schema. The core's test extension answers it at
+  `POST /ext/test/pipeline-harnesses`.
 - `public_url()` (0.40): the instance's Public URL, the address at which people open this PDO,
   to write absolute links into the app (`format!("{url}/{}", run_link(id))`). An origin with its
   scheme, `http(s)://host[:port]`, without a trailing `/`. The core resolves it as for the agents
@@ -417,10 +595,41 @@ core's mechanisms (amendment #34):
 - `write_to_node(actor, NodeWrite)` (0.23): type a text into the session of a Node that waits
   for a person, on behalf of `actor`, and submit it ([Answering a Node](#answering-a-node-023)).
 
+- `call_extension(actor, callee, name, payload)` (0.53): call another extension by name
+  ([The call between extensions](#the-call-between-extensions)).
+
 `NeutralHost` allows everything, publishes nothing, answers the core's catalogue alone, creates no
 Run (`503`), names no Projet, knows no Run's Projet, signals nothing, sees nobody on a Run, knows no cost and holds no
 Session hébergée (`503`), writes into no Node (`503`) and keeps no history of the Runs (`503`): the host of `ExtensionContext::new`, and
 a stand-in in an extension's tests.
+
+## The call between extensions
+
+*Unreleased, API 0.53.* An extension that needs another **by name** asks the Host, which relays:
+`host.call_extension(&actor, "callee", "name", json!({ … })).await` answers the callee's JSON, or a
+`CallRefused`. The two never talk directly, and the caller does not know whether the callee is
+compiled or installed.
+
+The callee implements `Extension::on_call(&ExtensionCall) -> Result<Value, CallRefused>`:
+`call.name` is what is asked, `call.payload` its JSON, `call.actor` on whose behalf, and
+`call.caller` **the id of the extension that calls**, which the core names (the caller's own id
+for a compiled extension, the one its channel's secret names for an installed one), never a
+field the caller states. `on_call` runs on a blocking thread and may take its time; by default it
+answers `unknown_call`.
+
+A call that has no answer is refused with a typed `CallRefused { status, reason, message }`:
+
+| Cause | Status | `reason` |
+|---|---|---|
+| no extension with that id (never installed, or removed meanwhile) | `404` | `extension_absent` |
+| the callee does not know `name` | `404` | `unknown_call` |
+| the callee panicked, its process is down or answered nonsense | `502` | `call_failed` |
+| a host that relays nothing (`NeutralHost`, a daemon stopping) | `503` | `unavailable` |
+| a refusal of the callee's own | its own | its own |
+
+The call is not an Operation: the callee decides what it lets a caller do, with `call.caller` and
+`call.actor` in hand. Never call it from a hook: it waits for the callee. The additive change
+needs no change of an existing extension.
 
 ## Admission of a request
 
@@ -1055,8 +1264,23 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
 - **`Extension::runner_provider`** answers a `RunnerProvider`, asked once when the daemon wires its
   contexts; the first registered extension that provides one answers for all.
   - `assign(&AssignmentRequest) -> Assignment`: where a Run runs, `Embedded` or
-    `Runner(RunnerId)`. The request carries the Run, its Projet, who starts it, whether it is
-    sandboxed and, on a relaunch, the Runner that was lost (`relaunch_of`). Asked once per Run,
+    `Runner(RunnerId)`, or since 0.46 nowhere yet (`Wait`) or nowhere (`Refused`), see
+    [below](#a-run-that-waits-a-run-refused-046). The request carries the Run, its Projet, who starts it, whether it is
+    sandboxed, since 0.46 the harness it runs on (`harness`: the one its Agent names, an inherited
+    choice resolved through the Projet, the default of whoever starts it and the instance, as a
+    free node of the Run resolves it), since 0.47 every harness its nodes can launch
+    (`harnesses`: `harness` first, then each other one an agent node of its pipeline resolves to,
+    its own Agent or the harness it pins, once each, in name order; a Runner that lacks one would
+    interrupt that node at its launch; the Pipeline Manager, started on demand, resolves its own),
+    since 0.51 the nodes that run on each harness but `harness` (`harness_nodes`: harness →
+    `[PipelineNode { id, name? }]`, in pipeline order, `name` absent when the pipeline gives none;
+    the nodes to name in a refusal), the harness and model of every agent node (`node_models`:
+    `[NodeModel { node: PipelineNode, harness, model }]`, in pipeline order, the nodes on `harness`
+    included; `model` is the one the core resolves at the node's launch, from its own Agent or
+    pin, the Run's, the Projet's, the Défaut of whoever starts it and the instance's; it is
+    `None`, serialized as `"model": null`, when no tier names one; a node on another harness
+    keeps its own model) and, on a relaunch, the Runner that was lost (`relaunch_of`).
+    `Host::pipeline_harnesses` reads the same fields before the Run exists. Asked once per Run,
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
     `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
@@ -1077,19 +1301,32 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
   its extensions; with none answering, it refuses to start. Only `manifest` is called there
   besides. The core reads `--root <dir>` (where Runs are cloned, `~/.pdo/runner` by default),
-  `--name <name>` and `--reconnect-ms <ms>`; every argument reaches the extension. When the link
-  closes (`FrameSink::closed`), `runner_transport` is asked again until a link opens or
-  `--reconnect-ms` runs out (10 minutes by default); the sessions keep running meanwhile, and are
+  `--name <name>`, `--reconnect-ms <ms>` and `--transcript-ms <ms>` (how often the transcript of
+  each live node is relayed to the daemon, 2 seconds by default); every argument reaches the
+  extension. It reads the Runner's Dépôts de référence too: `--reference on|off` (on by default),
+  `--reference-max-size <size>` (`10G` by default; `K`, `M`, `G`, `T` are powers of 1024) and
+  `--reference-max-age <duration>` (`7d` by default; `s`, `m`, `h`, `d`).
+  `RunnerModeArgs::reference_repos()` reads them as the core does, defaults included, into a
+  `ReferenceRepos { enabled, max_bytes, max_age }`, or the refusal naming the argument it cannot
+  read: use it to show the setting in the Runner's card. When the link closes
+  (`FrameSink::closed`), `runner_transport` is asked again until a link opens or `--reconnect-ms`
+  runs out (10 minutes by default); the sessions keep running meanwhile, and are
   ended when the process stops. Hand the frames you receive from a thread of your own.
 - **What a Runner sends is not trusted with the daemon's disk.** The daemon writes the files a
   Runner ships only under the Run's artifacts and its transcripts, never through a symbolic link.
 - **`RunnerFrame { protocol, body }`** is what travels. The extension carries it as it is (one
   JSON line per frame, for instance) and never reads `body`: both ends are the core's, and the
   core resends what must arrive (a node end, a completion) until the other end acknowledges it.
+  While a node runs, its transcript travels too, in compressed pieces, at most one per
+  `--transcript-ms` and per node: count it in the link's traffic. A Runner and a daemon of
+  different builds agree at the opening on what both speak; an older one relays nothing.
   `FrameLink::send` must not block for long; answer `Err(LinkDown)` when the link is down. The
   core never calls it from a worker of the daemon's tokio runtime while it waits for the reply
   on the same thread: a `send` that hands the frame to a task of that runtime (a writer task fed
   by a channel) is safe.
+  `protocol` is the version of the runner contract the link settled on at its opening: this
+  core speaks 3 and 2, so a `pdo runner` of the previous version still links (and does without
+  what 3 adds: the purge of the caches there and the disk report).
 - **`Host::runner_lost(&RunnerId, detail)`**: the Runner is gone (its machine, its process). Every
   live node of the Runs on it is interrupted with the reason code `runner_lost`, and each of its
   Runs records the loss (`run_assigned` with `lost`); nothing is relaunched by itself, and the next
@@ -1103,12 +1340,47 @@ What a Run on a provided Runner does differently:
 
 - **Its branch is pushed.** The daemon pushes `pdo/run-<id>` to the `origin` of the Run's
   repository; the Runner clones it (and the secondary repositories at their pins) under its root
-  and pushes again after every node. The credentials are those `git_env` gives the Run's creator
-  (`clone` for the clones, `fetch` for the push and the fetch), and travel to the Runner.
+  and pushes again after every node. Each repository is cloned through the Runner's **Dépôt de
+  référence** of its `origin`: a bare repository under `<root>/.reference/`, created by the
+  first Run, then updated by an incremental fetch, from which the clone is made locally. The
+  access to the `origin` is checked with the Run's credentials first: refused, nothing is served
+  and the clone fails as before. The Runner removes those unused for longer than
+  `--reference-max-age` and the least recently used past `--reference-max-size`; `--reference off`
+  clones every Run straight from its `origin` and removes what it kept. The credentials are those
+  `git_env` gives the Run's creator (`clone` for the clones, `fetch` for the push and the fetch),
+  and travel to the Runner.
+- **It is prepared after its creation.** Its creation answers as soon as `assign` named the
+  Runner: the Run is **preparing** (status `preparing`, `run_preparing` event, `preparation:
+  {runner, runner_name, phase}` in `POST /runs`, `GET /runs` and `GET /runs/{id}`, phase `cloning`
+  then `provisioning`) while its branch is pushed and the Runner clones and provisions it; nothing
+  of it starts meanwhile. Then `run_assigned` makes it `running` and its first nodes start. A clone
+  that fails fails the Run (`run_failed` with the cause) and the provider is told to `forget` it;
+  `GET /runs/{id}` then keeps `preparation_failure: {runner, runner_name, phase, cause, remedy?,
+  code?}`, its cause and remedy apart (`code` `git_credentials_refused` for a refused clone), which
+  the Run's failure banner shows and hands to the `run/failure` actions;
+  stopping it ends it `halted` and the Runner frees its place; a restart of the daemon resumes the
+  preparation on the same Runner. `pdo run create --wait-prepared` waits for the end of it.
+- **A refused clone fails the Run by name (0.47).** When the remote refuses those credentials (the
+  clone of the Run's repository or of a secondary one, the push of its branch), the Run fails with
+  the sentence of a [refused Affectation](#a-run-that-waits-a-run-refused-046), its reason naming
+  whose credentials which host refused while doing what (« The Run is refused: the daemon's git
+  credentials were refused for git.example.com while cloning the secondary repository
+  https://git.example.com/acme/lib.git. … »), its remedy the `hint` of `git_env`, else the core's
+  own. `pdo run create --wait-prepared` exits `5` with it; the provider is told to `forget` the
+  Run. The same sentence fails a waiting Run whose clone is refused when it leaves the queue.
 - **The daemon keeps a mirror.** Its own worktree of the Run, moved to the pushed branch after each
   node: the review, the diffs and the reads work as for any Run. The outputs and the `claude`
   transcript of a node come back with its end, so validation, the inspector and the cost read the
-  daemon's disk as before.
+  daemon's disk as before. While a node runs, the files of its `live/` folder are relayed at each
+  beat of the Runner (what changed only, written whole into the mirror), so its live artifacts
+  read there too.
+- **The files a command names travel with it.** `pdo page mount` sends the page's folder and `pdo
+  ext <id>` the files its arguments name (50 MB per command at most): the daemon mounts its own
+  copy of the page, and runs the extension's command line in a copy of the caller's working
+  directory holding those files, an absolute argument moved there. An extension reads a path it
+  is handed as it always did. Only whole arguments naming a regular file are sent (not
+  `--flag=path`), and a file the command writes under its working directory lands in that copy,
+  removed once it answered.
 - **The agent's API is relayed.** `pdo runner` serves the daemon's API on its loopback and hands
   it to the sessions as `PDO_DAEMON_URL`; each call goes through the link and is answered by the
   daemon's router (identification, admission and authorization unchanged), exit codes included.
@@ -1116,9 +1388,57 @@ What a Run on a provided Runner does differently:
   the link is back.
 - **The terminal is relayed.** The browser's terminal of such a session is attached on the Runner
   and piped through the link; the pilot and the spectators are still decided by the daemon.
+- **Its build caches are purged there.** At the end of the Run, and on `purge_caches`, the Runner
+  removes the caches of its clone (directories with a valid `CACHEDIR.TAG`), as the daemon does
+  for its mirror. A Runner of protocol 2, lost or unreachable leaves its purge undone: the daemon's
+  log says so, and `purge_caches` answers it under `runner` (`done: false`, `reason`).
+- **Its disk is reported.** With its heartbeat, the Runner sends the filesystem that holds its
+  root and the footprint of each clone (measured every `--disk-measure-ms`, 5 minutes by
+  default, and after a purge): `GET /disk/health` and `pdo disk` show it per Runner, and its
+  level counts in the global one.
+- **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
+  sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 
 Sessions outside a Run (a Session hébergée, the library assistant, the support agent) always run
 in the daemon.
+
+### A Run that waits, a Run refused (0.46)
+
+`assign` has two more answers, for a provider that knows when its Runners are full or when none
+of them can carry a Run. A provider that never gives them behaves as before; one that matches
+`Assignment` exhaustively adds the two arms.
+
+- **`Assignment::Wait`**: every Runner that could carry the Run is full or away. At its creation
+  the Run is created (its journal, its branch in the daemon's repository, its mirror worktree, its
+  `run_waiting_for_runner` event) and **waits**: status `waiting_for_runner`, nothing of it starts,
+  no node, no Pipeline Manager. Reserve nothing for it. The Run waits as long as it takes (no
+  timeout), through a restart of the daemon, and stopping it (`cancel_run`) ends it `halted`
+  without starting anything. `POST /runs` (its `201`), `GET /runs` and `GET /runs/{id}` give its
+  place in the queue, `queue_rank` (`1` for the next to leave it), and `pdo run create` says it
+  waits. A Run stopped while it waited never had a Runner: it cannot be reopened in place
+  (`409`, `GET /runs` and `GET /runs/{id}` give `never_had_a_runner: true`); Retry all asks
+  again. A Run that left the queue started then: `GET /runs` and `GET /runs/{id}` give that
+  moment, `left_queue_at`, its `started_at` staying its creation.
+- **`Host::runner_place_freed()`**: a place on one of your Runners may have freed (a Run ended,
+  a Runner connected). The core asks again for the Affectation of the waiting Runs, oldest first
+  (`AssignmentRequest::waiting` set), up to the first one that still waits: the next ones wait
+  behind it. One that gets a Runner leaves the queue (`run_assigned`; its branch pushed and cloned
+  there, provisioned as at a creation) and starts as its creation would have; one on the embedded
+  Runner starts there. Cheap and idempotent: call it whenever in doubt. The daemon walks the
+  queue once at its start, and after each Run that starts waiting, too. A new Run is asked
+  directly at its creation (`waiting` unset): to keep a Run you made wait ahead of it, answer
+  `Wait` to new Runs while some of yours still wait.
+- **`Assignment::Refused(AssignmentRefusal { code, reason, remedy })`**: no Runner can carry the
+  Run. At its creation the Run is **not created**, nothing is pushed: `POST /runs` answers `409`
+  `{"error": "The Run is refused: <reason>. <remedy>", "code": "run_refused", "refusal": {"code",
+  "reason", "remedy"}}` (no second full stop when `reason` ends with one), `pdo run create` exits
+  `5` with that same sentence, and a Trigger's
+  fire is recorded `refused` with your `reason` and `remedy` (its view says « Last fire refused »).
+  `code` is yours, stable, for a program to branch on; `reason` and `remedy` are read by people.
+  A waiting Run refused when asked again fails with the `error` sentence.
+- A sandboxed Run stays on the embedded Runner whatever the answer, as before. On a relaunch
+  after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
+  stays interrupted and can be relaunched again later.
 
 ## The credentials of a git operation of the daemon
 
@@ -1153,6 +1473,11 @@ it). The clone captures its Actor's environment with the request: it runs in the
   the operation with « The credentials provided for <Actor> (<label>) were refused for <host> »,
   git's words after it; the daemon's own credentials are not tried. Without any, it reads « The
   daemon's git credentials were refused for <host> ». The Actor is its display name.
+- **The hint says what to do (0.47).** `GitEnv::hint` is the sentence that ends that message:
+  « … were refused for <host>: <git's words>. <hint> ». It is read whether or not the extension
+  gives variables, so a refusal of the daemon's own credentials can say, for instance, where to
+  store a token. The first extension, in registration order, that gives a non-blank one wins;
+  without any, the message ends with git's words, as before.
 
 With no extension answering, git runs with the daemon's credentials as before. The update of PDO
 and the `docker pull` of the sandbox image never ask: they are the instance's.

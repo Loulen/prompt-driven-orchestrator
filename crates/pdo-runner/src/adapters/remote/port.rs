@@ -214,6 +214,8 @@ impl Runner for RemoteRunner {
     }
 
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()> {
+        // The resumed session writes its transcript again: relayed anew.
+        self.state().transcripts_ended.remove(&command.key);
         self.seed(&command.key.run_id, &command.working_dir)?;
         let translated = self.translate_resume(command)?;
         self.request(
@@ -249,7 +251,9 @@ impl Runner for RemoteRunner {
                 },
             );
         }
-        self.state().runs.remove(run_id);
+        let mut state = self.state();
+        state.runs.remove(run_id);
+        state.relayed.retain(|key, _| key.run_id != run_id);
     }
 
     fn unacknowledged(&self) -> Vec<Sequenced> {

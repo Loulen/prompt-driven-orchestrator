@@ -50,6 +50,16 @@ impl RemoteRunner {
             FromRunner::TerminalClosed { stream } => {
                 self.state().streams.remove(&stream);
             }
+            FromRunner::TranscriptDelta(delta) => match self.mirror_transcript_delta(&delta) {
+                Ok(Some(length)) => {
+                    self.send(&ToRunner::TranscriptLength(length));
+                }
+                Ok(None) => {}
+                Err(e) => warn!(
+                    "runner `{}`: {}: transcript delta left out: {e:#}",
+                    self.name, delta.key
+                ),
+            },
         }
     }
 
@@ -65,6 +75,15 @@ impl RemoteRunner {
             RunnerEvent::Heartbeat => self.state().probes.beat(Instant::now()),
             RunnerEvent::SessionsProbe { sessions } => {
                 self.state().probes.report(sessions.clone(), Instant::now());
+            }
+            RunnerEvent::LiveArtifacts {
+                key,
+                files,
+                removed,
+            } => self.mirror_live(key, files, removed),
+            RunnerEvent::DiskReport(report) => {
+                self.state().disk =
+                    Some((report.clone(), pdo_kernel::clock::now_iso(), Instant::now()));
             }
             RunnerEvent::TerminalOutput { .. }
             | RunnerEvent::TokenUsage { .. }

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::run_list::{daemon_get, refusal_message};
 use crate::domain::run_summary::working_nodes;
-use crate::domain::state::{NodeStatus, RunState, RunStatus};
+use crate::domain::state::{NodeStatus, RunPreparation, RunState, RunStatus};
 
 /// Exit code of `pdo run status` when the daemon knows no Run by that id.
 pub const EXIT_RUN_NOT_FOUND: u8 = 4;
@@ -39,6 +39,14 @@ pub struct RunStatusLine {
     pub cost_usd: Option<f64>,
     /// `cost_usd` is a lower bound: a model had no price.
     pub cost_partial: bool,
+    /// A Run en préparation (CORE-441): the Runner it is prepared on and
+    /// its phase.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preparation: Option<RunPreparation>,
+    /// Why a Run that ended non-green ended so: a failed preparation says the
+    /// cause of the clone there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_reason: Option<String>,
 }
 
 impl RunStatusLine {
@@ -65,11 +73,17 @@ impl RunStatusLine {
             children_active,
             cost_usd: cost.map(|cost| cost.usd),
             cost_partial: cost.is_some_and(|cost| cost.partial),
+            preparation: run.affectation.preparation.clone(),
+            failure_reason: run
+                .failure_reason
+                .clone()
+                .filter(|_| run.status == RunStatus::Failed),
         }
     }
 
-    /// `<id> <status> · nodes <done>/<total> done[, <n> running][, <n>
-    /// awaiting_user][, <n> failed] · children <n> active · $<cost>`.
+    /// `<id> <status>[ on <Runner> · <phase>] · nodes <done>/<total> done[,
+    /// <n> running][, <n> awaiting_user][, <n> failed] · children <n> active
+    /// · $<cost>[ · <why it failed>]`.
     pub fn line(&self) -> String {
         let mut nodes = format!("nodes {}/{} done", self.nodes_done, self.nodes_total);
         for (n, what) in [
@@ -86,11 +100,23 @@ impl RunStatusLine {
             Some(usd) if self.cost_partial => format!("${usd:.2} (lower bound)"),
             Some(usd) => format!("${usd:.2}"),
         };
+        let status = match &self.preparation {
+            Some(p) => format!(
+                "{} on {} · {}",
+                status_word(&self.status),
+                p.runner_name,
+                p.phase.word()
+            ),
+            None => status_word(&self.status),
+        };
+        let why = self
+            .failure_reason
+            .as_deref()
+            .map(|reason| format!(" · {reason}"))
+            .unwrap_or_default();
         format!(
-            "{} {} · {nodes} · children {} active · {cost}",
-            self.run_id,
-            status_word(&self.status),
-            self.children_active,
+            "{} {status} · {nodes} · children {} active · {cost}{why}",
+            self.run_id, self.children_active,
         )
     }
 }
@@ -276,6 +302,41 @@ mod tests {
         assert_eq!(
             RunStatusLine::of(&run, 3).line(),
             "r1 running · nodes 0/2 done, 1 running, 1 failed · children 3 active · $12.00"
+        );
+    }
+
+    #[test]
+    fn a_run_in_preparation_names_its_runner_and_its_phase() {
+        let mut preparing = run("preparing", &[("a", None), ("b", None)], None);
+        preparing.affectation.preparation = Some(RunPreparation {
+            runner: "r1".into(),
+            runner_name: "Box 1".into(),
+            phase: crate::domain::state::PreparationPhase::Cloning,
+        });
+        let status = RunStatusLine::of(&preparing, 0);
+        assert_eq!(
+            status.line(),
+            "r1 preparing on Box 1 · cloning · nodes 0/2 done · children 0 active · $—"
+        );
+        let json = serde_json::to_value(&status).unwrap();
+        assert_eq!(json["status"], "preparing");
+        assert_eq!(json["preparation"]["runner_name"], "Box 1");
+        assert_eq!(json["preparation"]["phase"], "cloning");
+    }
+
+    #[test]
+    fn a_failed_run_says_why() {
+        let mut failed = run("failed", &[("a", None)], None);
+        failed.failure_reason = Some("the Runner `Box 1` could not take the Run: gone".into());
+        let status = RunStatusLine::of(&failed, 0);
+        assert_eq!(
+            status.line(),
+            "r1 failed · nodes 0/1 done · children 0 active · $— · the Runner `Box 1` could \
+             not take the Run: gone"
+        );
+        assert_eq!(
+            serde_json::to_value(&status).unwrap()["failure_reason"],
+            "the Runner `Box 1` could not take the Run: gone"
         );
     }
 

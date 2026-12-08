@@ -16,6 +16,7 @@ export function prefillOf(intent: OpenIntent): NewRunPrefill | null {
  *
  * - `run` — a plain New Run; with `prefill`, opened prefilled by an extension
  *   (API 0.22, `NewRunPrefill`). An empty prefill opens it as the core's button does.
+ *   With `pipelineId` (the core's « Start again », CORE-442), that Pipeline is chosen.
  * - `new-trigger` — Trigger mode, blank, POSTs a new trigger.
  * - `edit-trigger` — Trigger mode bound to `trigger`; submitting PATCHes it (#162).
  *
@@ -23,7 +24,7 @@ export function prefillOf(intent: OpenIntent): NewRunPrefill | null {
  * is a real fire (`POST /triggers/{id}/fire`), not a prefilled modal.
  */
 export type OpenIntent =
-  | { kind: "run"; prefill?: NewRunPrefill }
+  | { kind: "run"; prefill?: NewRunPrefill; pipelineId?: string }
   | { kind: "new-trigger" }
   | { kind: "edit-trigger"; trigger: Trigger };
 

@@ -19,7 +19,7 @@ impl Extensions {
     /// The actor the first extension that names it gives; `None` when none
     /// does.
     pub(super) fn identified(&self, request: &RequestParts) -> Option<Actor> {
-        for r in &self.registry.registered {
+        for r in self.registry.snapshot().iter() {
             match catch_unwind(AssertUnwindSafe(|| r.extension.identify(request))) {
                 Ok(Some(actor)) => return Some(actor),
                 Ok(None) => {}
@@ -35,7 +35,7 @@ impl Extensions {
     /// What the extensions make of a request none of them identified: the
     /// first that does not admit it wins; a panic refuses.
     pub(super) fn admission(&self, request: &RequestParts) -> Admission {
-        for r in &self.registry.registered {
+        for r in self.registry.snapshot().iter() {
             match catch_unwind(AssertUnwindSafe(|| r.extension.admit(request))) {
                 Ok(Admission::Admit) => {}
                 Ok(refusal) => return refusal,
@@ -56,7 +56,7 @@ impl Extensions {
     /// The first display name an extension gives `actor`; a panic is
     /// ignored.
     pub(super) fn display(&self, actor: &Actor) -> Option<ActorDisplay> {
-        self.registry.registered.iter().find_map(|r| {
+        self.registry.snapshot().iter().find_map(|r| {
             catch_unwind(AssertUnwindSafe(|| r.extension.display_name(actor))).unwrap_or_else(
                 |_| {
                     tracing::warn!(

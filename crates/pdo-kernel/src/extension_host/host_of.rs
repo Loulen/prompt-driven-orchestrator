@@ -6,9 +6,10 @@ use std::sync::Weak;
 use std::sync::Arc;
 
 use pdo_extension_api::{
-    ActorDisplay, Attributes, Authorization, EntityRef, ExtensionData, ExtensionEvent, Host,
-    HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
-    NodeNotWritten, NodeWrite, NodeWriting, OpenSession, OperationApplied, Presence, PublicUrlRead,
+    ActorDisplay, Attributes, Authorization, CallRefused, EntityRef, ExtensionCalling,
+    ExtensionData, ExtensionEvent, HarnessesQuery, HarnessesUnread, Host, HostedConfig,
+    HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite,
+    NodeWriting, OpenSession, OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead,
     Resource, RunCostRead, RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated,
     RunPeriod, RunSteeringRead, RunWorktree, RunsRead,
 };
@@ -181,6 +182,20 @@ impl Host for ExtensionHostOf {
             .and_then(|views| views.run_worktree(run_id))
     }
 
+    fn pipeline_harnesses(&self, actor: &Actor, query: HarnessesQuery) -> PipelineHarnessesRead {
+        let views = self
+            .registry
+            .upgrade()
+            .and_then(|registry| registry.run_views.get().cloned());
+        match views {
+            Some(views) => views.pipeline_harnesses(actor.clone(), query),
+            None => HarnessesUnread::unavailable(
+                "the daemon resolves no pipeline yet (starting or stopping)",
+            )
+            .into_read(),
+        }
+    }
+
     fn runs(&self, actor: &Actor, period: RunPeriod) -> RunsRead {
         match self.history() {
             Some(history) => history.runs(actor, period),
@@ -312,11 +327,28 @@ impl Host for ExtensionHostOf {
         }
     }
 
+    fn call_extension(
+        &self,
+        actor: &Actor,
+        callee: &str,
+        name: &str,
+        payload: serde_json::Value,
+    ) -> ExtensionCalling {
+        match self.extensions() {
+            Some(extensions) => {
+                super::call::relay(&extensions, &self.id, actor, callee, name, payload)
+            }
+            None => Box::pin(std::future::ready(Err(CallRefused::unavailable(
+                "the daemon is stopping",
+            )))),
+        }
+    }
+
     fn runner_lost(&self, runner: &pdo_extension_api::RunnerId, detail: &str) {
         let losses = self
             .registry
             .upgrade()
-            .and_then(|registry| registry.runner_losses.get().cloned());
+            .and_then(|registry| registry.runner_signals.get().cloned());
         match losses {
             Some(losses) => losses.lost(runner, detail),
             None => tracing::warn!(
@@ -324,6 +356,18 @@ impl Host for ExtensionHostOf {
                  wired its Runs: nothing to interrupt",
                 self.id
             ),
+        }
+    }
+
+    fn runner_place_freed(&self) {
+        let signals = self
+            .registry
+            .upgrade()
+            .and_then(|registry| registry.runner_signals.get().cloned());
+        // Before the daemon wired its Runs, nothing waits yet: its start
+        // walks the waiting Runs anyway.
+        if let Some(signals) = signals {
+            signals.place_freed();
         }
     }
 }

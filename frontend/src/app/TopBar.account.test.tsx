@@ -1,6 +1,6 @@
 /**
  * `topbar/account` (0.8): the extensions' components at the far right of the
- * top bar, after Settings; nothing without a contribution.
+ * top bar, after the Dark mode and Settings; nothing without a contribution.
  */
 
 import { act, render, screen } from "@testing-library/react";
@@ -52,13 +52,15 @@ afterEach(() => {
 });
 
 describe("the topbar/account location", () => {
-  it("renders the component after Settings", async () => {
+  it("renders the component after Settings and the Dark mode", async () => {
     serve([{ location: "topbar/account", id: "me", label: "Me", type: "decoration", component: "Avatar" }]);
     render(<TopBar onOpenSettings={() => {}} onOpenStats={() => {}} />);
     const avatar = await screen.findByTestId("avatar");
     expect(avatar.textContent).toBe("topbar/account:no item");
     const settings = screen.getByTestId("open-settings");
     expect(settings.compareDocumentPosition(avatar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const darkMode = screen.getByTestId("dark-mode-toggle");
+    expect(darkMode.compareDocumentPosition(avatar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("renders nothing without a contribution", async () => {

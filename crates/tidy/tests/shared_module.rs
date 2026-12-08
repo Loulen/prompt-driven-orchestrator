@@ -1,7 +1,8 @@
-//! The version of the front's shared module `@pdo/extension-ui` (ADR-0081,
-//! amendment #32) is the version of `pdo-extension-api`, whose major it is: a
-//! bundle built against another major is not loaded. Read from the text of the
-//! API's `Cargo.toml`, so the check never compiles the API.
+//! The front's shared module `@pdo/extension-ui` (ADR-0081, amendment #32):
+//! its version is the version of `pdo-extension-api`, its major the major of
+//! the Version de contrat (`CONTRACT_MAJOR`): a bundle built against another
+//! major is not loaded. Read from the text of the API's `Cargo.toml` and
+//! `contract.rs`, so the check never compiles the API.
 
 fn read(relative: &str) -> String {
     let path = tidy::workspace_root().join(relative);
@@ -36,10 +37,15 @@ fn package_version(manifest: &str) -> Option<String> {
 }
 
 #[test]
-fn the_front_s_shared_module_is_versioned_with_the_api() {
+fn the_front_s_shared_module_follows_the_api_version_and_the_contract_major() {
     let version = package_version(&read("crates/pdo-extension-api/Cargo.toml"))
         .expect("crates/pdo-extension-api/Cargo.toml declares its own version");
-    let major = version.split('.').next().unwrap();
+    let contract = read("crates/pdo-extension-api/src/contract.rs");
+    let major = contract
+        .lines()
+        .find_map(|l| l.strip_prefix("pub const CONTRACT_MAJOR: u32 = "))
+        .and_then(|rest| rest.strip_suffix(';'))
+        .expect("contract.rs declares `pub const CONTRACT_MAJOR: u32 = N;`");
     let front = read("frontend/src/shared/extensions/uiModuleVersion.ts");
     for line in [
         format!("export const UI_MODULE_VERSION = \"{version}\";"),

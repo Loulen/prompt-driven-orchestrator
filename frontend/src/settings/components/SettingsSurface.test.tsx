@@ -2574,7 +2574,9 @@ describe("SettingsSurface — full-window shell, categories, sections (#690)", (
       "Sandbox & worktrees",
       "Projects",
       "Telemetry",
+      "System",
       "Diagnostics",
+      "Extensions",
     ]);
     expect(screen.getByTestId("settings-category-general")).toHaveAttribute(
       "aria-selected",
@@ -2640,7 +2642,7 @@ describe("SettingsSurface — full-window shell, categories, sections (#690)", (
     );
     fireEvent.keyDown(rail, { key: "ArrowUp" });
     fireEvent.keyDown(rail, { key: "ArrowUp" });
-    expect(screen.getByTestId("settings-category-diagnostics")).toHaveAttribute(
+    expect(screen.getByTestId("settings-category-extensions")).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -4051,7 +4053,7 @@ describe("SettingsSurface — the `settings/page` location (extensions' pages)",
     resetPages();
   });
 
-  it("keeps the core's categories when no extension contributes", async () => {
+  it("lists Extensions after the core's categories even when no extension contributes", async () => {
     resetExtensions();
     render(<SettingsSurface open onClose={() => {}} />);
     expect(await railLabels()).toEqual([
@@ -4062,7 +4064,9 @@ describe("SettingsSurface — the `settings/page` location (extensions' pages)",
       "Sandbox & worktrees",
       "Projects",
       "Telemetry",
+      "System",
       "Diagnostics",
+      "Extensions",
     ]);
   });
 
@@ -4079,6 +4083,7 @@ describe("SettingsSurface — the `settings/page` location (extensions' pages)",
         "Sandbox & worktrees",
         "Projects",
         "Telemetry",
+        "System",
         "Diagnostics",
         "Extensions",
         "Demo settings",

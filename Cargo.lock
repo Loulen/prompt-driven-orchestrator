@@ -2119,7 +2119,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-daemon"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2129,8 +2129,13 @@ dependencies = [
  "clap",
  "filetime",
  "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "libc",
  "mime_guess",
  "pdo-extension-api",
+ "pdo-extension-kit",
  "pdo-harness",
  "pdo-kernel",
  "pdo-pipeline",
@@ -2168,9 +2173,10 @@ dependencies = [
 
 [[package]]
 name = "pdo-extension-api"
-version = "0.45.0"
+version = "0.55.0"
 dependencies = [
  "axum",
+ "base64",
  "serde",
  "serde_json",
  "tokio",
@@ -2178,8 +2184,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdo-extension-kit"
+version = "0.55.0"
+dependencies = [
+ "axum",
+ "base64",
+ "pdo-extension-api",
+ "pdo-extension-macros",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower-service",
+]
+
+[[package]]
+name = "pdo-extension-macros"
+version = "0.55.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
+]
+
+[[package]]
 name = "pdo-harness"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "aho-corasick",
  "filetime",
@@ -2196,8 +2225,9 @@ dependencies = [
 
 [[package]]
 name = "pdo-kernel"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
+ "base64",
  "chrono",
  "form_urlencoded",
  "pdo-extension-api",
@@ -2211,7 +2241,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-pipeline"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2248,7 +2278,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-platform"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2274,7 +2304,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-review"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2305,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-run"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2327,7 +2357,6 @@ dependencies = [
  "percent-encoding",
  "pretty_assertions",
  "reqwest",
- "rustix",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -2345,7 +2374,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-runner"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2359,6 +2388,7 @@ dependencies = [
  "pdo-workspace",
  "portable-pty",
  "pretty_assertions",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -2369,7 +2399,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-sandbox"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2391,7 +2421,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-session"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2416,7 +2446,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-settings"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2449,7 +2479,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-skill"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2474,7 +2504,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-stats"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2503,7 +2533,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-telemetry"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -2529,7 +2559,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-trigger"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2562,7 +2592,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-workspace"
-version = "2.106.0"
+version = "2.122.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3884,7 +3914,7 @@ dependencies = [
 
 [[package]]
 name = "tidy"
-version = "2.106.0"
+version = "2.122.0"
 
 [[package]]
 name = "tinystr"

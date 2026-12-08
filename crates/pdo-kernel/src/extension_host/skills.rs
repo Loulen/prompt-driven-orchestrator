@@ -17,7 +17,7 @@ impl Extensions {
     /// Each extension's skills, in registration order.
     pub(super) fn provided_skills(&self) -> Vec<ProvidedSkills> {
         self.registry
-            .registered
+            .snapshot()
             .iter()
             .filter_map(
                 // An empty list is kept: the seed removes what the extension

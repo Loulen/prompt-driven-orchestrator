@@ -1,4 +1,5 @@
-//! What the registry drives a provided Runner by, and how it reaches one.
+//! What the registry drives a provided Runner by, how it reaches one, and
+//! what a Run's provided Runner knows of it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -6,8 +7,8 @@ use std::sync::Arc;
 use pdo_extension_api::RunnerId;
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 
-use crate::application::{BoxFuture, Runner};
-use crate::domain::contract::Sequenced;
+use crate::application::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
+use crate::domain::contract::{ConversationQuery, RunPrepared, Sequenced};
 
 /// A Runner an extension provides, as the registry drives it: the [`Runner`]
 /// port, plus what only a Runner outside the daemon has — a cloned workspace
@@ -41,6 +42,10 @@ pub trait ProvidedRunner: Runner {
     /// Where the Run is cloned, once it is.
     fn workspace_root(&self, run_id: &str) -> Option<PathBuf>;
 
+    /// How the Run's last clone there went (its duration, what it did with
+    /// the Dépôt de référence), once the daemon saw it.
+    fn prepared(&self, run_id: &str) -> Option<RunPrepared>;
+
     /// Apply a completion the Runner relayed (an agent's `pdo complete`):
     /// its outputs written into the mirror, its call answered by the daemon's
     /// API, the answer relayed back. The HTTP status of the answer.
@@ -66,6 +71,30 @@ pub trait ProvidedRunner: Runner {
     /// branch (the daemon's mirror was reset to it), and its secondary
     /// repositories (`(repository, snapshot, sha)`, daemon paths).
     fn take_over(
+        &self,
+        run_id: &str,
+        daemon_root: &Path,
+        secondaries: &[(PathBuf, PathBuf, String)],
+    ) -> anyhow::Result<()>;
+
+    /// Purge the *Caches de build* of a Run's cloned workspace there. Never
+    /// fails: a purge the Runner cannot do (protocol 2, lost, unreachable, a
+    /// failure there) is [`RunnerPurge::not_done`] with its reason.
+    fn purge_caches(&self, run_id: &str) -> RunnerPurge;
+
+    /// The last *Santé du disque* it reported with its heartbeat.
+    fn disk(&self) -> ProvidedDisk;
+
+    /// Where the Runner keeps the conversation `query` names (its paths the
+    /// daemon's, translated on the way): its path there, `None` when none is
+    /// written there; `Err` when the Runner could not be asked.
+    fn conversation(&self, query: &ConversationQuery) -> anyhow::Result<Option<PathBuf>>;
+
+    /// Take a Run that waited for a place (API 0.46): its branch, cut in the
+    /// daemon's mirror at its creation, pushed, then cloned there as
+    /// [`take_over`](Self::take_over) clones it. A failure after the push
+    /// leaves the branch for [`unpush_run`](Self::unpush_run).
+    fn take_waiting(
         &self,
         run_id: &str,
         daemon_root: &Path,
@@ -101,4 +130,28 @@ pub fn refused_by_runner(error: &anyhow::Error) -> bool {
 /// How the registry reaches a provided Runner it was told the name of.
 pub trait RunnerConnector: Send + Sync {
     fn connect(&self, id: &RunnerId) -> Arc<dyn ProvidedRunner>;
+}
+
+/// What a Run's provided Runner knows of it.
+impl super::RunnerRegistry {
+    /// Where a Run is cloned on its provided Runner.
+    pub fn workspace_root(&self, run_id: &str) -> Option<PathBuf> {
+        self.provided_for(run_id)?.workspace_root(run_id)
+    }
+
+    /// How a Run's last clone on its provided Runner went.
+    pub fn prepared(&self, run_id: &str) -> Option<RunPrepared> {
+        self.provided_for(run_id)?.prepared(run_id)
+    }
+
+    /// Where the provided Runner of the Run `query` names keeps that
+    /// conversation (CORE-401): `None` when the Run is on the embedded
+    /// Runner, whose conversations are on the daemon's disk; else the
+    /// Runner's answer ([`ProvidedRunner::conversation`]).
+    pub fn conversation_on_runner(
+        &self,
+        query: &ConversationQuery,
+    ) -> Option<anyhow::Result<Option<PathBuf>>> {
+        Some(self.provided_for(&query.run_id)?.conversation(query))
+    }
 }

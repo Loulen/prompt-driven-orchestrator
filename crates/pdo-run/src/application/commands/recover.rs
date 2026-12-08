@@ -126,6 +126,48 @@ fn conversation_on_disk(
     }
 }
 
+/// What the provided Runner of the Run says about the conversation a
+/// re-attach would resume (CORE-401): it stayed on that Runner's disk, the
+/// daemon's mirror only gets it at the node's end. `None` when the Run is on
+/// the embedded Runner.
+async fn conversation_on_runner(
+    state: &Runs,
+    events: &[event::Event],
+    run_state: &state::RunState,
+    node_id: &str,
+    iter: i64,
+) -> Option<crate::domain::recovery::Conversation> {
+    use crate::application::node::transcript::{lookup, TranscriptSource};
+    use crate::domain::recovery::Conversation;
+    let run_id = &run_state.run_id;
+    state.runners().provided_for(run_id)?;
+    let run_dir = crate::application::paths::run_dir(state, run_state);
+    let wanted = match lookup(events, run_state, &run_dir, node_id, iter) {
+        Ok(wanted) => wanted,
+        Err(TranscriptSource::NotWritten { .. }) => return Some(Conversation::Missing),
+        Err(_) => return Some(Conversation::Unknown),
+    };
+    let query = pdo_runner::domain::contract::ConversationQuery {
+        run_id: run_id.clone(),
+        harness: wanted.harness,
+        working_dir: wanted.working_dir,
+        claude_root: wanted.claude_root,
+        session_id: wanted.session_id,
+    };
+    let runners = state.runners().clone();
+    let answer = tokio::task::spawn_blocking(move || runners.conversation_on_runner(&query))
+        .await
+        .ok()??;
+    Some(match answer {
+        Ok(Some(_)) => Conversation::OnDisk,
+        Ok(None) => Conversation::Missing,
+        Err(e) => {
+            warn!("recover_node: the Runner of run {run_id} could not say where {node_id} iter {iter}'s conversation is: {e:#}");
+            Conversation::UntoldByRunner
+        }
+    })
+}
+
 /// The restart's own answer, plus the mechanism that ran and, for a fallback a
 /// resuming harness did not ask for, why. A refusal is forwarded untouched.
 async fn with_recovery(
@@ -242,8 +284,14 @@ pub(super) async fn recover_node(
             &message,
         );
     }
+    // CORE-401: a node of a Run on a provided Runner still connected resumes
+    // its conversation there, if that Runner has one.
     let conversation = if lost_runner {
         crate::domain::recovery::Conversation::OnLostRunner
+    } else if let Some(on_runner) =
+        conversation_on_runner(&state, &events, &run_state, &node_id, iter).await
+    {
+        on_runner
     } else {
         conversation_on_disk(&state, &events, &run_state, &node_id, iter)
     };

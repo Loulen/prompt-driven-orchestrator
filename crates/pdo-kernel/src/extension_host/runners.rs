@@ -1,7 +1,8 @@
 //! The Runners an extension provides (API 0.41): the provider the core asks
 //! for the Affectation of every Run, and the port through which an
 //! extension's [`Host::runner_lost`](pdo_extension_api::Host::runner_lost)
-//! reaches the Runs.
+//! and [`Host::runner_place_freed`](pdo_extension_api::Host::runner_place_freed)
+//! (API 0.46) reach the Runs.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
@@ -10,17 +11,20 @@ use pdo_extension_api::{RunnerId, RunnerProvider};
 
 use super::Extensions;
 
-/// What learns that a provided Runner is lost (a port: the run context in
-/// the daemon).
-pub trait RunnerLosses: Send + Sync {
+/// What learns what a provider signals about its Runners (a port: the run
+/// context in the daemon).
+pub trait RunnerSignals: Send + Sync {
+    /// A provided Runner is lost.
     fn lost(&self, runner: &RunnerId, detail: &str);
+    /// A place on a provided Runner may have freed.
+    fn place_freed(&self);
 }
 
 impl Extensions {
     /// The Runner provider of the first registered extension that has one.
     /// A panicking extension provides none.
     pub(super) fn first_runner_provider(&self) -> Option<Arc<dyn RunnerProvider>> {
-        for r in &self.registry.registered {
+        for r in self.registry.snapshot().iter() {
             match catch_unwind(AssertUnwindSafe(|| r.extension.runner_provider())) {
                 Ok(Some(provider)) => {
                     tracing::info!("extension `{}` provides the Runners", r.manifest.id);
@@ -36,11 +40,13 @@ impl Extensions {
         None
     }
 
-    /// Plug in what learns that a Runner is lost, once the daemon wired its
-    /// contexts. Until then a `Host::runner_lost` is only logged.
-    pub fn serve_runner_losses(&self, losses: Arc<dyn RunnerLosses>) {
-        if self.registry.runner_losses.set(losses).is_err() {
-            tracing::warn!("the Runner losses were plugged twice; the second is ignored");
+    /// Plug in what learns that a Runner is lost or that a place freed, once
+    /// the daemon wired its contexts. Until then a `Host::runner_lost` is
+    /// only logged, a `Host::runner_place_freed` ignored (the daemon walks
+    /// the waiting Runs at its start anyway).
+    pub fn serve_runner_signals(&self, losses: Arc<dyn RunnerSignals>) {
+        if self.registry.runner_signals.set(losses).is_err() {
+            tracing::warn!("the Runner signals were plugged twice; the second is ignored");
         }
     }
 }
@@ -92,9 +98,12 @@ mod tests {
 
     #[derive(Default)]
     struct Losses(Mutex<Vec<String>>);
-    impl RunnerLosses for Losses {
+    impl RunnerSignals for Losses {
         fn lost(&self, runner: &RunnerId, detail: &str) {
             self.0.lock().unwrap().push(format!("{runner}: {detail}"));
+        }
+        fn place_freed(&self) {
+            self.0.lock().unwrap().push("a place freed".into());
         }
     }
 
@@ -117,8 +126,19 @@ mod tests {
         let host = extensions.host_of("a");
         host.runner_lost(&RunnerId::new("r1"), "before the daemon wired its contexts");
         let losses = Arc::new(Losses::default());
-        extensions.serve_runner_losses(losses.clone());
+        extensions.serve_runner_signals(losses.clone());
         host.runner_lost(&RunnerId::new("r1"), "its process died");
         assert_eq!(*losses.0.lock().unwrap(), vec!["r1: its process died"]);
+    }
+
+    #[test]
+    fn a_place_freed_reaches_the_runs_once_plugged() {
+        let extensions = Extensions::register(vec![Box::new(Providing("a"))]).unwrap();
+        let host = extensions.host_of("a");
+        host.runner_place_freed();
+        let signals = Arc::new(Losses::default());
+        extensions.serve_runner_signals(signals.clone());
+        host.runner_place_freed();
+        assert_eq!(*signals.0.lock().unwrap(), vec!["a place freed"]);
     }
 }

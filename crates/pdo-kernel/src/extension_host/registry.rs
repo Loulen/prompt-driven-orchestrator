@@ -1,12 +1,13 @@
 //! The registered extensions and the services the daemon plugs into them,
 //! shared by the extension host and each extension's `Host`.
 
-use std::sync::{Arc, OnceLock};
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock, RwLock};
 
 use pdo_extension_api::{Extension, Manifest};
 
 use super::{
-    HostedSessions, NodeWrites, PublicUrls, RunCreator, RunHistory, RunViews, RunnerLosses,
+    HostedSessions, NodeWrites, PublicUrls, RunCreator, RunHistory, RunViews, RunnerSignals,
 };
 use crate::attributes::AttributeStore;
 use crate::delivery::Delivery;
@@ -23,7 +24,14 @@ pub(super) struct Registered {
 /// The registered extensions and the services the daemon plugs in.
 #[derive(Default)]
 pub(super) struct Registry {
-    pub(super) registered: Vec<Registered>,
+    /// The registered extensions, in registration order. Changes while the
+    /// daemon runs (an extension installed or removed): read it through
+    /// [`Registry::snapshot`], never hold the lock across a call into an
+    /// extension.
+    registered: RwLock<Arc<Vec<Arc<Registered>>>>,
+    /// Where each extension's data folder is, once the host started: what an
+    /// extension added later is started with.
+    pub(super) data_root: OnceLock<PathBuf>,
     pub(super) attributes: OnceLock<Arc<dyn AttributeStore>>,
     pub(super) bus: OnceLock<Arc<dyn EventBus>>,
     /// What creates a Run for `Host::create_run`, once the daemon wired
@@ -50,5 +58,33 @@ pub(super) struct Registry {
     pub(super) public_url: OnceLock<Arc<dyn PublicUrls>>,
     /// What learns that a provided Runner is lost, for `Host::runner_lost`
     /// (API 0.41), once the daemon wired its contexts.
-    pub(super) runner_losses: OnceLock<Arc<dyn RunnerLosses>>,
+    pub(super) runner_signals: OnceLock<Arc<dyn RunnerSignals>>,
+}
+
+impl Registry {
+    pub(super) fn new(registered: Vec<Registered>) -> Self {
+        Self {
+            registered: RwLock::new(Arc::new(registered.into_iter().map(Arc::new).collect())),
+            ..Self::default()
+        }
+    }
+
+    /// The extensions registered now, in registration order. A cheap copy:
+    /// what is added or removed afterwards is not in it.
+    pub(super) fn snapshot(&self) -> Arc<Vec<Arc<Registered>>> {
+        self.registered
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Replace the list with `change` applied to a copy of it, under the
+    /// write lock: two changes never lose each other.
+    pub(super) fn change<T>(&self, change: impl FnOnce(&mut Vec<Arc<Registered>>) -> T) -> T {
+        let mut guard = self.registered.write().unwrap_or_else(|e| e.into_inner());
+        let mut next = Vec::clone(&guard);
+        let out = change(&mut next);
+        *guard = Arc::new(next);
+        out
+    }
 }

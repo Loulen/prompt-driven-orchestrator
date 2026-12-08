@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
+use pdo_kernel::sent_files::{self, SentFile};
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
 use super::page_journal::{journal, PageMountLock, SessionClaim};
@@ -26,6 +27,10 @@ pub struct MountPageCommand {
     /// The Projet the page goes in, when the caller names one; an agent's
     /// page is always in the Projet of its Run.
     pub project_id: Option<String>,
+    /// The page's files, sent by a caller whose disk the daemon does not
+    /// share: kept on the daemon's side and mounted there, in place of
+    /// `directory` (theirs).
+    pub files: Option<Vec<SentFile>>,
 }
 
 /// Why the page was not mounted.
@@ -78,7 +83,7 @@ impl MountPage {
     pub async fn execute(
         &self,
         actor: &Actor,
-        command: MountPageCommand,
+        mut command: MountPageCommand,
     ) -> Result<PageMount, MountPageError> {
         let session = SessionClaim::of(actor);
         let (owner, project_id) = match &session {
@@ -105,9 +110,50 @@ impl MountPage {
         }
 
         validate_name(&command.name).map_err(MountPageError::Invalid)?;
+        let sent = match command.files.take() {
+            Some(files) => {
+                let total = sent_files::total(&files);
+                if total > sent_files::MAX_SENT_BYTES {
+                    let what = format!("the page `{}`", command.name);
+                    return Err(MountPageError::Invalid(MountError::Invalid(
+                        sent_files::too_large(&what, total),
+                    )));
+                }
+                // Up to 50 MB written to the disk: off the runtime's workers.
+                let (store, name) = (self.files.clone(), command.name.clone());
+                let stored = tokio::task::spawn_blocking(move || store.store_sent(&name, &files))
+                    .await
+                    .map_err(|e| {
+                        MountPageError::Invalid(MountError::Invalid(format!(
+                            "cannot keep the page sent: {e}"
+                        )))
+                    })?;
+                Some(stored.map_err(MountPageError::Invalid)?)
+            }
+            None => None,
+        };
+        let mounted = self
+            .mount(command, session, owner, project_id, sent.clone())
+            .await;
+        if let (Err(_), Some(sent)) = (&mounted, &sent) {
+            self.files.discard_sent(sent);
+        }
+        mounted
+    }
+
+    /// The mount of `command`, its directory the copy `sent` when its files
+    /// were sent.
+    async fn mount(
+        &self,
+        command: MountPageCommand,
+        session: Option<SessionClaim>,
+        owner: Option<Actor>,
+        project_id: Option<String>,
+        sent: Option<PathBuf>,
+    ) -> Result<PageMount, MountPageError> {
         let directory = self
             .files
-            .canonical_directory(&command.directory)
+            .canonical_directory(sent.as_deref().unwrap_or(&command.directory))
             .map_err(MountPageError::Invalid)?;
         check_mountable(&directory).map_err(MountPageError::Invalid)?;
         let guide = match &command.guide {

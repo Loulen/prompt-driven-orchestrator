@@ -21,10 +21,11 @@ test("writing bumps the workspace, the API, its dependency and the shared module
   assert.match(after["Cargo.toml"], /^pdo-extension-api = \{ path = "crates\/pdo-extension-api", version = "1\.2\.3" \}$/m);
   const ui = after["frontend/src/shared/extensions/uiModuleVersion.ts"];
   assert.match(ui, /^export const UI_MODULE_VERSION = "1\.2\.3";$/m);
-  assert.match(ui, /^export const UI_MODULE_MAJOR = 1;$/m);
+  // The shared module's major is the contract's: a release does not move it.
+  assert.equal(ui.match(/^export const UI_MODULE_MAJOR = (\d+);$/m)[1], before["frontend/src/shared/extensions/uiModuleVersion.ts"].match(/^export const UI_MODULE_MAJOR = (\d+);$/m)[1]);
   // Nothing else moves: only the version lines differ.
   const changed = (file) => before[file].split("\n").filter((line, i) => line !== after[file].split("\n")[i]).length;
-  assert.deepEqual(VERSION_FILES.map(changed), [2, 1, 2]);
+  assert.deepEqual(VERSION_FILES.map(changed), [2, 1, 1]);
 });
 
 test("a file missing its version line is refused, never written half", () => {

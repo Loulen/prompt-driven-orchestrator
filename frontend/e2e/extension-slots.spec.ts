@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupRuns, runMultipart, E2E_TARGET_REPO } from "./helpers";
+import { UI_MODULE_MAJOR } from "../src/shared/extensions/uiModuleVersion";
 
 // Stage 5 (ADR-0080) — #931, #29: the UI locations (Emplacements d'UI) in a real
 // browser, against the real embedded front.
@@ -66,6 +67,7 @@ const ACTION_LOCATIONS = [
   "run/item/menu",
   "runs/bulk",
   "run/toolbar",
+  "run/failure",
   "canvas/node/menu",
   "canvas/edge/menu",
   "node/toolbar",
@@ -186,7 +188,7 @@ async function playTestExtension(page: Page, reactMajor = REACT_MAJOR) {
   const bundle = await fs.readFile(BUNDLE_PATH, "utf8");
   let bundleRequests = 0;
   await page.route("**/ext", (route) => route.fulfill({ json: declaration(reactMajor) }));
-  await page.route("**/ext/test/ui.js", (route) => {
+  await page.route("**/ext/test/ui.js*", (route) => {
     bundleRequests += 1;
     return route.fulfill({ body: bundle, contentType: "text/javascript" });
   });
@@ -571,7 +573,10 @@ test("a bundle built for another React major is not loaded, and a banner says so
   // The rest of the UI works.
   await page.getByTestId("open-settings").click();
   await expect(page.getByTestId("settings-surface")).toBeVisible();
-  await expect(page.getByTestId("settings-category-extensions")).toHaveCount(0);
+  // Settings › Extensions is always there (Installed, Sources), and carries no
+  // panel of the extension that did not load.
+  await page.getByTestId("settings-category-extensions").click();
+  await expect(page.getByText("settings panel of the extension")).toHaveCount(0);
 });
 
 /** `GET /ext` for A and B of `test_extension/hosted.rs`, B with `panels` sections. */
@@ -585,7 +590,7 @@ function hostedDeclaration(panels: number, withB = true) {
     version: "0.0.0",
     ui: {
       ...bundle("a"),
-      ui_module_major: 0,
+      ui_module_major: UI_MODULE_MAJOR,
       contributions: [{ location: "topbar/end", id: "host", label: "Host A", type: "page", component: "HostPage" }],
       commands: [],
       locations: [
@@ -617,8 +622,8 @@ async function playHosted(page: Page, declaration: unknown[]) {
   const hostA = await fs.readFile(HOST_A_PATH, "utf8");
   const contributorB = await fs.readFile(CONTRIBUTOR_B_PATH, "utf8");
   await page.route("**/ext", (route) => route.fulfill({ json: declaration }));
-  await page.route("**/ext/a/ui.js", (route) => route.fulfill({ body: hostA, contentType: "text/javascript" }));
-  await page.route("**/ext/b/ui.js", (route) =>
+  await page.route("**/ext/a/ui.js*", (route) => route.fulfill({ body: hostA, contentType: "text/javascript" }));
+  await page.route("**/ext/b/ui.js*", (route) =>
     route.fulfill({ body: contributorB, contentType: "text/javascript" }),
   );
 }

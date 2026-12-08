@@ -136,7 +136,9 @@
 //!   <id>` signs a browser in as that Actor; `PeopleMarks`, at
 //!   `run/item/people`, stacks the avatars of the Presences of the row's Run.
 //! - **`Host::run_merge_state`** (`run_view.rs`): `GET /ext/test/runs/<id>/
-//!   merge` and `pdo ext test merge <id>` answer the État de fusion of a Run.
+//!   merge` and `pdo ext test merge <id>` answer the État de fusion of a Run;
+//!   `pdo ext test names <id>` the names of a Run, as `Host::run_names`
+//!   answers them (archived Runs included, API 0.48).
 //! - **`Host::open_session`** and the other gestures of the Sessions
 //!   hébergées (API 0.19, `sessions.rs`): `POST /ext/test/sessions` opens one
 //!   on behalf of the caller, `GET` lists or reads them, `DELETE
@@ -165,10 +167,11 @@
 //!   /ext/test/public-url` and `pdo ext test public-url` answer the
 //!   instance's Public URL, read again at each call.
 //! - [`SecondTestExtension`] (`test2`): a second extension with a section at
-//!   `project/edit`, a tab at `session/detail` and a global action of
-//!   `palette` ranked 1, so two extensions share a location, and its group
-//!   comes before the test extension's in the command field although it is
-//!   registered after it.
+//!   `project/edit` and one at `run/new`, a tab at `session/detail` and a
+//!   global action of `palette` ranked 1, so two extensions share a location,
+//!   and its group comes before the test extension's in the command field
+//!   although it is registered after it. It has no page, and declares its own
+//!   icon (`/ext/test2/icon.svg`, API 0.54) unless built without it.
 //!
 //! Its peers of `interop.rs` run their own mutations through the [`Host`] the
 //! core hands them (amendment #34): the test extension sees their Operations
@@ -278,6 +281,7 @@ pub const ACTION_LOCATIONS: &[UiLocation] = &[
     UiLocation::RunItemMenu,
     UiLocation::RunsBulk,
     UiLocation::RunToolbar,
+    UiLocation::RunFailure,
     UiLocation::CanvasNodeMenu,
     UiLocation::CanvasEdgeMenu,
     UiLocation::NodeToolbar,
@@ -663,6 +667,9 @@ impl TestExtension {
     }
 }
 
+/// `#[extension]`: the installed build (`examples/test_extension.rs`) declares
+/// exactly the hooks this block overrides.
+#[pdo_extension_kit::extension]
 impl Extension for TestExtension {
     fn manifest(&self) -> Manifest {
         let manifest = Manifest::new(ID, "Test extension", VERSION).with_resource(note());
@@ -1139,7 +1146,9 @@ impl Extension for TestExtension {
     /// <code>` exits with it; each writes the Actor on stderr.
     /// `merge <run-id>` writes the Run's État de fusion as
     /// `Host::run_merge_state` reads it (JSON, `null` for a Run the core does
-    /// not know). `public-url` writes the instance's Public URL (API 0.40).
+    /// not know). `names <run-id>` writes the Run's names as
+    /// `Host::run_names` reads them (JSON, `null` for a Run the core does not
+    /// know or forgot). `public-url` writes the instance's Public URL (API 0.40).
     /// `panic` panics; `history …` reads the history of the Runs through the
     /// Host (`history.rs`); anything else exits `2`.
     fn run_cli(&self, invocation: &CliInvocation) -> CliOutput {
@@ -1155,6 +1164,19 @@ impl Extension for TestExtension {
                 CliOutput::success(format!("{}\n", words.join(" "))).with_stderr(actor)
             }
             ["cat"] => CliOutput::success(invocation.stdin.clone()).with_stderr(actor),
+            // A file the command names, read where the daemon finds it.
+            ["read", path] => {
+                let path = match &invocation.cwd {
+                    Some(cwd) => cwd.join(path),
+                    None => std::path::PathBuf::from(path),
+                };
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => CliOutput::success(format!("{}\n{text}", path.display())),
+                    Err(e) => {
+                        CliOutput::failure(1, format!("cannot read {}: {e}\n", path.display()))
+                    }
+                }
+            }
             ["exit", code] => match code.parse() {
                 Ok(code) => CliOutput::failure(code, actor),
                 Err(_) => CliOutput::failure(2, format!("`{code}` is not an exit code\n")),
@@ -1169,6 +1191,13 @@ impl Extension for TestExtension {
                         serde_json::to_string_pretty(&merge).unwrap_or_default()
                     ))
                 }
+                None => CliOutput::failure(1, "the test extension has no Host yet\n"),
+            },
+            ["names", run_id] => match self.control.creation.host() {
+                Some(host) => CliOutput::success(format!(
+                    "{}\n",
+                    serde_json::to_string_pretty(&host.run_names(run_id)).unwrap_or_default()
+                )),
                 None => CliOutput::failure(1, "the test extension has no Host yet\n"),
             },
             ["public-url"] => public_url::cli(&self.control.creation),
@@ -1221,16 +1250,33 @@ impl Extension for TestExtension {
 }
 
 /// A second test extension (`test2`): one section at `project/edit`, so the
-/// location lists two extensions' sections, in registration order, and one
-/// tab at `session/detail` (API 0.19), so the detail of a Session hébergée the
-/// test extension composes shows another extension's tab; one global action
-/// of `palette` ranked 1 (API 0.20), so its group comes before the test
-/// extension's (ranked 2) although it is registered after it.
-pub struct SecondTestExtension;
+/// location lists two extensions' sections, in registration order, and one at
+/// `run/new`; one tab at `session/detail` (API 0.19), so the detail of a
+/// Session hébergée the test extension composes shows another extension's
+/// tab; one global action of `palette` ranked 1 (API 0.20), so its group comes
+/// before the test extension's (ranked 2) although it is registered after it.
+///
+/// It contributes no page: its sections show the icon it declares itself
+/// (API 0.54), served at `/ext/test2/icon.svg`; built [`without_icon`], they
+/// show the first letter of its name.
+///
+/// [`without_icon`]: SecondTestExtension::without_icon
+pub struct SecondTestExtension {
+    icon: bool,
+}
+
+impl Default for SecondTestExtension {
+    fn default() -> Self {
+        Self { icon: true }
+    }
+}
 
 impl SecondTestExtension {
     /// The id of its global action's command (`palette`, 0.20).
     pub const ACTION: &'static str = "test2.hello";
+
+    /// Where it serves the icon it declares.
+    pub const ICON: &'static str = "/ext/test2/icon.svg";
 
     /// Its bundle: one section, naming the Projet it edits; one tab, naming
     /// the session it details; the function of its global action.
@@ -1239,6 +1285,10 @@ export function SecondSection({ entity }) {
   return React.createElement("p", { "data-testid": "test2-section" },
     `Second extension · ${entity?.name || "(unnamed)"}`);
 }
+export function SecondRunSection() {
+  return React.createElement("p", { "data-testid": "test2-run-section" },
+    "Second extension · new run");
+}
 export function SessionTab({ entity, context }) {
   const session = context.session;
   return React.createElement("p", { "data-testid": "test2-session-tab" },
@@ -1246,6 +1296,14 @@ export function SessionTab({ entity, context }) {
 }
 export function hello() {}
 "#;
+
+    /// Its icon: a circle and a dot, distinct from the test extension's.
+    const SVG: &'static str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7.5" cy="7.5" r="5.5"/><circle cx="7.5" cy="7.5" r="1.5" fill="currentColor"/></svg>"#;
+
+    /// The same extension declaring no icon of its own.
+    pub fn without_icon() -> Self {
+        Self { icon: false }
+    }
 
     fn hello() -> UiCommand {
         UiCommand::new(Self::ACTION, "Second hello", "hello")
@@ -1260,33 +1318,48 @@ impl Extension for SecondTestExtension {
     fn routes(&self) -> Option<pdo::extension_api::axum::Router> {
         use pdo::extension_api::axum::http::header;
         use pdo::extension_api::axum::routing::get;
-        Some(pdo::extension_api::axum::Router::new().route(
-            "/ui.js",
-            get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], Self::BUNDLE) }),
-        ))
+        Some(
+            pdo::extension_api::axum::Router::new()
+                .route(
+                    "/ui.js",
+                    get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], Self::BUNDLE) }),
+                )
+                .route(
+                    "/icon.svg",
+                    get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], Self::SVG) }),
+                ),
+        )
     }
 
     fn ui(&self) -> Option<UiContributions> {
-        Some(
-            UiContributions::bundle(format!("/ext/{SECOND_ID}/ui.js"), REACT_MAJOR)
-                .contribute(UiContribution::section(
-                    UiLocation::ProjectEdit,
-                    "rights",
-                    "Rights",
-                    "SecondSection",
-                ))
-                .contribute(UiContribution::tab(
-                    UiLocation::SessionDetail,
-                    "session",
-                    "Second",
-                    "SessionTab",
-                ))
-                .contribute(
-                    UiContribution::action(UiLocation::Palette, "hello", &Self::hello())
-                        .with_rank(1),
-                )
-                .command(Self::hello()),
-        )
+        let ui = UiContributions::bundle(format!("/ext/{SECOND_ID}/ui.js"), REACT_MAJOR)
+            .contribute(UiContribution::section(
+                UiLocation::ProjectEdit,
+                "rights",
+                "Rights",
+                "SecondSection",
+            ))
+            .contribute(UiContribution::section(
+                UiLocation::RunNew,
+                "second-run-section",
+                "Second",
+                "SecondRunSection",
+            ))
+            .contribute(UiContribution::tab(
+                UiLocation::SessionDetail,
+                "session",
+                "Second",
+                "SessionTab",
+            ))
+            .contribute(
+                UiContribution::action(UiLocation::Palette, "hello", &Self::hello()).with_rank(1),
+            )
+            .command(Self::hello());
+        Some(if self.icon {
+            ui.with_icon(Self::ICON)
+        } else {
+            ui
+        })
     }
 }
 

@@ -8,10 +8,13 @@ import {
   Workflow,
 } from "lucide-react";
 import {
+  Button,
   EmptyState,
   IconButton,
   StatusIcon,
 } from "../../../shared/ui/kit";
+import TmuxTerminal from "../../../session/components/TmuxTerminal";
+import { useChatTerminal } from "./useChatTerminal";
 import type { RunState } from "../../../shared/generated/RunState";
 import { chatNodeOf } from "../../model/chatNode";
 import { chatPathOf, edgesOfRunState, nodeCounter } from "../../model/chatPath";
@@ -32,8 +35,10 @@ import "./chatMode.css";
  * current node in the centre with its Réponse box. A presentation of the
  * Sélection `run`, with the address of the Mode Canvas: the node of the
  * Sélection (`selectedNodeId`) is the one read. The Path (CORE-463) is on the
- * right. Retry, Start, Stop, the terminal and the node's settings
- * stay in the Mode Canvas, one click away (« Canvas view »).
+ * right. Retry, Start, Stop and the node's settings stay in the Mode Canvas,
+ * one click away (« Canvas view »). The head's Terminal shows the node's
+ * terminal in the thread's place, the Brouillon going into the agent's input
+ * and back (CORE-488, `useChatTerminal`); the Runs and the Path stay.
  *
  * The head of the thread is one line (CORE-481): the node's status, the
  * breadcrumb (pipeline › node), then icons: Approve, Terminal, the switch to
@@ -84,6 +89,12 @@ export default function ChatModePage({
     run?.status !== "archived" &&
     (node.status === "running" || node.status === "awaiting_user");
   const isScript = def?.node_type === "script";
+  const hasTerminal = !!run && !!node && !notStarted && !isScript;
+  const terminal = useChatTerminal(
+    hasTerminal && run && node && nodeId
+      ? { runId: run.run_id, nodeId, iter: node.iter, live: run.status !== "archived" && (node.status === "running" || node.status === "awaiting_user") }
+      : null,
+  );
   // One counter for the head, the current card and the loop card of the Path.
   const counter = useMemo(
     () => (run && nodeId ? nodeCounter(run, nodeId, chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops)) : null),
@@ -171,12 +182,13 @@ export default function ChatModePage({
             )}
           </nav>
           <span ref={setHeadSlot} className="chat-page__approve-slot" />
-          {run && node && !notStarted && !isScript && (
+          {hasTerminal && (
             <IconButton
               icon={SquareTerminal}
-              label="Terminal"
-              description="Opens the canvas on this node"
-              onClick={onOpenCanvas}
+              label={terminal.open ? "Back to the conversation" : "Terminal"}
+              description={terminal.open ? undefined : "The agent's terminal, in the conversation's place"}
+              pressed={terminal.open}
+              onClick={terminal.toggle}
               data-testid="chat-open-terminal"
             />
           )}
@@ -207,6 +219,20 @@ export default function ChatModePage({
                     : "A script node has no conversation"}
             </EmptyState>
           </div>
+        ) : terminal.open ? (
+          <div className="chat-page__terminal" data-mode="dark" data-testid="chat-terminal">
+            <TmuxTerminal
+              key={`${run.run_id}/${nodeId}/${node.iter}`}
+              session={`pdo-${run.run_id}-${nodeId}-iter-${node.iter}`}
+              status={node.status}
+              paneSource={{ runId: run.run_id, nodeId, iter: node.iter }}
+              toolbarEnd={
+                <Button size="sm" tone="ghost" onClick={terminal.closeTerminal} data-testid="chat-terminal-back">
+                  Back to the conversation
+                </Button>
+              }
+            />
+          </div>
         ) : (
           <ChatConversation
             key={`${run.run_id}/${nodeId}/${node.iter}`}
@@ -214,6 +240,7 @@ export default function ChatModePage({
             node={node}
             nodeName={nodeName || nodeId}
             onOpenCanvas={onOpenCanvas}
+            onOpenTerminal={terminal.openTerminal}
             onSelectNode={(id) => onSelectNode?.(id)}
           />
         )}

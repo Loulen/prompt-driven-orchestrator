@@ -11,6 +11,8 @@ import { PANEL_COLLAPSE_KEYS } from "../../../lib/panelCollapse";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunState } from "../../../shared/generated/RunState";
 import type { TranscriptEntry } from "../../../shared/generated/TranscriptEntry";
+import { ApiError } from "../../../shared/http/client";
+import { resetToasts, useToasts } from "../../../shared/ui/toast";
 
 globalThis.ResizeObserver = class {
   observe() {}
@@ -28,9 +30,21 @@ vi.mock("../../api/nodes", async (importOriginal) => ({
   fetchNodeIO: () => Promise.resolve({ inputs: [], outputs: [] }),
 }));
 const replyToNode = vi.fn();
+const writeAgentInput = vi.fn();
+const takeAgentInput = vi.fn();
 vi.mock("../../../session/api/sessions", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   replyToNode: (...args: unknown[]) => replyToNode(...args),
+  writeAgentInput: (...args: unknown[]) => writeAgentInput(...args),
+  takeAgentInput: (...args: unknown[]) => takeAgentInput(...args),
+}));
+// The terminal itself (xterm, its socket) is the session context's: a stand-in that names its session.
+vi.mock("../../../session/components/TmuxTerminal", () => ({
+  default: ({ session, toolbarEnd }: { session: string; toolbarEnd?: React.ReactNode }) => (
+    <div data-testid="tmux-terminal" data-session={session}>
+      {toolbarEnd}
+    </div>
+  ),
 }));
 
 const { default: ChatModePage } = await import("./ChatModePage");
@@ -241,13 +255,10 @@ describe("ChatModePage", () => {
     expect(head.querySelector('[role="img"]')).toHaveAccessibleName("Running");
     const terminal = screen.getByRole("button", { name: "Terminal" });
     expect(terminal).not.toHaveTextContent("Terminal");
-    fireEvent.click(terminal);
-    expect(onOpenCanvas).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("chat-reply-hint")).toHaveTextContent(
-      "Enter to send · Shift+Enter for a new line",
-    );
+    // No hint line of its own (CORE-488).
+    expect(screen.queryByTestId("chat-reply-hint")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Canvas view" }));
-    expect(onOpenCanvas).toHaveBeenCalledTimes(2);
+    expect(onOpenCanvas).toHaveBeenCalledTimes(1);
   });
 
   it("counts the laps of a node that ran more than once in the breadcrumb", () => {
@@ -386,5 +397,93 @@ describe("ChatModePage", () => {
       rerender(<ChatModePage run={other} selectedNodeId={null} runsPane={rows} onOpenCanvas={() => {}} />);
       expect(isOpen("chat-runs")).toBe(false);
     });
+  });
+});
+
+describe("the terminal in the thread's place (CORE-488)", () => {
+  beforeEach(() => {
+    writeAgentInput.mockReset().mockResolvedValue({ ok: true, iter: 1 });
+    takeAgentInput.mockReset().mockResolvedValue({ ok: true, iter: 1, text: "" });
+    resetToasts();
+  });
+
+  it("replaces the thread and the Réponse box, the Path and the Runs staying; the same button brings the thread back", async () => {
+    const onOpenCanvas = vi.fn();
+    renderPage(run([node("b")]), { onOpenCanvas });
+    await screen.findByTestId("reply-box");
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+
+    const pane = await screen.findByTestId("tmux-terminal");
+    expect(pane).toHaveAttribute("data-session", "pdo-r1-b-iter-1");
+    expect(screen.queryByTestId("conversation-view")).toBeNull();
+    expect(screen.queryByTestId("reply-box")).toBeNull();
+    expect(screen.getByTestId("chat-path-zone")).toBeInTheDocument();
+    expect(screen.getByTestId("chat-runs")).toBeInTheDocument();
+    expect(onOpenCanvas).not.toHaveBeenCalled();
+    const back = screen.getByTestId("chat-open-terminal");
+    expect(back).toHaveAccessibleName("Back to the conversation");
+    expect(back).toHaveAttribute("aria-pressed", "true");
+    // An empty draft: nothing typed.
+    expect(writeAgentInput).not.toHaveBeenCalled();
+
+    fireEvent.click(back);
+    expect(await screen.findByTestId("reply-box")).toBeInTheDocument();
+    expect(screen.queryByTestId("tmux-terminal")).toBeNull();
+  });
+
+  it("types the draft into the agent's input on the way in and takes the input back on the way out", async () => {
+    renderPage(run([node("b")]));
+    const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "Check v3 too\nand v2" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    await waitFor(() => expect(writeAgentInput).toHaveBeenCalledWith("r1", "b", 1, "Check v3 too\nand v2"));
+    await waitFor(() =>
+      expect(useToasts.getState().toasts.map((t) => t.message)).toContain("Your draft is in the agent's input, not sent"),
+    );
+
+    takeAgentInput.mockResolvedValue({ ok: true, iter: 1, text: "Check v3 too\nand v2, completed" });
+    fireEvent.click(screen.getByTestId("chat-terminal-back"));
+    await waitFor(() => expect(takeAgentInput).toHaveBeenCalledWith("r1", "b", 1));
+    const back = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+    await waitFor(() => expect(back).toHaveValue("Check v3 too\nand v2, completed"));
+  });
+
+  it("leaves the draft in the box when the terminal is someone else's, and says so", async () => {
+    writeAgentInput.mockRejectedValue(
+      new ApiError("refused", { status: 409, body: { error: "not_pilot", message: "another poste has the terminal" } }),
+    );
+    takeAgentInput.mockRejectedValue(
+      new ApiError("refused", { status: 409, body: { error: "not_pilot", message: "another poste has the terminal" } }),
+    );
+    renderPage(run([node("b")]));
+    const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    await waitFor(() =>
+      expect(useToasts.getState().toasts.map((t) => t.message)).toContain(
+        "Someone else has the terminal: your draft stays in the reply box",
+      ),
+    );
+    fireEvent.click(screen.getByTestId("chat-terminal-back"));
+    const back = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+    expect(back).toHaveValue("mine");
+  });
+
+  it("keeps the draft of each Run on the device, across a change of Run", async () => {
+    const { rerender } = renderPage(run([node("b")]));
+    const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "draft of r1" } });
+    const other = { ...run([node("b")]), run_id: "r2" } as RunState;
+    const page = (r: RunState) => (
+      <ChatModePage run={r} selectedNodeId={null} runsPane={null} onOpenCanvas={() => {}} />
+    );
+    rerender(page(other));
+    await waitFor(() => expect(within(screen.getByTestId("reply-box")).getByRole("textbox")).toHaveValue(""));
+    rerender(page(run([node("b")])));
+    await waitFor(() =>
+      expect(within(screen.getByTestId("reply-box")).getByRole("textbox")).toHaveValue("draft of r1"),
+    );
+    expect(localStorage.getItem("pdo.draft.r1")).toBe("draft of r1");
   });
 });

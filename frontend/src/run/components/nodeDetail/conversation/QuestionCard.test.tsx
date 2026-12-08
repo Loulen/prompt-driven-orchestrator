@@ -112,8 +112,9 @@ describe("QuestionCard", () => {
       index: 7,
       answers: [{ choices: [0, 2] }, { choices: [1] }],
     });
-    await waitFor(() => expect(screen.getByTestId("question-status")).toHaveTextContent("Sent"));
-    expect(screen.getByTestId("question-submit")).toHaveAttribute("aria-disabled", "true");
+    // Sent silently (CORE-488): the button locks, no « Sent » line.
+    await waitFor(() => expect(screen.getByTestId("question-submit")).toHaveAttribute("aria-disabled", "true"));
+    expect(screen.queryByText(/Sent —/)).toBeNull();
   });
 
   it("answers in « Other »: alone on a single choice, beside the options on a multiple one", async () => {
@@ -143,9 +144,9 @@ describe("QuestionCard", () => {
       await user.click(screen.getByTestId("question-chip-0-0"));
       await user.click(screen.getByTestId("question-chip-1-0"));
       await user.click(screen.getByTestId("question-submit"));
-      await waitFor(() => expect(screen.getByTestId("question-status")).toHaveTextContent("Sent"));
+      await waitFor(() => expect(screen.getByTestId("question-submit")).toHaveAttribute("aria-disabled", "true"));
       expect(screen.queryByTestId("question-stale")).toBeNull();
-      // The grace timer is armed by an effect of the « Sent » render: flushed
+      // The grace timer is armed by an effect of the sent render: flushed
       // first, so the clock never moves before it exists (a loaded machine).
       await act(async () => {});
       await act(async () => {

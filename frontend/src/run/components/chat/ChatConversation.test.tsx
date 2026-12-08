@@ -34,6 +34,9 @@ vi.mock("../../../session/api/sessions", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   replyToNode: (...args: unknown[]) => replyToNode(...args),
 }));
+vi.mock("../../../session/components/TmuxTerminal", () => ({
+  default: ({ session }: { session: string }) => <div data-testid="tmux-terminal" data-session={session} />,
+}));
 const interruptNode = vi.fn();
 vi.mock("../../../session/api/interrupt", () => ({
   interruptNode: (...args: unknown[]) => interruptNode(...args),
@@ -166,8 +169,10 @@ describe("options of a declared wait", () => {
 
   it("are the answers the node proposes; a click fills the line, Enter sends it (CORE-482)", async () => {
     renderPage(waiting());
-    const options = await screen.findByTestId("reply-options");
-    expect(options).toHaveTextContent("Tester proposes");
+    await screen.findByTestId("reply-options");
+    // The line above the box says who waits and for what (CORE-488), the answers under it.
+    expect(screen.getByTestId("chat-input-needed")).toHaveTextContent("Tester is waiting for your answer · Which?");
+    expect(screen.queryByTestId("chat-input-needed-terminal")).toBeNull();
     fireEvent.click(screen.getByTestId("reply-option-1"));
     const input = within(screen.getByTestId("reply-box")).getByRole("textbox");
     expect(input).toHaveValue("Prod");
@@ -203,7 +208,8 @@ describe("the Réponse line (CORE-482)", () => {
   it("sends on Enter and breaks the line on Shift+Enter, to the node named in it", async () => {
     renderPage(node());
     const box = await screen.findByTestId("reply-box");
-    expect(within(box).getByTestId("chat-recipient")).toHaveTextContent("To");
+    // One node with a live session: no recipient to choose (CORE-488).
+    expect(within(box).queryByTestId("chat-recipient")).toBeNull();
     const input = within(box).getByRole("textbox");
     expect(input).toHaveAttribute("placeholder", "Message Tester…");
     fireEvent.change(input, { target: { value: "first line" } });
@@ -211,8 +217,8 @@ describe("the Réponse line (CORE-482)", () => {
     expect(replyToNode).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "first line"));
-    expect(screen.getByTestId("chat-reply-hint")).toHaveTextContent("Enter to send · Shift+Enter for a new line");
-    expect(screen.getByTestId("chat-reply-hint")).not.toHaveTextContent("to the agent");
+    // No hint line of its own: the keys are in the send icon's tooltip (CORE-488).
+    expect(screen.queryByTestId("chat-reply-hint")).toBeNull();
   });
 
   it("is one field and its send at a phone's width: no recipient, no keyboard hint (CORE-484)", async () => {
@@ -582,5 +588,64 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
     fireEvent.click(within(preview).getByTestId("arch-ask"));
     expect(within(screen.getByTestId("reply-box")).getByRole("textbox")).toHaveValue("About Checkout API: ");
     expect(replyToNode).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Réponse line, CORE-488", () => {
+  it("leaves silently: the box empties, no « Sent » line", async () => {
+    renderPage(node());
+    const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "go on" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(screen.queryByTestId("reply-status")).toBeNull();
+    expect(screen.queryByText(/Sent —/)).toBeNull();
+  });
+
+  it("keeps the text on a refusal, and says it above the field", async () => {
+    replyToNode.mockRejectedValue(new Error("the node no longer has a live session."));
+    renderPage(node());
+    const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "go on" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const status = await screen.findByTestId("reply-status");
+    expect(status).toHaveTextContent("Not sent: the node no longer has a live session. Your text is kept.");
+    expect(status).toHaveAttribute("role", "alert");
+    expect(input).toHaveValue("go on");
+  });
+
+  it("says a permission only the terminal shows above the box, and opens the terminal in the thread's place", async () => {
+    renderPage(
+      node({ status: "awaiting_user", awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z" } } as Partial<NodeState>),
+    );
+    const line = await screen.findByTestId("chat-input-needed");
+    await waitFor(() => expect(line).toHaveTextContent("Tester asks your permission in its terminal · to run Bash: ls -la"));
+    // The thread no longer carries its own « Your input needed » card.
+    expect(screen.queryByTestId("conversation-open-terminal")).toBeNull();
+    fireEvent.click(screen.getByTestId("chat-input-needed-terminal"));
+    expect(await screen.findByTestId("tmux-terminal")).toHaveAttribute("data-session", "pdo-r1-b-iter-1");
+  });
+
+  it("names the harness of a dialog only its terminal shows", async () => {
+    renderPage(
+      node({
+        status: "awaiting_user",
+        awaiting: {
+          cause: "harness_dialog",
+          since: "2026-01-01T00:00:00Z",
+          message: "Do you trust the managed settings?",
+          dialog: { id: "managed", title: "Managed settings", hint: "", summary: "trust your organization's managed settings? 1 (yes) or 2 (exit)" },
+        },
+      } as Partial<NodeState>),
+    );
+    expect(await screen.findByTestId("chat-input-needed")).toHaveTextContent(
+      "Claude Code is asking you in Tester's terminal · trust your organization's managed settings? 1 (yes) or 2 (exit)",
+    );
+  });
+
+  it("shows no line while the agent works", async () => {
+    renderPage(node());
+    await screen.findByTestId("reply-box");
+    expect(screen.queryByTestId("chat-input-needed")).toBeNull();
   });
 });

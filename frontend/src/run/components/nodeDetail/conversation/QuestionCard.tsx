@@ -182,11 +182,6 @@ function OpenCard({
         >
           Submit answers
         </Button>
-        {sent && (
-          <span className="ri-qc__hint" data-testid="question-status">
-            Sent — the agent receives your answers.
-          </span>
-        )}
       </div>
       {stale && (
         <div className="ri-qc__foot" data-testid="question-stale">

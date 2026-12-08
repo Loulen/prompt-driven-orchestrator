@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import { LoaderCircle, MessageSquare, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Button, EmptyState } from "../../../../shared/ui/kit";
 import type { NodeState } from "../../../../shared/generated/NodeState";
+import type { TranscriptEntry } from "../../../../shared/generated/TranscriptEntry";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
 import { useFollowBottom } from "../../../../hooks/useFollowBottom";
 import { brandName } from "../../../../shared/ui/brand/brand";
@@ -59,6 +60,12 @@ interface ConversationViewProps {
    * of the row it follows, `foot` above the tail.
    */
   anchor?: (items: readonly ThreadItem[]) => ThreadAnchors;
+  /**
+   * Mode Chat (CORE-488): the Transcript's last entry once read (`undefined` while the thread
+   * has not reached it), for the line above the Réponse box to tell what the agent waits for.
+   * The thread then shows no « Your input needed » card of its own.
+   */
+  onLast?: (last: TranscriptEntry | undefined) => void;
 }
 
 /** What the thread poses under its rows (`ConversationViewProps.anchor`). */
@@ -99,7 +106,7 @@ function ownBubbles(list: HTMLElement | null): { el: HTMLElement; entry: number 
   return [...list.querySelectorAll<HTMLElement>(OWN_HUMAN_BUBBLES)].map((el) => ({ el, entry: Number(el.dataset.entry) }));
 }
 
-function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected, parallel, sent, anchor }: ConversationViewProps) {
+function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderTail, injected, parallel, sent, anchor, onLast }: ConversationViewProps) {
   const nodeId = node.node_id;
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
@@ -122,7 +129,11 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, renderT
   const anchors = useMemo(() => anchor?.(items), [anchor, items]);
   const last = view.entries[view.entries.length - 1];
   // The last entry must be the transcript's last to tell what the agent is blocked on.
-  const showTerminalCard = needsTerminal(node, iter, last && last.index === view.total - 1 ? last : undefined);
+  const transcriptLast = last && last.index === view.total - 1 ? last : undefined;
+  const showTerminalCard = !onLast && needsTerminal(node, iter, transcriptLast);
+  useEffect(() => {
+    onLast?.(transcriptLast);
+  }, [onLast, transcriptLast]);
 
   const unreadable = loaded && !view.available;
   useEffect(() => {

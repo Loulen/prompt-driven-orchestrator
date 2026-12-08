@@ -27,6 +27,9 @@ import { InjectedReplyContext, type InjectedReply } from "./injected/replyContex
 import LivePreview, { type LiveExpand } from "./LivePreview";
 import ExpandedFrame from "./ExpandedFrame";
 import WorkingBar from "./WorkingBar";
+import InputNeededLine from "./InputNeededLine";
+import { inputNeeded } from "../../model/inputNeeded";
+import type { TranscriptEntry } from "../../../shared/generated/TranscriptEntry";
 
 /**
  * The thread of the current node and what the Mode Chat lets a person do in it
@@ -44,12 +47,15 @@ export default function ChatConversation({
   node,
   nodeName,
   onOpenCanvas,
+  onOpenTerminal,
   onSelectNode,
 }: {
   run: RunState;
   node: NodeState;
   nodeName: string;
   onOpenCanvas: () => void;
+  /** The node's terminal, in the thread's place (CORE-488); the Mode Canvas when absent. */
+  onOpenTerminal?: () => void;
   /** Open another node's thread (its separator's click). */
   onSelectNode: (nodeId: string) => void;
 }) {
@@ -146,6 +152,13 @@ export default function ChatConversation({
   const narrow = useNarrowScreen();
   const recipientId = replyRecipient(recipients, nodeId, narrow ? null : chosen);
   const recipient = recipientId ? (run.nodes[recipientId] ?? null) : null;
+  // The recipient is named only when there is a choice: two nodes with a live session (CORE-488).
+  const choosesRecipient = !narrow && recipients.length >= 2;
+  const openTerminal = onOpenTerminal ?? onOpenCanvas;
+  // What the agent waits for, said above the box (CORE-488): the thread's last entry tells a
+  // permission or a native question apart, when the box answers the node read.
+  const [last, setLast] = useState<TranscriptEntry | undefined>(undefined);
+  const needed = recipient ? inputNeeded(recipient, recipientId === nodeId ? last : undefined) : null;
 
   // Each Réponse leaving brings the thread back to its bottom, then, when it answers the node read,
   // the person's bubble into view (CORE-484).
@@ -190,7 +203,8 @@ export default function ChatConversation({
           iter={iter}
           live={live}
           onUnreadable={() => {}}
-          onOpenTerminal={onOpenCanvas}
+          onOpenTerminal={openTerminal}
+          onLast={setLast}
           injected
           parallel={parallelRows}
           sent={sent}
@@ -228,39 +242,41 @@ export default function ChatConversation({
         />
       )}
       {recipient && recipientId && (
-        <>
-          <ReplyBox
-            // Not keyed by the recipient: what is typed stays when the person changes it.
-            key={run.run_id}
-            runId={run.run_id}
-            nodeId={recipientId}
-            iter={recipient.iter}
-            awaiting={replyAwaited(recipient)}
-            proposed={proposedAnswers(recipient)}
-            prefill={prefill}
-            onSend={() => onSend(recipientId === nodeId)}
-            line={{
-              name: recipients.find((r) => r.id === recipientId)?.name ?? recipientId,
-              leading: narrow ? undefined : (
-                <div className="chat-recipient" data-testid="chat-recipient">
-                  <span>To</span>
-                  <Select
-                    size="sm"
-                    label="Send the reply to"
-                    value={recipientId}
-                    onChange={setChosen}
-                    options={recipients.map((r) => ({ value: r.id, label: r.name }))}
-                  />
-                </div>
-              ),
-            }}
-          />
-          {!narrow && (
-            <p className="chat-page__hint" data-testid="chat-reply-hint">
-              Enter to send · Shift+Enter for a new line
-            </p>
-          )}
-        </>
+        <ReplyBox
+          // Not keyed by the recipient: the Run's Brouillon stays when the person changes it.
+          key={run.run_id}
+          runId={run.run_id}
+          nodeId={recipientId}
+          iter={recipient.iter}
+          awaiting={replyAwaited(recipient)}
+          proposed={proposedAnswers(recipient)}
+          prefill={prefill}
+          onSend={() => onSend(recipientId === nodeId)}
+          notice={
+            needed && (
+              <InputNeededLine
+                needed={needed}
+                name={recipients.find((r) => r.id === recipientId)?.name ?? recipientId}
+                onOpenTerminal={openTerminal}
+              />
+            )
+          }
+          line={{
+            name: recipients.find((r) => r.id === recipientId)?.name ?? recipientId,
+            leading: choosesRecipient ? (
+              <div className="chat-recipient" data-testid="chat-recipient">
+                <span>To</span>
+                <Select
+                  size="sm"
+                  label="Send the reply to"
+                  value={recipientId}
+                  onChange={setChosen}
+                  options={recipients.map((r) => ({ value: r.id, label: r.name }))}
+                />
+              </div>
+            ) : undefined,
+          }}
+        />
       )}
       {expanded && expandedSource && (
         <ExpandedLive expand={expanded}>

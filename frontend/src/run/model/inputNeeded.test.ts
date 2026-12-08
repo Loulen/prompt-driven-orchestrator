@@ -93,4 +93,16 @@ describe("inputNeeded", () => {
     expect(harnessName("copilot")).toBe("Copilot CLI");
     expect(harnessName("my-harness")).toBe("my-harness");
   });
+
+  it("does not guess another node's wait, whose Transcript is not read here", () => {
+    const needed = inputNeeded(waiting({ cause: "declared", since }), null);
+    expect(needed).toEqual({ kind: "elsewhere" });
+    expect(inTerminalOnly(needed!)).toBe(false);
+    expect(inputNeededText(needed!, "Builder")).toEqual({ lead: "Builder is waiting for you", detail: "its thread shows what for" });
+    // Its declared question is known all the same.
+    expect(inputNeeded(waiting({ cause: "declared", since, message: "Which?" }), null)).toEqual({
+      kind: "question",
+      question: "Which?",
+    });
+  });
 });

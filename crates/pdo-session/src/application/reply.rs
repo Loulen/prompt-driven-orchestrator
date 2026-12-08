@@ -33,7 +33,7 @@ use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
-use crate::application::agent_input::{press, TYPING_PACE};
+use crate::application::agent_input::{press, TypingLocks, TYPING_PACE};
 use crate::application::declared_wait::{node_target, TypedInput};
 use crate::application::ports::{
     NoInputProfiles, NoRunProjects, NodeInputs, NodeWaits, RunProjects, Tmux,
@@ -98,6 +98,8 @@ pub struct Reply {
     terminals: Arc<SharedTerminalRegistry>,
     inputs: Arc<dyn NodeInputs>,
     pace: std::time::Duration,
+    /// The sessions being typed into, shared with the agent's input gestures.
+    typing: Arc<TypingLocks>,
     /// One Réponse at a time: of two answers to the same wait, the second
     /// finds the node running and lifts nothing.
     one_at_a_time: Mutex<()>,
@@ -119,6 +121,7 @@ impl Reply {
             terminals: Arc::default(),
             inputs: Arc::new(NoInputProfiles),
             pace: TYPING_PACE,
+            typing: Arc::default(),
             one_at_a_time: Mutex::new(()),
         }
     }
@@ -126,6 +129,13 @@ impl Reply {
     /// The same use case, the harnesses' Profils de saisie read in `inputs`.
     pub fn with_inputs(mut self, inputs: Arc<dyn NodeInputs>) -> Self {
         self.inputs = inputs;
+        self
+    }
+
+    /// The same use case, typing under the per-session locks `typing` (shared
+    /// with the agent's input gestures: two texts' keys never mix).
+    pub fn with_typing(mut self, typing: Arc<TypingLocks>) -> Self {
+        self.typing = typing;
         self
     }
 
@@ -201,26 +211,34 @@ impl Reply {
     /// Hand the text over, without Enter, then press Enter. `false` when tmux
     /// refused a keystroke.
     ///
-    /// Typed through the harness's Profil de saisie: what the input held is
-    /// emptied first (when the screen shows the input box — never keys into a
-    /// dialog it does not show), so nothing of an earlier text goes with it.
-    /// Without a profile, as before CORE-488: one bracketed paste, which keeps
-    /// a multi-line text one message until the Enter; what the pilot typed and
-    /// did not submit goes with it. A `script` node, the one session that runs
-    /// no harness, was refused before.
+    /// Typed through the harness's Profil de saisie when the screen shows the
+    /// input box and no other poste drives the terminal: what the input held
+    /// is emptied first, so nothing of an earlier text goes with it. Otherwise
+    /// one bracketed paste, as before CORE-488 and for a harness without a
+    /// profile: a dialog on screen takes it as one input, never as keys a
+    /// letter or a digit of which would pick an option; and a pilot's text in
+    /// progress is neither erased nor mixed with keys typed for seconds — it
+    /// goes with the Réponse, as one turn. A `script` node, the one session
+    /// that runs no harness, was refused before.
     async fn deliver(&self, command: &ReplyCommand, session: &str) -> bool {
-        let handed = match self
+        let _typing = self.typing.lock(session).await;
+        let profile = self
             .inputs
             .input_profile(&command.run_id, &command.node_id)
-            .await
-        {
-            Some(profile) => {
-                let mut keys = self
-                    .tmux
-                    .capture(session)
-                    .and_then(|screen| profile.read(&screen))
-                    .map(|held| profile.clear_keys(held.lines))
-                    .unwrap_or_default();
+            .await;
+        let held = profile.as_ref().and_then(|profile| {
+            if self
+                .terminals
+                .driven_elsewhere(session, command.poste.as_deref())
+            {
+                return None;
+            }
+            let held = profile.read(&self.tmux.capture(session)?)?;
+            Some((profile, held))
+        });
+        let handed = match held {
+            Some((profile, held)) => {
+                let mut keys = profile.clear_keys(held.lines);
                 keys.extend(profile.type_keys(&command.text));
                 let typed = press(self.tmux.as_ref(), session, &keys, self.pace).await;
                 if typed && !self.pace.is_zero() {

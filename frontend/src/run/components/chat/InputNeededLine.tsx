@@ -13,11 +13,17 @@ export default function InputNeededLine({
   needed,
   name,
   onOpenTerminal,
+  onShowThread,
 }: {
   needed: InputNeeded;
   /** The waiting node's name. */
   name: string;
   onOpenTerminal: () => void;
+  /**
+   * Another node than the one read waits (the Réponse's recipient): its thread, where the line
+   * says what for and opens its terminal. Absent: the node read waits.
+   */
+  onShowThread?: () => void;
 }) {
   const { lead, detail } = inputNeededText(needed, name);
   const code = needed.kind === "permission";
@@ -39,7 +45,12 @@ export default function InputNeededLine({
           </>
         )}
       </p>
-      {inTerminalOnly(needed) && (
+      {onShowThread && needed.kind !== "question" && (
+        <Button size="sm" onClick={onShowThread} data-testid="chat-input-needed-thread">
+          Show its thread
+        </Button>
+      )}
+      {!onShowThread && inTerminalOnly(needed) && (
         <Button size="sm" icon={SquareTerminal} onClick={onOpenTerminal} data-testid="chat-input-needed-terminal">
           Open the terminal
         </Button>

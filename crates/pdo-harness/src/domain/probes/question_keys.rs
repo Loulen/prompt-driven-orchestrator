@@ -43,9 +43,9 @@ const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// The keys PDO presses in a session, by their tmux name: an answer's, and a
 /// Profil de saisie's (`registry::InputProfile`).
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 17] = [
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "Down", "Enter", "End", "BSpace", "C-j", "C-u",
-    "S-Enter", "M-Enter", "Home",
+    "S-Enter", "M-Enter",
 ];
 
 impl Keystroke {

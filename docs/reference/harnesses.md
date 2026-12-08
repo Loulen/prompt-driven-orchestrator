@@ -190,8 +190,8 @@ harnesses:
       placeholder: ""            # how the hint of an empty input begins
 ```
 
-The keys are tmux key names among `C-j`, `S-Enter`, `M-Enter`, `C-u`, `BSpace`, `Down`, `End` and
-`Home`; a profile pressing any other key is refused with its descriptor. API:
+The keys are tmux key names among `C-j`, `S-Enter`, `M-Enter`, `C-u`, `BSpace`, `Down` and `End`
+(never `Enter`, a digit or `Escape`); a profile pressing any other key is refused with its descriptor. API:
 `POST /runs/<run>/nodes/<node>/input` (`{text, iter?, poste?}`) empties the input and types the
 text without Enter; `POST /runs/<run>/nodes/<node>/input/take` reads the input, then empties it,
 and answers `{text}`. Both ask the « send text into a node's terminal » right, and are refused

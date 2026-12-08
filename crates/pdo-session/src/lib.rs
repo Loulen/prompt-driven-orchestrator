@@ -119,6 +119,7 @@ impl Session {
             core_repository,
         } = ports;
         let typed = Arc::new(TypedInput::default());
+        let typing = Arc::new(application::agent_input::TypingLocks::default());
         let shared_terminals = Arc::new(SharedTerminalRegistry::default());
         let focus = Arc::new(FocusCell::default());
         let reaper = Arc::new(ReaperGauge::default());
@@ -177,7 +178,8 @@ impl Session {
             )
             .with_projects(projects.clone())
             .with_terminals(shared_terminals.clone())
-            .with_inputs(inputs.clone()),
+            .with_inputs(inputs.clone())
+            .with_typing(typing.clone()),
             agent_input: AgentInput::new(
                 waits.clone(),
                 tmux.clone(),
@@ -186,7 +188,8 @@ impl Session {
             )
             .with_projects(projects.clone())
             .with_terminals(shared_terminals.clone())
-            .with_inputs(inputs),
+            .with_inputs(inputs)
+            .with_typing(typing),
             write_to_node: Arc::new(
                 WriteToNode::new(
                     waits.clone(),

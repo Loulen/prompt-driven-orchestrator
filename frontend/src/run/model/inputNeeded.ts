@@ -15,7 +15,9 @@ export type InputNeeded =
   /** A dialog of its harness (CORE-400), only its terminal shows. */
   | { kind: "dialog"; harness: string; summary: string }
   /** A wait with no question: the terminal shows where it stopped. */
-  | { kind: "wait" };
+  | { kind: "wait" }
+  /** Another node's wait, whose Transcript is not read here: its own thread tells what for. */
+  | { kind: "elsewhere" };
 
 /** The names a person knows the built-in harnesses by. */
 const HARNESS_NAMES: Record<string, string> = {
@@ -33,13 +35,14 @@ export function harnessName(harness: string | null | undefined): string {
 
 /**
  * What `node` waits for, read from its declared wait and the last entry of its
- * Transcript (`last`, when it is the Transcript's last): `null` when it waits
+ * Transcript (`last`, when it is the Transcript's last; `null` when that
+ * Transcript is not read here, another node's): `null` when it waits
  * for no person — it runs, or waits on its children, on Approve, on a child
  * Run (each said elsewhere).
  */
 export function inputNeeded(
   node: Pick<NodeState, "status" | "awaiting" | "harness">,
-  last: TranscriptEntry | undefined,
+  last: TranscriptEntry | undefined | null,
 ): InputNeeded | null {
   const awaiting = node.awaiting;
   if (node.status !== "awaiting_user" || !awaiting) return null;
@@ -63,6 +66,7 @@ export function inputNeeded(
     return { kind: "permission", action: last.summary ? `${last.name}: ${last.summary}` : last.name };
   }
   if (awaiting.message) return { kind: "question", question: awaiting.message };
+  if (last === null) return { kind: "elsewhere" };
   // The agent asked in its last message.
   if (last?.kind === "message" && last.speaker === "agent") return { kind: "question", question: null };
   return { kind: "wait" };
@@ -70,7 +74,7 @@ export function inputNeeded(
 
 /** Whether the person answers it in the terminal only (the line offers « Open the terminal »). */
 export function inTerminalOnly(needed: InputNeeded): boolean {
-  return needed.kind !== "question";
+  return needed.kind !== "question" && needed.kind !== "elsewhere";
 }
 
 /** The line's two parts: who waits and how (bold), then what PDO knows of it. */
@@ -84,5 +88,7 @@ export function inputNeededText(needed: InputNeeded, name: string): { lead: stri
       return { lead: `${needed.harness} is asking you in ${name}'s terminal`, detail: needed.summary || null };
     case "wait":
       return { lead: `${name} is waiting for you`, detail: "without a question: its terminal shows where it stopped" };
+    case "elsewhere":
+      return { lead: `${name} is waiting for you`, detail: "its thread shows what for" };
   }
 }

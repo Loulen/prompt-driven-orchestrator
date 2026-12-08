@@ -395,12 +395,12 @@ async fn a_reply_to_a_harness_with_a_profile_is_typed_then_submitted() {
     assert_eq!(entered, vec![session]);
 }
 
-/// A screen showing no input box (a dialog): nothing is emptied, the text is
-/// typed and submitted as before.
+/// A screen showing no input box (a dialog): the text is pasted, one input
+/// the dialog never reads as keys (a digit would pick an option).
 #[tokio::test]
-async fn a_reply_empties_nothing_when_the_screen_shows_no_input() {
-    use pdo_harness::probes::Keystroke;
+async fn a_reply_is_pasted_when_the_screen_shows_no_input() {
     let world = World::new(facts(1, None), Host::allowing());
+    let session = node_session_name(RUN, NODE, 1);
     let replied = Reply::new(
         world.waits.clone(),
         world.tmux.clone(),
@@ -409,18 +409,41 @@ async fn a_reply_empties_nothing_when_the_screen_shows_no_input() {
     )
     .with_inputs(crate::fakes::Inputs::claude())
     .with_pace(std::time::Duration::ZERO)
-    .execute(&named("bob"), command("ok", None, None))
+    .execute(&named("bob"), command("Keep 2 days", None, None))
     .await;
     assert!(replied.is_ok());
-    let keys: Vec<Keystroke> = world
-        .tmux
-        .keystrokes
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(_, k)| k.clone())
-        .collect();
-    assert_eq!(keys, vec![Keystroke::Text("ok".into())]);
+    assert!(world.tmux.keystrokes.lock().unwrap().is_empty());
+    assert_eq!(
+        world.written(),
+        (vec![(session.clone(), "Keep 2 days".to_string())], vec![session])
+    );
+}
+
+/// A spectator's Réponse while another poste drives the terminal: pasted, so
+/// the pilot's text in progress is neither erased nor mixed with typed keys.
+#[tokio::test]
+async fn a_spectator_s_reply_is_pasted_around_the_pilot_s_text() {
+    let world = World::new(facts(1, None), Host::allowing());
+    let session = node_session_name(RUN, NODE, 1);
+    world.tmux.sessions.lock().unwrap().insert(
+        session.clone(),
+        crate::fakes::claude_screen(&["alice is typing"]),
+    );
+    let _alice = world.show(1, "A", named("alice"));
+    let replied = Reply::new(
+        world.waits.clone(),
+        world.tmux.clone(),
+        world.typed.clone(),
+        world.host.clone(),
+    )
+    .with_terminals(world.terminals.clone())
+    .with_inputs(crate::fakes::Inputs::claude())
+    .with_pace(std::time::Duration::ZERO)
+    .execute(&named("bob"), command("from bob", None, Some("B")))
+    .await;
+    assert!(replied.is_ok_and(|r| r.pilot_elsewhere));
+    assert!(world.tmux.keystrokes.lock().unwrap().is_empty(), "nothing erased");
+    assert_eq!(world.written().0, vec![(session, "from bob".to_string())]);
 }
 
 /// A harness without a profile still gets the bracketed paste.

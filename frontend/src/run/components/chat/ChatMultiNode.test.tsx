@@ -189,6 +189,26 @@ describe("the recipient of the Réponse", () => {
     }
   });
 
+  it("says another node's wait without guessing it, and leads to its thread (CORE-488)", async () => {
+    const r = run();
+    r.nodes.watcher = {
+      ...r.nodes.watcher,
+      status: "awaiting_user",
+      awaiting: { cause: "declared", since: "2026-01-01T00:00:00Z" },
+    } as NodeState;
+    render(<ChatModePage run={r} selectedNodeId={null} runsPane={null} onOpenCanvas={() => {}} onSelectNode={onSelectNode} />);
+    await screen.findByTestId("reply-box");
+    expect(screen.queryByTestId("chat-input-needed")).toBeNull();
+    fireEvent.click(within(screen.getByTestId("chat-recipient")).getByRole("button"));
+    fireEvent.click(await screen.findByRole("option", { name: /Watcher/ }));
+    const line = await screen.findByTestId("chat-input-needed");
+    expect(line).toHaveTextContent("Watcher is waiting for you · its thread shows what for");
+    // Its terminal is not the one this page opens: no « Open the terminal » here.
+    expect(screen.queryByTestId("chat-input-needed-terminal")).toBeNull();
+    fireEvent.click(screen.getByTestId("chat-input-needed-thread"));
+    expect(onSelectNode).toHaveBeenCalledWith("watcher");
+  });
+
   it("sends to the current node when nothing else is chosen", async () => {
     renderPage();
     const box = await screen.findByTestId("reply-box");

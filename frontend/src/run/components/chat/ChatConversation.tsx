@@ -158,7 +158,8 @@ export default function ChatConversation({
   // What the agent waits for, said above the box (CORE-488): the thread's last entry tells a
   // permission or a native question apart, when the box answers the node read.
   const [last, setLast] = useState<TranscriptEntry | undefined>(undefined);
-  const needed = recipient ? inputNeeded(recipient, recipientId === nodeId ? last : undefined) : null;
+  // Another node's Transcript is not read here: its line says no more than its declared wait.
+  const needed = recipient ? inputNeeded(recipient, recipientId === nodeId ? last : null) : null;
 
   // Each Réponse leaving brings the thread back to its bottom, then, when it answers the node read,
   // the person's bubble into view (CORE-484).
@@ -258,6 +259,7 @@ export default function ChatConversation({
                 needed={needed}
                 name={recipients.find((r) => r.id === recipientId)?.name ?? recipientId}
                 onOpenTerminal={openTerminal}
+                onShowThread={recipientId === nodeId ? undefined : () => onSelectNode(recipientId)}
               />
             )
           }

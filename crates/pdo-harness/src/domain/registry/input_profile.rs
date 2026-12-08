@@ -17,6 +17,11 @@ use crate::domain::probes::Keystroke;
 /// paste; chunks of 100 characters [`TYPING_PACE_MS`] apart are typing.
 pub const TYPING_CHUNK_CHARS: usize = 100;
 
+/// The keys a Profil de saisie may press: never `Enter` (writing the input
+/// must not submit it), a digit (a dialog's shortcut) nor `Escape` (it
+/// interrupts the agent's turn).
+pub const PROFILE_KEYS: [&str; 7] = ["C-j", "S-Enter", "M-Enter", "C-u", "BSpace", "Down", "End"];
+
 /// The pause between two keystrokes when PDO types (milliseconds).
 pub const TYPING_PACE_MS: u64 = 20;
 
@@ -91,7 +96,7 @@ impl InputProfile {
         std::iter::once(&self.newline)
             .chain([&self.down, &self.end])
             .chain(self.erase_line.iter())
-            .filter(|k| Keystroke::named(k).is_none())
+            .filter(|k| !PROFILE_KEYS.contains(&k.as_str()) || Keystroke::named(k).is_none())
             .cloned()
             .collect()
     }
@@ -377,6 +382,10 @@ mod tests {
         let mut odd = prompt_box();
         odd.erase_line = vec!["Escape".to_string()];
         assert_eq!(odd.unknown_keys(), vec!["Escape".to_string()]);
+        // A key PDO sends elsewhere, never through a profile: writing the input must not submit it.
+        let mut submits = prompt_box();
+        submits.newline = "Enter".to_string();
+        assert_eq!(submits.unknown_keys(), vec!["Enter".to_string()]);
     }
 
     const RULE: &str = "────────────────────────────────────────";

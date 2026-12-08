@@ -470,6 +470,21 @@ describe("the terminal in the thread's place (CORE-488)", () => {
     expect(back).toHaveValue("mine");
   });
 
+  it("takes the input back when the terminal is left by opening another Run", async () => {
+    const page = (r: RunState) => (
+      <ChatModePage run={r} selectedNodeId={null} runsPane={null} onOpenCanvas={() => {}} />
+    );
+    const { rerender } = renderPage(run([node("b")]));
+    await screen.findByTestId("reply-box");
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    await screen.findByTestId("tmux-terminal");
+    takeAgentInput.mockResolvedValue({ ok: true, iter: 1, text: "typed in the TUI" });
+    rerender(page({ ...run([node("b")]), run_id: "r2" } as RunState));
+    await waitFor(() => expect(takeAgentInput).toHaveBeenCalledWith("r1", "b", 1));
+    await waitFor(() => expect(localStorage.getItem("pdo.draft.r1")).toBe("typed in the TUI"));
+    expect(screen.queryByTestId("tmux-terminal")).toBeNull();
+  });
+
   it("keeps the draft of each Run on the device, across a change of Run", async () => {
     const { rerender } = renderPage(run([node("b")]));
     const input = within(await screen.findByTestId("reply-box")).getByRole("textbox");

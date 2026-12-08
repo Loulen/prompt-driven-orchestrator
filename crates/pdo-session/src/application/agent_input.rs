@@ -22,7 +22,9 @@ use pdo_harness::registry::{InputProfile, TYPING_PACE_MS};
 use pdo_kernel::authorization::{authorize, Denied};
 use pdo_kernel::extension_host::ExtensionHost;
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
-use tokio::sync::Mutex;
+use std::collections::HashMap;
+
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use tracing::info;
 
 use crate::application::declared_wait::{node_target, TypedInput};
@@ -105,8 +107,27 @@ pub struct AgentInput {
     projects: Arc<dyn RunProjects>,
     terminals: Arc<SharedTerminalRegistry>,
     pace: Duration,
-    /// One gesture at a time: two texts' keys never mix.
-    one_at_a_time: Mutex<()>,
+    /// The sessions being typed into, shared with the Réponse: two texts' keys
+    /// never mix in one session.
+    typing: Arc<TypingLocks>,
+}
+
+/// One lock per session PDO types into: a Réponse and a write of the input,
+/// from two postes, never interleave their keystrokes.
+#[derive(Default)]
+pub struct TypingLocks(std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>);
+
+impl TypingLocks {
+    /// Hold `session` until the guard drops.
+    pub async fn lock(&self, session: &str) -> OwnedMutexGuard<()> {
+        let lock = {
+            let mut locks = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            // Forget the sessions nobody types into any more.
+            locks.retain(|_, l| Arc::strong_count(l) > 1);
+            locks.entry(session.to_string()).or_default().clone()
+        };
+        lock.lock_owned().await
+    }
 }
 
 impl AgentInput {
@@ -125,7 +146,7 @@ impl AgentInput {
             projects: Arc::new(NoRunProjects),
             terminals: Arc::default(),
             pace: TYPING_PACE,
-            one_at_a_time: Mutex::new(()),
+            typing: Arc::default(),
         }
     }
 
@@ -147,6 +168,12 @@ impl AgentInput {
         self
     }
 
+    /// The same use case, typing under the per-session locks `typing`.
+    pub fn with_typing(mut self, typing: Arc<TypingLocks>) -> Self {
+        self.typing = typing;
+        self
+    }
+
     /// The same use case, pausing `pace` between two keystrokes (tests: zero).
     pub fn with_pace(mut self, pace: Duration) -> Self {
         self.pace = pace;
@@ -165,7 +192,6 @@ impl AgentInput {
         if command.text.len() > TERMINAL_TEXT_MAX_BYTES {
             return Err(InputError::TooLong);
         }
-        let _turn = self.one_at_a_time.lock().await;
         let (iter, session, profile) = self
             .reach(
                 &command.run_id,
@@ -174,6 +200,7 @@ impl AgentInput {
                 command.poste.as_deref(),
             )
             .await?;
+        let _typing = self.typing.lock(&session).await;
         let held = self
             .tmux
             .capture(&session)
@@ -205,7 +232,6 @@ impl AgentInput {
     ) -> Result<InputTaken, InputError> {
         self.authorize(actor, &command.run_id, &command.node_id)
             .await?;
-        let _turn = self.one_at_a_time.lock().await;
         let (iter, session, profile) = self
             .reach(
                 &command.run_id,
@@ -214,6 +240,7 @@ impl AgentInput {
                 command.poste.as_deref(),
             )
             .await?;
+        let _typing = self.typing.lock(&session).await;
         let held = self
             .tmux
             .capture(&session)

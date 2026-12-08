@@ -1,16 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MessageSquareQuote, SendHorizontal } from "lucide-react";
-import { Button, IconButton, TextArea, usePending } from "../../../../shared/ui/kit";
+import { Button, IconButton, TextArea, Tooltip, usePending } from "../../../../shared/ui/kit";
 import { ApiError, apiErrorMessage } from "../../../../shared/http/client";
 import { replyToNode } from "../../../../session/api/sessions";
 import { useDraft } from "../../../store/draftStore";
 import { withPrefill } from "../../../model/askAbout";
 import {
-  LINE_SEND_HINT,
-  notSent,
   PICK_EMPTY_REASON,
   pickedReply,
   replyStatus,
+  SEND_HINT,
   sendPickedLabel,
   sendsReply,
   type ProposedAnswers,
@@ -64,10 +63,10 @@ export const REPLY_EMPTY_REASON = "Write a message first";
  * and submitted into the agent's session as the user's message (CORE-488).
  * The text in progress is the Run's **Brouillon**, kept on the device and
  * shared by every box of the Run (`useDraft`): emptied once sent, kept on a
- * refusal. In the Mode Chat's line a Réponse leaves silently — its bubble in
- * the thread says it left — and a refusal says the text is kept. Ctrl/⌘+Enter
- * sends, Enter is a line break (in the Mode Chat's `line`, Enter sends). Open to a spectator of the terminal — it takes
- * no control. A refusal reads under the box, in the daemon's words.
+ * refusal. A Réponse leaves silently — its bubble in the conversation says it
+ * left — and a refusal says, in the daemon's words, that the text is kept.
+ * Enter (or Ctrl/⌘+Enter) sends, Shift+Enter is a line break. Open to a
+ * spectator of the terminal — it takes no control.
  *
  * The answers the agent proposed with its wait (`pdo wait-user --option`,
  * CORE-367) sit above the box as chips: one click sends a choice as the
@@ -117,8 +116,8 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
       if (!replied) return;
       if (fromBox) setText("");
       else setPicked(new Set());
-      // The Mode Chat's line sends silently: the bubble in the thread is the receipt.
-      setOutcome(line ? { kind: "idle" } : { kind: "sent", pilotElsewhere: replied.pilot_elsewhere });
+      // Sent silently: the bubble in the conversation is the receipt.
+      setOutcome({ kind: "idle" });
     } catch (cause) {
       const message =
         cause instanceof ApiError
@@ -126,12 +125,12 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
           : cause instanceof Error
             ? cause.message
             : "The reply was not sent";
-      setOutcome({ kind: "refused", message: line ? notSent(message) : message });
+      setOutcome({ kind: "refused", message });
     }
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (sendsReply({ ...e, isComposing: e.nativeEvent.isComposing === true }, !!line)) {
+    if (sendsReply({ ...e, isComposing: e.nativeEvent.isComposing === true })) {
       e.preventDefault();
       void send(text, true);
     }
@@ -238,32 +237,32 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
             icon={SendHorizontal}
             label={pending ? "Sending…" : "Send"}
             kbd="Enter"
-            description={LINE_SEND_HINT}
+            description={SEND_HINT}
             className="ri-reply__send"
             disabledReason={empty ? REPLY_EMPTY_REASON : pending ? "Sending…" : undefined}
             onClick={() => void send(text, true)}
             data-testid="reply-send"
           />
-        ) : (
-          <Button
-            icon={SendHorizontal}
-            tone={awaiting && !empty ? "primary" : "default"}
-            disabledReason={empty ? REPLY_EMPTY_REASON : undefined}
-            pending={pending ? "Sending…" : false}
-            onClick={() => void send(text, true)}
-            data-testid="reply-send"
-          >
+        ) : empty ? (
+          <Button icon={SendHorizontal} disabledReason={REPLY_EMPTY_REASON} data-testid="reply-send">
             Send
           </Button>
+        ) : (
+          <Tooltip label="Send" kbd="Enter" description={SEND_HINT}>
+            <Button
+              icon={SendHorizontal}
+              tone={awaiting ? "primary" : "default"}
+              pending={pending ? "Sending…" : false}
+              onClick={() => void send(text, true)}
+              data-testid="reply-send"
+            >
+              Send
+            </Button>
+          </Tooltip>
         )}
       </div>
       {status && !line && (
-        <p
-          className="ri-reply__status"
-          data-kind={outcome.kind}
-          role={outcome.kind === "refused" ? "alert" : undefined}
-          data-testid="reply-status"
-        >
+        <p className="ri-reply__status" data-kind={outcome.kind} role="alert" data-testid="reply-status">
           {status}
         </p>
       )}

@@ -13,7 +13,7 @@ vi.mock("../../../../session/api/sessions", async (importOriginal) => ({
 }));
 
 const { default: ReplyBox } = await import("./ReplyBox");
-const { notSent, LINE_SEND_HINT } = await import("../../../model/reply");
+const { notSent, SEND_HINT } = await import("../../../model/reply");
 
 beforeEach(() => {
   replyToNode.mockReset().mockResolvedValue({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });
@@ -78,6 +78,6 @@ describe("the Brouillon", () => {
 describe("the line's words", () => {
   it("says a refusal keeps the text, and the line break's key beside Send", () => {
     expect(notSent("another poste has the terminal.")).toBe("Not sent: another poste has the terminal. Your text is kept.");
-    expect(LINE_SEND_HINT).toBe("New line · Shift+Enter");
+    expect(SEND_HINT).toBe("New line · Shift+Enter");
   });
 });

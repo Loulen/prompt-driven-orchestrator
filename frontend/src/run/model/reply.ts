@@ -3,33 +3,24 @@
 
 import type { NodeState } from "../../shared/generated/NodeState";
 
-/** What became of the last Réponse sent from this box. */
-export type ReplyOutcome =
-  | { kind: "idle" }
-  | { kind: "sent"; pilotElsewhere: boolean }
-  | { kind: "refused"; message: string };
+/**
+ * What became of the last Réponse sent from this box. A Réponse sent leaves
+ * silently, in the Mode Chat as in the Mode Canvas: its bubble in the
+ * conversation is the receipt (CORE-488).
+ */
+export type ReplyOutcome = { kind: "idle" } | { kind: "refused"; message: string };
 
-export const REPLY_SENT = "Sent — the agent reads it as soon as it finishes what it is doing.";
-export const REPLY_SENT_SPECTATOR = "Sent as you — the terminal stays with whoever has control.";
+/** The send button's tooltip: its key, then the line break's (CORE-488). */
+export const SEND_HINT = "New line · Shift+Enter";
 
-/** The send icon's tooltip in the Mode Chat's line: its key, then the line break's (CORE-488). */
-export const LINE_SEND_HINT = "New line · Shift+Enter";
-
-/** A refused Réponse in the Mode Chat's line: the daemon's words, and the text stays (CORE-488). */
+/** A refused Réponse: the daemon's words, and the text stays (CORE-488). */
 export function notSent(message: string): string {
   return `Not sent: ${message.replace(/[.\s]+$/, "")}. Your text is kept.`;
 }
 
-/** The status line under the box: empty until a Réponse is sent or refused. */
+/** The alert of the box: empty unless the last Réponse was refused. */
 export function replyStatus(outcome: ReplyOutcome): string {
-  switch (outcome.kind) {
-    case "idle":
-      return "";
-    case "sent":
-      return outcome.pilotElsewhere ? REPLY_SENT_SPECTATOR : REPLY_SENT;
-    case "refused":
-      return outcome.message;
-  }
+  return outcome.kind === "refused" ? notSent(outcome.message) : "";
 }
 
 /**
@@ -107,12 +98,11 @@ export interface ReplyKey {
 }
 
 /**
- * Whether the key sends the Réponse. Ctrl/⌘+Enter always does. In the Mode
- * Chat's line (`enterSends`, CORE-482), Enter alone sends and Shift+Enter is a
- * line break; elsewhere Enter is a line break.
+ * Whether the key sends the Réponse: Enter, or Ctrl/⌘+Enter, in every box
+ * (the Mode Chat's line as the Mode Canvas's, CORE-482, CORE-488);
+ * Shift+Enter is a line break.
  */
-export function sendsReply(k: ReplyKey, enterSends: boolean): boolean {
+export function sendsReply(k: ReplyKey): boolean {
   if (k.key !== "Enter" || k.isComposing) return false;
-  if (k.ctrlKey || k.metaKey) return true;
-  return enterSends && !k.shiftKey;
+  return k.ctrlKey || k.metaKey || !k.shiftKey;
 }

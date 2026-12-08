@@ -198,6 +198,10 @@ and answers `{text}`. Both ask the « send text into a node's terminal » right,
 when another poste drives the terminal (`not_pilot`), when the harness has no profile
 (`input_not_supported`) or when the screen shows no input box (`input_unreadable`).
 
+Typed text reaches the agent as written, with one exception on Claude Code's side: it escapes the
+literal tag `<pasted_content>` into `<\pasted_content>` when the message is submitted, whoever
+typed it (PDO or a person in the terminal). PDO sends the tag unchanged; no other text is altered.
+
 ## Model catalogue
 
 The models and efforts a picker offers come from the installed binary: PDO reads them once,

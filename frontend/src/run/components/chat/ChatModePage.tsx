@@ -185,8 +185,10 @@ export default function ChatModePage({
           {hasTerminal && (
             <IconButton
               icon={SquareTerminal}
-              label={terminal.open ? "Back to the conversation" : "Terminal"}
-              description={terminal.open ? undefined : "The agent's terminal, in the conversation's place"}
+              label="Terminal"
+              description={
+                terminal.open ? "Back to the conversation" : "The agent's terminal, in the conversation's place"
+              }
               pressed={terminal.open}
               onClick={terminal.toggle}
               data-testid="chat-open-terminal"

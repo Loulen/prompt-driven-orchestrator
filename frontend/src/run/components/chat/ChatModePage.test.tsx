@@ -420,9 +420,11 @@ describe("the terminal in the thread's place (CORE-488)", () => {
     expect(screen.getByTestId("chat-path-zone")).toBeInTheDocument();
     expect(screen.getByTestId("chat-runs")).toBeInTheDocument();
     expect(onOpenCanvas).not.toHaveBeenCalled();
+    // A toggle keeps its name, pressed; one control only is named « Back to the conversation ».
     const back = screen.getByTestId("chat-open-terminal");
-    expect(back).toHaveAccessibleName("Back to the conversation");
+    expect(back).toHaveAccessibleName("Terminal");
     expect(back).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getAllByRole("button", { name: "Back to the conversation" })).toHaveLength(1);
     // An empty draft: nothing typed.
     expect(writeAgentInput).not.toHaveBeenCalled();
 

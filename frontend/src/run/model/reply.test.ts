@@ -3,8 +3,6 @@ import {
   sendsReply,
   pickedReply,
   proposedAnswers,
-  REPLY_SENT,
-  REPLY_SENT_SPECTATOR,
   replyAwaited,
   replyOffered,
   replyStatus,
@@ -38,13 +36,11 @@ describe("replyAwaited", () => {
   });
 });
 
-describe("replyStatus", () => {
-  it("says nothing until sent, then where the message went", () => {
+describe("replyStatus (CORE-488)", () => {
+  it("says nothing once sent, its bubble is the receipt; a refusal says the text is kept", () => {
     expect(replyStatus({ kind: "idle" })).toBe("");
-    expect(replyStatus({ kind: "sent", pilotElsewhere: false })).toBe(REPLY_SENT);
-    expect(replyStatus({ kind: "sent", pilotElsewhere: true })).toBe(REPLY_SENT_SPECTATOR);
     expect(replyStatus({ kind: "refused", message: "node worker iter 1 has no live session; nothing sent" })).toBe(
-      "node worker iter 1 has no live session; nothing sent",
+      "Not sent: node worker iter 1 has no live session; nothing sent. Your text is kept.",
     );
   });
 });
@@ -84,7 +80,7 @@ describe("pickedReply / sendPickedLabel", () => {
   });
 });
 
-describe("sendsReply (CORE-482)", () => {
+describe("sendsReply (CORE-482, CORE-488)", () => {
   const k = (over: Partial<Parameters<typeof sendsReply>[0]> = {}) => ({
     key: "Enter",
     shiftKey: false,
@@ -93,17 +89,16 @@ describe("sendsReply (CORE-482)", () => {
     isComposing: false,
     ...over,
   });
-  it("sends on Enter in the Mode Chat's line, breaks the line on Shift+Enter", () => {
-    expect(sendsReply(k(), true)).toBe(true);
-    expect(sendsReply(k({ shiftKey: true }), true)).toBe(false);
+  it("sends on Enter in every Réponse box, breaks the line on Shift+Enter", () => {
+    expect(sendsReply(k())).toBe(true);
+    expect(sendsReply(k({ shiftKey: true }))).toBe(false);
   });
-  it("keeps Enter a line break elsewhere, Ctrl/⌘+Enter sending everywhere", () => {
-    expect(sendsReply(k(), false)).toBe(false);
-    expect(sendsReply(k({ ctrlKey: true }), false)).toBe(true);
-    expect(sendsReply(k({ metaKey: true }), true)).toBe(true);
+  it("sends on Ctrl/⌘+Enter too", () => {
+    expect(sendsReply(k({ ctrlKey: true }))).toBe(true);
+    expect(sendsReply(k({ metaKey: true }))).toBe(true);
   });
   it("sends nothing while an input method composes, nor on another key", () => {
-    expect(sendsReply(k({ isComposing: true }), true)).toBe(false);
-    expect(sendsReply(k({ key: "a" }), true)).toBe(false);
+    expect(sendsReply(k({ isComposing: true }))).toBe(false);
+    expect(sendsReply(k({ key: "a" }))).toBe(false);
   });
 });

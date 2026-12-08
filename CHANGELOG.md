@@ -34,6 +34,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   being the receipt. When the agent waits for you, one line above the box says for what: its
   question, or the permission, the harness's dialog or the silent wait only its terminal shows,
   with "Open the terminal".
+- The node panel's reply box (Mode Canvas) sends on Enter like the Mode Chat's, Shift+Enter
+  breaking a line, the keys in Send's tooltip; a sent reply leaves without a "Sent" line there
+  too, and a refusal says the text is kept. The Mode Chat's Terminal button keeps its name while
+  pressed ("Back to the conversation" in its tooltip). On a phone, a toast shown over the open
+  terminal sits on its bar instead of its input line.
+- Claude Code's folder trust dialog ("Quick safety check") is recognized as a blocking dialog of
+  the harness: the node waits for you with "Claude Code is asking you", in the banner and above
+  the reply box.
 - API: `POST /runs/<run>/nodes/<node>/input` types a text into a node's agent input without
   Enter, `POST /runs/<run>/nodes/<node>/input/take` reads it back and empties it.
 

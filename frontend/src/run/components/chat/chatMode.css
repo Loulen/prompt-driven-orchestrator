@@ -1077,3 +1077,11 @@
   flex: 1 1 0;
   min-height: 0;
 }
+/* CORE-488: on a phone, the terminal's foot is its input and status line: while it is open, the
+   toasts sit on its bar, under the head, instead of over them. */
+@media (max-width: 768px) {
+  body:has(.chat-page__terminal) .d-toasts {
+    top: calc(var(--h-topbar) + 52px + var(--g-1));
+    bottom: auto;
+  }
+}

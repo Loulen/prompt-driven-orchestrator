@@ -36,6 +36,7 @@ import { ApiError } from "../../shared/http/client";
 import ImportSkillsModal from "./ImportSkillsModal";
 import type { SkillFolder } from "../../shared/generated/SkillFolder";
 import type { SkillScanResult } from "../model/skill";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
 const t = "2026-09-03T10:00:00Z";
 const folders: SkillFolder[] = [
@@ -501,5 +502,18 @@ describe("ImportSkillsModal (#670)", () => {
     fireEvent.click(screen.getByTestId("import-browse-select"));
     await waitFor(() => expect((screen.getByTestId("import-source-input") as HTMLInputElement).value).toBe("/home/user"));
     expect(screen.getByTestId("import-source-chips")).toHaveTextContent("folderuser");
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("opens at the reading width with the gestures, remembered apart from the agent profile", () => {
+    recentMock.mockReset().mockResolvedValue({ sources: [] });
+    setup();
+    const dialog = screen.getByTestId("import-skills-modal");
+    expectModalFrame(dialog, "l");
+    expectRememberedAs(dialog, "import-skills");
+    expect(localStorage.getItem("pdo.modal.agent-profile")).toBeNull();
   });
 });

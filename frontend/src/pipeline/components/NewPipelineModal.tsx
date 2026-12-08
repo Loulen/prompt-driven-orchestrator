@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ApiError } from "../../shared/http/client";
 import { createPipeline } from "../api/pipelines";
 import { useEditStore } from "../store/editStore";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 export default function NewPipelineModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
@@ -43,15 +44,37 @@ export default function NewPipelineModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim">
-      <div
+      <FramedDialog
         // #823: the *First pipeline* tour watches for the dialog itself (its
         // presence ends the « create a new pipeline » step); the naming step
         // lights only the field, so Create stays under the dim until asked (#837).
+        size="s"
+        frameKey="new-pipeline"
+        role="dialog"
+        aria-label="New Pipeline"
         data-testid="new-pipeline-dialog"
-        className="w-[360px] rounded-lg border border-line bg-surface-2 p-4 text-sm"
+        title="New Pipeline"
+        onClose={onClose}
+        bodyClassName="text-sm"
+        actions={
+          <>
+            <button
+              onClick={onClose}
+              className="rounded border border-line-strong bg-surface-2 px-3 py-1 text-text-3 transition-colors hover:text-text"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleCreate}
+              data-testid="new-pipeline-create"
+              disabled={!name.trim()}
+              className="rounded bg-primary px-3 py-1 font-medium text-surface-0 transition-colors hover:bg-primary-hi disabled:opacity-50"
+            >
+              Create
+            </button>
+          </>
+        }
       >
-        <div className="mb-3 font-medium text-text">New Pipeline</div>
-
         <label className="mb-1 block text-text-3 text-xs">
           Name
         </label>
@@ -65,7 +88,7 @@ export default function NewPipelineModal({ onClose }: { onClose: () => void }) {
           }}
           placeholder="my-pipeline"
           data-testid="new-pipeline-name"
-          className="mb-3 w-full rounded border border-line-strong bg-surface-2 px-2 py-1.5 text-text outline-none focus:border-primary"
+          className="w-full rounded border border-line-strong bg-surface-2 px-2 py-1.5 text-text outline-none focus:border-primary"
           autoFocus
           onKeyDown={(e) => e.key === "Enter" && handleCreate()}
         />
@@ -79,24 +102,7 @@ export default function NewPipelineModal({ onClose }: { onClose: () => void }) {
             {error}
           </div>
         )}
-
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            onClick={onClose}
-            className="rounded border border-line-strong bg-surface-2 px-3 py-1 text-text-3 transition-colors hover:text-text"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleCreate}
-            data-testid="new-pipeline-create"
-            disabled={!name.trim()}
-            className="rounded bg-primary px-3 py-1 font-medium text-surface-0 transition-colors hover:bg-primary-hi disabled:opacity-50"
-          >
-            Create
-          </button>
-        </div>
-      </div>
+      </FramedDialog>
     </div>
   );
 }

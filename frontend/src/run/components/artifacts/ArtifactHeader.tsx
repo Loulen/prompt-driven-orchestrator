@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ChevronLeft, ChevronRight, FileCode2, FileImage, FileText, X } from "lucide-react";
 import type { PortType } from "../../../shared/generated/PortType";
 import { IconButton } from "../../../shared/ui/kit";
+import type { ModalFrame } from "../../../shared/ui/kit/modalFrame";
 
 /** The port's kind at a glance: an image, an html page, or text. */
 function TypeIcon({ portType }: { portType?: PortType }) {
@@ -12,7 +13,7 @@ function TypeIcon({ portType }: { portType?: PortType }) {
 
 /** The artifact viewer's header bar: the port and the file shown (or the
  *  caller's own header), the iteration and file pagers, the download and copy
- *  buttons, the close button. */
+ *  buttons, the cadre de modale's Zoom de modale and Expand, the close button. */
 export default function ArtifactHeader({
   header,
   portName,
@@ -31,6 +32,8 @@ export default function ArtifactHeader({
   downloadButton,
   copyButton,
   onClose,
+  headProps,
+  frameControls,
 }: {
   header?: ReactNode;
   portName: string;
@@ -51,9 +54,13 @@ export default function ArtifactHeader({
   /** #41: the « copy raw file » button, absent where nothing can be copied. */
   copyButton?: ReactNode;
   onClose: () => void;
+  /** The cadre de modale's double-click on the title bar (CORE-418). */
+  headProps?: ModalFrame["headProps"];
+  /** The Zoom de modale and Expand, closed by their separator, before ✕. */
+  frameControls?: ReactNode;
 }) {
   return (
-    <header className="art__head">
+    <header className="art__head" {...headProps}>
       {header ?? (
         <span className="art__title">
           <TypeIcon portType={portType} />
@@ -77,7 +84,7 @@ export default function ArtifactHeader({
             disabled={iterIndex <= 0}
             data-testid="iter-prev"
           />
-          <span>
+          <span className="art__pagerlabel">
             iter {iter} of {iterNumbers[iterNumbers.length - 1]}
           </span>
           <IconButton
@@ -101,7 +108,7 @@ export default function ArtifactHeader({
             disabled={fileIndex === 0}
             data-testid="file-prev"
           />
-          <span>
+          <span className="art__pagerlabel">
             file {fileIndex + 1} of {total}
           </span>
           <IconButton
@@ -118,7 +125,8 @@ export default function ArtifactHeader({
       <span className="d-grow" />
       {downloadButton}
       {copyButton}
-      <span className="art__sep" aria-hidden="true" />
+      {(downloadButton || copyButton || !frameControls) && <span className="art__sep" aria-hidden="true" />}
+      {frameControls}
       <IconButton icon={X} label="Close" kbd="Esc" onClick={onClose} data-testid="artifact-close" />
     </header>
   );

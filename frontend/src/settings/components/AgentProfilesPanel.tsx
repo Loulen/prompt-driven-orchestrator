@@ -192,6 +192,7 @@ export default function AgentProfilesPanel({
       )}
       {deleting && (
         <ConfirmDialog
+          frameKey="agent-profile-confirm"
           title={`Delete ${deleting.profile.name}?`}
           consequence={
             references.length === 0

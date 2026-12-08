@@ -19,6 +19,7 @@ vi.mock("../api/library", async (importOriginal) => ({
 vi.mock("../../lib/nanoid", () => ({ generateNodeId: () => "fresh-node-id" }));
 
 import { parseNodeYaml } from "../api/library";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 const mockParse = vi.mocked(parseNodeYaml);
 
 function seedTab() {
@@ -157,5 +158,17 @@ describe("AddNodeFromYamlModal (#345)", () => {
         "name: FromFile",
       ),
     );
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("wears the frame, with its own memory", () => {
+    seedTab();
+    render(<AddNodeFromYamlModal getDropPosition={drop} onClose={vi.fn()} />);
+    const dialog = screen.getByTestId("add-node-yaml-modal");
+    expectModalFrame(dialog, "m");
+    expectRememberedAs(dialog, "add-node-yaml");
   });
 });

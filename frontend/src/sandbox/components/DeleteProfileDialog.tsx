@@ -26,6 +26,7 @@ export default function DeleteProfileDialog({
   ];
   return (
     <ConfirmDialog
+      frameKey="delete-staging-profile"
       title={`Delete profile ${referents.name}?`}
       consequence={
         pointing.length > 0

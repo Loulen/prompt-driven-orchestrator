@@ -5,6 +5,7 @@ import type { Project } from "../../workspace/model/project";
 import { setPipelineValidation } from "../api/pipelines";
 import { projectIdsOf, validationFromChoice } from "../model/pipelineValidation";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 /**
  * The Validate modal (CONTEXT.md « Pipeline validé »): Projets to tick, plus « All
@@ -105,23 +106,49 @@ export default function ValidatePipelineModal({
       data-testid="validate-pipeline-backdrop"
       {...backdrop}
     >
-      <div
+      <FramedDialog
+        size="s"
+        frameKey="validate-pipeline"
         role="dialog"
         aria-modal="true"
         aria-labelledby="validate-pipeline-title"
         data-testid="validate-pipeline-modal"
-        className="flex max-h-[calc(85vh/var(--app-zoom,1))] w-[400px] max-w-[calc(90vw/var(--app-zoom,1))] flex-col rounded-lg border border-line bg-surface-1 p-4 shadow-lg text-sm"
         onClick={(e) => e.stopPropagation()}
+        titleId="validate-pipeline-title"
+        title={
+          <>
+            Validate <span className="font-mono">{pipelineName}</span>
+          </>
+        }
+        titleText={`Validate ${pipelineName}`}
+        onClose={onClose}
+        bodyClassName="flex flex-col gap-2 text-sm"
+        actions={
+          <>
+            <button
+              onClick={onClose}
+              data-testid="validate-cancel"
+              className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={save}
+              disabled={saving}
+              data-testid="validate-save"
+              className="cursor-pointer rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink transition-colors hover:bg-primary-hi disabled:opacity-40 text-xs"
+            >
+              {saving ? "Saving…" : "Save validation"}
+            </button>
+          </>
+        }
       >
-        <h3 id="validate-pipeline-title" className="shrink-0 font-medium text-text text-md">
-          Validate <span className="font-mono">{pipelineName}</span>
-        </h3>
-        <p className="mt-1 shrink-0 text-text-3">
+        <p className="m-0 shrink-0 text-text-3">
           Choose the projects whose New Run and Trigger forms offer this pipeline, or list it
           first.
         </p>
 
-        <div className="mt-3 min-h-0 overflow-y-auto rounded-md border border-line bg-surface-0 p-1">
+        <div className="min-h-0 overflow-y-auto rounded-md border border-line bg-surface-0 p-1">
           <label
             className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-text hover:bg-hover"
             data-testid="validate-all-row"
@@ -173,33 +200,16 @@ export default function ValidatePipelineModal({
           )}
         </div>
 
-        <p className="mt-2 shrink-0 text-text-3 text-xs" data-testid="validate-verdict">
+        <p className="m-0 shrink-0 text-text-3 text-xs" data-testid="validate-verdict">
           {verdict}
         </p>
         {error && (
-          <p className="mt-2 shrink-0 text-st-failed text-xs" data-testid="validate-error">
+          <p className="m-0 shrink-0 text-st-failed text-xs" data-testid="validate-error">
             {error}
           </p>
         )}
 
-        <div className="mt-4 flex shrink-0 justify-end gap-2">
-          <button
-            onClick={onClose}
-            data-testid="validate-cancel"
-            className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={save}
-            disabled={saving}
-            data-testid="validate-save"
-            className="cursor-pointer rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink transition-colors hover:bg-primary-hi disabled:opacity-40 text-xs"
-          >
-            {saving ? "Saving…" : "Save validation"}
-          </button>
-        </div>
-      </div>
+      </FramedDialog>
     </div>
   );
 }

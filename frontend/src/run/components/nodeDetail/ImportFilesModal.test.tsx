@@ -29,6 +29,7 @@ import ImportFilesModal from "./ImportFilesModal";
 import Toaster from "../../../shared/ui/Toaster";
 import { resetToasts } from "../../../shared/ui/toast";
 import { TAKE_CONTROL_REQUESTED } from "../../../session/model/terminalRole";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../../test/modalFrame";
 
 const PATH = ".pdo/artifacts/_attachments/grill/contrat.pdf";
 const TEXT = `I imported a file for you: \`${PATH}\` (path relative to the worktree root).`;
@@ -212,5 +213,20 @@ describe("ImportFilesModal", () => {
     const { onClose } = setup();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("opens at the reading width with the gestures, remembered as the file import", () => {
+    settingsMock.mockReset().mockResolvedValue({
+      max_attachments_mb: { effective: 1, source: "stored", stored: 1, env: null, default: 50 },
+      public_url: { effective: "http://localhost:5272", source: "default", stored: null, env: null, default: "http://localhost:5272" },
+    });
+    setup();
+    const dialog = screen.getByTestId("import-files-modal");
+    expectModalFrame(dialog, "l");
+    expectRememberedAs(dialog, "import-files");
   });
 });

@@ -1,6 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import BulkActionModal from "./BulkActionModal";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
 const items = (...ids: string[]) => ids.map((id) => ({ id, label: id.toUpperCase() }));
 
@@ -173,5 +174,27 @@ describe("BulkActionModal", () => {
       await resolve("b");
       await waitFor(() => expect(onSettled).toHaveBeenCalled());
     });
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("keeps its compact width, with the gestures", () => {
+    render(
+      <BulkActionModal
+        runningLabel="Deleting"
+        title="Delete 1 trigger?"
+        description="gone"
+        confirmLabel="Delete"
+        items={items("a")}
+        run={vi.fn()}
+        onClose={vi.fn()}
+        onSettled={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Delete 1 trigger?" });
+    expectModalFrame(dialog, "s");
+    expectRememberedAs(dialog, "bulk-action");
   });
 });

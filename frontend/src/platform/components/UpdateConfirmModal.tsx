@@ -4,6 +4,7 @@ import { Button } from "../../shared/ui/kit";
 import type { UpdateStatus } from "../model/update";
 import { activeRunsWarning } from "../model/updateFlow";
 import { channelLabel } from "../model/updateStatus";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 /**
  * The confirm before an in-app update (#699). Says what will happen — the method's
@@ -39,11 +40,34 @@ export default function UpdateConfirmModal({
 
   return (
     <div className="tr-scrim z-50" data-testid="update-confirm">
-      <div className="tr-frame tr-bcard" role="dialog" aria-label={title}>
-        <div className="tr-head">
-          <Download size={14} strokeWidth={1.5} className="text-primary" aria-hidden />
-          <h2 className="tr-bcard__title">{title}</h2>
-        </div>
+      <FramedDialog
+        size="m"
+        frameKey="update-confirm"
+        role="dialog"
+        aria-label={title}
+        icon={<Download size={14} strokeWidth={1.5} className="text-primary" aria-hidden />}
+        title={title}
+        onClose={onCancel}
+        closeDisabledReason={busy ? "The update is starting" : undefined}
+        bodyClassName="flex flex-col gap-4 text-sm"
+        actions={
+          <>
+            <Button onClick={onCancel} data-testid="update-confirm-cancel">
+              Cancel
+            </Button>
+            <Button
+              tone="primary"
+              icon={Download}
+              onClick={onConfirm}
+              pending={busy && "Starting…"}
+              autoFocus
+              data-testid="update-confirm-ok"
+            >
+              Update now
+            </Button>
+          </>
+        }
+      >
         <code className="tr-cmd" title="Runs detached from the daemon" data-testid="update-confirm-command">
           {update.manual_command}
         </code>
@@ -61,23 +85,7 @@ export default function UpdateConfirmModal({
             {activeRunsWarning(update.active_runs)}
           </span>
         </div>
-        <div className="tr-foot">
-          <span className="d-grow" />
-          <Button onClick={onCancel} data-testid="update-confirm-cancel">
-            Cancel
-          </Button>
-          <Button
-            tone="primary"
-            icon={Download}
-            onClick={onConfirm}
-            pending={busy && "Starting…"}
-            autoFocus
-            data-testid="update-confirm-ok"
-          >
-            Update now
-          </Button>
-        </div>
-      </div>
+      </FramedDialog>
     </div>
   );
 }

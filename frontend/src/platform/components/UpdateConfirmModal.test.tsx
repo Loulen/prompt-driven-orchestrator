@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import UpdateConfirmModal from "./UpdateConfirmModal";
 import type { UpdateStatus } from "../model/update";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
 // #699 — the confirm before an in-app update: the command, the restart, the active
 // Runs count (a warning, never a block), tmux survival.
@@ -76,5 +77,19 @@ describe("UpdateConfirmModal (#699)", () => {
     fireEvent.click(screen.getByTestId("update-confirm-cancel"));
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("keeps its compact width, with the gestures; ✕ cancels as Escape does", () => {
+    const onCancel = vi.fn();
+    render(<UpdateConfirmModal update={status()} onConfirm={() => {}} onCancel={onCancel} />);
+    const dialog = screen.getByRole("dialog");
+    expectModalFrame(dialog, "m");
+    expectRememberedAs(dialog, "update-confirm");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

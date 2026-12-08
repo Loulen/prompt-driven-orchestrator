@@ -261,6 +261,7 @@ export default function BugReportModal({ prefill, onClose }: { prefill: BugRepor
       </div>
       {pending && (
         <ConfirmDialog
+          frameKey="bug-report-confirm"
           title="Overwrite the edited preview?"
           consequence="Your edits to the preview are lost"
           actionLabel="Overwrite"

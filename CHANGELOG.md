@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.121.0
 
 - An extension declares its own icon: `UiContributions::with_icon(url)`, an SVG it serves (API
   0.54). Its sections in the Projet editor and the New Run form, and the "Added by" mark of its

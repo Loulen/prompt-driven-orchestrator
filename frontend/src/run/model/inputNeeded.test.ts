@@ -22,7 +22,7 @@ const pendingBash: TranscriptEntry = {
 
 describe("inputNeeded", () => {
   it("says nothing while the node runs or waits on something else than a person", () => {
-    expect(inputNeeded({ status: "running", awaiting: null }, agentSaid)).toBeNull();
+    expect(inputNeeded({ status: "running", awaiting: undefined }, agentSaid)).toBeNull();
     expect(inputNeeded(waiting({ cause: "children_pending", since }), agentSaid)).toBeNull();
     expect(inputNeeded(waiting({ cause: "completion_not_released", since }), agentSaid)).toBeNull();
   });
@@ -81,7 +81,7 @@ describe("inputNeeded", () => {
   });
 
   it("tells a wait with no question, and an agent that asked in its message", () => {
-    const silent = inputNeeded(waiting({ cause: "declared", since }), { ...agentSaid, speaker: "user" });
+    const silent = inputNeeded(waiting({ cause: "declared", since }), { ...agentSaid, speaker: "prompt" });
     expect(silent).toEqual({ kind: "wait" });
     expect(inputNeededText(silent!, "Reviewer").detail).toBe("without a question: its terminal shows where it stopped");
     expect(inputNeeded(waiting({ cause: "declared", since }), agentSaid)).toEqual({ kind: "question", question: null });

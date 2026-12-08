@@ -69,7 +69,9 @@ export function useChatTerminal(target: ChatTerminalTarget | null) {
   // The terminal left another way than its button (another node or Run, the page closed): its
   // input comes back into the Brouillon all the same.
   const targetRef = useRef(target);
-  targetRef.current = target;
+  useEffect(() => {
+    targetRef.current = target;
+  });
   useEffect(() => {
     const left = targetRef.current;
     return () => {

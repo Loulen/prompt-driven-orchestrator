@@ -12,6 +12,14 @@ export type ReplyOutcome =
 export const REPLY_SENT = "Sent — the agent reads it as soon as it finishes what it is doing.";
 export const REPLY_SENT_SPECTATOR = "Sent as you — the terminal stays with whoever has control.";
 
+/** The send icon's tooltip in the Mode Chat's line: its key, then the line break's (CORE-488). */
+export const LINE_SEND_HINT = "New line · Shift+Enter";
+
+/** A refused Réponse in the Mode Chat's line: the daemon's words, and the text stays (CORE-488). */
+export function notSent(message: string): string {
+  return `Not sent: ${message.replace(/[.\s]+$/, "")}. Your text is kept.`;
+}
+
 /** The status line under the box: empty until a Réponse is sent or refused. */
 export function replyStatus(outcome: ReplyOutcome): string {
   switch (outcome.kind) {

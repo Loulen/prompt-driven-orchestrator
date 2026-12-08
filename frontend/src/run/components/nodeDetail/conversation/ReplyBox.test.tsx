@@ -12,7 +12,8 @@ vi.mock("../../../../session/api/sessions", async (importOriginal) => ({
   replyToNode: (...args: unknown[]) => replyToNode(...args),
 }));
 
-const { default: ReplyBox, notSent, LINE_SEND_HINT } = await import("./ReplyBox");
+const { default: ReplyBox } = await import("./ReplyBox");
+const { notSent, LINE_SEND_HINT } = await import("../../../model/reply");
 
 beforeEach(() => {
   replyToNode.mockReset().mockResolvedValue({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });

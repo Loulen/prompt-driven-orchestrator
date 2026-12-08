@@ -6,6 +6,8 @@ import { replyToNode } from "../../../../session/api/sessions";
 import { useDraft } from "../../../store/draftStore";
 import { withPrefill } from "../../../model/askAbout";
 import {
+  LINE_SEND_HINT,
+  notSent,
   PICK_EMPTY_REASON,
   pickedReply,
   replyStatus,
@@ -55,13 +57,6 @@ const LINE_MAX_ROWS = 6;
 /** Why Send is greyed while the box is empty (ADR-0099). */
 export const REPLY_EMPTY_REASON = "Write a message first";
 
-/** The send icon's tooltip in the Mode Chat's line: its key, then the line break's (CORE-488). */
-export const LINE_SEND_HINT = "New line · Shift+Enter";
-
-/** A refused Réponse in the Mode Chat's line: the daemon's words, and the text stays (CORE-488). */
-export function notSent(message: string): string {
-  return `Not sent: ${message.replace(/[.\s]+$/, "")}. Your text is kept.`;
-}
 
 /**
  * The Réponse (CONTEXT.md, CORE-365), at the foot of a node's session zone,

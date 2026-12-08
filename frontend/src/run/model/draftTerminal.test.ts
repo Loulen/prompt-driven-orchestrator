@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../shared/http/client";
+import { brandName } from "../../shared/ui/brand/brand";
 import { draftAfterTerminal, draftKeptMessage, inputKeptMessage, inputRefusal } from "./draftTerminal";
 
 const refused = (error: string) => new ApiError("refused", { status: 409, body: { error, message: "the daemon says" } });
@@ -14,7 +15,7 @@ describe("the Brouillon across the terminal", () => {
     expect(draftKeptMessage(refused("not_pilot"))).toBe("Someone else has the terminal: your draft stays in the reply box");
     expect(draftKeptMessage(refused("input_not_supported"))).toContain("cannot type into this harness's input");
     expect(inputKeptMessage(refused("input_not_supported"))).toBe(
-      "PDO cannot read this harness's input: your text stays in the terminal",
+      `${brandName()} cannot read this harness's input: your text stays in the terminal`,
     );
     expect(inputKeptMessage(refused("odd"))).toBe("Your text stays in the terminal: the daemon says");
   });

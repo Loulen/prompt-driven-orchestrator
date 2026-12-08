@@ -23,7 +23,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use axum::extract::{OriginalUri, State};
+use axum::extract::{OriginalUri, Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
@@ -37,6 +37,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::extension_cli::{self, ExtensionCli};
+use crate::installed::{self, ExtensionSupervisor};
 
 /// One registered extension, as the front sees it.
 #[derive(Debug, Serialize, TS)]
@@ -270,7 +271,11 @@ async fn index(State(extensions): State<Extensions>) -> Response {
 /// under `/ext/<id>`. The rest of the prefix answers `404` JSON: a path a loaded
 /// extension does not serve (`not_found`), and any `/ext/<id>…` of an id no
 /// loaded extension serves routes for (`extension_not_found`).
-pub(crate) fn mount(router: Router, extensions: &Extensions) -> Router {
+pub(crate) fn mount(
+    router: Router,
+    extensions: &Extensions,
+    supervisor: &Arc<ExtensionSupervisor>,
+) -> Router {
     let mut router = router.merge(self::router(extensions.clone()));
     // Each loaded extension's id, and whether it serves routes.
     let mut serves = BTreeMap::new();
@@ -300,13 +305,28 @@ pub(crate) fn mount(router: Router, extensions: &Extensions) -> Router {
     // once no route matched, so a route here would win over every extension's
     // `not_found` above. `/ext/` matches no fallback's `{*rest}`, hence its route.
     let serves = Arc::new(serves);
-    let absent = move |OriginalUri(uri): OriginalUri| async move {
-        let path = uri.path();
-        let id = ext_id(path);
-        match serves.get(id) {
-            Some(true) => not_found(id, path),
-            Some(false) => extension_not_found(id, true),
-            None => extension_not_found(id, false),
+    let supervisor = supervisor.clone();
+    // An installed extension is resolved on each request, against the live
+    // registry: it is not in `serves`, which is read once at startup.
+    let absent = move |request: Request| {
+        let (serves, supervisor) = (serves.clone(), supervisor.clone());
+        async move {
+            // The nested fallback sees the path without `/ext`: the original
+            // one names the extension.
+            let path = request
+                .extensions()
+                .get::<OriginalUri>()
+                .map(|OriginalUri(uri)| uri.path().to_string())
+                .unwrap_or_else(|| request.uri().path().to_string());
+            let id = ext_id(&path).to_string();
+            if let Some(answer) = installed::relay::relay(&supervisor, &id, request).await {
+                return answer;
+            }
+            match serves.get(id.as_str()) {
+                Some(true) => not_found(&id, &path),
+                Some(false) => extension_not_found(&id, true),
+                None => extension_not_found(&id, false),
+            }
         }
     };
     router.route("/ext/", any(absent.clone())).nest(
@@ -656,9 +676,11 @@ mod tests {
     /// The router as the daemon assembles it: the SPA fallback, then `mount`.
     fn app(extensions: Vec<Box<dyn Extension>>) -> Router {
         let extensions = Extensions::register(extensions).unwrap();
+        let supervisor = Arc::new(ExtensionSupervisor::new(extensions.clone()));
         mount(
             Router::new().fallback(crate::spa::static_handler(crate::Brand::Pdo)),
             &extensions,
+            &supervisor,
         )
     }
 

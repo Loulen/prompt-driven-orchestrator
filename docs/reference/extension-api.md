@@ -56,6 +56,159 @@ one-click Update of a supervised daemon runs it, and a refusal rolls the Update 
 (the `on_event` thread is started but receives nothing). An extension that refuses for lack of its
 state (its database not open) makes `pdo service install` fail on a fresh install.
 
+## Installed extensions
+
+An extension can also run as its own process, installed while the daemon runs
+(`pdo ext install --file`, or Settings › Extensions › Installed). The `Extension` trait stays
+the same: the **extension kit** (`pdo-extension-kit`) serves it over the channel, so the
+extension's `main` is `pdo_extension_kit::run(extension)`.
+
+The channel is HTTP/JSON over Unix sockets in a private folder of the daemon (Linux and macOS):
+the daemon creates the extension's socket and hands it to the process as descriptor 3, with a
+per-extension secret in `PDO_EXTENSION_SECRET` (sent as `x-pdo-extension-secret`) and the Host's
+socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
+`pdo_extension_api::channel`:
+
+- `GET /_pdo/handshake` answers a `Handshake`: the channel version, the manifest, the UI
+  contributions, the command line and the routes. The daemon judges it (id, contract version)
+  before `POST /_pdo/start` gives the data folder.
+- `/ext/<id>/…` reaches the extension without its prefix, headers and streamed body unchanged
+  (upgrades tunnelled). The Actor the daemon resolved is in `x-pdo-actor` (JSON), the original
+  URI in `x-pdo-original-uri`. A path the extension does not serve answers with the
+  `x-pdo-no-route` marker, which the daemon turns into its `not_found` body. The process being
+  down answers `502 extension_unavailable`.
+- The registry changes while the daemon runs: the `/ws` stream carries `{"type":
+  "extensions_changed"}`, and `GET /ext` lists the extensions as they are then.
+- `GET /installed-extensions`, `POST /installed-extensions` (`{"path"}`),
+  `POST /installed-extensions/{id}/restart` and `DELETE /installed-extensions/{id}` are
+  Operations outside a Project on the Resource `installed_extension` (`create`, `update`,
+  `restart`, `delete`, `purge`), asked to the rights extensions like the core's own. An extension
+  is never refused its own `update`, `restart` or `delete`: it cannot lock its own repair out.
+- The Marketplace adds the Sources d'extensions and the install of what they publish.
+  `GET /extension-sources`, `POST /extension-sources` (`{"repo", "token"?}`; a token makes the
+  Source private), `DELETE /extension-sources/{source}`,
+  `PUT /extension-sources/{source}/token` and `POST /extension-sources/refresh` (or
+  `…/{source}/refresh`), where `{source}` is the Source as one percent-encoded segment
+  (`owner%2Fname`), are Operations outside a Project on the Resource `extension_source`
+  (`create`, `delete`, `update`, `refresh`); reads are open and never return a token. A Source
+  carries `default: true` when the instance listed it as a Source par défaut
+  ([below](#the-sources-par-défaut-of-a-distribution)); removing one is the same `delete`.
+  `GET /marketplace` lists what the readable Sources publish, `GET /marketplace/readme?source=&id=`
+  reads a README, and `POST /marketplace/install` (`{"source", "id", "version", "confirmed"}`) is
+  the `create` of `installed_extension`; without `confirmed` it answers `422
+  confirmation_required` with the `powers` to show: `{lines, warning}`, each line a `group`
+  (`rights`, `does`, `adds`), a `label` of the core, its `origin` (the hooks, or the kind added)
+  and `unknown` for a hook the core cannot describe; every version of `GET /marketplace` and every
+  extension of `GET /installed-extensions` carries the same `powers`, compiled ones included. The command line has the same gestures:
+  `pdo ext source add|list|remove|refresh|token`, `pdo ext available` and
+  `pdo ext install <id> --accept-capabilities`, each with `--json`.
+- A change of version, an update or a roll back, is `POST /marketplace/update` (`{"source", "id",
+  "version", "confirmed"}`), the `update` of `installed_extension` on the extension's id. The
+  response is the extension's view (`200`). A roll back, and any change to an extension whose
+  handshake declares `authorize`, `identify` or `admit`, and a version whose Capabilities show a
+  line the running one does not (each is named), answer `422 consequences_to_confirm` with the
+  `consequences` to show until `confirmed`; a version that fails its checks, its handshake or its
+  start answers `422 update_refused` and the previous version runs. `DELETE
+  /installed-extensions/{id}` asks the same confirmation (`?confirmed=true`) for such an extension.
+  `GET /installed-extensions/{id}/data` says what a purge would delete and `DELETE
+  /installed-extensions/{id}/data` deletes it (`purge` of `installed_extension`): `409
+  extension_installed` while the extension is installed, `404 no_data_kept` when there is none.
+  `pdo ext update <id> [--version <v>] [--yes]`, `pdo ext purge <id> [--yes]` and `pdo ext remove
+  <id> [--yes]` are the same gestures.
+
+- `POST /_pdo/cli` (a `CliRequest`, a `CliReply`): one `pdo ext <id> …`, with its bytes in
+  base64 and its exit code, so a verb works for an installed extension as for a compiled one.
+  The handshake's `cli` is what `pdo ext` lists and the interface shows.
+- The handshake also carries the extension's **skills**, which cannot depend on `start`. The
+  daemon seeds them into the Banque de skills when the process is accepted, like a compiled
+  extension's at boot, and removes them with the extension.
+- `POST /_pdo/call` (an `ExtensionCall`, a `CallReply`): an Appel entre Extensions the extension
+  is the callee of ([below](#the-call-between-extensions)).
+- **The Host, in the other direction**: the extension `POST`s a `HostCall`
+  (`pdo_extension_api::channel::host`) to `/host/call` on the Host's socket with its secret. The
+  daemon runs the method on the Host of the extension **the secret names**: no field of the
+  call says who calls, so an extension cannot act under another's id, and a request without a
+  known secret, or from an extension that is gone, is refused. The kit's `RemoteHost` implements
+  the whole `Host` trait over it, so the methods that return futures, the reads and
+  `live_artifact`'s bytes (base64 on the wire) answer what a compiled extension's Host does.
+  Called while the daemon stops or the extension is removed, a method fails cleanly: `authorize`
+  refuses, the futures answer `503`, the reads answer nothing. `runner_lost` and
+  `runner_place_freed` are not carried: a Runner is provided by a compiled extension only.
+
+### The Sources par défaut of a Distribution
+
+A Distribution declares its Sources par défaut where it composes its `pdo`, next to the
+extensions it compiles: `pdo::Config::with_default_sources`, in the `configure` of
+`pdo::main_with_config` (or on the `Config` given to `pdo::serve`). Each is `owner/name` or the
+https address of an index. Without the call, the Distribution inherits PDO's,
+`pdo::DEFAULT_EXTENSION_SOURCES` (`Loulen/pdo-extensions`); an empty list declares none.
+
+```rust
+fn main() -> std::process::ExitCode {
+    pdo::main_with_config(extensions, |config| {
+        // PDO's Sources par défaut, plus the Distribution's own.
+        config.with_default_sources(
+            pdo::DEFAULT_EXTENSION_SOURCES.iter().copied().chain(["acme/pdo-tools"]),
+        )
+    })
+}
+```
+
+- An instance lists each default once, from the start where its binary first declares it: a fresh
+  instance at its first start, an existing one at the start after the update that brings it. It
+  installs nothing. The instance remembers the defaults it offered
+  (`.pdo/extension-sources/defaults-offered.json`): one its Administrator removed does not come
+  back at a restart nor an update; added again by hand, it is an ordinary Source. A default the
+  Administrator had already added by hand stays theirs, unmarked.
+- A default is read like any Source, when the Sources or the Marketplace are asked for: an
+  unreachable one shows its error and blocks nothing, and the daemon starts without network.
+- A default that is not a Source refuses the start, with its name.
+- `PDO_EXTENSION_DEFAULT_SOURCES` replaces the declared list (`off`: none). It is a seam for the
+  demo daemons (`make demo-daemon`, none unless `DEFAULT_SOURCES=1`), the E2E and the smoke test,
+  not for an instance. The test suite's daemons list none unless they ask for one.
+
+### The hooks on the channel
+
+Every hook of the trait crosses the channel except `runner_provider` and `runner_transport` (a
+Runner is provided by a compiled extension only). The daemon posts the hook's request as JSON to
+`POST /_pdo/hook/<name>` (`pdo_extension_api::channel::Hook::path`) and reads the answer as JSON;
+`on_event` and `guard_ended` answer `204`. The request and answer types are in
+`pdo_extension_api::channel` (`AuthorizeRequest`, `CreateRequest`, `ValidateRequest`,
+`ValidateAnswer`, `EventRequest`, `TextAnswer`, `ActorRequest`, `DisplayAnswer`, `RequestHead`,
+`BugReportRequest`) and the types of the trait that cross it (`Actor`, `Operation`, `Authorization`,
+`Admission`, `NodeLaunch`, `SessionLaunch`, `GitOperation`, `GitEnv`, `GuardEnd`, `TriggerRef`,
+`BugReport`…) read and write both ways. `crates/pdo-extension-api/tests/hook_wire.rs` fixes their
+JSON form.
+
+**Declare the hooks.** The handshake carries `hooks`, the list the extension implements, and the
+daemon sends it those and no other. Put `#[pdo_extension_kit::extension]` on the block:
+
+```rust
+#[pdo_extension_kit::extension]
+impl Extension for Guard {
+    fn manifest(&self) -> Manifest { /* … */ }
+    fn authorize(&self, actor: &Actor, operation: &Operation) -> Authorization { /* … */ }
+}
+```
+
+The attribute writes `Extension::hooks` from the methods of the block (`node_env` also declares
+`session_env`, `node_preamble` also `session_preamble`, since the defaults of the second delegate
+to the first). Without it the extension declares nothing and is sent every hook; the kit says so on
+its standard error when it starts.
+
+**When it fails.** A process that is down, past its deadline, in error or answering nonsense gives
+the neutral answer: `authorize` and `validate_create` refuse, `receive_bug_report` fails, every
+other hook takes the trait's default. A hook it did not declare never refuses. The deadlines are 1 s
+for the hooks of the request path, 2 s for those of a session's launch, `on_event` and `on_create`,
+30 s for `receive_bug_report`; past one, the delay is logged with the extension's id and the
+extension answers neutral for 3 s without being asked. A process that crashes is started again after
+1 s, 2 s, 4 s, 8 s (30 s at most), and stops after 5 crashes in a row, until `Restart`. Restarting
+or removing a down extension is permitted whatever its `authorize` would say.
+
+The form of the channel and why is in
+the draft ADR « Une extension installée tourne dans son propre process », with the measured cost of a
+hook.
+
 ## The Manifest
 
 ```rust
@@ -73,7 +226,7 @@ fn manifest(&self) -> Manifest {
 - `id`: lowercase ASCII letters, digits and `-`, unique among the loaded extensions. It prefixes
   the extension's routes (`/ext/<id>/`), its attributes (`<id>/<key>`), its Ressources
   (`<id>/<kind>`) and its data folder.
-- `api_version`: the version of the API it was compiled against (`requiring_api` to override).
+- `api_version`: the version of the API it was compiled against (`requiring_api` to override). Checked for a compiled extension only; an installed one is judged by the Version de contrat (`CONTRACT_VERSION`, `check_contract`, see [extension-development.md](extension-development.md#the-contract-version)).
 - `resources` (0.8): the Ressources the extension owns, its `ResourceKind::Extension { extension,
   kind }`. Each has a `kind`, a `label` (plural, as the interface shows it), a one-line
   `description` and the names of its `verbs`. The core adds them to the catalogue.
@@ -442,10 +595,41 @@ core's mechanisms (amendment #34):
 - `write_to_node(actor, NodeWrite)` (0.23): type a text into the session of a Node that waits
   for a person, on behalf of `actor`, and submit it ([Answering a Node](#answering-a-node-023)).
 
+- `call_extension(actor, callee, name, payload)` (0.53): call another extension by name
+  ([The call between extensions](#the-call-between-extensions)).
+
 `NeutralHost` allows everything, publishes nothing, answers the core's catalogue alone, creates no
 Run (`503`), names no Projet, knows no Run's Projet, signals nothing, sees nobody on a Run, knows no cost and holds no
 Session hébergée (`503`), writes into no Node (`503`) and keeps no history of the Runs (`503`): the host of `ExtensionContext::new`, and
 a stand-in in an extension's tests.
+
+## The call between extensions
+
+*Unreleased, API 0.53.* An extension that needs another **by name** asks the Host, which relays:
+`host.call_extension(&actor, "callee", "name", json!({ … })).await` answers the callee's JSON, or a
+`CallRefused`. The two never talk directly, and the caller does not know whether the callee is
+compiled or installed.
+
+The callee implements `Extension::on_call(&ExtensionCall) -> Result<Value, CallRefused>`:
+`call.name` is what is asked, `call.payload` its JSON, `call.actor` on whose behalf, and
+`call.caller` **the id of the extension that calls**, which the core names (the caller's own id
+for a compiled extension, the one its channel's secret names for an installed one), never a
+field the caller states. `on_call` runs on a blocking thread and may take its time; by default it
+answers `unknown_call`.
+
+A call that has no answer is refused with a typed `CallRefused { status, reason, message }`:
+
+| Cause | Status | `reason` |
+|---|---|---|
+| no extension with that id (never installed, or removed meanwhile) | `404` | `extension_absent` |
+| the callee does not know `name` | `404` | `unknown_call` |
+| the callee panicked, its process is down or answered nonsense | `502` | `call_failed` |
+| a host that relays nothing (`NeutralHost`, a daemon stopping) | `503` | `unavailable` |
+| a refusal of the callee's own | its own | its own |
+
+The call is not an Operation: the callee decides what it lets a caller do, with `call.caller` and
+`call.actor` in hand. Never call it from a hook: it waits for the callee. The additive change
+needs no change of an existing extension.
 
 ## Admission of a request
 

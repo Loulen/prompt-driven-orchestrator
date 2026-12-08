@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Actor, EntityRef, Operation};
 
@@ -19,7 +19,7 @@ pub const OPERATION_APPLIED: &str = "operation_applied";
 /// "entity": {"kind": …, "id": …} | null}`. The entity is the target of the
 /// Operation, or the entity a creation made when the core knows it; `null`
 /// otherwise.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct OperationApplied {
     pub actor: Actor,

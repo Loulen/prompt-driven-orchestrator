@@ -1,9 +1,9 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Actor, NodeEnv};
 
 /// What a network git operation of the daemon does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum GitOperationKind {
@@ -27,7 +27,7 @@ pub enum GitOperationKind {
 
 /// A network git operation the daemon runs for an Actor, as
 /// [`Extension::git_env`](crate::Extension::git_env) sees it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct GitOperation {
     /// Who the operation is for: the Actor of the gesture, the last editor of
@@ -75,7 +75,7 @@ impl GitOperation {
 /// One execution of a guard: its id, unique to it, which
 /// [`GuardEnd`] repeats, and the Trigger it guards (`None` for the dry-run of
 /// a guard not saved yet).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct GuardRun {
     pub id: String,
@@ -93,7 +93,7 @@ impl GuardRun {
 }
 
 /// How a guard ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum GuardOutcome {
@@ -111,7 +111,7 @@ pub enum GuardOutcome {
 /// [`Extension::guard_ended`](crate::Extension::guard_ended) sees it: the
 /// execution, who and where it ran for (as [`GitOperation`] gave them), how it
 /// ended.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct GuardEnd {
     pub guard: GuardRun,
@@ -138,7 +138,7 @@ impl GuardEnd {
 /// variables git runs with, a short text naming what they provide, which
 /// the failure message quotes when the remote refuses them, and the sentence
 /// the core ends that message with.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct GitEnv {
     pub env: NodeEnv,

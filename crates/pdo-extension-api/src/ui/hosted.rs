@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{UiElementKind, UiLocation};
 
@@ -34,8 +34,34 @@ pub struct HostedLocation {
     pub context: Vec<ContextKey>,
 }
 
+/// What [`HostedLocation`] is read from: its id is a `String` until interned.
+#[derive(Deserialize)]
+struct HostedLocationWire {
+    id: String,
+    accepts: UiElementKind,
+    description: String,
+    context: Vec<ContextKey>,
+}
+
+impl<'de> Deserialize<'de> for HostedLocation {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        HostedLocationWire::deserialize(deserializer).map(Self::from)
+    }
+}
+
+impl From<HostedLocationWire> for HostedLocation {
+    fn from(wire: HostedLocationWire) -> Self {
+        Self {
+            id: crate::intern::intern(&wire.id),
+            accepts: wire.accepts,
+            description: wire.description,
+            context: wire.context,
+        }
+    }
+}
+
 /// One key of a [`HostedLocation`]'s context.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]
 pub struct ContextKey {

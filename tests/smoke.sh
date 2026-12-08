@@ -47,7 +47,7 @@ echo "[smoke] Using port $PORT, working dir $TMPDIR"
 # port and tmux socket — one orphan daemon leaked per CI run. The leak was invisible
 # because the subshell stays alive while pdo runs, so kill -0 and the HTTP poll both
 # passed. exec replaces the subshell with pdo so $! is the daemon's real PID.
-( cd "$TMPDIR" && PDO_PRICE_SYNC=off PDO_UPDATE_CHECK=off exec "$BIN" daemon --port "$PORT" >"$LOG" 2>&1 ) &
+( cd "$TMPDIR" && PDO_PRICE_SYNC=off PDO_UPDATE_CHECK=off PDO_EXTENSION_DEFAULT_SOURCES=off exec "$BIN" daemon --port "$PORT" >"$LOG" 2>&1 ) &
 DAEMON_PID=$!
 
 cleanup() {

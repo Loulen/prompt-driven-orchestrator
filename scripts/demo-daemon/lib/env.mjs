@@ -73,9 +73,11 @@ function portOf(url) {
  * after the purge; it may not undo the isolation (NOT_EXTRA). `bind` is the
  * address the daemon listens on (`BIND=`): loopback by default; a sandboxed
  * journey needs `0.0.0.0`, its containers calling the daemon through the host
- * gateway, which a loopback-only daemon does not answer.
+ * gateway, which a loopback-only daemon does not answer. `defaultSources`
+ * (`DEFAULT_SOURCES=1`) keeps the Sources par défaut the binary declares;
+ * otherwise the demo lists none, and reads no Source it was not given.
  */
-export function demoEnv({ env, paths, port, extra = {}, bind = "127.0.0.1" }) {
+export function demoEnv({ env, paths, port, extra = {}, bind = "127.0.0.1", defaultSources = false }) {
   if (isIP(bind) === 0) throw new Error(`BIND=<ip> is an address the daemon listens on, e.g. 0.0.0.0 (got ${JSON.stringify(bind)})`);
   const refused = Object.keys(extra).filter((key) => NOT_EXTRA.includes(key));
   if (refused.length > 0) throw new Error(`DEMO_ENV may not set ${refused.join(", ")}: the demo daemon's isolation sets them`);
@@ -103,6 +105,7 @@ export function demoEnv({ env, paths, port, extra = {}, bind = "127.0.0.1" }) {
     PDO_BIND: bind,
     PDO_UPDATE_CHECK: "off",
     PDO_PRICE_SYNC: "off",
+    ...(defaultSources ? {} : { PDO_EXTENSION_DEFAULT_SOURCES: "off" }),
     // The nodes' PATH (ADR-0055 reads it from an interactive shell, which under
     // the fresh HOME has no rc file and would lose the user's managers): the
     // branch's `pdo` first, then the caller's tools, harnesses included.

@@ -24,7 +24,7 @@ impl Extensions {
     /// The Runner provider of the first registered extension that has one.
     /// A panicking extension provides none.
     pub(super) fn first_runner_provider(&self) -> Option<Arc<dyn RunnerProvider>> {
-        for r in &self.registry.registered {
+        for r in self.registry.snapshot().iter() {
             match catch_unwind(AssertUnwindSafe(|| r.extension.runner_provider())) {
                 Ok(Some(provider)) => {
                     tracing::info!("extension `{}` provides the Runners", r.manifest.id);

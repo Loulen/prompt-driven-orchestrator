@@ -1,8 +1,16 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import ExtensionBoundary from "../../../shared/extensions/ExtensionBoundary";
 import ExtensionIcon from "../../../shared/extensions/ExtensionIcon";
-import { useLocationContext, useSettingsPages, useSettingsPanels } from "../../../shared/extensions/catalogue";
+import {
+  useContributions,
+  useLocationContext,
+  useSettingsPages,
+  useSettingsPanels,
+} from "../../../shared/extensions/catalogue";
+import { openPage } from "../../../shared/extensions/deepLink";
+import InstalledSection from "../installed/InstalledSection";
+import SourcesSection from "../sources/SourcesSection";
 import { PageContext } from "./search";
 import type { ExtensionEntry } from "../../../shared/generated/ExtensionEntry";
 import Section from "./Section";
@@ -17,13 +25,35 @@ import Section from "./Section";
 export default function ExtensionPanels({
   active,
   navSlot,
+  onOpenPage,
+  onOpenScreen,
+  onOpenMarketplace,
 }: {
   active: boolean;
   navSlot?: HTMLElement | null;
+  /** Show the settings page `key` of an extension (the cog of its row). */
+  onOpenPage: (key: string) => void;
+  /** Leave the Settings for an extension's own screen (the toast's « Open »). */
+  onOpenScreen: () => void;
+  /** « Open in the Marketplace » on a row of Installed. */
+  onOpenMarketplace?: (selection: { source: string; id: string }) => void;
 }) {
   const panels = useSettingsPanels();
   const pages = useSettingsPages();
   const context = useLocationContext("settings");
+  // The extensions' own screens, read when « Open » is clicked: a freshly installed
+  // extension adds its entry after the toast is shown.
+  const screens = useContributions("topbar/start", useLocationContext("topbar/start"));
+  const screensRef = useRef(screens);
+  useEffect(() => {
+    screensRef.current = screens;
+  }, [screens]);
+  const openScreen = (extensionId: string) => {
+    const screen = screensRef.current.find((item) => item.extension.id === extensionId);
+    if (!screen) return;
+    onOpenScreen();
+    openPage({ key: screen.key, extension: extensionId, location: "topbar/start", path: "" });
+  };
   const page = useMemo(() => ({ dirty: new Set<string>(), category: "Extensions" }), []);
   // A section contribution has no icon of its own: its extension's, the one it
   // declares, else the one of its Settings page.
@@ -38,6 +68,28 @@ export default function ExtensionPanels({
         navSlot &&
         createPortal(
           <nav aria-label="Extensions sections" data-testid="settings-subcolumn">
+            <button
+              type="button"
+              className="set-nav__item"
+              onClick={() =>
+                document
+                  .getElementById("settings-section-installed")
+                  ?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+              }
+            >
+              <span className="set-nav__label">Installed</span>
+            </button>
+            <button
+              type="button"
+              className="set-nav__item"
+              onClick={() =>
+                document
+                  .getElementById("settings-section-sources")
+                  ?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+              }
+            >
+              <span className="set-nav__label">Sources</span>
+            </button>
             {panels.map(({ key, contribution }) => (
               <button
                 key={key}
@@ -59,6 +111,14 @@ export default function ExtensionPanels({
       <div hidden={!active} className={active ? "set-page" : undefined} data-testid="settings-page-extensions">
         <div className="set-page__col">
           <PageContext.Provider value={page}>
+            <InstalledSection
+              active={active}
+              pages={pages.map((item) => ({ extensionId: item.extension.id, key: item.key }))}
+              onOpenPage={onOpenPage}
+              onOpenExtension={openScreen}
+              onOpenMarketplace={onOpenMarketplace}
+            />
+            <SourcesSection active={active} />
             {panels.map(({ key, contribution, extension, Component }) => (
               <div key={key} data-testid={`extension-settings-${key}`}>
                 <Section

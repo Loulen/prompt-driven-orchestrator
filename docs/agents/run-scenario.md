@@ -26,10 +26,13 @@ to be running.
 make demo-daemon PORT=6491             # this branch's `pdo daemon`
 make demo-daemon PORT=6491 TEST_EXT=1  # the demo daemon of the test extension instead
 make demo-daemon PORT=6491 BIND=0.0.0.0 # a journey with a sandboxed Run
+make demo-daemon PORT=6491 DEFAULT_SOURCES=1 # keep the binary's Sources par défaut (reads the network)
 ```
 
 Without `TEST_EXT`, the demo daemon is the **vanilla core**: this repository's binary with no
-extension loaded, the product published as PDO. The Happy Paths are played on it
+extension loaded, the product published as PDO. It lists no Source d'extensions
+(`PDO_EXTENSION_DEFAULT_SOURCES=off`) unless `DEFAULT_SOURCES=1` keeps the binary's Sources par
+défaut, for a journey on a fresh instance's Marketplace. The Happy Paths are played on it
 (`docs/test-scenarios/README.md` § « The core alone »).
 
 Pick a free port between 6400 and 6999 (another agent may be testing at the same time); the
@@ -65,6 +68,18 @@ user's ports (5172, 5272, 6160, 6172…) and the caller's own daemon are refused
 pass them explicitly with `DEMO_ENV='PDO_TEST_INTEROP=1 PDO_TEST_EXTENSION_REFUSE=none'`.
 `DEMO_ENV` works for the bare daemon too; it may not set `HOME`, `PATH`, `PDO_PORT`, `PDO_BIND`,
 `PDO_TOKEN`, `PDO_NODE_ID`, `PDO_DAEMON_NO_CLEANUP`, `TMUX` or `TMUX_PANE`.
+
+An **installed extension** (CORE-452) is played on the same demo daemon: `make example-extension
+DIR=/tmp/<dir>` builds the test extension through the extension kit into `/tmp/<dir>/extension`, then
+`pdo ext install --file /tmp/<dir>` (or Settings › Extensions › Installed › Install from a file) runs
+it in its own process. `pdo ext list` shows its state and pid, `pdo ext restart <id>` and
+`pdo ext remove <id>` play the other gestures, and `/ext/<id>/…` answers `502 extension_unavailable`
+while its process is down (kill the pid `pdo ext list --json` gives to play it).
+Since CORE-455 it also uses the Host (`POST /ext/test/runs` creates a Run through it), runs its
+CLI (`pdo ext test echo hi`) and brings its skill into the Banque de skills. Two interop peers
+play the Appel entre Extensions: `make example-extension DIR=/tmp/<a> EXAMPLE=peer_extension PEER=a`
+and the same with `PEER=b`, both installed, then `POST /ext/a/call` with `{"callee": "b",
+"name": "who", "payload": {}}` answers what `b` learned of its caller.
 
 A journey on a **provided Runner** (CORE-388) adds `DEMO_ENV='PDO_DEMO_RUNNER=/tmp/<dir>'`: the test
 extension then assigns every Run whose target repo has an `origin` (a local bare repo is enough) to

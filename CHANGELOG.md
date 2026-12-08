@@ -14,6 +14,198 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.122.0
+
+- **What an extension will do in PDO is written by the core, with a warning that it runs
+  unconfined. Breaking.** The Capabilities tab of the Marketplace, the install window and a new
+  "Capabilities…" entry in the menu of every row of Settings › Extensions (compiled extensions
+  included) show the same block: "Rights and identity" first and framed when the extension declares
+  `identify`, `admit` or `authorize`, then what it does (one label of the core per declared hook, a
+  hook PDO cannot describe by its name), then what it adds, each line with its origin. An extension
+  that declares no hook says it receives them all. Under it, always: "Runs with PDO's rights,
+  unconfined". `pdo ext install` without `--accept-capabilities` prints the same list and warning
+  (with `--json`, the same refusal as the daemon's, `confirmation_required` and its `powers`, on
+  standard output). The author-written capabilities are gone: a version of `GET /marketplace`
+  carries `powers` instead of `capabilities`, so does the `422 confirmation_required` of an install,
+  and an extension of `GET /installed-extensions` carries `powers`. An index entry without `hooks`
+  now means "declares none", and an install, an update or a rollback is refused when the index and
+  the handshake disagree on it either way, or on what the extension adds (a screen, a Settings page,
+  commands, web addresses, skills): an executable cannot add more than the Administrator confirmed.
+  That refusal names both sides with the labels of the list, for the hooks as for what it adds
+  ("It adds: Answers its own web addresses, under /ext/ (routes). The index announced: nothing.").
+  With `--json`, `pdo ext install` and `pdo ext update` print a refusal as JSON (`error`,
+  `message`) on standard output, the daemon's as it came and the CLI's own (an extension not
+  installed, a version not published), so a script tells the refusals apart by `error`.
+  The update and remove confirmations of an extension that answers rights say "It decides rights and
+  identity". An update to a version that does more than the running one asks first, on screen and
+  in the CLI, naming only what it adds ("1.1.0 does more than 1.0.0: Decides who may do what in
+  every Projet (authorize)."): `POST /marketplace/update` answers `422 consequences_to_confirm`
+  without `confirmed`, and `pdo ext update` needs `--yes`. The installed extension of `GET
+  /marketplace` carries its `powers`.
+- **A fresh PDO lists a Source of extensions by default, `Loulen/pdo-extensions`.** Its Marketplace
+  is no longer empty, and nothing is installed by itself. The Source shows a "Default" mark in
+  Settings > Extensions > Sources and in the Marketplace's Manage Sources (`(default)` in
+  `pdo ext source list`, `"default": true` in `--json` and `GET /extension-sources`). Removing it
+  asks "Remove this default Source?" and is for good: it does not come back at a restart or an
+  update; added again by hand, it is an ordinary Source. An instance updated from an earlier version
+  lists it at its next start. **New seam for Distributions**: `Config::with_default_sources` declares
+  the default Sources where the binary is composed, PDO's (`pdo::DEFAULT_EXTENSION_SOURCES`)
+  without it; a default a later version adds arrives on existing instances, a removed one does not
+  return. `PDO_EXTENSION_DEFAULT_SOURCES=off` lists none (the demo daemons, the E2E, the smoke
+  test).
+
+- **PDO's open source extensions are published from one repository, `Loulen/pdo-extensions`.** It is
+  a Source: add it in the Marketplace and its extensions list from its index. Each extension has
+  its own folder and version, and a tag `<id>-v<version>` publishes that one: checked against the
+  crate's version before building, built for the four platforms, an immutable Release, then the
+  index regenerated and committed. The example extension to start from moves there
+  (`extensions/example`, never published) and the template repository is archived: the extension
+  guide gives the steps to take the example out into one's own repository, and the release
+  reference describes the tag and index workflow and the release order of the core, that
+  repository and a Distribution when the kit changes.
+
+- **A Source publishes an index, and the core reads only that. Breaking.** An Administrator adds a
+  Source as a GitHub repository (`owner/name`, or its URL: PDO reads `pdo-index.json` on the
+  default branch, without the API quota for a public repository, with the token for a private one)
+  or as the **https address of an index** hosted anywhere. The Marketplace lists each extension of
+  the index with its versions and installs from the addresses the index gives; the size and the
+  SHA-256 it announces are checked, then the handshake must match. An unreachable, refused,
+  malformed or unknown-format index (or a version listed twice) is an error of that Source and
+  hides nothing of the others. The token of a private Source is presented to the host of the
+  index only. Reading GitHub Releases and the per-Release manifest are gone, with no fallback.
+  The field of "Add a Source" is "Source": it says which form it recognised, refuses `http://` (but to this machine) and any other form with a sentence, and a Source given by an address shows without `https://`,
+  with a globe. `GET /marketplace/readme` returns `{markdown, base}` (the README's address,
+  against which its relative links resolve); a version has no `tag` and carries `adds`; a Source
+  has no `problems`; the API path of a Source is one percent-encoded segment
+  (`/extension-sources/<source>`). `pdo ext source add` takes either form. The layout of the index
+  is in `docs/reference/extension-release.md`. A Field's error now sits under its control instead
+  of narrowing it.
+
+- **An extension's README reads in the Marketplace as it does on GitHub.** Its HTML is kept (a
+  centred title, badges, `<picture>` media, a table of features), sanitized with GitHub's
+  allow-list, and its relative links and images resolve against the address the README was read at
+  (links to a file on GitHub, images from its raw content). `GET /marketplace/readme` adds the
+  README's `base` address. The images of a private Source do
+  not load: the browser has no token to read them.
+
+- **Update, choose a version, remove or purge an installed extension.** The Marketplace shows when a
+  Source publishes a newer compatible version (a badge on the store icon, "Installed · 1 update",
+  an **Update** button on the row and in Settings › Extensions › Installed); nothing updates by
+  itself. **Update** is one click: the new version is downloaded and checked first (size, SHA-256,
+  what its executable declares), then the old process stops, the new one starts on the same data
+  folder, and the extension's screen reloads, with no restart of PDO. A version that fails its
+  checks, its handshake or its start leaves the previous one running, with the reason in an
+  "Update refused" banner. The previous version stays on disk, so choosing it again needs no
+  download. The **Versions** tab lists every published version, an older one included ("Roll back
+  to this", which asks first: "Content written by 1.2.0 may not read in 1.1.4."), and an
+  incompatible one says why. **Remove** keeps the extension's data folder; a removed extension with
+  data shows "Its data is still here", **Install** finds it again, and **Purge its data…** deletes
+  it after a confirmation that names the folder (refused while the extension is installed). Updating,
+  rolling back or removing an extension that declares the hooks that answer authorization or identity
+  always asks, naming the consequence. Operations hors Projet on `installed_extension`: the verbs
+  `update` and `purge` join `create`, `delete` and `restart`. On the command line: `pdo ext update
+  <id> [--version <v>] [--yes]`, `pdo ext purge <id> [--yes]`, `pdo ext remove <id> [--yes]`. A new
+  extension seam: `Extensions::replace` swaps a registered extension in one step, with no moment
+  when its id is unregistered.
+
+- One number tells whether an extension runs on a PDO: the **contract version**, two parts, shown
+  as **Extension API 1.0** in the header of Settings › Extensions › Installed and printed by the new
+  `pdo ext contract` (`--json`; `GET /installed-extensions/contract`). An additive change raises the
+  minor, a removal, a rename or a change of meaning the major; an extension is accepted when its
+  major is the PDO's and its minor is not above it, and the previous major still runs during a
+  transition. A refusal at install says which side is too old. The shared UI module's major, which
+  was the Rust API crate's major, is now the contract's, and an installed extension is no longer
+  judged on the crate version it requires. **Breaking** for an installed extension built before
+  this: its handshake carries no contract version and it is refused as too old; rebuild it against
+  the kit. The `contract` of a Release manifest is this number (`1.0`), not a crate version.
+- A frozen extension per living major of the contract is kept in the test suite
+  (`crates/pdo/tests/frozen/`): it replays its hooks, its Host calls and its screen against the
+  real daemon, so removing or renaming something an extension uses fails the suite. `make
+  release-bump` refuses a release whose wire or UI surface grew (a `feat` or a breaking commit on
+  the extension API, the kit or the shared module) while the contract number did not move.
+- A development guide for extension authors,
+  [docs/reference/extension-development.md](docs/reference/extension-development.md): the model,
+  a first extension from an empty folder, the protocol without the kit, the contract version and
+  how long a major lives, building per platform, publishing in a Source, and what an installed
+  extension cannot do.
+- **Marketplace.** A new window, opened by the store icon in the top bar (before Stats), lists the
+  extensions the instance's **Sources** publish. A Source is a GitHub repository whose Releases
+  carry extensions: public, or private with a read token you enter (kept in a private file of the
+  daemon, never shown again, replaceable). Each extension shows its versions, whether each fits
+  this instance and why not ("Built for an older PDO", "No build for this platform", "Compiled
+  in this PDO"), its README and its **Capabilities**, what it declares it will do. **Install**
+  asks you to confirm them, downloads the executable of the instance's platform, checks its size
+  and SHA-256 against the manifest, checks that what the executable declares is what the manifest
+  published, then starts it without restarting PDO. Settings › Extensions gains a **Sources**
+  section (add, read again, replace a token, remove: the extensions installed from a removed Source
+  keep running and show "No Source"). The same gestures exist on the command line: `pdo ext
+  source add|list|remove|refresh|token`, `pdo ext available`, and `pdo ext install <id>
+  --accept-capabilities`, each with `--json`. The new Resource `extension_source` (`create`,
+  `update`, `delete`, `refresh`) is asked to the rights extensions; reading stays open.
+  `source` and `available` join the words an installed extension cannot take as its id.
+
+- A public template repository, [`Loulen/pdo-extension-template`](https://github.com/Loulen/pdo-extension-template),
+  gives an extension author a working start: one hook, one route and one screen written with the
+  extension kit, `make build` for the screen and the executable, `pdo ext install --file dist/<id>`
+  to try it, and a release workflow that publishes a GitHub Release per tag with, for each
+  extension, its manifest, its UI bundle and one executable per platform PDO ships on. The layout
+  of a Release (several extensions per repository included) is in
+  [docs/reference/extension-release.md](docs/reference/extension-release.md). The template reads
+  the kit by commit until a PDO tag carries it.
+
+- Settings › Extensions has a new **Installed** section: every extension of the instance,
+  compiled or installed, with its version, source and state (running, starting, restarting, or
+  failed with its reason). **Install from a file** adds an extension from a folder or an executable on the
+  daemon's machine, at once and without a restart; its screen, routes and CLI verbs appear in the
+  open UI, and **Remove** takes them away (its data is kept). A restart is in the row's menu. The
+  gestures are Operations outside a Project on the new Resource `installed_extension` (`create`,
+  `delete`, `restart`): without the right they stay visible, greyed with the reason.
+- New CLI: `pdo ext install --file <path>`, `pdo ext list`, `pdo ext remove <id>` and
+  `pdo ext restart <id>` (`--json` on each).
+- An installed extension runs in its **own process**, which the daemon starts, watches and stops
+  with itself. The daemon and the process talk HTTP/JSON over a private Unix socket (Linux and
+  macOS; no TCP port), the daemon relays `/ext/<id>/…` to it (streams and WebSocket included),
+  and `502 extension_unavailable` answers while it is down. New crate `pdo-extension-kit`: an
+  extension written against the `Extension` trait becomes installable by calling
+  `pdo_extension_kit::run(extension)` from its `main`.
+- Extension API: the registry of extensions changes while the daemon runs. The `/ws` stream
+  announces `extensions_changed`, and the UI reads `GET /ext` again, so an entry appears in or
+  leaves the top bar without a reload. The UI and manifest wire types are now deserializable.
+  New `GET`/`POST /installed-extensions`, `DELETE /installed-extensions/{id}` and
+  `POST /installed-extensions/{id}/restart`.
+- An installed extension uses the Host like a compiled one: every method of the `Host` trait
+  (authorize, publish, create and read Runs, drive hosted sessions, write to nodes, and the rest)
+  goes through its channel with the same answers, and the daemon knows who calls from the
+  channel's secret, never from what the caller states. Its CLI verbs (`pdo ext <id> …`) run with
+  their exit code and output, are listed by `pdo ext`, and its skills reach the Banque de skills
+  when it starts and leave when it is removed.
+- Extension API: new **Appel entre Extensions**. `Host::call_extension(actor, callee, name,
+  payload)` calls another extension by name and answers its JSON; the callee implements
+  `Extension::on_call` and learns who calls. An absent callee, an unknown call or a failing one
+  is a typed refusal (`extension_absent`, `unknown_call`, `call_failed`). Additive: no extension
+  changes. The types that cross the channel (`NewRun`, `EntityRef`, `OperationApplied`,
+  `Resource`, the refusals…) are now deserializable, and `ExtensionSkill` serializes.
+- An installed extension now does everything a compiled one does: every hook of the Extension API
+  crosses the channel (`identify`, `admit`, `display_name`, `authorize`, `on_create`,
+  `validate_create`, `on_event`, the node and session environments and preambles,
+  `trigger_suspension`, `git_env`, `guard_ended` and the bug report hooks), except
+  `runner_provider` and `runner_transport`, which stay for compiled extensions. It declares the
+  hooks it implements at the handshake and the daemon sends it only those: put
+  `#[pdo_extension_kit::extension]` on the `impl Extension` block, which reads them from the code
+  (new `Extension::hooks`, and the new crate `pdo-extension-macros` behind the attribute). Without
+  it the daemon sends every hook, and the kit says so at startup.
+- An extension that fails never takes PDO with it. A crashed, hung or nonsensical process gives
+  the neutral answer after a deadline (1 s on the request path, 2 s on the launch path, logged with
+  the extension's id): `authorize` and `validate_create` refuse, every other hook takes its
+  default. The process restarts after 1 s, 2 s, 4 s, 8 s, and stops after 5 crashes in a row; its
+  state shows in Settings › Extensions › Installed ("Restarting (2 of 5)", "Stopped after 5
+  crashes", Restart in the row's menu) and in `pdo ext list`. Its routes answer `502
+  extension_unavailable` meanwhile. Restarting or removing a down extension is never blocked by
+  its own `authorize`.
+- Extension API: the wire types that cross the channel (`Authorization`, `Admission`, `EntityRef`,
+  `GitOperation`, `GitEnv`, `GuardEnd`, `NodeLaunch`, `SessionLaunch`, `TriggerRef`, `BugReport`
+  with its screenshot as base64, `BugReportDestination`) are now deserializable; the new
+  `channel::Hook`, `HookSet` and the hook request types are documented in the reference.
 ## 2.121.0
 
 - An extension declares its own icon: `UiContributions::with_icon(url)`, an SVG it serves (API

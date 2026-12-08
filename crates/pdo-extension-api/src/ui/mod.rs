@@ -11,10 +11,11 @@ mod contribution;
 mod counter;
 mod hosted;
 mod location;
+mod location_wire;
 mod slot;
 mod when;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use command::{CommandOperation, UiCommand};
 pub use contribution::{CompletionRender, UiContribution, UiElement, UiElementKind};
@@ -30,22 +31,11 @@ pub use when::When;
 /// `HostedContributions`). A bundle imports it, never embeds it.
 pub const UI_MODULE: &str = "@pdo/extension-ui";
 
-/// The major of the shared module [`UI_MODULE`]: versioned with this API, whose
-/// major it is. A bundle built against another major is never loaded, and a
-/// banner says so, as for React. While the API is in 0.x, the daemon's check of
-/// the manifest's `api_version` already refuses an incompatible minor.
-pub const UI_MODULE_MAJOR: u32 = parse_major(crate::API_VERSION);
-
-const fn parse_major(version: &str) -> u32 {
-    let bytes = version.as_bytes();
-    let mut major = 0;
-    let mut i = 0;
-    while i < bytes.len() && bytes[i].is_ascii_digit() {
-        major = major * 10 + (bytes[i] - b'0') as u32;
-        i += 1;
-    }
-    major
-}
+/// The major of the shared module [`UI_MODULE`]: the major of the Version de
+/// contrat ([`CONTRACT_MAJOR`](crate::CONTRACT_MAJOR)), so one number says
+/// whether a bundle fits. A bundle built against another major is never
+/// loaded, and a banner says so, as for React.
+pub const UI_MODULE_MAJOR: u32 = crate::CONTRACT_MAJOR;
 
 /// What an extension adds to the interface: one ES bundle it serves, the
 /// contributions that bundle renders and the commands it exports. Empty by
@@ -57,7 +47,8 @@ const fn parse_major(version: &str) -> u32 {
 /// bare specifiers: the front shares its own React through an import map. A
 /// bundle built for another major of React than the front's is never loaded,
 /// and a banner says so.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 #[non_exhaustive]
 pub struct UiContributions {
     /// Where the daemon serves the extension's UI bundle, if it has one: an
@@ -75,6 +66,7 @@ pub struct UiContributions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// The slots of version 0.1 the bundle fills, still honoured.
+    #[serde(default, skip_deserializing)]
     pub slots: Vec<UiSlot>,
     /// The contributions to the catalogue's locations, in declaration order.
     pub contributions: Vec<UiContribution>,
@@ -207,15 +199,8 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_module_s_major_is_the_api_s() {
-        let major: u32 = crate::API_VERSION
-            .split('.')
-            .next()
-            .unwrap()
-            .parse()
-            .unwrap();
-        assert_eq!(UI_MODULE_MAJOR, major);
-        assert_eq!(parse_major("12.3.4"), 12);
+    fn the_shared_module_s_major_is_the_contract_s() {
+        assert_eq!(UI_MODULE_MAJOR, crate::CONTRACT_VERSION.major);
     }
 
     #[test]

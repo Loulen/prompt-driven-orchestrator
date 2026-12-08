@@ -58,8 +58,25 @@ impl fmt::Display for RegistrationError {
 
 impl std::error::Error for RegistrationError {}
 
-/// Check every manifest, in registration order: the first problem wins.
+/// Check every manifest of a compiled extension, in registration order: the
+/// first problem wins. A compiled extension is built against this crate, so
+/// the version of the Rust API it requires is checked as well; an installed
+/// one is judged by its Version de contrat instead ([`check_identities`]).
 pub fn check_manifests<'m>(
+    manifests: impl IntoIterator<Item = &'m Manifest>,
+) -> Result<(), RegistrationError> {
+    let manifests: Vec<_> = manifests.into_iter().collect();
+    check_identities(manifests.iter().copied())?;
+    for manifest in manifests {
+        check_api_version(manifest, API_VERSION, OLDEST_COMPATIBLE_API_VERSION)?;
+    }
+    Ok(())
+}
+
+/// Check that every id is valid and that none is used twice, and nothing
+/// else: what an installed extension's manifest goes through before its
+/// Version de contrat decides.
+pub fn check_identities<'m>(
     manifests: impl IntoIterator<Item = &'m Manifest>,
 ) -> Result<(), RegistrationError> {
     let mut seen = BTreeSet::new();
@@ -70,7 +87,6 @@ pub fn check_manifests<'m>(
                 id: manifest.id.clone(),
             });
         }
-        check_api_version(manifest, API_VERSION, OLDEST_COMPATIBLE_API_VERSION)?;
     }
     Ok(())
 }

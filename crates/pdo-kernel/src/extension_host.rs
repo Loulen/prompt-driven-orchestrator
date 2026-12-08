@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use pdo_extension_api::{
     ActorDisplay, Admission, Attributes, Authorization, BugReport, BugReportSent, EntityRef,
-    Extension, ExtensionContext, ExtensionData, Host, Manifest, RequestParts, Resource,
-    ResourceKind, SessionLaunch, TriggerRef, EXTENSION_EVENT,
+    Extension, ExtensionData, Host, Manifest, RequestParts, Resource, ResourceKind, SessionLaunch,
+    TriggerRef, EXTENSION_EVENT,
 };
 use serde_json::Value;
 
@@ -22,12 +22,14 @@ use crate::registration::{check_manifests, RegistrationError};
 use crate::{Actor, Operation};
 
 mod bug_report;
+mod call;
 mod creation;
 mod git;
 mod host_of;
 mod hosted;
 mod identity;
 mod launch;
+mod live;
 mod neutral;
 mod node_write;
 mod port;
@@ -45,6 +47,7 @@ use host_of::{panic_message, ExtensionHostOf};
 pub use hosted::HostedSessions;
 pub use identity::Identification;
 pub use launch::{is_env_name, NodeContribution, TriggerSuspension, CLAUDE_CONFIG_DIR};
+pub use live::EXTENSIONS_CHANGED;
 pub use neutral::NoExtensions;
 pub use node_write::NodeWrites;
 /// What a network git operation is, as the extensions see it.
@@ -112,27 +115,28 @@ impl Extensions {
             })
             .collect();
         Ok(Self {
-            registry: Arc::new(Registry {
-                registered,
-                ..Registry::default()
-            }),
+            registry: Arc::new(Registry::new(registered)),
         })
     }
 
     pub fn is_empty(&self) -> bool {
-        self.registry.registered.is_empty()
+        self.registry.snapshot().is_empty()
     }
 
     pub fn len(&self) -> usize {
-        self.registry.registered.len()
+        self.registry.snapshot().len()
     }
 
-    /// Each extension with its manifest, in registration order.
-    pub fn iter(&self) -> impl Iterator<Item = (&Manifest, &Arc<dyn Extension>)> {
+    /// Each extension with its manifest, in registration order, as the
+    /// registry is now: an extension added or removed afterwards is not in
+    /// it.
+    pub fn iter(&self) -> impl Iterator<Item = (Manifest, Arc<dyn Extension>)> {
         self.registry
-            .registered
+            .snapshot()
             .iter()
-            .map(|r| (&r.manifest, &r.extension))
+            .map(|r| (r.manifest.clone(), r.extension.clone()))
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     /// The [`Host`] of the extension `id`: what it runs its own mutations
@@ -161,25 +165,13 @@ impl Extensions {
         }
         let _ = self.registry.bus.set(bus.clone());
         // Subscribed before the `start`s: what an extension publishes there
-        // reaches the others too.
-        let events = (!self.is_empty()).then(|| bus.subscribe());
-        for registered in &self.registry.registered {
-            let id = &registered.manifest.id;
-            let data_dir = data_root.join(id);
-            if let Err(e) = std::fs::create_dir_all(&data_dir) {
-                tracing::error!(
-                    "failed to create the data folder {} of extension `{id}`: {e}",
-                    data_dir.display()
-                );
-            }
-            let context = ExtensionContext::new(data_dir).with_host(self.host_of(id));
-            if catch_unwind(AssertUnwindSafe(|| registered.extension.start(&context))).is_err() {
-                tracing::error!("extension `{id}` panicked in start");
-            }
+        // reaches the others too. Always: an extension may be added later.
+        let events = bus.subscribe();
+        let _ = self.registry.data_root.set(data_root.clone());
+        for registered in self.registry.snapshot().iter() {
+            self.start_one(registered, &data_root);
         }
-        if let Some(events) = events {
-            self.relay(events);
-        }
+        self.relay(events);
     }
 
     /// Plug in what creates a Run for the extensions' [`Host::create_run`],
@@ -236,7 +228,7 @@ impl ExtensionHost for Extensions {
     }
 
     fn authorize(&self, actor: &Actor, operation: &Operation) -> Authorization {
-        for r in &self.registry.registered {
+        for r in self.registry.snapshot().iter() {
             match catch_unwind(AssertUnwindSafe(|| r.extension.authorize(actor, operation))) {
                 Ok(Authorization::Allow) => {}
                 Ok(deny) => return deny,
@@ -267,7 +259,7 @@ impl ExtensionHost for Extensions {
         let publisher = (event["type"] == EXTENSION_EVENT)
             .then(|| event["extension"].as_str())
             .flatten();
-        for r in &self.registry.registered {
+        for r in self.registry.snapshot().iter() {
             if publisher != Some(r.manifest.id.as_str()) {
                 r.delivery.send(event);
             }
@@ -321,7 +313,8 @@ impl ExtensionHost for Extensions {
     }
 
     fn catalogue(&self) -> Vec<Resource> {
-        pdo_extension_api::catalogue(self.registry.registered.iter().map(|r| &r.manifest))
+        let registered = self.registry.snapshot();
+        pdo_extension_api::catalogue(registered.iter().map(|r| &r.manifest))
     }
 
     fn session_launch(&self, launch: &SessionLaunch) -> NodeContribution {
@@ -364,7 +357,9 @@ mod tests {
     use crate::actor::{SESSION_NODE_HEADER, SESSION_RUN_HEADER};
     use crate::{ResourceKind, Verb};
     use pdo_extension_api::axum::http::Request;
-    use pdo_extension_api::{ExtensionEvent, ExtensionSkill, Manifest, OperationApplied};
+    use pdo_extension_api::{
+        ExtensionContext, ExtensionEvent, ExtensionSkill, Manifest, OperationApplied,
+    };
     use std::path::PathBuf;
 
     fn parts(headers: &[(&str, &str)]) -> RequestParts {
@@ -982,5 +977,71 @@ mod tests {
         fn make_writer(&'a self) -> Self::Writer {
             self.clone()
         }
+    }
+
+    /// The callee of the Appel entre Extensions: answers `who` with the
+    /// caller the core named, refuses `refuse`, panics on `boom`.
+    struct Callee;
+    impl Extension for Callee {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("callee", "Callee", "0.0.0")
+        }
+        fn on_call(
+            &self,
+            call: &pdo_extension_api::ExtensionCall,
+        ) -> Result<Value, pdo_extension_api::CallRefused> {
+            match call.name.as_str() {
+                "who" => Ok(serde_json::json!({ "caller": call.caller, "payload": call.payload })),
+                "refuse" => Err(pdo_extension_api::CallRefused::new(409, "busy", "busy")),
+                "boom" => panic!("boom"),
+                other => Err(pdo_extension_api::CallRefused::unknown(other)),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_between_extensions_names_the_caller_and_refuses_with_a_type() {
+        let host = Extensions::register(vec![Box::new(Callee), Box::new(Named("caller"))]).unwrap();
+        let caller = host.host_of("caller");
+        let who = |name: &'static str| {
+            caller.call_extension(&Actor::LocalOperator, "callee", name, serde_json::json!(5))
+        };
+        assert_eq!(
+            who("who").await.unwrap(),
+            serde_json::json!({ "caller": "caller", "payload": 5 })
+        );
+        assert_eq!(who("refuse").await.unwrap_err().reason, "busy");
+        assert_eq!(who("other").await.unwrap_err().reason, "unknown_call");
+        let failed = who("boom").await.unwrap_err();
+        assert_eq!(
+            (failed.status, failed.reason.as_str()),
+            (502, "call_failed")
+        );
+        let absent = caller
+            .call_extension(&Actor::LocalOperator, "ghost", "who", Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (absent.status, absent.reason.as_str()),
+            (404, "extension_absent")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_extension_removed_meanwhile_is_absent_to_the_next_call() {
+        let host = Extensions::register(vec![Box::new(Callee), Box::new(Named("caller"))]).unwrap();
+        let caller = host.host_of("caller");
+        assert!(host.remove("callee"));
+        let absent = caller
+            .call_extension(&Actor::LocalOperator, "callee", "who", Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(absent.reason, "extension_absent");
+        drop(host);
+        let stopping = caller
+            .call_extension(&Actor::LocalOperator, "callee", "who", Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(stopping.status, 503, "a daemon that is gone relays nothing");
     }
 }

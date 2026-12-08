@@ -192,5 +192,11 @@ pub async fn reattach_node_session(
     state
         .sessions()
         .started_named(session_name, run_state.created_by.clone());
+    // CORE-400: a resumed harness may block on a dialog at start too, as a
+    // launched one: on another Runner (ADR-0133), Claude Code asks again to
+    // trust its managed settings, and the node stayed « Running » on it.
+    state
+        .dialog_watch()
+        .watch(command.key, session_name, &command.harness.name);
     ReattachOutcome::Resumed
 }

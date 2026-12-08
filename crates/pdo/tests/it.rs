@@ -150,6 +150,8 @@ mod provided_runner_recover;
 
 // The Point de reprise: pushed at a turn end, restored and the conversation
 // resumed on another Runner after a loss, deleted at the Run's end (ADR-0133).
+#[path = "provided_runner_resume_dialog.rs"]
+mod provided_runner_resume_dialog;
 #[path = "provided_runner_resume_point.rs"]
 mod provided_runner_resume_point;
 

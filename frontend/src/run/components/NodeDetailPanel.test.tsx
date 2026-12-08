@@ -1501,7 +1501,7 @@ describe("NodeDetailPanel", () => {
       );
       expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Runner lost");
       const message = screen.getByTestId("interrupted-banner-message");
-      expect(message).toHaveTextContent("work since the last turn end lost");
+      expect(message).toHaveTextContent("work after the last turn end lost");
       expect(message).not.toHaveTextContent("presumed intact");
       expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent("declared lost by its provider");
       expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);

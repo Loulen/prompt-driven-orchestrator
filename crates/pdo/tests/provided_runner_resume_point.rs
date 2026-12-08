@@ -19,7 +19,7 @@ use crate::provided_runner::{
 use crate::test_extension::runners::RUNNER;
 
 /// The Runner a relaunch after the loss of [`RUNNER`] goes to.
-const RUNNER_B: &str = "test-runner-b";
+pub(crate) const RUNNER_B: &str = "test-runner-b";
 
 /// The agent session on a Runner. First: leaves an untracked file, then,
 /// once the test says so (`ASK`), declares a wait and sits. Started again
@@ -37,7 +37,7 @@ const WORKS_THEN_ASKS: &str =
      while [ ! -f ASK ]; do sleep 0.2; done; \
      pdo wait-user --message 'which colour?'; sleep 600; fi";
 
-fn on_two_runners(setup: &mut crate::test_extension::runners::RunnerSetup) {
+pub(crate) fn on_two_runners(setup: &mut crate::test_extension::runners::RunnerSetup) {
     setup.tmux_cmd = Some(WORKS_THEN_ASKS.to_string());
     setup.completion_wait_ms = 1_500;
     setup.relaunch_to = Some(RUNNER_B.to_string());
@@ -79,7 +79,7 @@ fn remote(daemon: &TestDaemon) -> PathBuf {
 }
 
 /// A hidden ref of `w` on the remote, if any.
-fn hidden_ref(daemon: &TestDaemon, run_id: &str) -> Option<String> {
+pub(crate) fn hidden_ref(daemon: &TestDaemon, run_id: &str) -> Option<String> {
     hidden_ref_named(daemon, &format!("refs/pdo/runs/{run_id}/w/*"))
 }
 
@@ -92,7 +92,7 @@ fn hidden_ref_named(daemon: &TestDaemon, name: &str) -> Option<String> {
     out.split_whitespace().next().map(String::from)
 }
 
-async fn until(what: &str, limit: Duration, done: impl Fn() -> bool) {
+pub(crate) async fn until(what: &str, limit: Duration, done: impl Fn() -> bool) {
     let deadline = std::time::Instant::now() + limit;
     while !done() {
         assert!(
@@ -118,32 +118,44 @@ async fn waiting_with_its_resume_point(f: &Fixture, run_id: &str, conversation: 
     wait_node(&f.daemon, run_id, "w", "running").await;
     let clone = runner_worktree(&f.daemon, run_id).await;
     if conversation {
-        let sid = f.daemon.pinned_session_id(run_id, "w").await;
-        let project = project_dir(f, &clone);
-        std::fs::create_dir_all(project.join(&sid).join("subagents")).unwrap();
-        std::fs::write(
-            project.join(format!("{sid}.jsonl")),
-            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"the code word is AUBERGINE\"}}\n",
-        )
-        .unwrap();
-        std::fs::write(project.join(&sid).join("subagents/agent-1.jsonl"), "{}\n").unwrap();
-        let mirrored = f
-            .daemon
-            .repo_root()
-            .join(".pdo/runs")
-            .join(run_id)
-            .join("transcripts")
-            .join(pdo_harness::claude_transcript::encode_working_dir(
-                &worktree(&f.daemon, run_id),
-            ))
-            .join(format!("{sid}.jsonl"));
-        until(
-            "the conversation in the mirror",
-            Duration::from_secs(20),
-            || std::fs::read_to_string(&mirrored).is_ok_and(|t| t.contains("AUBERGINE")),
-        )
-        .await;
+        holds_a_conversation(f, run_id, &clone).await;
     }
+    asks_with_its_resume_point(f, run_id, &clone).await;
+    clone
+}
+
+/// `w`'s conversation on its Runner, in `clone`, holds a code word, relayed
+/// to the daemon's mirror.
+pub(crate) async fn holds_a_conversation(f: &Fixture, run_id: &str, clone: &Path) {
+    let sid = f.daemon.pinned_session_id(run_id, "w").await;
+    let project = project_dir(f, clone);
+    std::fs::create_dir_all(project.join(&sid).join("subagents")).unwrap();
+    std::fs::write(
+        project.join(format!("{sid}.jsonl")),
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"the code word is AUBERGINE\"}}\n",
+    )
+    .unwrap();
+    std::fs::write(project.join(&sid).join("subagents/agent-1.jsonl"), "{}\n").unwrap();
+    let mirrored = f
+        .daemon
+        .repo_root()
+        .join(".pdo/runs")
+        .join(run_id)
+        .join("transcripts")
+        .join(pdo_harness::claude_transcript::encode_working_dir(
+            &worktree(&f.daemon, run_id),
+        ))
+        .join(format!("{sid}.jsonl"));
+    until(
+        "the conversation in the mirror",
+        Duration::from_secs(20),
+        || std::fs::read_to_string(&mirrored).is_ok_and(|t| t.contains("AUBERGINE")),
+    )
+    .await;
+}
+
+/// `w`, told to ask (`ASK` in `clone`), waits; its Point de reprise pushed.
+pub(crate) async fn asks_with_its_resume_point(f: &Fixture, run_id: &str, clone: &Path) {
     std::fs::write(clone.join("ASK"), "").unwrap();
     wait_node(&f.daemon, run_id, "w", "awaiting_user").await;
     until(
@@ -152,12 +164,11 @@ async fn waiting_with_its_resume_point(f: &Fixture, run_id: &str, conversation: 
         || hidden_ref(&f.daemon, run_id).is_some(),
     )
     .await;
-    clone
 }
 
 /// [`RUNNER`] killed, `w` interrupted as lost; the conversation gone with
 /// the machine.
-async fn lose_the_runner(f: &Fixture, run_id: &str, clone: &Path) {
+pub(crate) async fn lose_the_runner(f: &Fixture, run_id: &str, clone: &Path) {
     f.control.runners.kill(RUNNER);
     let run = wait_for(
         &f.daemon,
@@ -176,7 +187,7 @@ async fn lose_the_runner(f: &Fixture, run_id: &str, clone: &Path) {
     let _ = std::fs::remove_dir_all(project_dir(f, clone));
 }
 
-async fn post(daemon: &TestDaemon, path: &str, body: Value) -> Value {
+pub(crate) async fn post(daemon: &TestDaemon, path: &str, body: Value) -> Value {
     let resp = reqwest::Client::new()
         .post(format!("{}{path}", daemon.url()))
         .json(&body)
@@ -190,7 +201,7 @@ async fn post(daemon: &TestDaemon, path: &str, body: Value) -> Value {
 }
 
 /// Until the Run completes; `w`'s output in the mirror.
-async fn completes(f: &Fixture, run_id: &str) -> String {
+pub(crate) async fn completes(f: &Fixture, run_id: &str) -> String {
     let run = wait_for(
         &f.daemon,
         run_id,

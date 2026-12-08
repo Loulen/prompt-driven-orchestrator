@@ -1335,12 +1335,13 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   on the new Runner, or on the embedded one. A Runner that comes back with its disk (the same
   name, its clone kept) resets its clone to that same commit: a commit it made but never pushed
   is dropped, the Runner and the daemon start again from the same state. Since ADR-0133, a
-  Runner of protocol revision 2 also pushes the **Point de reprise** of a node at each of its turn
-  ends (its work in progress, on a hidden ref `refs/pdo/runs/<run>/<node>/…` of the Run's remote,
-  deleted when the Run ends): the new provided Runner restores it when it carries the last commit
+  Runner of protocol revision 2 also pushes the **Point de reprise** of a node at each turn end
+  where it hands back (a declared wait, or any turn end of an interactive node): its work in
+  progress, on a hidden ref `refs/pdo/runs/<run>/<node>/…` of the Run's remote,
+  deleted when the Run ends. The new provided Runner restores it when it carries the last commit
   delivered, and a node whose harness resumes by identity gets its conversation from the daemon's
-  mirror and resumes it there (`recover_node`, and the retry of the node), told that its machine
-  was lost. Without that conversation, the node restarts as above.
+  mirror and resumes it there (`recover_node`, and Relaunch, the retry of the node), told that its
+  machine was lost. Without that conversation, the node restarts as above.
 
 What a Run on a provided Runner does differently:
 

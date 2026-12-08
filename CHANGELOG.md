@@ -16,18 +16,22 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
-- Provided Runners: a node on a provided Runner leaves a Point de reprise at each turn end, its work
-  in progress (tracked and untracked files, not what git ignores, nor what a delivery leaves out:
-  PDO's artifacts and prompts, provisioned files) pushed on a hidden ref of the Run's remote
+- Provided Runners: a node on a provided Runner leaves a Point de reprise at each turn end where it
+  hands back to you (a declared wait, or any turn end of an interactive node), its work in progress
+  (tracked and untracked files, not what git ignores, nor what a delivery leaves out: PDO's
+  artifacts and prompts, provisioned files) pushed on a hidden ref of the Run's remote
   (`refs/pdo/runs/<run>/<node>/shared` for the Run's worktree, `…/<node>/<iter>` for an isolated
-  iteration), deleted when the Run ends. When its Runner is lost, "Relaunch node" (and
-  `recover_node`) moves the Run to another provided Runner from that ref, and resumes the agent's
-  conversation there when the daemon's mirror holds it (claude with its subagents, mirrored at each
-  turn end; pi with the working directory of its session header rewritten); the agent is told its
-  machine was lost and that its last command may have been cut. Without a conversation to resume,
-  the node restarts as before.
+  iteration), deleted when the Run ends. When its Runner is lost, its banner and its node bar say
+  Relaunch (they said Reopen and Retry), which (like `recover_node`) moves the Run to another
+  provided Runner from that ref, and resumes the agent's conversation there when the daemon's mirror
+  holds it (claude with its subagents, mirrored at each turn end; pi with the working directory of
+  its session header rewritten); the agent is told its machine was lost and that its last command
+  may have been cut. Without a conversation to resume, the node restarts as before.
 - Provided Runners: a node resumed on a Runner that did not launch it completes with its outputs
   (its completion used to reach the daemon without them).
+- A resumed session is watched for its harness's dialogs, as a launched one: Claude Code asking again
+  to trust its managed settings on another Runner turns the node "Awaiting you" (it stayed
+  "Running").
 - Runner contract: protocol revision 2 adds `PushResumePoint` (answered with `PushedResumePoint`),
   `RestoreResumePoint`, `WriteConversation` and the first message of a `ResumeCommand`. A Runner or
   a daemon of revision 1 keeps working without the Point de reprise.

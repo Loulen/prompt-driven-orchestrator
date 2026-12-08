@@ -165,7 +165,7 @@ defaults otherwise), and check with `--dry-run` first. Check it with
 | `pdo trigger fire <id> [--json]` | Fire a Trigger now (the surface's Run now) and print `<id> fired: run <run-id>`, or why it did not fire (a guard or overlap skip, exit 0; an error outcome, such as a refused Run or a guard that could not run, exit 1). A disabled or suspended Trigger is refused, exit 1. On a Trigger a missing pipeline or repository put to sleep, a fire once they are back also resumes its schedule. |
 | `pdo trigger pause\|resume <id> [--json]` | Disable a Trigger (it fires neither on its cron nor by `fire`) or enable it again; `disable` and `enable` are aliases. |
 | `pdo trigger pause\|resume --all [--json]` | Flip the global switch: every Trigger paused, or resumed. |
-| `pdo trigger fires <id> [--json]` | The fires of a Trigger, newest first: when, how (`manual`, `cron`), outcome, Run, reason. |
+| `pdo trigger fires <id> [--outcome <a,b>] [--json]` | The fires of a Trigger, newest first: when, how (`manual`, `cron`), outcome, Run, reason. `--outcome` keeps only these outcomes (`fired`, `skipped-overlap`, `skipped-suspended`, `guard-exit-nonzero`, `guard-error`, `error`, `refused`), before the cap of 200. |
 | `pdo trigger test-guard --guard <cmd> [--repo <path>] [--json]` | Run a guard command once, as a fire would, without firing anything: `pass`, `skip` with its exit code, or `error`, then its stdout and stderr. |
 | `pdo trigger health [--json]` | The heartbeat: last tick, interval, whether every Trigger is paused. |
 | `pdo trigger delete <id> [--json]` | Delete a Trigger. `--json` prints `{"id", "deleted": true}`. |

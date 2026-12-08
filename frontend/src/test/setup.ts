@@ -64,6 +64,8 @@ afterEach(() => {
   useSelectionStore.getState().clearAll();
   // CORE-377: the Runs list's filter is kept by the browser; no test inherits another's.
   localStorage.removeItem("pdo.runs.filter");
+  // CORE-415: so is the Outcome filter of a Trigger's fires.
+  localStorage.removeItem("pdo.ui.triggerFireOutcomes");
 });
 
 // The tokens read resolved by the surfaces painted out of CSS (`lib/cssColor`):

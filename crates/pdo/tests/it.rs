@@ -190,6 +190,10 @@ mod extension_mutation_routes;
 #[path = "extension_trigger_fire.rs"]
 mod extension_trigger_fire;
 
+// The fire history filtered on its outcomes (CORE-415).
+#[path = "trigger_fires_filter.rs"]
+mod trigger_fires_filter;
+
 // The launch of a Node (API 0.8, CORE-4): the Run's creator, the extensions'
 // variables and preamble, `CLAUDE_CONFIG_DIR`, a suspended Trigger.
 #[path = "extension_node_launch.rs"]

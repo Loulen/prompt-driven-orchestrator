@@ -1446,7 +1446,7 @@ taking `size`, `strokeWidth` and `className`.
 | `Switch`, `Checkbox` | On/off, the accent when on; a box with its text, `mixed` |
 | `Popover` | A non-modal panel under its `trigger`; Escape and a click outside close it |
 | `Menu` | A menu under its `trigger`: check column, icon, label, shortcut; separators, labels, submenus, `danger`; an entry's `disabledReason` greys it and the menu says the sentence once, at its foot, with a lock (0.23) |
-| `Modal` | A modal dialog: title bar, body, footer (`actions`, `footerNote`); Escape closes, Ctrl+Enter runs `onSubmit`; `locked` while its action runs |
+| `Modal` | A modal dialog: title bar, body, footer (`actions`, `footerNote`); Escape closes, Ctrl+Enter runs `onSubmit`; `locked` while its action runs. Since 0.46 it resizes, expands and zooms its body by default ([The cadre de modale](#the-cadre-de-modale)) |
 | `ConfirmDialog` | A confirmation: the action and its object, the consequence, the mono target; Enter confirms. An `onConfirm` that hands back a promise is waited for ([A confirmation that waits](#a-confirmation-that-waits)), unless `closeOnConfirm` closes it as it is given ([A confirmation that closes at once](#a-confirmation-that-closes-at-once)) |
 | `toast(text, kind?, options?)` | A toast in the core's stack: `info`, `success`, `warning`, `error`, a `title`, one action |
 | `Tabs` | A tab strip, the live tab underlined in the accent, a count |
@@ -1741,6 +1741,45 @@ waits, as above.
 
 `confirmDisabled` keeps the confirmation from being given (a name still to type, in a field passed as
 `children`, marked `data-autofocus` to take the focus).
+
+### The cadre de modale
+
+Since 0.56 every `Modal` and `ConfirmDialog` carries the core's three gestures, without a change to
+the extension's code:
+
+- **Resize**: a grip on each edge and corner (a 2 px line on hover). The modal stays centred, so
+  both sides move; never past the window minus a margin, never under 280 × 160 px. A double-click
+  on a grip gives back the opening size.
+- **Expand**: the button left of the close control, or a double-click on the title bar (its
+  buttons and fields aside), turns it into a *Modale agrandie*, the window with a 16 px margin;
+  again, the previous size. The button is `aria-pressed`.
+- **Zoom de modale**: the body alone, 50 to 200 %, multiplied by the UI scale; the title bar and
+  the footer keep their size. `− 100% +` in the title bar when the modal is at least 600 px wide (a
+  click on the percentage gives 100 %), else a `%` chip opening the steps. Ctrl+wheel over the
+  modal, Ctrl+= / Ctrl+− / Ctrl+0 while the focus is in it; the browser's zoom keeps working
+  elsewhere. Menus, `Select` lists and tooltips opened in a zoomed body keep the UI's size.
+
+`size="l"` now opens at the reading width, `min(1280px, 85 %` of the window`)`, up to 90 % of its
+height; `s` and `m` keep 380 and 500 px. Escape, the close control and the backdrop close as
+before; a resize released over the backdrop does not.
+
+Size, *Modale agrandie* and zoom are remembered **per kind of modal and per browser** (under
+`pdo.modal.<key>` in its local storage), the key being, by default, the modal's `data-testid`.
+Two optional props:
+
+| Prop | Effect |
+|---|---|
+| `frameKey?: string` | The kind of modal, for the memory, in place of the `data-testid`. Without either, the modal keeps its gestures but reopens at its defaults. Give a key stable across versions, and distinct from another modal's: two modals of one key share a size |
+| `gestures?: boolean` | `false`: no grip, no Expand, no zoom, no shortcut (a secret shown once). Default `true` |
+
+```ts
+<Modal title="Note" size="l" frameKey="notes-reader" onClose={onClose}>
+  {markdown}
+</Modal>
+<Modal title="Token created" dismissable={false} gestures={false} onClose={onClose}>
+  <code>{token}</code>
+</Modal>
+```
 
 ## WebSockets
 

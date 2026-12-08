@@ -40,6 +40,7 @@ import { ApiError } from "../../shared/http/client";
 
 import PasteSkillModal from "./PasteSkillModal";
 import type { SkillFolder } from "../../shared/generated/SkillFolder";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
 const VALID = `---
 name: tdd
@@ -420,5 +421,16 @@ describe("PasteSkillModal reference files (#671)", () => {
     expect(click).toHaveBeenCalled();
     fireEvent.change(input, { target: { files: [new File(["x"], "picked.md", { type: "text/markdown" })] } });
     expect(screen.getAllByTestId("paste-skill-file")[0]).toHaveAttribute("data-path", "picked.md");
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("opens at the reading width with the gestures, remembered as the paste", () => {
+    setup();
+    const dialog = screen.getByTestId("paste-skill-modal");
+    expectModalFrame(dialog, "l");
+    expectRememberedAs(dialog, "paste-skill");
   });
 });

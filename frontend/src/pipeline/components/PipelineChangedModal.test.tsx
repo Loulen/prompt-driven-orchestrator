@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import PipelineChangedModal from "./PipelineChangedModal";
 import { clickBackdrop } from "../../test/clickBackdrop";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
 describe("PipelineChangedModal", () => {
   it("renders nothing when closed", () => {
@@ -52,5 +53,16 @@ describe("PipelineChangedModal", () => {
     clickBackdrop(screen.getByTestId("pipeline-changed-modal-backdrop"));
     expect(onKeep).toHaveBeenCalledTimes(1);
     expect(onReload).not.toHaveBeenCalled();
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("keeps its compact width, with the gestures", () => {
+    render(<PipelineChangedModal open pipelineName="simple-bugfix" onKeep={vi.fn()} onReload={vi.fn()} />);
+    const dialog = screen.getByRole("dialog", { name: "Pipeline template updated" });
+    expectModalFrame(dialog, "s");
+    expectRememberedAs(dialog, "pipeline-changed");
   });
 });

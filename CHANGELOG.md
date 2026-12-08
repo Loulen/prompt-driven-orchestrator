@@ -19,6 +19,29 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Developers: the front's interface texts gain a translation seam (react-i18next, one file of
   texts per module, typed keys). The daemon indicator of the status bar uses it first; nothing
   changes on screen. See `docs/reference/i18n.md`.
+## 2.123.0
+
+- Modals: every modal of the kit, the core's and the extensions', resizes by its edges and corners
+  (centred, within the window), expands to the window with a 16 px margin (the button left of ✕,
+  or a double-click on the title bar), and zooms its body from 50 to 200 % (− % + in the title
+  bar, a % chip on a narrow modal, Ctrl+wheel, Ctrl+= / − / 0 while the focus is in it). Size,
+  expanded state and zoom are remembered per kind of modal, in this browser. A large modal (the
+  bug report, a Projet's edit) opens at min(1280px, 85 % of the window) instead of 680 px.
+- Extension UI API: `Modal` and `ConfirmDialog` carry these gestures by default and gain two
+  optional props: `gestures={false}` to remove them, `frameKey` to name the kind of modal for the
+  memory (default: the `data-testid`; neither: not remembered). `size="l"` opens at the reading
+  width. The kit's cadre de modale (`useModalFrame`) frames any other dialog of the core.
+- Artifacts and New Run: a node's output (and any artifact) and New Run open at min(1280px, 85 %
+  of the window) instead of 900 px, and resize, expand and zoom like the other modals; the zoom
+  enlarges the artifact's text, images and diagrams, not its title bar. The artifact's text
+  follows the modal's width (no 76-character cap). The artifact modal and New Run each remember
+  their own size, expanded state and zoom, kept across iterations and files; What's new too.
+- Modals: the core's own dialogs carry the same gestures. The agent profile, the skill import and
+  paste, the file import into a node, the file explorer and a node's YAML export open at the
+  reading width; the Pipeline's confirmations (validate, run a draft, overwrite the default
+  pipeline, finish editing, a changed template, a bulk action), its New, Import and Add-from-YAML
+  dialogs, the update confirmation and the Stats absorption dialogs keep their compact width. Each
+  has its own memory, and a ✕ next to Expand where it had none.
 ## 2.122.0
 
 - **What an extension will do in PDO is written by the core, with a warning that it runs

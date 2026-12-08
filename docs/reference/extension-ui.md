@@ -1744,7 +1744,7 @@ waits, as above.
 
 ### The cadre de modale
 
-Since 0.46 every `Modal` and `ConfirmDialog` carries the core's three gestures, without a change to
+Since 0.56 every `Modal` and `ConfirmDialog` carries the core's three gestures, without a change to
 the extension's code:
 
 - **Resize**: a grip on each edge and corner (a 2 px line on hover). The modal stays centred, so

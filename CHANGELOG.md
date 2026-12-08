@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.123.0
 
 - Modals: every modal of the kit, the core's and the extensions', resizes by its edges and corners
   (centred, within the window), expands to the window with a 16 px margin (the button left of ✕,

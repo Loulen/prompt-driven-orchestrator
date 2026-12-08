@@ -267,6 +267,36 @@ mod extension_interop;
 #[path = "extension_catalogue.rs"]
 mod extension_catalogue;
 
+// An extension installed from a file, in its own process (CORE-452).
+#[path = "extension_contract.rs"]
+mod extension_contract;
+#[path = "extension_frozen.rs"]
+mod extension_frozen;
+#[path = "extension_installed.rs"]
+mod extension_installed;
+#[path = "extension_installed_host.rs"]
+mod extension_installed_host;
+
+// CORE-454: every hook of the extension API, compiled and installed, same assertions.
+#[path = "extension_hooks_installed.rs"]
+mod extension_hooks_installed;
+// CORE-454: the cost of a hook with N installed extensions (the ADR draft's figures).
+#[path = "extension_hook_cost.rs"]
+mod extension_hook_cost;
+// CORE-454: an installed extension that is killed, hangs, crashes in a loop.
+#[path = "extension_installed_failure.rs"]
+mod extension_installed_failure;
+
+#[path = "marketplace.rs"]
+mod marketplace;
+
+#[path = "marketplace_versions.rs"]
+mod marketplace_versions;
+
+// CORE-476: the Sources par défaut a Distribution declares.
+#[path = "marketplace_defaults.rs"]
+mod marketplace_defaults;
+
 // CORE-5: the reads (Runs, `/ws`, Projets, the disk) and the question of
 // authorization, with the measure of `GET /runs` over 500 Runs.
 #[path = "extension_reads.rs"]

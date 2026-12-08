@@ -42,6 +42,13 @@ export function useSurfaces() {
     { key: 0 },
   );
   const [statsOpen, setStatsOpen] = useState(false);
+  // The Marketplace (CORE-456) is a surface of the same kind: it opens on Discover every
+  // time, or on the extension a link names (« Open in the Marketplace »).
+  const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  const [marketplaceEntry, setMarketplaceEntry] = useState<{
+    key: number;
+    selection?: { source: string; id: string };
+  }>({ key: 0 });
   const [statsEntry, setStatsEntry] = useState<{ key: number; intent?: StatsOpenIntent }>({
     key: 0,
   });
@@ -83,6 +90,7 @@ export function useSurfaces() {
       leaveTopbarPage(() => {
         const show = () => {
           setStatsOpen(false);
+          setMarketplaceOpen(false);
           setSettingsOpen(true);
         };
         if (!position) {
@@ -112,12 +120,31 @@ export function useSurfaces() {
         // the top bar, through its guard as well.
         leaveTopbarPage(() => {
           setStatsEntry((entry) => ({ key: entry.key + 1, intent }));
+          setMarketplaceOpen(false);
           setStatsOpen(true);
         });
       });
     },
     [leaveSettings],
   );
+  const openMarketplace = useCallback(
+    (selection?: { source: string; id: string }) => {
+      // From Settings or a page of the top bar, through their guards.
+      leaveSettings(() => {
+        leaveTopbarPage(() => {
+          setStatsOpen(false);
+          setMarketplaceEntry((entry) => ({ key: entry.key + 1, selection }));
+          setMarketplaceOpen(true);
+        });
+      });
+    },
+    [leaveSettings],
+  );
+  /** The Marketplace's icon: opens it, or closes it. */
+  const toggleMarketplace = useCallback(() => {
+    if (marketplaceOpen) setMarketplaceOpen(false);
+    else openMarketplace();
+  }, [marketplaceOpen, openMarketplace]);
   /** Settings' icon: opens Settings, or, open, asks it to close. */
   const toggleSettings = useCallback(() => {
     if (settingsOpen) leaveSettings(() => {});
@@ -136,6 +163,7 @@ export function useSurfaces() {
     (then?: () => void) => {
       leaveTopbarPage(() => {
         setStatsOpen(false);
+        setMarketplaceOpen(false);
         leaveSettings(() => then?.());
       });
     },
@@ -149,6 +177,7 @@ export function useSurfaces() {
     const show = (page: OpenPage | null) => {
       if (isTopbarPage(page)) {
         setStatsOpen(false);
+        setMarketplaceOpen(false);
         leaveSettings(
           () => {},
           () => {
@@ -159,6 +188,7 @@ export function useSurfaces() {
       }
       if (page?.location !== "settings/page") return;
       setStatsOpen(false);
+      setMarketplaceOpen(false);
       setSettingsOpen(true);
     };
     show(usePages.getState().open);
@@ -170,8 +200,10 @@ export function useSurfaces() {
   const topBar = {
     onOpenSettings: toggleSettings,
     onOpenStats: toggleStats,
+    onOpenMarketplace: toggleMarketplace,
     settingsOpen,
     statsOpen,
+    marketplaceOpen,
   };
   return {
     topBar,
@@ -181,6 +213,10 @@ export function useSurfaces() {
     statsOpen,
     setStatsOpen,
     statsEntry,
+    marketplaceOpen,
+    setMarketplaceOpen,
+    marketplaceEntry,
+    openMarketplace,
     openSettings,
     openStats,
     toggleSettings,

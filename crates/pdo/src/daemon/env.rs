@@ -107,10 +107,32 @@ impl DaemonConfig {
                 .map(|v| pdo_session::domain::pty_protocol::parse_allowed_origins(&v))
                 .unwrap_or_default(),
 
+            // Declared at compile time, through `Config::with_default_sources`.
+            default_sources: Vec::new(),
+            default_sources_override: std::env::var(DEFAULT_SOURCES_ENV)
+                .ok()
+                .map(|v| default_sources_from(&v)),
             router_layer: None,
             extension_host: ExtensionHostHandle::default(),
         }
     }
+}
+
+/// Replaces the Sources par défaut a binary declares: a list separated by
+/// commas or spaces, `off` (or blank) for none. A seam for the demo daemons and
+/// the tests, never for an operator's instance.
+pub const DEFAULT_SOURCES_ENV: &str = "PDO_EXTENSION_DEFAULT_SOURCES";
+
+/// The value of [`DEFAULT_SOURCES_ENV`] as a list.
+fn default_sources_from(value: &str) -> Vec<String> {
+    if value.trim().eq_ignore_ascii_case("off") {
+        return Vec::new();
+    }
+    value
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// `<exe> daemon --port <port>`, plus `--bind` only when the operator gave one.
@@ -149,6 +171,17 @@ pub fn daemon_cli_config(bind: Option<IpAddr>, port: u16) -> DaemonConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_sources_seam_is_a_list_or_off() {
+        assert!(default_sources_from("off").is_empty());
+        assert!(default_sources_from(" OFF ").is_empty());
+        assert!(default_sources_from("").is_empty());
+        assert_eq!(
+            default_sources_from("acme/tools, https://mirror.test/index.json"),
+            ["acme/tools", "https://mirror.test/index.json"]
+        );
+    }
 
     #[test]
     fn daemon_relaunch_preserves_only_an_explicit_bind() {

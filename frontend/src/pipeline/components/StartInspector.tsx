@@ -6,7 +6,8 @@ import type { StartNodeInfo } from "../../shared/generated/StartNodeInfo";
 import { fetchArtifact, artifactUrl } from "../../run/api/artifacts";
 import type { FileInfo } from "../../run/api/nodes";
 import MarkdownArtifactModal from "../../run/components/MarkdownArtifactModal";
-import ImageLightbox from "../../shared/ui/ImageLightbox";
+import Viewer from "../../shared/ui/Viewer";
+import { imageVisuals } from "../../shared/ui/visual";
 import MarkerDetailSections from "./MarkerDetailSections";
 
 interface Props {
@@ -30,8 +31,8 @@ export default function StartInspector({ startNode, runId, runName = null, nodeI
   const [inputText, setInputText] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   // The ordered image list + clicked index currently shown fullscreen, or null
-  // when the lightbox is closed (issue #145, arrow-nav #312).
-  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
+  // when the viewer is closed (issue #145, arrow-nav #312).
+  const [viewer, setViewer] = useState<{ images: string[]; index: number } | null>(null);
 
   // Images uploaded with the run are stored in `_input/` alongside the prompt.
   const inputImages = startNode.input_images ?? [];
@@ -101,7 +102,7 @@ export default function StartInspector({ startNode, runId, runName = null, nodeI
                     key={name}
                     type="button"
                     onClick={() =>
-                      setLightbox({
+                      setViewer({
                         images: inputImages.map((n) => artifactUrl(runId, `_input/${n}`)),
                         index: i,
                       })
@@ -153,11 +154,11 @@ export default function StartInspector({ startNode, runId, runName = null, nodeI
         />
       )}
 
-      {lightbox && (
-        <ImageLightbox
-          images={lightbox.images}
-          index={lightbox.index}
-          onClose={() => setLightbox(null)}
+      {viewer && (
+        <Viewer
+          visuals={imageVisuals(viewer.images)}
+          index={viewer.index}
+          onClose={() => setViewer(null)}
         />
       )}
     </aside>

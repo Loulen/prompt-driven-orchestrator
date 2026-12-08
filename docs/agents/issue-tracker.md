@@ -81,6 +81,8 @@ GitHub issues of `Loulen/prompt-driven-orchestrator` are reserved for **people o
 ## Extensions live elsewhere
 
 A ticket that only concerns an extension or `pdo-dist` goes to the extensions' Backlogs (`PM`,
-`IAM`), implemented on `Loulen/pdo-extensions`. A seam the extension API lacks is a `CORE` story (`type=metier`, grilled into tickets):
+`IAM`), implemented on the Distribution's repository, `Loulen/acogni-driver` (formerly
+`pdo-extensions`; that name is now the public repository of the open source extensions, see
+`docs/reference/extension-release.md`). A seam the extension API lacks is a `CORE` story (`type=metier`, grilled into tickets):
 the extension ticket is blocked by it (`tache block PM-17 --by CORE-1`) until the core tag that
-ships it is pinned in `pdo-extensions`.
+ships it is pinned in `acogni-driver`.

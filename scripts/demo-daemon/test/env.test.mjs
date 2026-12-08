@@ -50,6 +50,7 @@ describe("demo daemon environment", () => {
       PDO_BIND: "127.0.0.1",
       PDO_UPDATE_CHECK: "off",
       PDO_PRICE_SYNC: "off",
+      PDO_EXTENSION_DEFAULT_SOURCES: "off",
       PDO_HARNESS_PROBE_PATH: `${paths.bin}:${caller.PATH}`,
     });
   });
@@ -101,6 +102,12 @@ describe("demo daemon environment", () => {
   test("the branch's pdo comes first on the PATH; the rest of the caller's is kept", () => {
     assert.equal(env.PATH, `${paths.bin}:${caller.PATH}`);
     assert.equal(env.SHELL, "/bin/bash");
+  });
+
+  test("no Source par défaut unless the demo asks for the binary's own", () => {
+    assert.equal(env.PDO_EXTENSION_DEFAULT_SOURCES, "off");
+    const kept = demoEnv({ env: caller, paths, port: 6391, defaultSources: true });
+    assert.equal(kept.PDO_EXTENSION_DEFAULT_SOURCES, undefined);
   });
 
   test("extra variables are set explicitly, after the purge", () => {

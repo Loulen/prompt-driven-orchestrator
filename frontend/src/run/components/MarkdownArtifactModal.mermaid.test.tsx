@@ -73,6 +73,9 @@ describe("MarkdownArtifactModal mermaid fence", () => {
     expect(fallback).toHaveTextContent(badSource);
     // The failed diagram never produced an <svg>.
     expect(screen.queryByTestId("mermaid-diagram")).not.toBeInTheDocument();
+    // …nor a zoomable frame or its bar.
+    expect(screen.queryByTestId("mermaid-zoom")).not.toBeInTheDocument();
+    expect(screen.queryByRole("toolbar", { name: "Diagram zoom" })).not.toBeInTheDocument();
   }, 20_000);
 
   it("leaves a non-mermaid fenced code block as a plain code block", async () => {

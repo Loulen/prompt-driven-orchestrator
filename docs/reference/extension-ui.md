@@ -59,6 +59,19 @@ UiContributions::bundle("/ext/test/ui.js", 19)
   `<extension id>:<contribution id>`.
 - The daemon leaves out, with a warning in its log, a contribution its location does not accept,
   an action whose command is not declared, and an id already taken.
+- **The extension's own icon** (since 0.54): `UiContributions::with_icon(url)` declares the SVG it
+  serves as its icon (`icon` on the wire, absent without one). The front shows the extension's icon
+  wherever it shows the extension itself rather than one of its contributions: the label of its
+  sections in [`project/edit`](#projectedit) and [`run/new`](#runnew), the « Added by » mark of its
+  [`settings`](#settings) sections. It resolves it in this order: the declared icon, then its first
+  page's icon (its first [`settings/page`](#settingspage) page's in the Settings), then the first
+  letter of its name, boxed. An extension without a page declares it to get an icon there.
+
+```rust
+UiContributions::bundle("/ext/test2/ui.js", 19)
+    .with_icon("/ext/test2/icon.svg")
+    .contribute(UiContribution::section(UiLocation::RunNew, "options", "Options", "Options"))
+```
 
 **A location is a list.** Every extension's contributions add up there: extensions in
 registration order, then each extension's contributions in declaration order (the command field
@@ -130,7 +143,7 @@ selected Run, or when its repository belongs to no Projet.
 
 - **Accepts**: page, panel (since 0.20), action.
 - **Renders**: a 24 px icon button per element in the top bar's right-hand group, **before the
-  core's icons** (New run, Stats, Settings, the Dark mode), a hairline after them, the label as
+  core's icons** (New run, Stats, the Dark mode, Settings), a hairline after them, the label as
   tooltip. With many, the group keeps its icons aligned and is clipped before it overlaps the
   command field. A page's button opens it full-window under the top bar, **without rail**: the
   page brings its own navigation. The button of the page on screen is selected (`aria-pressed`); a
@@ -198,7 +211,9 @@ selected Run, or when its repository belongs to no Projet.
 
 - **Accepts**: section.
 - **Renders**: the Extensions page of the Settings, one section per contribution, titled with its
-  label. A section saves the way its extension decides, never with the instance form.
+  label, marked « Added by » its extension with the extension's icon (the one it declares, else
+  its first `settings/page` page's, else its first letter). A section saves the way its extension
+  decides, never with the instance form.
 - **Context**: `LocationContext`.
 - **0.1**: the `SettingsPanel` slot.
 
@@ -355,7 +370,9 @@ unchanged.
 - **Accepts**: section.
 - **Renders**: the Projet editor (the group-header pencil of the Runs and Triggers lists), under
   the core's fields, one section per contribution, a rule above, titled with its label and the
-  extension's name. At creation as at edition.
+  extension's icon, its name in the tooltip (the icon it declares, else its first page's, else
+  its first letter: [Declaring contributions](#declaring-contributions)). At creation as at
+  edition.
 - **Context**: `ProjectEditContext` = `LocationContext` + `entity` (`{ kind: "project", id: string
   | null, name, attributes }`, `id` is `null` at creation; `name` follows the Name field) +
   `creating`. `form` is present: see *Sections*.
@@ -366,7 +383,7 @@ unchanged.
 
 - **Accepts**: section.
 - **Renders**: the New Run form, after the variable overrides, one section per contribution, in
-  both of its modes (a Run, a Trigger).
+  both of its modes (a Run, a Trigger), titled as in [`project/edit`](#projectedit).
 - **Context**: `RunNewContext` = `LocationContext` + `mode` (`"run"` or `"trigger"`) + `pipeline`
   (the id picked, or `null`) + `repository` (the target repository, as typed) + `targetProject`
   (the Projet owning that repository, compared verbatim, or `null`; CORE-5) + `input` (the

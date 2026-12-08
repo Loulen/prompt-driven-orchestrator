@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import TopBar from "../../app/TopBar";
@@ -102,7 +102,7 @@ describe("the UI slots", () => {
     renderTopBar();
     const entry = await screen.findByTestId("extension-nav-test:events");
     expect(entry).toHaveTextContent("Test events");
-    expect(loader).toHaveBeenCalledWith("/ext/test/ui.js");
+    expect(loader).toHaveBeenCalledWith("/ext/test/ui.js", "0.0.0");
     fireEvent.click(entry);
     expect(await screen.findByTestId("extension-page")).toBeInTheDocument();
     expect(screen.getByText("events page of the extension")).toBeInTheDocument();
@@ -110,11 +110,35 @@ describe("the UI slots", () => {
 
   it("adds a settings panel", async () => {
     serve([testExtension()]);
-    render(<ExtensionSettingsPanels active />);
+    render(<ExtensionSettingsPanels active onOpenPage={() => {}} onOpenScreen={() => {}} />);
     expect(await screen.findByText("settings panel of the extension")).toBeInTheDocument();
     const section = screen.getByTestId("extension-settings-test:settings");
     expect(section).toHaveTextContent("Test extension");
     expect(section.querySelector('[title="Added by the extension Test extension 0.0.0"]')).not.toBeNull();
+  });
+
+  it("heads a settings panel with the icon its extension declares", async () => {
+    // Every icon loads: the probe settles at once.
+    vi.stubGlobal(
+      "Image",
+      class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    const declaring = testExtension();
+    declaring.ui = { ...declaring.ui!, icon: "/ext/test/declared.svg" };
+    serve([declaring]);
+    render(<ExtensionSettingsPanels active onOpenPage={() => {}} onOpenScreen={() => {}} />);
+    await screen.findByText("settings panel of the extension");
+    const badge = screen
+      .getByTestId("extension-settings-test:settings")
+      .querySelector('[title="Added by the extension Test extension 0.0.0"]') as HTMLElement;
+    await waitFor(() => expect(within(badge).getByTestId("extension-icon")).toBeInTheDocument());
+    expect(within(badge).getByTestId("extension-icon").getAttribute("style")).toContain("/ext/test/declared.svg");
   });
 
   it("adds a list filter that sets the attribute filter", async () => {
@@ -158,7 +182,7 @@ describe("the UI slots", () => {
     }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    render(<ExtensionSettingsPanels active />);
+    render(<ExtensionSettingsPanels active onOpenPage={() => {}} onOpenScreen={() => {}} />);
     expect(await screen.findByTestId("extension-failed-test")).toBeInTheDocument();
     warn.mockRestore();
     error.mockRestore();
@@ -189,7 +213,7 @@ describe("without extension", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/ext", expect.anything()));
     expect(screen.queryByTestId("extension-nav")).toBeNull();
     expect(screen.queryByTestId("extension-banner")).toBeNull();
-    // The core's own: the command field, Stats, Settings, the Dark mode.
+    // The core's own: the command field, Stats, the Dark mode, Settings.
     expect(container.querySelectorAll("header button")).toHaveLength(4);
     expect(screen.queryByTestId("extension-topbar-end")).toBeNull();
     expect(loader).not.toHaveBeenCalled();

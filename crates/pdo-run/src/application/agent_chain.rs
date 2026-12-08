@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use pdo_extension_api::{AssignmentRequest, PipelineHarnesses, PipelineNode};
+use pdo_extension_api::{AssignmentRequest, NodeModel, PipelineHarnesses, PipelineNode};
 use pdo_harness::agent_choice::{self, AgentChoice, ResolvedCombo};
 use pdo_kernel::Actor;
 use pdo_pipeline::domain::pipeline::{NodeDef, NodeType, PipelineDef};
@@ -113,6 +113,9 @@ pub struct RunHarnesses {
     /// same tiers (its own Agent, the harness it pins, CORE-444), in name
     /// order, with the nodes that run on it, in pipeline order (API 0.51).
     pub nodes: BTreeMap<String, Vec<PipelineNode>>,
+    /// The harness and the model of every agent node, in pipeline order, the
+    /// nodes on the Run's own harness included (API 0.53).
+    pub node_models: Vec<NodeModel>,
 }
 
 impl RunHarnesses {
@@ -131,6 +134,7 @@ impl RunHarnesses {
             .on_harness(self.harness)
             .launching(all)
             .with_harness_nodes(self.nodes)
+            .with_node_models(self.node_models)
     }
 
     /// These harnesses, as an extension previews them (API 0.51).
@@ -140,6 +144,9 @@ impl RunHarnesses {
             for node in nodes {
                 preview = preview.with_node_on(harness.clone(), node);
             }
+        }
+        for node_model in self.node_models {
+            preview = preview.with_node_model(node_model);
         }
         preview
     }
@@ -173,26 +180,36 @@ pub async fn run_harnesses(
     };
     let harness = coarse.resolve(&run_tiers).combo.harness;
     let mut nodes: BTreeMap<String, Vec<PipelineNode>> = BTreeMap::new();
+    let mut node_models = Vec::new();
     for node in pipeline
         .map(|pipeline| pipeline.nodes.as_slice())
         .unwrap_or_default()
         .iter()
         .filter(|node| node.node_type == NodeType::Agent)
     {
-        let resolved = coarse
+        let combo = coarse
             .resolve(&agent_choice::Tiers {
                 node_choice: node.agent_choice.as_ref(),
                 node_pin: node.pin_harness.as_deref(),
                 node_harnesses: Some(&node.harnesses),
                 ..run_tiers.clone()
             })
-            .combo
-            .harness;
-        if resolved != harness {
-            nodes.entry(resolved).or_default().push(pipeline_node(node));
+            .combo;
+        let mut node_model = NodeModel::new(pipeline_node(node), combo.harness.clone());
+        node_model.model = combo.model;
+        node_models.push(node_model);
+        if combo.harness != harness {
+            nodes
+                .entry(combo.harness)
+                .or_default()
+                .push(pipeline_node(node));
         }
     }
-    RunHarnesses { harness, nodes }
+    RunHarnesses {
+        harness,
+        nodes,
+        node_models,
+    }
 }
 
 /// [`run_harnesses`] of the Run `run_id` already created, from what its

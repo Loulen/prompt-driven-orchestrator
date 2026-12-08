@@ -3,17 +3,20 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, RawQuery, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use pdo_kernel::attributes::AttributeFilter;
 use pdo_kernel::Actor;
 use pdo_platform::adapters::http::OriginHint;
+use serde::Deserialize;
 
 use super::refusal;
 use crate::application::create_trigger::CreateTriggerRequest;
 use crate::application::update_trigger::PatchTriggerRequest;
+use crate::application::TriggerError;
+use crate::domain::fire_outcome::OutcomeFilter;
 use crate::Triggers;
 
 /// `GET /triggers[?attr.<id>/<key>=<value>…]`.
@@ -79,12 +82,25 @@ pub(super) async fn delete(
     }
 }
 
+/// `GET /triggers/{id}/fires[?outcome=<outcome>,…]`.
+#[derive(Deserialize)]
+pub(super) struct FiresQuery {
+    /// Comma-separated outcomes the history keeps; absent or empty keeps all.
+    #[serde(default)]
+    outcome: String,
+}
+
 pub(super) async fn fires(
     State(triggers): State<Arc<Triggers>>,
     Extension(actor): Extension<Actor>,
     Path(trigger_id): Path<String>,
+    Query(query): Query<FiresQuery>,
 ) -> Response {
-    match triggers.fires(&actor, &trigger_id).await {
+    let filter = match OutcomeFilter::parse(&query.outcome) {
+        Ok(filter) => filter,
+        Err(e) => return refusal(TriggerError::Invalid(e)),
+    };
+    match triggers.fires(&actor, &trigger_id, &filter).await {
         Ok(fires) => Json(fires).into_response(),
         Err(e) => refusal(e),
     }

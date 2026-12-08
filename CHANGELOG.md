@@ -14,6 +14,15 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.125.0
+
+- Trigger detail: the Fires section gains an "Outcome" menu that keeps only some outcomes (Fired,
+  Skipped overlap, …). The daemon filters before its cap of the last 200 fires, so an old "Fired"
+  buried under overlaps shows up. The browser remembers the choice, the same for every Trigger; a
+  filter that keeps nothing says so, with "Clear filter".
+- `GET /triggers/{id}/fires` accepts `?outcome=fired,error`; an unknown outcome is a `400` naming
+  the admitted ones. `pdo trigger fires <id> --outcome fired,error` does the same.
+
 ## 2.124.0
 
 - Developers: the front's interface texts gain a translation seam (react-i18next, one file of

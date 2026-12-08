@@ -22,6 +22,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   filter that keeps nothing says so, with "Clear filter".
 - `GET /triggers/{id}/fires` accepts `?outcome=fired,error`; an unknown outcome is a `400` naming
   the admitted ones. `pdo trigger fires <id> --outcome fired,error` does the same.
+- Developers: the front's interface texts gain a translation seam (react-i18next, one file of
+  texts per module, typed keys). The daemon indicator of the status bar uses it first; nothing
+  changes on screen. See `docs/reference/i18n.md`.
 
 ## 2.123.0
 

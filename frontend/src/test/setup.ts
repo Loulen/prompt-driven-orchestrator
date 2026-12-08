@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { useSelectionStore } from "../stores/selectionStore";
+// The Textes d'interface: i18next initialised with the real English resources,
+// synchronously, so every test reads what the user reads.
+import "../i18n";
 
 // `waitFor` / `findBy*` give up after 1 s by default. On a loaded machine (load
 // ~37, parallel workers) a first render with lazy imports takes longer:

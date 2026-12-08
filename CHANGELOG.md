@@ -14,6 +14,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Developers: the Markdown artifact modal's diagram tests look up the diagram's "Expand" and
+  "Zoom in" buttons inside the "Diagram zoom" toolbar, so the modal frame's buttons of the same
+  name no longer break them. Nothing changes on screen.
+
 ## 2.124.0
 
 - Developers: the front's interface texts gain a translation seam (react-i18next, one file of

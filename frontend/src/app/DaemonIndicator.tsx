@@ -1,19 +1,12 @@
 import { useEffect, useState } from "react";
 import { CircleCheck, CircleX } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { ConnectionStatus } from "../run/store/useDaemonSocket";
 import { useOperations, type Operation } from "../shared/http/operations";
 import ExtensionIcon from "../shared/extensions/ExtensionIcon";
 import { Tooltip } from "../shared/ui/kit";
 import { TooltipLayer } from "../shared/ui/kit/tip";
-import { plural } from "../shared/lib/plural";
 import { formatElapsed, ringCount } from "./daemonIndicatorText";
-
-/** What the connection says, in the tooltip, when it is lost. */
-const LOST: Record<Exclude<ConnectionStatus, "connected">, string> = {
-  reconnecting: "Daemon: disconnected, reconnecting…",
-  disconnected: "Daemon: disconnected",
-};
-const LOST_HINT = "Actions are refused until the daemon is back";
 
 /** `Date.now()`, again every half second while `on`. */
 function useNow(on: boolean): number {
@@ -46,9 +39,10 @@ function Ring({ count }: { count: number }) {
 
 /** The operations in flight, one row each: its spinner (or extension icon), label, duration. */
 function OperationList({ operations, now, lost }: { operations: Operation[]; now: number; lost: string | null }) {
+  const { t } = useTranslation("app");
   return (
     <span className="sh-sb__ops" data-testid="daemon-ops-list">
-      <span className="d-pop__group">In progress</span>
+      <span className="d-pop__group">{t("daemon.operations.groupTitle")}</span>
       {operations.map((o) => (
         <span key={o.id} className="d-pop__row" data-testid="daemon-ops-row">
           <span className="d-pop__mark">
@@ -76,18 +70,32 @@ function OperationList({ operations, now, lost }: { operations: Operation[]; now
  * lists them with their durations.
  */
 export default function DaemonIndicator({ status }: { status: ConnectionStatus }) {
+  const { t } = useTranslation("app");
   const operations = useOperations().filter((o) => o.visible);
   const now = useNow(operations.length > 0);
-  const lost = status === "connected" ? null : LOST[status];
   const count = operations.length;
+  // What the connection says, in the tooltip, when it is lost.
+  const lost =
+    status === "connected"
+      ? null
+      : status === "reconnecting"
+        ? t("daemon.status.reconnecting")
+        : t("daemon.status.disconnected");
+  // One whole sentence per case, never pieces put together: a translator may reorder the words.
+  const lostWithCount =
+    status === "reconnecting"
+      ? t("daemon.operations.reconnectingWithCount", { count })
+      : t("daemon.operations.disconnectedWithCount", { count });
 
   const name = lost
-    ? `${lost}${count > 0 ? `, ${plural(count, "operation")} in progress` : ""}`
+    ? count > 0
+      ? lostWithCount
+      : lost
     : count === 0
-      ? "Daemon: connected · nothing in progress"
+      ? t("daemon.status.connectedIdle")
       : count === 1
         ? operations[0].label
-        : `${plural(count, "operation")} in progress`;
+        : t("daemon.operations.countInProgress", { count });
 
   const item = (
     <span
@@ -121,7 +129,7 @@ export default function DaemonIndicator({ status }: { status: ConnectionStatus }
     );
   }
   return (
-    <Tooltip label={lost ?? (count === 1 ? operations[0].label : name)} description={lost ? LOST_HINT : undefined} side="top">
+    <Tooltip label={lost ?? (count === 1 ? operations[0].label : name)} description={lost ? t("daemon.status.refusedHint") : undefined} side="top">
       {item}
     </Tooltip>
   );

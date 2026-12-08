@@ -40,6 +40,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use application::agent_input::AgentInput;
 use application::answer_question::AnswerQuestion;
 use application::assistant::{
     AssistantLaunch, CloseAssistant, DeclareFocus, FocusCell, OpenAssistant, SaveFocused,
@@ -75,6 +76,7 @@ pub struct Session {
     answer_question: AnswerQuestion,
     send_terminal_text: SendTerminalText,
     reply: Reply,
+    agent_input: AgentInput,
     write_to_node: Arc<WriteToNode>,
     terminals: Terminals,
     sweep: SweepOrphans,
@@ -101,6 +103,7 @@ impl Session {
             waits,
             panes,
             questions,
+            inputs,
             shells,
             owners,
             gauges,
@@ -173,7 +176,17 @@ impl Session {
                 extensions.clone(),
             )
             .with_projects(projects.clone())
-            .with_terminals(shared_terminals.clone()),
+            .with_terminals(shared_terminals.clone())
+            .with_inputs(inputs.clone()),
+            agent_input: AgentInput::new(
+                waits.clone(),
+                tmux.clone(),
+                typed.clone(),
+                extensions.clone(),
+            )
+            .with_projects(projects.clone())
+            .with_terminals(shared_terminals.clone())
+            .with_inputs(inputs),
             write_to_node: Arc::new(
                 WriteToNode::new(
                     waits.clone(),
@@ -294,10 +307,16 @@ impl Session {
         &self.send_terminal_text
     }
 
-    /// The Réponse from a node's panel (CORE-365): pasted and submitted,
+    /// The Réponse from a node's panel (CORE-365): typed and submitted,
     /// spectator included, no take-over.
     pub fn reply(&self) -> &Reply {
         &self.reply
+    }
+
+    /// Write and take the agent's input of a node (CORE-488): the Brouillon
+    /// of the Mode Chat, across the terminal.
+    pub fn agent_input(&self) -> &AgentInput {
+        &self.agent_input
     }
 
     /// Write into a Node that waits for a person, on behalf of an Actor (API

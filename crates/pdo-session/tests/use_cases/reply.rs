@@ -1,7 +1,8 @@
-//! The Réponse from a node's panel (CORE-365): pasted as is and submitted, at
-//! any moment of a live session, spectator included, taking no control; it
-//! lifts the wait a person's answer lifts; refused by name on a `script` node
-//! or a node with no live session.
+//! The Réponse from a node's panel (CORE-365): typed through the harness's
+//! Profil de saisie (CORE-488), else pasted, as is and submitted, at any
+//! moment of a live session, spectator included, taking no control; it lifts
+//! the wait a person's answer lifts; refused by name on a `script` node or a
+//! node with no live session.
 
 use std::sync::Arc;
 
@@ -337,4 +338,109 @@ async fn a_paste_tmux_refuses_is_named_and_resumes_nothing() {
         Err(ReplyError::Failed(node_session_name(RUN, NODE, 1)))
     );
     assert!(world.waits.resumed.lock().unwrap().is_empty());
+}
+
+/// CORE-488: on a harness with a Profil de saisie, the Réponse is typed, not
+/// pasted — the agent receives exactly the text, as the person's words, no
+/// `<pasted_content>` around it — after what the input held is emptied.
+#[tokio::test]
+async fn a_reply_to_a_harness_with_a_profile_is_typed_then_submitted() {
+    use pdo_harness::probes::Keystroke;
+    let world = World::new(facts(1, Some("declared")), Host::allowing());
+    let session = node_session_name(RUN, NODE, 1);
+    world.tmux.sessions.lock().unwrap().insert(
+        session.clone(),
+        crate::fakes::claude_screen(&["</pasted_content>"]),
+    );
+    let replied = Reply::new(
+        world.waits.clone(),
+        world.tmux.clone(),
+        world.typed.clone(),
+        world.host.clone(),
+    )
+    .with_projects(Arc::new(InP1))
+    .with_inputs(crate::fakes::Inputs::claude())
+    .with_pace(std::time::Duration::ZERO)
+    .execute(
+        &named("bob"),
+        command("Keep <b>30</b> days.\nAnd log it.", None, None),
+    )
+    .await;
+
+    assert!(replied.is_ok_and(|r| r.resumed));
+    let keys: Vec<Keystroke> = world
+        .tmux
+        .keystrokes
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, k)| k.clone())
+        .collect();
+    assert_eq!(
+        keys,
+        vec![
+            Keystroke::Key("Down"),
+            Keystroke::Key("End"),
+            Keystroke::Key("C-u"),
+            Keystroke::Key("BSpace"),
+            Keystroke::Key("C-u"),
+            Keystroke::Key("BSpace"),
+            Keystroke::Text("Keep <b>30</b> days.".into()),
+            Keystroke::Key("C-j"),
+            Keystroke::Text("And log it.".into()),
+        ]
+    );
+    let (pasted, entered) = world.written();
+    assert!(pasted.is_empty(), "never pasted");
+    assert_eq!(entered, vec![session]);
+}
+
+/// A screen showing no input box (a dialog): nothing is emptied, the text is
+/// typed and submitted as before.
+#[tokio::test]
+async fn a_reply_empties_nothing_when_the_screen_shows_no_input() {
+    use pdo_harness::probes::Keystroke;
+    let world = World::new(facts(1, None), Host::allowing());
+    let replied = Reply::new(
+        world.waits.clone(),
+        world.tmux.clone(),
+        world.typed.clone(),
+        world.host.clone(),
+    )
+    .with_inputs(crate::fakes::Inputs::claude())
+    .with_pace(std::time::Duration::ZERO)
+    .execute(&named("bob"), command("ok", None, None))
+    .await;
+    assert!(replied.is_ok());
+    let keys: Vec<Keystroke> = world
+        .tmux
+        .keystrokes
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, k)| k.clone())
+        .collect();
+    assert_eq!(keys, vec![Keystroke::Text("ok".into())]);
+}
+
+/// A harness without a profile still gets the bracketed paste.
+#[tokio::test]
+async fn a_reply_to_a_harness_without_a_profile_is_pasted_as_before() {
+    let world = World::new(facts(1, None), Host::allowing());
+    let session = node_session_name(RUN, NODE, 1);
+    let replied = Reply::new(
+        world.waits.clone(),
+        world.tmux.clone(),
+        world.typed.clone(),
+        world.host.clone(),
+    )
+    .with_inputs(crate::fakes::Inputs::none())
+    .execute(&named("bob"), command("a\nb", None, None))
+    .await;
+    assert!(replied.is_ok());
+    assert_eq!(
+        world.written(),
+        (vec![(session.clone(), "a\nb".to_string())], vec![session])
+    );
+    assert!(world.tmux.keystrokes.lock().unwrap().is_empty());
 }

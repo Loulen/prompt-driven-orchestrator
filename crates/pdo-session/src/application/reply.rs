@@ -1,7 +1,15 @@
 //! The **Réponse** (CONTEXT.md, CORE-365): a message an Actor writes in a
-//! node's panel, that the daemon pastes **and submits** into the agent's
+//! node's panel, that the daemon **types and submits** into the agent's
 //! session, as is — no runtime prefix: the turn is the user's, and the
 //! Steering counter counts it as a Message de pilotage.
+//!
+//! Typed, not pasted (CORE-488, ADR draft « la Réponse est tapée dans la
+//! saisie de l'agent »): a harness wraps a paste in tags of its own
+//! (`<pasted_content>` on Claude Code), and the agent reads it as a content of
+//! uncertain origin. Through the **Profil de saisie** of the node's harness,
+//! the daemon empties the agent's input, types the text, line breaks with the
+//! harness's newline key, then presses Enter: the agent receives exactly the
+//! text. A harness without a profile still gets a bracketed paste.
 //!
 //! The sibling of [`crate::application::write_to_node::WriteToNode`] — the same
 //! keystrokes, other guards:
@@ -25,8 +33,11 @@ use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
+use crate::application::agent_input::{press, TYPING_PACE};
 use crate::application::declared_wait::{node_target, TypedInput};
-use crate::application::ports::{NoRunProjects, NodeWaits, RunProjects, Tmux};
+use crate::application::ports::{
+    NoInputProfiles, NoRunProjects, NodeInputs, NodeWaits, RunProjects, Tmux,
+};
 use crate::application::shared_terminal::SharedTerminalRegistry;
 use crate::application::terminal_text::live_node_session;
 use crate::domain::declared_wait::{liftable, WaitRefusal};
@@ -74,7 +85,7 @@ pub enum ReplyError {
     Empty,
     /// Over [`REPLY_MAX_BYTES`].
     TooLong,
-    /// tmux refused the paste (or the Enter) into this session.
+    /// tmux refused the text (or the Enter) into this session.
     Failed(String),
 }
 
@@ -85,6 +96,8 @@ pub struct Reply {
     host: Arc<dyn ExtensionHost>,
     projects: Arc<dyn RunProjects>,
     terminals: Arc<SharedTerminalRegistry>,
+    inputs: Arc<dyn NodeInputs>,
+    pace: std::time::Duration,
     /// One Réponse at a time: of two answers to the same wait, the second
     /// finds the node running and lifts nothing.
     one_at_a_time: Mutex<()>,
@@ -104,8 +117,22 @@ impl Reply {
             host,
             projects: Arc::new(NoRunProjects),
             terminals: Arc::default(),
+            inputs: Arc::new(NoInputProfiles),
+            pace: TYPING_PACE,
             one_at_a_time: Mutex::new(()),
         }
+    }
+
+    /// The same use case, the harnesses' Profils de saisie read in `inputs`.
+    pub fn with_inputs(mut self, inputs: Arc<dyn NodeInputs>) -> Self {
+        self.inputs = inputs;
+        self
+    }
+
+    /// The same use case, pausing `pace` between two keystrokes (tests: zero).
+    pub fn with_pace(mut self, pace: std::time::Duration) -> Self {
+        self.pace = pace;
+        self
     }
 
     /// The same use case, reading who has the hand on each terminal in
@@ -121,7 +148,7 @@ impl Reply {
         self
     }
 
-    /// Paste `text` into the session of `(run, node, iter)` and submit it, on
+    /// Type `text` into the session of `(run, node, iter)` and submit it, on
     /// behalf of `actor`; lift the node's wait if it shows one a person's
     /// answer lifts.
     pub async fn execute(
@@ -150,16 +177,7 @@ impl Reply {
         .await
         .map_err(|(refusal, iter)| ReplyError::Session(refusal, iter))?;
 
-        // As is, line breaks included: a harness agent asks for bracketed
-        // paste, which keeps a multi-line text one message until the Enter —
-        // the same reliance as every multi-line message the daemon hands an
-        // agent (`messages::paste_message`). A `script` node, the one session
-        // that runs no harness, was refused above. What the pilot typed and
-        // did not submit yet goes with it, as one turn.
-        if !self.tmux.paste_without_enter(&session, &command.text) {
-            return Err(ReplyError::Failed(session));
-        }
-        if !self.tmux.press_enter(&session) {
+        if !self.deliver(&command, &session).await {
             return Err(ReplyError::Failed(session));
         }
         let resumed = self.lift(actor, &command, iter, &session).await;
@@ -178,6 +196,41 @@ impl Reply {
             resumed,
             pilot_elsewhere,
         })
+    }
+
+    /// Hand the text over, without Enter, then press Enter. `false` when tmux
+    /// refused a keystroke.
+    ///
+    /// Typed through the harness's Profil de saisie: what the input held is
+    /// emptied first (when the screen shows the input box — never keys into a
+    /// dialog it does not show), so nothing of an earlier text goes with it.
+    /// Without a profile, as before CORE-488: one bracketed paste, which keeps
+    /// a multi-line text one message until the Enter; what the pilot typed and
+    /// did not submit goes with it. A `script` node, the one session that runs
+    /// no harness, was refused before.
+    async fn deliver(&self, command: &ReplyCommand, session: &str) -> bool {
+        let handed = match self
+            .inputs
+            .input_profile(&command.run_id, &command.node_id)
+            .await
+        {
+            Some(profile) => {
+                let mut keys = self
+                    .tmux
+                    .capture(session)
+                    .and_then(|screen| profile.read(&screen))
+                    .map(|held| profile.clear_keys(held.lines))
+                    .unwrap_or_default();
+                keys.extend(profile.type_keys(&command.text));
+                let typed = press(self.tmux.as_ref(), session, &keys, self.pace).await;
+                if typed && !self.pace.is_zero() {
+                    tokio::time::sleep(self.pace).await;
+                }
+                typed
+            }
+            None => self.tmux.paste_without_enter(session, &command.text),
+        };
+        handed && self.tmux.press_enter(session)
     }
 
     /// Lift the wait `(node, iter)` shows, when a person's answer lifts it

@@ -291,3 +291,66 @@ fn the_close_of_a_dead_pane_spares_a_live_pane_of_a_new_server() {
         "the old pane's close spared the new live one"
     );
 }
+
+/// CORE-488: a Réponse is typed through the Profil de saisie — each line
+/// literally, the line breaks with the harness's newline key (`C-j`), never an
+/// Enter. Behind `stty -icrnl`, an Enter would show as `^M`.
+#[test]
+fn a_multi_line_text_is_typed_without_being_submitted() {
+    let server = Server::new("typed");
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    tmux.new_session("pdo-it-typed", dir.path(), "stty -icrnl; cat -v", None)
+        .unwrap();
+    let profile = pdo_harness::registry::prompt_box();
+    for key in profile.type_keys("Keep <b>30</b> days.\nAnd log it.") {
+        assert!(tmux.send_keystroke("pdo-it-typed", &key));
+    }
+    assert!(
+        wait_until(|| {
+            let pane = tmux.capture("pdo-it-typed").unwrap_or_default();
+            pane.matches("Keep <b>30</b> days.").count() == 2 && pane.contains("And log it.")
+        }),
+        "{:?}",
+        tmux.capture("pdo-it-typed")
+    );
+    std::thread::sleep(Duration::from_millis(200));
+    let pane = tmux.capture("pdo-it-typed").unwrap_or_default();
+    assert!(!pane.contains("^M"), "nothing submitted: {pane:?}");
+    assert_eq!(
+        pane.matches("And log it.").count(),
+        1,
+        "the last line waits"
+    );
+
+    assert!(tmux.press_enter("pdo-it-typed"));
+    assert!(wait_until(|| tmux
+        .capture("pdo-it-typed")
+        .unwrap_or_default()
+        .contains("^M")));
+}
+
+/// CORE-488: what a harness's input box holds is read off the real pane.
+#[test]
+fn the_input_a_pane_shows_is_read_through_the_profile() {
+    let server = Server::new("read");
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    let rule = "─".repeat(40);
+    let script = format!(
+        "printf '%s\\n' '● Done.' '{rule}' '❯ Keep <b>30</b> days.' '  And log it.' '{rule}' '  ⏵⏵ bypass permissions on'; sleep 30"
+    );
+    tmux.new_session("pdo-it-read", dir.path(), &script, None)
+        .unwrap();
+    let profile = pdo_harness::registry::prompt_box();
+    assert!(
+        wait_until(|| tmux
+            .capture("pdo-it-read")
+            .and_then(|screen| profile.read(&screen))
+            .is_some_and(
+                |held| held.text == "Keep <b>30</b> days.\nAnd log it." && held.lines == 2
+            )),
+        "{:?}",
+        tmux.capture("pdo-it-read")
+    );
+}

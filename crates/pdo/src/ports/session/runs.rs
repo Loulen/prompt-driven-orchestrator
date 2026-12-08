@@ -1,8 +1,8 @@
 //! The Run facts of the declared wait, of a node's pane, and of the run shell.
 
 use pdo_session::application::ports::{
-    BoxFuture, NodePanes, NodeQuestions, NodeWaits, QuestionLookup, RunLookup, RunProjects,
-    RunShells, ShellTarget, TerminalGesture,
+    BoxFuture, NodeInputs, NodePanes, NodeQuestions, NodeWaits, QuestionLookup, RunLookup,
+    RunProjects, RunShells, ShellTarget, TerminalGesture,
 };
 use pdo_session::domain::declared_wait::WaitFacts;
 use pdo_session::domain::launch::ContainerExec;
@@ -92,6 +92,35 @@ impl NodeQuestions for RunSide {
                 None => QuestionLookup::NoTranscript,
                 Some((harness, last)) => QuestionLookup::Read { harness, last },
             })
+        })
+    }
+}
+
+impl NodeInputs for RunSide {
+    /// The profile of the harness the node was frozen on at spawn (the
+    /// `claude` floor when it named none), resolved against the descriptor
+    /// file: a harness declared on disk may carry one.
+    fn input_profile<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+    ) -> BoxFuture<'a, Option<pdo_harness::registry::InputProfile>> {
+        Box::pin(async move {
+            let (runs, _, run_state) = self.projected(run_id).await.ok()?;
+            let harness = run_state
+                .nodes
+                .get(node_id)?
+                .harness
+                .clone()
+                .unwrap_or_else(|| pdo_harness::registry::CLAUDE.to_string());
+            let home_root = runs
+                .runner()
+                .home_roots()
+                .map(|(home, _)| home)
+                .unwrap_or_default();
+            pdo_harness::adapters::descriptor_file::load(&home_root)
+                .resolve(&harness)?
+                .input
         })
     }
 }

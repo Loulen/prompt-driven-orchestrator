@@ -310,6 +310,21 @@ impl SharedTerminalRegistry {
             .is_some_and(|driver| Some(driver.as_str()) != poste)
     }
 
+    /// Who drives `session` when it is a poste other than `poste` (its pilot,
+    /// or the one poste of a solo terminal), whether `poste` shows it or not:
+    /// what that poste typed would mix with what PDO types. A request from no
+    /// poste (`None`) sees any driver as someone else.
+    pub fn driver_elsewhere(&self, session: &str, poste: Option<&str>) -> Option<Pilot> {
+        let inner = self.inner.lock().unwrap();
+        let presence = inner.sessions.get(session)?;
+        let driver = presence.driver().filter(|d| Some(d.as_str()) != poste)?;
+        let actor = presence.latest_driving(&driver)?.actor.clone();
+        Some(Pilot {
+            poste: driver,
+            actor,
+        })
+    }
+
     /// The pilot of `session` when `poste` watches it as a spectator; `None`
     /// when `poste` pilots it, is alone on it, or does not show it.
     pub fn spectated_pilot(&self, session: &str, poste: &str) -> Option<Pilot> {

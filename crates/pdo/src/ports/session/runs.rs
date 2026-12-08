@@ -121,6 +121,7 @@ impl NodeInputs for RunSide {
             pdo_harness::adapters::descriptor_file::load(&home_root)
                 .resolve(&harness)?
                 .input
+                .map(|input| *input)
         })
     }
 }

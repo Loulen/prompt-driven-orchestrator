@@ -551,10 +551,10 @@ mod tests {
 
     #[test]
     fn every_builtin_harness_declares_a_measured_input_profile() {
-        assert_eq!(claude().input, Some(prompt_box()));
-        assert_eq!(copilot().input, Some(prompt_box()));
-        assert_eq!(pi().input, Some(bare_box()));
-        assert_eq!(opencode().input, Some(bar_box()));
+        assert_eq!(claude().input.as_deref(), Some(&prompt_box()));
+        assert_eq!(copilot().input.as_deref(), Some(&prompt_box()));
+        assert_eq!(pi().input.as_deref(), Some(&bare_box()));
+        assert_eq!(opencode().input.as_deref(), Some(&bar_box()));
     }
 
     #[test]
@@ -563,7 +563,7 @@ mod tests {
             "harnesses:\n  my-harness:\n    binary: my-harness\n    launch: [\"exec\", \"my-harness\"]\n    input:\n      newline: S-Enter\n      erase_line: [C-u, BSpace]\n      prompt: \">\"\n      indent: 2\n",
         );
         assert!(parsed.rejected.is_empty(), "{:?}", parsed.rejected);
-        let input = parsed.descriptors[0].input.clone().expect("a profile");
+        let input = *parsed.descriptors[0].input.clone().expect("a profile");
         assert_eq!(input.newline, "S-Enter");
         assert_eq!(input.down, "Down");
         assert_eq!(input.end, "End");

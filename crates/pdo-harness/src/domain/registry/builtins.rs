@@ -53,7 +53,7 @@ pub fn claude() -> HarnessDescriptor {
             "1".to_string(),
         )],
         // Measured on 2.1.333 (CORE-488): a `❯` line between two rules.
-        input: Some(prompt_box()),
+        input: Some(Box::new(prompt_box())),
     }
 }
 
@@ -90,7 +90,7 @@ pub fn opencode() -> HarnessDescriptor {
         resume_blind: "--continue".to_string(),
         env: vec![],
         // Measured on 1.19.6 (CORE-488): a `┃` bar box with a hint when empty.
-        input: Some(bar_box()),
+        input: Some(Box::new(bar_box())),
     }
 }
 
@@ -174,7 +174,7 @@ pub fn copilot() -> HarnessDescriptor {
         // plugin auto-update.
         env: vec![("COPILOT_AUTO_UPDATE".to_string(), "false".to_string())],
         // Measured on 1.0.105 (CORE-488): the same box as Claude Code's.
-        input: Some(prompt_box()),
+        input: Some(Box::new(prompt_box())),
     }
 }
 
@@ -259,7 +259,7 @@ pub fn pi() -> HarnessDescriptor {
             ("PI_TELEMETRY".to_string(), "0".to_string()),
         ],
         // Measured on 1.5.2 (CORE-488): lines between two rules, no prompt.
-        input: Some(bare_box()),
+        input: Some(Box::new(bare_box())),
     }
 }
 

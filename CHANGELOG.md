@@ -16,24 +16,24 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
-- A Réponse, from the Mode Chat or the node panel, is typed into the agent's input instead of
+- A reply, from the Mode Chat or the node panel, is typed into the agent's input instead of
   pasted: the agent receives exactly the text, line breaks included, with no `<pasted_content>`
   tag and nothing left from an earlier message. Each built-in harness (`claude`, `copilot`, `pi`,
   `opencode`) declares an input profile, measured on its binary; a harness declared in
-  `descriptors.yaml` may declare one (`input`), and without one the Réponse is pasted as before.
+  `descriptors.yaml` may declare one (`input`), and without one the reply is pasted as before.
   See [Typed reply](docs/reference/harnesses.md#typed-reply-input-profile).
-- The text being written in the Réponse box is a draft per Run, kept on the device: it stays
+- The text being written in the reply box is a draft per Run, kept on the device: it stays
   through a change of Run, a switch to the Mode Canvas (whose box shows the same text) and the
-  next node taking over. It is emptied once sent and kept when the Réponse is refused.
+  next node taking over. It is emptied once sent and kept when the reply is refused.
 - Mode Chat: the head's Terminal shows the node's terminal in place of the thread and the
-  Réponse box, the Path and the Runs staying; the same button brings the thread back. The draft
+  reply box, the Path and the Runs staying; the same button brings the thread back. The draft
   is typed into the agent's input, not sent, on the way in, and what the input holds comes back
   into the draft on the way out. Nothing is typed into a terminal another person drives.
 - Mode Chat: the recipient shows only when two nodes have a live session; the keyboard hint moves
-  to the send icon's tooltip; a Réponse leaves without a « Sent » line, its bubble in the thread
+  to the send icon's tooltip; a reply leaves without a "Sent" line, its bubble in the thread
   being the receipt. When the agent waits for you, one line above the box says for what: its
   question, or the permission, the harness's dialog or the silent wait only its terminal shows,
-  with « Open the terminal ».
+  with "Open the terminal".
 - API: `POST /runs/<run>/nodes/<node>/input` types a text into a node's agent input without
   Enter, `POST /runs/<run>/nodes/<node>/input/take` reads it back and empties it.
 

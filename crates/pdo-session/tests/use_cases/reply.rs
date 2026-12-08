@@ -415,7 +415,10 @@ async fn a_reply_is_pasted_when_the_screen_shows_no_input() {
     assert!(world.tmux.keystrokes.lock().unwrap().is_empty());
     assert_eq!(
         world.written(),
-        (vec![(session.clone(), "Keep 2 days".to_string())], vec![session])
+        (
+            vec![(session.clone(), "Keep 2 days".to_string())],
+            vec![session]
+        )
     );
 }
 
@@ -442,7 +445,10 @@ async fn a_spectator_s_reply_is_pasted_around_the_pilot_s_text() {
     .execute(&named("bob"), command("from bob", None, Some("B")))
     .await;
     assert!(replied.is_ok_and(|r| r.pilot_elsewhere));
-    assert!(world.tmux.keystrokes.lock().unwrap().is_empty(), "nothing erased");
+    assert!(
+        world.tmux.keystrokes.lock().unwrap().is_empty(),
+        "nothing erased"
+    );
     assert_eq!(world.written().0, vec![(session, "from bob".to_string())]);
 }
 

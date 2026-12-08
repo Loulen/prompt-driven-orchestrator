@@ -41,8 +41,10 @@ pub struct HarnessDescriptor {
     /// The harness's **Profil de saisie**: how PDO types into its input box
     /// and reads it back. `None` ⇒ a Réponse is pasted, and the input is never
     /// read (ADR draft « la Réponse est tapée dans la saisie de l'agent »).
+    /// Boxed: a descriptor travels by value through the deep futures of a
+    /// spawn, which all run on one stack in a test daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub input: Option<InputProfile>,
+    pub input: Option<Box<InputProfile>>,
 }
 
 impl HarnessDescriptor {

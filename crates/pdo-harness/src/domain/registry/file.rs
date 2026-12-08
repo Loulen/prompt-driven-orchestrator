@@ -175,7 +175,7 @@ pub fn parse_descriptors(text: &str) -> ParsedDescriptors {
             resume_by_id: row.resume_by_id,
             resume_blind: row.resume_blind,
             env: row.env.into_iter().collect(),
-            input: row.input,
+            input: row.input.map(Box::new),
         });
     }
     parsed

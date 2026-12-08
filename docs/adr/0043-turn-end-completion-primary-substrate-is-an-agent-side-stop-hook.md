@@ -8,6 +8,8 @@ qu'on ose l'activer.
 > process — résilience ». **Amende ADR-0032 §2** : même politique (opt-in, décochée par défaut, deux
 > gardes), mais un substrat de livraison **primaire, event-driven, côté agent** ; le balayage devient
 > le **filet de repli**. Application d'**ADR-0012**. Repose sur le contrat d'exit d'**ADR-0035**.
+> **Amendé par ADR-0113** : aucune complétion sur fin de tour tant qu'un travail en arrière-plan
+> est ouvert.
 
 ## Contexte
 

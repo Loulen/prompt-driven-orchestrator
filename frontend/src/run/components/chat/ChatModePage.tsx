@@ -15,7 +15,10 @@ import {
 import type { RunState } from "../../../shared/generated/RunState";
 import { chatNodeOf } from "../../model/chatNode";
 import { chatPathOf, edgesOfRunState, nodeCounter } from "../../model/chatPath";
+import { sectionKey, threadSections } from "../../model/threadSections";
+import { useChatBrief } from "../../../hooks/useChatBrief";
 import ChatConversation from "./ChatConversation";
+import type { ThreadFocus } from "./ChatThread";
 import { STATUS_LABELS } from "../nodeDetail/labels";
 import type { EdgeDef } from "../../../shared/generated/EdgeDef";
 import type { LoopRegion } from "../../../shared/generated/LoopRegion";
@@ -29,10 +32,11 @@ import "./chatMode.css";
 /**
  * The Run's page in Mode Chat (CONTEXT.md « Mode Chat », CORE-461): the Runs
  * on the left (`runsPane`, the lines of the current list), the thread of the
- * current node in the centre with its Réponse box. A presentation of the
- * Sélection `run`, with the address of the Mode Canvas: the node of the
- * Sélection (`selectedNodeId`) is the one read. The Path (CORE-463) is on the
- * right. Retry, Start, Stop, the terminal and the node's settings
+ * whole Run in the centre with its Réponse box (CORE-489). A presentation of
+ * the Sélection `run`, with the address of the Mode Canvas: the node of the
+ * Sélection (`selectedNodeId`) is the current node, and the thread brings its
+ * last section into view. The Path (CORE-463) is on the right; it follows the
+ * section on screen, the Sélection does not change. Retry, Start, Stop, the terminal and the node's settings
  * stay in the Mode Canvas, one click away (« Canvas view »).
  *
  * The head of the thread is one line (CORE-481): the node's status, the
@@ -90,6 +94,44 @@ export default function ChatModePage({
     [run, nodeId, edges, loops],
   );
 
+  // CORE-489: the thread of the whole Run, one section per (node, iteration).
+  const sections = useMemo(() => (run ? threadSections(run) : []), [run]);
+  const { shown: showBrief } = useChatBrief();
+  // The node whose last section the thread brings into view: the address's, then a Path card's.
+  const [focus, setFocus] = useState<ThreadFocus>({ nodeId: selectedNodeId, n: 0 });
+  const [focusFrom, setFocusFrom] = useState(selectedNodeId);
+  if (focusFrom !== selectedNodeId) {
+    setFocusFrom(selectedNodeId);
+    setFocus((f) => ({ nodeId: selectedNodeId, n: f.n + 1 }));
+  }
+  const pickNode = useCallback(
+    (id: string) => {
+      // The address drives the focus; the node it already names is asked again here.
+      if (id === selectedNodeId) setFocus((f) => ({ nodeId: id, n: f.n + 1 }));
+      onSelectNode?.(id);
+    },
+    [onSelectNode, selectedNodeId],
+  );
+  // The node the bottom of the thread is about, whose gestures the thread carries: the current node
+  // while its session lives, else the one the Mode Chat picks with no Sélection (the live node).
+  const bottomId = run && nodeId && !live ? (chatNodeOf(run, null) ?? nodeId) : nodeId;
+  const bottomNode = run && bottomId ? run.nodes[bottomId] : undefined;
+  const bottomLive =
+    !!bottomNode && run?.status !== "archived" && (bottomNode.status === "running" || bottomNode.status === "awaiting_user");
+  const bottomKey = bottomNode && bottomId ? sectionKey(bottomId, bottomNode.iter) : null;
+  const bottomName = (run && bottomId && run.node_defs.find((d) => d.id === bottomId)?.name) || bottomId;
+  // The section on screen (`null`: the bottom): the Path follows it; the bottom node's own section reads as the bottom.
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  const shown = shownKey && shownKey !== bottomKey ? sections.find((s) => s.key === shownKey) : undefined;
+  const pathNodeId = shown?.nodeId ?? bottomId ?? "";
+  const pathKey = shown?.key ?? null;
+  // The Path's mini flow slides down when the reader goes up the thread, up when they go down.
+  const order = (key: string | null) => (key === null ? sections.length : sections.findIndex((s) => s.key === key));
+  const [slide, setSlide] = useState<{ key: string | null; dir: "up" | "down" | null }>({ key: null, dir: null });
+  if (slide.key !== pathKey) setSlide({ key: pathKey, dir: order(pathKey) < order(slide.key) ? "down" : "up" });
+  const [liveRequest, setLiveRequest] = useState(0);
+  const toLive = useCallback(() => setLiveRequest((n) => n + 1), []);
+
   // CORE-481: the Runs and the Path collapse to a rail on a wide screen.
   const runsPanel = usePanelCollapse("runs");
   const pathPanel = usePanelCollapse("path");
@@ -98,7 +140,9 @@ export default function ChatModePage({
   // The two places of Approve, filled by the thread (`ChatApprove`).
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
   const [pathSlot, setPathSlot] = useState<HTMLElement | null>(null);
-  const slots = useMemo(() => ({ head: headSlot, path: pathSlot }), [headSlot, pathSlot]);
+  // The head's Approve is the bottom node's: shown only while the head names that node.
+  const headApprove = bottomId === nodeId;
+  const slots = useMemo(() => ({ head: headApprove ? headSlot : null, path: pathSlot }), [headApprove, headSlot, pathSlot]);
 
   // On a phone the Runs and the Path are full-screen drawers (CORE-465); on a
   // wide screen the same zones are side columns and these states do nothing.
@@ -109,6 +153,8 @@ export default function ChatModePage({
   if (drawerRun !== runId) {
     setDrawerRun(runId);
     setDrawer(null);
+    setShownKey(null);
+    setSlide({ key: null, dir: null });
   }
   /** Choosing a Run in the list closes it: the thread is what was asked for. */
   const onRunsClick = (e: MouseEvent<HTMLElement>) => {
@@ -195,26 +241,31 @@ export default function ChatModePage({
             data-testid="chat-open-canvas"
           />
         </header>
-        {!run || !node || !nodeId || notStarted || isScript ? (
+        {!run || !nodeId || sections.length === 0 ? (
           <div className="chat-page__body">
             <EmptyState icon={MessageSquare} layout="row">
               {!run
                 ? "Loading the Run…"
-                : !node || !nodeId
+                : !nodeId
                   ? "This Run has no node"
-                  : notStarted
-                    ? "Not started yet, no conversation to show"
-                    : "A script node has no conversation"}
+                  : isScript
+                    ? "A script node has no conversation"
+                    : "Not started yet, no conversation to show"}
             </EmptyState>
           </div>
         ) : (
           <ChatConversation
-            key={`${run.run_id}/${nodeId}/${node.iter}`}
+            key={run.run_id}
             run={run}
-            node={node}
-            nodeName={nodeName || nodeId}
+            nodeId={bottomId ?? nodeId}
+            nodeName={bottomName || nodeId}
+            sections={sections}
+            showBrief={showBrief}
+            focus={focus}
+            liveRequest={liveRequest}
+            onScreen={setShownKey}
             onOpenCanvas={onOpenCanvas}
-            onSelectNode={(id) => onSelectNode?.(id)}
+            note={notStarted ? `${nodeName} has not started yet` : isScript ? `${nodeName} is a script node: no conversation` : null}
           />
         )}
       </section>
@@ -239,12 +290,16 @@ export default function ChatModePage({
         {run && nodeId && (
           <ChatPath
             run={run}
-            nodeId={nodeId}
+            nodeId={pathNodeId}
+            iter={shown?.iter}
             edges={edges}
             loops={loops}
-            counter={counter}
-            live={live}
-            onSelectNode={onSelectNode}
+            counter={shown || bottomId !== nodeId ? undefined : counter}
+            live={shown ? shown.live : bottomLive}
+            onScreen={!!shown}
+            onLive={toLive}
+            slide={slide}
+            onSelectNode={pickNode}
             onCollapse={() => pathPanel.setCollapsed(true)}
             approveSlot={setPathSlot}
             titled={!narrow}

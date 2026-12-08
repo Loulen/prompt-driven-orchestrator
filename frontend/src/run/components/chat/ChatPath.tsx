@@ -1,5 +1,9 @@
 import { useState } from "react";
-import { Repeat } from "lucide-react";
+import { ArrowDown, Coins, Cpu, Gauge, Repeat, Timer } from "lucide-react";
+import { Button } from "../../../shared/ui/kit";
+import { nodeStatusTone } from "../../../shared/ui/kit/statusMeta";
+import { MetaCell } from "../../../pipeline/components/NodeMeta";
+import { STATUS_LABELS } from "../nodeDetail/labels";
 import { NodeCard } from "../../../pipeline/components/NodeCard";
 import { NodeCardHead } from "../../../pipeline/components/NodeCardParts";
 import { NodeTypeIcon } from "../../../pipeline/components/NodeTypeIcon";
@@ -23,36 +27,43 @@ function PathCard({
   run,
   node,
   role,
+  iter,
   counter = null,
   onSelect,
 }: {
   run: RunState;
   node: PathNode;
   role: "previous" | "current" | "next" | "other";
+  /** The iteration the card is about (the current card's); the node's own when absent. */
+  iter?: number;
   /** The current node's counter, the head's (`nodeCounter`). */
   counter?: NodeCounter | null;
   onSelect?: (id: string) => void;
 }) {
   const def = nodeType(run, node.id);
   const state = run.nodes[node.id];
+  const iteration = state?.iterations?.find((i) => i.iter === (iter ?? state.iter));
+  // A past iteration reads its own times; the current one the node's.
+  const past = !!state && iter !== undefined && iter !== state.iter;
   const duration = formatDuration(
-    useRunDuration(state?.started_at, state?.completed_at, run.status),
+    useRunDuration(
+      past ? iteration?.started_at : state?.started_at,
+      past ? iteration?.completed_at : state?.completed_at,
+      run.status,
+    ),
   );
   const cost =
     state?.cost && !state.cost.partial && (state.cost.usd ?? 0) > 0
       ? formatCostAmount(state.cost.usd, false, true)
       : null;
   const card = (
-    <NodeCard
-      compact={role !== "current"}
-      status={node.status}
-      selected={role === "current"}
-    >
+    <NodeCard compact={role !== "current"} status={node.status}>
       <NodeCardHead
         type={
           <NodeTypeIcon
             type={def?.node_type ?? "agent"}
-            interactive={undefined}
+            interactive={iteration?.interactive === true}
+            orchestrator={def?.orchestrator === true}
             size={12}
             className="cv-n__type"
           />
@@ -68,12 +79,13 @@ function PathCard({
         status={node.status}
       />
       {role === "current" && (
-        <dl className="chat-path__meta" data-testid="chat-path-meta">
-          {state?.agent?.model && <dd data-k="model">{state.agent.model}</dd>}
-          {state?.agent?.effort && <dd data-k="effort">{state.agent.effort}</dd>}
-          {duration && <dd data-k="duration">{duration}</dd>}
-          {cost && <dd data-k="cost">{cost}</dd>}
-        </dl>
+        // The canvas's meta grid: model, effort, duration, cost.
+        <div className="cv-n__grid" data-testid="chat-path-meta">
+          <MetaCell icon={Cpu} title="Model" value={state?.agent?.model} />
+          <MetaCell icon={Gauge} title="Effort" value={state?.agent?.effort} />
+          <MetaCell icon={Timer} title="Duration" value={duration} />
+          <MetaCell icon={Coins} title="Cost" value={past ? null : cost} />
+        </div>
       )}
     </NodeCard>
   );
@@ -138,6 +150,10 @@ function ExitDetail({ run, exit }: { run: RunState; exit: PathExit }) {
 export default function ChatPath({
   run,
   nodeId,
+  iter: shownIter,
+  onScreen = false,
+  onLive,
+  slide,
   edges,
   loops,
   counter,
@@ -148,7 +164,16 @@ export default function ChatPath({
   titled = true,
 }: {
   run: RunState;
+  /** The node the Path is about: the current one, or the one of the section on screen. */
   nodeId: string;
+  /** The iteration of the section on screen; the node's own when absent. */
+  iter?: number;
+  /** It is about the section on screen, not the current node (CORE-489): « On screen », no Approve. */
+  onScreen?: boolean;
+  /** « Live node »: the thread back to its bottom. */
+  onLive?: () => void;
+  /** How the mini flow came in: `down` when the reader went up the thread. */
+  slide?: { key: string | null; dir: "up" | "down" | null };
   edges: EdgeDef[] | null;
   /** The pipeline's loop regions, which tell the node's own loop apart. */
   loops?: readonly LoopRegion[];
@@ -166,12 +191,30 @@ export default function ChatPath({
 }) {
   const [opened, setOpened] = useState<string | null>(null);
   const path = chatPathOf(run, nodeId, edges ?? edgesOfRunState(run), loops);
+  const state = run.nodes[nodeId];
+  const iter = shownIter ?? state?.iter ?? 0;
+  const iterations = state?.iterations?.length ?? 0;
+  // A past iteration counts as itself, not as the node's latest.
+  const shownCounter: NodeCounter | null | undefined =
+    state && shownIter !== undefined && shownIter !== state.iter
+      ? iterations > 1
+        ? { label: `${shownIter}/${iterations}`, title: `Iteration ${shownIter} of ${iterations}` }
+        : null
+      : counter;
+  const status =
+    shownIter !== undefined && state && shownIter !== state.iter
+      ? (state.iterations.find((i) => i.iter === shownIter)?.status ?? state.status)
+      : (state?.status ?? "pending");
   const current: PathNode = {
     id: nodeId,
     name: nodeType(run, nodeId)?.name || nodeId,
-    status: run.nodes[nodeId]?.status ?? "pending",
+    status,
   };
-  const iter = run.nodes[nodeId]?.iter ?? 0;
+  const liveButton = onScreen && onLive && (
+    <Button size="sm" tone="ghost" icon={ArrowDown} onClick={onLive} data-testid="chat-path-live" title="Back to the live node, at the bottom of the thread">
+      Live node
+    </Button>
+  );
   // The other nodes that started (running in parallel, or finished): one click reads them.
   const inPath = new Set([nodeId, ...path.previous.map((p) => p.id), ...path.exits.map((x) => x.target.id)]);
   const others: PathNode[] = run.node_defs
@@ -184,6 +227,7 @@ export default function ChatPath({
       {titled && (
         <header className="chat-path__head">
           <h2 className="chat-path__title">Path</h2>
+          {liveButton}
           {onCollapse && (
             <CollapseButton
               side="right"
@@ -196,8 +240,9 @@ export default function ChatPath({
           )}
         </header>
       )}
+      {!titled && liveButton && <div className="chat-path__bar">{liveButton}</div>}
       <div className="chat-path__scroll">
-        <div className="chat-flow" aria-label="Path of the node">
+        <div key={slide?.key ?? ""} className="chat-flow" data-slide={slide?.dir ?? undefined} aria-label="Path of the node" data-testid="chat-flow">
           {path.previous.length > 0 && (
             <section aria-label="Previous" data-testid="chat-path-previous">
               <h3 className="chat-path__title">Previous</h3>
@@ -209,12 +254,23 @@ export default function ChatPath({
               <div className="chat-flow__edge" aria-hidden="true" />
             </section>
           )}
-          <section aria-label="Current node" data-testid="chat-path-current">
-            <h3 className="chat-path__title">Current node</h3>
+          <section aria-label={onScreen ? "On screen" : "Current node"} data-testid="chat-path-current">
+            <h3 className="chat-path__title">
+              {onScreen ? "On screen" : "Current node"}
+              <span className="chat-path__state" data-st={nodeStatusTone(status)} data-testid="chat-path-state">
+                {live && !onScreen ? "live" : STATUS_LABELS[status].toLowerCase()}
+              </span>
+            </h3>
             <div className="chat-flow__row">
               <div className="chat-flow__current">
-                <PathCard run={run} node={current} role="current" counter={counter === undefined ? nodeCounter(run, nodeId, path) : counter} />
-                <div ref={approveSlot} className="chat-flow__approve" data-testid="chat-path-approve" />
+                <PathCard
+                  run={run}
+                  node={current}
+                  role="current"
+                  iter={iter}
+                  counter={shownCounter === undefined ? nodeCounter(run, nodeId, path) : shownCounter}
+                />
+                {!onScreen && <div ref={approveSlot} className="chat-flow__approve" data-testid="chat-path-approve" />}
               </div>
             </div>
           </section>

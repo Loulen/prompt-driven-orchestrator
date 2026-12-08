@@ -1,7 +1,6 @@
 /**
- * CORE-464: a Run with several active nodes in the Mode Chat: the thread opens
- * on the interactive node, the parallel node's bubbles sit in the same thread
- * under its name, the Réponse goes to the recipient chosen, and a finished
+ * CORE-464, CORE-489: a Run with several active nodes in the Mode Chat: the
+ * thread holds one section per node in the order they started, the Réponse goes to the recipient chosen, and a finished
  * node is read from the Path. Fixtures of a multi-node RunState.
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -101,18 +100,22 @@ beforeEach(() => {
   replyToNode.mockReset().mockResolvedValue({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });
 });
 
-describe("the multi-node thread", () => {
-  it("opens on the interactive node, with the parallel node's bubbles under its name", async () => {
+const sectionOf = (nodeId: string) =>
+  screen.getAllByTestId("chat-node-section").find((s) => s.dataset.node === nodeId) as HTMLElement;
+
+describe("the thread of the whole Run (CORE-489)", () => {
+  it("is one section per node, in the order they started, each opened by its band", async () => {
     renderPage();
     expect(screen.getByTestId("chat-node-name")).toHaveTextContent("Tester");
-    const section = await screen.findByTestId("chat-node-section");
-    expect(within(section).getByTestId("chat-node-separator")).toHaveTextContent("Watcher");
-    expect(await within(section).findByText("Watcher here")).toBeInTheDocument();
-    expect(section).toHaveAttribute("data-tone", "2");
-    expect(await screen.findByText("Tester here")).toBeInTheDocument();
+    await screen.findByText("Watcher here");
+    const sections = screen.getAllByTestId("chat-node-section");
+    expect(sections.map((s) => s.dataset.node)).toEqual(["builder", "tester", "watcher"]);
+    expect(within(sectionOf("watcher")).getByTestId("chat-node-separator")).toHaveTextContent(/Watcher.*iteration 1/);
+    expect(within(sectionOf("tester")).getByText("Tester here")).toBeInTheDocument();
+    expect(await within(sectionOf("builder")).findByText("Builder was here")).toBeInTheDocument();
   });
 
-  it("slots the parallel node's bubbles in at their time, under its label (CORE-482)", async () => {
+  it("places a node running alongside at its start, never between another node's rows", async () => {
     const at = (min: number) => `2026-12-07T12:0${min}:00Z`;
     const saved = { tester: transcripts.tester, watcher: transcripts.watcher };
     transcripts.tester = [
@@ -123,14 +126,11 @@ describe("the multi-node thread", () => {
     try {
       renderPage();
       const between = await screen.findByText("Watcher between");
-      const first = await screen.findByText("Tester first");
-      const last = screen.getByText("Tester last");
+      const last = await screen.findByText("Tester last");
       const follows = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-      expect(follows(first, between)).toBe(true);
-      expect(follows(between, last)).toBe(true);
-      const section = screen.getByTestId("chat-node-section");
-      expect(section).toContainElement(between);
-      expect(within(section).getByTestId("chat-node-separator")).toHaveTextContent("Watcher");
+      expect(follows(last, between)).toBe(true);
+      expect(sectionOf("watcher")).toContainElement(between);
+      expect(sectionOf("tester")).toContainElement(last);
     } finally {
       Object.assign(transcripts, saved);
     }
@@ -141,19 +141,13 @@ describe("the multi-node thread", () => {
     transcripts.watcher = [{ kind: "tool", index: 0, name: "Bash", summary: "sleep 240", status: "ok" }];
     try {
       renderPage();
-      const section = await screen.findByTestId("chat-node-section");
-      const line = await within(section).findByTestId("conversation-activity");
+      const line = await screen.findByTestId("conversation-activity");
+      expect(sectionOf("watcher")).toContainElement(line);
       expect(line).toHaveTextContent("1 action");
       expect(line).toHaveTextContent("Bash sleep 240");
     } finally {
       transcripts.watcher = saved;
     }
-  });
-
-  it("opens the parallel node from its separator", async () => {
-    renderPage();
-    fireEvent.click(await screen.findByTestId("chat-node-separator"));
-    expect(onSelectNode).toHaveBeenCalledWith("watcher");
   });
 });
 

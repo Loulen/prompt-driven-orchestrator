@@ -20,8 +20,8 @@ const SNAP = 1;
  * scroll the hook made: it lands a frame later, maybe after a component grew,
  * so it measures the pane short of a bottom the reader never left. Only a
  * scroll above the place the hook put them is the reader's. `scrollTo` places
- * the reader the same way. The hook lives as long as its thread (the thread is
- * keyed by node and iteration).
+ * the reader the same way. The hook lives as long as its thread (the Mode
+ * Conversation's is keyed by node and iteration, the Mode Chat's by Run).
  */
 export function useFollowBottom(
   scrollRef: React.RefObject<HTMLElement | null>,

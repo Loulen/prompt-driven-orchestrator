@@ -135,24 +135,24 @@ const renderPage = (
   );
 
 describe("ChatModePage", () => {
-  it("shows the Runs on the left and the thread of the current node", async () => {
-    renderPage(run([node("a", { status: "completed" }), node("b")]));
+  it("shows the Runs on the left and the thread of the whole Run, the current node last", async () => {
+    renderPage(run([node("a", { status: "completed" }), node("b", { started_at: "2026-01-01T00:05:00Z" })]));
     expect(screen.getByTestId("chat-runs")).toContainElement(
       screen.getByTestId("runs-pane-fixture"),
     );
     // `b` runs: it is the node that needs a look.
     expect(screen.getByTestId("chat-node-name")).toHaveTextContent("Node b");
+    const sections = screen.getAllByTestId("chat-node-section");
+    expect(sections.map((s) => s.dataset.node)).toEqual(["a", "b"]);
     expect(
-      await screen.findByTestId("conversation-message-agent"),
+      await within(sections[1]).findByTestId("conversation-message-agent"),
     ).toHaveTextContent("I read the panel.");
-    expect(screen.getByTestId("conversation-message-human")).toHaveTextContent(
+    expect(within(sections[1]).getByTestId("conversation-message-human")).toHaveTextContent(
       "Keep going",
     );
-    expect(fetchTranscriptPage.mock.calls[0].slice(0, 3)).toEqual([
-      "r1",
-      "b",
-      1,
-    ]);
+    expect(
+      fetchTranscriptPage.mock.calls.some((c) => c[0] === "r1" && c[1] === "b" && c[2] === 1),
+    ).toBe(true);
   });
 
   it("puts the Path of the current node on the right, from the edges it is given", () => {
@@ -213,13 +213,20 @@ describe("ChatModePage", () => {
     expect(onOpenCanvas).toHaveBeenCalledTimes(1);
   });
 
-  it("says a selected node has not started instead of showing another one", () => {
+  it("says a selected node has not started, under the thread of what did, the Réponse still to the live node", async () => {
     const r = run([node("a"), node("w", { status: "pending" })]);
     renderPage(r, { selectedNodeId: "w" });
     expect(screen.getByTestId("chat-node-name")).toHaveTextContent("Node w");
-    expect(
-      screen.getByText("Not started yet, no conversation to show"),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("chat-thread-note")).toHaveTextContent("Node w has not started yet");
+    expect(screen.getAllByTestId("chat-node-section").map((s) => s.dataset.node)).toEqual(["a"]);
+    fireEvent.change(screen.getByTestId("reply-input"), { target: { value: "Hi" } });
+    fireEvent.click(screen.getByTestId("reply-send"));
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "a", 1, "Hi"));
+  });
+
+  it("says a Run with no node started has no conversation yet", () => {
+    renderPage(run([node("w", { status: "pending" })]), { selectedNodeId: "w" });
+    expect(screen.getByText("Not started yet, no conversation to show")).toBeInTheDocument();
     expect(screen.queryByTestId("reply-box")).toBeNull();
     expect(fetchTranscriptPage).not.toHaveBeenCalled();
   });

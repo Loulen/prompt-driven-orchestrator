@@ -3,6 +3,7 @@ import { MessageSquareQuote, SendHorizontal } from "lucide-react";
 import { Button, IconButton, TextArea, usePending } from "../../../../shared/ui/kit";
 import { ApiError, apiErrorMessage } from "../../../../shared/http/client";
 import { replyToNode } from "../../../../session/api/sessions";
+import { useDraft } from "../../../store/draftStore";
 import { withPrefill } from "../../../model/askAbout";
 import {
   PICK_EMPTY_REASON,
@@ -40,6 +41,12 @@ interface ReplyBoxProps {
    * bottom and waits for the bubble, CORE-484: the Transcript may have it before the answer).
    */
   onSend?: () => void;
+  /**
+   * Mode Chat: the line above the box that says the agent waits for the person
+   * (CORE-488, `chat-input-needed`); the proposed answers follow it, without
+   * their « proposes » label.
+   */
+  notice?: ReactNode;
 }
 
 /** How many lines the line's field grows to before it scrolls. */
@@ -48,10 +55,22 @@ const LINE_MAX_ROWS = 6;
 /** Why Send is greyed while the box is empty (ADR-0099). */
 export const REPLY_EMPTY_REASON = "Write a message first";
 
+/** The send icon's tooltip in the Mode Chat's line: its key, then the line break's (CORE-488). */
+export const LINE_SEND_HINT = "New line · Shift+Enter";
+
+/** A refused Réponse in the Mode Chat's line: the daemon's words, and the text stays (CORE-488). */
+export function notSent(message: string): string {
+  return `Not sent: ${message.replace(/[.\s]+$/, "")}. Your text is kept.`;
+}
+
 /**
  * The Réponse (CONTEXT.md, CORE-365), at the foot of a node's session zone,
- * under both the Conversation and the Terminal: what is written here is pasted
- * and submitted into the agent's session as the user's message. Ctrl/⌘+Enter
+ * under both the Conversation and the Terminal: what is written here is typed
+ * and submitted into the agent's session as the user's message (CORE-488).
+ * The text in progress is the Run's **Brouillon**, kept on the device and
+ * shared by every box of the Run (`useDraft`): emptied once sent, kept on a
+ * refusal. In the Mode Chat's line a Réponse leaves silently — its bubble in
+ * the thread says it left — and a refusal says the text is kept. Ctrl/⌘+Enter
  * sends, Enter is a line break (in the Mode Chat's `line`, Enter sends). Open to a spectator of the terminal — it takes
  * no control. A refusal reads under the box, in the daemon's words.
  *
@@ -60,21 +79,26 @@ export const REPLY_EMPTY_REASON = "Write a message first";
  * Réponse; with `--multi`, the chips are checked, then « Send N selected »
  * sends them joined. The box stays free for any other answer.
  */
-export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, prefill, line, onSend }: ReplyBoxProps) {
-  const [text, setText] = useState("");
+export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, prefill, line, onSend, notice }: ReplyBoxProps) {
+  const [text, setText] = useDraft(runId);
   const input = useRef<HTMLTextAreaElement>(null);
-  const [prefilled, setPrefilled] = useState(prefill?.id);
-  if (prefill && prefilled !== prefill.id) {
-    setPrefilled(prefill.id);
-    setText((t) => withPrefill(t, prefill.text));
-  }
+  // Each new prefill lands once in the Brouillon (a store: never written during a render), then
+  // the field takes the focus, its caret at the end of the text.
+  const prefilled = useRef(prefill?.id);
+  const focusAtEnd = useRef(false);
   useEffect(() => {
-    if (!prefill) return;
+    if (!prefill || prefilled.current === prefill.id) return;
+    prefilled.current = prefill.id;
+    focusAtEnd.current = true;
+    setText((t) => withPrefill(t, prefill.text));
+  }, [prefill?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per new prefill
+  useLayoutEffect(() => {
     const el = input.current;
-    if (!el) return;
+    if (!focusAtEnd.current || !el) return;
+    focusAtEnd.current = false;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
-  }, [prefill?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per new prefill
+  }, [text]);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   // A new wait (even with the same labels) starts with nothing checked.
   const [pickedFor, setPickedFor] = useState(proposed?.since);
@@ -98,7 +122,8 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
       if (!replied) return;
       if (fromBox) setText("");
       else setPicked(new Set());
-      setOutcome({ kind: "sent", pilotElsewhere: replied.pilot_elsewhere });
+      // The Mode Chat's line sends silently: the bubble in the thread is the receipt.
+      setOutcome(line ? { kind: "idle" } : { kind: "sent", pilotElsewhere: replied.pilot_elsewhere });
     } catch (cause) {
       const message =
         cause instanceof ApiError
@@ -106,7 +131,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
           : cause instanceof Error
             ? cause.message
             : "The reply was not sent";
-      setOutcome({ kind: "refused", message });
+      setOutcome({ kind: "refused", message: line ? notSent(message) : message });
     }
   };
 
@@ -148,6 +173,12 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
   const status = replyStatus(outcome);
   return (
     <div className="ri-reply" data-awaiting={awaiting ? "" : undefined} data-line={line ? "" : undefined} data-testid="reply-box">
+      {notice}
+      {status && line && (
+        <p className="ri-reply__status" data-kind={outcome.kind} role="alert" data-testid="reply-status">
+          {status}
+        </p>
+      )}
       {proposed && options.length > 0 && (
         <div
           className="ri-reply__options"
@@ -156,7 +187,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
           data-multi={proposed.multi ? "" : undefined}
           data-testid="reply-options"
         >
-          {line && (
+          {line && !notice && (
             <span className="ri-reply__proposes">
               <MessageSquareQuote size={14} strokeWidth={1.5} aria-hidden />
               {line.name} proposes
@@ -212,6 +243,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
             icon={SendHorizontal}
             label={pending ? "Sending…" : "Send"}
             kbd="Enter"
+            description={LINE_SEND_HINT}
             className="ri-reply__send"
             disabledReason={empty ? REPLY_EMPTY_REASON : pending ? "Sending…" : undefined}
             onClick={() => void send(text, true)}
@@ -230,7 +262,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
           </Button>
         )}
       </div>
-      {status && (
+      {status && !line && (
         <p
           className="ri-reply__status"
           data-kind={outcome.kind}

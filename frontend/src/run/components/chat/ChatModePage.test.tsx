@@ -415,8 +415,8 @@ describe("the terminal in the thread's place (CORE-488)", () => {
 
     const pane = await screen.findByTestId("tmux-terminal");
     expect(pane).toHaveAttribute("data-session", "pdo-r1-b-iter-1");
-    expect(screen.queryByTestId("conversation-view")).toBeNull();
-    expect(screen.queryByTestId("reply-box")).toBeNull();
+    expect(screen.getByTestId("chat-conversation")).not.toBeVisible();
+    expect(screen.getByTestId("reply-box")).not.toBeVisible();
     expect(screen.getByTestId("chat-path-zone")).toBeInTheDocument();
     expect(screen.getByTestId("chat-runs")).toBeInTheDocument();
     expect(onOpenCanvas).not.toHaveBeenCalled();
@@ -427,7 +427,7 @@ describe("the terminal in the thread's place (CORE-488)", () => {
     expect(writeAgentInput).not.toHaveBeenCalled();
 
     fireEvent.click(back);
-    expect(await screen.findByTestId("reply-box")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("reply-box")).toBeVisible());
     expect(screen.queryByTestId("tmux-terminal")).toBeNull();
   });
 

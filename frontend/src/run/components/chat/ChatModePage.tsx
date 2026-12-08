@@ -219,30 +219,37 @@ export default function ChatModePage({
                     : "A script node has no conversation"}
             </EmptyState>
           </div>
-        ) : terminal.open ? (
-          <div className="chat-page__terminal" data-mode="dark" data-testid="chat-terminal">
-            <TmuxTerminal
-              key={`${run.run_id}/${nodeId}/${node.iter}`}
-              session={`pdo-${run.run_id}-${nodeId}-iter-${node.iter}`}
-              status={node.status}
-              paneSource={{ runId: run.run_id, nodeId, iter: node.iter }}
-              toolbarEnd={
-                <Button size="sm" tone="ghost" onClick={terminal.closeTerminal} data-testid="chat-terminal-back">
-                  Back to the conversation
-                </Button>
-              }
-            />
-          </div>
         ) : (
-          <ChatConversation
-            key={`${run.run_id}/${nodeId}/${node.iter}`}
-            run={run}
-            node={node}
-            nodeName={nodeName || nodeId}
-            onOpenCanvas={onOpenCanvas}
-            onOpenTerminal={terminal.openTerminal}
-            onSelectNode={(id) => onSelectNode?.(id)}
-          />
+          <>
+            {terminal.open && (
+              <div className="chat-page__terminal" data-mode="dark" data-testid="chat-terminal">
+                <TmuxTerminal
+                  key={`${run.run_id}/${nodeId}/${node.iter}`}
+                  session={`pdo-${run.run_id}-${nodeId}-iter-${node.iter}`}
+                  status={node.status}
+                  paneSource={{ runId: run.run_id, nodeId, iter: node.iter }}
+                  toolbarEnd={
+                    <Button size="sm" tone="ghost" onClick={terminal.closeTerminal} data-testid="chat-terminal-back">
+                      Back to the conversation
+                    </Button>
+                  }
+                />
+              </div>
+            )}
+            {/* Kept mounted under the terminal: Approve stays in the head and the Path, and the
+                thread comes back where it was read. */}
+            <div className="chat-page__conv" hidden={terminal.open} data-testid="chat-conversation">
+              <ChatConversation
+                key={`${run.run_id}/${nodeId}/${node.iter}`}
+                run={run}
+                node={node}
+                nodeName={nodeName || nodeId}
+                onOpenCanvas={onOpenCanvas}
+                onOpenTerminal={terminal.openTerminal}
+                onSelectNode={(id) => onSelectNode?.(id)}
+              />
+            </div>
+          </>
         )}
       </section>
       <ChatDrawer

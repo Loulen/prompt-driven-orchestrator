@@ -2185,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-extension-kit"
-version = "0.55.0"
+version = "0.56.0"
 dependencies = [
  "axum",
  "base64",
@@ -2199,7 +2199,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-extension-macros"
-version = "0.55.0"
+version = "0.56.0"
 dependencies = [
  "proc-macro2",
  "quote",

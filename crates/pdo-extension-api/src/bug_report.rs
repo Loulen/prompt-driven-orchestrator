@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 /// Where an extension accepts a Rapport de bug, as « Send to » lists it under
 /// the extension's name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct BugReportDestination {
     /// Its id, unique within the extension: the core names it
@@ -93,11 +93,60 @@ impl BugReportFields {
 
 /// The screenshot a report carries: its bytes and their media type
 /// (`image/png`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Screenshot {
     pub media_type: String,
+    /// On the wire (the Canal d'extension), the bytes as base64 text.
+    #[serde(with = "base64_bytes")]
     pub bytes: Vec<u8>,
+}
+
+/// `Vec<u8>` as a base64 string, so a screenshot does not become an array of
+/// numbers in JSON.
+mod base64_bytes {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+        for chunk in bytes.chunks(3) {
+            let n = chunk
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char);
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        serializer.serialize_str(&out)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let mut out = Vec::with_capacity(text.len() / 4 * 3);
+        let (mut n, mut bits) = (0u32, 0);
+        for c in text.bytes().filter(|c| *c != b'=') {
+            let value = ALPHABET
+                .iter()
+                .position(|a| *a == c)
+                .ok_or_else(|| serde::de::Error::custom("not base64"))?
+                as u32;
+            n = (n << 6) | value;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push((n >> bits) as u8);
+                n &= (1 << bits) - 1;
+            }
+        }
+        Ok(out)
+    }
 }
 
 impl Screenshot {
@@ -110,7 +159,7 @@ impl Screenshot {
 }
 
 /// A Rapport de bug sent to one of the extension's destinations.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct BugReport {
     /// The id of the destination, as the extension declared it (without its

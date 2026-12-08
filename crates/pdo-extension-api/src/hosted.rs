@@ -256,7 +256,7 @@ impl HostedSession {
 /// A refused Operation also carries its [`Denied`] (CORE-208): the extension
 /// answers it with `denied.into_response()`, the body of a refusal of the
 /// core, so the person reads the Phrase de refus.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct HostedRefusal {
     pub status: u16,

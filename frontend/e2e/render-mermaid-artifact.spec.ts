@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as os from "node:os";
 import { fileURLToPath } from "node:url";
 import { expectNonZeroBBox } from "./assertions";
-import { runBody, showTerminalTab } from "./helpers";
+import { cleanupRuns, runBody, showTerminalTab } from "./helpers";
 
 // Layer 3b — mermaid rendering in MarkdownArtifactModal (#240, ADR-0013).
 // jsdom can't execute mermaid (no SVG getBBox), so this is the meaningful
@@ -49,6 +49,8 @@ nodes:
       - name: bad
       - name: xss
       - name: plain
+      - name: tall
+      - name: series
     view: { x: 200, y: 200 }
   - id: end
     name: End
@@ -101,6 +103,36 @@ graph LR
   A["<img src=x onerror='window.__mermaidXss=1'>"] --> B[B]
 \`\`\`
 `,
+  // CORE-276: a diagram taller than the screen, text before and after, and an
+  // invalid fence: the zoomable block of the preview.
+  tall: `## Tall
+
+${"Text before the diagram.\n\n".repeat(6)}
+\`\`\`mermaid
+graph TD;
+${Array.from({ length: 24 }, (_, i) => `  N${i}[Step ${i}] --> N${i + 1}[Step ${i + 1}];`).join("\n")}
+\`\`\`
+
+${"Text after the diagram.\n\n".repeat(30)}
+\`\`\`mermaid
+this is not ::: valid mermaid @@@ ->> nonsense
+\`\`\`
+`,
+  // CORE-422: the series of a document, mermaid / image / mermaid.
+  series: `## Series
+
+\`\`\`mermaid
+graph LR;
+  A[First diagram] --> B[Its end];
+\`\`\`
+
+![shot](/e2e-series.png)
+
+\`\`\`mermaid
+graph TD;
+  C[Second diagram] --> D[Its end];
+\`\`\`
+`,
   plain: `## Plain
 
 \`\`\`ts
@@ -110,6 +142,8 @@ const x: number = 1;
 };
 
 let runId: string;
+/** Every Run the specs created, their sessions killed after the suite. */
+const runIds: string[] = [];
 
 test.beforeAll(async () => {
   process.env.PDO_TMUX_CMD_OVERRIDE = "exec sleep 600";
@@ -122,11 +156,12 @@ test.afterAll(async () => {
   await fs.rm(PIPELINE_PATH, { force: true });
   await fs.rm(PROMPTS_DIR, { recursive: true, force: true });
   delete process.env.PDO_TMUX_CMD_OVERRIDE;
-  if (runId) {
-    const { execSync } = await import("node:child_process");
+  await cleanupRuns(...runIds);
+  const { execSync } = await import("node:child_process");
+  for (const id of runIds) {
     try {
       // kill-session only — never `kill <pid>` (would take down the tmux server).
-      execSync(`tmux kill-session -t pdo-${runId}-diagrammer-iter-1`, {
+      execSync(`tmux kill-session -t pdo-${id}-diagrammer-iter-1`, {
         stdio: "ignore",
       });
     } catch {
@@ -144,6 +179,7 @@ async function createRunAndSeedArtifacts(baseURL: string) {
   expect(resp.status).toBe(201);
   const json = await resp.json();
   runId = json.run_id;
+  runIds.push(runId);
 
   const iterDir = path.join(
     WORKSPACE_ROOT,
@@ -314,4 +350,176 @@ test("renders, degrades, secures and ignores non-mermaid fences", async ({
   await closeModal(page);
 
   expect(pageErrors).toEqual([]);
+});
+
+test("zooms a mermaid block in place: wheel scrolls, Ctrl + wheel zooms, drag pans, Fit", async ({
+  page,
+  baseURL,
+}) => {
+  await createRunAndSeedArtifacts(baseURL!);
+  await openNode(page);
+  await openPort(page, "tall");
+
+  const block = page.locator('[data-testid="mermaid-zoom"]');
+  const stage = block.locator('[data-testid="mermaid-zoom-stage"]');
+  const diagram = block.locator('[data-testid="mermaid-diagram"]');
+  await expect(diagram.locator("svg")).toBeVisible({ timeout: 10_000 });
+  await expectNonZeroBBox(diagram.locator("svg"));
+  const zoomOf = async () => Number(await diagram.getAttribute("data-zoom"));
+  const transformOf = () => diagram.evaluate((el) => (el as HTMLElement).style.transform);
+
+  // The tall diagram opens fitted in a frame capped at 420 px; the invalid one is code, with no bar.
+  const box = (await stage.boundingBox())!;
+  expect(box.height).toBeLessThanOrEqual(421);
+  await expect(block).toHaveCount(1);
+  await expect(page.locator('[data-testid="mermaid-error"]')).toContainText("this is not ::: valid mermaid");
+  const fitted = await zoomOf();
+  expect(fitted).toBeLessThan(1);
+
+  // The bar shows on hover.
+  const bar = block.getByRole("toolbar", { name: "Diagram zoom" });
+  await expect(bar).toHaveCSS("opacity", "0");
+  await stage.hover();
+  await expect(bar).toHaveCSS("opacity", "1");
+  await expect(bar.getByRole("button", { name: "Fit" })).toHaveAttribute("aria-disabled", "true");
+
+  // The wheel alone scrolls the document, never the diagram; it shows the hint.
+  const scroller = await page.evaluateHandle((el) => {
+    let node: HTMLElement | null = el as HTMLElement;
+    while (node && !(node.scrollHeight > node.clientHeight && /(auto|scroll)/.test(getComputedStyle(node).overflowY))) {
+      node = node.parentElement;
+    }
+    return node!;
+  }, await block.elementHandle());
+  const scrollTop = () => scroller.evaluate((el) => (el as HTMLElement).scrollTop);
+  const before = await scrollTop();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(scrollTop).toBeGreaterThan(before);
+  expect(await zoomOf()).toBeCloseTo(fitted, 5);
+  await expect(block.locator('[data-testid="mermaid-zoom-hint"]')).toContainText("scroll to zoom");
+
+  // Ctrl + wheel zooms the diagram toward the pointer, not the page: the wheel is
+  // cancelled (no browser zoom) and the diagram's point under the pointer stays put.
+  // Read once dispatched: the engine stops the event before it bubbles up.
+  await page.evaluate(() => {
+    window.addEventListener(
+      "wheel",
+      (e) => {
+        setTimeout(() => {
+          (window as Window & { __lastWheelCancelled?: boolean }).__lastWheelCancelled = e.defaultPrevented;
+        });
+      },
+      { capture: true },
+    );
+  });
+  const now = (await stage.boundingBox())!;
+  const scrolled = await scrollTop();
+  const pointer = { x: now.x + now.width * 0.3, y: now.y + now.height * 0.4 };
+  const pointUnder = async () => {
+    const { x, y, k } = await diagram.evaluate((el) => {
+      const m = new DOMMatrix(getComputedStyle(el).transform);
+      return { x: m.e, y: m.f, k: m.a };
+    });
+    return { x: (pointer.x - now.x - x) / k, y: (pointer.y - now.y - y) / k };
+  };
+  const anchor = await pointUnder();
+  await page.mouse.move(pointer.x, pointer.y);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -300);
+  await page.keyboard.up("Control");
+  await expect.poll(zoomOf).toBeGreaterThan(fitted);
+  await expect.poll(() => page.evaluate(() => (window as Window & { __lastWheelCancelled?: boolean }).__lastWheelCancelled)).toBe(true);
+  expect(await scrollTop()).toBe(scrolled);
+  const after = await pointUnder();
+  expect(Math.abs(after.x - anchor.x)).toBeLessThan(3);
+  expect(Math.abs(after.y - anchor.y)).toBeLessThan(3);
+
+  // A drag pans it.
+  const panned = await transformOf();
+  await page.mouse.move(now.x + now.width / 2, now.y + now.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(now.x + now.width / 2 + 60, now.y + now.height / 2 + 40, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(transformOf).not.toBe(panned);
+
+  // Fit brings the whole diagram back.
+  await bar.getByRole("button", { name: "Fit" }).click();
+  await expect.poll(zoomOf).toBeCloseTo(fitted, 5);
+  await expect(bar.getByRole("button", { name: "Fit" })).toHaveAttribute("aria-disabled", "true");
+
+  // Off hover, the keyboard focus shows the bar too.
+  await page.mouse.move(1, 1);
+  // Fit, greyed, keeps the focus it took on the click: drop it first.
+  await expect(bar.getByRole("button", { name: "Fit" })).toBeFocused();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(bar).toHaveCSS("opacity", "0");
+  await bar.getByRole("button", { name: "Zoom in" }).focus();
+  await expect(bar).toHaveCSS("opacity", "1");
+  // A focused button shows its tooltip, which a first Escape would close: blur, then close.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await closeModal(page);
+});
+
+// A 1 × 1 PNG, served for the image of the series.
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+test("Expand opens a diagram in the Visionneuse, among the document's series; the wheel zooms it", async ({
+  page,
+  baseURL,
+}) => {
+  await page.route("**/e2e-series.png", (route) => route.fulfill({ body: PNG, contentType: "image/png" }));
+  await createRunAndSeedArtifacts(baseURL!);
+  await openNode(page);
+  await openPort(page, "series");
+
+  const blocks = page.locator('[data-testid="mermaid-zoom"]');
+  await expect(blocks).toHaveCount(2);
+  await expect(blocks.first().locator('[data-testid="mermaid-diagram"] svg')).toBeVisible({ timeout: 10_000 });
+
+  // Expand, last in the bar shown on hover, opens the Visionneuse on the first diagram.
+  await blocks.first().locator('[data-testid="mermaid-zoom-stage"]').hover();
+  const bar = blocks.first().getByRole("toolbar", { name: "Diagram zoom" });
+  await expect(bar).toHaveCSS("opacity", "1");
+  await bar.getByRole("button", { name: "Expand" }).click();
+
+  const viewer = page.getByTestId("viewer");
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByTestId("viewer-counter")).toHaveText("1 of 3");
+  const svg = viewer.locator('[data-testid="viewer-mermaid-svg"] svg');
+  await expect(svg).toBeVisible({ timeout: 10_000 });
+  await expectNonZeroBBox(svg);
+  await expect(svg).toContainText("First diagram");
+  await expect(viewer.getByTestId("viewer-fit")).toBeDisabled();
+
+  // The wheel alone zooms in the Visionneuse.
+  const content = viewer.getByTestId("viewer-content");
+  const zoomOf = async () => Number(await content.getAttribute("data-zoom"));
+  const fitted = await zoomOf();
+  const box = (await svg.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -400);
+  await expect.poll(zoomOf).toBeGreaterThan(fitted);
+  await expect(viewer.getByTestId("viewer-fit")).toBeEnabled();
+
+  // → the image, → the second diagram, each fitted again.
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer.getByTestId("viewer-counter")).toHaveText("2 of 3");
+  await expect(viewer.getByTestId("viewer-image")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer.getByTestId("viewer-counter")).toHaveText("3 of 3");
+  await expect(viewer.locator('[data-testid="viewer-mermaid-svg"] svg')).toContainText("Second diagram");
+  await expect(viewer.getByTestId("viewer-fit")).toBeDisabled();
+
+  // Escape closes the Visionneuse only; a click on the image opens the series at « 2 of 3 ».
+  await page.keyboard.press("Escape");
+  await expect(viewer).not.toBeVisible();
+  await expect(page.locator(".artifact-markdown")).toBeVisible();
+  await page.getByRole("button", { name: "Open shot" }).click();
+  await expect(page.getByTestId("viewer-counter")).toHaveText("2 of 3");
+  await page.keyboard.press("Escape");
+  await closeModal(page);
 });

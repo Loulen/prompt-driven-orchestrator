@@ -108,7 +108,7 @@ describe("StartInspector — input images (issue #145)", () => {
     expect(screen.queryByTestId("start-inspector-images")).toBeNull();
   });
 
-  it("opens the lightbox when a thumbnail is clicked", async () => {
+  it("opens the Visionneuse when a thumbnail is clicked", async () => {
     render(
       <StartInspector
         startNode={makeStart(["ui-bug.png"])}
@@ -117,11 +117,19 @@ describe("StartInspector — input images (issue #145)", () => {
       />,
     );
     const section = await screen.findByTestId("start-inspector-images");
-    expect(screen.queryByTestId("image-lightbox")).toBeNull();
+    expect(screen.queryByTestId("viewer")).toBeNull();
     fireEvent.click(within(section).getByTestId("start-input-thumbnail"));
-    expect(screen.getByTestId("image-lightbox")).toBeInTheDocument();
-    expect(screen.getByTestId("lightbox-image").getAttribute("src")).toBe(
+    expect(screen.getByTestId("viewer")).toBeInTheDocument();
+    expect(screen.getByTestId("viewer-image").getAttribute("src")).toBe(
       "/runs/run-1/artifact?path=_input%2Fui-bug.png",
     );
+  });
+
+  it("opens the Visionneuse on the clicked image of the run's input series", async () => {
+    render(<StartInspector startNode={makeStart(["a.png", "b.png", "c.png"])} runId="run-1" nodeId="start" />);
+    const section = await screen.findByTestId("start-inspector-images");
+    fireEvent.click(within(section).getAllByTestId("start-input-thumbnail")[1]);
+    expect(screen.getByTestId("viewer-counter").textContent).toBe("2 of 3");
+    expect(screen.getByTestId("viewer-image").getAttribute("src")).toBe("/runs/run-1/artifact?path=_input%2Fb.png");
   });
 });

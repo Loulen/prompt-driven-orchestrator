@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A `when` clause: a declarative condition on the context of a location,
 /// evaluated by the core before it renders a contribution (a contribution whose
@@ -14,7 +14,7 @@ use serde::Serialize;
 /// `{"any": […]}`.
 ///
 /// Non-exhaustive: adding an operator is a minor evolution of the API.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[non_exhaustive]

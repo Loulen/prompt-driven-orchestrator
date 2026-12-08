@@ -9,9 +9,7 @@ use anyhow::{Context, Result};
 use tracing::{error, info, warn};
 
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_skill::domain::extension_skill::ExtensionSkillSeed;
 use pdo_skill::domain::seed::SeedOutcome;
-use pdo_skill::domain::skill::ProvidedBy;
 
 use crate::contexts::skill::skills;
 
@@ -106,41 +104,7 @@ pub(super) async fn prepare(
 /// the extension's version or their content changes. Logged, never fatal.
 async fn seed_extension_skills(seeding: &pdo_skill::Skills, host: &dyn ExtensionHost) {
     for provided in host.skills() {
-        let manifest = &provided.manifest;
-        let seeds: Vec<ExtensionSkillSeed> = provided
-            .skills
-            .into_iter()
-            .map(|skill| ExtensionSkillSeed {
-                extension: ProvidedBy {
-                    id: manifest.id.clone(),
-                    version: manifest.version.clone(),
-                },
-                extension_name: manifest.name.clone(),
-                name: skill.name,
-                skill_md: skill.skill_md,
-                files: skill
-                    .files
-                    .into_iter()
-                    .map(|file| (file.path, file.content))
-                    .collect(),
-            })
-            .collect();
-        match seeding.seed_extension(&manifest.id, &seeds).await {
-            Ok(outcomes) => {
-                for (id, outcome) in &outcomes {
-                    match outcome {
-                        SeedOutcome::Skipped { reason } => {
-                            warn!(
-                                "skill `{id}` of extension `{}` skipped: {reason}",
-                                manifest.id
-                            )
-                        }
-                        _ => info!("skill `{id}` of extension `{}`: {outcome:?}", manifest.id),
-                    }
-                }
-            }
-            Err(error) => error!("skills of extension `{}` failed: {error}", manifest.id),
-        }
+        crate::installed::seed_provided(seeding, provided).await;
     }
 }
 

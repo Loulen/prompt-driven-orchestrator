@@ -9,6 +9,8 @@ import { announceHarnessCatalogueChanged } from "../harness/store/useHarnessCata
 import { announceSettingsWritten } from "../settings/store/useSettings";
 import { announceLaunchOfferChanged } from "../run/store/useLaunchTargets";
 import { syncAppearance } from "../hooks/useAppearance";
+import { useExtensionsStore } from "../shared/extensions/store";
+import { announceInstalledExtensionsChanged } from "../settings/store/useInstalledExtensions";
 import { useSupportAgent } from "../session/store/supportAgentStore";
 
 /** What the live stream refreshes. */
@@ -98,6 +100,13 @@ export function useDaemonEvents({
         sessions();
         lists();
         gestures();
+        return;
+      }
+      // An extension installed, removed, failed or restarted: the top bar, the
+      // Settings pages and the Installed list follow, no reload.
+      if (msg.type === "extensions_changed") {
+        void useExtensionsStore.getState().reload();
+        announceInstalledExtensionsChanged();
         return;
       }
       // A Pipeline file written (a save, a rename, an edit outside PDO): the

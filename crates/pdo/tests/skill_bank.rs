@@ -513,6 +513,8 @@ async fn the_bank_survives_a_daemon_restart() {
         relaunch_command: None,
         update_seams: Default::default(),
         allowed_ws_origins: Vec::new(),
+        default_sources: Vec::new(),
+        default_sources_override: None,
         run_trigger_scheduler_loop: false,
         nested_daemon: true,
         router_layer: Some(pdo::composed_router_layer(None)),

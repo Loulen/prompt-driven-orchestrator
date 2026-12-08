@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use crate::domain::service_unit::DEFAULT_DAEMON_URL;
 
+pub use super::bank::{bank_skill, bank_skill_id, bank_skill_ref, bank_skill_refs, skill_bank};
 pub use super::text::{assignment, env_lines, referent_lines, rules_lines};
 
 /// Exit code of a command whose subject the daemon does not know (`404`), the

@@ -107,6 +107,29 @@ describe("useDaemonEvents", () => {
     }
   });
 
+  it("reads the extensions and the Installed list again on an extensions_changed", async () => {
+    const { useExtensionsStore } = await import("../shared/extensions/store");
+    const { useInstalledExtensions } = await import("../settings/store/useInstalledExtensions");
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const original = useExtensionsStore.getState().reload;
+    useExtensionsStore.setState({ reload });
+    const fetched = vi.fn<(url: string) => Promise<Response>>(async () => new Response("[]", { status: 200 }));
+    vi.stubGlobal("fetch", fetched);
+    const listReads = () => fetched.mock.calls.filter(([url]) => String(url).includes("/installed-extensions")).length;
+    try {
+      const { emit } = mount();
+      const list = renderHook(() => useInstalledExtensions());
+      await vi.waitFor(() => expect(listReads()).toBe(1));
+      emit({ type: "extensions_changed" });
+      expect(reload).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(listReads()).toBe(2));
+      list.unmount();
+    } finally {
+      useExtensionsStore.setState({ reload: original });
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("tells the model pickers on a harness_catalogue_changed", async () => {
     const { HARNESS_CATALOGUE_CHANGED } = await import("../harness/store/useHarnessCatalog");
     const heard = vi.fn();

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::ResourceKind;
 
@@ -10,7 +10,7 @@ use crate::ResourceKind;
 pub type Attributes = BTreeMap<String, String>;
 
 /// The entity a hook is about: its kind and its id.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct EntityRef {
     pub kind: ResourceKind,

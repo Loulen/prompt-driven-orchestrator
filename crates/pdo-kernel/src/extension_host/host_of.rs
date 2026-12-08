@@ -6,12 +6,12 @@ use std::sync::Weak;
 use std::sync::Arc;
 
 use pdo_extension_api::{
-    ActorDisplay, Attributes, Authorization, EntityRef, ExtensionData, ExtensionEvent,
-    HarnessesQuery, HarnessesUnread, Host, HostedConfig, HostedGesture, HostedRefusal,
-    HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting, OpenSession,
-    OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead,
-    RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
-    RunSteeringRead, RunWorktree, RunsRead,
+    ActorDisplay, Attributes, Authorization, CallRefused, EntityRef, ExtensionCalling,
+    ExtensionData, ExtensionEvent, HarnessesQuery, HarnessesUnread, Host, HostedConfig,
+    HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite,
+    NodeWriting, OpenSession, OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead,
+    Resource, RunCostRead, RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated,
+    RunPeriod, RunSteeringRead, RunWorktree, RunsRead,
 };
 
 use super::{ExtensionHost, Extensions, HostedSessions, Registry};
@@ -324,6 +324,23 @@ impl Host for ExtensionHostOf {
         match urls {
             Some(urls) => urls.resolve(),
             None => super::unplugged_public_url(),
+        }
+    }
+
+    fn call_extension(
+        &self,
+        actor: &Actor,
+        callee: &str,
+        name: &str,
+        payload: serde_json::Value,
+    ) -> ExtensionCalling {
+        match self.extensions() {
+            Some(extensions) => {
+                super::call::relay(&extensions, &self.id, actor, callee, name, payload)
+            }
+            None => Box::pin(std::future::ready(Err(CallRefused::unavailable(
+                "the daemon is stopping",
+            )))),
         }
     }
 

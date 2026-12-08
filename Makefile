@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
-.PHONY: help dev build fast scoped gate test e2e release-bump bench-gates run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
+.PHONY: help dev build fast scoped gate test e2e release-bump bench-gates run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
 
 PORT := 6172
 VITE_PORT := 5174
@@ -62,8 +62,9 @@ help:
 	@echo "  make lint    cargo clippy + eslint"
 	@echo "  make fmt     cargo fmt"
 	@echo "  make clean   cargo clean (embedded frontend included) + rm a stray frontend/dist"
-	@echo "  make demo-daemon PORT=<p> [TEST_EXT=1] [BIND=0.0.0.0]  Start a demo daemon for an agentic test: this branch's pdo, fresh HOME under /tmp/pdo-demo-<p>"
+	@echo "  make demo-daemon PORT=<p> [TEST_EXT=1] [DEFAULT_SOURCES=1] [BIND=0.0.0.0]  Start a demo daemon for an agentic test: this branch's pdo, fresh HOME under /tmp/pdo-demo-<p>; no default Source unless DEFAULT_SOURCES=1"
 	@echo "  make demo-daemon-stop PORT=<p>          Stop it: its pid and its tmux socket pdo-<p>, nothing else"
+	@echo "  make example-extension DIR=<dir>        Build the test extension as an installed extension into <dir>/extension, ready for 'pdo ext install --file <dir>'"
 	@echo "  make demo-daemon-resync PORT=<p>        Copy the host's harness logins into its HOME again (« Login expired »)"
 	@echo "  make support-table  Regenerate the harness support table in docs/reference/harnesses.md from the code"
 	@echo "  make readme-media [SCENE=stats]   Record the README media (2 variants per scene) into .readme-media/ — see scripts/readme-media/README.md"
@@ -218,7 +219,27 @@ DEMO_PORT_HINT = $(if $(filter demo-daemon-stop demo-daemon-resync,$@),the port 
 DEMO_PORT = $(if $(filter command line environment,$(origin PORT)),$(PORT),$(error PORT=<port> is required, e.g. make $@ PORT=6491 ($(DEMO_PORT_HINT))))
 
 demo-daemon:
-	@$(DEMO_DAEMON) start $(DEMO_PORT) $(if $(filter 1,$(TEST_EXT)),--test-ext) $(if $(DEMO_ENV),--env '$(DEMO_ENV)') $(if $(BIND),--bind '$(BIND)',$(if $(filter 1,$(BIND_ALL)),--bind 0.0.0.0))
+	@$(DEMO_DAEMON) start $(DEMO_PORT) $(if $(filter 1,$(TEST_EXT)),--test-ext) $(if $(filter 1,$(DEFAULT_SOURCES)),--default-sources) $(if $(DEMO_ENV),--env '$(DEMO_ENV)') $(if $(BIND),--bind '$(BIND)',$(if $(filter 1,$(BIND_ALL)),--bind 0.0.0.0))
+
+# The internal test extension as an installable executable (CORE-452): built
+# through the extension kit, copied to `<DIR>/extension` (the name the daemon
+# looks for), then `pdo ext install --file <DIR>` installs it.
+#
+# With `EXAMPLE=peer_extension PEER=<id>` (CORE-455) it builds an interop peer of
+# that id instead: two peers installed together call each other by name
+# (`POST /ext/<id>/call`). The peer's id is baked into the `extension` launcher.
+EXAMPLE_NAME = $(or $(EXAMPLE),test_extension)
+example-extension:
+	@test -n "$(DIR)" || { echo "usage: make example-extension DIR=<dir> [EXAMPLE=peer_extension PEER=<id>]" >&2; exit 2; }
+	@test "$(EXAMPLE_NAME)" != peer_extension || test -n "$(PEER)" || { echo "PEER=<id> names the peer" >&2; exit 2; }
+	PDO_SKIP_FRONTEND_BUILD=1 cargo build -p pdo-daemon --example $(EXAMPLE_NAME)
+	mkdir -p "$(DIR)"
+	@if [ "$(EXAMPLE_NAME)" = peer_extension ]; then \
+		cp target/debug/examples/peer_extension "$(DIR)/peer-bin"; \
+		printf '#!/bin/sh\nPDO_TEST_PEER=%s exec "$$(dirname "$$0")/peer-bin"\n' "$(PEER)" > "$(DIR)/extension"; \
+		chmod +x "$(DIR)/extension"; \
+	else cp "target/debug/examples/$(EXAMPLE_NAME)" "$(DIR)/extension"; fi
+	@echo "Built: pdo ext install --file $(DIR)"
 
 demo-daemon-stop:
 	@$(DEMO_DAEMON) stop $(DEMO_PORT) $(if $(filter 1,$(KEEP)),--keep)

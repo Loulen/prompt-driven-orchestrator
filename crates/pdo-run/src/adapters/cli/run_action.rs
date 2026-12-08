@@ -48,8 +48,9 @@ pub enum RunAction {
         /// Run variables as a JSON object: `--variables '{"pool":"a"}'`.
         #[arg(long)]
         variables: Option<String>,
-        /// Skills selected at the Run tier: comma-separated
-        /// ids (`--skills a,b`) or a JSON list of `{id, name}` objects.
+        /// Skills selected at the Run tier: comma-separated ids or names of
+        /// the bank (`--skills a,b`, each labelled by its name in the bank)
+        /// or a JSON list of `{id, name}` objects, sent as is.
         #[arg(long)]
         skills: Option<String>,
         /// Agentic profile at the Run tier as JSON —

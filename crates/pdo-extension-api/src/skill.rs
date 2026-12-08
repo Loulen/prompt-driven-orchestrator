@@ -7,7 +7,7 @@
 /// extension, rewritten when the extension's version or the content changes.
 /// A Run that selects it gets it in its worktree, like any skill of the bank
 /// (ADR-0062).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct ExtensionSkill {
     /// The skill's name: the `name` of its `SKILL.md` frontmatter, and the
@@ -40,7 +40,7 @@ impl ExtensionSkill {
 }
 
 /// One reference file of an [`ExtensionSkill`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct SkillFile {
     /// `/`-separated, relative to the skill's folder; never `SKILL.md`.

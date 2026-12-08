@@ -100,7 +100,7 @@ impl SessionRef {
 /// [`Extension::session_env`](crate::Extension::session_env) and
 /// [`Extension::session_preamble`](crate::Extension::session_preamble) see it
 /// (API 0.13): which session, in which Run and Projets, and who starts it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SessionLaunch {
     pub session: SessionRef,

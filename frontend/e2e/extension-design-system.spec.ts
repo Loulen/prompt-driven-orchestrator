@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { UI_MODULE_MAJOR } from "../src/shared/extensions/uiModuleVersion";
 
 // S5 (ADR-0091): the shared design system in a real browser, against the real
 // embedded front. The e2e daemon is the shipped binary, with no extension: this
@@ -25,7 +26,7 @@ const DECLARATION = [
     ui: {
       bundle_url: "/ext/kit/ui.js",
       react_major: 19,
-      ui_module_major: 0,
+      ui_module_major: UI_MODULE_MAJOR,
       locations: [],
       contributions: [{ location: "topbar/start", id: "deploy", label: "Deploy", type: "page", component: "KitPage" }],
       commands: [],
@@ -38,7 +39,7 @@ async function playKitExtension(page: Page) {
   await page.addInitScript(() => localStorage.setItem("pdo.ui.scale", "120"));
   const bundle = await fs.readFile(BUNDLE_PATH, "utf8");
   await page.route("**/ext", (route) => route.fulfill({ json: DECLARATION }));
-  await page.route("**/ext/kit/ui.js", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
+  await page.route("**/ext/kit/ui.js*", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
 }
 
 /**

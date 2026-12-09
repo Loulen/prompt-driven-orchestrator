@@ -255,8 +255,7 @@ async fn recorded_attempt(f: &Fixture, run_id: &str) -> Value {
     events(&f.daemon, run_id)
         .await
         .into_iter()
-        .filter(|e| e["kind"] == "node_started" && e["node_id"] == "w")
-        .last()
+        .rfind(|e| e["kind"] == "node_started" && e["node_id"] == "w")
         .map(|e| e["payload"]["attempt"].clone())
         .unwrap_or(Value::Null)
 }

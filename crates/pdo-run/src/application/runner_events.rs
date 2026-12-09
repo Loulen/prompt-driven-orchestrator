@@ -129,8 +129,11 @@ async fn rule_on_completion(runs: &Runs, event: &Sequenced, key: &AttemptKey) {
     }
     let log = load_events(runs, &key.run_id).await.unwrap_or_default();
     let link = runs.runner_link();
+    // A completion of a Tentative a later one replaced (its session left on a
+    // Runner presumed lost) is never applied: the node waits for its own.
     match link.rule(event, || {
         crate::domain::attempt::settled_in_log(&log, &key.node_id, key.iter)
+            || crate::domain::attempt::superseded_in_log(&log, key)
     }) {
         Admission::Fresh => match runs.runners().apply_completion(event).await {
             Some(status) if (200..300).contains(&status) => link.settled(event),

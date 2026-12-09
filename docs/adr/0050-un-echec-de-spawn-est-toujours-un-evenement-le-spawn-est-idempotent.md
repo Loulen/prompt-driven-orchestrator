@@ -63,8 +63,10 @@ réponse HTTP à laquelle mentir.
   ADR-0133, qu'une personne la demande ou qu'un fournisseur la demande après une perte prouvée).
   Le nœud reprend sa conversation, mais sous la tentative suivante de son itération, inscrite dans
   son `NodeStarted` et dans sa session ; la reprise passe par la même garde que le lancement : le
-  Runner arrête d'abord les sessions des Tentatives antérieures de l'itération, et une reprise
-  qu'une Tentative plus récente dépasse est refusée. Mesuré (fusion de CORE-492 et CORE-493) :
+  Runner qui reprend arrête d'abord les sessions des Tentatives antérieures de l'itération, et
+  une reprise qu'une Tentative plus récente dépasse est refusée. Reprise sur un autre Runner, la
+  session laissée sur le Runner cru perdu y vit jusqu'à sa reconnexion, qui l'arrête ; d'ici là,
+  sa complétion n'est jamais appliquée (une Tentative remplacée ne complète pas son nœud). Mesuré (fusion de CORE-492 et CORE-493) :
   la reprise gardait la Tentative perdue ; sur le Runner cru perdu, elle se heurtait à la session
   vivante de cette Tentative, et la reconnexion n'aurait pas su distinguer les deux. Une reprise
   en place (session morte, Runner joignable) et la Reprise d'une Mise de côté gardent leur

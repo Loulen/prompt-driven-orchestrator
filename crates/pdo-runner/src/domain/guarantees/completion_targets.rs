@@ -31,11 +31,13 @@ impl CompletionTargets {
             .filter(|(_, k)| key.supersedes_key(k, iterations))
             .map(|(slot, _)| slot.clone())
             .collect();
-        let replaced = superseded
+        let mut replaced: Vec<_> = superseded
             .into_iter()
             .filter_map(|slot| self.by_iteration.remove(&slot))
             .collect();
-        self.by_iteration.insert(slot_of(key), key.clone());
+        // Launched again (a resume of the same Tentative): what the slot held
+        // comes back if this launch creates nothing.
+        replaced.extend(self.by_iteration.insert(slot_of(key), key.clone()));
         Replaced(replaced)
     }
 
@@ -120,6 +122,15 @@ mod tests {
         let _ = targets.launch(&AttemptKey::new("r", "m", 9, 1), SIDE);
         assert_eq!(targets.target("r", "n", None), Some(key(2, 1)));
         assert_eq!(targets.target("q", "n", None), None);
+    }
+
+    #[test]
+    fn a_failed_second_launch_of_the_same_tentative_keeps_it() {
+        let mut targets = CompletionTargets::default();
+        let _ = targets.launch(&key(1, 1), SEQ);
+        let replaced = targets.launch(&key(1, 1), SEQ);
+        targets.undo(&key(1, 1), replaced);
+        assert_eq!(targets.target("r", "n", Some(1)), Some(key(1, 1)));
     }
 
     #[test]

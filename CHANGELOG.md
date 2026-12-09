@@ -37,10 +37,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   same iteration). A compatible addition.
 - The `Tmux` port of the session context gains `new_session_with_env` and `session_env`; a
   session created over a live one of the same name no longer erases that one's end markers.
-- « Relaunch node » of a node whose provided Runner was lost, when it resumes its conversation,
-  starts a new Tentative too: the session of the lost Tentative, still alive on a Runner only
-  presumed lost, is stopped instead of making the resume fail, and is never adopted. A resume
-  in place and the Reprise of a Run set aside keep their Tentative.
+- "Relaunch node" of a node whose provided Runner was lost, when it resumes its conversation,
+  starts a new Tentative too. Resumed on the Runner only presumed lost, it stops the session of
+  the lost Tentative still alive there instead of failing, and never adopts it; resumed on
+  another Runner, a `pdo complete` from that session is never applied. A resume in place and
+  the Reprise of a Run set aside keep their Tentative.
 - Runner contract: a resume (`ResumeNode`) first stops the live sessions of the earlier attempts
   of its iteration, as a launch does, and is refused as the benign loser when a later attempt
   already runs.

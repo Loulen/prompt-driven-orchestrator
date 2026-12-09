@@ -70,6 +70,8 @@ pub(super) fn resume(side: &RunnerSide, mut command: ResumeCommand) -> Reply {
     let mut none = String::new();
     side.own_daemon_url(&mut none, &mut command.session_env);
     let sandboxed = command.sandbox.is_some();
+    // Its own iteration only: a resume targets the node's latest iteration,
+    // and the command does not say how its iterations follow one another.
     let replaced = match supersede(side, &command.key, Iterations::SideBySide, sandboxed) {
         Ok(replaced) => replaced,
         Err(refused) => return refused,

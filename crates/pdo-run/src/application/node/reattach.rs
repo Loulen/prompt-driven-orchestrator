@@ -244,3 +244,14 @@ pub async fn reattach_node_session(
         .watch(command.key, session_name, &command.harness.name);
     ReattachOutcome::Resumed
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Reentry;
+
+    #[test]
+    fn only_a_resume_after_a_runner_loss_opens_a_new_tentative() {
+        assert_eq!(Reentry::after_runner_loss(true), Reentry::NewTentative);
+        assert_eq!(Reentry::after_runner_loss(false), Reentry::SameTentative);
+    }
+}

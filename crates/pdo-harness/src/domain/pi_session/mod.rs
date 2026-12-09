@@ -522,6 +522,15 @@ mod tests {
     }
 
     #[test]
+    fn at_work_only_in_a_tool_call_or_owed_a_reply() {
+        assert!(turn_state(IN_TOOL_CALL).at_work());
+        assert!(turn_state(AWAITING).at_work());
+        assert!(!turn_state(TURN_ENDED).at_work());
+        assert!(!turn_state(HARD_ERROR).at_work(), "an error says nothing");
+        assert!(!turn_state("").at_work());
+    }
+
+    #[test]
     fn a_clipped_tail_is_conservative() {
         // Only the last three lines of the tool-call fixture: the `toolCall` opener is
         // in view, its result is not — still in a tool call.

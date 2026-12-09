@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Interactive node: the « The agent finished its turn and waits for you » wait lifts by itself
+  when the agent takes up a turn again on its own (woken by the end of a job it ran in the
+  background). Within 30 s the node and its run are running again; the log's `node_resumed` says
+  `source: agent_resumed`. A wait the agent declared (`pdo wait-user`, its native question) keeps
+  its question until you answer.
+
 ## 2.125.1
 
 - Developers: the Markdown artifact modal's diagram tests look up the diagram's "Expand" and

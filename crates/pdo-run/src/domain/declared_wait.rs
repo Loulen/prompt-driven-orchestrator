@@ -38,6 +38,11 @@ pub fn opens_declared_wait(cause: &str) -> bool {
         || cause == AWAITING_CAUSE_HARNESS_DIALOG
 }
 
+/// The `source` of the `NodeResumed` the liveness sweep writes when the agent
+/// of a node waiting on its turn end (`turn_ended`) took up a turn again on its
+/// own, woken by the end of its background work (CORE-495, ADR-0113 §3).
+pub const SOURCE_AGENT_RESUMED: &str = "agent_resumed";
+
 fn wait_millis(opened_at: &str, closed_at: &str) -> Option<f64> {
     let start = chrono::DateTime::parse_from_rfc3339(opened_at).ok()?;
     let end = chrono::DateTime::parse_from_rfc3339(closed_at).ok()?;

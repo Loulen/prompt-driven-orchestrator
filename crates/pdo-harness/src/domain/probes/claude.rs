@@ -58,6 +58,11 @@ impl HarnessProbes for ClaudeProbes {
         claude_transcript::parse_turn_state(tail) == TurnState::TurnEnded
     }
 
+    /// A tool call in flight, or a reply owed (a `<task-notification>` woke it).
+    fn classify_turn_resumed(&self, tail: &str) -> bool {
+        claude_transcript::parse_turn_state(tail).at_work()
+    }
+
     fn detect_usage_limit(&self, pane: &str) -> bool {
         claude_transcript::detect_usage_limit(pane)
     }

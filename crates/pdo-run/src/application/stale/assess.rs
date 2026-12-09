@@ -191,7 +191,7 @@ fn tell_early_death(events: &mut [event::Event], lived: Lifetime) {
     }
 }
 
-fn informational_event(
+pub(super) fn informational_event(
     kind: EventKind,
     run_id: &str,
     node_id: &str,

@@ -60,6 +60,11 @@ impl HarnessProbes for CopilotProbes {
         crate::domain::copilot_journal::turn_ended(tail)
     }
 
+    /// A turn started again after the last one ended.
+    fn classify_turn_resumed(&self, tail: &str) -> bool {
+        crate::domain::copilot_journal::turn_resumed(tail)
+    }
+
     fn context_peak(&self, text: &str) -> Option<u64> {
         crate::domain::context_peak::copilot_session_peak(text)
     }

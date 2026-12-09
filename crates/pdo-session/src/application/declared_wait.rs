@@ -186,7 +186,8 @@ impl DeclareWait {
     /// The harness signalled the turn end of `(node, iter)` (CORE-364, its
     /// `Stop` hook under `claude`): an interactive node now waits on its user,
     /// cause `turn_ended`. `Noop` on a node that is not interactive, or that
-    /// already shows a wait — never replaced. Authorized as the wait's own
+    /// already shows another wait — never replaced; a `turn_ended` wait is
+    /// refreshed (CORE-495). Authorized as the wait's own
     /// gesture (`wait_user`): the hook runs with the node's token.
     pub async fn on_turn_end(
         &self,
@@ -199,11 +200,9 @@ impl DeclareWait {
             .on(node_target(run_id, node_id))
             .in_projects(self.projects.projects_of_run(run_id).await);
         authorize(self.host.as_ref(), actor, &operation).map_err(DeclareWaitError::Refused)?;
-        self.declare_with(run_id, node_id, iter, |node| {
-            plan_turn_end(node, iter).map(|payload| (payload, DeclareOutcome::Declared))
-        })
-        .await
-        .map_err(DeclareWaitError::Wait)
+        self.declare_with(run_id, node_id, iter, |node| plan_turn_end(node, iter))
+            .await
+            .map_err(DeclareWaitError::Wait)
     }
 
     /// Append one `NodeAwaitingUser` with `{cause, message, options, multi}`

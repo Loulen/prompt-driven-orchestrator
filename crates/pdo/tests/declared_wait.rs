@@ -557,7 +557,11 @@ async fn the_answer_to_a_native_question_lifts_a_declared_wait_over_http() {
 
 /// `POST …/wait-user/turn-ended`, what the harness's `Stop` hook reaches
 /// (CORE-364).
-async fn turn_ended(daemon: &TestDaemon, run_id: &str, node_id: &str) -> (u16, serde_json::Value) {
+pub(crate) async fn turn_ended(
+    daemon: &TestDaemon,
+    run_id: &str,
+    node_id: &str,
+) -> (u16, serde_json::Value) {
     let resp = reqwest::Client::new()
         .post(format!(
             "{}/runs/{run_id}/nodes/{node_id}/wait-user/turn-ended",

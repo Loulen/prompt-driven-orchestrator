@@ -289,6 +289,20 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
                 }
             }
 
+            // CORE-495: an agent woken by the end of its background work lifts
+            // the wait its turn end declared.
+            if *awaiting_user && assessment.detection == stale_detector::Detection::Ok {
+                super::turn_resume::lift_resumed_turn(
+                    state,
+                    &probes,
+                    &run_state,
+                    node_id,
+                    *iter,
+                    &node_harness,
+                )
+                .await;
+            }
+
             match assessment.detection {
                 stale_detector::Detection::SessionDied => {
                     let diag = assessment.session_death_diagnostics.unwrap_or_default();

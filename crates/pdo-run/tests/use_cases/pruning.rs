@@ -259,6 +259,12 @@ async fn an_operator_skip_of_a_node_never_launched_still_feeds_downstream() {
     let run = state(&w, "r1");
     assert_eq!(run.nodes["e2"].status, NodeStatus::Skipped);
     assert!(!run.is_pruned("e2"), "an operator skip is no prune");
+    // Its outputs reach a provided Runner at the next seed (CORE-503).
+    assert!(
+        pdo_workspace::adapters::fs::injected_ledger::pending(&worktree(&w, "r1"))
+            .contains_key("e2/iter-1/out/output.md"),
+        "the skip's outputs are not in the ledger"
+    );
     assert_eq!(
         run.nodes.get("join").map(|n| n.status.clone()),
         Some(NodeStatus::Running),

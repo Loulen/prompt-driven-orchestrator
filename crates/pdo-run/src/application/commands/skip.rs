@@ -93,12 +93,32 @@ pub(super) async fn skip_node(
             Ok(vec!["output".to_string()])
         }
     };
-    if let Err(reason) = write_result {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": reason })),
-        )
-            .into_response();
+    let ports = match write_result {
+        Ok(ports) => ports,
+        Err(reason) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": reason })),
+            )
+                .into_response();
+        }
+    };
+    // Written by the daemon, not by the node: a provided Runner gets them at
+    // the next seed even over a copy of its own (CORE-503).
+    for port in &ports {
+        let rel = crate::domain::blackboard::artifact_path(
+            std::path::Path::new(""),
+            &node_id,
+            iter,
+            port,
+        );
+        if let Err(e) = pdo_workspace::adapters::fs::injected_ledger::record(&worktree_dir, &rel) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": format!("failed to record the skip's outputs: {e:#}") })),
+            )
+                .into_response();
+        }
     }
 
     // Deliberately NO output validation and NO sub-worktree merge (the whole

@@ -14,6 +14,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.125.2
+
+- Runs on a provided Runner: an artifact injected on a finished node's output (`pdo run inject`, the
+  Manager's correction, a local skip's outputs) replaces the Runner's copy at the next launch or
+  resume of the Run. The Runner used to keep its stale copy, and the next node read it.
+
 ## 2.125.1
 
 - Developers: the Markdown artifact modal's diagram tests look up the diagram's "Expand" and

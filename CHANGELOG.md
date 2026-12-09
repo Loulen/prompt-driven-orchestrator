@@ -23,6 +23,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   its question until you answer.
 - `pdo run events <run>` adds the cause of a `node_awaiting_user` (`cause turn_ended`) and what
   lifted a wait, `node_resumed` (`source agent_resumed`, `source reply`).
+- Interactive nodes under `pi`: when the agent ends its turn, the node and its run turn "Awaiting
+  you" with "The agent finished its turn and waits for you" on the banner, as under Claude Code. A
+  wait the agent already declared keeps its message.
+- Runner contract: a node's launch and resume commands carry an optional `interactive` field. A
+  Runner that predates it reads the node as not interactive.
+- Extensions: an installed extension whose executable was just copied no longer fails its start
+  with "Text file busy" while another process starts at the same moment; PDO tries again for
+  about a second.
 
 ## 2.125.1
 

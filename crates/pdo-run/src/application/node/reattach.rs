@@ -103,6 +103,14 @@ pub async fn reattach_node_session(
         drop(admission_guard);
         return ReattachOutcome::CapReached { live, cap };
     }
+    let launch_payload = find_launch_node_started_payload(events, node_id, iter);
+    // CORE-497: the turn end's wait is re-armed as the iteration was launched
+    // (ADR-0007: never the current YAML); a payload without it reads not interactive.
+    let launch_interactive = launch_payload
+        .as_ref()
+        .and_then(|p| p.get("interactive"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let resurrection_started = event::Event {
         id: None,
         run_id: run_id.to_string(),
@@ -110,7 +118,7 @@ pub async fn reattach_node_session(
         kind: event::EventKind::NodeStarted,
         node_id: Some(node_id.to_string()),
         iter: Some(iter),
-        payload: find_launch_node_started_payload(events, node_id, iter),
+        payload: launch_payload,
     };
     if let Err(e) = append_event(state, &resurrection_started).await {
         // The guard also enforces run-liveness on this append; a refusal means the
@@ -173,6 +181,7 @@ pub async fn reattach_node_session(
         // A resumed sandboxed session re-enters its container.
         sandbox: (!run_state.sandbox.is_off()).then_some(SandboxSpec { set_env }),
         turn_end_hook: inject_hook,
+        interactive: launch_interactive,
         session_env: crate::application::node::extension_launch::env_pairs(&extension),
     };
     if let Err(e) = state.runner().resume_node(&command) {

@@ -88,7 +88,7 @@ pub use dispatch::{
 };
 pub use injection::{
     session_settings, settings_hole_takes_claude_file, staging_set_absence_note,
-    turn_end_absence_note, turn_end_injection, SessionSettings, TurnEndInjection,
+    turn_end_absence_note, turn_end_injection, SessionSettings, TurnEndArming, TurnEndInjection,
     STOP_HOOK_SETTINGS_JSON,
 };
 pub use question::{

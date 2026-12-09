@@ -32,7 +32,7 @@ use pdo_extension_api::{FrameLink, RunnerId, RunnerProvider};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::info;
 
-use crate::application::registry::{runner_name, ProvidedRunner, RunnerConnector};
+use crate::application::registry::{runner_name, Declaration, ProvidedRunner, RunnerConnector};
 use crate::application::relay::{AgentApi, NetworkGit};
 use crate::application::Runner;
 use crate::domain::contract::wire::{to_frame_in, RequestId, StreamId};
@@ -60,6 +60,10 @@ pub struct RemoteWiring {
     /// Where the reliable events of the Runners go: the decision side's
     /// consumer, which rules on them and acknowledges them.
     pub events: UnboundedSender<Sequenced>,
+    /// Where the sessions a Runner declares at the opening of a link go
+    /// (CORE-502): the decision side's consumer, which reattaches or stops
+    /// them.
+    pub declared: UnboundedSender<Declaration>,
     pub runtime: tokio::runtime::Handle,
     pub timeouts: RemoteTimeouts,
     /// The daemon's port: its URL in a prompt is the Runner's relay there.
@@ -249,6 +253,8 @@ impl RemoteRunner {
             state.protocol = welcome.protocol;
             state.probes.beat(Instant::now());
         }
+        // What still runs there: the decision side reattaches or stops it.
+        self.hand_declared(welcome.sessions);
         // What the Runner still holds unacknowledged comes again.
         self.notify(&link, RunnerRequest::ResendUnacknowledged);
         if welcome.revision >= crate::domain::contract::TRANSCRIPT_RELAY_REVISION {

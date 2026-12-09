@@ -15,6 +15,9 @@
 //!   section, the filter, the fuzzy search, the page), and
 //!   [`run_root`]: the Run at the top of a chain of parents.
 //! - [`harness_dialog`]: a node blocked on its harness's dialog (CORE-400).
+//! - A provided Runner's loss and return: [`runner_loss`] (what the journal
+//!   says of it) and [`declared_session`] (what becomes of a session it
+//!   declares alive when its link opens again, CORE-502).
 //! - [`live_session`]: a node's facts for the gestures that speak to its agent.
 //! - [`merge_state`]: where the État de fusion of a Run is read.
 //! - [`presence`]: who has a Run open in a browser (API 0.12).
@@ -35,6 +38,7 @@ pub mod build_cache;
 pub mod child_awaiting;
 pub mod completion_refusal;
 pub mod condition;
+pub mod declared_session;
 pub mod declared_wait;
 pub mod disk_health;
 pub mod edge_router;
@@ -67,6 +71,7 @@ pub mod run_search;
 pub mod run_stall;
 pub mod run_summary;
 pub mod run_worktrees;
+pub mod runner_loss;
 pub mod scheduler;
 pub mod state;
 pub mod stream_liveness;

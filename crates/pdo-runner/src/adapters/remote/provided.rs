@@ -16,8 +16,8 @@ use crate::adapters::files;
 use crate::application::registry::ProvidedRunner;
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
 use crate::domain::contract::{
-    carries_disk, AgentReply, ConversationQuery, PrepareRun, PurgeReport, RunPrepared, RunnerEvent,
-    RunnerRequest, Sequenced, ToRunner,
+    carries_disk, AgentReply, ConversationQuery, DeclaredSession, PrepareRun, PurgeReport,
+    RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner,
 };
 use crate::domain::placement::Placement;
 
@@ -202,6 +202,15 @@ impl ProvidedRunner for RemoteRunner {
 
     fn is_lost(&self) -> bool {
         self.state().lost.is_some()
+    }
+
+    fn reach(&self) -> anyhow::Result<()> {
+        self.link().map(|_| ())
+    }
+
+    fn stop_declared(&self, session: &DeclaredSession) -> bool {
+        self.remote_tmux()
+            .stop_declared(&session.session, session.attempt)
     }
 
     fn take_over(

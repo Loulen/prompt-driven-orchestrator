@@ -86,41 +86,10 @@ pub async fn reattach_node_session(
     let inject_hook = stored_autocomplete_turn_end(state).await;
 
     // A resurrection IS a (re)spawn: pass the admission gate and leave a
-    // `NodeStarted` trace, holding the lock across check-and-reserve then dropping it
-    // before the slower tmux relaunch, exactly as `spawn_node` orders it.
-    let admission_guard = state.admission_lock.lock().await;
-    let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
-    let live = count_global_live_sessions_excluding(
-        state,
-        Some(admission::SlotExclusion {
-            run_id,
-            node_id,
-            iter,
-        }),
-    )
-    .await;
-    if !admission::can_admit(live, cap) {
-        drop(admission_guard);
-        return ReattachOutcome::CapReached { live, cap };
+    // `NodeStarted` trace before the slower tmux relaunch.
+    if let Err(refused) = enter_same_tentative(state, events, run_id, node_id, iter).await {
+        return refused;
     }
-    let resurrection_started = event::Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::NodeStarted,
-        node_id: Some(node_id.to_string()),
-        iter: Some(iter),
-        payload: find_launch_node_started_payload(events, node_id, iter),
-    };
-    if let Err(e) = append_event(state, &resurrection_started).await {
-        // The guard also enforces run-liveness on this append; a refusal means the
-        // event log has no room for this session, so do not launch it.
-        drop(admission_guard);
-        return ReattachOutcome::TraceRefused {
-            error: e.to_string(),
-        };
-    }
-    drop(admission_guard);
 
     // #708: the frozen harness's staging set is already on disk (filled at the first
     // spawn, marker present) — `stage_harness_set` returns its env idempotently, which
@@ -186,4 +155,50 @@ pub async fn reattach_node_session(
         .sessions()
         .started_named(session_name, run_state.created_by.clone());
     ReattachOutcome::Resumed
+}
+
+/// Re-enter the current Tentative of `node_id` iteration `iter` (a reattach,
+/// a Runner back with its session, CORE-502): pass the admission gate, then
+/// append the `NodeStarted` that re-carries the payload it resumes, the lock
+/// held across check-and-reserve exactly as `spawn_node` orders it. `Err`:
+/// the cap is reached ([`ReattachOutcome::CapReached`]) or the journal
+/// refuses the trace ([`ReattachOutcome::TraceRefused`]); nothing recorded.
+pub(crate) async fn enter_same_tentative(
+    state: &Runs,
+    events: &[event::Event],
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+) -> Result<(), ReattachOutcome> {
+    let _admission = state.admission_lock.lock().await;
+    let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
+    let live = count_global_live_sessions_excluding(
+        state,
+        Some(admission::SlotExclusion {
+            run_id,
+            node_id,
+            iter,
+        }),
+    )
+    .await;
+    if !admission::can_admit(live, cap) {
+        return Err(ReattachOutcome::CapReached { live, cap });
+    }
+    let started = event::Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind: event::EventKind::NodeStarted,
+        node_id: Some(node_id.to_string()),
+        iter: Some(iter),
+        payload: find_launch_node_started_payload(events, node_id, iter),
+    };
+    // The guard also enforces run-liveness on this append; a refusal means
+    // the event log has no room for this session.
+    append_event(state, &started)
+        .await
+        .map(|_| ())
+        .map_err(|e| ReattachOutcome::TraceRefused {
+            error: e.to_string(),
+        })
 }

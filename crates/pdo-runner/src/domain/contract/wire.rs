@@ -265,6 +265,14 @@ pub enum SessionOp {
         node_id: String,
         iter: i64,
     },
+    /// Stop a session the Runner declared (CORE-502) only if it still runs
+    /// the declared Tentative: its environment's attempt is `attempt` (none
+    /// when `None`). A Tentative launched since under the same name is never
+    /// touched. Answered with whether it was stopped. Revision 2.
+    StopDeclared {
+        #[serde(default)]
+        attempt: Option<u32>,
+    },
 }
 
 /// One file shipped across the link: its path relative to the root the

@@ -102,6 +102,24 @@ impl EmbeddedRunner {
         launch::stop_superseded(self, command)
     }
 
+    /// The node sessions alive here with their Tentative: what a Runner
+    /// declares at the opening of a link (CORE-502).
+    pub fn declare_sessions(&self) -> Vec<crate::domain::contract::DeclaredSession> {
+        launch::declare_sessions(self)
+    }
+
+    /// Whether `session` is alive here and still runs the Tentative
+    /// `attempt` (none: it carries none) — what it was declared with: a
+    /// declared session is stopped only then (CORE-502).
+    pub fn runs_declared(&self, session: &str, attempt: Option<u32>) -> bool {
+        self.tmux.session_exists(session)
+            && self
+                .tmux
+                .session_env(session, pdo_session::domain::launch::ATTEMPT_ENV)
+                .and_then(|a| a.parse::<u32>().ok())
+                == attempt
+    }
+
     /// Number `event`, keep it when reliable, and send it: an event no command
     /// answers with (the heartbeat).
     pub fn emit(&self, event: RunnerEvent) -> Sequenced {
@@ -126,6 +144,7 @@ impl Runner for EmbeddedRunner {
             protocol,
             runner: EMBEDDED_RUNNER.to_string(),
             revision: 0,
+            sessions: Vec::new(),
         })
     }
 

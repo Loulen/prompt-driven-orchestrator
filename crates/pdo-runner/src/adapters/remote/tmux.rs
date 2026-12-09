@@ -61,6 +61,20 @@ impl RemoteTmux {
     }
 }
 
+impl RemoteTmux {
+    /// Stop `session` only if it still runs the Tentative `attempt`, decided
+    /// on the Runner itself ([`SessionOp::StopDeclared`]): whether it was.
+    pub(super) fn stop_declared(&self, session: &str, attempt: Option<u32>) -> bool {
+        let stopped = self.flag(session, SessionOp::StopDeclared { attempt });
+        if stopped {
+            if let Some(runner) = self.runner.upgrade() {
+                runner.state().probes.killed(session);
+            }
+        }
+        stopped
+    }
+}
+
 impl Tmux for RemoteTmux {
     fn socket(&self) -> &str {
         &self.socket

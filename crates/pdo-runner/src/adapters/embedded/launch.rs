@@ -5,13 +5,15 @@
 use std::path::{Path, PathBuf};
 
 use pdo_session::domain::launch::{ContainerExec, SandboxWrap, SessionTail, ATTEMPT_ENV};
-use pdo_session::domain::names::node_session_iter;
+use pdo_session::domain::names::{node_session_iter, parse_session_name, ParsedSession};
 use tracing::{info, warn};
 
 use super::EmbeddedRunner;
 use crate::application::sessions::Sessions;
 use crate::application::LaunchError;
-use crate::domain::contract::{NodeCommand, NodeTail, ResumeCommand, RunnerEvent, Sequenced};
+use crate::domain::contract::{
+    DeclaredSession, NodeCommand, NodeTail, ResumeCommand, RunnerEvent, Sequenced,
+};
 use crate::domain::guarantees::Claim;
 
 /// Launch one Tentative: claimed in the launch registry first, so a second
@@ -116,6 +118,42 @@ pub(super) fn stop_superseded(
     }
     runner.launches().release_superseded(key, iterations);
     Ok(())
+}
+
+/// The node sessions alive on this Runner's tmux, each with the attempt its
+/// environment carries (`None` when it carries none): what a Runner declares
+/// at the opening of a link (CORE-502). A dead pane kept for its exit status
+/// is no live session; the Pipeline Manager's, a shell's are no node's.
+pub(super) fn declare_sessions(runner: &EmbeddedRunner) -> Vec<DeclaredSession> {
+    let mut declared: Vec<DeclaredSession> = runner
+        .tmux
+        .list_pdo_sessions()
+        .into_iter()
+        .filter(|s| runner.tmux.pane_exit(s).is_none())
+        .filter_map(|session| {
+            let ParsedSession::NodeRun {
+                run_id,
+                node_id,
+                iter,
+            } = parse_session_name(&session)?
+            else {
+                return None;
+            };
+            let attempt = runner
+                .tmux
+                .session_env(&session, ATTEMPT_ENV)
+                .and_then(|a| a.parse::<u32>().ok());
+            Some(DeclaredSession {
+                session,
+                run_id,
+                node_id,
+                iter,
+                attempt,
+            })
+        })
+        .collect();
+    declared.sort_by(|a, b| a.session.cmp(&b.session));
+    declared
 }
 
 /// The tmux session of a command, without the launch guard (the Pipeline

@@ -65,10 +65,16 @@ pub fn carries_disk(protocol: u32) -> bool {
 /// says none speaks revision 0, and nothing of a later revision reaches it.
 ///
 /// - 1: the Relais de transcript ([`TranscriptDelta`], [`TranscriptLength`]).
-pub const PROTOCOL_REVISION: u32 = 1;
+/// - 2: the live sessions a Runner declares in its [`Welcome`]
+///   ([`DeclaredSession`], CORE-502).
+pub const PROTOCOL_REVISION: u32 = 2;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
+
+/// The revision from which a Runner declares its live sessions at the opening
+/// of a link ([`Welcome::sessions`]).
+pub const SESSIONS_DECLARED_REVISION: u32 = 2;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +108,25 @@ pub struct Welcome {
     /// Runner that says none.
     #[serde(default)]
     pub revision: u32,
+    /// The node sessions alive on the Runner when the link opened, each with
+    /// its Tentative (revision 2): what a daemon that presumed the Runner lost
+    /// reattaches or stops. Empty from a Runner that declares nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<DeclaredSession>,
+}
+
+/// A node session a Runner declares at the opening of a link: its name, and
+/// the Tentative its environment carries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredSession {
+    pub session: String,
+    pub run_id: String,
+    pub node_id: String,
+    pub iter: i64,
+    /// The attempt the session carries; `None` for a session launched before
+    /// sessions carried it, which counts as an earlier Tentative.
+    #[serde(default)]
+    pub attempt: Option<u32>,
 }
 
 /// The revision both sides speak: the lower of the two.
@@ -199,6 +224,48 @@ mod tests {
         let welcome: Welcome =
             serde_json::from_str(r#"{"protocol":1,"runner":"embedded","later":true}"#).unwrap();
         assert_eq!(welcome.protocol, 1);
+        assert!(
+            welcome.sessions.is_empty(),
+            "a Runner that declares nothing"
+        );
+    }
+
+    #[test]
+    fn a_welcome_declares_its_sessions_with_their_tentative_or_none() {
+        let welcome = Welcome {
+            protocol: PROTOCOL_VERSION,
+            runner: "r1".into(),
+            revision: SESSIONS_DECLARED_REVISION,
+            sessions: vec![
+                DeclaredSession {
+                    session: "pdo-r-w-iter-1".into(),
+                    run_id: "r".into(),
+                    node_id: "w".into(),
+                    iter: 1,
+                    attempt: Some(2),
+                },
+                DeclaredSession {
+                    session: "pdo-r-v-iter-3".into(),
+                    run_id: "r".into(),
+                    node_id: "v".into(),
+                    iter: 3,
+                    attempt: None,
+                },
+            ],
+        };
+        let json = serde_json::to_string(&welcome).unwrap();
+        assert_eq!(serde_json::from_str::<Welcome>(&json).unwrap(), welcome);
+        let unmarked: DeclaredSession = serde_json::from_str(
+            r#"{"session":"pdo-r-v-iter-3","run_id":"r","node_id":"v","iter":3}"#,
+        )
+        .unwrap();
+        assert_eq!(unmarked.attempt, None);
+        // Nothing declared: the field stays off the wire, as before.
+        let bare = Welcome {
+            sessions: vec![],
+            ..welcome
+        };
+        assert!(!serde_json::to_string(&bare).unwrap().contains("sessions"));
     }
 
     #[test]

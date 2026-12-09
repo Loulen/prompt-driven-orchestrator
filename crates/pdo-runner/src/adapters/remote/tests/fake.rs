@@ -11,13 +11,15 @@ use pdo_extension_api::{
 
 use super::super::{RemoteTimeouts, RemoteWiring};
 use crate::adapters::embedded::testing::{runner, FakeTmux};
+use crate::application::registry::Declaration;
 use crate::application::relay::{AgentApi, DaemonCredentials};
 use crate::application::transport::Discard;
 use crate::application::{BoxFuture, Runner, RunnerConnector, RunnerRegistry};
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{
-    AgentCall, AgentReply, AttemptKey, FromRunner, NodeCommand, NodeTail, PurgeReport, Reply,
-    RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner, Welcome, PROTOCOL_VERSION,
+    AgentCall, AgentReply, AttemptKey, DeclaredSession, FromRunner, NodeCommand, NodeTail,
+    PurgeReport, Reply, RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner, Welcome,
+    PROTOCOL_VERSION,
 };
 
 /// What the fake Runner received, and the sink it answers through.
@@ -45,6 +47,8 @@ pub(super) struct FakeEnd {
     pub(super) revision: Mutex<u32>,
     /// The fake Runner answers every `Seed` with an error.
     pub(super) refuse_seed: Mutex<bool>,
+    /// The sessions the fake Runner declares in its `Welcome` (CORE-502).
+    pub(super) declares: Mutex<Vec<DeclaredSession>>,
 }
 
 impl FakeEnd {
@@ -61,6 +65,7 @@ impl FakeEnd {
                 protocol: self.protocol.lock().unwrap().unwrap_or(PROTOCOL_VERSION),
                 runner: "fake".into(),
                 revision: *self.revision.lock().unwrap(),
+                sessions: self.declares.lock().unwrap().clone(),
             }),
             RunnerRequest::Seed { .. } if *self.refuse_seed.lock().unwrap() => {
                 Reply::err("disk full")
@@ -195,6 +200,8 @@ pub(super) struct World {
     pub(super) end: Arc<FakeEnd>,
     pub(super) registry: Arc<RunnerRegistry>,
     pub(super) events: tokio::sync::mpsc::UnboundedReceiver<Sequenced>,
+    /// What the Runners declared at the opening of their links.
+    pub(super) declared: tokio::sync::mpsc::UnboundedReceiver<Declaration>,
     pub(super) repo: tempfile::TempDir,
 }
 
@@ -203,6 +210,7 @@ pub(super) struct World {
 pub(super) fn world() -> World {
     let end = FakeEnd::new();
     let (tx, events) = tokio::sync::mpsc::unbounded_channel();
+    let (declared_tx, declared) = tokio::sync::mpsc::unbounded_channel();
     let local: Arc<dyn Runner> = runner(Arc::new(FakeTmux::default()), Arc::new(Discard));
     let wiring = RemoteWiring {
         local: local.clone(),
@@ -210,6 +218,7 @@ pub(super) fn world() -> World {
         api: Arc::new(EchoApi),
         git: Arc::new(DaemonCredentials),
         events: tx,
+        declared: declared_tx,
         runtime: tokio::runtime::Handle::current(),
         daemon_port: 7000,
         timeouts: RemoteTimeouts {
@@ -226,6 +235,7 @@ pub(super) fn world() -> World {
         end,
         registry,
         events,
+        declared,
         repo,
     }
 }

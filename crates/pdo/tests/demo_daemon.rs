@@ -60,10 +60,19 @@
 //!   restores it. `POST /ext/test/runners/test-runner/presume-lost` declares
 //!   it lost while its process, its sessions and its clones live on (a
 //!   provider's watchdog misjudging it, CORE-501): its nodes turn
-//!   Interrupted, the process links again at the next Run assigned to it.
+//!   Interrupted, the process links again at the next Run assigned to it, or
+//!   when `POST /ext/test/runners/place-freed` has the core reach it again
+//!   (CORE-502).
 //! - `PDO_DEMO_RUNNER_RELAUNCH`: `same` sends a relaunch after a loss (Retry,
 //!   Restart, `pdo node recover`) back to `test-runner` instead of the
-//!   embedded Runner; with `PDO_DEMO_RUNNER` only.
+//!   embedded Runner; any other Runner id (`test-runner-b`) to that second
+//!   Runner, a `pdo runner` process of its own cloning under
+//!   `<dir>/runner-root/<id>` (CORE-502); with `PDO_DEMO_RUNNER` only.
+//! - `PDO_DEMO_RUNNER_RELINK`: `signal` has the provider signal a Runner
+//!   presumed lost whose process links again (`Host::runner_place_freed`, as
+//!   a real provider does): freeze its process (`SIGSTOP`), presume it lost,
+//!   thaw it (`SIGCONT`), and the core gets it back without a gesture
+//!   (CORE-502).
 //!   Unset, every Run stays on the embedded Runner.
 //!   Set or not (API 0.46), `PUT /ext/test/runners {"answer": "wait"}` has
 //!   every new Run wait for a Runner, `{"answer": "refuse", "reason": …,
@@ -199,7 +208,12 @@ async fn demo_daemon() {
         match std::env::var("PDO_DEMO_RUNNER_RELAUNCH").as_deref() {
             Ok("same") => setup.relaunch_to = Some(RUNNER.to_string()),
             Ok("") | Ok("embedded") | Err(_) => {}
-            Ok(other) => panic!("PDO_DEMO_RUNNER_RELAUNCH: `{other}` (same, embedded)"),
+            Ok(other) => setup.relaunch_to = Some(other.to_string()),
+        }
+        match std::env::var("PDO_DEMO_RUNNER_RELINK").as_deref() {
+            Ok("signal") => setup.relink_signals = true,
+            Ok("") | Err(_) => {}
+            Ok(other) => panic!("PDO_DEMO_RUNNER_RELINK: `{other}` (signal)"),
         }
         control.runners.enable(setup);
     }

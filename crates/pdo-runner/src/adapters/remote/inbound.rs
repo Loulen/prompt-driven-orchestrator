@@ -5,9 +5,10 @@ use std::sync::Weak;
 use std::time::Instant;
 
 use pdo_extension_api::{FrameSink, RunnerFrame};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::RemoteRunner;
+use crate::application::registry::Declaration;
 use crate::domain::contract::wire::from_frame;
 use crate::domain::contract::{FromRunner, Reply, RunnerEvent, Sequenced, ToRunner};
 
@@ -95,6 +96,27 @@ impl RemoteRunner {
             }
             _ => debug!("runner `{}`: {} ignored", self.name, event.event.kind()),
         }
+    }
+
+    /// Hand the sessions the Runner declared to the decision side; nothing
+    /// when it declared none (a Runner of an earlier revision).
+    pub(super) fn hand_declared(&self, sessions: Vec<crate::domain::contract::DeclaredSession>) {
+        if sessions.is_empty() {
+            return;
+        }
+        let Some(me) = self.me.upgrade() else {
+            return;
+        };
+        info!(
+            "runner `{}` declares {} live session(s)",
+            self.name,
+            sessions.len()
+        );
+        let _ = self.wiring.declared.send(Declaration {
+            runner: self.id.clone(),
+            sessions,
+            on: me,
+        });
     }
 
     /// The link closed: every reply awaited fails, every terminal ends.

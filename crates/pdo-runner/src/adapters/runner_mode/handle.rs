@@ -14,8 +14,8 @@ use crate::application::{LaunchError, Runner};
 use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
     negotiate, negotiate_revision, FromRunner, NodeTail, PrepareRun, Reply, RunPrepared,
-    RunnerRequest, SessionOp, ToRunner, Welcome, PROTOCOL_REVISION, SPOKEN_PROTOCOLS,
-    TRANSCRIPT_RELAY_REVISION,
+    RunnerRequest, SessionOp, ToRunner, Welcome, PROTOCOL_REVISION, SESSIONS_DECLARED_REVISION,
+    SPOKEN_PROTOCOLS, TRANSCRIPT_RELAY_REVISION,
 };
 
 /// One message of the daemon: a request runs on a blocking thread and is
@@ -68,10 +68,18 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 let revision = negotiate_revision(&hello, PROTOCOL_REVISION);
                 side.transcripts
                     .enable(revision >= TRANSCRIPT_RELAY_REVISION);
+                // What still runs here, for a daemon that presumed this
+                // Runner lost: it reattaches or stops each one (CORE-502).
+                let sessions = if revision >= SESSIONS_DECLARED_REVISION {
+                    side.embedded.declare_sessions()
+                } else {
+                    Vec::new()
+                };
                 Reply::ok(Welcome {
                     protocol,
                     runner: side.options.name.clone(),
                     revision,
+                    sessions,
                 })
             }
             Err(mismatch) => Reply::err(mismatch),
@@ -333,6 +341,14 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
             side.untrack(session);
             tmux.kill(session);
             Reply::ok(())
+        }
+        SessionOp::StopDeclared { attempt } => {
+            let stopped = side.embedded.runs_declared(session, attempt);
+            if stopped {
+                side.untrack(session);
+                tmux.kill(session);
+            }
+            Reply::ok(stopped)
         }
         SessionOp::SendKeys { text } => {
             tmux.send_keys(session, &text);

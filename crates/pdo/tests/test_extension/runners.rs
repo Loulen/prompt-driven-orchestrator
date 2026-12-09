@@ -27,8 +27,14 @@
 //! - **Presumed lost** ([`Runners::presume_lost`]): declared lost through
 //!   `Host::runner_lost` while its process lives on; the daemon closes the
 //!   link, the process links again on the same listener, and the next
-//!   `open_link` of that Runner (a relaunch to it) accepts it there: the same
-//!   process, its sessions and clones, on a new link.
+//!   `open_link` of that Runner (a relaunch to it, or the core reaching it
+//!   again) accepts it there: the same process, its sessions and clones, on a
+//!   new link. With [`RunnerSetup::relink_signals`], the provider sees the
+//!   process link again and signals it as a real provider does, through
+//!   `Host::runner_place_freed` (CORE-502); a frozen process (`SIGSTOP`) links
+//!   again once thawed.
+//! - **An older Runner** ([`RunnerSetup::declares_nothing`]): the sessions
+//!   its `Welcome` declares (revision 2, CORE-502) are dropped on the way.
 //! - **`runner_name`**: [`RUNNER_NAME`] for [`RUNNER`], the id otherwise.
 //! - **`forget`**: recorded ([`Runners::forgotten`]).
 //! - With [`RunnerSetup::writer_task`], the daemon's end of the link writes
@@ -90,6 +96,12 @@ pub struct RunnerSetup {
     pub env_remove: Vec<String>,
     /// More arguments of `pdo runner` (its `--reference` setting).
     pub args: Vec<String>,
+    /// A Runner presumed lost whose process links again is signalled to the
+    /// core (`Host::runner_place_freed`), as a real provider does.
+    pub relink_signals: bool,
+    /// The Runner plays one of before revision 2: it declares no session
+    /// when its link opens.
+    pub declares_nothing: bool,
 }
 
 impl RunnerSetup {
@@ -104,6 +116,8 @@ impl RunnerSetup {
             env: Vec::new(),
             env_remove: Vec::new(),
             args: Vec::new(),
+            relink_signals: false,
+            declares_nothing: false,
         }
     }
 }
@@ -155,6 +169,10 @@ struct Spawned {
     /// the next `open_link` links that process again instead of starting
     /// another.
     presumed_lost: bool,
+    /// The connection the process opened again once presumed lost, seen by
+    /// the provider ([`RunnerSetup::relink_signals`]): the next `open_link`
+    /// takes it.
+    relinked: Arc<Mutex<Option<TcpStream>>>,
 }
 
 /// The provider's state, shared with the test.
@@ -235,14 +253,53 @@ impl Runners {
     /// waits to be accepted by the next `open_link` of that Runner.
     /// `false` when this provider never started that Runner.
     pub fn presume_lost(&self, runner: &str) -> bool {
-        match self.spawned.lock().unwrap().get_mut(&RunnerId::new(runner)) {
-            Some(spawned) => spawned.presumed_lost = true,
+        let watched = match self.spawned.lock().unwrap().get_mut(&RunnerId::new(runner)) {
+            Some(spawned) => {
+                spawned.presumed_lost = true;
+                (
+                    spawned.listener.clone(),
+                    spawned.child.clone(),
+                    spawned.relinked.clone(),
+                )
+            }
             None => return false,
-        }
+        };
         if let Some(host) = self.host.lock().unwrap().clone() {
             host.runner_lost(&RunnerId::new(runner), "presumed lost by the test");
         }
+        let signals = self
+            .setup
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|s| s.relink_signals);
+        if signals {
+            let (listener, child, relinked) = watched;
+            let host = self.host.clone();
+            std::thread::spawn(move || {
+                // Long enough for a thaw: the process links again once it
+                // runs again.
+                let Ok(Some(stream)) = accept_stream(&listener, &child, Duration::from_secs(3600))
+                else {
+                    return;
+                };
+                *relinked.lock().unwrap() = Some(stream);
+                if let Some(host) = host.lock().unwrap().clone() {
+                    host.runner_place_freed();
+                }
+            });
+        }
         true
+    }
+
+    /// Whether the Runner is still presumed lost: its process has not been
+    /// linked again yet.
+    pub fn is_presumed_lost(&self, runner: &str) -> bool {
+        self.spawned
+            .lock()
+            .unwrap()
+            .get(&RunnerId::new(runner))
+            .is_some_and(|s| s.presumed_lost)
     }
 
     /// Kill the Runner's process, as a machine going away.
@@ -285,17 +342,60 @@ impl Runners {
         if !live.presumed_lost || !matches!(live.child.lock().unwrap().try_wait(), Ok(None)) {
             return Ok(None);
         }
+        // Seen linking again by the provider, or linking again now: a
+        // process that does not (frozen) is not reached, and lives on.
+        let stream = match live.relinked.lock().unwrap().take() {
+            Some(stream) => stream,
+            None => match accept_stream(&live.listener, &live.child, Duration::from_secs(5))? {
+                Some(stream) => stream,
+                None => return Err("the Runner presumed lost has not linked again".into()),
+            },
+        };
         live.presumed_lost = false;
         live.cut = Arc::new(AtomicBool::new(false));
-        accept_link(
-            &live.listener,
-            &live.child,
-            setup,
-            inbound,
-            live.cut.clone(),
-        )
-        .map(Some)
+        link_over(stream, setup, inbound, live.cut.clone()).map(Some)
     }
+}
+
+/// The connection the Runner's process opens on `listener` within `wait`;
+/// `None` when it does not, `Err` when the process exited.
+fn accept_stream(
+    listener: &TcpListener,
+    child: &Mutex<Child>,
+    wait: Duration,
+) -> Result<Option<TcpStream>, String> {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return Ok(Some(stream)),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() > deadline {
+                    return Ok(None);
+                }
+                if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
+                    return Err("the Runner process exited before connecting".into());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+/// The link over a connection the Runner's process opened.
+fn link_over(
+    stream: TcpStream,
+    setup: &RunnerSetup,
+    inbound: Arc<dyn FrameSink>,
+    cut: Arc<AtomicBool>,
+) -> Result<Box<dyn FrameLink>, String> {
+    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+    let link = TcpLink::over(stream, inbound, cut, setup.declares_nothing)?;
+    Ok(if setup.writer_task {
+        Box::new(TaskLink::over(link)?)
+    } else {
+        Box::new(link)
+    })
 }
 
 /// The link the Runner's process opens on `listener`, once accepted.
@@ -306,30 +406,11 @@ fn accept_link(
     inbound: Arc<dyn FrameSink>,
     cut: Arc<AtomicBool>,
 ) -> Result<Box<dyn FrameLink>, String> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    let stream = loop {
-        match listener.accept() {
-            Ok((stream, _)) => break stream,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                if std::time::Instant::now() > deadline {
-                    let _ = child.lock().unwrap().kill();
-                    return Err("the Runner process never connected".into());
-                }
-                if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
-                    return Err("the Runner process exited before connecting".into());
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(e) => return Err(e.to_string()),
-        }
+    let Some(stream) = accept_stream(listener, child, Duration::from_secs(60))? else {
+        let _ = child.lock().unwrap().kill();
+        return Err("the Runner process never connected".into());
     };
-    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
-    let link = TcpLink::over(stream, inbound, cut)?;
-    Ok(if setup.writer_task {
-        Box::new(TaskLink::over(link)?)
-    } else {
-        Box::new(link)
-    })
+    link_over(stream, setup, inbound, cut)
 }
 
 struct Provider(Runners);
@@ -462,6 +543,7 @@ impl RunnerProvider for Provider {
                 cut,
                 listener,
                 presumed_lost: false,
+                relinked: Arc::default(),
             },
         );
         Ok(link)
@@ -639,10 +721,13 @@ struct TcpLink {
 }
 
 impl TcpLink {
+    /// `declares_nothing`: the sessions a `Welcome` declares are dropped
+    /// (an older Runner).
     fn over(
         stream: TcpStream,
         inbound: Arc<dyn FrameSink>,
         cut: Arc<AtomicBool>,
+        declares_nothing: bool,
     ) -> Result<Self, String> {
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
         let cut_in = cut.clone();
@@ -652,7 +737,14 @@ impl TcpLink {
                 if cut_in.load(Ordering::SeqCst) {
                     continue;
                 }
-                if let Ok(frame) = serde_json::from_str::<RunnerFrame>(&line) {
+                if let Ok(mut frame) = serde_json::from_str::<RunnerFrame>(&line) {
+                    if declares_nothing {
+                        if let Some(welcome) = frame.body.pointer_mut("/reply/value") {
+                            if let Some(fields) = welcome.as_object_mut() {
+                                fields.remove("sessions");
+                            }
+                        }
+                    }
                     inbound.frame(frame);
                 }
             }
@@ -695,7 +787,7 @@ pub(super) fn transport(
 ) -> Option<Box<dyn FrameLink>> {
     let addr = args.value("connect")?;
     let stream = TcpStream::connect(addr).ok()?;
-    TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)))
+    TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)), false)
         .ok()
         .map(|link| Box::new(link) as Box<dyn FrameLink>)
 }

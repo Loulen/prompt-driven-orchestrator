@@ -8,7 +8,7 @@ use pdo_extension_api::RunnerId;
 use pdo_session::application::ports::{RemoteTerminal, Tmux};
 
 use crate::application::{BoxFuture, ProvidedDisk, Runner, RunnerPurge};
-use crate::domain::contract::{ConversationQuery, RunPrepared, Sequenced};
+use crate::domain::contract::{ConversationQuery, DeclaredSession, RunPrepared, Sequenced};
 
 /// A Runner an extension provides, as the registry drives it: the [`Runner`]
 /// port, plus what only a Runner outside the daemon has — a cloned workspace
@@ -64,7 +64,15 @@ pub trait ProvidedRunner: Runner {
     /// Its provider declared it lost: no more commands go to it.
     fn mark_lost(&self, detail: &str);
 
+    /// Open its link if none is open: the sessions it declares there reach
+    /// the decision side ([`Declaration`]). `Err` when it cannot be reached.
+    fn reach(&self) -> anyhow::Result<()>;
+
     /// Whether its provider declared it lost.
+    /// Stop a session this Runner declared only if it still runs the
+    /// declared Tentative: a Tentative launched since under the same name is
+    /// never stopped (CORE-502). Whether it was stopped.
+    fn stop_declared(&self, session: &DeclaredSession) -> bool;
     fn is_lost(&self) -> bool;
 
     /// Take a Run over whose Runner was lost: clone it from its pushed
@@ -105,6 +113,18 @@ pub trait ProvidedRunner: Runner {
     /// `daemon_root`) to the last commit the Runner pushed. The commit, `None`
     /// when nothing was pushed, or why it could not.
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>>;
+}
+
+/// The node sessions a provided Runner declared alive at the opening of a
+/// link (CORE-502), handed to the decision side: it reattaches the current
+/// Tentative of a node its loss interrupted and stops the others, on the
+/// Runner that declared them.
+pub struct Declaration {
+    pub runner: RunnerId,
+    pub sessions: Vec<DeclaredSession>,
+    /// The Runner that declared them, where a session is stopped: the one the
+    /// registry holds, or the one it is about to hold once its link opened.
+    pub on: Arc<dyn ProvidedRunner>,
 }
 
 /// Why a provided Runner did not take a Run at its creation (its clone

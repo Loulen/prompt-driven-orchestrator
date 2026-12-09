@@ -57,7 +57,21 @@ réponse HTTP à laquelle mentir.
   jamais le tour lancé en dernier.
 - **Un Runner fourni cru perdu qui se reconnecte** : la session vivante de la Tentative courante
   d'un nœud interrompu par cette perte est réattachée (même Tentative, rien n'est relancé :
-  ADR-0049 tient) ; une session d'une Tentative antérieure est arrêtée.
+  ADR-0049 tient) ; une session d'une Tentative antérieure est arrêtée. Mise en œuvre (CORE-502) :
+  au signal `Host::runner_place_freed` du fournisseur (un Runner qui se relie apporte ses places),
+  le daemon rejoint chaque Runner déclaré perdu ; à l'ouverture du lien, le Runner déclare ses
+  sessions de nœud vivantes avec leur Tentative (révision 2 du contrat). Le daemon tranche sur le
+  journal du Run : réattachée si c'est la Tentative courante d'une itération interrompue par la
+  perte de ce Runner, sous le plafond de sessions ; arrêtée si elle est antérieure, sans marqueur
+  alors que son nœud ne tient aucune session, si le nœud ou le Run est terminé, ou si le Run
+  tourne ailleurs ; laissée sinon (nœud interrompu pour une autre cause, déjà rattaché, Run
+  inconnu de ce daemon). Une relance du Run et ce verdict ne se croisent jamais : chacun lit le
+  journal et y écrit sous le tour du Run. L'arrêt est conditionnel, sur le Runner : la session
+  n'est arrêtée que si elle porte encore la Tentative déclarée, car une Tentative lancée depuis
+  sous le même nom ne doit pas l'être. Si aucun nœud ne repart, le Run est de nouveau inscrit
+  perdu. Un Runner qui ne déclare rien ne déclenche rien. Le signal existant a été préféré à une
+  nouvelle méthode du Host : le fournisseur l'émet quand un Runner se relie (vérifié sur
+  l'extension de test), et le contrat d'extension ne change pas de version.
 
 ### 3. La classification de sous-worktree tolère l'environnement de l'agent
 

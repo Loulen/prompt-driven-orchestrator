@@ -26,6 +26,9 @@ impl Runs {
         run_id: &str,
         actor: Option<&Actor>,
     ) -> Result<(), String> {
+        // The Run's turn, held to the end: what the lost Runner declares if it
+        // comes back meanwhile is ruled on once the Run has moved (CORE-502).
+        let _turn = self.rebinding.turn(run_id).await;
         let events = load_events(self, run_id)
             .await
             .map_err(|e| format!("{e:#}"))?;

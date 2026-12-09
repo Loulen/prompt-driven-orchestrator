@@ -21,13 +21,16 @@ interface QuestionCardProps {
   iter: number;
   live: boolean;
   /** The node, to tell whether PDO's hook holds the wait (absent: a preview). */
-  node?: Pick<NodeState, "status" | "iter" | "awaiting">;
+  node?: Pick<NodeState, "status" | "iter" | "awaiting" | "set_aside">;
   tool: QuestionEntry;
   /** « Open the terminal »: this panel only. */
   onOpenTerminal?: () => void;
 }
 
 const INCOMPLETE = "Answer every question, then submit.";
+
+/** Under the question of a node set aside: its session is stopped, the Réponse box answers. */
+export const SET_ASIDE_HINT = "Answer in the reply box below: the answer resumes the Run";
 
 /** How long a sent answer may wait for the Transcript before the card points at the terminal. */
 export const SENT_GRACE_MS = 20_000;
@@ -38,7 +41,8 @@ export const SENT_GRACE_MS = 20_000;
  * several for a multiple choice) and « Other » for one's own answer. « Submit
  * answers » has PDO type the keys of the dialog into the session; the card
  * then reads the answers off the Transcript. A question no wait of PDO holds
- * is answered in the terminal.
+ * is answered in the terminal; one in a session set aside with its Run
+ * (ADR-0133), in the Réponse box, which resumes it.
  */
 export default function QuestionCard({ runId, nodeId, iter, live, node, tool, onOpenTerminal }: QuestionCardProps) {
   const { questions, answers } = tool.question;
@@ -80,6 +84,11 @@ export default function QuestionCard({ runId, nodeId, iter, live, node, tool, on
         </div>
       )}
       {state === "closed" && <span className="ri-qc__hint">Not answered</span>}
+      {state === "set_aside" && (
+        <span className="ri-qc__hint" data-testid="question-set-aside">
+          {SET_ASIDE_HINT}
+        </span>
+      )}
     </div>
   );
 }

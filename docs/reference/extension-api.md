@@ -10,7 +10,7 @@ Theme, independent of the mode, and the theme script, see
 [extension-ui.md](extension-ui.md#tokens), and in the command field the rank of a group, the
 counter of a global Action and the fixed shape of a result's status, see
 [extension-ui.md](extension-ui.md#palette); 0.36 the Projet of a Run, `Host::run_project`; 0.37 the names of a Run and its Nodes,
-`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046); 0.51 the nodes of each other harness in the Affectation, `AssignmentRequest::harness_nodes`, and the harnesses of a pipeline before its Run exists, `Host::pipeline_harnesses`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
+`Host::run_names`, which names an archived Run too since 0.48; 0.38 the worktree of a Run, `Host::run_worktree`; 0.41 the Runners an extension provides, see [Runners](#runners-041); 0.46 an Affectation that waits or refuses, see [A Run that waits, a Run refused](#a-run-that-waits-a-run-refused-046); 0.51 the nodes of each other harness in the Affectation, `AssignmentRequest::harness_nodes`, and the harnesses of a pipeline before its Run exists, `Host::pipeline_harnesses`; 0.53 the model of every agent node, `AssignmentRequest::node_models`, `PipelineHarnesses::node_models`). In 0.x a minor may break; `OLDEST_COMPATIBLE_API_VERSION` names the oldest
 version the daemon still runs (`0.1.0`: no minor has broken the wire so far).
 
 ## The hooks
@@ -56,6 +56,160 @@ one-click Update of a supervised daemon runs it, and a refusal rolls the Update 
 (the `on_event` thread is started but receives nothing). An extension that refuses for lack of its
 state (its database not open) makes `pdo service install` fail on a fresh install.
 
+## Installed extensions
+
+An extension can also run as its own process, installed while the daemon runs
+(`pdo ext install --file`, or Settings › Extensions › Installed). The `Extension` trait stays
+the same: the **extension kit** (`pdo-extension-kit`) serves it over the channel, so the
+extension's `main` is `pdo_extension_kit::run(extension)`.
+
+The channel is HTTP/JSON over Unix sockets in a private folder of the daemon (Linux and macOS):
+the daemon creates the extension's socket and hands it to the process as descriptor 3, with a
+per-extension secret in `PDO_EXTENSION_SECRET` (sent as `x-pdo-extension-secret`) and the Host's
+socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
+`pdo_extension_api::channel`:
+
+- `GET /_pdo/handshake` answers a `Handshake`: the channel version, the manifest, the UI
+  contributions, the command line and the routes. The daemon judges it (id, contract version)
+  before `POST /_pdo/start` gives the data folder.
+- `/ext/<id>/…` reaches the extension without its prefix, headers and streamed body unchanged
+  (upgrades tunnelled). The Actor the daemon resolved is in `x-pdo-actor` (JSON), the original
+  URI in `x-pdo-original-uri`. A path the extension does not serve answers with the
+  `x-pdo-no-route` marker, which the daemon turns into its `not_found` body. The process being
+  down answers `502 extension_unavailable`.
+- The registry changes while the daemon runs: the `/ws` stream carries `{"type":
+  "extensions_changed"}`, and `GET /ext` lists the extensions as they are then.
+- `GET /installed-extensions`, `POST /installed-extensions` (`{"path"}`),
+  `POST /installed-extensions/{id}/restart` and `DELETE /installed-extensions/{id}` are
+  Operations outside a Project on the Resource `installed_extension` (`create`, `update`,
+  `restart`, `delete`, `purge`), asked to the rights extensions like the core's own. An extension
+  is never refused its own `update`, `restart` or `delete`: it cannot lock its own repair out.
+- The Marketplace adds the Sources d'extensions and the install of what they publish.
+  `GET /extension-sources`, `POST /extension-sources` (`{"repo", "token"?}`; a token makes the
+  Source private), `DELETE /extension-sources/{source}`,
+  `PUT /extension-sources/{source}/token` and `POST /extension-sources/refresh` (or
+  `…/{source}/refresh`), where `{source}` is the Source as one percent-encoded segment
+  (`owner%2Fname`), are Operations outside a Project on the Resource `extension_source`
+  (`create`, `delete`, `update`, `refresh`); reads are open and never return a token. A Source
+  carries `default: true` when the instance listed it as a Source par défaut
+  ([below](#the-sources-par-défaut-of-a-distribution)); removing one is the same `delete`.
+  `GET /marketplace` lists what the readable Sources publish, `GET /marketplace/readme?source=&id=`
+  reads a README, and `POST /marketplace/install` (`{"source", "id", "version", "confirmed"}`) is
+  the `create` of `installed_extension`; without `confirmed` it answers `422
+  confirmation_required` with the `powers` to show: `{lines, warning}`, each line a `group`
+  (`rights`, `does`, `adds`), a `label` of the core, its `origin` (the hooks, or the kind added)
+  and `unknown` for a hook the core cannot describe; every version of `GET /marketplace` and every
+  extension of `GET /installed-extensions` carries the same `powers`, compiled ones included. The command line has the same gestures:
+  `pdo ext source add|list|remove|refresh|token`, `pdo ext available` and
+  `pdo ext install <id> --accept-capabilities`, each with `--json`.
+- A change of version, an update or a roll back, is `POST /marketplace/update` (`{"source", "id",
+  "version", "confirmed"}`), the `update` of `installed_extension` on the extension's id. The
+  response is the extension's view (`200`). A roll back, and any change to an extension whose
+  handshake declares `authorize`, `identify` or `admit`, and a version whose Capabilities show a
+  line the running one does not (each is named), answer `422 consequences_to_confirm` with the
+  `consequences` to show until `confirmed`; a version that fails its checks, its handshake or its
+  start answers `422 update_refused` and the previous version runs. `DELETE
+  /installed-extensions/{id}` asks the same confirmation (`?confirmed=true`) for such an extension.
+  `GET /installed-extensions/{id}/data` says what a purge would delete and `DELETE
+  /installed-extensions/{id}/data` deletes it (`purge` of `installed_extension`): `409
+  extension_installed` while the extension is installed, `404 no_data_kept` when there is none.
+  `pdo ext update <id> [--version <v>] [--yes]`, `pdo ext purge <id> [--yes]` and `pdo ext remove
+  <id> [--yes]` are the same gestures.
+
+- `POST /_pdo/cli` (a `CliRequest`, a `CliReply`): one `pdo ext <id> …`, with its bytes in
+  base64 and its exit code, so a verb works for an installed extension as for a compiled one.
+  The handshake's `cli` is what `pdo ext` lists and the interface shows.
+- The handshake also carries the extension's **skills**, which cannot depend on `start`. The
+  daemon seeds them into the Banque de skills when the process is accepted, like a compiled
+  extension's at boot, and removes them with the extension.
+- `POST /_pdo/call` (an `ExtensionCall`, a `CallReply`): an Appel entre Extensions the extension
+  is the callee of ([below](#the-call-between-extensions)).
+- **The Host, in the other direction**: the extension `POST`s a `HostCall`
+  (`pdo_extension_api::channel::host`) to `/host/call` on the Host's socket with its secret. The
+  daemon runs the method on the Host of the extension **the secret names**: no field of the
+  call says who calls, so an extension cannot act under another's id, and a request without a
+  known secret, or from an extension that is gone, is refused. The kit's `RemoteHost` implements
+  the whole `Host` trait over it, so the methods that return futures, the reads and
+  `live_artifact`'s bytes (base64 on the wire) answer what a compiled extension's Host does.
+  Called while the daemon stops or the extension is removed, a method fails cleanly: `authorize`
+  refuses, the futures answer `503`, the reads answer nothing. `runner_lost`,
+  `runner_place_freed` and `set_aside_run` are not carried: a Runner is provided by a compiled
+  extension only (`set_aside_run` answers the refusal `set_aside_failed` there).
+
+### The Sources par défaut of a Distribution
+
+A Distribution declares its Sources par défaut where it composes its `pdo`, next to the
+extensions it compiles: `pdo::Config::with_default_sources`, in the `configure` of
+`pdo::main_with_config` (or on the `Config` given to `pdo::serve`). Each is `owner/name` or the
+https address of an index. Without the call, the Distribution inherits PDO's,
+`pdo::DEFAULT_EXTENSION_SOURCES` (`Loulen/pdo-extensions`); an empty list declares none.
+
+```rust
+fn main() -> std::process::ExitCode {
+    pdo::main_with_config(extensions, |config| {
+        // PDO's Sources par défaut, plus the Distribution's own.
+        config.with_default_sources(
+            pdo::DEFAULT_EXTENSION_SOURCES.iter().copied().chain(["acme/pdo-tools"]),
+        )
+    })
+}
+```
+
+- An instance lists each default once, from the start where its binary first declares it: a fresh
+  instance at its first start, an existing one at the start after the update that brings it. It
+  installs nothing. The instance remembers the defaults it offered
+  (`.pdo/extension-sources/defaults-offered.json`): one its Administrator removed does not come
+  back at a restart nor an update; added again by hand, it is an ordinary Source. A default the
+  Administrator had already added by hand stays theirs, unmarked.
+- A default is read like any Source, when the Sources or the Marketplace are asked for: an
+  unreachable one shows its error and blocks nothing, and the daemon starts without network.
+- A default that is not a Source refuses the start, with its name.
+- `PDO_EXTENSION_DEFAULT_SOURCES` replaces the declared list (`off`: none). It is a seam for the
+  demo daemons (`make demo-daemon`, none unless `DEFAULT_SOURCES=1`), the E2E and the smoke test,
+  not for an instance. The test suite's daemons list none unless they ask for one.
+
+### The hooks on the channel
+
+Every hook of the trait crosses the channel except `runner_provider` and `runner_transport` (a
+Runner is provided by a compiled extension only). The daemon posts the hook's request as JSON to
+`POST /_pdo/hook/<name>` (`pdo_extension_api::channel::Hook::path`) and reads the answer as JSON;
+`on_event` and `guard_ended` answer `204`. The request and answer types are in
+`pdo_extension_api::channel` (`AuthorizeRequest`, `CreateRequest`, `ValidateRequest`,
+`ValidateAnswer`, `EventRequest`, `TextAnswer`, `ActorRequest`, `DisplayAnswer`, `RequestHead`,
+`BugReportRequest`) and the types of the trait that cross it (`Actor`, `Operation`, `Authorization`,
+`Admission`, `NodeLaunch`, `SessionLaunch`, `GitOperation`, `GitEnv`, `GuardEnd`, `TriggerRef`,
+`BugReport`…) read and write both ways. `crates/pdo-extension-api/tests/hook_wire.rs` fixes their
+JSON form.
+
+**Declare the hooks.** The handshake carries `hooks`, the list the extension implements, and the
+daemon sends it those and no other. Put `#[pdo_extension_kit::extension]` on the block:
+
+```rust
+#[pdo_extension_kit::extension]
+impl Extension for Guard {
+    fn manifest(&self) -> Manifest { /* … */ }
+    fn authorize(&self, actor: &Actor, operation: &Operation) -> Authorization { /* … */ }
+}
+```
+
+The attribute writes `Extension::hooks` from the methods of the block (`node_env` also declares
+`session_env`, `node_preamble` also `session_preamble`, since the defaults of the second delegate
+to the first). Without it the extension declares nothing and is sent every hook; the kit says so on
+its standard error when it starts.
+
+**When it fails.** A process that is down, past its deadline, in error or answering nonsense gives
+the neutral answer: `authorize` and `validate_create` refuse, `receive_bug_report` fails, every
+other hook takes the trait's default. A hook it did not declare never refuses. The deadlines are 1 s
+for the hooks of the request path, 2 s for those of a session's launch, `on_event` and `on_create`,
+30 s for `receive_bug_report`; past one, the delay is logged with the extension's id and the
+extension answers neutral for 3 s without being asked. A process that crashes is started again after
+1 s, 2 s, 4 s, 8 s (30 s at most), and stops after 5 crashes in a row, until `Restart`. Restarting
+or removing a down extension is permitted whatever its `authorize` would say.
+
+The form of the channel and why is in
+the draft ADR « Une extension installée tourne dans son propre process », with the measured cost of a
+hook.
+
 ## The Manifest
 
 ```rust
@@ -73,7 +227,7 @@ fn manifest(&self) -> Manifest {
 - `id`: lowercase ASCII letters, digits and `-`, unique among the loaded extensions. It prefixes
   the extension's routes (`/ext/<id>/`), its attributes (`<id>/<key>`), its Ressources
   (`<id>/<kind>`) and its data folder.
-- `api_version`: the version of the API it was compiled against (`requiring_api` to override).
+- `api_version`: the version of the API it was compiled against (`requiring_api` to override). Checked for a compiled extension only; an installed one is judged by the Version de contrat (`CONTRACT_VERSION`, `check_contract`, see [extension-development.md](extension-development.md#the-contract-version)).
 - `resources` (0.8): the Ressources the extension owns, its `ResourceKind::Extension { extension,
   kind }`. Each has a `kind`, a `label` (plural, as the interface shows it), a one-line
   `description` and the names of its `verbs`. The core adds them to the catalogue.
@@ -370,7 +524,7 @@ core's mechanisms (amendment #34):
   "custom", "harness", "model"?, "effort"?}`). The core resolves them for `actor` as it resolves
   the Run `actor` creates so: each agent node over its own Agent and the harness it pins, then the
   Run's choice, the Projet's, the Défaut of `actor`, the instance's, the agentic profiles read
-  where they are named. The answer, `PipelineHarnesses { harness, harnesses, harness_nodes }`,
+  where they are named. The answer, `PipelineHarnesses { harness, harnesses, harness_nodes, node_models }`,
   is what the Affectation of that Run would carry (`AssignmentRequest`, see
   [Runners](#runners-041)). Nothing is created and no provider is asked. It refuses what `actor`
   may not see: `pipeline` × `read` (as `GET /pipelines/<id>` asks it, in no Projet), then `project` × `read` on the Projet it
@@ -442,10 +596,41 @@ core's mechanisms (amendment #34):
 - `write_to_node(actor, NodeWrite)` (0.23): type a text into the session of a Node that waits
   for a person, on behalf of `actor`, and submit it ([Answering a Node](#answering-a-node-023)).
 
+- `call_extension(actor, callee, name, payload)` (0.53): call another extension by name
+  ([The call between extensions](#the-call-between-extensions)).
+
 `NeutralHost` allows everything, publishes nothing, answers the core's catalogue alone, creates no
 Run (`503`), names no Projet, knows no Run's Projet, signals nothing, sees nobody on a Run, knows no cost and holds no
 Session hébergée (`503`), writes into no Node (`503`) and keeps no history of the Runs (`503`): the host of `ExtensionContext::new`, and
 a stand-in in an extension's tests.
+
+## The call between extensions
+
+*Unreleased, API 0.53.* An extension that needs another **by name** asks the Host, which relays:
+`host.call_extension(&actor, "callee", "name", json!({ … })).await` answers the callee's JSON, or a
+`CallRefused`. The two never talk directly, and the caller does not know whether the callee is
+compiled or installed.
+
+The callee implements `Extension::on_call(&ExtensionCall) -> Result<Value, CallRefused>`:
+`call.name` is what is asked, `call.payload` its JSON, `call.actor` on whose behalf, and
+`call.caller` **the id of the extension that calls**, which the core names (the caller's own id
+for a compiled extension, the one its channel's secret names for an installed one), never a
+field the caller states. `on_call` runs on a blocking thread and may take its time; by default it
+answers `unknown_call`.
+
+A call that has no answer is refused with a typed `CallRefused { status, reason, message }`:
+
+| Cause | Status | `reason` |
+|---|---|---|
+| no extension with that id (never installed, or removed meanwhile) | `404` | `extension_absent` |
+| the callee does not know `name` | `404` | `unknown_call` |
+| the callee panicked, its process is down or answered nonsense | `502` | `call_failed` |
+| a host that relays nothing (`NeutralHost`, a daemon stopping) | `503` | `unavailable` |
+| a refusal of the callee's own | its own | its own |
+
+The call is not an Operation: the callee decides what it lets a caller do, with `call.caller` and
+`call.actor` in hand. Never call it from a hook: it waits for the callee. The additive change
+needs no change of an existing extension.
 
 ## Admission of a request
 
@@ -1090,8 +1275,13 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     interrupt that node at its launch; the Pipeline Manager, started on demand, resolves its own),
     since 0.51 the nodes that run on each harness but `harness` (`harness_nodes`: harness →
     `[PipelineNode { id, name? }]`, in pipeline order, `name` absent when the pipeline gives none;
-    the nodes to name in a refusal) and, on a relaunch, the Runner that was lost (`relaunch_of`).
-    `Host::pipeline_harnesses` reads the same three fields before the Run exists. Asked once per Run,
+    the nodes to name in a refusal), the harness and model of every agent node (`node_models`:
+    `[NodeModel { node: PipelineNode, harness, model }]`, in pipeline order, the nodes on `harness`
+    included; `model` is the one the core resolves at the node's launch, from its own Agent or
+    pin, the Run's, the Projet's, the Défaut of whoever starts it and the instance's; it is
+    `None`, serialized as `"model": null`, when no tier names one; a node on another harness
+    keeps its own model) and, on a relaunch, the Runner that was lost (`relaunch_of`).
+    `Host::pipeline_harnesses` reads the same fields before the Run exists. Asked once per Run,
     after its target and sandbox are frozen and before anything of it exists, and once per
     relaunch after its Runner was lost. A sandboxed Run, or a Run whose repository has no
     `origin` to push its branch to, stays embedded whatever the answer; a panic is `Embedded`.
@@ -1105,7 +1295,8 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   - `forget(run_id)` (default: nothing): the core dropped the Affectation it got for `run_id`,
     because the creation of the Run (or its relaunch on a new Runner) failed after it (a clone
     the Runner refused, for instance), or because it did not keep the Runner you named (a
-    sandboxed Run, a repository without `origin`). Free what you reserved for the Run (its place on the
+    sandboxed Run, a repository without `origin`), or because the Run was
+    [set aside](#a-run-set-aside-adr-0133). Free what you reserved for the Run (its place on the
     Runner). Never called after an `Embedded` answer, at most once per Affectation; a provider that does not
     implement it compiles and works as before.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
@@ -1145,7 +1336,14 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   daemon's copy of the Run to the last commit the lost Runner pushed, and starts the node again
   on the new Runner, or on the embedded one. A Runner that comes back with its disk (the same
   name, its clone kept) resets its clone to that same commit: a commit it made but never pushed
-  is dropped, the Runner and the daemon start again from the same state.
+  is dropped, the Runner and the daemon start again from the same state. Since ADR-0133, a
+  Runner of protocol revision 2 also pushes the **Point de reprise** of a node at each turn end
+  where it hands back (a declared wait, or any turn end of an interactive node): its work in
+  progress, on a hidden ref `refs/pdo/runs/<run>/<node>/…` of the Run's remote,
+  deleted when the Run ends. The new provided Runner restores it when it carries the last commit
+  delivered, and a node whose harness resumes by identity gets its conversation from the daemon's
+  mirror and resumes it there (`recover_node`, and Relaunch, the retry of the node), told that its
+  machine was lost. Without that conversation, the node restarts as above.
 
 What a Run on a provided Runner does differently:
 
@@ -1250,6 +1448,113 @@ of them can carry a Run. A provider that never gives them behaves as before; one
 - A sandboxed Run stays on the embedded Runner whatever the answer, as before. On a relaunch
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
+
+### A Run set aside (ADR-0133)
+
+A Run whose nodes all wait for a person holds its place on a Runner for nothing. **Setting it
+aside** gives that place back: the core pushes the Point de reprise of each node that waits,
+checks that the daemon's mirror holds its conversation, stops its sessions (its nodes' and its
+Pipeline Manager's), then tells you to `forget` the Run and asks the waiting Runs again (as
+`runner_place_freed` does). Its nodes still wait for a person, marked set aside (`set_aside: true`
+on the node, `set_aside: {since, runner, runner_name, phase, …}` on the Run in `GET /runs` and
+`GET /runs/{id}`, and on `/ws`); its status, its alerts and the Inbox do not change. A restart of
+the daemon reads it back as it was.
+
+- **`Host::set_aside_run(SetAsideRequest) -> SettingAside`**: set the Run aside. A future, `Ok(())`
+  once it is, or `Err(SetAsideRefusal { code, reason, node_id })`, the Run left as it was on its
+  Runner. `SetAsideRequest::new(run_id).with_turn_delay(Some(delay))` grants a node at work
+  `delay` to end its turn (at most `SET_ASIDE_MAX_TURN_DELAY`, 30 minutes): the core waits for
+  it, then refuses if it did not. The core never sets
+  a Run aside by itself; a person does it too (`POST /runs/{run_id}/set-aside {"turn_delay_secs"?}`,
+  `pdo run set-aside <run> [--turn-delay <secs>]`, verb `set_aside` on the Run). A host that does
+  not implement it (the default) refuses with `set_aside_failed`. The refusal codes, stable:
+
+  | `code` | why |
+  | --- | --- |
+  | `run_not_found` | no such Run (`404` on the route) |
+  | `already_set_aside` | the Run is set aside already |
+  | `not_live` | the Run is neither running nor awaiting a person |
+  | `sandboxed` | a sandboxed Run stays on the embedded Runner |
+  | `embedded_runner` | the Run is on the embedded Runner: no place to give back |
+  | `node_cannot_resume` | a live node cannot resume its conversation: a `script` node, or a harness that does not resume a session by its identity (`node_id` names it) |
+  | `conversation_missing` | the daemon's mirror lacks the conversation of a node (`node_id`) |
+  | `node_working` | a node is at work, waits for a session slot, was answered meanwhile, or the Run is between two nodes, and no delay was granted |
+  | `turn_not_ended` | a node at work did not end its turn within the delay |
+  | `set_aside_failed` | the Point de reprise was not pushed, or the host sets nothing aside |
+
+- **Its Reprise.** An answer to one of its nodes (the Réponse, `Host::write_to_node`), Resume
+  (`resume_run`, `pdo run resume <run>`) or a message to its Pipeline Manager asks for it. The
+  core asks for its Affectation again with `AssignmentRequest::previous_runner` set to the Runner
+  it left: answer that Runner to keep it there, another one to move it, `Wait` to make it wait.
+  A Run that waits to resume goes **ahead of the new Runs**: each walk of the queue
+  (`runner_place_freed`) asks for the Runs that wait to resume first, in the order their Reprise
+  was asked, then the others. On a Runner, the Run takes its Point de reprise and each
+  conversation back there, and each session resumes by its identity, told that it changed
+  machine; the answer is kept until then and delivered in that first message, which lifts the
+  node's wait (a session back without an answer waits again). An answer that comes while the
+  sessions are brought back waits for them, then reaches the live session. Its Pipeline Manager
+  resumes only when someone writes to it or starts it, which resumes the Run first (`409` while
+  the Run waits for a Runner). Nothing else launches in a Run set aside. A Run that ends is no
+  longer set aside. `Embedded` or `Refused` refuses the Reprise:
+  the Run stays set aside, `set_aside.refusal` says why.
+
+### A Runner drained (ADR-0133)
+
+A Runner you retire (an update, a smaller cluster, a Spot notice) **drains**: it takes no new Run
+and its Runs leave it without anyone's gesture. Each of its Runs is set aside as above, a node at
+work given a delay to end its turn. A node still at work at the deadline is **cut**: its session
+stops, its Run is set aside (`set_aside.cut` names the node) and resumed at once by a new
+Affectation (`previous_runner` names the Runner that drains), without waiting for an answer; its
+session reads first that its last command may have been cut, and carries on. A Run between two
+nodes (its node ended its work during the Drain) moves the same way: the Point de reprise of the
+last node done carries that work, and its next node launches on the new Runner. While a Runner
+drains, nothing launches there, and an Affectation you answer with it is overruled: the core tells
+you to `forget` the Run and it waits for another Runner (a Reprise says so: `set_aside.waits_because`
+names the Runner that drains). The waiting Runs are asked again once the Drain ends, and when you
+declare a Runner lost (`runner_lost`), without waiting for a `runner_place_freed`. Right after an
+Affectation was overruled that way, the walks of the waiting Runs pause for one second: a provider
+that names the Runner again at each walk, and signals a place at each `forget`, is asked about once
+a second; the warning is written once per Run and per Drain. The pause holds every walk, whichever
+Runner freed a place: a walk waits one second at most.
+
+- **Two triggers.** The Runner's own stop signal: `pdo runner` catches `SIGTERM`, announces the
+  Drain to the daemon (`--drain-turn-ms`, 60 000 by default, the delay for a node at work), refuses
+  every new launch, and stops once the daemon says it is drained, or after the delay plus
+  `--drain-grace-ms` (30 000), or at once without a link. No Run is placed on it until a **new
+  process** of it links (a new Instance: each `pdo runner` says its own in its `Welcome`), or until
+  you declare it lost. The core asks which process answers only when you name that Runner in an
+  Affectation: it opens a link through your `open_link` then, never otherwise, so it starts
+  nothing on its own. Fail `open_link` at once for a Runner that is not connected: the walk of
+  the waiting Runs waits for it. The same process linking again (a cut link) keeps the Drain; a new one lifts
+  it: the Runner takes the Run you named, a Run set aside resumes there, and the waiting Runs are
+  asked again. Once the Runner is back, a `runner_place_freed` is enough: each Run that waits for
+  it is asked again, and you name it. Or you: **`Host::drain_runner(DrainRequest) ->
+  DrainingRunner`**, `DrainRequest::new(runner).with_turn_delay(delay)` (`DRAIN_TURN_DELAY`, 60 s,
+  by default; at most `SET_ASIDE_MAX_TURN_DELAY`). It answers a `DrainReport` once every Run left:
+  `set_aside`, `cut`, `moved` (between two nodes), `ended`, and `stayed` with each refusal (a node
+  that cannot resume its conversation keeps its Run there). The Runner stays up; whether it takes
+  Runs again is your decision (answer `assign` with it). While a Drain you asked is under way, no
+  link lifts the Runner's Drain, even one on its stop signal.
+- **What you hear.** `RunnerProvider::runner_draining(runner, RunnerDrain { cause, deadline, runs })`
+  before any Run leaves (`DrainCause::Signal` or `DrainCause::Asked`), then
+  `RunnerProvider::runner_drained(runner, DrainReport)`, and, for a Drain on the stop signal, once
+  a new Instance answers, `RunnerProvider::runner_drain_lifted(runner)`: show the Runner as taking
+  Runs again. A Drain you asked is never lifted by a link. All three do nothing by default.
+- **The sessions a previous process left.** A `pdo runner` that starts first stops every session a
+  previous process left on its root (a process killed by `SIGKILL` leaves its tmux server running;
+  read in UTF-8 whatever the locale it starts with),
+  then asks your `runner_transport`, whose `RunnerModeArgs::inherited_sessions_stopped()` says how
+  many, zero included: declare it at your link's opening. A new process that declares it proves the
+  loss of the previous one (its agents no longer write); `None` (a session that could not be
+  stopped, or a `pdo runner` older than this seam) proves nothing. Its `Welcome` carries the same count.
+- **Relaunch a node you proved lost.** `Host::relaunch_node(NodeRelaunch::new(run_id, node_id,
+  reason)) -> NodeRelaunching` is « Relaunch node » without a person: the Run moves to the Runner a
+  new Affectation names (`relaunch_of`), the node resumes its conversation from its Point de reprise
+  (`RelaunchMechanism::Resumed`) or restarts (`Restarted`). The journal records your `reason`
+  (`node_relaunch_asked`). Only a node its Runner's loss interrupted: refused with a
+  `SetAsideRefusal` whose code is `node_not_interrupted` (a node at work, or one a person stopped),
+  `node_not_found` or `relaunch_refused`. The core never calls it itself (ADR-0049): counting
+  relaunches, and deciding that a silence is no proof, are yours.
 
 ## The credentials of a git operation of the daemon
 

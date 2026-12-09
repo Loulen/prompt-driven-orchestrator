@@ -1,7 +1,7 @@
 //! The events an extension publishes about its own entities, through
 //! [`Host::publish`](crate::Host::publish).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The `type` of an event an extension publishes, on `/ws` and in the other
 /// extensions' `on_event`.
@@ -10,7 +10,7 @@ pub const EXTENSION_EVENT: &str = "extension_event";
 /// An event an extension publishes about its own entities: a name it
 /// chooses (`note_changed`) and a payload it owns, optionally guarded by the
 /// read that protects it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ExtensionEvent {
     pub name: String,

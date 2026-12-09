@@ -124,6 +124,7 @@ pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> a
         sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
         command.turn_end_hook,
         &command.session_env,
+        command.message.as_deref(),
     );
     if let Err(e) = &result {
         warn!("resume of {} failed: {e:#}", command.key);

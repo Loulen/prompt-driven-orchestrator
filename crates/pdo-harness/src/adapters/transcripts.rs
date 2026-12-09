@@ -56,6 +56,68 @@ pub fn conversation_dir_name(harness: &str, working_dir: &Path) -> Option<String
     }
 }
 
+/// Every file of conversation `session_id` of `harness` under `store` for
+/// `working_dir`: its transcript, then its annex conversations (`claude`'s
+/// subagents, under `<session_id>/`), each with its path relative to the
+/// conversation folder ([`conversation_dir_name`]). Empty when the
+/// transcript is not there, or the harness keeps none by working directory.
+/// What a Runner needs to resume that conversation (ADR-0133).
+pub fn conversation_files(
+    harness: &str,
+    store: &Path,
+    working_dir: &Path,
+    session_id: &str,
+) -> Vec<(PathBuf, String)> {
+    let Some(folder) = conversation_dir_name(harness, working_dir) else {
+        return Vec::new();
+    };
+    let folder = store.join(folder);
+    let Some(main) = resolve_transcript(harness, store, working_dir, Some(session_id)) else {
+        return Vec::new();
+    };
+    let mut files = vec![main];
+    if let Some(SubagentLayout::ClaudeSessionSubagentsDir) = resolved(harness).subagent_layout() {
+        walk_files(&folder.join(session_id), &mut files);
+    }
+    files
+        .into_iter()
+        .filter_map(|path| {
+            let rel = path
+                .strip_prefix(&folder)
+                .ok()?
+                .to_string_lossy()
+                .into_owned();
+            Some((path, rel))
+        })
+        .collect()
+}
+
+fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            walk_files(&path, out);
+        } else if path.is_file() {
+            out.push(path);
+        }
+    }
+}
+
+/// A file of a conversation of `harness`, as it reads once moved under
+/// `working_dir` (ADR-0133): `pi`'s session header names its working
+/// directory, rewritten; every other harness's file is kept byte for byte
+/// (`claude` finds it by the folder it is written in).
+pub fn moved_conversation(harness: &str, bytes: &[u8], working_dir: &Path) -> Vec<u8> {
+    match resolved(harness).transcript_resolution() {
+        Some(TranscriptResolution::PiJsonlById) => pi_session::with_working_dir(bytes, working_dir),
+        _ => bytes.to_vec(),
+    }
+}
+
 /// `harness`'s subagent transcripts for one main session, as `(file_stem,
 /// transcript_text)` pairs, dispatched on its declared [`SubagentLayout`]
 /// (#585). Every harness without one answers an empty `Vec` (a value, not a
@@ -505,5 +567,48 @@ mod tests {
         );
         assert_eq!(conversation_dir_name(COPILOT, wd), None);
         assert_eq!(conversation_dir_name(OPENCODE, wd), None);
+    }
+
+    #[test]
+    fn a_claude_conversation_travels_with_its_subagents_relative_to_its_folder() {
+        let store = tempfile::tempdir().unwrap();
+        let wd = Path::new("/runner-a/runs/r/worktree");
+        let folder = store.path().join(encode_working_dir(wd));
+        std::fs::create_dir_all(folder.join("sid/subagents")).unwrap();
+        std::fs::write(folder.join("sid.jsonl"), "main\n").unwrap();
+        std::fs::write(folder.join("sid/subagents/agent-1.jsonl"), "sub\n").unwrap();
+        std::fs::write(folder.join("other.jsonl"), "another session\n").unwrap();
+        let names: Vec<String> = conversation_files(CLAUDE, store.path(), wd, "sid")
+            .into_iter()
+            .map(|(_, rel)| rel)
+            .collect();
+        assert_eq!(names, vec!["sid.jsonl", "sid/subagents/agent-1.jsonl"]);
+        assert!(conversation_files(CLAUDE, store.path(), wd, "missing").is_empty());
+        assert!(conversation_files(COPILOT, store.path(), wd, "sid").is_empty());
+    }
+
+    #[test]
+    fn a_pi_conversation_moved_says_its_new_working_directory_and_claude_s_is_kept() {
+        let store = tempfile::tempdir().unwrap();
+        let wd = Path::new("/runner-a/runs/r/worktree");
+        let folder = store.path().join(pi_session::session_dir_name(wd));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("2026-12-08T10-00-00-000Z_sid.jsonl"),
+            TURN_ENDED,
+        )
+        .unwrap();
+        let files = conversation_files(PI, store.path(), wd, "sid");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].1, "2026-12-08T10-00-00-000Z_sid.jsonl");
+        let moved = moved_conversation(PI, TURN_ENDED.as_bytes(), Path::new("/runner-b/wt"));
+        let header: serde_json::Value =
+            serde_json::from_str(String::from_utf8(moved).unwrap().lines().next().unwrap())
+                .unwrap();
+        assert_eq!(header["cwd"], "/runner-b/wt");
+        assert_eq!(
+            moved_conversation(CLAUDE, b"{\"cwd\":\"/a\"}\n", Path::new("/b")),
+            b"{\"cwd\":\"/a\"}\n".to_vec()
+        );
     }
 }

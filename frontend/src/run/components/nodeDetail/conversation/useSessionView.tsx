@@ -2,12 +2,23 @@ import { useCallback, useState, type ReactNode } from "react";
 import { useNodePanelMode } from "../../../../hooks/useNodePanelMode";
 import type { NodePanelMode } from "../../../../lib/appearance";
 import type { NodeState } from "../../../../shared/generated/NodeState";
+import type { LastResume } from "../../../../shared/generated/LastResume";
+import type { SetAside } from "../../../../shared/generated/SetAside";
 import { conversationRefusal, shownMode } from "../../../model/conversation";
 import { proposedAnswers, replyAwaited, replyOffered } from "../../../model/reply";
 import { knownUnreadable, rememberUnreadable } from "../../../store/unreadableTranscripts";
 import ConversationView from "./ConversationView";
 import ReplyBox from "./ReplyBox";
 import SessionViewSwitch from "./SessionViewSwitch";
+import { SetAsideTerminalFooter } from "../SetAsideBanner";
+
+/** How the terminal of a node set aside reads: its last screen, read only. */
+export interface FrozenTerminal {
+  /** After « snapshot · » on its bar. */
+  as: string;
+  /** Under the pane: what it is and how to type again. */
+  footer: ReactNode;
+}
 
 /**
  * CORE-363: what a node's session zone shows — the Conversation or the
@@ -20,6 +31,11 @@ import SessionViewSwitch from "./SessionViewSwitch";
  * box under it (CORE-365) while the node's current iteration lives (`null` otherwise,
  * and under the Terminal, where one types in the terminal itself), with the answers
  * its wait proposes (CORE-367).
+ *
+ * A node of a Run set aside (ADR-0133) opens on the Conversation, the one view
+ * that reads without a live session, and a pick of the tabs holds for this
+ * panel alone: the Actor's choice stays for the other nodes. Its Réponse shows
+ * under both modes, its terminal is its last screen.
  */
 export function useSessionView({
   runId,
@@ -27,6 +43,8 @@ export function useSessionView({
   isScript,
   iter,
   live,
+  setAside = null,
+  lastResume = null,
 }: {
   runId: string;
   node: NodeState;
@@ -34,22 +52,33 @@ export function useSessionView({
   /** The iteration on screen, and whether it still runs. */
   iter: number;
   live: boolean;
-}): { mode: NodePanelMode; zone: { sessionTabs: ReactNode; conversation: ReactNode; reply: ReactNode } } {
-  const { mode: preferred, setMode: setPreferred } = useNodePanelMode();
+  /** ADR-0133: the Run set aside, and its last Reprise. */
+  setAside?: SetAside | null;
+  lastResume?: LastResume | null;
+}): {
+  mode: NodePanelMode;
+  zone: { sessionTabs: ReactNode; conversation: ReactNode; reply: ReactNode; frozen: FrozenTerminal | null };
+} {
+  const { mode: preferred, setMode: setSaved } = useNodePanelMode();
+  const aside = node.set_aside === true && setAside != null && iter === node.iter;
   // The card's switch, and the moment it was made for.
-  const moment = `${node.node_id}/${iter}/${node.status}`;
+  const moment = `${node.node_id}/${iter}/${node.status}${aside ? "/aside" : ""}`;
   const [local, setLocal] = useState<{ mode: NodePanelMode; moment: string } | null>(null);
   // Dropped as soon as the node moves on, so a later wait never brings it back.
   if (local !== null && local.moment !== moment) setLocal(null);
   const [unreadable, setUnreadable] = useState<string | null | undefined>(() => knownUnreadable(node.harness));
   const refusal = conversationRefusal(isScript, unreadable);
-  const mode = shownMode(preferred, local?.moment === moment ? local.mode : null, refusal);
+  const mode = shownMode(aside ? "conversation" : preferred, local?.moment === moment ? local.mode : null, refusal);
   const pick = useCallback(
     (next: NodePanelMode) => {
+      if (aside) {
+        setLocal({ mode: next, moment });
+        return;
+      }
       setLocal(null);
-      setPreferred(next);
+      setSaved(next);
     },
-    [setPreferred],
+    [aside, moment, setSaved],
   );
   const openTerminal = useCallback(() => setLocal({ mode: "terminal", moment }), [moment]);
   const markUnreadable = useCallback((harness: string | null) => {
@@ -69,9 +98,12 @@ export function useSessionView({
             live={live}
             onUnreadable={markUnreadable}
             onOpenTerminal={openTerminal}
+            setAside={setAside}
+            lastResume={lastResume}
           />
         ) : null,
-      reply: mode === "conversation" && replyOffered({ node, iter, live, isScript }) ? (
+      // Under the Terminal too while set aside: nothing can be typed there.
+      reply: (mode === "conversation" || aside) && replyOffered({ node, iter, live, isScript }) ? (
         <ReplyBox
           key={`${runId}/${node.node_id}/${iter}`}
           runId={runId}
@@ -81,6 +113,14 @@ export function useSessionView({
           proposed={proposedAnswers(node)}
         />
       ) : null,
+      frozen: aside
+        ? {
+            as: "set aside",
+            footer: (
+              <SetAsideTerminalFooter runId={runId} resume={setAside?.phase === "set_aside"} />
+            ),
+          }
+        : null,
     },
   };
 }

@@ -94,7 +94,7 @@ pub async fn retry_all_run(state: &Arc<Runs>, run_id: &str) -> Response {
         v
     };
 
-    let archive_resp = cleanup_run(state, &run_id).await;
+    let archive_resp = Box::pin(cleanup_run(state, &run_id)).await;
     let archive_status = archive_resp.into_response().status();
     if !archive_status.is_success() {
         return (
@@ -178,9 +178,8 @@ pub async fn retry_all_run(state: &Arc<Runs>, run_id: &str) -> Response {
     };
     // ADR-0064: a retried Run is created by the daemon, not from a node
     // session — it is a root even when the archived original had a parent.
-    let new_run_resp = state
-        .create_run_response(new_run_req, Vec::new(), None)
-        .await;
+    // Boxed: the creation's future is large, and this one nests it.
+    let new_run_resp = Box::pin(state.create_run_response(new_run_req, Vec::new(), None)).await;
 
     info!("retry_all: archived run {run_id}, created new run");
     new_run_resp

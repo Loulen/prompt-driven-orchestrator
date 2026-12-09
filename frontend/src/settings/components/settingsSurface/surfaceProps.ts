@@ -57,6 +57,8 @@ export interface SettingsSurfaceProps {
   initialPosition?: SettingsPosition;
   /** Diagnostics › Price table links to Stats › Cost › Pricing details (one surface at a time). */
   onOpenStats?: (intent: StatsOpenIntent) => void;
+  /** Settings › Extensions › Installed › « Open in the Marketplace »: the Source and id to land on. */
+  onOpenMarketplace?: (selection: { source: string; id: string }) => void;
   /** #698: Version & update › « What's new » opens the changelog modal over the surface. */
   onOpenChangelog?: () => void;
   /** #699: Version & update › « Update » — the host owns the confirm and the waiting flow. */

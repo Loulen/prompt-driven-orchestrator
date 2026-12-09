@@ -148,6 +148,20 @@ mod provided_runner_files;
 #[path = "provided_runner_recover.rs"]
 mod provided_runner_recover;
 
+// The Point de reprise: pushed at a turn end, restored and the conversation
+// resumed on another Runner after a loss, deleted at the Run's end (ADR-0133).
+#[path = "provided_runner_resume_dialog.rs"]
+mod provided_runner_resume_dialog;
+#[path = "provided_runner_resume_point.rs"]
+mod provided_runner_resume_point;
+// The Mise de côté of a Run and its Reprise, here or elsewhere (ADR-0133).
+#[path = "provided_runner_set_aside.rs"]
+mod provided_runner_set_aside;
+// The Drain of a provided Runner, the sessions a previous process left, and
+// the relaunch a provider asks for a proven loss (ADR-0133).
+#[path = "provided_runner_drain.rs"]
+mod provided_runner_drain;
+
 // A push the remote refuses at a node's delivery names the push (CORE-405).
 #[path = "provided_runner_queue.rs"]
 mod provided_runner_queue;
@@ -189,6 +203,10 @@ mod extension_mutation_routes;
 // A Trigger fire is an Operation whose Acteur is the Trigger (#927).
 #[path = "extension_trigger_fire.rs"]
 mod extension_trigger_fire;
+
+// The fire history filtered on its outcomes (CORE-415).
+#[path = "trigger_fires_filter.rs"]
+mod trigger_fires_filter;
 
 // The launch of a Node (API 0.8, CORE-4): the Run's creator, the extensions'
 // variables and preamble, `CLAUDE_CONFIG_DIR`, a suspended Trigger.
@@ -262,6 +280,36 @@ mod extension_interop;
 // CORE-3: the catalogue of the Ressources, and the Projets of an Operation.
 #[path = "extension_catalogue.rs"]
 mod extension_catalogue;
+
+// An extension installed from a file, in its own process (CORE-452).
+#[path = "extension_contract.rs"]
+mod extension_contract;
+#[path = "extension_frozen.rs"]
+mod extension_frozen;
+#[path = "extension_installed.rs"]
+mod extension_installed;
+#[path = "extension_installed_host.rs"]
+mod extension_installed_host;
+
+// CORE-454: every hook of the extension API, compiled and installed, same assertions.
+#[path = "extension_hooks_installed.rs"]
+mod extension_hooks_installed;
+// CORE-454: the cost of a hook with N installed extensions (the ADR draft's figures).
+#[path = "extension_hook_cost.rs"]
+mod extension_hook_cost;
+// CORE-454: an installed extension that is killed, hangs, crashes in a loop.
+#[path = "extension_installed_failure.rs"]
+mod extension_installed_failure;
+
+#[path = "marketplace.rs"]
+mod marketplace;
+
+#[path = "marketplace_versions.rs"]
+mod marketplace_versions;
+
+// CORE-476: the Sources par défaut a Distribution declares.
+#[path = "marketplace_defaults.rs"]
+mod marketplace_defaults;
 
 // CORE-5: the reads (Runs, `/ws`, Projets, the disk) and the question of
 // authorization, with the measure of `GET /runs` over 500 Runs.

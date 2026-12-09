@@ -14,17 +14,20 @@ import type { TranscriptToolStatus } from "../../shared/generated/TranscriptTool
  * - `open`: the dialog waits and PDO's hook holds the wait — the card answers it;
  * - `terminal`: the dialog waits but no wait of PDO holds it — answer it in the terminal;
  * - `answered`: the answers, read-only (given here or at the terminal);
- * - `closed`: the dialog closed without an answer (cancelled, or the session ended).
+ * - `closed`: the dialog closed without an answer (cancelled, or the session ended);
+ * - `set_aside`: the dialog waits in a session stopped with its Run (ADR-0133) —
+ *   nothing to type keys into: read-only, the Réponse box answers and resumes it.
  */
-export type QuestionCardState = "open" | "terminal" | "answered" | "closed";
+export type QuestionCardState = "open" | "terminal" | "answered" | "closed" | "set_aside";
 
 export function questionCardState(
   call: { status: TranscriptToolStatus; answered: boolean },
-  node: Pick<NodeState, "status" | "iter" | "awaiting"> | undefined,
+  node: Pick<NodeState, "status" | "iter" | "awaiting" | "set_aside"> | undefined,
   selectedIter: number,
   live: boolean,
 ): QuestionCardState {
   if (call.answered) return "answered";
+  if (call.status === "pending" && node?.set_aside === true && node.iter === selectedIter) return "set_aside";
   if (call.status !== "pending" || !live || !node || node.iter !== selectedIter) return "closed";
   const held = node.status === "awaiting_user" && (node.awaiting?.cause ?? "declared") === "declared";
   return held ? "open" : "terminal";

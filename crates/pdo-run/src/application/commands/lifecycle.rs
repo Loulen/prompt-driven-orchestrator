@@ -71,6 +71,11 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
     if let Some(refused) = never_had_a_runner(&run_id, &events) {
         return refused;
     }
+    // ADR-0133: « Resume » a Run set aside brings it back on a Runner.
+    if run_state.status.is_live() && run_state.affectation.set_aside.is_some() {
+        let paused = run_state.status == state::RunStatus::Paused;
+        return Box::pin(state.resume_gesture(&run_id, paused)).await;
+    }
 
     match run_state.status {
         state::RunStatus::Paused => {
@@ -289,6 +294,15 @@ pub(super) async fn inject_artifact(
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("failed to write artifact: {e}") })),
+        )
+            .into_response();
+    }
+    // A provided Runner only fills what it is missing: the next seed must
+    // replace its copy with this one (CORE-503).
+    if let Err(e) = pdo_workspace::adapters::fs::injected_ledger::record(&worktree_dir, requested) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("failed to record the injection: {e:#}") })),
         )
             .into_response();
     }

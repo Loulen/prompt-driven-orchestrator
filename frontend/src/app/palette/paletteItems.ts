@@ -42,7 +42,7 @@ import { retryConfirmation } from "../../run/store/retryConfirmation";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import { markNodeDone, releaseNodeCompletion } from "../../run/api/completion";
 import { whyNotOnNode, whyNotOnRun, type GestureRights, type NodeGesture, type RunGesture } from "../../run/model/runGestures";
-import { RETRYABLE, isMarkCompletable } from "../../run/model/nodeStatus";
+import { RETRYABLE, isMarkCompletable, retryVerb } from "../../run/model/nodeStatus";
 import { nodeGestureConfirmation } from "../../run/model/nodeGestureConfirmation";
 import { APPROVE_LABEL, AUTO_APPROVE_ARMED, AUTO_APPROVE_LABEL, approveWaitReason } from "../../run/model/approve";
 import type { Icon } from "../../shared/ui/kit";
@@ -187,7 +187,7 @@ export function selectionItems(
       }
     }
     if (RETRYABLE.has(node.status) && runStatus !== "paused" && runStatus !== "halted" && runStatus !== "archived") {
-      add("node-retry", "Retry", RotateCcw, () => void askRetry(runId, node, confirm), whyNode("retry"));
+      add("node-retry", retryVerb(node.status, node.failureReason, "Retry"), RotateCcw, () => void askRetry(runId, node, confirm), whyNode("retry"));
     }
     if (NODE_STOPPABLE.has(node.status)) {
       // CORE-206: asked first, in the window the node panel opens: a stale
@@ -244,13 +244,19 @@ export function selectionItems(
  */
 async function askRetry(
   runId: string,
-  node: { id: string; name?: string | null; status: NodeStatus },
+  node: { id: string; name?: string | null; status: NodeStatus; failureReason?: string | null },
   confirm: (request: PaletteConfirm) => void,
 ) {
   const nodeName = node.name || node.id;
   const retry = () => void retryNode(runId, node.id).catch(report);
   try {
-    const gesture = await retryConfirmation({ runId, nodeId: node.id, status: node.status, nodeName });
+    const gesture = await retryConfirmation({
+      runId,
+      nodeId: node.id,
+      status: node.status,
+      nodeName,
+      failureReason: node.failureReason,
+    });
     if (gesture) confirm({ gesture, target: nodeName, run: retry });
     else retry();
   } catch (e) {

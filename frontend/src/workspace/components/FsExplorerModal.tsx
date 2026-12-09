@@ -7,6 +7,9 @@ import type { BrowseOptions } from "../api/browse";
 import { useDialogFocus } from "../store/useDialogFocus";
 import { registerTransientOverlay } from "../../lib/overlays";
 import { Button, IconButton } from "../../shared/ui/kit";
+import { cx } from "../../shared/ui/kit/util";
+import { useModalFrame } from "../../shared/ui/kit/modalFrame";
+import { escapeForALayer } from "../../shared/ui/escapeForALayer";
 import MidPath from "../../shared/ui/MidPath";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 
@@ -159,7 +162,7 @@ export default function FsExplorerModal({
   // before the dialog it sits in (New Run) or a list of its parent sees it.
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !escapeForALayer(e)) {
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -171,6 +174,8 @@ export default function FsExplorerModal({
 
   // Initial focus, its restitution, and the Tab trap (#437).
   useDialogFocus(dialogRef);
+  // The cadre de modale (CORE-419): a reading modal, no close control of its own.
+  const frame = useModalFrame(dialogRef, { size: "l", frameKey: "fs-explorer", separator: false });
 
   // A picker someone else may need folded: a guided tour moving on to the
   // Pipeline field must not leave it there, its Cancel under the dim (FP of
@@ -233,14 +238,15 @@ export default function FsExplorerModal({
         aria-modal="true"
         aria-labelledby={title ? `${modalId}-title` : undefined}
         aria-label={title ? undefined : mode === "file" ? "Choose a file" : "Choose a folder"}
-        className="d-dlg d-dlg--m ln-fs"
+        {...frame.rootProps}
+        className={cx("d-dlg d-dlg--l ln-fs", frame.rootProps.className)}
         data-testid={modalId}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="d-frame">
           {/* The title bar: the up arrow and the folder you stand in, cut in its
               middle so the folder's own name stays whole. */}
-          <header className="d-frame__head ln-fs__head">
+          <header className="d-frame__head ln-fs__head" {...frame.headProps}>
             {title && (
               <h2 id={`${modalId}-title`} className="d-frame__title ln-fs__title">
                 {title}
@@ -256,10 +262,11 @@ export default function FsExplorerModal({
             <span className="ln-fs__path" title={currentDir} data-testid={`${testIdPrefix}-path`}>
               {currentDir ? <MidPath path={currentDir} title={false} /> : "…"}
             </span>
+            {frame.controls}
           </header>
 
           {/* Body: entry list */}
-          <div className="d-frame__body ln-fs__body">
+          <div className="d-frame__body ln-fs__body" style={frame.bodyStyle}>
             {error && (
               <div className="ln-err ln-fs__msg" data-testid={`${testIdPrefix}-error`}>
                 {error}
@@ -334,6 +341,7 @@ export default function FsExplorerModal({
             </div>
           </footer>
         </div>
+        {frame.handles}
       </div>
     </div>
   );

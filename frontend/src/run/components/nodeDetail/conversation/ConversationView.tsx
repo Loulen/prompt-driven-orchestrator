@@ -9,6 +9,9 @@ import { brandName } from "../../../../shared/ui/brand/brand";
 import { needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
 import { olderRemaining } from "../../../model/transcript";
 import type { CurrentAction } from "../../../model/chatWork";
+import { withSetAsideRows } from "../../../model/setAsideThread";
+import type { LastResume } from "../../../../shared/generated/LastResume";
+import type { SetAside } from "../../../../shared/generated/SetAside";
 import { useTranscript } from "../../../store/useTranscript";
 import ActivityRow from "./ActivityRow";
 import BriefRow from "./BriefRow";
@@ -20,7 +23,7 @@ const LOAD_AHEAD = 160;
 
 interface ConversationViewProps {
   runId: string;
-  node: Pick<NodeState, "node_id" | "status" | "iter" | "awaiting">;
+  node: Pick<NodeState, "node_id" | "status" | "iter" | "awaiting" | "set_aside">;
   /** The iteration on screen. */
   iter: number;
   /** The iteration still runs: the thread follows it. */
@@ -29,6 +32,9 @@ interface ConversationViewProps {
   onUnreadable: (harness: string | null) => void;
   /** « Open the terminal »: this panel only, the Actor's choice stays. */
   onOpenTerminal: () => void;
+  /** ADR-0133: the Run set aside, and its last Reprise: PDO's lines about them. */
+  setAside?: SetAside | null;
+  lastResume?: LastResume | null;
 }
 
 /** What the thread tells its tail: the transcript read so far. */
@@ -52,7 +58,7 @@ export default function ConversationView(props: ConversationViewProps) {
   return <Thread key={`${props.runId}/${props.node.node_id}/${props.iter}`} {...props} />;
 }
 
-function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: ConversationViewProps) {
+function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, setAside, lastResume }: ConversationViewProps) {
   const nodeId = node.node_id;
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
@@ -65,7 +71,19 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal }: Conve
   }, []);
   const { followingRef, handleScroll, scrollTo } = useFollowBottom(scrollRef, listRef, onResize);
   const older = olderRemaining(view);
-  const items = useMemo(() => threadItems(view.entries, older === 0), [view.entries, older]);
+  const nodeSetAside = node.set_aside === true;
+  const items = useMemo(
+    () =>
+      withSetAsideRows(threadItems(view.entries, older === 0), {
+        nodeId,
+        iter,
+        nodeIter: node.iter,
+        nodeSetAside,
+        setAside,
+        lastResume,
+      }),
+    [view.entries, older, nodeId, iter, node.iter, nodeSetAside, setAside, lastResume],
+  );
   const last = view.entries[view.entries.length - 1];
   // The last entry must be the transcript's last to tell what the agent is blocked on.
   const showTerminalCard = needsTerminal(node, iter, last && last.index === view.total - 1 ? last : undefined);

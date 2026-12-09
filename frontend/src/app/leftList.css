@@ -395,6 +395,15 @@
   .lp-trig:hover {
     color: var(--text);
   }
+  /* A mark that only says (a Run set aside): the cue's size, no gesture. */
+  .lp-mark {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
   /* The External source of a Run (its Provenance): a labelled chip after the name. */
   .lp-src {
     flex: 0 1 auto;

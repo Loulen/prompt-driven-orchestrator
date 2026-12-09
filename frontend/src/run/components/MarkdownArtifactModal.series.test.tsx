@@ -60,6 +60,11 @@ async function renderDoc(doc = DOC) {
 
 const counter = () => screen.getByTestId("viewer-counter").textContent;
 const viewer = () => within(screen.getByTestId("viewer"));
+// The modal frame has its own "Expand": only count the diagrams' toolbars.
+const diagramExpands = () =>
+  screen
+    .getAllByRole("toolbar", { name: "Diagram zoom" })
+    .flatMap((bar) => within(bar).queryAllByRole("button", { name: "Expand" }));
 const closeViewer = () => fireEvent.keyDown(window, { key: "Escape" });
 
 describe("MarkdownArtifactModal, the series of the document", () => {
@@ -87,7 +92,7 @@ describe("MarkdownArtifactModal, the series of the document", () => {
 
   it("opens a diagram by Expand at its index, identical diagrams kept apart", async () => {
     await renderDoc();
-    const expands = screen.getAllByRole("button", { name: "Expand" });
+    const expands = diagramExpands();
     // Two valid diagrams, two Expand; the invalid one is raw code, without.
     expect(expands).toHaveLength(2);
     expect(screen.getByTestId("mermaid-error")).toHaveTextContent("invalid ::: diagram");
@@ -97,7 +102,7 @@ describe("MarkdownArtifactModal, the series of the document", () => {
     expect(viewer().getByTestId("viewer-mermaid-svg").innerHTML).toContain("graph TD; A--&gt;B");
     closeViewer();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Expand" })[1]);
+    fireEvent.click(diagramExpands()[1]);
     expect(counter()).toBe("4 of 5");
   });
 
@@ -115,7 +120,7 @@ describe("MarkdownArtifactModal, the series of the document", () => {
 
   it("keeps the modal open when the Visionneuse closes, and gives the focus back to Expand", async () => {
     await renderDoc();
-    const expand = screen.getAllByRole("button", { name: "Expand" })[0];
+    const expand = diagramExpands()[0];
     expand.focus();
     fireEvent.click(expand);
     closeViewer();

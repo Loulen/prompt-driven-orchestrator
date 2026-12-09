@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Play, X } from "lucide-react";
+import { Play } from "lucide-react";
 import { changesLabel, versionLabel, type DraftLaunch } from "../model/versions";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../shared/ui/FramedDialog";
+import { escapeForALayer } from "../../shared/ui/escapeForALayer";
 
 export type LaunchChoice = "save" | "last";
 
@@ -24,7 +26,7 @@ export default function LaunchDraftModal({
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !escapeForALayer(e)) {
         e.stopPropagation();
         onCancel();
       }
@@ -58,32 +60,49 @@ export default function LaunchDraftModal({
       data-testid="launch-draft-backdrop"
       {...backdrop}
     >
-      <div
+      <FramedDialog
+        size="m"
+        frameKey="launch-draft"
         role="dialog"
         aria-modal="true"
         aria-labelledby="launch-draft-title"
         data-testid="launch-draft-modal"
-        className="w-[460px] max-w-[calc(90vw/var(--app-zoom,1))] rounded-lg border border-line bg-surface-1 p-4 shadow-lg text-sm"
         onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <h3 id="launch-draft-title" className="font-medium text-text text-md">
+        titleId="launch-draft-title"
+        title={
+          <>
             Run <span className="font-mono">{draft.pipelineName}</span>
-          </h3>
-          <button
-            onClick={onCancel}
-            aria-label="Close"
-            className="grid h-5 w-5 cursor-pointer place-items-center rounded text-text-3 hover:bg-hover hover:text-text"
-          >
-            <X size={12} />
-          </button>
-        </div>
-        <p className="mt-1 text-text-3">
+          </>
+        }
+        titleText={`Run ${draft.pipelineName}`}
+        onClose={onCancel}
+        bodyClassName="flex flex-col gap-3 text-sm"
+        actions={
+          <>
+            <button
+              onClick={onCancel}
+              data-testid="launch-draft-cancel"
+              className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => onChoose(choice)}
+              data-testid="launch-draft-confirm"
+              className="flex cursor-pointer items-center gap-1 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink transition-colors hover:bg-primary-hi text-xs"
+            >
+              <Play size={11} />
+              {choice === "save" ? `Save as ${next} and run` : "Run last version"}
+            </button>
+          </>
+        }
+      >
+        <p className="m-0 text-text-3">
           The draft has {changesLabel(draft.changes)} that {draft.changes === 1 ? "is" : "are"} not in a version
           yet. A Run always launches a saved version.
         </p>
 
-        <div className="mt-3 flex flex-col gap-1 rounded-md border border-line bg-surface-0 p-1" role="radiogroup">
+        <div className="flex flex-col gap-1 rounded-md border border-line bg-surface-0 p-1" role="radiogroup">
           {options.map((option) => (
             <label
               key={option.id}
@@ -109,24 +128,7 @@ export default function LaunchDraftModal({
           ))}
         </div>
 
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            onClick={onCancel}
-            data-testid="launch-draft-cancel"
-            className="cursor-pointer rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={() => onChoose(choice)}
-            data-testid="launch-draft-confirm"
-            className="flex cursor-pointer items-center gap-1 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-ink transition-colors hover:bg-primary-hi text-xs"
-          >
-            <Play size={11} />
-            {choice === "save" ? `Save as ${next} and run` : "Run last version"}
-          </button>
-        </div>
-      </div>
+      </FramedDialog>
     </div>
   );
 }

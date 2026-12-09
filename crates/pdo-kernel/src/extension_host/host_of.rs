@@ -6,9 +6,10 @@ use std::sync::Weak;
 use std::sync::Arc;
 
 use pdo_extension_api::{
-    ActorDisplay, Attributes, Authorization, EntityRef, ExtensionData, ExtensionEvent,
-    HarnessesQuery, HarnessesUnread, Host, HostedConfig, HostedGesture, HostedRefusal,
-    HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite, NodeWriting, OpenSession,
+    ActorDisplay, Attributes, Authorization, CallRefused, DrainRequest, DrainingRunner, EntityRef,
+    ExtensionCalling, ExtensionData, ExtensionEvent, HarnessesQuery, HarnessesUnread, Host,
+    HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
+    NodeNotWritten, NodeRelaunch, NodeRelaunching, NodeWrite, NodeWriting, OpenSession,
     OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead,
     RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
     RunSteeringRead, RunWorktree, RunsRead,
@@ -29,6 +30,11 @@ pub(super) struct ExtensionHostOf {
 }
 
 impl ExtensionHostOf {
+    fn runner_signals(&self) -> Option<Arc<dyn super::runners::RunnerSignals>> {
+        let registry = self.registry.upgrade()?;
+        registry.runner_signals.get().cloned()
+    }
+
     fn extensions(&self) -> Option<Extensions> {
         self.registry
             .upgrade()
@@ -327,12 +333,25 @@ impl Host for ExtensionHostOf {
         }
     }
 
+    fn call_extension(
+        &self,
+        actor: &Actor,
+        callee: &str,
+        name: &str,
+        payload: serde_json::Value,
+    ) -> ExtensionCalling {
+        match self.extensions() {
+            Some(extensions) => {
+                super::call::relay(&extensions, &self.id, actor, callee, name, payload)
+            }
+            None => Box::pin(std::future::ready(Err(CallRefused::unavailable(
+                "the daemon is stopping",
+            )))),
+        }
+    }
+
     fn runner_lost(&self, runner: &pdo_extension_api::RunnerId, detail: &str) {
-        let losses = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.runner_signals.get().cloned());
-        match losses {
+        match self.runner_signals() {
             Some(losses) => losses.lost(runner, detail),
             None => tracing::warn!(
                 "extension `{}` declared Runner `{runner}` lost ({detail}) before the daemon \
@@ -343,15 +362,31 @@ impl Host for ExtensionHostOf {
     }
 
     fn runner_place_freed(&self) {
-        let signals = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.runner_signals.get().cloned());
         // Before the daemon wired its Runs, nothing waits yet: its start
         // walks the waiting Runs anyway.
-        if let Some(signals) = signals {
+        if let Some(signals) = self.runner_signals() {
             signals.place_freed();
         }
+    }
+
+    fn set_aside_run(
+        &self,
+        request: pdo_extension_api::SetAsideRequest,
+    ) -> pdo_extension_api::SettingAside {
+        match self.runner_signals() {
+            Some(signals) => signals.set_aside(request),
+            None => super::runners::not_wired(),
+        }
+    }
+
+    fn drain_runner(&self, request: DrainRequest) -> DrainingRunner {
+        let signals = self.runner_signals();
+        signals.map_or_else(super::runners::not_wired_drain, |s| s.drain(request))
+    }
+
+    fn relaunch_node(&self, request: NodeRelaunch) -> NodeRelaunching {
+        let signals = self.runner_signals();
+        signals.map_or_else(super::runners::not_wired_relaunch, |s| s.relaunch(request))
     }
 }
 

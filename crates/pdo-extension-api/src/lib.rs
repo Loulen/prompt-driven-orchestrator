@@ -53,10 +53,14 @@ mod actor;
 mod admission;
 mod authorization;
 mod bug_report;
+mod call;
 mod catalogue;
+pub mod channel;
 mod cli;
 mod context;
+mod contract;
 mod display;
+mod drain;
 mod entity;
 mod event;
 mod extension;
@@ -65,6 +69,7 @@ mod git_operation;
 mod host;
 mod hosted;
 mod hosted_event;
+mod intern;
 mod launch;
 mod manifest;
 mod merge_state;
@@ -72,27 +77,43 @@ mod neutral_host;
 mod node_write;
 mod operation;
 mod pipeline_harnesses;
+mod pipeline_node;
 mod public_url;
 mod reference_repos;
 mod run_creation;
 mod run_history;
 mod run_view;
 mod runner;
+mod runner_mode_args;
 mod session;
+mod set_aside;
 mod skill;
 mod ui;
 
 pub use actor::Actor;
-pub use admission::{Admission, UNAUTHENTICATED};
+pub use admission::{Admission, RequestParts, UNAUTHENTICATED};
 pub use authorization::{Authorization, Denied, GENERIC_REFUSAL, OPERATION_REFUSED};
 pub use bug_report::{BugReport, BugReportDestination, BugReportFields, BugReportSent, Screenshot};
+pub use call::{
+    CallRefused, ExtensionCall, ExtensionCalling, CALL_EXTENSION_ABSENT, CALL_FAILED,
+    CALL_UNAVAILABLE, CALL_UNKNOWN,
+};
 pub use catalogue::{catalogue, core_resources, Resource, ResourceDeclaration};
 pub use cli::{CliInvocation, CliOutput, CliSpec, EXIT_NO_CLI};
 pub use context::ExtensionContext;
+pub use contract::{
+    accepts_contract, check_contract, ContractRefusal, ContractVersion, OldSide,
+    UnreadableContract, CONTRACT_MAJOR, CONTRACT_MINOR, CONTRACT_VERSION, OLDEST_ACCEPTED_MAJOR,
+};
 pub use display::ActorDisplay;
+pub use drain::{
+    DrainCause, DrainRefusal, DrainReport, DrainRequest, DrainingRunner, NodeRelaunch,
+    NodeRelaunching, RelaunchMechanism, RunnerDrain, DRAIN_TURN_DELAY, RELAUNCH_NOT_FOUND,
+    RELAUNCH_NOT_INTERRUPTED, RELAUNCH_REFUSED,
+};
 pub use entity::{Attributes, EntityRef};
 pub use event::{OperationApplied, OPERATION_APPLIED};
-pub use extension::{Extension, RequestParts};
+pub use extension::Extension;
 pub use extension_event::{ExtensionEvent, EXTENSION_EVENT};
 pub use git_operation::{GitEnv, GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
 pub use host::Host;
@@ -120,6 +141,7 @@ pub use operation::{Operation, ResourceKind, Verb};
 pub use pipeline_harnesses::{
     HarnessesQuery, HarnessesUnread, PipelineHarnesses, PipelineHarnessesRead, RunAgentChoice,
 };
+pub use pipeline_node::{NodeModel, PipelineNode};
 pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
 pub use reference_repos::ReferenceRepos;
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
@@ -132,12 +154,19 @@ pub use run_view::{
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
 pub use runner::{
-    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, PipelineNode,
-    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider,
+    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame,
+    RunnerId, RunnerProvider,
 };
+pub use runner_mode_args::RunnerModeArgs;
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
     SESSION_STARTED, SESSION_TAKEN_OVER,
+};
+pub use set_aside::{
+    SetAsideRefusal, SetAsideRequest, SettingAside, SET_ASIDE_ALREADY, SET_ASIDE_CANNOT_RESUME,
+    SET_ASIDE_EMBEDDED, SET_ASIDE_FAILED, SET_ASIDE_MAX_TURN_DELAY, SET_ASIDE_NODE_WORKING,
+    SET_ASIDE_NOT_LIVE, SET_ASIDE_NO_CONVERSATION, SET_ASIDE_RUN_NOT_FOUND, SET_ASIDE_SANDBOXED,
+    SET_ASIDE_TURN_NOT_ENDED,
 };
 pub use skill::{ExtensionSkill, SkillFile};
 pub use ui::{
@@ -199,5 +228,12 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `RunnerModeArgs::reference_repos`; 0.50 only added the `preparing` status
 /// of a Run, on the wire; 0.51 only added `AssignmentRequest::harness_nodes`,
 /// `PipelineNode`, `Host::pipeline_harnesses` and the types of its query and
-/// answer).
+/// answer; 0.53 only added `NodeModel`, `AssignmentRequest::node_models` and
+/// `PipelineHarnesses::node_models`; since 0.53, unversioned yet, the Mise
+/// de côté of a Run, ADR-0133, only added `Host::set_aside_run`, `SetAsideRequest`, `SetAsideRefusal`,
+/// `SettingAside`, its refusal codes and `AssignmentRequest::previous_runner`;
+/// the Drain of a Runner, ADR-0133, only added `Host::drain_runner`,
+/// `Host::relaunch_node`, `RunnerProvider::runner_draining`,
+/// `RunnerProvider::runner_drained`, `RunnerModeArgs::inherited_sessions_stopped`
+/// and the types of the `drain` module).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

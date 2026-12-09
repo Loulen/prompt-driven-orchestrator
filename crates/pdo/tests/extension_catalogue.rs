@@ -132,7 +132,7 @@ async fn without_extension_the_catalogue_is_the_cores() {
     let catalogue = daemon.get_json("/resources").await;
 
     assert_eq!(catalogue, serde_json::to_value(core_resources()).unwrap());
-    assert_eq!(catalogue.as_array().unwrap().len(), 20);
+    assert_eq!(catalogue.as_array().unwrap().len(), 22);
     // The reads of the shared configuration are declared.
     for resource in [
         "pipeline",

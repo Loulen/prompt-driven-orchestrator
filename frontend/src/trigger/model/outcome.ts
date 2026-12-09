@@ -2,6 +2,31 @@ import type { Trigger } from "../../shared/generated/Trigger";
 import type { StatusTone } from "../../shared/ui/kit";
 import { CRON_TIME_ZONE } from "./cronPresets";
 
+/**
+ * Every outcome a fire records, in the order the « Outcome » filter of the
+ * fire history lists them (the daemon's `FIRE_OUTCOMES`).
+ */
+export const FIRE_OUTCOMES = [
+  "fired",
+  "skipped-overlap",
+  "skipped-suspended",
+  "guard-exit-nonzero",
+  "guard-error",
+  "error",
+  "refused",
+] as const;
+
+export type FireOutcome = (typeof FIRE_OUTCOMES)[number];
+
+/**
+ * A stored outcome filter, made safe: the known outcomes it names, once each,
+ * in the menu's order; anything unreadable is no filter.
+ */
+export function normalizeOutcomeFilter(raw: unknown): FireOutcome[] {
+  if (!Array.isArray(raw)) return [];
+  return FIRE_OUTCOMES.filter((o) => raw.includes(o));
+}
+
 /** A fire outcome as a status tone; `null` before the first fire. */
 export function outcomeTone(outcome: string | null | undefined): StatusTone | null {
   switch (outcome) {

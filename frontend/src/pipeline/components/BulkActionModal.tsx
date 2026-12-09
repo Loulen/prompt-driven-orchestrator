@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { runBulk, type BulkItem, type BulkOutcome } from "../../lib/bulk";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 interface Props {
   /** Confirm-dialog heading, e.g. "Cleanup 3 runs?". */
@@ -118,21 +119,27 @@ export default function BulkActionModal({
       data-testid="bulk-action-backdrop"
       {...backdrop}
     >
-      <div
-        className="w-[380px] rounded-lg border border-line bg-surface-1 p-4 shadow-lg text-sm"
+      <FramedDialog
+        size="s"
+        frameKey="bulk-action"
+        role="dialog"
+        aria-label={title}
         onClick={(e) => e.stopPropagation()}
         data-testid="bulk-action-modal"
-      >
-        {phase === "confirm" && (
-          <>
-            <h3 className="flex items-center gap-2 font-medium text-text text-md">
-              {destructive && <AlertTriangle size={14} className="shrink-0 text-st-failed" />}
-              {title}
-            </h3>
-            <div className="mt-2 text-text-3 text-xs">
-              {description}
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
+        icon={phase === "confirm" && destructive ? <AlertTriangle size={14} className="shrink-0 text-st-failed" aria-hidden /> : undefined}
+        title={
+          phase === "result" && outcome
+            ? `${outcome.succeeded.length} done, ${outcome.failed.length} failed`
+            : phase === "running"
+              ? `${runningLabel}…`
+              : title
+        }
+        onClose={onClose}
+        closeDisabledReason={phase === "running" ? "Wait for the end of the batch" : undefined}
+        bodyClassName="text-sm"
+        actions={
+          phase === "confirm" ? (
+            <>
               <button
                 onClick={onClose}
                 data-testid="bulk-cancel"
@@ -149,9 +156,19 @@ export default function BulkActionModal({
               >
                 {confirmLabel}
               </button>
-            </div>
-          </>
-        )}
+            </>
+          ) : phase === "result" && outcome ? (
+            <button
+              onClick={onClose}
+              data-testid="bulk-result-close"
+              className="cursor-pointer rounded-md bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
+            >
+              Close
+            </button>
+          ) : undefined
+        }
+      >
+        {phase === "confirm" && <div className="text-text-3 text-xs">{description}</div>}
 
         {phase === "running" && (
           <div className="flex flex-col items-center gap-3 py-2" data-testid="bulk-progress">
@@ -163,33 +180,19 @@ export default function BulkActionModal({
         )}
 
         {phase === "result" && outcome && (
-          <>
-            <h3 className="font-medium text-text text-md">
-              {outcome.succeeded.length} done, {outcome.failed.length} failed
-            </h3>
-            <ul
-              className="mt-2 max-h-40 overflow-y-auto rounded border border-st-failed/40 bg-st-failed/10 px-2 py-1.5 text-text-2 text-xs"
-              data-testid="bulk-failures"
-            >
-              {outcome.failed.map((f) => (
-                <li key={f.id} className="truncate">
-                  <span className="font-medium text-text">{f.label}</span>
-                  {f.error ? <span className="text-text-3"> — {f.error}</span> : null}
-                </li>
-              ))}
-            </ul>
-            <div className="mt-4 flex justify-end">
-              <button
-                onClick={onClose}
-                data-testid="bulk-result-close"
-                className="cursor-pointer rounded-md bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
-              >
-                Close
-              </button>
-            </div>
-          </>
+          <ul
+            className="m-0 max-h-40 overflow-y-auto rounded border border-st-failed/40 bg-st-failed/10 px-2 py-1.5 text-text-2 text-xs"
+            data-testid="bulk-failures"
+          >
+            {outcome.failed.map((f) => (
+              <li key={f.id} className="truncate">
+                <span className="font-medium text-text">{f.label}</span>
+                {f.error ? <span className="text-text-3"> — {f.error}</span> : null}
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
+      </FramedDialog>
     </div>
   );
 }

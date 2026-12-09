@@ -44,9 +44,12 @@ const FORBIDDEN_PATHS: &[(&str, &str)] = &[
 
 /// The children of a forbidden module that are no mechanic of a Run: the
 /// session ledger the extensions are told through, the sandbox's instance
-/// default read from the environment, its profile store and routes.
+/// default read from the environment, its profile store and routes, and the
+/// ledger of the artifacts the daemon injected into a Run (a text file of its
+/// worktree the seed of a provided Runner reads, CORE-503).
 const ALLOWED: &[&str] = &[
     "pdo_session::application::session_ledger",
+    "pdo_workspace::adapters::fs::injected_ledger",
     "pdo_sandbox::adapters::env",
     "pdo_sandbox::adapters::sqlite_profiles",
     "pdo_sandbox::adapters::instance_defaults",

@@ -48,11 +48,36 @@ export function cancelRun(runId: string): Promise<void> {
   );
 }
 
+/** Resume a paused Run; on a Run set aside, ask its Reprise (ADR-0133). */
 export function resumeRun(runId: string): Promise<void> {
   return request<void>(
     "POST",
     `/runs/${encodeURIComponent(runId)}/commands`,
     { body: { kind: "resume_run" }, responseMode: "void", label: "Resuming run" },
+  );
+}
+
+/** What setting a Run aside answers: the nodes it set aside, the Runner it gave its place back to. */
+export interface SetAsideResponse {
+  ok: boolean;
+  nodes: string[];
+  runner_name?: string;
+}
+
+/**
+ * Set a Run aside (ADR-0133): its sessions stopped while its nodes wait for a
+ * person, its place on its Runner given back. `turnDelaySecs`: how long a node
+ * still working may take to end its turn first (the daemon caps it at 1800).
+ * Refused 409 (a node it cannot set aside) or 404 `run_not_found`.
+ */
+export function setAsideRun(runId: string, turnDelaySecs?: number): Promise<SetAsideResponse> {
+  return request<SetAsideResponse>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/set-aside`,
+    {
+      body: turnDelaySecs === undefined ? {} : { turn_delay_secs: turnDelaySecs },
+      label: "Setting the run aside",
+    },
   );
 }
 

@@ -116,7 +116,7 @@ impl Extensions {
         except: Option<&str>,
     ) -> Attributes {
         let mut stamped = Attributes::new();
-        for r in &self.registry.registered {
+        for r in self.registry.snapshot().iter() {
             if Some(r.manifest.id.as_str()) == except {
                 continue;
             }

@@ -9,6 +9,7 @@ import { importWorkflow } from "../api/library";
 import { announceSkillsChanged } from "../../skill/store/useSkillBank";
 import { useEditStore } from "../store/editStore";
 import { brandName } from "../../shared/ui/brand/brand";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 export default function ImportWorkflowModal({
   onClose,
@@ -95,11 +96,35 @@ export default function ImportWorkflowModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim">
-      <div
-        className="w-[400px] rounded-lg border border-line bg-surface-2 p-4 text-sm"
+      <FramedDialog
+        size="m"
+        frameKey="import-workflow"
+        role="dialog"
+        aria-label="Import a pipeline"
         data-testid="import-workflow-modal"
+        title="Import a pipeline"
+        onClose={onClose}
+        bodyClassName="text-sm"
+        actions={
+          <>
+            <button
+              onClick={onClose}
+              className="rounded border border-line-strong bg-surface-2 px-3 py-1 text-text-3 transition-colors hover:text-text"
+            >
+              {warnings ? "Done" : "Cancel"}
+            </button>
+            {!warnings && (
+              <button
+                onClick={handleImport}
+                disabled={!content.trim() || submitting || !!mismatch}
+                className="rounded bg-primary px-3 py-1 font-medium text-surface-0 transition-colors hover:bg-primary-hi disabled:opacity-50"
+              >
+                {submitting ? "Importing…" : "Import"}
+              </button>
+            )}
+          </>
+        }
       >
-        <div className="mb-1 font-medium text-text">Import a pipeline</div>
         <div className="mb-3 grid grid-cols-2 rounded border border-line-strong bg-surface-2 p-0.5">
           {([
             ["pdo", `${brandName()} pipeline`],
@@ -220,25 +245,7 @@ export default function ImportWorkflowModal({
             </ul>
           </div>
         )}
-
-        <div className="flex justify-end gap-2">
-          <button
-            onClick={onClose}
-            className="rounded border border-line-strong bg-surface-2 px-3 py-1 text-text-3 transition-colors hover:text-text"
-          >
-            {warnings ? "Done" : "Cancel"}
-          </button>
-          {!warnings && (
-            <button
-              onClick={handleImport}
-              disabled={!content.trim() || submitting || !!mismatch}
-              className="rounded bg-primary px-3 py-1 font-medium text-surface-0 transition-colors hover:bg-primary-hi disabled:opacity-50"
-            >
-              {submitting ? "Importing…" : "Import"}
-            </button>
-          )}
-        </div>
-      </div>
+      </FramedDialog>
     </div>
   );
 }

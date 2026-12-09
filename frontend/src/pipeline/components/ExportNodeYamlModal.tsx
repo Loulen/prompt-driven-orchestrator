@@ -5,6 +5,7 @@ import { highlightYaml } from "./yamlHighlight";
 import type { EditorNodeDef } from "../model/pipeline";
 import { copyToClipboard } from "../../shared/lib/clipboard";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import FramedDialog from "../../shared/ui/FramedDialog";
 
 /**
  * Export a single node's definition as YAML (#345). Pure front-end: the YAML is
@@ -66,55 +67,56 @@ export default function ExportNodeYamlModal({
       data-testid="export-node-backdrop"
       {...backdrop}
     >
-      <div
-        className="flex max-h-[calc(80vh/var(--app-zoom,1))] w-[560px] max-w-[calc(90vw/var(--app-zoom,1))] flex-col rounded-lg border border-line bg-surface-1 shadow-lg text-sm"
+      <FramedDialog
+        size="l"
+        frameKey="export-node-yaml"
+        role="dialog"
+        aria-label="Export as YAML"
         data-testid="export-node-modal"
         onClick={(e) => e.stopPropagation()}
+        title="Export as YAML"
+        headExtra={
+          <span className="min-w-0 truncate text-text-3 text-xs" title={node.name ?? node.id}>
+            {node.name ?? node.id}
+          </span>
+        }
+        onClose={onClose}
+        bodyClassName="flex flex-col p-0"
+        actions={
+          <>
+            <button
+              onClick={handleCopy}
+              data-testid="export-node-copy"
+              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
+            >
+              {copied ? <Check size={13} className="text-st-done" /> : <Copy size={13} />}
+              {copied ? "Copied!" : "Copy"}
+            </button>
+            <button
+              onClick={handleDownload}
+              data-testid="export-node-download"
+              className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
+            >
+              <Download size={13} />
+              Download .yaml
+            </button>
+            <button
+              onClick={onClose}
+              data-testid="export-node-close"
+              className="rounded-md bg-primary px-3 py-1.5 font-medium text-surface-0 transition-colors hover:bg-primary-hi text-xs"
+            >
+              Close
+            </button>
+          </>
+        }
       >
-        <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <div className="min-w-0">
-            <h3 className="font-medium text-text text-md">
-              Export as YAML
-            </h3>
-            <p className="mt-0.5 truncate text-text-3 text-xs">
-              {node.name ?? node.id}
-            </p>
-          </div>
-        </div>
-
         <pre
-          className="min-h-0 flex-1 overflow-auto border-b border-line bg-surface-0 p-3 font-mono text-text-3 select-text text-xs" style={{ lineHeight: "1.6", tabSize: 2 }}
+          className="m-0 min-h-0 flex-1 overflow-auto bg-surface-0 p-3 font-mono text-text-3 select-text text-xs" style={{ lineHeight: "1.6", tabSize: 2 }}
           data-testid="export-node-yaml"
         >
           {highlightYaml(yaml)}
         </pre>
-
-        <div className="flex justify-end gap-2 px-4 py-3">
-          <button
-            onClick={handleCopy}
-            data-testid="export-node-copy"
-            className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
-          >
-            {copied ? <Check size={13} className="text-st-done" /> : <Copy size={13} />}
-            {copied ? "Copied!" : "Copy"}
-          </button>
-          <button
-            onClick={handleDownload}
-            data-testid="export-node-download"
-            className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface-2 px-3 py-1.5 text-text-2 transition-colors hover:bg-hover text-xs"
-          >
-            <Download size={13} />
-            Download .yaml
-          </button>
-          <button
-            onClick={onClose}
-            data-testid="export-node-close"
-            className="rounded-md bg-primary px-3 py-1.5 font-medium text-surface-0 transition-colors hover:bg-primary-hi text-xs"
-          >
-            Close
-          </button>
-        </div>
-      </div>
+      </FramedDialog>
     </div>
   );
 }

@@ -177,6 +177,8 @@ export default function RightPane({
           onOpenChildRun={handleOpenChildRun}
           runTreeCost={selectedRun.tree_cost ?? null}
           noRepo={selectedRun.no_repo === true}
+          setAside={selectedRun.set_aside ?? null}
+          lastResume={selectedRun.last_resume ?? null}
           initialDetailTab={landOnOrchestration === runNode.node_id ? "orchestration" : "io"}
         />
       );
@@ -361,6 +363,8 @@ export default function RightPane({
                 onOpenChildRun={handleOpenChildRun}
                 runTreeCost={selectedRun.tree_cost ?? null}
                 noRepo={selectedRun.no_repo === true}
+                setAside={selectedRun.set_aside ?? null}
+                lastResume={selectedRun.last_resume ?? null}
                 initialDetailTab={landOnOrchestration === selectedNode.node_id ? "orchestration" : "io"}
               />
             )}

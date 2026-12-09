@@ -2129,8 +2129,13 @@ dependencies = [
  "clap",
  "filetime",
  "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "libc",
  "mime_guess",
  "pdo-extension-api",
+ "pdo-extension-kit",
  "pdo-harness",
  "pdo-kernel",
  "pdo-pipeline",
@@ -2168,13 +2173,37 @@ dependencies = [
 
 [[package]]
 name = "pdo-extension-api"
-version = "0.52.1"
+version = "0.57.0"
 dependencies = [
  "axum",
+ "base64",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+]
+
+[[package]]
+name = "pdo-extension-kit"
+version = "0.57.0"
+dependencies = [
+ "axum",
+ "base64",
+ "pdo-extension-api",
+ "pdo-extension-macros",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower-service",
+]
+
+[[package]]
+name = "pdo-extension-macros"
+version = "0.57.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
 ]
 
 [[package]]

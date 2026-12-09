@@ -100,6 +100,8 @@ export interface EditNodeData {
    */
   decorated?: boolean;
   runId?: string;
+  /** ADR-0133: the node waits in a Run set aside; the tooltip of its line says since when. */
+  setAside?: { tip: string };
   /** The node in the Run: its iteration, its time and its cost. */
   run?: {
     iter: number;

@@ -17,6 +17,7 @@ use crate::domain::declared_wait::WaitFacts;
 use crate::domain::launch::ContainerExec;
 use crate::domain::pane::{PaneTarget, ReattachOutcome};
 use crate::domain::reaper::{NodeRunInfo, SweepTtls};
+use crate::domain::set_aside::SetAsideResume;
 
 /// A future a port returns: boxed, so the ports stay object-safe behind an
 /// `Arc<dyn …>` (ADR-0079, D23).
@@ -224,6 +225,30 @@ pub trait NodeWaits: Send + Sync {
         gesture: TerminalGesture,
         payload: serde_json::Value,
     ) -> BoxFuture<'a, Result<(), String>>;
+
+    /// When `(run, node)` waits set aside (ADR-0133), at `iter` when given:
+    /// keep `text` from `source` on behalf of `actor` and ask for the Run's
+    /// Reprise. `Ok(None)` when the node is not set aside (at that iteration).
+    fn resume_set_aside<'a>(
+        &'a self,
+        actor: &'a pdo_kernel::Actor,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: Option<i64>,
+        text: &'a str,
+        source: &'a str,
+    ) -> BoxFuture<'a, Result<Option<SetAsideResume>, String>> {
+        let _ = (actor, run_id, node_id, iter, text, source);
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
+    /// The Run's turn (ADR-0133): held from the check of a live session to
+    /// the paste, no Mise de côté stops that session in between. Never held
+    /// while [`NodeWaits::resume_set_aside`] runs.
+    fn hold_turn<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Box<dyn Send + 'static>> {
+        let _ = run_id;
+        Box::pin(std::future::ready(Box::new(()) as Box<dyn Send>))
+    }
 }
 
 /// What an Actor did on a node's terminal that the Run's log keeps.

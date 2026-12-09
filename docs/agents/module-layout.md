@@ -31,8 +31,9 @@ Shared crates:
   context.
 
 Frontend: `frontend/src/<context>/{api,model,store,components}/`, plus `shared/` (`ui/` for shadcn,
-`http/`, `generated/` for ts-rs types that you never edit by hand, `extensions/`, `lib/`) and
-`app/`. No barrel files: import from the file that owns the symbol.
+`http/`, `generated/` for ts-rs types that you never edit by hand, `extensions/`, `lib/`),
+`i18n/` (the Fichiers de textes, `locales/<language>/<module>.json`, see
+`docs/reference/i18n.md`) and `app/`. No barrel files: import from the file that owns the symbol.
 
 ## Where does my change go?
 
@@ -55,8 +56,8 @@ cold `target/`). A check that needs the code of a product crate stays out of `ti
   checks that those are exactly the fourteen contexts.
 - **Runner boundary.** The decision side of a Run never reaches tmux, git or Docker but through
   the runner contract: no `crates/pdo-run/src` production file names `Tmux`, the session's
-  `launch`/`reap`/`messages`, `pdo_workspace::adapters::git`, the provisioner, the sandbox's
-  mechanics (`pdo_sandbox::adapters`, its `env`, profile store and routes aside), nor a raw
+  `launch`/`reap`/`messages`, `pdo_workspace::adapters` (its `fs::injected_ledger` aside), the
+  provisioner, the sandbox's mechanics (`pdo_sandbox::adapters`, its `env`, profile store and routes aside), nor a raw
   `Command::new("git" | "tmux" | "docker")` (`crates/tidy/tests/runner_boundary.rs`, proven on the
   fixtures of `crates/tidy/tests/fixtures/runner_boundary/`). Test code is exempt. Add the
   operation to the `Runner` port and implement it in the embedded Runner instead.
@@ -179,7 +180,8 @@ and unit tests beside the code.
   `TriggerFires`, which the composition root answers over the trigger context's tables
   (`crates/pdo/src/ports/trigger_fires.rs`).
 - `workspace` (`crates/pdo-workspace`, `frontend/src/workspace/`): the Projets, the repositories,
-  the recent ones, git (`adapters/git/`, behind the `Git` port), the worktrees, the provisioning.
+  the recent ones, git (`adapters/git/`, behind the `Git` port), the worktrees, the provisioning, the
+  ledger of the artifacts the daemon injected into a Run (`adapters/fs/injected_ledger.rs`).
 - `telemetry` (`crates/pdo-telemetry`, `frontend/src/settings/` for its page): the instance's
   metrics and traces pushed over OTLP (ADR-0090). The pure rules (the setting, the attributes, a
   repository named by its remote and never by a path, the Run lifecycle read off the events) are
@@ -201,10 +203,11 @@ and unit tests beside the code.
 ## The composition root
 
 `crates/pdo` (package `pdo-daemon`: dist names the installer after it) is the only crate that
-knows every context. It exposes `serve(config, extensions)` (ADR-0081), with
-`Config::with_release_channel` for a distribution to declare how it updates (#24) and
-`Config::with_release_credential` for the identifier that channel presents to its release source,
-and:
+knows every context. It exposes `serve(config, extensions)` (ADR-0081), with its `Config`
+(`src/config.rs`): `Config::with_release_channel` for a distribution to declare how it updates
+(#24), `Config::with_release_credential` for the identifier that channel presents to its release
+source, and `Config::with_default_sources` for the Sources par défaut its instances list (the
+Marketplace keeps them, `src/marketplace/`), and:
 
 - opens the database and creates every context's tables (`src/daemon/storage.rs`), runs the boot's
   fix-ups, binds the listener and starts the background loops (`src/daemon/`);

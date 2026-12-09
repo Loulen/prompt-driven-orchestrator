@@ -807,7 +807,7 @@ async fn ext_lists_each_extension_and_its_ui_contributions() {
 async fn two_extensions_add_up_at_one_location_in_registration_order() {
     let (ext, control) = TestExtension::new(Refusal::Nothing);
     let mut extensions = ext.boxed();
-    extensions.push(Box::new(test_extension::SecondTestExtension));
+    extensions.push(Box::new(test_extension::SecondTestExtension::default()));
     let daemon = TestDaemon::spawn_with_extensions(seed, extensions)
         .await
         .unwrap();
@@ -875,6 +875,22 @@ async fn two_extensions_add_up_at_one_location_in_registration_order() {
     let bundle = bundle.text().await.unwrap();
     assert!(bundle.contains("SecondSection"));
     assert!(bundle.contains("SessionTab"));
+    // It has no page: it declares its own icon, and serves it.
+    assert_eq!(
+        index[1]["ui"]["icon"],
+        test_extension::SecondTestExtension::ICON
+    );
+    let icon = reqwest::get(format!(
+        "{}{}",
+        daemon.url(),
+        test_extension::SecondTestExtension::ICON
+    ))
+    .await
+    .unwrap();
+    assert_eq!(icon.status(), 200);
+    assert_eq!(icon.headers()["content-type"], "image/svg+xml");
+    // The test extension declares none: its sections show its first page's.
+    assert!(index[0]["ui"].get("icon").is_none(), "{}", index[0]);
 
     // The sections' trace records what the bundle posts on its host's Save.
     let saved = json!({ "location": "project/edit", "saved": { "kind": "project", "id": "p1" } });

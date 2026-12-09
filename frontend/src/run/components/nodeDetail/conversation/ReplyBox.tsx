@@ -12,6 +12,7 @@ import {
   SEND_HINT,
   sendPickedLabel,
   sendsReply,
+  sentOutcome,
   type ProposedAnswers,
   type ReplyOutcome,
 } from "../../../model/reply";
@@ -116,8 +117,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
       if (!replied) return;
       if (fromBox) setText("");
       else setPicked(new Set());
-      // Sent silently: the bubble in the conversation is the receipt.
-      setOutcome({ kind: "idle" });
+      setOutcome(sentOutcome(replied));
     } catch (cause) {
       const message =
         cause instanceof ApiError
@@ -262,7 +262,12 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed, pref
         )}
       </div>
       {status && !line && (
-        <p className="ri-reply__status" data-kind={outcome.kind} role="alert" data-testid="reply-status">
+        <p
+          className="ri-reply__status"
+          data-kind={outcome.kind === "kept" && outcome.resume.refusal ? "refused" : outcome.kind}
+          role={outcome.kind === "refused" || (outcome.kind === "kept" && outcome.resume.refusal) ? "alert" : undefined}
+          data-testid="reply-status"
+        >
           {status}
         </p>
       )}

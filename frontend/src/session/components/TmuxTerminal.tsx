@@ -55,6 +55,9 @@ interface Props {
   /** CORE-354: where the toolbar's tools go instead of its bar (the row of the
    *  node panel's tabs); see `TerminalToolbar`. */
   toolsTarget?: HTMLElement | null;
+  /** The session is stopped whatever its status (a node set aside, ADR-0133):
+   *  its last screen, read only, its bar saying why (`as`), `footer` under it. */
+  held?: { as: string; footer?: ReactNode } | null;
 }
 
 /** A session's inline terminal (ADR-0005): the live PTY, or its frozen pane. */
@@ -73,15 +76,17 @@ export default function TmuxTerminal({
   importDisabledReason,
   fontScale = 1,
   toolsTarget,
+  held = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { mode, frozen, reprobe } = usePaneMode(session, status, paneSource);
+  const { mode, frozen, reprobe } = usePaneMode(session, status, paneSource, held !== null);
   const xterm = useXtermSession(containerRef, session, mode, frozen, fontScale);
   const { connected, termRole, reconnect } = xterm;
 
   // ADR-0083 §5: a live terminal whose connection fell is veiled. A node that
   // settles under the user's eyes loses its session on purpose: no veil.
-  const settled = paneSource !== undefined && status !== undefined && REAPED_STATUSES.has(status);
+  const settled =
+    paneSource !== undefined && ((status !== undefined && REAPED_STATUSES.has(status)) || held !== null);
   const veiled = isVeiled(mode, xterm.dropped, settled);
 
   // A settled node whose live socket fell (the daemon reaped its session) reads
@@ -143,7 +148,7 @@ export default function TmuxTerminal({
     }
   }, [session]);
 
-  const { statusLabel } = paneIndicator(mode, connected, status, frozen);
+  const { statusLabel } = paneIndicator(mode, connected, status, frozen, held?.as);
   // A spectator, or a connection that may read the session but never type in
   // it (`readOnly` says why), whatever its role.
   const spectating = mode === "live" && isWatching(termRole);
@@ -239,6 +244,7 @@ export default function TmuxTerminal({
           </div>
         )}
       </div>
+      {mode === "frozen" && held?.footer}
     </div>
   );
 }

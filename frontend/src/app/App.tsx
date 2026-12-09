@@ -35,6 +35,7 @@ import Workbench from "./Workbench";
 import RightPane from "./RightPane";
 import PausedFireConfirm from "./PausedFireConfirm";
 import AppSurfaces from "./AppSurfaces";
+import { useMarketplaceBadge } from "../marketplace/store/useMarketplaceBadge";
 import StatusBar from "./StatusBar";
 import UpdateModals from "./UpdateModals";
 import EditorModals from "./EditorModals";
@@ -79,6 +80,7 @@ export default function App() {
   const { setChangelogOpen, setUpdateConfirmOpen } = updates;
   const surfaces = useSurfaces();
   const { openSettings, openStats } = surfaces;
+  const marketplaceBadge = useMarketplaceBadge();
   const { tour, showWelcome, setTourOffered, startTourById, startFullTour, noteLaunchedRun } = useAppTour(
     runs,
     runsLoaded,
@@ -269,7 +271,7 @@ export default function App() {
     {/* ADR-0081 #29: every extension contribution receives the selected Run and its Projet. */}
     <ExtensionContextProvider selectedRun={contextRunOf(selected, selectedRun, activePage != null)} runs={runs} projects={projects}>
     <div className="flex h-full flex-col bg-surface-0 text-text">
-      <TopBar {...surfaces.topBar} onNewRun={() => openNewRunModal({ kind: "run" })} onHome={handleHome} />
+      <TopBar {...surfaces.topBar} marketplaceBadge={marketplaceBadge} onNewRun={() => openNewRunModal({ kind: "run" })} onHome={handleHome} />
       <main className="min-h-0 flex-1">
         {chat.shown ? chat.page(leftPanel, <RunsRail runs={runs} />) : (
         <Workbench

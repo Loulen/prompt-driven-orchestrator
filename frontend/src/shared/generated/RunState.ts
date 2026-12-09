@@ -6,6 +6,7 @@ import type { CostStat } from "./CostStat";
 import type { EdgeInfo } from "./EdgeInfo";
 import type { EndNodeInfo } from "./EndNodeInfo";
 import type { ForEachStateInfo } from "./ForEachStateInfo";
+import type { LastResume } from "./LastResume";
 import type { LocStat } from "./LocStat";
 import type { LoopCost } from "./LoopCost";
 import type { LoopStateInfo } from "./LoopStateInfo";
@@ -22,6 +23,7 @@ import type { SandboxMode } from "./SandboxMode";
 import type { SandboxPrepState } from "./SandboxPrepState";
 import type { SandboxProfileImage } from "./SandboxProfileImage";
 import type { ScopedProvisioningRules } from "./ScopedProvisioningRules";
+import type { SetAside } from "./SetAside";
 import type { SkillRef } from "./SkillRef";
 import type { SourceFetchError } from "./SourceFetchError";
 import type { StartNodeInfo } from "./StartNodeInfo";
@@ -441,4 +443,14 @@ preparation?: RunPreparation,
  * stopped while it was prepared. Boxed: the state of a Run travels by
  * value through deep futures, and a rare field should not weigh on it.
  */
-preparation_failure?: PreparationFailure, };
+preparation_failure?: PreparationFailure, 
+/**
+ * A Run **mis de côté** (ADR-0133): its sessions stopped, its place
+ * given back, until its Reprise is done. Absent for any other Run.
+ */
+set_aside?: SetAside, 
+/**
+ * Its last Reprise after it was set aside: where from, where to, how
+ * long. Absent for a Run never resumed.
+ */
+last_resume?: LastResume, };

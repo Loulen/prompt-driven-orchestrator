@@ -419,8 +419,9 @@
   }
   .d-field__ctl {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--g-3);
+    gap: 2px var(--g-3);
     min-width: 0;
     min-height: var(--h-control);
   }
@@ -436,6 +437,11 @@
     color: var(--color-st-failed);
     font-size: var(--fs-xs);
     white-space: nowrap;
+  }
+  /* A Field's error goes under its control, not beside it: beside it, it narrows the control. */
+  .d-field__ctl > .d-err {
+    flex: 1 0 100%;
+    white-space: normal;
   }
 
   /* ---------------------------------------------------------------- segmented */
@@ -1431,14 +1437,26 @@
   .d-dlg:focus {
     outline: none;
   }
-  .d-dlg--s {
+  .d-dlg--s,
+  .d-framed--s {
     width: 380px;
   }
-  .d-dlg--m {
+  .d-dlg--m,
+  .d-framed--m {
     width: 500px;
   }
-  .d-dlg--l {
-    width: 680px;
+  /* The reading width (CORE-273): min(1280px, 85 % of the window), up to 90 % of its height. */
+  .d-dlg--l,
+  .d-framed--l {
+    width: min(1280px, calc(85vw / var(--app-zoom, 1)));
+  }
+  .d-dlg--l:not([data-frame-h]):not([data-maximised]),
+  .d-framed--l:not([data-frame-h]):not([data-maximised]) {
+    max-height: min(calc(90dvh / var(--app-zoom, 1)), calc(100dvh / var(--app-zoom, 1) - 64px));
+  }
+  .d-dlg--l:not([data-frame-h]):not([data-maximised]) > .d-frame,
+  .d-framed--l:not([data-frame-h]):not([data-maximised]) > .d-frame {
+    max-height: min(calc(90dvh / var(--app-zoom, 1) - 2px), calc(100dvh / var(--app-zoom, 1) - 66px));
   }
   .d-frame {
     display: flex;
@@ -1507,6 +1525,254 @@
     flex: none;
     align-items: center;
     gap: var(--g-3);
+  }
+  .d-frame__sep {
+    flex: none;
+    width: 1px;
+    height: 16px;
+    background: var(--line);
+  }
+
+  /* --------------------------------------------- cadre de modale (CORE-273) */
+  /* A dialog that is not a native modal <dialog> holds its grips. */
+  .d-framed:not(dialog) {
+    position: relative;
+  }
+  /* A height of its own: the frame fills it, the body scrolls. */
+  .d-framed[data-frame-h] > .d-frame,
+  .d-framed--max > .d-frame {
+    height: 100%;
+    max-height: none;
+  }
+  /* The Modale agrandie: the window, a 16 px margin, as the enlarged terminal. */
+  .d-framed--max {
+    width: calc(100vw / var(--app-zoom, 1) - 32px);
+    height: calc(100dvh / var(--app-zoom, 1) - 32px);
+    max-width: none;
+    max-height: none;
+  }
+  /* The grips: nothing at rest; 8 px (14 px at the corners) over the border,
+     mostly outside, so the body's scrollbar and a text selection stay whole. */
+  .d-framed__grip {
+    position: absolute;
+    z-index: 2;
+    touch-action: none;
+  }
+  .d-framed__grip--n,
+  .d-framed__grip--s {
+    right: 14px;
+    left: 14px;
+    height: 8px;
+    cursor: ns-resize;
+  }
+  .d-framed__grip--n {
+    top: -6px;
+  }
+  .d-framed__grip--s {
+    bottom: -6px;
+  }
+  .d-framed__grip--e,
+  .d-framed__grip--w {
+    top: 14px;
+    bottom: 14px;
+    width: 8px;
+    cursor: ew-resize;
+  }
+  .d-framed__grip--e {
+    right: -6px;
+  }
+  .d-framed__grip--w {
+    left: -6px;
+  }
+  .d-framed__grip--ne,
+  .d-framed__grip--nw,
+  .d-framed__grip--se,
+  .d-framed__grip--sw {
+    width: 14px;
+    height: 14px;
+  }
+  .d-framed__grip--nw {
+    top: -6px;
+    left: -6px;
+    cursor: nwse-resize;
+  }
+  .d-framed__grip--ne {
+    top: -6px;
+    right: -6px;
+    cursor: nesw-resize;
+  }
+  .d-framed__grip--sw {
+    bottom: -6px;
+    left: -6px;
+    cursor: nesw-resize;
+  }
+  .d-framed__grip--se {
+    right: -6px;
+    bottom: -6px;
+    cursor: nwse-resize;
+  }
+  /* On hover (after 150 ms) and while pulled: a 2 px line in the focus ring's colour along the border. */
+  .d-framed__grip::before,
+  .d-framed__grip::after {
+    position: absolute;
+    background: var(--focus-ring);
+    content: "";
+    opacity: 0;
+    transition: opacity 80ms ease 0ms;
+    pointer-events: none;
+  }
+  .d-framed__grip:hover::before,
+  .d-framed__grip:hover::after {
+    opacity: 1;
+    transition-delay: 150ms;
+  }
+  .d-framed__grip[data-active]::before,
+  .d-framed__grip[data-active]::after {
+    opacity: 1;
+    transition-delay: 0ms;
+  }
+  .d-framed__grip--n::after,
+  .d-framed__grip--s::after,
+  .d-framed__grip--nw::before,
+  .d-framed__grip--ne::before,
+  .d-framed__grip--sw::before,
+  .d-framed__grip--se::before {
+    right: 0;
+    left: 0;
+    height: 2px;
+  }
+  .d-framed__grip--e::after,
+  .d-framed__grip--w::after,
+  .d-framed__grip--nw::after,
+  .d-framed__grip--ne::after,
+  .d-framed__grip--sw::after,
+  .d-framed__grip--se::after {
+    top: 0;
+    bottom: 0;
+    width: 2px;
+  }
+  .d-framed__grip--n::after,
+  .d-framed__grip--nw::before,
+  .d-framed__grip--ne::before {
+    top: 5px;
+  }
+  .d-framed__grip--s::after,
+  .d-framed__grip--sw::before,
+  .d-framed__grip--se::before {
+    bottom: 5px;
+  }
+  .d-framed__grip--w::after,
+  .d-framed__grip--nw::after,
+  .d-framed__grip--sw::after {
+    left: 5px;
+  }
+  .d-framed__grip--e::after,
+  .d-framed__grip--ne::after,
+  .d-framed__grip--se::after {
+    right: 5px;
+  }
+  .d-framed__grip--nw::before,
+  .d-framed__grip--sw::before {
+    left: 5px;
+  }
+  .d-framed__grip--ne::before,
+  .d-framed__grip--se::before {
+    right: 5px;
+  }
+  .d-framed__grip--nw::after,
+  .d-framed__grip--ne::after {
+    top: 5px;
+  }
+  .d-framed__grip--sw::after,
+  .d-framed__grip--se::after {
+    bottom: 5px;
+  }
+  /* While a grip is pulled: its cursor on the whole page, no text selection. */
+  html[data-d-resizing],
+  html[data-d-resizing] * {
+    cursor: var(--d-resize-cursor) !important;
+    user-select: none !important;
+  }
+  /* The size readout while a grip is pulled: L × H, bottom centre. */
+  .d-framed__size {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    z-index: 3;
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-ui);
+    background: var(--surface-1);
+    color: var(--text);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+  /* The Zoom de modale: − % + inline, or the % chip alone. */
+  .d-zoom {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--g-1);
+  }
+  .d-zoompct {
+    flex: none;
+    min-width: 38px;
+    height: var(--h-control-sm);
+    padding: 0 var(--g-2);
+    border: 0;
+    border-radius: var(--radius-ui);
+    background: var(--active);
+    color: var(--text);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .d-zoompct[data-off] {
+    background: transparent;
+    color: var(--text-2);
+  }
+  .d-zoompct:hover,
+  .d-zoompct[aria-expanded="true"] {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .d-zoompct:not([data-off]):hover {
+    background: var(--active);
+  }
+  /* Its popover, laid out as the Zoom du terminal. */
+  .d-zoompanel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-2);
+    min-width: 0;
+    padding: var(--g-2) var(--g-3);
+  }
+  .d-zoompanel__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--g-3);
+    min-width: 0;
+  }
+  .d-zoompanel__title {
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+  }
+  .d-zoompanel__hint {
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .d-zoompanel__row {
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
   }
   .d-confirm {
     display: flex;

@@ -26,6 +26,8 @@ export interface WsMessage {
     | "project_changed"
     /** A harness's model catalogue was probed again (« Refresh models »). */
     | "harness_catalogue_changed"
+    /** An extension was installed, removed, failed or restarted. */
+    | "extensions_changed"
     /** The instance settings were written (UI, CLI or another browser). */
     | "instance_settings_changed"
     | "pipeline_validation_changed"

@@ -24,6 +24,7 @@ export default function PaletteConfirmDialog({ confirm, settle }: { confirm: Pal
   }
   return (
     <ConfirmDialog
+      frameKey="palette-confirm"
       title={confirm.title}
       consequence={confirm.consequence}
       target={confirm.target}

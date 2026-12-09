@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Actor;
 
@@ -11,7 +11,7 @@ pub const EXIT_NO_CLI: u8 = 127;
 
 /// What an extension says about its command line, `pdo ext <id> <args…>`: the
 /// one line `pdo ext` shows next to its id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CliSpec {
     pub summary: String,

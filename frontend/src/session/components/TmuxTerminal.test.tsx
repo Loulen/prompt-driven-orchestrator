@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DEFAULT_UI_SCALE, setUiScale } from "../../lib/uiScale";
+import { armTerminalFocus, resetTerminalFocusIntent } from "../model/terminalFocusIntent";
 import { setTheme } from "../../hooks/useTheme";
 
 globalThis.ResizeObserver = class {
@@ -122,6 +123,7 @@ const { mockTerminalCalls, mockTerminalInstances, proposeDimensionsImpl } = vi.h
 
 interface MockTerminal {
   loadAddon: ReturnType<typeof vi.fn>;
+  focus: ReturnType<typeof vi.fn>;
   open: ReturnType<typeof vi.fn>;
   write: ReturnType<typeof vi.fn>;
   onData: ReturnType<typeof vi.fn>;
@@ -158,6 +160,7 @@ vi.mock("@xterm/xterm", () => ({
     const selectionListeners: (() => void)[] = [];
     const instance: MockTerminal = {
       loadAddon: vi.fn(),
+      focus: vi.fn(),
       open: vi.fn((el: HTMLElement) => {
         const cs = getComputedStyle(el);
         instance.typographyAtOpen = {
@@ -260,6 +263,16 @@ describe("TmuxTerminal", () => {
 
   afterEach(() => {
     wsInstances.forEach((ws) => ws.close());
+  });
+
+  it("CORE-494: takes the keyboard when a mouse click armed the focus, once", () => {
+    resetTerminalFocusIntent();
+    armTerminalFocus(null);
+    const { unmount } = render(<TmuxTerminal session="pdo-mgr-run1" />);
+    expect(mockTerminalInstances[0].focus).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<TmuxTerminal session="pdo-mgr-run1" />);
+    expect(mockTerminalInstances[1].focus).not.toHaveBeenCalled();
   });
 
   it("renders terminal container and toolbar", () => {
@@ -982,6 +995,35 @@ describe("TmuxTerminal", () => {
       expect(await screen.findByText("snapshot · session reaped")).toBeInTheDocument();
       // Attaching an OS terminal to a reaped session can only fail.
       expect(screen.queryByTestId("term-detach")).toBeNull();
+    });
+
+    // ADR-0133: a node set aside still reads `awaiting_user`, its session stopped all the same.
+    it("reads the last screen of a node set aside, says why, and puts its footer under it", async () => {
+      frozenPane("❯ ");
+      render(
+        <TmuxTerminal
+          session="pdo-run-1-cop-iter-1"
+          status="awaiting_user"
+          paneSource={paneSource}
+          held={{ as: "set aside", footer: <div data-testid="held-foot">Read-only</div> }}
+        />,
+      );
+      expect(await screen.findByText("snapshot · set aside")).toBeInTheDocument();
+      expect(fetchPaneMock).toHaveBeenCalledWith("run-1", "cop", 1);
+      expect(wsInstances).toHaveLength(0);
+      expect(screen.getByTestId("held-foot")).toBeInTheDocument();
+      expect(screen.queryByTestId("term-detach")).toBeNull();
+    });
+
+    it("attaches again once the node set aside is resumed", async () => {
+      frozenPane("❯ ");
+      const { rerender } = render(
+        <TmuxTerminal session="pdo-run-1-cop-iter-1" status="awaiting_user" paneSource={paneSource} held={{ as: "set aside" }} />,
+      );
+      expect(await screen.findByText("snapshot · set aside")).toBeInTheDocument();
+      rerender(<TmuxTerminal session="pdo-run-1-cop-iter-1" status="awaiting_user" paneSource={paneSource} held={null} />);
+      await waitFor(() => expect(wsInstances).toHaveLength(1));
+      expect(screen.queryByText("snapshot · set aside")).toBeNull();
     });
 
     it("says so plainly when no pane was kept", async () => {

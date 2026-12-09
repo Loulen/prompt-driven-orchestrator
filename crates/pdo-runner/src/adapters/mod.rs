@@ -8,6 +8,7 @@ pub mod embedded;
 pub mod files;
 pub mod in_memory_transport;
 pub mod remote;
+pub mod resume_point;
 pub mod routed_tmux;
 pub mod runner_mode;
 pub mod transcript_files;

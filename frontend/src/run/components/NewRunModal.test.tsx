@@ -15,6 +15,7 @@ import { useEffect } from "react";
 import { resetExtensions, setBundleLoader } from "../../shared/extensions/store";
 import { hostReactMajor } from "../../shared/extensions/shared";
 import type { RunNewContext, SectionProps } from "../../shared/extensions/contract";
+import { MODAL_FRAME_STORAGE_PREFIX, resetModalFrameMemory } from "../../shared/ui/kit/modalFrameMemory";
 
 // #571: a branch is `{name, kind}`. Terse constructors for fixtures.
 const local = (name: string): BranchRef => ({ upstream: null, ahead: null, behind: null, last_commit_at: null, last_commit_subject: null, head: false, name, kind: "local" });
@@ -4192,5 +4193,29 @@ describe("NewRunModal — the dialog", () => {
     await waitFor(() =>
       expect(screen.getByTestId("new-run-summary")).toHaveTextContent(/^4 nodes · .+ · shop-api@main$/),
     );
+  });
+});
+
+/** CORE-418: New Run wears the cadre de modale, with a memory of its own. */
+describe("NewRunModal — cadre de modale", () => {
+  afterEach(() => {
+    localStorage.clear();
+    resetModalFrameMemory();
+  });
+
+  it("carries the grips, Expand and the Zoom de modale, remembered apart from the artifact modal", () => {
+    localStorage.setItem(`${MODAL_FRAME_STORAGE_PREFIX}artifact`, JSON.stringify({ maximised: true, zoom: 150 }));
+    const { unmount } = renderModal();
+    const dialog = screen.getByTestId("new-run-modal");
+    expect(dialog).toHaveClass("d-framed", "d-framed--l");
+    expect(dialog.querySelectorAll("[data-grip]")).toHaveLength(8);
+    expect(screen.getByTestId("modal-expand")).toHaveAttribute("aria-pressed", "false");
+    const body = () => screen.getByTestId("new-run-modal").querySelector<HTMLElement>(".d-frame__body")!;
+    expect(body().style.getPropertyValue("zoom")).toBe("");
+    fireEvent.keyDown(body(), { key: "=", ctrlKey: true });
+    expect(body().style.getPropertyValue("zoom")).toBe("1.1");
+    unmount();
+    renderModal();
+    expect(body().style.getPropertyValue("zoom")).toBe("1.1");
   });
 });

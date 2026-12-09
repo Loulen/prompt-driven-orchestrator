@@ -58,7 +58,7 @@ skill** (no `develop`, `integration/*` → `main`, ticket gate = `make gate`; `m
 PDO's Project extension (`pm`, `pdo ext pm`, the `pm` skill): Tâches for human consideration of the Backlog `CORE`; raw items enter `Needs triage`; a batch of items becomes one story, the maintainer names it in the prompt. See `docs/agents/business-backlog.md`.
 
 ### Technical backlog (issue tracker)
-Same Backlog `CORE`, agent working tasks (assigned to `agent:agent`); the spec is a sub-page of the story; extension-only work goes to the `PM` / `IAM` Backlogs (`Loulen/pdo-extensions`). GitHub issues are for outside reports only (entry: the « Report a bug » window); never `gh issue create`. See `docs/agents/issue-tracker.md`.
+Same Backlog `CORE`, agent working tasks (assigned to `agent:agent`); the spec is a sub-page of the story; extension-only work goes to the `PM` / `IAM` Backlogs (the Distribution's repository, `Loulen/acogni-driver`; `Loulen/pdo-extensions` is the public repository of the open source extensions). GitHub issues are for outside reports only (entry: the « Report a bug » window); never `gh issue create`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 Internal: the CORE board (entry `Needs triage`; `Full auto` is set by humans only) and the Property `assigned` (`agent:agent` for agent working tasks). GitHub labels only on external issues. See `docs/agents/triage-labels.md`.

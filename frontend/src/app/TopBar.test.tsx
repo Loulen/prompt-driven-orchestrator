@@ -136,6 +136,16 @@ describe("the top bar", () => {
     expect(await tooltipOf(toggle)).toBe("Dark mode on");
   });
 
+  it("orders the core's icons: New run, Stats, Dark mode, Settings, then the account (CORE-373)", () => {
+    renderBar();
+    const order = ["topbar-new-run", "open-stats", "dark-mode-toggle", "open-settings"].map((id) =>
+      screen.getByTestId(id),
+    );
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+  });
+
   it("puts the extensions' topbar/end icons before the core's, one tooltip each", async () => {
     serve([withPage("one", "Docs"), withPage("two", "Reports"), withPage("three", "Deployments")]);
     renderBar();

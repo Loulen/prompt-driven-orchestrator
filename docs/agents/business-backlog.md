@@ -20,7 +20,8 @@ tells them apart (`agent:agent` for an agent working task, see `docs/agents/tria
   `pdo ext pm help` answers `unrecognized subcommand 'ext'`, call the Distribution's binary by
   its full path.
 - **Backlog**: **`CORE`** (name `core`), for this repo `Loulen/prompt-driven-orchestrator`. The extensions' Backlogs
-  (`PM`, `IAM`) belong to `Loulen/pdo-extensions` (see its own `docs/agents/`).
+  (`PM`, `IAM`) belong to the Distribution's repository, `Loulen/acogni-driver` (see its own
+  `docs/agents/`).
 - **GitHub Issues**: reserved for reports from people outside Ippon (see
   `docs/agents/issue-tracker.md` › External reports). No internal item goes there.
 

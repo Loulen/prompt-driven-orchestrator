@@ -14,26 +14,36 @@ use crate::application::paths::effective_repo_root;
 use crate::domain::projection;
 use crate::Runs;
 
+/// Where a relaunch moved a Run whose Runner was lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// How people read the lost Runner.
+    pub from: String,
+    /// The Point de reprise its worktree was restored from there (ADR-0133).
+    pub resume_point: Option<String>,
+}
+
 impl Runs {
     /// Before a node of `run_id` is started again: when the Runner the Run is
     /// on was lost since its last Affectation, ask for a new one (with
     /// `relaunch_of`), reset the mirror to the last commit the lost Runner
     /// pushed, clone the Run on the new Runner (or keep the mirror as the
-    /// embedded Runner's worktree), and record it. `Ok` with nothing done
-    /// otherwise; `Err` says why the Run cannot be moved.
+    /// embedded Runner's worktree), restore there the Point de reprise of its
+    /// worktree when it is newer (ADR-0133), and record it. `Ok(None)` with
+    /// nothing done otherwise; `Err` says why the Run cannot be moved.
     pub async fn relaunch_elsewhere(
         &self,
         run_id: &str,
         actor: Option<&Actor>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<Moved>, String> {
         let events = load_events(self, run_id)
             .await
             .map_err(|e| format!("{e:#}"))?;
         let Some(lost) = runner_lost_since_assignment(&events) else {
-            return Ok(());
+            return Ok(None);
         };
         let Some(state) = projection::project(&events) else {
-            return Ok(());
+            return Ok(None);
         };
         let repo = effective_repo_root(self, &state);
         let runners = self.runners().clone();
@@ -65,7 +75,7 @@ impl Runs {
         // relaunch asks again.
         let affectation = match runners.assign(&request, &repo) {
             Placed::On(affectation) => affectation,
-            Placed::Waits => {
+            Placed::Waits(_) => {
                 runners.record(run_id, Some(lost_id.clone()));
                 return Err("no Runner that can carry the Run has a free place: \
                             relaunch it once one has"
@@ -108,6 +118,17 @@ impl Runs {
                 .map_err(|e| forget(e.to_string()))?
                 .map_err(|e| forget(format!("the Runner `{new}` could not take the Run: {e:#}")))?;
         }
+        // ADR-0133: what the nodes of the Run's worktree left at their last
+        // turn end, when it is newer than the last commit delivered.
+        let resume_point = if affectation.runner.is_some() {
+            crate::application::resume_point::restore_run_worktree(self, &state).await
+        } else {
+            None
+        };
+        let moved = Moved {
+            from: runners.name_of(&lost_id),
+            resume_point,
+        };
         info!(
             "run {run_id}: relaunched from lost Runner `{lost}` onto {}",
             affectation
@@ -127,6 +148,6 @@ impl Runs {
             Some(&lost_id),
         )
         .await;
-        Ok(())
+        Ok(Some(moved))
     }
 }

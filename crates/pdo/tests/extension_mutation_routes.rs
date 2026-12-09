@@ -309,6 +309,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
         ),
         call(
             "POST",
+            "/runs/{run_id}/set-aside",
+            format!("/runs/{RUN}/set-aside"),
+            Some(json!({})),
+        ),
+        call(
+            "POST",
             "/runs/{run_id}/manager/start",
             format!("/runs/{RUN}/manager/start"),
             None,

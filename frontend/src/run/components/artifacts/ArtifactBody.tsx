@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import Markdown from "react-markdown";
 import { REMARK_PLUGINS } from "../../../shared/markdown/plugins";
 import type { Components } from "react-markdown";
@@ -31,6 +31,7 @@ export default function ArtifactBody({
   banner,
   markdownComponents,
   onZoom,
+  style,
 }: {
   runId: string;
   portName: string;
@@ -50,10 +51,12 @@ export default function ArtifactBody({
   banner?: ReactNode;
   markdownComponents: Components;
   onZoom: (images: string[], index: number) => void;
+  /** The cadre de modale's Zoom de modale: on the body only (CORE-418). */
+  style?: CSSProperties;
 }) {
   const frontmatter = file?.frontmatter;
   return (
-    <div className="art__body">
+    <div className="art__body" style={style}>
       {filePreview && filePreview !== "text" ? (
         filesLoading ? (
           <span className="art__state">

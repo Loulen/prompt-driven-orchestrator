@@ -376,8 +376,10 @@ test("zooms a mermaid block in place: wheel scrolls, Ctrl + wheel zooms, drag pa
   const fitted = await zoomOf();
   expect(fitted).toBeLessThan(1);
 
-  // The bar shows on hover.
+  // The bar shows on hover. The modal opens at the reading width: the pointer left
+  // where the port row was clicked may sit over the diagram, so move it off first.
   const bar = block.getByRole("toolbar", { name: "Diagram zoom" });
+  await page.mouse.move(1, 1);
   await expect(bar).toHaveCSS("opacity", "0");
   await stage.hover();
   await expect(bar).toHaveCSS("opacity", "1");

@@ -25,7 +25,7 @@ use crate::domain::run_activity::ActivitySpan;
 use crate::domain::run_list_query::{archived_order_key, ArchivedScope, RunListQuery};
 use crate::domain::run_root;
 use crate::domain::run_summary::NodeProgress;
-use crate::domain::state::{PreparationFailure, RunPreparation, RunStatus};
+use crate::domain::state::{PreparationFailure, RunPreparation, RunStatus, SetAside};
 use crate::Runs;
 
 #[derive(Serialize, TS)]
@@ -167,6 +167,11 @@ pub struct RunListEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub queue_rank: Option<u32>,
+    /// A Run set aside (ADR-0133): where its Reprise stands, with its place
+    /// among the Runs that wait for a Runner to resume. Absent for any other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub set_aside: Option<Box<SetAside>>,
 }
 
 /// The header of `GET /runs` that gives how many Runs the query keeps, before
@@ -218,6 +223,7 @@ impl Runs {
         child_awaiting::overlay(&mut summaries);
         // API 0.46: the queue of the waiting Runs, over every Run.
         let mut ranks = crate::application::run_queue::queue_ranks(&summaries);
+        let mut resume_ranks = crate::application::set_aside::resume_ranks(&summaries);
         // Over every Run, before the reads the Actor may not see are dropped.
         let mut roots = run_root::root_run_ids(
             summaries
@@ -273,7 +279,12 @@ impl Runs {
                     Some((name, status)) => (name, Some(status)),
                     None => (None, None),
                 };
+                let mut set_aside = summary.set_aside.filter(|_| summary.status.is_live());
+                if let Some(aside) = set_aside.as_mut() {
+                    aside.queue_rank = resume_ranks.remove(&summary.run_id);
+                }
                 RunListEntry {
+                    set_aside,
                     queue_rank: ranks.remove(&summary.run_id),
                     run_id: summary.run_id,
                     pipeline_name: summary.pipeline_name,

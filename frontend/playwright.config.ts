@@ -126,6 +126,8 @@ export default defineConfig({
       // Same for the boot version check: the vanilla channel asks the public
       // repository's releases, and this daemon shares the real home's cache.
       PDO_UPDATE_CHECK: "off",
+      // And for the Sources par défaut: the suite reads no Source it did not add.
+      PDO_EXTENSION_DEFAULT_SOURCES: "off",
       PDO_TMUX_CMD_OVERRIDE:
         'case "$PDO_NODE_ID" in ' +
         "scroller) " +

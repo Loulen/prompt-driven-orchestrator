@@ -13,6 +13,7 @@ use pdo_skill::domain::selection::SkillRef;
 use pdo_workspace::domain::branches::FetchError;
 
 use crate::domain::fire_decision::GuardResult;
+use crate::domain::fire_outcome::OutcomeFilter;
 use crate::domain::trigger::{FireRecord, NewTrigger, Trigger, TriggerFire, UpdateTrigger};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -54,8 +55,13 @@ pub trait TriggerRepository: Send + Sync {
     ) -> BoxFuture<'a, Stored<()>>;
     /// Record a fire of `id` and roll its outcome up onto the Trigger.
     fn record_fire<'a>(&'a self, id: &'a str, record: &'a FireRecord) -> BoxFuture<'a, Stored<()>>;
-    /// The recent fires of `id`, newest first.
-    fn fires<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Stored<Vec<TriggerFire>>>;
+    /// The recent fires of `id` the filter keeps, newest first; the cap on
+    /// how many applies after the filter.
+    fn fires<'a>(
+        &'a self,
+        id: &'a str,
+        filter: &'a OutcomeFilter,
+    ) -> BoxFuture<'a, Stored<Vec<TriggerFire>>>;
 }
 
 /// Runs a guard command: `sh -c`, in `cwd`, with `env` added to its
@@ -152,12 +158,37 @@ pub struct RunFromTrigger {
     pub source_fetch_error: Option<FetchError>,
 }
 
+/// Why the Run of a fire was not created.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunNotStarted {
+    /// The Runner provider refused it (API 0.46): no Runner can carry it.
+    /// The fire's outcome is then `refused`, else `error`.
+    pub refused: bool,
+    pub reason: String,
+}
+
+impl RunNotStarted {
+    pub fn error(reason: impl Into<String>) -> Self {
+        Self {
+            refused: false,
+            reason: reason.into(),
+        }
+    }
+
+    pub fn refused(reason: impl Into<String>) -> Self {
+        Self {
+            refused: true,
+            reason: reason.into(),
+        }
+    }
+}
+
 /// The Runs a Trigger produces (the run context).
 pub trait TriggerRuns: Send + Sync {
     /// How many of the Trigger's *own* Runs are still live.
     fn live_count<'a>(&'a self, trigger_id: &'a str) -> BoxFuture<'a, usize>;
-    /// Create and start the Run: its id, or the reason it was refused.
-    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, String>>;
+    /// Create and start the Run: its id, or why it was not created.
+    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, RunNotStarted>>;
 }
 
 /// The out-of-Run audit journal (the platform context), best-effort.

@@ -15,6 +15,7 @@ import { useEffect } from "react";
 import { resetExtensions, setBundleLoader } from "../../shared/extensions/store";
 import { hostReactMajor } from "../../shared/extensions/shared";
 import type { RunNewContext, SectionProps } from "../../shared/extensions/contract";
+import { MODAL_FRAME_STORAGE_PREFIX, resetModalFrameMemory } from "../../shared/ui/kit/modalFrameMemory";
 
 // #571: a branch is `{name, kind}`. Terse constructors for fixtures.
 const local = (name: string): BranchRef => ({ upstream: null, ahead: null, behind: null, last_commit_at: null, last_commit_subject: null, head: false, name, kind: "local" });
@@ -594,6 +595,43 @@ describe("NewRunModal — pipeline filter", () => {
         expect.objectContaining({ pipeline_id: "review-loop" }),
       ),
     );
+  });
+
+  it("closes as soon as the Run is answered at its Affectation, its Runner still preparing it (CORE-442)", async () => {
+    vi.mocked(fetchPipelines).mockResolvedValue(threePipelines);
+    vi.mocked(createRun).mockResolvedValueOnce({
+      run_id: "prepared-run",
+      preparation: { runner: "8f1c", runner_name: "box-1", phase: "cloning" },
+    } as Awaited<ReturnType<typeof createRun>>);
+    const onClose = vi.fn();
+    const onCreated = vi.fn();
+    render(<NewRunModal open={true} onClose={onClose} onCreated={onCreated} />);
+    await enterValidRepo();
+    fireEvent.change(screen.getByPlaceholderText(/free-text prompt/i), { target: { value: "do the thing" } });
+
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("button", { name: /^run/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onCreated).toHaveBeenCalledWith("prepared-run");
+  });
+
+  it("« Start again » opens on the Run's pipeline, chosen, with its repository and prompt (CORE-442)", async () => {
+    vi.mocked(fetchPipelines).mockResolvedValue(threePipelines);
+    render(
+      <NewRunModal
+        open={true}
+        onClose={noop}
+        onCreated={noop}
+        openIntent={{
+          kind: "run",
+          prefill: { repositories: ["/home/user/project"], input: "do it again" },
+          pipelineId: "review-loop",
+        }}
+      />,
+    );
+    await waitFor(() => expect(selectedPipeline()).toContain("review-loop"));
+    expect(screen.getByPlaceholderText(/free-text prompt/i)).toHaveValue("do it again");
   });
 
   it("disables the trigger, rather than opening an empty menu, before a repo is chosen", () => {
@@ -3394,6 +3432,28 @@ describe("NewRunModal — the target repo is required at the boundary (#470)", (
       expect(screen.getByTestId("launch-error")).toHaveTextContent(/target_repo is required/i);
     });
   });
+
+  it("says a refused Run whole right above Run, outside the scrolling body (API 0.46)", async () => {
+    vi.mocked(fetchPipelines).mockResolvedValue([
+      makePipeline({ id: "p1", name: "Auditor", scope: legacyScope("repo"), prompt_required: false }),
+    ]);
+    const sentence = "The Run is refused: every Runner is full. Ask an Administrator to add one.";
+    vi.mocked(createRun).mockRejectedValueOnce(new Error(sentence));
+
+    renderModal();
+    await enterValidRepo();
+    await waitFor(() => expect(selectedPipeline()).toBe("Auditor"));
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getByTestId("launch-button")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("launch-button"));
+
+    const alert = await screen.findByTestId("launch-error");
+    expect(alert).toHaveTextContent(sentence);
+    expect(alert.closest(".d-frame__body")).toBeNull();
+    const slot = alert.closest(".d-frame__alert");
+    expect(slot).not.toBeNull();
+    expect(slot!.nextElementSibling).toBe(document.querySelector(".d-frame__foot"));
+  });
 });
 
 // #465 (ADR-0042): multi-repo create. The primary stays `target_repo`; each added
@@ -4133,5 +4193,29 @@ describe("NewRunModal — the dialog", () => {
     await waitFor(() =>
       expect(screen.getByTestId("new-run-summary")).toHaveTextContent(/^4 nodes · .+ · shop-api@main$/),
     );
+  });
+});
+
+/** CORE-418: New Run wears the cadre de modale, with a memory of its own. */
+describe("NewRunModal — cadre de modale", () => {
+  afterEach(() => {
+    localStorage.clear();
+    resetModalFrameMemory();
+  });
+
+  it("carries the grips, Expand and the Zoom de modale, remembered apart from the artifact modal", () => {
+    localStorage.setItem(`${MODAL_FRAME_STORAGE_PREFIX}artifact`, JSON.stringify({ maximised: true, zoom: 150 }));
+    const { unmount } = renderModal();
+    const dialog = screen.getByTestId("new-run-modal");
+    expect(dialog).toHaveClass("d-framed", "d-framed--l");
+    expect(dialog.querySelectorAll("[data-grip]")).toHaveLength(8);
+    expect(screen.getByTestId("modal-expand")).toHaveAttribute("aria-pressed", "false");
+    const body = () => screen.getByTestId("new-run-modal").querySelector<HTMLElement>(".d-frame__body")!;
+    expect(body().style.getPropertyValue("zoom")).toBe("");
+    fireEvent.keyDown(body(), { key: "=", ctrlKey: true });
+    expect(body().style.getPropertyValue("zoom")).toBe("1.1");
+    unmount();
+    renderModal();
+    expect(body().style.getPropertyValue("zoom")).toBe("1.1");
   });
 });

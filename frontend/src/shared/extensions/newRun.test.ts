@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commandHost } from "./commands";
-import { cleanPrefill, openNewRun, registerNewRunOpener } from "./newRun";
+import { cleanPrefill, openNewRun, openNewRunAgain, registerNewRunOpener } from "./newRun";
 import { extensionUiModule } from "./uiModule";
 
 let unregister: (() => void) | null = null;
@@ -49,6 +49,14 @@ describe("openNewRun", () => {
     openNewRun({});
     expect(opened).toHaveBeenNthCalledWith(1, undefined);
     expect(opened).toHaveBeenNthCalledWith(2, undefined);
+  });
+
+  it("« Start again » (CORE-442) hands the prefill and the Run's Pipeline, never undefined", () => {
+    const opened = listen();
+    expect(openNewRunAgain({ project: "p1", input: "A prompt" }, "pipe-1")).toBe(true);
+    expect(opened).toHaveBeenCalledWith({ project: "p1", input: "A prompt" }, "pipe-1");
+    openNewRunAgain({}, null);
+    expect(opened).toHaveBeenLastCalledWith({}, undefined);
   });
 
   it("answers what the app shell answers: false while New Run is open", () => {

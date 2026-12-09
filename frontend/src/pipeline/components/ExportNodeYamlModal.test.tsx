@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import ExportNodeYamlModal from "./ExportNodeYamlModal";
 import type { EditorNodeDef } from "../model/pipeline";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
 function node(overrides: Partial<EditorNodeDef> = {}): EditorNodeDef {
   return {
@@ -64,5 +65,16 @@ describe("ExportNodeYamlModal (#345)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("opens at the reading width with the gestures", () => {
+    render(<ExportNodeYamlModal node={node()} prompt="Hello." onClose={() => {}} />);
+    const dialog = screen.getByTestId("export-node-modal");
+    expectModalFrame(dialog, "l");
+    expectRememberedAs(dialog, "export-node-yaml");
   });
 });

@@ -42,8 +42,8 @@ Features validated while crossing the tour:
 - **Preparation and tidy-up** (#911, ADR-0071 §4): *Overview* prepares the `tutorial-overview`
   pipeline (two `script` nodes), an example Trigger whose guard always refuses, and a Run it waits
   for until `completed` — then removes the example Trigger when the tour ends.
-- **Archiving a Run** (#911): the tour's Run is archived by the real gesture; its row shows the
-  archive icon and its outputs stay readable.
+- **Archiving a Run** (#911): the tour's Run is archived by the real gesture; its row moves to
+  the Archived section and its outputs stay readable.
 - **Identité de tour** (ADR-0071 §5): this browser draws a four-character identity once
   (`[0-9a-z]`), and every object a tour prepares or has you paste carries it as a suffix — written
   `<id>` below.
@@ -87,7 +87,7 @@ Features validated while crossing the tour:
    **status icon** (the card explains the shapes and draws four Status icons: a check, a turning
    circle, a question mark, a cross; no colour is named; its footer says « Hover the status icon of
    your Run », and hovering it moves on), read *Each Run has its worktree*, **archive** the Run
-   (its row's ⋯ › Cleanup, then confirm; the row shows the archive icon), open **Triggers** (the example Trigger is listed) and **Pipelines**
+   (its row's ⋯ › Cleanup, then confirm; the row moves to the Archived section), open **Triggers** (the example Trigger is listed) and **Pipelines**
    (`tutorial-overview` is listed, without a reload), then Settings and Stats, lit but not opened.
    The gestures advance on the observed state — and stop for `Next` when the card has something new
    to say; the rest take `Next`. There is no `Previous` on the first card. **On *The left panel*,

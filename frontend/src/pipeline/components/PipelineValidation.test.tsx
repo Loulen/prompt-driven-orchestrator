@@ -17,6 +17,7 @@ import type { OpenPipeline } from "../store/editState";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
 import type { PipelineValidation } from "../../shared/generated/PipelineValidation";
 import type { Project } from "../../workspace/model/project";
+import { expectModalFrame, expectRememberedAs, forgetModalFrames } from "../../test/modalFrame";
 
 vi.mock("../api/pipelines", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/pipelines")>()),
@@ -369,5 +370,16 @@ describe("a row of the Pipelines tab", () => {
     expect(actions).toContainElement(screen.getByTestId("library-duplicate-button"));
     expect(actions).not.toContainElement(indicator);
     expect(screen.getByTestId("library-row-name").parentElement).toContainElement(indicator);
+  });
+});
+
+describe("the cadre de modale (CORE-419)", () => {
+  forgetModalFrames();
+
+  it("keeps its compact width, with the gestures", () => {
+    renderModal();
+    const dialog = screen.getByTestId("validate-pipeline-modal");
+    expectModalFrame(dialog, "s");
+    expectRememberedAs(dialog, "validate-pipeline");
   });
 });

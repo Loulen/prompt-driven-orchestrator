@@ -26,6 +26,8 @@ const RUN_ICONS: Record<RunStatus | "stalled", string> = {
   skipped: "lucide-circle-arrow-right",
   halted: "lucide-circle-stop",
   paused: "lucide-circle-pause",
+  waiting_for_runner: "lucide-hourglass",
+  preparing: "lucide-circle",
   archived: "lucide-archive",
   stalled: "lucide-hourglass",
 };

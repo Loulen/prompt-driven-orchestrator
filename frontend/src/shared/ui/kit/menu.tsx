@@ -6,6 +6,7 @@ import * as React from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { AnchoredPanel, FOCUSABLE, Floating } from "./layer";
 import { TooltipLayer } from "./tip";
+import { markFocusGivenBack } from "./focusGivenBack";
 import { MenuReasons, type MenuReasonsAt } from "./menuReasons";
 import { isItem, menuReasons } from "./menuEntries";
 import { cx } from "./util";
@@ -28,7 +29,7 @@ export interface PopoverProps {
 
 /**
  * A non-modal panel under its trigger. Opening focuses the first control in
- * it; Escape, a click outside, a scroll or a resize close it; Escape returns
+ * it, without its tooltip (a focus given by code); Escape, a click outside, a scroll or a resize close it; Escape returns
  * the focus to the trigger.
  */
 export function Popover({ trigger, children, label, align = "start", className }: PopoverProps) {
@@ -43,9 +44,12 @@ export function Popover({ trigger, children, label, align = "start", className }
   }, [id]);
   React.useEffect(() => {
     if (!open) return;
-    const t = requestAnimationFrame(() =>
-      document.getElementById(id)?.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true }),
-    );
+    const t = requestAnimationFrame(() => {
+      const first = document.getElementById(id)?.querySelector<HTMLElement>(FOCUSABLE);
+      // A focus moved by code: the control's tooltip stays shut (FP of CORE-417).
+      markFocusGivenBack(first);
+      first?.focus({ preventScroll: true });
+    });
     return () => cancelAnimationFrame(t);
   }, [open, id]);
   return (
@@ -89,7 +93,8 @@ export interface MenuItem {
    * tooltip of the entry instead. Implies `disabled`.
    */
   disabledReason?: string;
-  onSelect?: () => void;
+  /** `click` is the click that picked it: `detail` tells a mouse (> 0) from Enter / Space (0). */
+  onSelect?: (click?: React.MouseEvent<HTMLButtonElement>) => void;
   submenu?: MenuEntry[];
 }
 
@@ -110,7 +115,7 @@ function MenuList({
 }: {
   entries: MenuEntry[];
   label: string;
-  onPick: (item: MenuItem) => void;
+  onPick: (item: MenuItem, click?: React.MouseEvent<HTMLButtonElement>) => void;
   openSub: number | null;
   onSubOpen: (index: number | null, row: HTMLElement | null) => void;
   reasons?: MenuReasonsAt;
@@ -150,7 +155,7 @@ function MenuList({
             onClick={(ev) => {
               if (isOff(it)) return;
               if (it.submenu) onSubOpen(subOpen ? null : i, ev.currentTarget);
-              else onPick(it);
+              else onPick(it, ev);
             }}
           >
             <span className="d-pop__mark">
@@ -247,7 +252,7 @@ function SubMenu({
   row: HTMLElement;
   entries: MenuEntry[];
   label: string;
-  onPick: (it: MenuItem) => void;
+  onPick: (it: MenuItem, click?: React.MouseEvent<HTMLButtonElement>) => void;
   onClose: (refocus: boolean) => void;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
@@ -324,10 +329,10 @@ export function Menu({ trigger, entries, label, align = "start", reasons = "foot
     setOpen(false);
     setSub(null);
   }, []);
-  const pick = (it: MenuItem) => {
+  const pick = (it: MenuItem, click?: React.MouseEvent<HTMLButtonElement>) => {
     close();
     focusTrigger();
-    it.onSelect?.();
+    it.onSelect?.(click);
   };
   React.useEffect(() => {
     if (!open) return;

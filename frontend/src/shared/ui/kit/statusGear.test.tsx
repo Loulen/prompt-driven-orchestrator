@@ -24,6 +24,8 @@ const RUN_GLYPHS: Record<RunStatus | "stalled", string> = {
   skipped: "arrow",
   halted: "stop",
   paused: "pause",
+  waiting_for_runner: "hourglass",
+  preparing: "none",
   archived: "archive",
   stalled: "hourglass",
 };

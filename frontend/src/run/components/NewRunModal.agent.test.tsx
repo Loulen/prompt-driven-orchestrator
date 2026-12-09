@@ -3,7 +3,7 @@
  * its own tier: the Projet's profile, then the caller's default (« cheap (your
  * default) »), then the instance — never copied into the Run tier.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import NewRunModal from "./NewRunModal";
@@ -14,6 +14,9 @@ import { useEditStore } from "../../pipeline/store/editStore";
 import type { Project } from "../../workspace/model/project";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
 import { legacyScope } from "../../test/legacy";
+import { resetExtensions, setBundleLoader } from "../../shared/extensions/store";
+import { hostReactMajor } from "../../shared/extensions/shared";
+import type { RunNewContext, SectionProps } from "../../shared/extensions/contract";
 
 vi.mock("../../skill/api/bank", () => ({
   fetchSkillBank: vi.fn().mockResolvedValue({ skills: [], folders: [], root_path: "" }),
@@ -24,6 +27,7 @@ vi.mock("../../settings/api/settings", () => ({
       { id: "default", name: "Default", harness: "claude", created_at: "", updated_at: "" },
       { id: "cheap", name: "cheap", harness: "claude", model: "claude-haiku-5-5", effort: "high", created_at: "", updated_at: "" },
       { id: "all", name: "all_purpose", harness: "claude", model: "opus", effort: "medium", created_at: "", updated_at: "" },
+      { id: "open", name: "open_work", harness: "opencode", created_at: "", updated_at: "" },
     ],
   }),
   fetchPipelines: vi.fn().mockResolvedValue([]),
@@ -184,5 +188,55 @@ describe("New Run › Agent (CORE-381)", () => {
     await openReady();
     await waitFor(() => expect(screen.getByTestId("run-agent-control")).toHaveTextContent("claude"));
     expect(screen.queryByTestId("run-agent-inherited")).toBeNull();
+  });
+});
+
+describe("New Run › Agent, as a run/new section receives it (CORE-431)", () => {
+  type Props = SectionProps<RunNewContext>;
+
+  beforeEach(() => {
+    resetExtensions();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === "/ext"
+          ? new Response(
+              JSON.stringify([
+                {
+                  id: "test",
+                  name: "Test extension",
+                  version: "0.0.0",
+                  ui: {
+                    bundle_url: "/ext/test/ui.js",
+                    react_major: hostReactMajor(),
+                    ui_module_major: null,
+                    contributions: [{ location: "run/new", id: "s", label: "Test", type: "section", component: "Agent" }],
+                    commands: [],
+                    locations: [],
+                  },
+                },
+              ]),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            )
+          : new Response("not found", { status: 404 }),
+      ),
+    );
+    setBundleLoader(async () => ({
+      Agent: ({ context }: Props) => <p data-testid="section-agent">agent {context.agent ?? "unknown"}</p>,
+    }));
+  });
+
+  afterEach(() => {
+    resetExtensions();
+    vi.unstubAllGlobals();
+  });
+
+  it("receives the inherited harness, then the one the field Agent names, without reopening", async () => {
+    await openReady();
+    const section = await screen.findByTestId("section-agent");
+    await waitFor(() => expect(section).toHaveTextContent("agent claude"));
+    await userEvent.click(screen.getByTestId("run-agent-control"));
+    await userEvent.click(screen.getByText("open_work"));
+    await waitFor(() => expect(screen.getByTestId("section-agent")).toHaveTextContent("agent opencode"));
   });
 });

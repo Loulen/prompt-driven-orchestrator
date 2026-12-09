@@ -192,6 +192,36 @@ async fn a_trigger_is_created_fired_paused_and_deleted_by_the_cli() {
         "{}",
         fires.stdout
     );
+    // Filtered on its outcomes, in text and JSON; an unknown one fails readably.
+    let only_fired = pdo(&daemon, &["trigger", "fires", &id, "--outcome", "fired"]).await;
+    assert!(
+        only_fired.ok().contains("\tfired\t"),
+        "{}",
+        only_fired.stdout
+    );
+    let none = pdo(
+        &daemon,
+        &[
+            "trigger",
+            "fires",
+            &id,
+            "--outcome",
+            "guard-error,error",
+            "--json",
+        ],
+    )
+    .await
+    .json();
+    assert_eq!(none, serde_json::json!([]));
+    let unknown = pdo(&daemon, &["trigger", "fires", &id, "--outcome", "nope"]).await;
+    assert_eq!(unknown.code, Some(1), "{}", unknown.stderr);
+    assert!(
+        unknown
+            .stderr
+            .contains("unknown outcome `nope`: expected one of fired, skipped-overlap"),
+        "{}",
+        unknown.stderr
+    );
 
     // A guard's dry run, without a fire.
     let pass = pdo(

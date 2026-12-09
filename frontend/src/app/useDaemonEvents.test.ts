@@ -2,6 +2,8 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDaemonEvents } from "./useDaemonEvents";
 import { useEditStore } from "../pipeline/store/editStore";
+import { archivedSinceLoad, resetArchivedSinceLoad } from "../run/store/runsList/archivedSinceLoad";
+import type { DaemonEvent } from "../shared/generated/DaemonEvent";
 import type { WsMessage } from "../run/model/liveStream";
 
 describe("useDaemonEvents", () => {
@@ -42,6 +44,17 @@ describe("useDaemonEvents", () => {
     emit({ type: "event" });
     vi.advanceTimersByTime(300);
     expect(targets.refreshRuns).toHaveBeenCalledTimes(2);
+  });
+
+  it("notes a Run archived at once, the list it refreshes no longer holding it (CORE-434)", () => {
+    resetArchivedSinceLoad();
+    const { emit } = mount();
+    const event = (kind: DaemonEvent["kind"], run_id: string) =>
+      ({ id: 1, run_id, ts: "", kind, node_id: null, iter: null, payload: null }) as DaemonEvent;
+    emit({ type: "event", event: event("run_completed", "r1") });
+    emit({ type: "event", event: event("run_archived", "r2") });
+    expect(archivedSinceLoad()).toEqual(["r2"]);
+    resetArchivedSinceLoad();
   });
 
   it("reads every Trigger again on a trigger_updated, with or without its id", () => {
@@ -91,6 +104,29 @@ describe("useDaemonEvents", () => {
     } finally {
       window.removeEventListener(LAUNCH_OFFER_CHANGED, heard);
       useEditStore.setState({ loadPipelines: original.loadPipelines, reloadPipeline: original.reloadPipeline });
+    }
+  });
+
+  it("reads the extensions and the Installed list again on an extensions_changed", async () => {
+    const { useExtensionsStore } = await import("../shared/extensions/store");
+    const { useInstalledExtensions } = await import("../settings/store/useInstalledExtensions");
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const original = useExtensionsStore.getState().reload;
+    useExtensionsStore.setState({ reload });
+    const fetched = vi.fn<(url: string) => Promise<Response>>(async () => new Response("[]", { status: 200 }));
+    vi.stubGlobal("fetch", fetched);
+    const listReads = () => fetched.mock.calls.filter(([url]) => String(url).includes("/installed-extensions")).length;
+    try {
+      const { emit } = mount();
+      const list = renderHook(() => useInstalledExtensions());
+      await vi.waitFor(() => expect(listReads()).toBe(1));
+      emit({ type: "extensions_changed" });
+      expect(reload).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(listReads()).toBe(2));
+      list.unmount();
+    } finally {
+      useExtensionsStore.setState({ reload: original });
+      vi.unstubAllGlobals();
     }
   });
 

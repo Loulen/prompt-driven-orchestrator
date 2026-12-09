@@ -177,6 +177,18 @@ pub async fn serve_with_config(
         // on orphaned Running nodes and surface git/event-log divergence.
         boot_recovery::run_boot_recovery(&run).await;
     }
+    // API 0.46: the Runs that waited for a Runner when the daemon stopped
+    // still wait; their Affectation is asked again now, in order of creation.
+    {
+        let run = run.clone();
+        tokio::spawn(async move { run.walk_waiting_runs().await });
+    }
+    // CORE-441: the Runs a previous daemon was preparing on their Runner
+    // resume there, or fail with why they cannot: none stays `preparing`.
+    {
+        let run = run.clone();
+        tokio::spawn(async move { run.resume_preparing_runs().await });
+    }
     // ADR-0092: the Sessions hébergées a previous daemon held are taken back
     // with who started them, or ended if their process is gone. Before the
     // ledger adopts the live sessions, so it knows who started them.

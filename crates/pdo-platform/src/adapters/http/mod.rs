@@ -33,7 +33,15 @@ const BUG_REPORT_BODY_LIMIT: usize = 16 * 1024 * 1024;
 /// The routes of the platform context, with their state.
 pub fn router(platform: Arc<Platform>) -> Router {
     Router::new()
-        .route("/pages", get(pages::list).post(pages::mount))
+        .route(
+            "/pages",
+            // The files of a page a Runner sends, in base64, in its JSON.
+            get(pages::list)
+                .post(pages::mount)
+                .route_layer(DefaultBodyLimit::max(
+                    pdo_kernel::sent_files::MAX_SENT_BODY_BYTES,
+                )),
+        )
         .route("/pages/", get(pages::list))
         .route("/pages/{name}", get(pages::redirect).delete(pages::unmount))
         .route("/pages/{name}/", get(pages::serve_root))

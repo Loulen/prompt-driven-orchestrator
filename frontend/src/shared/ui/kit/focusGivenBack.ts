@@ -37,7 +37,8 @@ let givenTo: { el: Element; at: number } | null = null;
  * a keyboard focus and stayed up over the next thing on screen — the « New run »
  * bubble over the Run row a tour had just lit, after Launch closed New Run (FP
  * of CORE-227). Only that element's focus counts as given back: a focus moved
- * elsewhere just after still opens its tooltip.
+ * elsewhere just after still opens its tooltip. A popover opening marks the
+ * first control it focuses the same way.
  */
 export function markFocusGivenBack(opener: Element | null | undefined): void {
   // A dialog opened with nothing focused had the body as its opener: the body

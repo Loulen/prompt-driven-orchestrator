@@ -12,6 +12,7 @@ use pdo_skill::domain::selection;
 use sqlx::SqlitePool;
 
 use crate::application::ports::{BoxFuture, StorageError, Stored, TriggerRepository};
+use crate::domain::fire_outcome::OutcomeFilter;
 use crate::domain::trigger::{FireRecord, NewTrigger, Trigger, TriggerFire, UpdateTrigger};
 use rows::{row_to_fire, row_to_trigger};
 pub use schema::{init, legacy_project_pending, record_legacy_project};
@@ -74,8 +75,12 @@ impl TriggerRepository for SqliteTriggers {
         Box::pin(async move { stored(record_fire(&self.db, id, record).await) })
     }
 
-    fn fires<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Stored<Vec<TriggerFire>>> {
-        Box::pin(async move { stored(fire_history(&self.db, id).await) })
+    fn fires<'a>(
+        &'a self,
+        id: &'a str,
+        filter: &'a OutcomeFilter,
+    ) -> BoxFuture<'a, Stored<Vec<TriggerFire>>> {
+        Box::pin(async move { stored(filtered_fire_history(&self.db, id, filter).await) })
     }
 }
 
@@ -243,16 +248,36 @@ pub async fn fire_history(
     db: &SqlitePool,
     trigger_id: &str,
 ) -> Result<Vec<TriggerFire>, sqlx::Error> {
+    filtered_fire_history(db, trigger_id, &OutcomeFilter::all()).await
+}
+
+/// Fire history for a Trigger, restricted to the outcomes `filter` keeps,
+/// newest first.
+pub async fn filtered_fire_history(
+    db: &SqlitePool,
+    trigger_id: &str,
+    filter: &OutcomeFilter,
+) -> Result<Vec<TriggerFire>, sqlx::Error> {
     // Capped: the guard-output blobs make each row heavy and a minute-cron
     // trigger accrues ~1440 rows/day, while the panel only shows the recent tail.
-    let rows = sqlx::query(
+    // The cap applies after the filter: an old `fired` buried under recent
+    // `skipped-overlap` rows stays findable.
+    let outcomes = filter.outcomes();
+    let only = if outcomes.is_empty() {
+        String::new()
+    } else {
+        format!(" AND outcome IN ({})", vec!["?"; outcomes.len()].join(", "))
+    };
+    let sql = format!(
         "SELECT id, trigger_id, ts, outcome, reason, run_id,
                 guard_stdout, guard_stderr, guard_exit_code, source
-         FROM trigger_fires WHERE trigger_id = ? ORDER BY id DESC LIMIT 200",
-    )
-    .bind(trigger_id)
-    .fetch_all(db)
-    .await?;
+         FROM trigger_fires WHERE trigger_id = ?{only} ORDER BY id DESC LIMIT 200"
+    );
+    let mut query = sqlx::query(&sql).bind(trigger_id);
+    for outcome in outcomes {
+        query = query.bind(*outcome);
+    }
+    let rows = query.fetch_all(db).await?;
     Ok(rows.iter().map(row_to_fire).collect())
 }
 

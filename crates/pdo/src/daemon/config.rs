@@ -134,6 +134,15 @@ pub struct DaemonConfig {
     /// (`pdo::serve`) puts the `identify` middleware there, at the head of every
     /// request; `None` serves the router as built.
     pub router_layer: Option<RouterLayer>,
+    /// The Sources par défaut this daemon's instance lists (CORE-476): what
+    /// `pdo::serve` resolves from the Distribution's declaration
+    /// (`Config::with_default_sources`), PDO's otherwise. Empty in the test
+    /// literals, so no test daemon reaches the network unless it asks.
+    pub default_sources: Vec<String>,
+    /// `PDO_EXTENSION_DEFAULT_SOURCES`, read once at boot: when set, it
+    /// replaces the declared Sources par défaut (`off` or blank: none). The
+    /// demo daemons, the E2E and the smoke test set it to `off`.
+    pub default_sources_override: Option<Vec<String>>,
     /// The Autorisation d'opération every use case of a context asks
     /// before a mutation. The composition root hands in its registered
     /// extensions; the default has none, and allows everything.

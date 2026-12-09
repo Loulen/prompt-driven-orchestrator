@@ -62,6 +62,11 @@ The version, the CHANGELOG and the ADR numbers are set here, once per story:
    `Cargo.lock`, turns `## Unreleased` into the version's entry and numbers the draft ADRs,
    rewriting their citations. Check the diff, commit `chore(release): vX.Y.Z` on the integration
    branch, then merge into `main`. A version bump pushed to `main` is a release (tag on version).
+4. **A story that changes the extension kit** writes the release order of the three repositories
+   in its PR (Release section): the core merged and tagged, then `Loulen/pdo-extensions` pins the
+   kit on that tag and publishes, then the Distribution. The steps are in
+   `docs/reference/extension-release.md` › *Release order, when a story changes the kit*. Never
+   squash such a story: the extensions pin a commit of its integration branch until the tag exists.
 
 > Grows past solo? Revert to the skill's full flow (add `develop`, gate integration→main on HP + a
 > human merge) and shrink or delete this file.

@@ -16,11 +16,12 @@ use pdo_platform::domain::audit::{ActorHint, NewAuditEntry};
 use pdo_skill::domain::selection::SkillRef;
 use pdo_trigger::application::create_trigger::CreateTriggerRequest;
 use pdo_trigger::application::ports::{
-    AuditTrail, BoxFuture, GuardRunner, PipelineFacts, Repositories, RunFromTrigger,
+    AuditTrail, BoxFuture, GuardRunner, PipelineFacts, Repositories, RunFromTrigger, RunNotStarted,
     SandboxProfiles, Stored, TriggerPipelines, TriggerProjects, TriggerRepository, TriggerRuns,
     TriggerSettings, TriggerSkills,
 };
 use pdo_trigger::domain::fire_decision::GuardResult;
+use pdo_trigger::domain::fire_outcome::OutcomeFilter;
 use pdo_trigger::domain::trigger::{FireRecord, NewTrigger, Trigger, TriggerFire, UpdateTrigger};
 use pdo_trigger::{Triggers, TriggersOptions, TriggersPorts};
 use pdo_workspace::domain::branches::FetchError;
@@ -222,8 +223,14 @@ impl TriggerRepository for InMemoryTriggers {
         ready(Ok(()))
     }
 
-    fn fires<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Stored<Vec<TriggerFire>>> {
-        ready(Ok(self.fires_of(id)))
+    fn fires<'a>(
+        &'a self,
+        id: &'a str,
+        filter: &'a OutcomeFilter,
+    ) -> BoxFuture<'a, Stored<Vec<TriggerFire>>> {
+        let mut fires = self.fires_of(id);
+        fires.retain(|f| filter.keeps(&f.outcome));
+        ready(Ok(fires))
     }
 }
 
@@ -433,7 +440,7 @@ impl SandboxProfiles for Profiles {
 pub struct Runs {
     pub live: Mutex<Vec<(String, usize)>>,
     pub started: Mutex<Vec<RunFromTrigger>>,
-    pub refusal: Mutex<Option<String>>,
+    pub refusal: Mutex<Option<RunNotStarted>>,
 }
 
 impl TriggerRuns for Runs {
@@ -446,9 +453,9 @@ impl TriggerRuns for Runs {
         )
     }
 
-    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, String>> {
-        if let Some(reason) = self.refusal.lock().unwrap().clone() {
-            return ready(Err(reason));
+    fn start(&self, fire: RunFromTrigger) -> BoxFuture<'_, Result<String, RunNotStarted>> {
+        if let Some(not) = self.refusal.lock().unwrap().clone() {
+            return ready(Err(not));
         }
         let mut started = self.started.lock().unwrap();
         started.push(fire);

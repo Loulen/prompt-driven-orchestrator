@@ -281,11 +281,11 @@ pub trait RunDirWatch: Send + Sync {
     fn watch(&self, run_dir: &Path);
 }
 
-/// The *Purge des caches*, an execution operation (ADR draft « le runtime purge
-/// les caches de build d'un Run terminé »): the embedded Runner removes every
-/// *Cache de build* under a Run's directory on the daemon's disk; a provided
-/// Runner will do it on its own workspace. Blocking: callers run it off the
-/// async workers.
+/// The *Purge des caches*, an execution operation (ADR-0112): the embedded
+/// Runner removes every *Cache de build* under a Run's directory on the
+/// daemon's disk (a provided Runner's Run: its mirror); a provided Runner does
+/// it on its cloned workspace, through the runner contract. Blocking: callers
+/// run it off the async workers.
 pub trait BuildCaches: Send + Sync {
     /// Remove the caches under `run_dir` (worktree, sub-worktrees, secondary
     /// snapshots), never following a symbolic link. A missing `run_dir` purges

@@ -10,6 +10,7 @@ use tracing::error;
 use ts_rs::TS;
 
 use super::TriggerError;
+use crate::domain::fire_outcome::OutcomeFilter;
 use crate::domain::schedule::TICK_INTERVAL_SECS;
 use crate::domain::trigger::{Trigger, TriggerFire};
 use crate::Triggers;
@@ -110,13 +111,19 @@ impl Triggers {
         Ok(self.with_suspension(trigger))
     }
 
-    /// The recent fires of a Trigger `actor` may read; none, as for an
-    /// unknown Trigger, on a concealed refusal.
-    pub async fn fires(&self, actor: &Actor, id: &str) -> Result<Vec<TriggerFire>, TriggerError> {
+    /// The recent fires of a Trigger `actor` may read, restricted to the
+    /// outcomes `filter` keeps; none, as for an unknown Trigger, on a
+    /// concealed refusal.
+    pub async fn fires(
+        &self,
+        actor: &Actor,
+        id: &str,
+        filter: &OutcomeFilter,
+    ) -> Result<Vec<TriggerFire>, TriggerError> {
         if self.authorize_read(actor, id).await? == EntityRead::AsUnknown {
             return Ok(Vec::new());
         }
-        self.store.fires(id).await.map_err(|e| {
+        self.store.fires(id, filter).await.map_err(|e| {
             error!("failed to list trigger fires: {e}");
             TriggerError::Storage("failed to list trigger fires".to_string())
         })

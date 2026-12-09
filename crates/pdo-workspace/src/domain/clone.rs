@@ -187,10 +187,34 @@ pub fn is_credential_refusal(stderr: &str) -> bool {
     .any(|m| lower.contains(m))
 }
 
-/// The sentence naming whose credentials `url`'s host refused, when git's
-/// `stderr` says it refused them; `None` for any other failure.
+/// Whether `said` (an error that carries git's words among others) says a
+/// remote refused the credentials of a clone or a push. Narrower than
+/// [`is_credential_refusal`]: a bare « Permission denied » is the disk's as
+/// often as a remote's, and a push the host forbids answers `403`.
+pub fn is_remote_credential_refusal(said: &str) -> bool {
+    let lower = said.to_ascii_lowercase();
+    [
+        "authentication failed",
+        "could not read username",
+        "could not read password",
+        "terminal prompts disabled",
+        "invalid username or password",
+        "permission denied (publickey",
+        "host key verification failed",
+        "returned error: 401",
+        "returned error: 403",
+    ]
+    .iter()
+    .any(|m| lower.contains(m))
+        || (lower.contains("remote: permission to ") && lower.contains(" denied to "))
+}
+
+/// The message of an operation whose credentials `url`'s host refused, when
+/// git's `stderr` says it refused them: whose they were, git's words, the
+/// extension's hint ([`GitCredentials::refusal`]); `None` for any other
+/// failure.
 pub fn credential_refusal(url: &str, stderr: &str, credentials: &GitCredentials) -> Option<String> {
-    is_credential_refusal(stderr).then(|| credentials.refused_by(&remote_host(url)))
+    is_credential_refusal(stderr).then(|| credentials.refusal(&remote_host(url), stderr))
 }
 
 /// Why a clone failed, as a sentence a user can act on: the refused
@@ -206,10 +230,11 @@ pub fn clone_failure(url: &str, stderr: &str, credentials: &GitCredentials) -> S
         .join(" ")
         // git may quote the URL it was given, credentials included.
         .replace(url.trim(), &shown);
+    if let Some(refused) = credential_refusal(url, &detail, credentials) {
+        return refused;
+    }
     let lower = detail.to_ascii_lowercase();
-    let reason = if let Some(refused) = credential_refusal(url, &detail, credentials) {
-        refused
-    } else if [
+    let reason = if [
         "not found",
         "does not appear to be a git repository",
         "does not exist",
@@ -423,11 +448,55 @@ mod tests {
                 &daemon
             )
             .as_deref(),
-            Some("The daemon's git credentials were refused for github.com")
+            Some(
+                "The daemon's git credentials were refused for github.com: \
+                 git@github.com: Permission denied (publickey)."
+            )
         );
         assert_eq!(
             credential_refusal("https://h/a", "fatal: repository not found", &daemon),
             None
+        );
+    }
+
+    #[test]
+    fn a_remote_refusal_is_told_from_a_refused_file() {
+        for refused in [
+            "git clone failed: fatal: could not read Username for 'https://h': terminal prompts disabled",
+            "git@h: Permission denied (publickey).",
+            "remote: Permission to acme/app.git denied to bob.\nfatal: unable to access \
+             'https://h/acme/app.git/': The requested URL returned error: 403",
+            "fatal: Authentication failed for 'https://h/a.git/'",
+        ] {
+            assert!(is_remote_credential_refusal(refused), "{refused}");
+        }
+        for other in [
+            "fatal: could not create work tree dir '/r/x': Permission denied",
+            "error: unable to create file a.txt: Permission denied",
+            "Permission denied (os error 13)",
+            "fatal: repository 'https://h/a.git/' not found",
+        ] {
+            assert!(!is_remote_credential_refusal(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_ends_with_the_extensions_hint() {
+        let hinted =
+            GitCredentials::daemon().with_hint(Some("Store a token in your profile.".into()));
+        assert_eq!(
+            clone_failure(
+                "https://me:tok@host/acme/app.git",
+                "fatal: could not read Username for 'https://host': terminal prompts disabled",
+                &hinted,
+            ),
+            "The daemon's git credentials were refused for host: fatal: could not read \
+             Username for 'https://host': terminal prompts disabled. Store a token in your profile."
+        );
+        assert_eq!(
+            clone_failure("https://h/a", "fatal: repository not found", &hinted),
+            "No repository answers at https://h/a: fatal: repository not found",
+            "a failure that is no refusal takes no hint"
         );
     }
 }

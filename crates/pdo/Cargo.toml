@@ -63,6 +63,8 @@ anyhow.workspace = true
 axum.workspace = true
 # The bytes of `pdo ext <id>` (stdin, stdout, stderr) travel in base64.
 base64 = "0.22"
+# The files a `pdo ext <id>` from a Runner sends, kept for the extension.
+tempfile.workspace = true
 chrono.workspace = true
 clap.workspace = true
 mime_guess.workspace = true
@@ -76,18 +78,28 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ts-rs.workspace = true
+# The Canal d'extension (`installed/`): HTTP over a Unix socket, the relay of an
+# installed extension's routes with their upgrades, the descriptor handed to its
+# process, its secret.
+hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+libc = "0.2"
+uuid.workspace = true
+# The Marketplace (`marketplace/`): the digest a download is checked against,
+# and the reads of several Sources at once.
+sha2.workspace = true
+futures-util = "0.3"
 
 [dev-dependencies]
+# The kit the example test extension is built through (CORE-452).
+pdo-extension-kit.workspace = true
 serde_yaml.workspace = true
-uuid.workspace = true
 chrono.workspace = true
-sha2.workspace = true
 zip = { version = "2", default-features = false, features = ["deflate"] }
-futures-util = "0.3"
 tokio-tungstenite = "0.26"
 tower = { version = "0.5", features = ["util"] }
 pretty_assertions.workspace = true
-tempfile.workspace = true
 filetime = "0.2"
 chrono-tz = "0.10"
 # The router reader of the route coverage, for the mutation-route test.

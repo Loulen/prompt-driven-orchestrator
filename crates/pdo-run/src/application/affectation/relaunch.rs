@@ -1,0 +1,132 @@
+//! A node relaunched after its Runner was lost: the Run moves to the Runner
+//! a new Affectation names, from the last commit the lost one pushed.
+
+use std::path::PathBuf;
+
+use pdo_extension_api::{AssignmentRequest, RunnerId};
+use pdo_kernel::Actor;
+use pdo_runner::application::registry::Placed;
+use tracing::info;
+
+use super::{record_assignment, runner_lost_since_assignment, Assigned};
+use crate::application::events::load_events;
+use crate::application::paths::effective_repo_root;
+use crate::domain::projection;
+use crate::Runs;
+
+impl Runs {
+    /// Before a node of `run_id` is started again: when the Runner the Run is
+    /// on was lost since its last Affectation, ask for a new one (with
+    /// `relaunch_of`), reset the mirror to the last commit the lost Runner
+    /// pushed, clone the Run on the new Runner (or keep the mirror as the
+    /// embedded Runner's worktree), and record it. `Ok` with nothing done
+    /// otherwise; `Err` says why the Run cannot be moved.
+    pub async fn relaunch_elsewhere(
+        &self,
+        run_id: &str,
+        actor: Option<&Actor>,
+    ) -> Result<(), String> {
+        let events = load_events(self, run_id)
+            .await
+            .map_err(|e| format!("{e:#}"))?;
+        let Some(lost) = runner_lost_since_assignment(&events) else {
+            return Ok(());
+        };
+        let Some(state) = projection::project(&events) else {
+            return Ok(());
+        };
+        let repo = effective_repo_root(self, &state);
+        let runners = self.runners().clone();
+        let lost_id = RunnerId::new(lost.clone());
+        // The mirror at the last commit the lost Runner pushed.
+        let (run, root) = (run_id.to_string(), repo.clone());
+        let reset = {
+            let runners = runners.clone();
+            tokio::task::spawn_blocking(move || runners.reset_mirror(&run, &root))
+                .await
+                .map_err(|e| e.to_string())?
+        };
+        match reset {
+            Ok(Some(head)) => {
+                info!("run {run_id}: mirror reset to {head}, last pushed by `{lost}`")
+            }
+            Ok(None) => {}
+            Err(e) => return Err(format!("the mirror could not be reset: {e:#}")),
+        }
+        let harnesses =
+            crate::application::agent_chain::run_harnesses_of(self, run_id, &state).await;
+        let request = AssignmentRequest::new(run_id)
+            .in_project(self.run_project(run_id))
+            .by(actor.cloned())
+            .sandboxed(!state.sandbox.is_off())
+            .relaunching(Some(lost_id.clone()));
+        let request = harnesses.asked_in(request);
+        // A relaunch cannot wait: the node stays interrupted, and the next
+        // relaunch asks again.
+        let affectation = match runners.assign(&request, &repo) {
+            Placed::On(affectation) => affectation,
+            Placed::Waits => {
+                runners.record(run_id, Some(lost_id.clone()));
+                return Err("no Runner that can carry the Run has a free place: \
+                            relaunch it once one has"
+                    .into());
+            }
+            Placed::Refused(refusal) => {
+                runners.record(run_id, Some(lost_id.clone()));
+                return Err(crate::application::run_queue::refused_sentence(&refusal));
+            }
+        };
+        if let Some(new_id) = &affectation.runner {
+            let new = runners.name_of(new_id);
+            // A Runner that cannot take the Run: its Affectation is forgotten
+            // (its provider told), the Run stays on the lost one, and the
+            // next relaunch asks again.
+            let forget = |why: String| {
+                runners.forget(run_id);
+                runners.record(run_id, Some(lost_id.clone()));
+                why
+            };
+            let provided = runners
+                .fresh(new_id)
+                .ok_or_else(|| forget(format!("the Runner `{new}` cannot be reached")))?;
+            let secondaries: Vec<(PathBuf, PathBuf, String)> = state
+                .target_repos
+                .iter()
+                .map(|pin| {
+                    (
+                        PathBuf::from(&pin.repo),
+                        pdo_workspace::domain::worktree_layout::secondary_snapshot_path(
+                            &repo, run_id, &pin.alias,
+                        ),
+                        pin.sha.clone(),
+                    )
+                })
+                .collect();
+            let (run, root) = (run_id.to_string(), repo.clone());
+            tokio::task::spawn_blocking(move || provided.take_over(&run, &root, &secondaries))
+                .await
+                .map_err(|e| forget(e.to_string()))?
+                .map_err(|e| forget(format!("the Runner `{new}` could not take the Run: {e:#}")))?;
+        }
+        info!(
+            "run {run_id}: relaunched from lost Runner `{lost}` onto {}",
+            affectation
+                .runner
+                .as_ref()
+                .map(|r| format!("Runner `{}`", runners.name_of(r)))
+                .unwrap_or_else(|| "the embedded Runner".into())
+        );
+        record_assignment(
+            self,
+            run_id,
+            &Assigned {
+                runner: affectation.runner,
+                name: affectation.name,
+                waits: false,
+            },
+            Some(&lost_id),
+        )
+        .await;
+        Ok(())
+    }
+}

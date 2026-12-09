@@ -22,6 +22,11 @@ pub(super) async fn detail(State(runs): State<Arc<Runs>>, Path(run_id): Path<Str
         Ok(None) => (StatusCode::NOT_FOUND, "run not found").into_response(),
         Ok(Some(detail)) => {
             let archived_at = archived_at(&detail.state, &detail.events);
+            let waits = detail.state.status == crate::domain::state::RunStatus::WaitingForRunner;
+            // API 0.46: stopped while it waited, it never had a Runner: the
+            // UI greys its Reopen with why (the daemon refuses it in 409).
+            let never_had_a_runner = detail.state.status.is_terminal()
+                && crate::application::run_queue::never_left_queue(&detail.events);
             let mut response = serde_json::to_value(detail.state).expect("RunState serializes");
             inject_frozen_node_provisioning(&mut response, &detail.events);
             // When it was archived, as the list says it (CORE-377).
@@ -29,6 +34,15 @@ pub(super) async fn detail(State(runs): State<Arc<Runs>>, Path(run_id): Path<Str
                 response["archived_at"] = serde_json::Value::String(at);
             }
             response["has_manager"] = serde_json::Value::Bool(detail.has_manager);
+            // API 0.46: a waiting Run's place in the queue, `1` next to leave.
+            if waits {
+                if let Some(rank) = runs.queue_ranks().await.get(&run_id) {
+                    response["queue_rank"] = serde_json::json!(rank);
+                }
+            }
+            if never_had_a_runner {
+                response["never_had_a_runner"] = serde_json::Value::Bool(true);
+            }
             let carried =
                 attributes::of_entity(runs.extensions(), ResourceKind::Run, &run_id).await;
             if !carried.is_empty() {

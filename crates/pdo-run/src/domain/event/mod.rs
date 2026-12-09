@@ -176,6 +176,23 @@ pub enum EventKind {
     /// written before Affectations existed: those read as embedded. Wire
     /// form: `"run_assigned"`.
     RunAssigned,
+    /// The Run waits for a Runner (API 0.46): its provider answered
+    /// `Assignment::Wait` at its creation. Appended right after its
+    /// `RunStarted`, before anything of it starts. Projects
+    /// `RunStatus::WaitingForRunner`; the next `RunAssigned` (the Run leaves
+    /// the queue for a Runner, `runner: null` for the embedded one) projects
+    /// `Running` again. No payload. Wire form: `"run_waiting_for_runner"`.
+    RunWaitingForRunner,
+    /// The Run is prepared on the provided Runner its Affectation names
+    /// (CORE-441): its creation answered without waiting for the clone.
+    /// Appended right after its `RunStarted`, and again at each phase.
+    /// Payload: `runner` (the provider's id), `runner_name` (how people read
+    /// it), `phase` (`cloning`, `provisioning`). Projects
+    /// `RunStatus::Preparing` and `RunState::preparation`; the next
+    /// `RunAssigned` (the Runner holds its workspace) projects `Running`, a
+    /// `RunFailed` the cause of the clone. Inert on any other status. Wire
+    /// form: `"run_preparing"`.
+    RunPreparing,
     /// Informational (#410): a sandboxed Run's image is being prepared (pull/build)
     /// at the head of the detached prep task, before the first session spawns. Emitted
     /// only on the create path and only when the resolved mode is `full`/`minimal` (the

@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { UI_MODULE_MAJOR } from "../src/shared/extensions/uiModuleVersion";
 
 // S5 (CORE-112): the command field in a real browser, against the real
 // embedded front. The e2e daemon is the shipped binary, with no extension:
@@ -27,7 +28,7 @@ function source(id: string, name: string, search: string) {
     ui: {
       bundle_url: `/ext/${id}/ui.js`,
       react_major: 19,
-      ui_module_major: 0,
+      ui_module_major: UI_MODULE_MAJOR,
       locations: [],
       contributions: [{ location: "palette", id: "notes", label: "Notes", type: "search", search }],
       commands: [],
@@ -44,7 +45,7 @@ const DECLARATION = [
     ui: {
       bundle_url: "/ext/test/ui.js",
       react_major: 19,
-      ui_module_major: 0,
+      ui_module_major: UI_MODULE_MAJOR,
       locations: [],
       contributions: [
         { location: "topbar/end", id: "page", label: "Test page", type: "page", component: "TestPage" },
@@ -78,7 +79,7 @@ async function playExtensions(page: Page) {
   const bundle = await fs.readFile(BUNDLE_PATH, "utf8");
   const icon = await fs.readFile(ICON_PATH, "utf8");
   await page.route("**/ext", (route) => route.fulfill({ json: DECLARATION }));
-  await page.route("**/ext/*/ui.js", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
+  await page.route("**/ext/*/ui.js*", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
   await page.route("**/ext/test/icon.svg", (route) => route.fulfill({ body: icon, contentType: "image/svg+xml" }));
   const commands: unknown[] = [];
   await page.route("**/ext/test/commands", (route) => {
@@ -246,7 +247,7 @@ test("fixed status shapes, an Action's counter, groups by rank, the facts beside
     id,
     name,
     version: "0.0.0",
-    ui: { bundle_url: `/ext/${id}/ui.js`, react_major: 19, ui_module_major: 0, locations: [], contributions, commands },
+    ui: { bundle_url: `/ext/${id}/ui.js`, react_major: 19, ui_module_major: UI_MODULE_MAJOR, locations: [], contributions, commands },
   });
   // Registered in the reverse order of their ranks: `test` ranks its group 2, `test2` 1.
   const declaration = [
@@ -263,7 +264,7 @@ test("fixed status shapes, an Action's counter, groups by rank, the facts beside
   ];
   let unread = 3;
   await page.route("**/ext", (route) => route.fulfill({ json: declaration }));
-  await page.route("**/ext/*/ui.js", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
+  await page.route("**/ext/*/ui.js*", (route) => route.fulfill({ body: bundle, contentType: "text/javascript" }));
   await page.route("**/ext/test/inbox", (route) =>
     route.fulfill({ json: { count: unread, accent: true, detail: `${unread} unread` } }),
   );

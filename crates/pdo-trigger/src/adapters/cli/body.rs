@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use clap::{Args, ValueEnum};
-use pdo_platform::adapters::cli::daemon::{absolute_path, agent_choice};
+use pdo_platform::adapters::cli::daemon::{absolute_path, agent_choice, bank_skill_ref};
 use serde_json::{json, Map, Value};
 
 /// The fields of the Run template `create` and `update` share.
@@ -65,9 +65,10 @@ pub struct TemplateFields {
     /// `PATH` or `PATH=BRANCH` (repeatable).
     #[arg(long = "read-only-repo", value_name = "PATH[=BRANCH]")]
     pub read_only_repos: Vec<String>,
-    /// A skill the fired Runs carry, `ID` or `ID=LABEL` (repeatable);
-    /// replaces the list on update.
-    #[arg(long = "skill", value_name = "ID[=LABEL]")]
+    /// A skill the fired Runs carry, named by its id or its name in the
+    /// bank, `KEY` or `KEY=LABEL` (repeatable; the label defaults to the
+    /// skill's name); replaces the list on update.
+    #[arg(long = "skill", value_name = "KEY[=LABEL]")]
     pub skills: Vec<String>,
 }
 
@@ -77,8 +78,9 @@ pub enum Overlap {
     Allow,
 }
 
-/// The template fields given, as the create and patch bodies name them.
-pub(super) fn template_body(fields: TemplateFields) -> Result<Map<String, Value>> {
+/// The template fields given, as the create and patch bodies name them; each
+/// `--skill` resolved against `bank` (the skills `GET /settings/skills` lists).
+pub(super) fn template_body(fields: TemplateFields, bank: &Value) -> Result<Map<String, Value>> {
     let mut body = Map::new();
     let input = match (fields.input, fields.input_file) {
         (Some(input), _) => Some(input),
@@ -118,9 +120,9 @@ pub(super) fn template_body(fields: TemplateFields) -> Result<Map<String, Value>
         let skills: Vec<Value> = fields
             .skills
             .iter()
-            .map(|s| {
-                let (id, label) = s.split_once('=').unwrap_or((s, s));
-                json!({ "id": id, "name": label })
+            .map(|s| match s.split_once('=') {
+                Some((key, label)) => bank_skill_ref(bank, key, Some(label)),
+                None => bank_skill_ref(bank, s, None),
             })
             .collect();
         body.insert("skills".into(), json!(skills));
@@ -184,7 +186,7 @@ mod tests {
 
     #[test]
     fn the_template_flags_name_the_route_s_fields() {
-        let body = template_body(TemplateFields {
+        let fields = TemplateFields {
             repo: Some("/srv/web".into()),
             input: Some("go".into()),
             vars: vec!["env=prod".into(), "n=a=b".into()],
@@ -192,8 +194,8 @@ mod tests {
             max_concurrent: Some(2),
             skills: vec!["tdd".into()],
             ..TemplateFields::default()
-        })
-        .unwrap();
+        };
+        let body = template_body(fields, &Value::Null).unwrap();
         assert_eq!(
             Value::Object(body),
             json!({
@@ -205,19 +207,21 @@ mod tests {
                 "skills": [{ "id": "tdd", "name": "tdd" }]
             })
         );
-        assert!(template_body(TemplateFields::default()).unwrap().is_empty());
+        assert!(template_body(TemplateFields::default(), &Value::Null)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
     fn secondary_repos_labels_and_an_agent_travel_as_the_form_sends_them() {
-        let body = template_body(TemplateFields {
+        let fields = TemplateFields {
             secondary_repos: vec!["/srv/api=develop".into()],
             read_only_repos: vec!["/srv/docs/".into()],
             skills: vec!["tdd=TDD".into()],
             profile: Some("reviewer".into()),
             ..TemplateFields::default()
-        })
-        .unwrap();
+        };
+        let body = template_body(fields, &Value::Null).unwrap();
         assert_eq!(
             Value::Object(body),
             json!({
@@ -228,6 +232,33 @@ mod tests {
                 "skills": [{ "id": "tdd", "name": "TDD" }],
                 "agent_choice": { "mode": "profile", "profile_id": "reviewer" }
             })
+        );
+    }
+
+    #[test]
+    fn a_skill_is_named_by_its_id_or_its_bank_name_and_labelled_by_its_name() {
+        let bank = json!({ "skills": [
+            { "id": "ext-test-cli", "name": "test-cli" },
+            { "id": "tdd", "name": "tdd" },
+        ]});
+        let fields = TemplateFields {
+            skills: vec![
+                "test-cli".into(),
+                "test-cli=Label".into(),
+                "ext-test-cli".into(),
+                "nope".into(),
+            ],
+            ..TemplateFields::default()
+        };
+        let body = template_body(fields, &bank).unwrap();
+        assert_eq!(
+            body["skills"],
+            json!([
+                { "id": "ext-test-cli", "name": "test-cli" },
+                { "id": "ext-test-cli", "name": "Label" },
+                { "id": "ext-test-cli", "name": "test-cli" },
+                { "id": "nope", "name": "nope" },
+            ])
         );
     }
 

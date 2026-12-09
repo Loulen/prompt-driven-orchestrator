@@ -1394,7 +1394,7 @@ describe("← and → drive the tour", () => {
     ["an open menu", (el: HTMLElement) => el.setAttribute("role", "menu")],
     ["an open dropdown", (el: HTMLElement) => el.classList.add("d-pop")],
     ["the artifact viewer", (el: HTMLElement) => el.classList.add("art-scrim")],
-    ["the image lightbox", (el: HTMLElement) => el.setAttribute("data-testid", "image-lightbox")],
+    ["the Visionneuse", (el: HTMLElement) => el.setAttribute("data-testid", "viewer")],
   ])("leaves the arrows to %s", async (_what, mark) => {
     await onStepTwo();
     const surface = document.createElement("div");

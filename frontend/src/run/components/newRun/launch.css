@@ -179,6 +179,7 @@
     background: color-mix(in oklab, var(--color-st-failed) 10%, transparent);
     color: var(--text);
     font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
   }
   .ln-note {
     min-width: 0;
@@ -1217,6 +1218,10 @@
     min-height: 0;
     overflow-y: auto;
   }
+  /* API 0.46: the last fire was refused, above the tabs. */
+  .tg-detail__refused {
+    flex: none;
+  }
   .tg-suspended {
     display: flex;
     flex: none;
@@ -1310,6 +1315,15 @@
     border-collapse: collapse;
     table-layout: fixed;
     font-size: var(--fs-sm);
+  }
+  /* the « Outcome » filter of Fires stays visible, not only on hover */
+  .d-sec__aside:has(.tg-outcome-filter) {
+    opacity: 1;
+  }
+  /* a new filter keeps the previous rows, greyed, until the daemon answers */
+  .tg-fires[data-stale],
+  .tg-empty[data-stale] {
+    opacity: 0.5;
   }
   .tg-fires th {
     height: 22px;

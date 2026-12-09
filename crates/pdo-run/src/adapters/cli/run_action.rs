@@ -48,8 +48,9 @@ pub enum RunAction {
         /// Run variables as a JSON object: `--variables '{"pool":"a"}'`.
         #[arg(long)]
         variables: Option<String>,
-        /// Skills selected at the Run tier: comma-separated
-        /// ids (`--skills a,b`) or a JSON list of `{id, name}` objects.
+        /// Skills selected at the Run tier: comma-separated ids or names of
+        /// the bank (`--skills a,b`, each labelled by its name in the bank)
+        /// or a JSON list of `{id, name}` objects, sent as is.
         #[arg(long)]
         skills: Option<String>,
         /// Agentic profile at the Run tier as JSON —
@@ -119,6 +120,13 @@ pub enum RunAction {
         /// before the first node. An id no installed extension has is refused.
         #[arg(long = "ext", value_name = "ID.KEY=VALUE")]
         ext: Vec<String>,
+        /// A Run prepared on a Runner (its clone there): return once the
+        /// preparation ended, its first node started (exit 0) or the Run
+        /// failed with the cause of the clone (exit 1, `5` for a refused
+        /// clone). Without it, the command returns as soon as the Run is
+        /// created. No effect on any other Run.
+        #[arg(long = "wait-prepared")]
+        wait_prepared: bool,
     },
     /// Block until a child run of this node becomes terminal:
     /// a long-poll on the daemon, never a push into your pane. Prints one JSON

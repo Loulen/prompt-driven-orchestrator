@@ -33,7 +33,11 @@ pub(super) fn platform(
 ) -> Arc<Platform> {
     let ports = PlatformPorts {
         page_mounts: Arc::new(SqlitePageMounts::new(r.db.clone())),
-        page_files: Arc::new(LocalPageFiles),
+        // The pages a node on a Runner sends with their mount, kept beside
+        // the daemon's database.
+        page_files: Arc::new(LocalPageFiles::keeping_sent_pages_under(
+            r.repo_root.join(".pdo").join("pages"),
+        )),
         audit: Arc::new(SqliteAuditLog::new(r.db.clone())),
         runs: Arc::new(RunsOfPlatform(run.clone())),
         update_setting: Arc::new(UpdateCheckOfPlatform(stored.config.clone())),

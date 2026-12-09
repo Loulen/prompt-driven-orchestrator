@@ -203,9 +203,18 @@ export function startOpen(o: TourObservation): boolean {
   return selectedNode(o.app, marker(o.app, "start")) && o.present(START_INSPECTOR);
 }
 
+/**
+ * The tour's Run is archived. The list leaves an archived Run out (CORE-377),
+ * so the daemon's announcement is what says it (CORE-434); the status in the
+ * list covers a list that still holds it.
+ */
 export function isArchived(app: TourAppState): boolean {
-  return tourRun(app)?.status === "archived";
+  const id = overviewRunId();
+  return id != null && (app.archivedRunIds.includes(id) || tourRun(app)?.status === "archived");
 }
+
+/** The section Archived, where an archived Run's row moves. */
+export const ARCHIVED_SECTION = testId("run-archived-section");
 
 /**
  * How long a step waits for its target. The first ones land right after a fetch

@@ -1,0 +1,19 @@
+{
+  "daemon": {
+    "operations": {
+      "countInProgress_one": "{{count}} operation in progress",
+      "countInProgress_other": "{{count}} operations in progress",
+      "disconnectedWithCount_one": "Daemon: disconnected, {{count}} operation in progress",
+      "disconnectedWithCount_other": "Daemon: disconnected, {{count}} operations in progress",
+      "groupTitle": "In progress",
+      "reconnectingWithCount_one": "Daemon: disconnected, reconnecting…, {{count}} operation in progress",
+      "reconnectingWithCount_other": "Daemon: disconnected, reconnecting…, {{count}} operations in progress"
+    },
+    "status": {
+      "connectedIdle": "Daemon: connected · nothing in progress",
+      "disconnected": "Daemon: disconnected",
+      "reconnecting": "Daemon: disconnected, reconnecting…",
+      "refusedHint": "Actions are refused until the daemon is back"
+    }
+  }
+}

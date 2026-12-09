@@ -1,4 +1,4 @@
-import { House, Moon, Plus, Sun } from "lucide-react";
+import { House, Moon, Plus, Store, Sun } from "lucide-react";
 import type { DecorationContext } from "../shared/extensions/contract";
 import ExtensionAppBanner from "../shared/extensions/ExtensionAppBanner";
 import ExtensionBanner from "../shared/extensions/ExtensionBanner";
@@ -25,7 +25,7 @@ const ACCOUNT_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = { 
 /**
  * The app's top bar, 36 px: the mark of the Marque, the extensions' `topbar/start`
  * entries, the command field in the middle, then the right-hand group: Home and
- * the extensions' `topbar/end` icons, New run, Stats, Settings, the Dark mode, and the
+ * the extensions' `topbar/end` icons, New run, the Marketplace, Stats, the Dark mode, Settings (CORE-373), and the
  * extensions' `topbar/account` components (an avatar menu, say). Under it, the
  * disk banner at `critical` (CORE-396) then the extensions' application
  * banners (`app/banner`, full width, on every screen),
@@ -42,8 +42,11 @@ const ACCOUNT_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = { 
 export default function TopBar({
   onOpenSettings,
   onOpenStats,
+  onOpenMarketplace,
+  marketplaceBadge,
   settingsOpen = false,
   statsOpen = false,
+  marketplaceOpen = false,
   onNewRun,
   onHome,
 }: {
@@ -51,8 +54,13 @@ export default function TopBar({
   onOpenSettings: () => void;
   /** Stats' icon: opens Stats, or closes it when it is open. */
   onOpenStats: () => void;
+  /** The Marketplace's icon: opens it, or closes it. Absent: no Marketplace in the bar. */
+  onOpenMarketplace?: () => void;
+  /** Installed extensions with an update available: the icon's count. */
+  marketplaceBadge?: number;
   settingsOpen?: boolean;
   statsOpen?: boolean;
+  marketplaceOpen?: boolean;
   /** Absent: no New run in the bar. */
   onNewRun?: () => void;
   /** The mark and Home: back to the home. Absent: a decorative mark, no Home. */
@@ -92,6 +100,17 @@ export default function TopBar({
           {onHome && <IconButton icon={House} label="Home" onClick={onHome} data-testid="topbar-home" />}
           <ExtensionTopbarEnd />
           {onNewRun && <NewRunButton onNewRun={onNewRun} />}
+          {onOpenMarketplace && (
+            <IconButton
+              icon={Store}
+              label="Marketplace"
+              pressed={marketplaceOpen}
+              badge={marketplaceBadge || null}
+              className="sh-tb__surface"
+              onClick={onOpenMarketplace}
+              data-testid="open-marketplace"
+            />
+          )}
           <IconButton
             icon={StatsIcon}
             label="Stats"
@@ -100,6 +119,7 @@ export default function TopBar({
             onClick={onOpenStats}
             data-testid="open-stats"
           />
+          <DarkModeToggle />
           <IconButton
             icon={SettingsIcon}
             label="Settings"
@@ -108,7 +128,6 @@ export default function TopBar({
             onClick={onOpenSettings}
             data-testid="open-settings"
           />
-          <DarkModeToggle />
           {/* 0.8: the `topbar/account` components, at the far right (none without extension). */}
           <ExtensionDecorations<DecorationContext>
             location="topbar/account"

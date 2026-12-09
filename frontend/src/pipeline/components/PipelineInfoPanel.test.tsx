@@ -137,6 +137,20 @@ describe("PipelineInfoPanel — Affectation (CORE-388)", () => {
     expect(runner.closest("[title]")?.getAttribute("title") ?? "").toContain("/srv/runner/run-1");
   });
 
+  it("says how long the Runner took to clone the Run, its reference repository in the tip", () => {
+    renderPanel(
+      makeRun({ runner: "test-runner", runner_prepared_in_ms: 740, runner_reference: "fetched" }),
+    );
+    expect(screen.getByTestId("run-cloned")).toHaveTextContent("cloned in 0.74 s");
+    const tip = screen.getByTestId("run-runner").closest("[title]")?.getAttribute("title") ?? "";
+    expect(tip).toContain("reference repository fetched");
+  });
+
+  it("says nothing of a clone the Runner did not time", () => {
+    renderPanel(makeRun({ runner: "test-runner" }));
+    expect(screen.queryByTestId("run-cloned")).toBeNull();
+  });
+
   // CORE-405: the Runner's name for people, not its id (a UUID).
   it("names the Runner as its provider does, its id in the tip", () => {
     renderPanel(makeRun({ runner: "8f1c2a7e-uuid", runner_name: "docker-1" }));
@@ -911,6 +925,21 @@ describe("PipelineInfoPanel — a Run cut after a failed pre-cut fetch (#804)", 
     const box = screen.getByTestId("run-source-fetch-error");
     expect(box).toHaveTextContent("Started on local state · fetch failed");
     expect(box).toHaveTextContent("origin/main");
+  });
+
+  it("never says « Started » of a Run nothing of which started (API 0.46)", () => {
+    const local = { kind: "no_remote", message: "no remote" };
+    renderPanel(makeRun({ status: "waiting_for_runner", source_fetch_error: local } as Partial<RunState>));
+    const box = screen.getByTestId("run-source-fetch-error");
+    expect(box).toHaveTextContent("Cut from the local HEAD · no remote");
+    expect(box).not.toHaveTextContent("Started");
+  });
+
+  it("says a Run stopped while it waited was cut, not started", () => {
+    renderPanel(
+      makeRun({ status: "halted", never_had_a_runner: true, source_fetch_error: FETCH_ERROR } as Partial<RunState>),
+    );
+    expect(screen.getByTestId("run-source-fetch-error")).toHaveTextContent("Cut from local state · fetch failed");
   });
 
   it("quotes git verbatim, in full on hover", () => {

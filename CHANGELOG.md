@@ -32,6 +32,505 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   colours, sizes and names do not change.
 - Seams: the Apparence document takes an optional `gear_status_icons` (`PUT
   /actors/me/appearance`, `pdo settings appearance`), absent when on.
+## 2.125.3
+
+- Terminals: a mouse click that shows a terminal gives it the keyboard focus (the Manager tab of
+  Pipeline info, the "More tabs" menu, "Start manager", a node's Terminal tab, a node on the graph,
+  a Run row on the home page), so you can type right away. Keyboard navigation (arrows, Enter,
+  Space) keeps the focus where it was.
+
+## 2.125.2
+
+- Runs on a provided Runner: an artifact injected on a finished node's output (`pdo run inject`, the
+  Manager's correction, a local skip's outputs) replaces the Runner's copy at the next launch or
+  resume of the Run. The Runner used to keep its stale copy, and the next node read it.
+
+## 2.125.1
+
+- Developers: the Markdown artifact modal's diagram tests look up the diagram's "Expand" and
+  "Zoom in" buttons inside the "Diagram zoom" toolbar, so the modal frame's buttons of the same
+  name no longer break them. Nothing changes on screen.
+
+## 2.125.0
+
+- Trigger detail: the Fires section gains an "Outcome" menu that keeps only some outcomes (Fired,
+  Skipped overlap, …). The daemon filters before its cap of the last 200 fires, so an old "Fired"
+  buried under overlaps shows up. The browser remembers the choice, the same for every Trigger; a
+  filter that keeps nothing says so, with "Clear filter".
+- `GET /triggers/{id}/fires` accepts `?outcome=fired,error`; an unknown outcome is a `400` naming
+  the admitted ones. `pdo trigger fires <id> --outcome fired,error` does the same.
+
+## 2.124.0
+
+- Developers: the front's interface texts gain a translation seam (react-i18next, one file of
+  texts per module, typed keys). The daemon indicator of the status bar uses it first; nothing
+  changes on screen. See `docs/reference/i18n.md`.
+
+## 2.123.0
+
+- Modals: every modal of the kit, the core's and the extensions', resizes by its edges and corners
+  (centred, within the window), expands to the window with a 16 px margin (the button left of ✕,
+  or a double-click on the title bar), and zooms its body from 50 to 200 % (− % + in the title
+  bar, a % chip on a narrow modal, Ctrl+wheel, Ctrl+= / − / 0 while the focus is in it). Size,
+  expanded state and zoom are remembered per kind of modal, in this browser. A large modal (the
+  bug report, a Projet's edit) opens at min(1280px, 85 % of the window) instead of 680 px.
+- Extension UI API: `Modal` and `ConfirmDialog` carry these gestures by default and gain two
+  optional props: `gestures={false}` to remove them, `frameKey` to name the kind of modal for the
+  memory (default: the `data-testid`; neither: not remembered). `size="l"` opens at the reading
+  width. The kit's cadre de modale (`useModalFrame`) frames any other dialog of the core.
+- Artifacts and New Run: a node's output (and any artifact) and New Run open at min(1280px, 85 %
+  of the window) instead of 900 px, and resize, expand and zoom like the other modals; the zoom
+  enlarges the artifact's text, images and diagrams, not its title bar. The artifact's text
+  follows the modal's width (no 76-character cap). The artifact modal and New Run each remember
+  their own size, expanded state and zoom, kept across iterations and files; What's new too.
+- Modals: the core's own dialogs carry the same gestures. The agent profile, the skill import and
+  paste, the file import into a node, the file explorer and a node's YAML export open at the
+  reading width; the Pipeline's confirmations (validate, run a draft, overwrite the default
+  pipeline, finish editing, a changed template, a bulk action), its New, Import and Add-from-YAML
+  dialogs, the update confirmation and the Stats absorption dialogs keep their compact width. Each
+  has its own memory, and a ✕ next to Expand where it had none.
+## 2.122.0
+
+- **What an extension will do in PDO is written by the core, with a warning that it runs
+  unconfined. Breaking.** The Capabilities tab of the Marketplace, the install window and a new
+  "Capabilities…" entry in the menu of every row of Settings › Extensions (compiled extensions
+  included) show the same block: "Rights and identity" first and framed when the extension declares
+  `identify`, `admit` or `authorize`, then what it does (one label of the core per declared hook, a
+  hook PDO cannot describe by its name), then what it adds, each line with its origin. An extension
+  that declares no hook says it receives them all. Under it, always: "Runs with PDO's rights,
+  unconfined". `pdo ext install` without `--accept-capabilities` prints the same list and warning
+  (with `--json`, the same refusal as the daemon's, `confirmation_required` and its `powers`, on
+  standard output). The author-written capabilities are gone: a version of `GET /marketplace`
+  carries `powers` instead of `capabilities`, so does the `422 confirmation_required` of an install,
+  and an extension of `GET /installed-extensions` carries `powers`. An index entry without `hooks`
+  now means "declares none", and an install, an update or a rollback is refused when the index and
+  the handshake disagree on it either way, or on what the extension adds (a screen, a Settings page,
+  commands, web addresses, skills): an executable cannot add more than the Administrator confirmed.
+  That refusal names both sides with the labels of the list, for the hooks as for what it adds
+  ("It adds: Answers its own web addresses, under /ext/ (routes). The index announced: nothing.").
+  With `--json`, `pdo ext install` and `pdo ext update` print a refusal as JSON (`error`,
+  `message`) on standard output, the daemon's as it came and the CLI's own (an extension not
+  installed, a version not published), so a script tells the refusals apart by `error`.
+  The update and remove confirmations of an extension that answers rights say "It decides rights and
+  identity". An update to a version that does more than the running one asks first, on screen and
+  in the CLI, naming only what it adds ("1.1.0 does more than 1.0.0: Decides who may do what in
+  every Projet (authorize)."): `POST /marketplace/update` answers `422 consequences_to_confirm`
+  without `confirmed`, and `pdo ext update` needs `--yes`. The installed extension of `GET
+  /marketplace` carries its `powers`.
+- **A fresh PDO lists a Source of extensions by default, `Loulen/pdo-extensions`.** Its Marketplace
+  is no longer empty, and nothing is installed by itself. The Source shows a "Default" mark in
+  Settings > Extensions > Sources and in the Marketplace's Manage Sources (`(default)` in
+  `pdo ext source list`, `"default": true` in `--json` and `GET /extension-sources`). Removing it
+  asks "Remove this default Source?" and is for good: it does not come back at a restart or an
+  update; added again by hand, it is an ordinary Source. An instance updated from an earlier version
+  lists it at its next start. **New seam for Distributions**: `Config::with_default_sources` declares
+  the default Sources where the binary is composed, PDO's (`pdo::DEFAULT_EXTENSION_SOURCES`)
+  without it; a default a later version adds arrives on existing instances, a removed one does not
+  return. `PDO_EXTENSION_DEFAULT_SOURCES=off` lists none (the demo daemons, the E2E, the smoke
+  test).
+
+- **PDO's open source extensions are published from one repository, `Loulen/pdo-extensions`.** It is
+  a Source: add it in the Marketplace and its extensions list from its index. Each extension has
+  its own folder and version, and a tag `<id>-v<version>` publishes that one: checked against the
+  crate's version before building, built for the four platforms, an immutable Release, then the
+  index regenerated and committed. The example extension to start from moves there
+  (`extensions/example`, never published) and the template repository is archived: the extension
+  guide gives the steps to take the example out into one's own repository, and the release
+  reference describes the tag and index workflow and the release order of the core, that
+  repository and a Distribution when the kit changes.
+
+- **A Source publishes an index, and the core reads only that. Breaking.** An Administrator adds a
+  Source as a GitHub repository (`owner/name`, or its URL: PDO reads `pdo-index.json` on the
+  default branch, without the API quota for a public repository, with the token for a private one)
+  or as the **https address of an index** hosted anywhere. The Marketplace lists each extension of
+  the index with its versions and installs from the addresses the index gives; the size and the
+  SHA-256 it announces are checked, then the handshake must match. An unreachable, refused,
+  malformed or unknown-format index (or a version listed twice) is an error of that Source and
+  hides nothing of the others. The token of a private Source is presented to the host of the
+  index only. Reading GitHub Releases and the per-Release manifest are gone, with no fallback.
+  The field of "Add a Source" is "Source": it says which form it recognised, refuses `http://` (but to this machine) and any other form with a sentence, and a Source given by an address shows without `https://`,
+  with a globe. `GET /marketplace/readme` returns `{markdown, base}` (the README's address,
+  against which its relative links resolve); a version has no `tag` and carries `adds`; a Source
+  has no `problems`; the API path of a Source is one percent-encoded segment
+  (`/extension-sources/<source>`). `pdo ext source add` takes either form. The layout of the index
+  is in `docs/reference/extension-release.md`. A Field's error now sits under its control instead
+  of narrowing it.
+
+- **An extension's README reads in the Marketplace as it does on GitHub.** Its HTML is kept (a
+  centred title, badges, `<picture>` media, a table of features), sanitized with GitHub's
+  allow-list, and its relative links and images resolve against the address the README was read at
+  (links to a file on GitHub, images from its raw content). `GET /marketplace/readme` adds the
+  README's `base` address. The images of a private Source do
+  not load: the browser has no token to read them.
+
+- **Update, choose a version, remove or purge an installed extension.** The Marketplace shows when a
+  Source publishes a newer compatible version (a badge on the store icon, "Installed · 1 update",
+  an **Update** button on the row and in Settings › Extensions › Installed); nothing updates by
+  itself. **Update** is one click: the new version is downloaded and checked first (size, SHA-256,
+  what its executable declares), then the old process stops, the new one starts on the same data
+  folder, and the extension's screen reloads, with no restart of PDO. A version that fails its
+  checks, its handshake or its start leaves the previous one running, with the reason in an
+  "Update refused" banner. The previous version stays on disk, so choosing it again needs no
+  download. The **Versions** tab lists every published version, an older one included ("Roll back
+  to this", which asks first: "Content written by 1.2.0 may not read in 1.1.4."), and an
+  incompatible one says why. **Remove** keeps the extension's data folder; a removed extension with
+  data shows "Its data is still here", **Install** finds it again, and **Purge its data…** deletes
+  it after a confirmation that names the folder (refused while the extension is installed). Updating,
+  rolling back or removing an extension that declares the hooks that answer authorization or identity
+  always asks, naming the consequence. Operations hors Projet on `installed_extension`: the verbs
+  `update` and `purge` join `create`, `delete` and `restart`. On the command line: `pdo ext update
+  <id> [--version <v>] [--yes]`, `pdo ext purge <id> [--yes]`, `pdo ext remove <id> [--yes]`. A new
+  extension seam: `Extensions::replace` swaps a registered extension in one step, with no moment
+  when its id is unregistered.
+
+- One number tells whether an extension runs on a PDO: the **contract version**, two parts, shown
+  as **Extension API 1.0** in the header of Settings › Extensions › Installed and printed by the new
+  `pdo ext contract` (`--json`; `GET /installed-extensions/contract`). An additive change raises the
+  minor, a removal, a rename or a change of meaning the major; an extension is accepted when its
+  major is the PDO's and its minor is not above it, and the previous major still runs during a
+  transition. A refusal at install says which side is too old. The shared UI module's major, which
+  was the Rust API crate's major, is now the contract's, and an installed extension is no longer
+  judged on the crate version it requires. **Breaking** for an installed extension built before
+  this: its handshake carries no contract version and it is refused as too old; rebuild it against
+  the kit. The `contract` of a Release manifest is this number (`1.0`), not a crate version.
+- A frozen extension per living major of the contract is kept in the test suite
+  (`crates/pdo/tests/frozen/`): it replays its hooks, its Host calls and its screen against the
+  real daemon, so removing or renaming something an extension uses fails the suite. `make
+  release-bump` refuses a release whose wire or UI surface grew (a `feat` or a breaking commit on
+  the extension API, the kit or the shared module) while the contract number did not move.
+- A development guide for extension authors,
+  [docs/reference/extension-development.md](docs/reference/extension-development.md): the model,
+  a first extension from an empty folder, the protocol without the kit, the contract version and
+  how long a major lives, building per platform, publishing in a Source, and what an installed
+  extension cannot do.
+- **Marketplace.** A new window, opened by the store icon in the top bar (before Stats), lists the
+  extensions the instance's **Sources** publish. A Source is a GitHub repository whose Releases
+  carry extensions: public, or private with a read token you enter (kept in a private file of the
+  daemon, never shown again, replaceable). Each extension shows its versions, whether each fits
+  this instance and why not ("Built for an older PDO", "No build for this platform", "Compiled
+  in this PDO"), its README and its **Capabilities**, what it declares it will do. **Install**
+  asks you to confirm them, downloads the executable of the instance's platform, checks its size
+  and SHA-256 against the manifest, checks that what the executable declares is what the manifest
+  published, then starts it without restarting PDO. Settings › Extensions gains a **Sources**
+  section (add, read again, replace a token, remove: the extensions installed from a removed Source
+  keep running and show "No Source"). The same gestures exist on the command line: `pdo ext
+  source add|list|remove|refresh|token`, `pdo ext available`, and `pdo ext install <id>
+  --accept-capabilities`, each with `--json`. The new Resource `extension_source` (`create`,
+  `update`, `delete`, `refresh`) is asked to the rights extensions; reading stays open.
+  `source` and `available` join the words an installed extension cannot take as its id.
+
+- A public template repository, [`Loulen/pdo-extension-template`](https://github.com/Loulen/pdo-extension-template),
+  gives an extension author a working start: one hook, one route and one screen written with the
+  extension kit, `make build` for the screen and the executable, `pdo ext install --file dist/<id>`
+  to try it, and a release workflow that publishes a GitHub Release per tag with, for each
+  extension, its manifest, its UI bundle and one executable per platform PDO ships on. The layout
+  of a Release (several extensions per repository included) is in
+  [docs/reference/extension-release.md](docs/reference/extension-release.md). The template reads
+  the kit by commit until a PDO tag carries it.
+
+- Settings › Extensions has a new **Installed** section: every extension of the instance,
+  compiled or installed, with its version, source and state (running, starting, restarting, or
+  failed with its reason). **Install from a file** adds an extension from a folder or an executable on the
+  daemon's machine, at once and without a restart; its screen, routes and CLI verbs appear in the
+  open UI, and **Remove** takes them away (its data is kept). A restart is in the row's menu. The
+  gestures are Operations outside a Project on the new Resource `installed_extension` (`create`,
+  `delete`, `restart`): without the right they stay visible, greyed with the reason.
+- New CLI: `pdo ext install --file <path>`, `pdo ext list`, `pdo ext remove <id>` and
+  `pdo ext restart <id>` (`--json` on each).
+- An installed extension runs in its **own process**, which the daemon starts, watches and stops
+  with itself. The daemon and the process talk HTTP/JSON over a private Unix socket (Linux and
+  macOS; no TCP port), the daemon relays `/ext/<id>/…` to it (streams and WebSocket included),
+  and `502 extension_unavailable` answers while it is down. New crate `pdo-extension-kit`: an
+  extension written against the `Extension` trait becomes installable by calling
+  `pdo_extension_kit::run(extension)` from its `main`.
+- Extension API: the registry of extensions changes while the daemon runs. The `/ws` stream
+  announces `extensions_changed`, and the UI reads `GET /ext` again, so an entry appears in or
+  leaves the top bar without a reload. The UI and manifest wire types are now deserializable.
+  New `GET`/`POST /installed-extensions`, `DELETE /installed-extensions/{id}` and
+  `POST /installed-extensions/{id}/restart`.
+- An installed extension uses the Host like a compiled one: every method of the `Host` trait
+  (authorize, publish, create and read Runs, drive hosted sessions, write to nodes, and the rest)
+  goes through its channel with the same answers, and the daemon knows who calls from the
+  channel's secret, never from what the caller states. Its CLI verbs (`pdo ext <id> …`) run with
+  their exit code and output, are listed by `pdo ext`, and its skills reach the Banque de skills
+  when it starts and leave when it is removed.
+- Extension API: new **Appel entre Extensions**. `Host::call_extension(actor, callee, name,
+  payload)` calls another extension by name and answers its JSON; the callee implements
+  `Extension::on_call` and learns who calls. An absent callee, an unknown call or a failing one
+  is a typed refusal (`extension_absent`, `unknown_call`, `call_failed`). Additive: no extension
+  changes. The types that cross the channel (`NewRun`, `EntityRef`, `OperationApplied`,
+  `Resource`, the refusals…) are now deserializable, and `ExtensionSkill` serializes.
+- An installed extension now does everything a compiled one does: every hook of the Extension API
+  crosses the channel (`identify`, `admit`, `display_name`, `authorize`, `on_create`,
+  `validate_create`, `on_event`, the node and session environments and preambles,
+  `trigger_suspension`, `git_env`, `guard_ended` and the bug report hooks), except
+  `runner_provider` and `runner_transport`, which stay for compiled extensions. It declares the
+  hooks it implements at the handshake and the daemon sends it only those: put
+  `#[pdo_extension_kit::extension]` on the `impl Extension` block, which reads them from the code
+  (new `Extension::hooks`, and the new crate `pdo-extension-macros` behind the attribute). Without
+  it the daemon sends every hook, and the kit says so at startup.
+- An extension that fails never takes PDO with it. A crashed, hung or nonsensical process gives
+  the neutral answer after a deadline (1 s on the request path, 2 s on the launch path, logged with
+  the extension's id): `authorize` and `validate_create` refuse, every other hook takes its
+  default. The process restarts after 1 s, 2 s, 4 s, 8 s, and stops after 5 crashes in a row; its
+  state shows in Settings › Extensions › Installed ("Restarting (2 of 5)", "Stopped after 5
+  crashes", Restart in the row's menu) and in `pdo ext list`. Its routes answer `502
+  extension_unavailable` meanwhile. Restarting or removing a down extension is never blocked by
+  its own `authorize`.
+- Extension API: the wire types that cross the channel (`Authorization`, `Admission`, `EntityRef`,
+  `GitOperation`, `GitEnv`, `GuardEnd`, `NodeLaunch`, `SessionLaunch`, `TriggerRef`, `BugReport`
+  with its screenshot as base64, `BugReportDestination`) are now deserializable; the new
+  `channel::Hook`, `HookSet` and the hook request types are documented in the reference.
+## 2.121.0
+
+- An extension declares its own icon: `UiContributions::with_icon(url)`, an SVG it serves (API
+  0.54). Its sections in the Projet editor and the New Run form, and the "Added by" mark of its
+  Settings sections, show it before its first page's icon; an extension without a page no longer
+  shows the first letter of its name there. Additive: `icon` is absent from `GET /ext` when the
+  extension declares none, and nothing changes for it.
+
+## 2.120.2
+
+- The CLI names a skill of the bank by its name as well as its id wherever it selects one:
+  `pdo project skill add|set|remove`, `pdo trigger create|update --skill` and
+  `pdo run create --skills` accept the name `pdo skill list` prints (a skill an extension delivers
+  included), and store the id. The label defaults to the skill's name in the bank, no longer its
+  id.
+
+## 2.120.1
+
+- In the top bar, Settings sits right of the Dark mode toggle, next to the account: the right-hand
+  group reads New run, Stats, Dark mode, Settings, then the account.
+
+## 2.120.0
+
+- An extension that decides where a Run runs reads the model of each agent node of its pipeline,
+  with its harness: `AssignmentRequest::node_models` and `PipelineHarnesses::node_models`
+  (`NodeModel { node, harness, model }`, in pipeline order, the nodes on the Run's own harness
+  included). The model is the one the core resolves when the node launches (its own Agent, the
+  Run's, the Projet's, the default of whoever starts it, the instance's); a node with no explicit
+  model has `model: null`. Additive: a consumer that ignores the field is unchanged.
+
+## 2.119.0
+
+- A mermaid diagram of a markdown output opens large: Expand, last in its block's bar, opens it in
+  the viewer, fitted, redrawn from its source as a vector in the current Theme and mode (sharp at
+  any zoom) on a card, with the same zoom, pan and closing as an image. The images and diagrams of
+  a markdown output form one series in the order of the document: Expand on a diagram or a click
+  on an image opens the viewer on it, ‹ › and ← → go through the others, "N of M" counts them
+  (two identical ones stay two). An invalid diagram has no Expand and is left out of the series.
+- A mermaid diagram of a markdown output zooms in place: its block keeps the diagram's natural
+  height, capped at 420 px, and opens fitted (a small diagram stays at its natural size). Ctrl +
+  wheel or a pinch zooms toward the pointer without zooming the page, a drag pans, and a bar shown
+  on hover or keyboard focus holds Fit, Zoom in and Zoom out; zoom out stops at the fitted view,
+  zoom in at 4 ×. The wheel alone still scrolls the document and shows, for a moment, "Pinch or
+  Ctrl + scroll to zoom". An invalid diagram stays raw code, with no bar.
+- The image lightbox becomes a zoomable viewer: an image opened large (an `image` / `image_list`
+  output, a node's thumbnails, the Start's input images, an image of a markdown output) zooms with
+  the wheel or a pinch toward the pointer, without zooming the page, and pans by dragging anywhere.
+  A bar at the bottom holds Zoom out, the zoom in % of the natural size, Zoom in, Fit and "N of M".
+  It opens fitted to the screen within a 48 px margin, never past the image's natural size, at any
+  UI scale (100 % is one screen pixel per image pixel), and comes back fitted on every change of
+  image; zoom out stops at the fitted view, zoom in at 8 ×. **Breaking** (behaviour): a click on the image no longer closes it; Escape, ✕ or
+  a click on the backdrop made without dragging do, and the focus goes back to the opener (the images
+  of an `image` / `image_list` output and of a markdown output are now buttons, reachable with Tab).
+## 2.118.0
+
+- New Run closes as soon as a Run on a provided Runner is assigned. Its row in the Runs list says
+  "Preparing on <Runner> · cloning…", and its page shows a preparation banner (its Runner and
+  phase, a progress bar, Stop, and that the page can be left) with the same line above the canvas,
+  its nodes greyed; the banner gives way to the first node without a reload. A Run on the embedded Runner shows
+  nothing of it, and a Run that prepares shows no duration yet.
+- A Run whose preparation failed says "Clone failed on <Runner>" (or "Provisioning failed")
+  with its cause and its remedy apart, and offers **Start again**, which opens New Run on its
+  Projet, repositories, pipeline and prompt. `GET /runs/{id}` carries that failure as
+  `preparation_failure` (`runner`, `runner_name`, `phase`, `cause`, `remedy`, `code`), and
+  `GET /runs` too, for its row in the Runs list: "failed · clone failed: <cause>".
+- New Action location for extensions, `run/failure`: buttons in the banner of a failed Run, handed
+  the failure (`failure.reason`, and for a failed preparation `phase`, `cause`, `remedy`, `code`),
+  so an extension offers the remedy it owns for the refusal it matches (`when` on
+  `failure.code`). Banners of the kit take a `progress` bar.
+
+## 2.117.0
+
+- Extension API (0.51): the Affectation of a Run names, for each harness other than the Run's, the
+  nodes that run on it (`AssignmentRequest::harness_nodes`, each node by its id and name), so a
+  provider of Runners can say which node a Runner cannot carry. And an extension reads the
+  harnesses a pipeline would launch before its Run exists (`Host::pipeline_harnesses`): the same
+  harnesses and nodes, resolved for the person who asks as the core resolves the Run they create
+  (their Projet, their default, the agentic profiles), and refused where they may not read the
+  pipeline or the Projet. No more reading the pipeline's file to preview it.
+
+## 2.116.0
+
+- A Run on a Runner an extension provides is answered as soon as it is assigned, without waiting
+  for that Runner to clone it: `POST /runs`, `pdo run create` and a Trigger's fire return in under a
+  second, the Run **preparing** (new status `preparing`, with its Runner and its phase, `cloning`
+  then `provisioning`) in its detail, the Runs list and `pdo run status`. Its first node starts once
+  the clone is done; nothing starts before, not even its Pipeline Manager.
+- A clone that fails on that Runner fails the Run at once with the cause, in its journal and
+  `pdo run status`, instead of answering `502`; one whose remote refuses the credentials fails it
+  with the named refusal (host, whose credentials, remedy). **Breaking**: `POST /runs` no longer
+  answers `409` `git_credentials_refused` nor `502` for a clone on a provided Runner: read the
+  Run's status, or pass `pdo run create --wait-prepared`, which waits for the preparation (exit `1`
+  for a failed clone, `5` for a refused one).
+- A Run stopped while it is prepared ends without starting anything; a daemon restarted during a
+  preparation resumes it. A Run that leaves the queue for a Runner and whose clone is refused now
+  says so with the named refusal too.
+
+## 2.115.0
+
+- A node on a Runner an extension provides publishes its live artifacts: the files it writes in
+  the `live/` folder of its iteration reach the daemon within a beat of the Runner (5 s by
+  default) and follow each rewrite, a rename included, so the node panel, `pdo node io` and `GET
+  /runs/{id}/nodes/{node}/io` show them with their `updated_at` instead of "not produced". Only
+  what changed travels, at most 4 MB per node and per beat (a larger file goes alone) and never a
+  file over 8 MB; the daemon writes each file whole. A Runner older than the daemon relays nothing
+  and nothing breaks.
+- `pdo page mount` from a node on such a Runner sends the page's folder: the daemon mounts its
+  own copy, kept under `.pdo/pages/` of its repository, served under `/pages/<name>/` after the
+  node ended and removed when the page is unmounted or its Run archived. `pdo ext <id>` sends the
+  files its arguments name, and the extension reads its copy of them. Past 50 MB for one command,
+  the command is refused before it leaves, naming the file or the folder and its size.
+- Runner contract: the best-effort event `live_artifacts` (the files written in a Tentative's
+  `live/` folder, compressed, and the ones gone). `POST /pages` takes the page's `files`, and
+  `POST /ext-cli/{id}` the `files` its arguments name, each `{path, content}` in base64; both
+  routes take a body up to about 75 MB.
+
+## 2.114.0
+
+- A provided Runner clones the second Run of a repository in seconds: it keeps a reference
+  repository per `origin` under its root (`.reference/`), updates it by an incremental fetch and
+  clones the Run from it locally, secondary repositories included. Before serving it, it checks
+  the access to the `origin` with the Run's credentials: someone the `origin` refuses gets nothing
+  from it, and the Run is refused with git's cause as before. The Runner removes those unused for
+  7 days and the least recently used past 10 GiB (`pdo runner --reference-max-age`,
+  `--reference-max-size`); `--reference off` clones every Run as before and keeps none. A Runner of
+  an earlier version clones as before. The Run's journal says how long the clone took on the
+  Runner and what it did with the reference repository (`pdo run events`, the `run_assigned`
+  line), and the Run's Info tab shows the duration beside its Runner.
+- Extension API: `ReferenceRepos` and `RunnerModeArgs::reference_repos()`, the Runner's setting of
+  its reference repositories read from its command line as the core reads it, to show in the
+  Runner's card.
+
+## 2.113.0
+
+- A Run on a Runner an extension provides has its build caches purged there too: at its end, and
+  with `pdo run purge-caches`, which says what it freed on that Runner, or why it could not (a
+  Runner of the previous protocol, lost or unreachable). The daemon's copy of the Run is purged as
+  before.
+- The disk health is per Runner: `GET /disk/health` lists every Runner under `runners` (the
+  daemon's own first), `pdo disk` gives each provided Runner its block with the age of its last
+  report, and Settings › System › Disk shows them under the daemon's disk. The level, and so the
+  banner and the status bar, is the worst of every Runner.
+- A node on a provided Runner gets `RUSTC_WRAPPER=sccache` when sccache is on that Runner's
+  `PATH`.
+- The runner contract speaks protocol 3 (the purge of the caches, the disk report with the
+  heartbeat) and still 2: a `pdo runner` of the previous version links and does without them.
+
+## 2.112.0
+
+- Extensions (API 0.48): `Host::run_names(run_id)` names an archived Run too, though `GET /runs`
+  leaves it out; it answers `None` only for a Run the core does not know or forgot. A Run archived
+  before the upgrade is named as well, from its summary.
+  **Breaking** for an extension that read `None` as "archived": read the Run's status instead
+  (`GET /runs/<id>`). The memory this costs is one entry per Run of the log, under 1 KiB each.
+
+## 2.111.0
+
+- The cost of a Run on a provided Runner rises while its nodes run: `pdo run status`, the node
+  header and the cost cap of a loop read the transcript the Runner relays, a replayed message
+  counting once. The cost stays once the Run is done or the daemon restarted, and Stats count the
+  Run like one on the embedded Runner. `pi` sessions are relayed and shipped with the node's end
+  too. After a cut of the link, the daemon tells the Runner how much it holds, and the Runner
+  resends at once what went unanswered.
+- A loop whose cost cap you removed for a Run (`pdo run region <run> <region> --max-cost none`)
+  no longer shows the pipeline's cap in its corner, written without its dollar sign.
+
+## 2.110.0
+
+- The transcript of a node on a provided Runner reads while the node runs: the Transcript panel,
+  `pdo node transcript` and the search in a Run's transcripts show what the session wrote,
+  including while an interactive node waits for you, instead of nothing until the node ends.
+  The Runner relays what the transcript gains every 2 seconds (`pdo runner --transcript-ms`),
+  without a hole or a duplicate across a cut of its link; the node's end still brings the whole
+  transcript. A Runner or a daemon of an earlier version relays nothing, as before.
+
+## 2.109.0
+
+- A Run whose clone the remote refuses the credentials of, on a Runner an extension provides (its
+  repository, a secondary one, the push of its branch), is refused at its creation instead of
+  failing with an opaque `500` or `502`: `POST /runs` answers `409` `run_refused` with the host,
+  whose credentials it refused (the ones provided for the person, or the daemon's) and what to do,
+  `refusal.code` `git_credentials_refused`; `pdo run create` exits `5` and a Trigger's fire is
+  recorded refused. Nothing of the Run is created.
+- Extension API: `GitEnv::hint`, the sentence that ends the message of a refused git operation,
+  read even when the extension gives no variable; it is the remedy of a Run refused that way.
+  Without it, the message is unchanged.
+- Extension API: `AssignmentRequest::harnesses`, every harness the nodes of a Run can launch: its
+  own harness first, then the ones its agent nodes pin or name, once each.
+
+## 2.108.2
+
+- "What's new": the **Update** button asks first whether the caller may apply an update. Refused,
+  it is greyed with the refusal's sentence as its tooltip, as in Settings › General › Version &
+  update, instead of opening the confirm dialog and then failing.
+
+## 2.108.1
+
+- `node recover` of a node that ran on a Runner an extension provides resumes its conversation when
+  that Runner is still connected: the daemon asks the Runner where the conversation is and resumes
+  the same harness session there, in the Runner's clone, instead of restarting it with "no
+  conversation to resume". A node whose Runner was lost still starts again from the last commit
+  that Runner pushed, without its conversation.
+
+## 2.108.0
+
+- A Run can wait for a Runner: when every Runner that could carry it is full, it is created but
+  nothing of it starts. The list of the Runs shows it under a neutral hourglass, "waiting for a
+  Runner · 1st" in place of its pipeline; its view says "Waiting for a Runner · 1st in line",
+  with Stop, which ends it without starting anything; its duration does not run and its Info says
+  "Created" until it starts. `pdo run create` says it waits, and where in line. It starts by
+  itself, in order of creation, when a place frees, and still waits after a restart of the daemon.
+  A Run stopped while it waited has its Reopen greyed, with why: Retry all asks for a Runner again.
+- A Run no Runner can carry is refused at its creation, with the reason and the remedy: `POST
+  /runs` answers `409` (`code: run_refused`), `pdo run create` exits `5`, and a Trigger's fire is
+  recorded "Refused", its view showing "Last fire refused" in red. No Run is created, no branch
+  is pushed.
+- Extension API: `Assignment::Wait` and `Assignment::Refused(AssignmentRefusal)` (a stable code, a
+  reason, a remedy), `AssignmentRequest::waiting`, and `Host::runner_place_freed`, which has the
+  core ask again for the Affectation of the waiting Runs, oldest first. **Breaking** only for a
+  provider that matches `Assignment` exhaustively. The Run status `waiting_for_runner`, the event
+  `run_waiting_for_runner`, the `queue_rank` of `POST /runs`, `GET /runs` and `GET /runs/{id}`,
+  and the `never_had_a_runner` of `GET /runs/{id}` are new on the wire.
+- Extension API: `AssignmentRequest::harness`, the harness the Run runs on, its inherited Agent
+  resolved (the Projet, the default of whoever starts it, the instance), on every path: `POST
+  /runs`, `pdo run create`, a Trigger's fire, Retry all, a waiting Run asked again, a relaunch
+  after a lost Runner. A provider can set aside the Runners that do not carry that harness.
+- Extension API: `RunNewContext.agent`, the harness the field Agent of New Run names, "Inherit"
+  resolved through the Projet, the caller's default and the instance (`null` when it cannot be
+  told). A `run/new` section receives a new context at each change of the field, so it can say
+  where the Run will go.
+- The *Overview* tour: its card "Archive this Run" advances as soon as the Run is archived, instead
+  of waiting until Skip, and points at the Archived section the Run moved to (it no longer
+  promises an archive icon the row does not show). Its recap says the Run is archived.
+- Pipeline editor: the condition and the outputs set on an edge are no longer lost at a reload
+  after a segment merge left two equal waypoints on it. The shared draft now tells two equal
+  elements of a list apart (the second one is no longer taken for the first).
+- A Run that waited for a Runner starts when it leaves the queue: its Info says "Started" at
+  that moment, "waited 1m 53s for a Runner" beside it, and its duration counts its execution
+  only. `GET /runs/{id}` carries its `left_queue_at`; `started_at` stays its creation. A Run
+  stopped while it waited shows neither "Started" nor a duration: it was only "Created". The
+  same holds for the tooltip of its row in the list (`GET /runs` carries `left_queue_at` and
+  `never_had_a_runner` too), the duration of a bug report, and the Banner of a Run cut from local
+  state, which says "Cut from …" until it starts.
+- A refused Run reads "The Run is refused: <reason>. <remedy>" with one full stop, whether the
+  reason ends with one or not, in New Run, the `error` of the `409` and `pdo run create`, which
+  prints that same sentence. A Trigger's "Last fire refused" shows the reason alone.
+- New Run: a refusal at the launch shows whole right above Run, whatever the form's scroll, and
+  no toast covers Cancel and Run.
+- `pdo run create` says on its first line that the Run waits: "Run … created, waiting for a
+  Runner · 2nd in line".
 
 ## 2.107.0
 

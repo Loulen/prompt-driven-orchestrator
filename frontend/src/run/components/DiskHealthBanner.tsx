@@ -4,9 +4,9 @@ import { formatDiskBytes } from "../../shared/lib/formatDiskBytes";
 import { Banner, Button, StatusIcon, Tooltip } from "../../shared/ui/kit";
 import {
   DISK_BANNER_TITLE,
+  diskPlace,
   footprintDescription,
-  fullestFilesystem,
-  largestRuns,
+  fullestDisk,
   openRun,
   pctLabel,
   repoName,
@@ -14,15 +14,16 @@ import {
 
 /**
  * The administrator's banner of the Santé du disque (CORE-396), at the
- * `critical` level: the free space of the fullest filesystem of the Runs, then
- * its 3 largest Runs, each opening the Run. It cannot be dismissed: it leaves
- * when the level drops under `critical`.
+ * `critical` level: the free space of the fullest filesystem of the Runs, on
+ * whichever Runner holds it (CORE-397), then that Runner's 3 largest Runs,
+ * each opening the Run. It cannot be dismissed: it leaves when the level
+ * drops under `critical`.
  */
 export default function DiskHealthBanner({ health }: { health: DiskHealth }) {
-  const fs = fullestFilesystem(health);
-  const runs = largestRuns(health);
-  const text = fs
-    ? `${formatDiskBytes(fs.available_bytes)} free on ${fs.mount} · ${pctLabel(fs.used_pct)} % used. New runs may fail to build.`
+  const disk = fullestDisk(health);
+  const runs = disk?.runs ?? [];
+  const text = disk
+    ? `${formatDiskBytes(disk.fs.available_bytes)} free on ${diskPlace(disk)} · ${pctLabel(disk.fs.used_pct)} % used. New runs may fail to build.`
     : "New runs may fail to build.";
   return (
     <div data-testid="disk-health-banner">

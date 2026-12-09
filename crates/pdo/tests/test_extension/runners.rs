@@ -5,6 +5,16 @@
 //!   Run is assigned to the Runner [`RUNNER`] (a relaunch to the Runner the
 //!   test says, [`RunnerSetup::relaunch_to`]); otherwise to the embedded one.
 //!   Every request is recorded ([`Runners::requests`]).
+//! - **Full or refusing** (API 0.46): [`Runners::answer`] has it answer
+//!   [`Answer::Wait`] (every Runner full) or [`Answer::Refuse`] (nobody can
+//!   carry the Run) to every new Run, sandboxed or not, enabled or not;
+//!   [`Runners::place_freed`] signals a place through its
+//!   `Host::runner_place_freed`. `PUT /ext/test/runners {"answer": "runner" |
+//!   "wait" | "refuse", "reason"?, "remedy"?}` and `POST
+//!   /ext/test/runners/place-freed` do the same while a daemon runs; `GET
+//!   /ext/test/runners/requests` lists the requests it was asked, with the
+//!   harness of each (API 0.46), every harness it can launch (API 0.47) and the
+//!   nodes that run on each harness but the Run's (API 0.51).
 //! - **`open_link`**: spawns that Runner — `pdo runner` in a **child process**
 //!   (this test binary, re-run on [`runner_child`] alone, which calls
 //!   `pdo::main_from(["pdo", "runner", …])` with the test extension) — and
@@ -21,6 +31,10 @@
 //!   only wakes that task.
 //! - **`runner_transport`** (in the child): connects to the address
 //!   `--connect` names.
+//! - **Slow or failing clones** (CORE-441): the Runner's `PATH` starts with a
+//!   `git` that, for a clone, waits then fails as [`Runners::clone_as`] (or
+//!   `PUT /ext/test/runners/clone {"delay_ms", "fail"}`) says, then runs the
+//!   real git.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -31,9 +45,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pdo::extension_api::axum::routing::{get, post, put};
+use pdo::extension_api::axum::{Json, Router};
 use pdo::extension_api::{
-    Assignment, AssignmentRequest, FrameLink, FrameSink, Host, LinkDown, RunnerFrame, RunnerId,
-    RunnerModeArgs, RunnerProvider,
+    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, Host, LinkDown,
+    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider,
 };
 
 use super::{Refusal, TestExtension};
@@ -65,6 +81,10 @@ pub struct RunnerSetup {
     pub writer_task: bool,
     /// More environment of the Runner's process (its `PATH` of harnesses).
     pub env: Vec<(String, String)>,
+    /// Variables the Runner's process does not inherit from the test's.
+    pub env_remove: Vec<String>,
+    /// More arguments of `pdo runner` (its `--reference` setting).
+    pub args: Vec<String>,
 }
 
 impl RunnerSetup {
@@ -77,9 +97,47 @@ impl RunnerSetup {
             completion_wait_ms: 120_000,
             writer_task: false,
             env: Vec::new(),
+            env_remove: Vec::new(),
+            args: Vec::new(),
         }
     }
 }
+
+/// What the provider answers to a new Run (API 0.46).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Answer {
+    /// As before: [`RUNNER`] once enabled, else the embedded Runner.
+    #[default]
+    Runner,
+    /// Every Runner is full: the Run waits.
+    Wait,
+    /// Nobody can carry the Run: it is refused with this refusal.
+    Refuse(AssignmentRefusal),
+}
+
+impl Answer {
+    /// The answer named `wait`, `refuse` (with its reason, a default one
+    /// otherwise, and its remedy) or anything else for [`Answer::Runner`].
+    pub fn named(name: &str, reason: Option<&str>, remedy: Option<&str>) -> Self {
+        match name {
+            "wait" => Answer::Wait,
+            "refuse" => {
+                let refusal = AssignmentRefusal::new(
+                    REFUSAL_CODE,
+                    reason.unwrap_or("no test Runner carries this Run"),
+                );
+                Answer::Refuse(match remedy {
+                    Some(remedy) => refusal.with_remedy(remedy),
+                    None => refusal,
+                })
+            }
+            _ => Answer::Runner,
+        }
+    }
+}
+
+/// The code of the test extension's refusals.
+pub const REFUSAL_CODE: &str = "test_no_runner";
 
 struct Spawned {
     child: Arc<Mutex<Child>>,
@@ -94,12 +152,46 @@ pub struct Runners {
     forgotten: Arc<Mutex<Vec<String>>>,
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
+    answer: Arc<Mutex<Answer>>,
 }
 
 impl Runners {
-    /// Assign every Run to [`RUNNER`], started as `setup` says.
-    pub fn enable(&self, setup: RunnerSetup) {
+    /// What the provider answers from now on to every new Run, and to every
+    /// waiting Run asked again.
+    pub fn answer(&self, answer: Answer) {
+        *self.answer.lock().unwrap() = answer;
+    }
+
+    /// Signal that a place may have freed (`Host::runner_place_freed`).
+    pub fn place_freed(&self) {
+        if let Some(host) = self.host.lock().unwrap().clone() {
+            host.runner_place_freed();
+        }
+    }
+
+    /// Assign every Run to [`RUNNER`], started as `setup` says. Its git
+    /// clones as [`Runners::clone_as`] says (CORE-441).
+    pub fn enable(&self, mut setup: RunnerSetup) {
+        install_clone_control(&mut setup);
         *self.setup.lock().unwrap() = Some(setup);
+    }
+
+    /// How the Runner's next clones go (CORE-441): each one first waits
+    /// `delay_ms`, then fails saying `fail` (git's words on its stderr) when
+    /// there is one. Applies to a Runner already started too.
+    pub fn clone_as(&self, delay_ms: u64, fail: Option<&str>) {
+        let Some(setup) = self.setup.lock().unwrap().clone() else {
+            return;
+        };
+        let dir = clone_control_dir(&setup);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("delay-ms"), delay_ms.to_string()).unwrap();
+        match fail {
+            Some(said) => std::fs::write(dir.join("fail"), said).unwrap(),
+            None => {
+                let _ = std::fs::remove_file(dir.join("fail"));
+            }
+        }
     }
 
     /// Every Affectation the core asked, in order.
@@ -113,9 +205,14 @@ impl Runners {
     }
 
     /// Drop every frame both ways (`true`) or carry them again (`false`).
-    pub fn cut(&self, runner: &str, cut: bool) {
-        if let Some(spawned) = self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
-            spawned.cut.store(cut, Ordering::SeqCst);
+    /// `false` when this provider never started that Runner.
+    pub fn cut(&self, runner: &str, cut: bool) -> bool {
+        match self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
+            Some(spawned) => {
+                spawned.cut.store(cut, Ordering::SeqCst);
+                true
+            }
+            None => false,
         }
     }
 
@@ -148,6 +245,11 @@ struct Provider(Runners);
 impl RunnerProvider for Provider {
     fn assign(&self, request: &AssignmentRequest) -> Assignment {
         self.0.requests.lock().unwrap().push(request.clone());
+        match self.0.answer.lock().unwrap().clone() {
+            Answer::Runner => {}
+            Answer::Wait => return Assignment::Wait,
+            Answer::Refuse(refusal) => return Assignment::Refused(refusal),
+        }
         let setup = self.0.setup.lock().unwrap().clone();
         match setup {
             None => Assignment::Embedded,
@@ -191,13 +293,18 @@ impl RunnerProvider for Provider {
             "500".to_string(),
             "--reconnect-ms".to_string(),
             "1000".to_string(),
+            "--transcript-ms".to_string(),
+            "200".to_string(),
             "--completion-wait-ms".to_string(),
             setup.completion_wait_ms.to_string(),
+            "--disk-measure-ms".to_string(),
+            "500".to_string(),
         ];
         if let Some(tail) = &setup.tmux_cmd {
             args.push("--tmux-cmd".to_string());
             args.push(tail.clone());
         }
+        args.extend(setup.args.iter().cloned());
         std::fs::create_dir_all(&setup.home).map_err(|e| e.to_string())?;
         // The Runner's machine has its git identity, as a developer's has: a
         // HOME that has one (the demo daemon's) keeps it.
@@ -220,6 +327,9 @@ impl RunnerProvider for Provider {
             if key.to_string_lossy().starts_with("PDO_") {
                 cmd.env_remove(key);
             }
+        }
+        for key in &setup.env_remove {
+            cmd.env_remove(key);
         }
         cmd.envs(setup.env.iter().cloned());
         cmd.env(ARGS_ENV, args.join("\x1f"))
@@ -290,6 +400,121 @@ impl RunnerProvider for Provider {
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
     }
+}
+
+/// Where the Runner's git reads how its clones go: under its `$HOME`.
+fn clone_control_dir(setup: &RunnerSetup) -> PathBuf {
+    setup.home.join(".pdo-test-clone")
+}
+
+/// A `git` first on the Runner's `PATH` that, for a clone, waits and fails as
+/// [`Runners::clone_as`] says, then runs the real git.
+fn install_clone_control(setup: &mut RunnerSetup) {
+    let bin = setup.home.join(".pdo-test-bin");
+    let real = which_git();
+    if std::fs::create_dir_all(&bin).is_err() || real.is_none() {
+        return;
+    }
+    let script = format!(
+        "#!/usr/bin/env bash
+         for arg in \"$@\"; do
+           if [ \"$arg\" = clone ]; then
+             ctl=\"$HOME/.pdo-test-clone\"
+             if [ -s \"$ctl/delay-ms\" ]; then sleep \"$(awk \"BEGIN {{ print $(cat \"$ctl/delay-ms\") / 1000 }}\")\"; fi
+             if [ -f \"$ctl/fail\" ]; then cat \"$ctl/fail\" >&2; echo >&2; exit 128; fi
+             break
+           fi
+         done
+         exec {} \"$@\"
+",
+        real.unwrap().display()
+    );
+    let git = bin.join("git");
+    if std::fs::write(&git, script).is_err() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755));
+    }
+    let inherited = std::env::var("PATH").unwrap_or_default();
+    match setup.env.iter_mut().find(|(key, _)| key == "PATH") {
+        Some((_, path)) => *path = format!("{}:{path}", bin.display()),
+        None => setup
+            .env
+            .push(("PATH".into(), format!("{}:{inherited}", bin.display()))),
+    }
+}
+
+/// The real `git` on the test's `PATH`.
+fn which_git() -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|dir| dir.join("git"))
+            .find(|git| git.is_file())
+    })
+}
+
+/// `PUT /ext/test/runners` sets what the provider answers; `POST
+/// /ext/test/runners/place-freed` signals a place; `PUT
+/// /ext/test/runners/clone {"delay_ms": n, "fail": "…"|null}` sets how the
+/// Runner's next clones go (CORE-441).
+pub(super) fn routes(runners: Runners) -> Router {
+    let signal = runners.clone();
+    let journal = runners.clone();
+    let clones = runners.clone();
+    Router::new()
+        .route(
+            "/runners/clone",
+            put(move |Json(body): Json<serde_json::Value>| {
+                clones.clone_as(
+                    body["delay_ms"].as_u64().unwrap_or_default(),
+                    body["fail"].as_str(),
+                );
+                async move { Json(body) }
+            }),
+        )
+        .route(
+            "/runners/requests",
+            get(move || {
+                let asked: Vec<serde_json::Value> = journal
+                    .requests()
+                    .into_iter()
+                    .map(|r| {
+                        serde_json::json!({
+                            "run_id": r.run_id,
+                            "harness": r.harness,
+                            "harnesses": r.harnesses,
+                            "harness_nodes": r.harness_nodes,
+                            "node_models": r.node_models,
+                            "waiting": r.waiting,
+                            "sandboxed": r.sandboxed,
+                            "relaunch_of": r.relaunch_of.map(|id| id.0),
+                        })
+                    })
+                    .collect();
+                async move { Json(asked) }
+            }),
+        )
+        .route(
+            "/runners",
+            put(move |Json(body): Json<serde_json::Value>| {
+                runners.answer(Answer::named(
+                    body["answer"].as_str().unwrap_or_default(),
+                    body["reason"].as_str(),
+                    body["remedy"].as_str(),
+                ));
+                async move { Json(body) }
+            }),
+        )
+        .route(
+            "/runners/place-freed",
+            post(move || {
+                signal.place_freed();
+                async move { Json(serde_json::json!({ "signalled": true })) }
+            }),
+        )
 }
 
 /// A link that writes from a task of the daemon's tokio runtime: `send` only

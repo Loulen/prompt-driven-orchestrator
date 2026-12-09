@@ -1,4 +1,5 @@
 use pdo_trigger::adapters::sqlite::*;
+use pdo_trigger::domain::fire_outcome::OutcomeFilter;
 use pdo_trigger::domain::trigger::FireRecord;
 
 use super::{sample, test_db};
@@ -262,4 +263,66 @@ async fn init_adds_guard_output_columns_to_legacy_trigger_fires_table() {
     init(&db).await.unwrap();
     let history = fire_history(&db, "trg-legacy").await.unwrap();
     assert_eq!(history.len(), 1);
+}
+
+fn outcome_record(outcome: &str) -> FireRecord {
+    FireRecord {
+        outcome: outcome.to_string(),
+        reason: None,
+        run_id: None,
+        guard_stdout: None,
+        guard_stderr: None,
+        guard_exit_code: None,
+        source: None,
+    }
+}
+
+#[tokio::test]
+async fn the_outcome_filter_applies_before_the_cap() {
+    // An old `fired` buried under more than 200 recent overlaps stays findable.
+    let db = test_db().await;
+    let t = create(&db, sample("minutely", "* * * * *")).await.unwrap();
+    let other = create(&db, sample("other", "* * * * *")).await.unwrap();
+    record_fire(&db, &t.id, &outcome_record("fired"))
+        .await
+        .unwrap();
+    record_fire(&db, &other.id, &outcome_record("fired"))
+        .await
+        .unwrap();
+    record_fire(&db, &t.id, &outcome_record("error"))
+        .await
+        .unwrap();
+    for _ in 0..205 {
+        record_fire(&db, &t.id, &outcome_record("skipped-overlap"))
+            .await
+            .unwrap();
+    }
+
+    let all = fire_history(&db, &t.id).await.unwrap();
+    assert_eq!(all.len(), 200, "the cap");
+    assert!(all.iter().all(|f| f.outcome == "skipped-overlap"));
+
+    let fired = OutcomeFilter::parse("fired").unwrap();
+    let history = filtered_fire_history(&db, &t.id, &fired).await.unwrap();
+    assert_eq!(history.len(), 1, "only this Trigger's fired: {history:?}");
+    assert_eq!(history[0].trigger_id, t.id);
+
+    let two = OutcomeFilter::parse("fired,error").unwrap();
+    let outcomes: Vec<_> = filtered_fire_history(&db, &t.id, &two)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|f| f.outcome)
+        .collect();
+    assert_eq!(outcomes, ["error", "fired"], "newest first");
+
+    let overlaps = OutcomeFilter::parse("skipped-overlap").unwrap();
+    assert_eq!(
+        filtered_fire_history(&db, &t.id, &overlaps)
+            .await
+            .unwrap()
+            .len(),
+        200,
+        "the cap still holds"
+    );
 }

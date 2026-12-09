@@ -28,6 +28,12 @@ export const RUN_STATUS: Record<RunStatus | "stalled", StatusMeta> = {
   skipped: meta("Skipped", "skipped", "arrow"),
   halted: meta("Halted", "blocked", "stop"),
   paused: meta("Paused", "blocked", "pause"),
+  // API 0.46: the same drawing as a node that waits for a place (the session
+  // cap), neutral: nobody has to act.
+  waiting_for_runner: meta("Waiting for a Runner", "skipped", "hourglass"),
+  // CORE-441: its Runner clones it; neutral too, nobody has to act. Nothing of
+  // it started yet: an empty gear that stands still.
+  preparing: meta("Preparing", "skipped", "none"),
   archived: meta("Archived", "skipped", "archive"),
   stalled: meta("Stalled", "skipped", "hourglass"),
 };

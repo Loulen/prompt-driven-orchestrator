@@ -491,13 +491,27 @@ export interface ModalProps {
    * in its tooltip, and Escape and the backdrop do nothing until it is lifted.
    */
   locked?: string;
-  /** s 380, m 500, l 680 px wide. */
+  /** Opening width: s 380, m 500 px; l min(1280px, 85 % of the window), up to 90 % of its height (since 0.46; 680 px before). */
   size?: "s" | "m" | "l";
   /** Run by Ctrl+Enter. */
   onSubmit?: () => void;
   "data-testid"?: string;
+  /**
+   * The cadre de modale's gestures: resize by the edges and corners, Expand
+   * (or a double-click on the title bar), the Zoom de modale of the body
+   * (50–200 %, Ctrl+wheel, Ctrl+= / − / 0). Default true; false: none. Since 0.46.
+   */
+  gestures?: boolean;
+  /**
+   * The kind of modal, for the memory of its size, Expand and zoom, per
+   * browser. Default: `data-testid`; neither: not remembered. Since 0.46.
+   */
+  frameKey?: string;
 }
-/** A native modal dialog: title bar, body, footer. Mount to open, unmount to close. */
+/**
+ * A native modal dialog: title bar, body, footer. Mount to open, unmount to
+ * close. Resizable, expandable and zoomable unless `gestures={false}`.
+ */
 export function Modal(props: ModalProps): ReactNode;
 
 export interface ConfirmDialogProps {
@@ -543,6 +557,10 @@ export interface ConfirmDialogProps {
   "data-testid"?: string;
   confirmTestId?: string;
   cancelTestId?: string;
+  /** As `Modal`'s. Since 0.46. */
+  gestures?: boolean;
+  /** As `Modal`'s. Since 0.46. */
+  frameKey?: string;
 }
 /**
  * A confirmation: Enter or Ctrl+Enter confirms, Escape cancels. An

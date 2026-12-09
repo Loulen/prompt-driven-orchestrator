@@ -53,9 +53,12 @@ mod actor;
 mod admission;
 mod authorization;
 mod bug_report;
+mod call;
 mod catalogue;
+pub mod channel;
 mod cli;
 mod context;
+mod contract;
 mod display;
 mod entity;
 mod event;
@@ -65,13 +68,17 @@ mod git_operation;
 mod host;
 mod hosted;
 mod hosted_event;
+mod intern;
 mod launch;
 mod manifest;
 mod merge_state;
 mod neutral_host;
 mod node_write;
 mod operation;
+mod pipeline_harnesses;
+mod pipeline_node;
 mod public_url;
+mod reference_repos;
 mod run_creation;
 mod run_history;
 mod run_view;
@@ -81,16 +88,24 @@ mod skill;
 mod ui;
 
 pub use actor::Actor;
-pub use admission::{Admission, UNAUTHENTICATED};
+pub use admission::{Admission, RequestParts, UNAUTHENTICATED};
 pub use authorization::{Authorization, Denied, GENERIC_REFUSAL, OPERATION_REFUSED};
 pub use bug_report::{BugReport, BugReportDestination, BugReportFields, BugReportSent, Screenshot};
+pub use call::{
+    CallRefused, ExtensionCall, ExtensionCalling, CALL_EXTENSION_ABSENT, CALL_FAILED,
+    CALL_UNAVAILABLE, CALL_UNKNOWN,
+};
 pub use catalogue::{catalogue, core_resources, Resource, ResourceDeclaration};
 pub use cli::{CliInvocation, CliOutput, CliSpec, EXIT_NO_CLI};
 pub use context::ExtensionContext;
+pub use contract::{
+    accepts_contract, check_contract, ContractRefusal, ContractVersion, OldSide,
+    UnreadableContract, CONTRACT_MAJOR, CONTRACT_MINOR, CONTRACT_VERSION, OLDEST_ACCEPTED_MAJOR,
+};
 pub use display::ActorDisplay;
 pub use entity::{Attributes, EntityRef};
 pub use event::{OperationApplied, OPERATION_APPLIED};
-pub use extension::{Extension, RequestParts};
+pub use extension::Extension;
 pub use extension_event::{ExtensionEvent, EXTENSION_EVENT};
 pub use git_operation::{GitEnv, GitOperation, GitOperationKind, GuardEnd, GuardOutcome, GuardRun};
 pub use host::Host;
@@ -115,7 +130,12 @@ pub use node_write::{
     NODE_WRITE_REFUSED, NODE_WRITE_UNAVAILABLE,
 };
 pub use operation::{Operation, ResourceKind, Verb};
+pub use pipeline_harnesses::{
+    HarnessesQuery, HarnessesUnread, PipelineHarnesses, PipelineHarnessesRead, RunAgentChoice,
+};
+pub use pipeline_node::{NodeModel, PipelineNode};
 pub use public_url::{PublicUrlRead, DEFAULT_PUBLIC_URL};
+pub use reference_repos::ReferenceRepos;
 pub use run_creation::{ExtensionData, NewRun, Provenance, RunCreation, RunNotCreated, RunRepo};
 pub use run_history::{
     HistoricRun, HistoryRead, HistoryUnread, NodeSteering, RunEvent, RunEventsRead, RunPeriod,
@@ -126,8 +146,8 @@ pub use run_view::{
     PRESENCE_ARRIVED, PRESENCE_LEFT,
 };
 pub use runner::{
-    Assignment, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame, RunnerId,
-    RunnerModeArgs, RunnerProvider,
+    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame,
+    RunnerId, RunnerModeArgs, RunnerProvider,
 };
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
@@ -182,5 +202,17 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// on the wire, `UiContribution::hidden_by_default`; 0.41 only added the
 /// Runners an extension provides: `Extension::runner_provider`,
 /// `Extension::runner_transport`, `Host::runner_lost` and the types of
-/// the [`RunnerProvider`] seam).
+/// the [`RunnerProvider`] seam; 0.46 only added the waiting and the refusal of
+/// an Affectation: `Assignment::Wait`, `Assignment::Refused`,
+/// `AssignmentRefusal`, `AssignmentRequest::waiting`,
+/// `AssignmentRequest::harness` and `Host::runner_place_freed`, which break
+/// only a provider matching `Assignment` exhaustively; 0.47 only added
+/// `GitEnv::hint` and `AssignmentRequest::harnesses`; 0.48 only made
+/// `Host::run_names` name an archived Run too, `None` only for a Run unknown
+/// or forgotten; 0.49 only added `ReferenceRepos` and
+/// `RunnerModeArgs::reference_repos`; 0.50 only added the `preparing` status
+/// of a Run, on the wire; 0.51 only added `AssignmentRequest::harness_nodes`,
+/// `PipelineNode`, `Host::pipeline_harnesses` and the types of its query and
+/// answer; 0.53 only added `NodeModel`, `AssignmentRequest::node_models` and
+/// `PipelineHarnesses::node_models`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

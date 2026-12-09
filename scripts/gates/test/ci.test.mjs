@@ -84,6 +84,8 @@ test("on the repository's CI: every declared step but the E2E job", () => {
   const commands = gateSteps(ciRunSteps(CI, { skipJobs: ["e2e"] })).map((s) => s.command);
   for (const expected of [
     "cargo check --workspace --all-targets",
+    // The executables the installed-extension tests install: nextest builds no example.
+    "cargo build -p pdo-daemon --examples",
     "cargo nextest run --workspace --no-fail-fast",
     "cargo test --workspace --doc",
     "make types-check",
@@ -97,6 +99,6 @@ test("on the repository's CI: every declared step but the E2E job", () => {
   ]) {
     assert.ok(commands.includes(expected), `missing: ${expected}`);
   }
-  assert.ok(!commands.some((c) => /playwright|pnpm run e2e|cargo build -p pdo-daemon/.test(c)), commands.join("\n"));
+  assert.ok(!commands.some((c) => /playwright|pnpm run e2e|cargo build -p pdo-daemon(?! --examples)/.test(c)), commands.join("\n"));
   assert.equal(new Set(commands).size, commands.length);
 });

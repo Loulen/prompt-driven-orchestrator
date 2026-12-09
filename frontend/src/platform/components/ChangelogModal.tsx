@@ -5,6 +5,7 @@ import { fetchUpdateChangelog } from "../api/update";
 import type { UpdateChangelog } from "../../shared/generated/UpdateChangelog";
 import type { UpdateStatus } from "../model/update";
 import {
+  APPLY_UPDATE,
   canOfferUpdate,
   channelLabel,
   installedVersionLabel,
@@ -13,6 +14,7 @@ import {
 } from "../model/updateStatus";
 import { copyToClipboard } from "../../shared/lib/clipboard";
 import { Button, IconButton } from "../../shared/ui/kit";
+import { useRefusal } from "../../shared/authorization/useRefusals";
 
 /**
  * « What's new » (#698): the changelog of the versions missed since the installed one,
@@ -30,7 +32,9 @@ import { Button, IconButton } from "../../shared/ui/kit";
  * never in the bar (#697 rule).
  * Footer: the manual command with its copy icon, the **Update** button (#699 — the
  * host owns the confirm and the waiting flow; disabled with the reason when the daemon
- * refuses: unknown method, attempt running), and a « Version & update » link to
+ * refuses: unknown method, attempt running; greyed with the refusal's sentence when the
+ * caller may not apply an update, asked before acting as in Settings, ADR-0099), and a
+ * « Version & update » link to
  * Settings. An unknown install method declares its absence on one line, the manual text
  * and the daemon's reason in its tooltip: no Copy, no Update (ADR-0045).
  */
@@ -90,6 +94,7 @@ export default function ChangelogModal({
       onClose={onClose}
       size="m"
       testId="changelog-modal"
+      frameKey="whats-new"
       header={
         <span className="art__title" data-testid="changelog-header">
           <span className="font-medium text-text">What's new</span>
@@ -192,6 +197,9 @@ function ChangelogFooter({
   // declares no upgrade command.
   const noCommand = update != null && update.manual_command == null;
   const unknown = update?.install_method === "unknown" || noCommand;
+  const offersUpdate = update != null && !unknown && onRequestUpdate != null;
+  // Asked only when the button is on screen.
+  const applyRefused = useRefusal(APPLY_UPDATE, offersUpdate);
 
   return (
     <div className="flex w-full min-w-0 items-center gap-3" data-testid="changelog-footer">
@@ -242,14 +250,16 @@ function ChangelogFooter({
         >
           Version & update
         </Button>
-        {update && !unknown && onRequestUpdate && (
+        {offersUpdate && (
           <Button
             tone={upToDate ? "default" : "primary"}
             icon={Download}
             onClick={onRequestUpdate}
-            // Offered only when a newer release is known (never a « reinstall » on a guess).
-            disabled={!canOfferUpdate(update)}
-            title={updateNotOfferedReason(update) ?? `Update ${channelLabel(update)} from the app`}
+            // Offered only when a newer release is known (never a « reinstall » on a guess);
+            // a refusal greys it with its sentence instead, as in Settings.
+            disabled={!applyRefused && !canOfferUpdate(update)}
+            disabledReason={applyRefused}
+            title={applyRefused ? undefined : (updateNotOfferedReason(update) ?? `Update ${channelLabel(update)} from the app`)}
             data-testid="changelog-update"
           >
             Update

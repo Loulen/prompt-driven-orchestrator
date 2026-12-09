@@ -9,6 +9,7 @@ use std::sync::Arc;
 use axum::extract::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use pdo_kernel::extension_host::GitRefusal;
 use pdo_kernel::Actor;
 use tracing::error;
 
@@ -69,6 +70,12 @@ impl Runs {
             return repo_edit_refusal_response(&RepoEditRefusal::RunTerminal {
                 status: run_state.status,
             });
+        }
+
+        // CORE-441: its Runner clones the list it read when the preparation
+        // began; an edit meanwhile would never reach it.
+        if run_state.status == crate::domain::state::RunStatus::Preparing {
+            return repo_edit_refusal_response(&RepoEditRefusal::RunPreparing);
         }
 
         // CORE-383: a Run sans dépôt has no primary to pin secondaries beside.
@@ -149,9 +156,15 @@ impl Runs {
                     .create_secondary_snapshot(Path::new(&pin.repo), &dest, &pin.sha)
             {
                 error!("patch_run_repos: snapshot failed for {}: {e:#}", pin.repo);
+                // A remote refusing the credentials says whose, and the remedy
+                // (CORE-444), without git's noise.
+                let error = match e.downcast_ref::<GitRefusal>() {
+                    Some(refused) => refused.to_string(),
+                    None => format!("{e:#}"),
+                };
                 return repo_edit_refusal_response(&RepoEditRefusal::SnapshotMaterializeFailed {
                     repo: pin.repo.clone(),
-                    error: format!("{e:#}"),
+                    error,
                 });
             }
         }

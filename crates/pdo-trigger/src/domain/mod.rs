@@ -4,6 +4,7 @@
 
 pub mod cron_schedule;
 pub mod fire_decision;
+pub mod fire_outcome;
 pub mod guard;
 pub mod rules;
 pub mod schedule;

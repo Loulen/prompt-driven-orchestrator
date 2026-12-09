@@ -6,6 +6,7 @@ import type { Skill } from "../../shared/generated/Skill";
 import { validateSkillMd, type CheckId, type CheckState } from "../model/skillMd";
 import { mergeStaged, sortDroppedFiles, sortHostPicks, type RefusedItem, type StagedFile } from "../model/skillFiles";
 import { useFileDropTarget } from "./useFileDropTarget";
+import { escapeForALayer } from "../../shared/ui/escapeForALayer";
 
 /** Map a daemon refusal `code` to the check it should light red. */
 const CODE_TO_CHECK: Record<string, CheckId> = {
@@ -108,6 +109,8 @@ export function usePasteSkill({
       if (event.key === "Escape") {
         // The explorer owns Escape while it is stacked on top.
         if (explorerOpen) return;
+        // A popover over it (the Zoom de modale's) closes first.
+        if (escapeForALayer(event)) return;
         event.stopPropagation();
         requestClose();
       }

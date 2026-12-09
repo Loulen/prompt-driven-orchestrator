@@ -21,13 +21,13 @@ pub type ExtensionData = BTreeMap<String, Value>;
 /// One repository of a [`NewRun`]: a path (or URL, as `POST /runs` takes it),
 /// the branch it starts from (its local `HEAD` when `None`), and whether a
 /// secondary is read-only.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct RunRepo {
     pub repo: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_branch: Option<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub read_only: bool,
 }
 
@@ -124,7 +124,8 @@ impl Provenance {
 /// ([`Host::create_run`](crate::Host::create_run)): what `POST /runs` takes,
 /// for the fields an extension needs. The first repository is the primary,
 /// the others are secondaries.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 #[non_exhaustive]
 pub struct NewRun {
     /// The pipeline to run: an id of the library, or a name the Run's
@@ -225,7 +226,7 @@ impl NewRun {
 /// unknown pipeline or a value an extension refused…), or `503` when the core
 /// cannot create Runs (the [`NeutralHost`](crate::NeutralHost), a daemon
 /// starting or stopping).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct RunNotCreated {
     pub status: u16,

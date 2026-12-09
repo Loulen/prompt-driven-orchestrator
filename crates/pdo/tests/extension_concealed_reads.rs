@@ -284,7 +284,11 @@ async fn a_concealed_trigger_answers_like_an_unknown_one() {
     let w = world().await;
     w.control
         .set(Refusal::parse(&format!("trigger:read@{}~bob?", w.p2)).unwrap());
-    for path in ["/triggers/{}", "/triggers/{}/fires"] {
+    for path in [
+        "/triggers/{}",
+        "/triggers/{}/fires",
+        "/triggers/{}/fires?outcome=fired",
+    ] {
         let (seen, never) = both(&w, path, &w.t2, UNKNOWN_TRIGGER, Some("bob")).await;
         assert_eq!(seen, never, "{path}");
     }

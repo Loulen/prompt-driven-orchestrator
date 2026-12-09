@@ -10,6 +10,7 @@ import { Banner } from "./structure";
 import { errorAlreadyShown, failuresSaidByCaller } from "../../http/operations";
 import { showToast } from "../toast";
 import { useBackdropDismiss } from "./backdropDismiss";
+import { useModalFrame } from "./modalFrame";
 
 export interface ModalProps {
   title: React.ReactNode;
@@ -30,17 +31,29 @@ export interface ModalProps {
    * until it is lifted.
    */
   locked?: string;
-  /** s 380, m 500, l 680 px wide. */
+  /** Opening width: s 380, m 500 px; l min(1280px, 85vw), up to 90vh. */
   size?: "s" | "m" | "l";
   /** Run by Ctrl+Enter (the primary action). */
   onSubmit?: () => void;
   /** Lets the test of an extension find its dialog. */
   "data-testid"?: string;
+  /**
+   * The cadre de modale's gestures (`modalFrame.tsx`): resize by the edges
+   * and corners, Expand (or a double-click on the title bar), the Zoom de
+   * modale of the body. On by default; false: none of them (a secret shown once).
+   */
+  gestures?: boolean;
+  /**
+   * The kind of modal, for its memory: one key reopens at the size, agrandie
+   * and zoom last left, per browser. Default `data-testid`; neither: none.
+   */
+  frameKey?: string;
 }
 
 /**
  * A native modal `<dialog>`: a 32 px title bar with the close icon, the body,
- * a 40 px footer. Mount it to open it, unmount it to close it. The focus goes
+ * a 40 px footer, in the cadre de modale (resize, Expand, Zoom de modale,
+ * unless `gestures={false}`). Mount it to open it, unmount it to close it. The focus goes
  * to the control marked `data-autofocus`, else to the dialog, and comes back
  * to what opened it; the rest of the page is inert. Escape and a click on the
  * backdrop (press and release both on it) close it unless `dismissable={false}`
@@ -59,8 +72,11 @@ export function Modal({
   size = "m",
   onSubmit,
   "data-testid": testId,
+  gestures = true,
+  frameKey,
 }: ModalProps) {
   const ref = React.useRef<HTMLDialogElement>(null);
+  const frame = useModalFrame(ref, { size, frameKey: frameKey ?? testId, gestures, separator: dismissable });
   const submit = React.useRef(onSubmit);
   const close = React.useRef(onClose);
   // Escape, the backdrop and the close control close only an unlocked dialog.
@@ -111,7 +127,8 @@ export function Modal({
       tabIndex={-1}
       aria-label={name}
       data-testid={testId}
-      className={cx("d-dlg", `d-dlg--${size}`)}
+      {...frame.rootProps}
+      className={cx("d-dlg", `d-dlg--${size}`, frame.rootProps.className)}
       onCancel={(e) => {
         e.preventDefault();
         const taken = swallowed.current;
@@ -135,17 +152,20 @@ export function Modal({
       }}
     >
       <div className="d-frame">
-        <header className="d-frame__head">
+        <header className="d-frame__head" {...frame.headProps}>
           {icon}
           <h2 className="d-frame__title" title={name}>
             {title}
           </h2>
           <span className="d-grow" />
+          {frame.controls}
           {dismissable && (
             <IconButton icon={X} label="Close" kbd="Esc" disabledReason={locked} onClick={() => close.current()} />
           )}
         </header>
-        <div className="d-frame__body">{children}</div>
+        <div className="d-frame__body" style={frame.bodyStyle}>
+          {children}
+        </div>
         {(actions || footerNote) && (
           <footer className="d-frame__foot">
             <span className="d-frame__note">{footerNote}</span>
@@ -153,6 +173,7 @@ export function Modal({
           </footer>
         )}
       </div>
+      {frame.handles}
     </dialog>
   );
 }
@@ -204,6 +225,10 @@ export interface ConfirmDialogProps {
   confirmTestId?: string;
   /** The cancel button's `data-testid`. */
   cancelTestId?: string;
+  /** The cadre de modale's gestures, as `Modal`'s. Default true. */
+  gestures?: boolean;
+  /** The key of its memory, as `Modal`'s. Default: the `data-testid`. */
+  frameKey?: string;
 }
 
 /** The tooltip of Cancel and of the close control while the action runs. */
@@ -255,6 +280,8 @@ export function ConfirmDialog({
   "data-testid": testId,
   confirmTestId,
   cancelTestId,
+  gestures,
+  frameKey,
 }: ConfirmDialogProps) {
   const [phase, setPhase] = React.useState<ConfirmPhase>({ at: "idle" });
   const running = React.useRef(false);
@@ -319,6 +346,8 @@ export function ConfirmDialog({
       onSubmit={confirm}
       locked={locked}
       data-testid={testId}
+      gestures={gestures}
+      frameKey={frameKey}
       actions={
         <>
           <Button onClick={onClose} disabledReason={locked} data-testid={cancelTestId}>

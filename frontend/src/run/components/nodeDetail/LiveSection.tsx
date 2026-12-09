@@ -5,7 +5,8 @@ import { IconButton, Section, Tooltip } from "../../../shared/ui/kit";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import type { FileInfo } from "../../api/nodes";
 import { artifactDownloadUrl, artifactUrl, portZipUrl } from "../../api/artifacts";
-import ImageLightbox from "../../../shared/ui/ImageLightbox";
+import Viewer from "../../../shared/ui/Viewer";
+import { imageVisuals } from "../../../shared/ui/visual";
 import { formatSize, isImageFile } from "../../model/nodeDetailFormat";
 import { liveDisplayPath, newestUpdate } from "../../model/liveArtifacts";
 import FrontmatterView from "../artifacts/FrontmatterView";
@@ -70,7 +71,7 @@ function LiveRow({
   runId: string;
   onOpen: () => void;
 }) {
-  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
+  const [viewer, setViewer] = useState<{ images: string[]; index: number } | null>(null);
   // #796: a file older than this execution is a previous one's, not this
   // node's live work.
   const current = artifact.files.filter((f) => f.exists && !f.inherited);
@@ -195,7 +196,7 @@ function LiveRow({
               type="button"
               className="ri-thumb"
               title={f.path.split("/").pop() ?? ""}
-              onClick={() => setLightbox({ images: images.map((im) => artifactUrl(runId, im.path)), index: i })}
+              onClick={() => setViewer({ images: images.map((im) => artifactUrl(runId, im.path)), index: i })}
             >
               <img src={artifactUrl(runId, f.path)} alt={f.path.split("/").pop() ?? ""} />
             </button>
@@ -203,7 +204,7 @@ function LiveRow({
           {images.length > 4 && <span className="self-center font-mono text-xs text-text-3">+{images.length - 4}</span>}
         </div>
       )}
-      {lightbox && <ImageLightbox images={lightbox.images} index={lightbox.index} onClose={() => setLightbox(null)} />}
+      {viewer && <Viewer visuals={imageVisuals(viewer.images)} index={viewer.index} onClose={() => setViewer(null)} />}
     </div>
   );
 }

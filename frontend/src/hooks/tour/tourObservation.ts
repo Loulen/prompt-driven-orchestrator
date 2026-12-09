@@ -7,6 +7,7 @@
 import { useEditStore } from "../../pipeline/store/editStore";
 import type { TourAppState, TourObservation, TourRunNode } from "../../lib/tourDef";
 import { visible } from "./tourGeometry";
+import { archivedSinceLoad } from "../../run/store/runsList/archivedSinceLoad";
 
 /** One entry of the Run list, narrowed to what a tour reads. */
 export interface TourRunEntry {
@@ -113,6 +114,7 @@ export function readTourAppState(
         }
       : null,
     activeRunId: tab?.runId ?? null,
+    archivedRunIds: archivedSinceLoad(),
   };
 }
 

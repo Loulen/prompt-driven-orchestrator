@@ -1,52 +1,45 @@
 use crate::{
     Actor, ActorDisplay, Admission, Attributes, Authorization, BugReport, BugReportDestination,
-    BugReportSent, CliInvocation, CliOutput, CliSpec, EntityRef, ExtensionContext, ExtensionSkill,
-    FrameLink, FrameSink, GitEnv, GitOperation, GuardEnd, Manifest, NodeEnv, NodeLaunch, Operation,
-    ResourceKind, RunnerModeArgs, RunnerProvider, SessionLaunch, TriggerRef, UiContributions,
+    BugReportSent, CallRefused, CliInvocation, CliOutput, CliSpec, EntityRef, ExtensionCall,
+    ExtensionContext, ExtensionSkill, FrameLink, FrameSink, GitEnv, GitOperation, GuardEnd,
+    Manifest, NodeEnv, NodeLaunch, Operation, ResourceKind, RunnerModeArgs, RunnerProvider,
+    SessionLaunch, TriggerRef, UiContributions,
 };
-
-/// The head of an HTTP request, as `identify` sees it: method, URI, headers.
-/// Never the body, which a hook must not consume.
-pub type RequestParts = axum::http::request::Parts;
 
 /// A third-party module registered when the daemon starts (ADR-0081).
 ///
-/// Only [`Extension::manifest`] is required. Every hook defaults to the neutral
-/// answer: an extension that overrides nothing changes nothing.
+/// Only [`Extension::manifest`] is required; every hook defaults to neutral.
 ///
-/// Hooks are called from the daemon's request path, so they must be quick. A
-/// panic in `authorize` is a refusal; `on_event` is called off the request path
-/// and can never slow the core down.
+/// Hooks run on the daemon's request path, so they must be quick. A panic in
+/// `authorize` is a refusal; `on_event` runs off it and never slows the core.
 ///
-/// When the daemon starts, it calls [`Extension::skills`] once (to seed the
-/// Banque de skills, before `start`), then [`Extension::start`] once, then
-/// [`Extension::routes`] and [`Extension::ui`], before it serves anything.
+/// At startup the daemon calls [`Extension::skills`] (to seed the Banque de
+/// skills), [`Extension::start`], [`Extension::routes`] and [`Extension::ui`],
+/// in that order.
 ///
-/// The daemon is not the only caller. Every `pdo service` subcommand builds
-/// the binary's extensions too (ADR-0081, amendment #23): their constructors
-/// run and [`Extension::manifest`] is called. `pdo service install`,
-/// `pdo service refresh` and `pdo service uninstall` then ask
-/// [`Extension::authorize`] for the [`Actor::LocalOperator`] (`service` ×
-/// `create` / `update` / `delete`), but **never
-/// call** [`Extension::start`] nor [`Extension::skills`]: no data folder, no
-/// [`Host`], no async runtime. Only `manifest` and `authorize` are called
-/// there ([`Extension::on_event`]'s thread is started but receives nothing).
-/// Nothing tells the extension which of the two lifecycles it is in, other
-/// than that `start` has not been called.
+/// The daemon is not the only caller: `pdo service` builds the extensions too
+/// (ADR-0081, amendment #23): their constructors run and `manifest` is called;
+/// `install`, `refresh` and `uninstall` also ask `authorize`, but **never call**
+/// [`Extension::start`] nor [`Extension::skills`]: no data folder, no [`Host`],
+/// no async runtime.
 pub trait Extension: Send + Sync + 'static {
     /// Who this extension is.
     fn manifest(&self) -> Manifest;
 
+    /// The hooks an installed extension implements (`None`: all): see [`Hook`](crate::channel::Hook).
+    fn hooks(&self) -> Option<crate::channel::HookSet> {
+        None
+    }
+
     /// Receive what the core gives the extension (its data folder, its
-    /// [`Host`]), once, when the daemon starts. Does nothing by default.
-    ///
-    /// Only the daemon calls it, never `pdo service`: see the trait's doc.
+    /// [`Host`]), once, when the daemon starts. Does nothing by default. Only
+    /// the daemon calls it, never `pdo service`: see the trait's doc.
     fn start(&self, _context: &ExtensionContext) {}
 
     /// Identify the actor behind a request. `None` (the default) lets the next
     /// extension, then the core, decide: the local operator, or the agent of the
     /// node session the request comes from.
-    fn identify(&self, _request: &RequestParts) -> Option<Actor> {
+    fn identify(&self, _request: &crate::RequestParts) -> Option<Actor> {
         None
     }
 
@@ -61,7 +54,7 @@ pub trait Extension: Send + Sync + 'static {
     /// extension's routes included (the extension's own sign-in page and the
     /// files it needs: admit them by their path), never for the SPA's own
     /// files. Called on the request path: be quick.
-    fn admit(&self, _request: &RequestParts) -> Admission {
+    fn admit(&self, _request: &crate::RequestParts) -> Admission {
         Admission::Admit
     }
 
@@ -191,11 +184,10 @@ pub trait Extension: Send + Sync + 'static {
     /// operator otherwise), then writes the answer's stdout and stderr byte
     /// for byte and exits with its code.
     ///
-    /// Called on a blocking thread of the daemon's tokio runtime, never on its
-    /// request path: it may take its time, and drive an async call with
-    /// `tokio::runtime::Handle::current().block_on`. A panic answers exit code
-    /// `1`, like a daemon that gives no verdict. By default, exit `1` with a
-    /// message: declaring a command line without running it is a bug.
+    /// Called on a blocking thread of the daemon's runtime, off its request
+    /// path (drive an async call with `Handle::current().block_on`). A panic
+    /// is exit code `1`, and so is the default: declaring a command line
+    /// without running it is a bug.
     fn run_cli(&self, _invocation: &CliInvocation) -> CliOutput {
         CliOutput::failure(
             1,
@@ -203,11 +195,19 @@ pub trait Extension: Send + Sync + 'static {
         )
     }
 
+    /// Answer a call made through
+    /// [`Host::call_extension`](crate::Host::call_extension) (API 0.53);
+    /// `call.caller` is named by the core. A blocking thread; a panic is `502`.
+    /// By default, `404` `unknown_call`.
+    fn on_call(&self, call: &ExtensionCall) -> Result<serde_json::Value, CallRefused> {
+        Err(CallRefused::unknown(&call.name))
+    }
+
     /// The skills this extension brings, seeded into the Banque de skills
-    /// once, when the daemon starts: called **before** [`Extension::start`],
-    /// so the list must not depend on it (embed the files). A skill the list
-    /// no longer holds is removed from the bank. Only the daemon calls it,
-    /// never `pdo service`. None by default.
+    /// when the daemon starts: called **before** [`Extension::start`], so the
+    /// list must not depend on it (embed the files). A skill the list no
+    /// longer holds leaves the bank. Never called by `pdo service`. None by
+    /// default.
     fn skills(&self) -> Vec<ExtensionSkill> {
         Vec::new()
     }
@@ -320,7 +320,8 @@ pub trait Extension: Send + Sync + 'static {
     /// `GIT_SSH_COMMAND`, `LC_ALL`), the first extension registered wins a
     /// name, a panic adds nothing. When the remote refuses what was given, the
     /// operation fails naming the Actor and the [`GitEnv::label`], without
-    /// trying the daemon's credentials.
+    /// trying the daemon's credentials; the first [`GitEnv::hint`] ends it
+    /// (API 0.47), and is the remedy of a Run whose clone it refuses.
     ///
     /// The guard of a Trigger is asked the same way
     /// ([`GitOperationKind::Guard`](crate::GitOperationKind::Guard)), for the

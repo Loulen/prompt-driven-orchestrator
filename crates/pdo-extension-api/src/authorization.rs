@@ -3,7 +3,7 @@ use std::fmt;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::ser::SerializeMap;
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The sentence a refusal shows a human when the extension that refused gave
 /// none: a person never reads the technical reason.
@@ -137,6 +137,38 @@ impl Serialize for Authorization {
     }
 }
 
+/// The wire form [`Authorization`] reads back: the sentence the core shows is
+/// the extension's, or [`GENERIC_REFUSAL`] when it gave none, so the generic
+/// sentence reads back as none.
+impl<'de> Deserialize<'de> for Authorization {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(tag = "decision", rename_all = "snake_case")]
+        enum Wire {
+            Allow,
+            Deny {
+                reason: String,
+                #[serde(default)]
+                sentence: Option<String>,
+                #[serde(default)]
+                concealed: bool,
+            },
+        }
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Allow => Authorization::Allow,
+            Wire::Deny {
+                reason,
+                sentence,
+                concealed,
+            } => Authorization::Deny {
+                reason,
+                sentence: sentence.filter(|s| s != GENERIC_REFUSAL),
+                concealed,
+            },
+        })
+    }
+}
+
 fn sentence_or_generic(sentence: Option<&str>) -> &str {
     sentence
         .map(str::trim)
@@ -159,7 +191,7 @@ pub const OPERATION_REFUSED: &str = "operation_refused";
 /// A concealed refusal ([`Denied::concealed`]) answers the same `403`: only
 /// the core, on a read of one entity, turns it into the answer of an unknown
 /// entity ([`Authorization::Deny`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Denied {
     pub reason: String,
     /// The sentence for a person, when the extension gave one.

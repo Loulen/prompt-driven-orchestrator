@@ -3,6 +3,8 @@ import { X } from "lucide-react";
 import { IconButton } from "./kit";
 import { FOCUSABLE } from "./kit/layer";
 import { markFocusGivenBack } from "./kit/focusGivenBack";
+import { useModalFrame } from "./kit/modalFrame";
+import { cx } from "./kit/util";
 
 /**
  * The kit's dialog frame (a 32 px title bar, the body, a 40 px footer) in a
@@ -12,11 +14,14 @@ import { markFocusGivenBack } from "./kit/focusGivenBack";
  * cover. Mount it to open it. The focus goes to the control marked
  * `data-autofocus` (else the body's first control), Tab keeps it inside, and it comes back to the opener; Escape (unless a layer
  * inside took it) and a click on the backdrop close it; Ctrl+Enter submits.
+ * It wears the cadre de modale (CORE-418): resize, Expand, the Zoom de modale
+ * of its body, remembered under `frameKey` (default `testId`).
  */
 export default function OverlayDialog({
   title,
   headerExtra,
   footerNote,
+  alert,
   actions,
   children,
   onClose,
@@ -25,11 +30,15 @@ export default function OverlayDialog({
   size = "l",
   className,
   testId,
+  frameKey,
 }: {
   title: string;
   /** Controls in the title bar, after the title (a mode switch). */
   headerExtra?: ReactNode;
   footerNote?: ReactNode;
+  /** What failed at the submit, right above the footer, outside the scrolling
+   *  body: seen whole without scrolling, next to the button that caused it. */
+  alert?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   onClose: () => void;
@@ -38,8 +47,11 @@ export default function OverlayDialog({
   size?: "m" | "l";
   className?: string;
   testId?: string;
+  /** The kind of modal, for the cadre de modale's memory. Default `testId`; neither: none. */
+  frameKey?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const frame = useModalFrame(ref, { size, frameKey: frameKey ?? testId });
   const close = useRef(onClose);
   const submit = useRef(onSubmit);
   useLayoutEffect(() => {
@@ -88,7 +100,8 @@ export default function OverlayDialog({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className={["d-dlg", `d-dlg--${size}`, "ln-dlg", className].filter(Boolean).join(" ")}
+        {...frame.rootProps}
+        className={cx("d-dlg", `d-dlg--${size}`, "ln-dlg", className, frame.rootProps.className)}
         data-testid={testId}
         onKeyDown={(e) => {
           // Tab stays in the dialog: past the last control, back to the first.
@@ -120,15 +133,19 @@ export default function OverlayDialog({
         }}
       >
         <div className="d-frame">
-          <header className="d-frame__head">
+          <header className="d-frame__head" {...frame.headProps}>
             <h2 className="d-frame__title" title={title}>
               {title}
             </h2>
             {headerExtra}
             <span className="d-grow" />
+            {frame.controls}
             <IconButton icon={X} label="Close" kbd="Esc" onClick={() => close.current()} />
           </header>
-          <div className="d-frame__body">{children}</div>
+          <div className="d-frame__body" style={frame.bodyStyle}>
+            {children}
+          </div>
+          {alert && <div className="d-frame__alert">{alert}</div>}
           {(actions || footerNote) && (
             <footer className="d-frame__foot">
               <span className="d-frame__note">{footerNote}</span>
@@ -136,6 +153,7 @@ export default function OverlayDialog({
             </footer>
           )}
         </div>
+        {frame.handles}
       </div>
     </div>
   );

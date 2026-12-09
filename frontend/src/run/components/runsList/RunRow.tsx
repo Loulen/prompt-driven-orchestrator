@@ -10,7 +10,7 @@ import HoverBar, { RowAction } from "../../../shared/ui/leftList/HoverBar";
 import RunRowMenu, { type RunRowMenuPane } from "./RunRowMenu";
 import RunParentLink, { type RunParentLinkPane } from "./RunParentLink";
 import RunRowPeople from "./RunRowPeople";
-import { ChildPills, ExternalSourceChip, Highlighted, NodePips, RunFigures, RunStatusMark, TriggerMark } from "./RunRowParts";
+import { ChildPills, ExternalSourceChip, Highlighted, NodePips, RunFigures, RunRowLead, RunStatusMark, TriggerMark } from "./RunRowParts";
 import { searchRun } from "../../model/runListSearch";
 import { shownNodes } from "../../model/runRowNodes";
 import type { RunGesture } from "../../model/runGestures";
@@ -19,6 +19,7 @@ import { useAppearancePreview, useElementMarks, useElementShown } from "../../..
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
 import { useRowArchiving } from "../../store/runsList/archivingRuns";
 import { rowStatus } from "../../model/runStatusWord";
+import { armTerminalFocusOnMouse } from "../../../session/model/terminalFocusIntent";
 
 /** What a row reads of the Runs tab's state. */
 export type RunRowPane = Pick<
@@ -199,7 +200,11 @@ export default function RunRow({
       aria-level={node.depth + 1}
       aria-expanded={hasChildren ? expanded : undefined}
       style={{ "--depth": node.depth } as CSSProperties}
-      onClick={() => onSelectRun(run.run_id)}
+      onClick={(e) => {
+        // CORE-494: a Run opened with the mouse focuses the terminal it shows.
+        armTerminalFocusOnMouse(e);
+        onSelectRun(run.run_id);
+      }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
@@ -310,11 +315,7 @@ export default function RunRow({
       </span>
       {(secondLine || ghostLine) && (
         <span className="lp-l2">
-          {pipelineMarks && (
-            <span className="lp-pipe" title={run.pipeline_name} data-testid="run-pipeline-name" {...pipelineMarks}>
-              <Highlighted text={run.pipeline_name} hits={hits?.pipeline} />
-            </span>
-          )}
+          {pipelineMarks && <RunRowLead run={run} hits={hits?.pipeline} marks={pipelineMarks} />}
           {linkedParent && parentMarks && (
             <RunParentLink parent={linkedParent} pane={pane} onSelectRun={onSelectRun} marks={parentMarks} />
           )}

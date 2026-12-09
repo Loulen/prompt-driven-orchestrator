@@ -129,10 +129,7 @@ impl GitSourceScanner {
         .map(|()| dir.clone())
         .map_err(|error| match error {
             CloneError::Failed(stderr) => ImportError::CloneFailed(
-                match credential_refusal(&source.url, &stderr, credentials) {
-                    Some(refused) => format!("{refused}: {}", stderr.trim()),
-                    None => stderr,
-                },
+                credential_refusal(&source.url, &stderr, credentials).unwrap_or(stderr),
             ),
             CloneError::Timeout => ImportError::CloneTimeout,
             CloneError::Cancelled => ImportError::Cancelled,

@@ -54,7 +54,9 @@
 //!   Run whose repository has an `origin` is assigned to it: `pdo runner` in
 //!   a child process, cloning under `<dir>/runner-root`, with the demo
 //!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
-//!   the embedded Runner. Kill the child (`pgrep -f runner_child`) to lose it.
+//!   the embedded Runner, or to a second provided Runner `test-runner-b`
+//!   with `PDO_DEMO_RUNNERS=2` (CORE-505). Kill the child (`pgrep -f
+//!   runner_child`) to lose it.
 //!   `POST /ext/test/runners/test-runner/cut {"cut": true}` cuts its link
 //!   (frames dropped both ways, the link kept open), `{"cut": false}`
 //!   restores it.
@@ -189,6 +191,9 @@ async fn demo_daemon() {
         let mut setup = RunnerSetup::under(std::path::Path::new(&dir));
         if let Some(home) = std::env::var_os("HOME") {
             setup.home = home.into();
+        }
+        if std::env::var("PDO_DEMO_RUNNERS").as_deref() == Ok("2") {
+            setup.relaunch_to = Some("test-runner-b".to_string());
         }
         control.runners.enable(setup);
     }

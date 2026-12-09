@@ -159,6 +159,21 @@ pub enum RunnerEvent {
         #[serde(default)]
         removed: Vec<String>,
     },
+    /// What changed in the outputs of a live Tentative since the last report,
+    /// like [`RunnerEvent::LiveArtifacts`] (CORE-505): every port folder of
+    /// its iteration, `live/` aside, paths relative to the iteration's folder
+    /// (`out/output.md`, `shots/a.png`); the daemon's mirror holds them
+    /// before the completion, so a relaunch on another Runner restores them.
+    /// Revision 4
+    /// ([`OUTPUTS_RELAY_REVISION`](super::OUTPUTS_RELAY_REVISION)): never sent
+    /// on a link that settled below it.
+    OutputsChanged {
+        key: AttemptKey,
+        #[serde(default)]
+        files: Vec<FileBlob>,
+        #[serde(default)]
+        removed: Vec<String>,
+    },
     /// The Runner is alive.
     Heartbeat,
     /// The probes of the Runner's sessions, sent with its heartbeat.
@@ -183,6 +198,7 @@ impl RunnerEvent {
             | RunnerEvent::TokenUsage { .. }
             | RunnerEvent::SessionState { .. }
             | RunnerEvent::LiveArtifacts { .. }
+            | RunnerEvent::OutputsChanged { .. }
             | RunnerEvent::Heartbeat
             | RunnerEvent::SessionsProbe { .. }
             | RunnerEvent::DiskReport(_) => DeliveryClass::BestEffort,
@@ -200,7 +216,8 @@ impl RunnerEvent {
             | RunnerEvent::TerminalOutput { key, .. }
             | RunnerEvent::TokenUsage { key, .. }
             | RunnerEvent::SessionState { key, .. }
-            | RunnerEvent::LiveArtifacts { key, .. } => Some(key),
+            | RunnerEvent::LiveArtifacts { key, .. }
+            | RunnerEvent::OutputsChanged { key, .. } => Some(key),
             RunnerEvent::NodeEnded(ended) => Some(&ended.key),
             RunnerEvent::Inventory { .. }
             | RunnerEvent::Heartbeat
@@ -223,6 +240,7 @@ impl RunnerEvent {
             RunnerEvent::TokenUsage { .. } => "token_usage",
             RunnerEvent::SessionState { .. } => "session_state",
             RunnerEvent::LiveArtifacts { .. } => "live_artifacts",
+            RunnerEvent::OutputsChanged { .. } => "outputs_changed",
             RunnerEvent::Heartbeat => "heartbeat",
             RunnerEvent::SessionsProbe { .. } => "sessions_probe",
             RunnerEvent::DiskReport(_) => "disk_report",
@@ -309,6 +327,18 @@ mod tests {
                 }],
                 removed: vec!["old.md".into()],
             },
+            RunnerEvent::OutputsChanged {
+                key: key(),
+                files: vec![FileBlob {
+                    path: "output.md".into(),
+                    bytes: b"done".to_vec(),
+                    gzip: false,
+                    link: None,
+                    overwrite: true,
+                    dir: false,
+                }],
+                removed: vec!["draft.md".into()],
+            },
             RunnerEvent::Heartbeat,
             RunnerEvent::SessionsProbe {
                 sessions: vec![SessionProbe {
@@ -361,6 +391,7 @@ mod tests {
                 ("token_usage", BestEffort),
                 ("session_state", BestEffort),
                 ("live_artifacts", BestEffort),
+                ("outputs_changed", BestEffort),
                 ("heartbeat", BestEffort),
                 ("sessions_probe", BestEffort),
                 ("disk_report", BestEffort),

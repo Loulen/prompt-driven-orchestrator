@@ -26,6 +26,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   is under them. Nothing is remembered: a dialog opens at its size.
 - Extension UI: `Modal` gains `enlargeable` (default true); `false` keeps it at its size, a screen
   for the Agrandir shortcut.
+- Import files into a node: Tab stays in the window, and a focus left on the page under it (the
+  terminal, the Runs list) comes back into it instead of moving behind.
 - Agrandir shortcut: Ctrl+Shift+Enter (⌘⇧↩ on a Mac) enlarges the terminal or the Conversation of the
   node on screen, and collapses it back to split, wherever the focus is, the terminal and a text
   field included; nothing reaches the agent or the field. Without a node on screen the keystroke

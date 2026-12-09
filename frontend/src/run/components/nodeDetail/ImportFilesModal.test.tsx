@@ -216,6 +216,39 @@ describe("ImportFilesModal", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  // CORE-428 FP: Tab walked out of the modal to a Run's checkbox behind it.
+  it("keeps Tab inside: a focus left behind comes in, and past the last control back to the first", () => {
+    // jsdom lays nothing out: every element counts as shown here.
+    Object.defineProperty(HTMLElement.prototype, "offsetParent", {
+      configurable: true,
+      get() {
+        return this.parentNode;
+      },
+    });
+    const behind = document.createElement("input");
+    behind.type = "checkbox";
+    const pageKey = vi.fn();
+    behind.addEventListener("keydown", pageKey);
+    document.body.append(behind);
+    try {
+      setup();
+      behind.focus();
+      fireEvent.keyDown(behind, { key: "Tab" });
+      const modal = screen.getByTestId("import-files-modal");
+      expect(modal.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).toBe(screen.getByLabelText("Close import"));
+      expect(pageKey).not.toHaveBeenCalled();
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Tab", shiftKey: true });
+      expect(modal.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(screen.getByLabelText("Close import"));
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Tab" });
+      expect(document.activeElement).toBe(screen.getByLabelText("Close import"));
+    } finally {
+      behind.remove();
+      delete (HTMLElement.prototype as { offsetParent?: unknown }).offsetParent;
+    }
+  });
+
   // CORE-425: a modal made by hand hides the terminal under it from the Agrandir shortcut.
   it("keeps the Agrandir shortcut from the terminal under it", () => {
     const terminal = vi.fn();

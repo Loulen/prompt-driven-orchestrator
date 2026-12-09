@@ -19,6 +19,7 @@ import { DropOverlay } from "../../../skill/components/SkillFileDropZone";
 import ImportedText from "./ImportedText";
 import { useBackdropDismiss } from "../../../shared/ui/kit/backdropDismiss";
 import { useModalScreen } from "../../../shared/lib/useForegroundSurface";
+import { keepTabInside } from "../../../shared/ui/kit/focusTrap";
 
 interface Props {
   runId: string;
@@ -83,6 +84,7 @@ export default function ImportFilesModal({
   const [imported, setImported] = useState<ImportedFileEntry[] | null>(null);
   const [send, setSend] = useState<SendState>({ kind: "idle" });
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const { settings } = useSettings(true);
   const maxMb = settings?.max_attachments_mb?.effective ?? DEFAULT_MAX_ATTACHMENTS_MB;
@@ -123,6 +125,17 @@ export default function ImportFilesModal({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [importing, onClose]);
+
+  // Tab stays in the modal, even from a focus left on the page under it (the
+  // terminal, the list): capture phase, so the key never reaches what is behind.
+  useEffect(() => {
+    const onTab = (event: KeyboardEvent) => {
+      const box = dialogRef.current;
+      if (box && keepTabInside(event, box)) event.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", onTab, true);
+    return () => window.removeEventListener("keydown", onTab, true);
+  }, []);
 
   const canImport =
     !blockedReason && !importing && staged.length > 0 && !overBudget && imported === null;
@@ -184,11 +197,14 @@ export default function ImportFilesModal({
       data-testid="import-files-backdrop"
     >
       <div
-        className={`relative flex max-h-[calc(86vh/var(--app-zoom,1))] w-[560px] max-w-[calc(94vw/var(--app-zoom,1))] flex-col rounded-lg border bg-surface-2 shadow-xl ${
+        className={`relative flex max-h-[calc(86vh/var(--app-zoom,1))] w-[560px] max-w-[calc(94vw/var(--app-zoom,1))] flex-col rounded-lg border bg-surface-2 shadow-xl outline-none ${
           droppable ? "border-primary" : "border-line"
         }`}
+        ref={dialogRef}
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label="Import files into this node"
         aria-busy={importing || undefined}
         data-testid="import-files-modal"

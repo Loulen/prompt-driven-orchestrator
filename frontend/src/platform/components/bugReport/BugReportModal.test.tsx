@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { RunState } from "../../../shared/generated/RunState";
 import { pickOption, selectedLabel, selectTrigger } from "../../../test/kitSelect";
 import { RUN_MISSING, RUN_UNREADABLE } from "../../model/bugReport";
@@ -435,5 +437,17 @@ describe("BugReportModal", () => {
       expect(rememberBugReportDestination).toHaveBeenCalledWith("github");
       expect(sendBugReport).not.toHaveBeenCalled();
     });
+  });
+});
+
+// CORE-428 FP: unlayered, `.br-desc` and `.br-preview` beat the kit's enlarged
+// rule whatever its specificity, so the description and the preview stayed small.
+describe("bugReport.css — the enlarged window", () => {
+  it("lives in the components layer, so the enlarged dialog's long text areas outrank it", () => {
+    const css = readFileSync(join(import.meta.dirname, "bugReport.css"), "utf8");
+    const code = css.replace(/\/\*[\s\S]*?\*\//g, "").trim();
+    expect(code.startsWith("@layer components {")).toBe(true);
+    expect(code.endsWith("}")).toBe(true);
+    expect(code.match(/@layer/g)).toHaveLength(1);
   });
 });

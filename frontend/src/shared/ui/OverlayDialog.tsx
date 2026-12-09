@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type ReactNode
 import { X } from "lucide-react";
 import { IconButton } from "./kit";
 import { FOCUSABLE } from "./kit/layer";
+import { keepTabInside } from "./kit/focusTrap";
 import { markFocusGivenBack } from "./kit/focusGivenBack";
 import { EnlargeButton } from "./kit/enlarge";
 import { useEnlargedDialog } from "./kit/useEnlargedDialog";
@@ -98,18 +99,7 @@ export default function OverlayDialog({
         onKeyDown={(e) => {
           // Tab stays in the dialog: past the last control, back to the first.
           if (e.key === "Tab" && ref.current) {
-            const all = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
-            const first = all[0];
-            const last = all[all.length - 1];
-            if (first && last) {
-              if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) {
-                e.preventDefault();
-                last.focus();
-              } else if (!e.shiftKey && document.activeElement === last) {
-                e.preventDefault();
-                first.focus();
-              }
-            }
+            keepTabInside(e, ref.current);
             return;
           }
           if (e.key === "Escape" && !e.defaultPrevented) {

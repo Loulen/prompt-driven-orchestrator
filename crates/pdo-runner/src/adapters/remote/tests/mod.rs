@@ -4,6 +4,7 @@
 mod disk;
 mod fake;
 mod reconciled;
+mod seed;
 mod transcript_relay;
 
 use fake::*;

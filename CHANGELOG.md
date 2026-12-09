@@ -14,6 +14,19 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.125.3
+
+- Terminals: a mouse click that shows a terminal gives it the keyboard focus (the Manager tab of
+  Pipeline info, the "More tabs" menu, "Start manager", a node's Terminal tab, a node on the graph,
+  a Run row on the home page), so you can type right away. Keyboard navigation (arrows, Enter,
+  Space) keeps the focus where it was.
+
+## 2.125.2
+
+- Runs on a provided Runner: an artifact injected on a finished node's output (`pdo run inject`, the
+  Manager's correction, a local skip's outputs) replaces the Runner's copy at the next launch or
+  resume of the Run. The Runner used to keep its stale copy, and the next node read it.
+
 ## 2.125.1
 
 - Developers: the Markdown artifact modal's diagram tests look up the diagram's "Expand" and

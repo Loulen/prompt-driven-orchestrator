@@ -9,6 +9,7 @@ import "./inspect.css";
 import TmuxTerminal from "../../session/components/TmuxTerminal";
 import { startRunManager, stopRunManager } from "../../run/api/manager";
 import type { RunState } from "../../shared/generated/RunState";
+import { armTerminalFocusOnMouse } from "../../session/model/terminalFocusIntent";
 import { useWhyNotOnRun } from "../../run/store/gestureRightsStore";
 
 export function ManagerTab({
@@ -32,7 +33,9 @@ export function ManagerTab({
   const [confirmingStop, setConfirmingStop] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const start = async () => {
+  const start = async (e?: { detail: number; currentTarget: EventTarget | null }) => {
+    // CORE-494: the button unmounts when the terminal mounts; the terminal takes the focus.
+    if (e) armTerminalFocusOnMouse(e);
     setError(null);
     setStarting(true);
     try {
@@ -151,7 +154,7 @@ export function ManagerTab({
             <Button
               tone="primary"
               icon={Play}
-              onClick={() => void start()}
+              onClick={(e) => void start(e)}
               title={startRefused ? undefined : "A conversational agent that drives this run: retries nodes, resolves merges, unblocks it"}
               disabledReason={startRefused}
               data-testid="manager-start"

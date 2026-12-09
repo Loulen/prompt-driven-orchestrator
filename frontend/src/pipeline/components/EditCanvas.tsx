@@ -56,6 +56,7 @@ import { CanvasContextMenuHost } from "./CanvasContextMenu";
 import RunPresenceStack from "../../run/components/RunPresenceStack";
 import { EmptyState } from "../../shared/ui/kit";
 import { Workflow } from "lucide-react";
+import { armTerminalFocus } from "../../session/model/terminalFocusIntent";
 
 const nodeTypes = { edit: EditNode, loopRegion: LoopRegionNode, note: NoteNode };
 const edgeTypes = { orthogonal: OrthogonalEdge };
@@ -281,11 +282,10 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
           onEdgesChange={onEdgesChange}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
-          onNodeClick={(_event, node) => {
-            // Each click opens an inspector, which Pipeline info gives way to.
-            onCloseInfo?.();
-            // Only a region's corner and `raise cap` reach here: LoopRegionNode opens its inspector.
-            if (node.type === "loopRegion") return;
+          onNodeClick={(event, node) => {
+            if (event.detail > 0) armTerminalFocus(null); // CORE-494: a node clicked open focuses its terminal.
+            onCloseInfo?.(); // Each click opens an inspector, which Pipeline info gives way to.
+            if (node.type === "loopRegion") return; // A region corner or `raise cap`: LoopRegionNode opens its inspector.
             // A note (#307), a canvas concept, opens the NoteInspector.
             if (node.type === "note") {
               setSelection({ kind: "note", id: null, noteId: node.id });

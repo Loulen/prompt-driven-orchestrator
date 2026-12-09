@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { IconButton } from "./kit";
 import { FOCUSABLE } from "./kit/layer";
 import { markFocusGivenBack } from "./kit/focusGivenBack";
+import { useForegroundSurface } from "../lib/useForegroundSurface";
 
 /**
  * The kit's dialog frame (a 32 px title bar, the body, a 40 px footer) in a
@@ -39,6 +40,8 @@ export default function OverlayDialog({
   className?: string;
   testId?: string;
 }) {
+  // It hides what is under it from the Agrandir shortcut (CORE-425).
+  useForegroundSurface({ kind: "screen", layer: "modal" });
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   const submit = useRef(onSubmit);
@@ -113,7 +116,8 @@ export default function OverlayDialog({
             close.current();
             return;
           }
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && submit.current) {
+          // Not with Shift: Ctrl+Shift+Enter is the Agrandir shortcut (CORE-425).
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && submit.current) {
             e.preventDefault();
             submit.current();
           }

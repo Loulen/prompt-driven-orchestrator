@@ -92,10 +92,12 @@ function MockTmuxTerminal({
   onSpectatingChange,
   toolbarIdentity,
   toolbarActions,
+  expandKbd,
 }: {
   session: string;
   expanded?: boolean;
   onExpand?: () => void;
+  expandKbd?: string;
   status?: string;
   paneSource?: { runId: string; nodeId: string; iter: number };
   onSpectatingChange?: (spectating: boolean) => void;
@@ -121,7 +123,7 @@ function MockTmuxTerminal({
         {toolbarIdentity}
         {toolbarActions}
       </div>
-      <button data-testid="term-expand" onClick={onExpand}>expand</button>
+      <button data-testid="term-expand" data-kbd={expandKbd} onClick={onExpand}>expand</button>
       {/* Stands in for xterm's input textarea (focus target, Escape owner). */}
       <textarea className="xterm-helper-textarea" data-testid="mock-xterm-input" />
       {/* #870: stand-ins for the daemon's role frames. */}
@@ -156,6 +158,7 @@ vi.mock("./MarkdownArtifactModal", () => ({
 }));
 
 import NodeDetailPanel from "./NodeDetailPanel";
+import { installAgrandirShortcut } from "../../shared/lib/agrandirShortcut";
 import { useTerminalOverlayStore } from "../../session/store/terminalOverlayStore";
 import type { NodeState } from "../../shared/generated/NodeState";
 import { useGestureRightsStore, useRunViewGestures } from "../store/gestureRightsStore";
@@ -637,6 +640,74 @@ describe("NodeDetailPanel", () => {
       expect(tmuxMountCount.current).toBe(1);
       expect(tmuxUnmountCount.current).toBe(0);
       expect(screen.getByTestId("tmux-terminal")).toBe(firstNode);
+    });
+
+    // CORE-425: the Agrandir shortcut aims at the node's terminal, wherever the focus is.
+    describe("Agrandir shortcut", () => {
+      let uninstall = () => {};
+      beforeEach(() => {
+        uninstall = installAgrandirShortcut();
+      });
+      afterEach(() => uninstall());
+      const chord = () =>
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+
+      it("enlarges the terminal, and collapses it back to split", () => {
+        render(<NodeDetailPanel node={makeNode({ status: "running" })} runId="run-1" />);
+        act(() => {
+          document.body.dispatchEvent(chord());
+        });
+        expect(screen.getByTestId("terminal-fullsize")).toBeInTheDocument();
+        act(() => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          document.body.dispatchEvent(chord());
+        });
+        expect(screen.queryByTestId("terminal-fullsize")).not.toBeInTheDocument();
+        expect(screen.getByTestId("terminal-pane-wrapper")).toBeInTheDocument();
+      });
+
+      it("collapses from inside xterm, and the agent receives no keystroke", () => {
+        render(<NodeDetailPanel node={makeNode({ status: "running" })} runId="run-1" />);
+        fireEvent.click(screen.getByTestId("term-expand"));
+        const input = screen.getByTestId("mock-xterm-input");
+        expect(document.activeElement).toBe(input);
+        const agentKeys = vi.fn();
+        input.addEventListener("keydown", agentKeys);
+        const event = chord();
+        act(() => {
+          input.dispatchEvent(event);
+        });
+        expect(screen.queryByTestId("terminal-fullsize")).not.toBeInTheDocument();
+        expect(agentKeys).not.toHaveBeenCalled();
+        expect(event.defaultPrevented).toBe(true);
+      });
+
+      it("leaves the keystroke to the browser once no node is shown", () => {
+        const { unmount } = render(<NodeDetailPanel node={makeNode({ status: "running" })} runId="run-1" />);
+        unmount();
+        const event = chord();
+        document.body.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      });
+
+      it("leaves the terminal of a hidden pane alone (the inspector's Edit tab keeps it mounted)", () => {
+        render(
+          <div hidden>
+            <NodeDetailPanel node={makeNode({ status: "running" })} runId="run-1" />
+          </div>,
+        );
+        const event = chord();
+        act(() => {
+          document.body.dispatchEvent(event);
+        });
+        expect(event.defaultPrevented).toBe(false);
+        expect(screen.queryByTestId("terminal-fullsize")).not.toBeInTheDocument();
+      });
+
+      it("hands the shortcut's hint to the terminal's expand button", () => {
+        render(<NodeDetailPanel node={makeNode({ status: "running" })} runId="run-1" />);
+        expect(screen.getByTestId("term-expand")).toHaveAttribute("data-kbd", "Ctrl+Shift+Enter");
+      });
     });
   });
 

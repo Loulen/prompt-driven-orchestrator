@@ -30,6 +30,8 @@ interface Props {
   /** Absent once the pane is frozen: there is no session left to detach. */
   onDetach?: () => void;
   onExpand?: () => void;
+  /** See `SessionToolsProps.expandKbd`. */
+  expandKbd?: string;
   onCopy: () => void;
   onTakeControl: () => void;
   /** #44: the node's identity, at the head of the toolbar, in place of the
@@ -153,6 +155,7 @@ export default function TerminalToolbar({
   expanded,
   onDetach,
   onExpand,
+  expandKbd,
   onCopy,
   onTakeControl,
   identity,
@@ -172,6 +175,7 @@ export default function TerminalToolbar({
       onCopy={onCopy}
       expanded={expanded}
       onExpand={onExpand}
+      expandKbd={expandKbd}
       onDetach={onDetach}
     />
   );

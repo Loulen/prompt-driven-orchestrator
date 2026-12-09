@@ -26,6 +26,8 @@ vi.mock("../../../shared/lib/clipboard", () => ({
 }));
 
 import ImportFilesModal from "./ImportFilesModal";
+import { foreground } from "../../../shared/lib/foreground";
+import { installAgrandirShortcut } from "../../../shared/lib/agrandirShortcut";
 import Toaster from "../../../shared/ui/Toaster";
 import { resetToasts } from "../../../shared/ui/toast";
 import { TAKE_CONTROL_REQUESTED } from "../../../session/model/terminalRole";
@@ -212,5 +214,22 @@ describe("ImportFilesModal", () => {
     const { onClose } = setup();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  // CORE-425: a modal made by hand hides the terminal under it from the Agrandir shortcut.
+  it("keeps the Agrandir shortcut from the terminal under it", () => {
+    const terminal = vi.fn();
+    const offTerminal = foreground.register({ kind: "target", layer: "terminal", toggle: terminal });
+    const uninstall = installAgrandirShortcut();
+    try {
+      setup();
+      const event = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(terminal).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    } finally {
+      uninstall();
+      offTerminal();
+    }
   });
 });

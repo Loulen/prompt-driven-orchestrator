@@ -74,6 +74,7 @@ vi.mock("../../settings/api/appearance", () => ({
 }));
 
 const { default: NodeDetailPanel } = await import("./NodeDetailPanel");
+const { installAgrandirShortcut } = await import("../../shared/lib/agrandirShortcut");
 const { resetAppearance } = await import("../../hooks/useAppearance");
 const { pinConversationPanel } = await import("../../test/appearance");
 const { resetUnreadable } = await import("../store/unreadableTranscripts");
@@ -121,6 +122,7 @@ afterEach(() => {
 });
 
 const tools = () => within(screen.getByTestId("session-tools"));
+const AGRANDIR = { key: "Enter", ctrlKey: true, shiftKey: true };
 
 describe("the session's tools beside the tabs", () => {
   it("sit in the tabs' row under the Conversation: import, copy, full screen — no OS terminal", async () => {
@@ -175,6 +177,41 @@ describe("the session's tools beside the tabs", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("conversation-fullsize")).toBeNull();
     expect(screen.getByTestId("session-zone")).toBeInTheDocument();
+  });
+
+  // CORE-425: the Agrandir shortcut lifts the Conversation, from its own reply box too.
+  it("lifts the Conversation on the Agrandir shortcut, and brings it back from the reply box", async () => {
+    const uninstall = installAgrandirShortcut();
+    try {
+      render(<NodeDetailPanel node={node()} runId="r1" />);
+      await screen.findByTestId("conversation-message-agent");
+      fireEvent.keyDown(document.body, AGRANDIR);
+      const full = screen.getByTestId("conversation-fullsize");
+      const input = within(full).getByTestId("reply-input");
+      fireEvent.change(input, { target: { value: "strip" } });
+      input.focus();
+      const typed = fireEvent.keyDown(input, AGRANDIR);
+      // Nothing reaches the field: the keystroke's default is prevented.
+      expect(typed).toBe(false);
+      expect(screen.queryByTestId("conversation-fullsize")).toBeNull();
+      expect(screen.getByTestId("reply-input")).toHaveValue("strip");
+    } finally {
+      uninstall();
+    }
+  });
+
+  it("leaves the Conversation alone on the Agrandir shortcut while the import window is open", async () => {
+    const uninstall = installAgrandirShortcut();
+    try {
+      render(<NodeDetailPanel node={node()} runId="r1" />);
+      await screen.findByTestId("conversation-message-agent");
+      fireEvent.click(tools().getByTestId("term-import"));
+      expect(screen.getByTestId("import-files-modal")).toBeInTheDocument();
+      fireEvent.keyDown(document.body, AGRANDIR);
+      expect(screen.queryByTestId("conversation-fullsize")).toBeNull();
+    } finally {
+      uninstall();
+    }
   });
 
   it("hands the terminal's own tools to the same row under the Terminal", async () => {

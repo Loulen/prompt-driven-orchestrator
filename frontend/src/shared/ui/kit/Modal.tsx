@@ -10,6 +10,7 @@ import { Banner } from "./structure";
 import { errorAlreadyShown, failuresSaidByCaller } from "../../http/operations";
 import { showToast } from "../toast";
 import { useBackdropDismiss } from "./backdropDismiss";
+import { useForegroundSurface } from "../../lib/useForegroundSurface";
 
 export interface ModalProps {
   title: React.ReactNode;
@@ -60,6 +61,8 @@ export function Modal({
   onSubmit,
   "data-testid": testId,
 }: ModalProps) {
+  // It hides what is under it from the Agrandir shortcut (CORE-425).
+  useForegroundSurface({ kind: "screen", layer: "modal" });
   const ref = React.useRef<HTMLDialogElement>(null);
   const submit = React.useRef(onSubmit);
   const close = React.useRef(onClose);
@@ -128,7 +131,8 @@ export function Modal({
           if (closable) close.current();
           return;
         }
-        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && submit.current) {
+        // Not with Shift: Ctrl+Shift+Enter is the Agrandir shortcut (CORE-425).
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && submit.current) {
           e.preventDefault();
           submit.current();
         }

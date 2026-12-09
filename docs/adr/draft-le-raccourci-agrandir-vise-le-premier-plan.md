@@ -19,3 +19,6 @@ Agrandir une surface (terminal ou Conversation de nœud, modale d'artefact, sch�
 - Sans cible, l'app ne consomme pas l'accord : il reste au navigateur.
 - Une modale faite à la main au premier plan, sans état agrandi, bloque le raccourci au lieu d'agrandir ce qui est dessous.
 - La personnalisation des touches (CORE-278) part de ce registre.
+- Le listener unique écoute en phase de capture sur `document`, et non sur `window` : il passe ainsi après le verrou lecture seule des tours guidés (capture sur `window`), qui refuse l'accord comme toute autre frappe, et avant xterm, les champs et la racine React.
+- Une surface montée mais cachée (l'onglet Run de l'inspecteur sous l'onglet Edit, un ancêtre `hidden` ou `inert`) ne vise ni ne masque rien.
+- Tant qu'elles n'ont pas d'état agrandi, `Modal`, `OverlayDialog`, `FullWindowShell` (Settings, Stats, pages d'extension) et l'overlay de l'Agent de support s'inscrivent en écrans ; Ctrl/⌘+Maj+Entrée ne soumet plus une modale du kit (Ctrl/⌘+Entrée sans Maj, oui).

@@ -8,6 +8,7 @@ import { useEnlargedTerminal } from "../../../run/components/nodeDetail/useEnlar
 import SessionTerminal from "../SessionTerminal";
 import { useSupportAgent } from "../../store/supportAgentStore";
 import { agentTag } from "../../model/supportAgent";
+import { useForegroundSurface } from "../../../shared/lib/useForegroundSurface";
 
 /** The enlarged terminal's drop shadow and backdrop, as a node's (#44). */
 const OVERLAY_SHADOW = "0 30px 80px var(--shadow)";
@@ -28,6 +29,9 @@ export default function SupportAgentTerminal({ session, agent }: { session: stri
     true,
     stableCollapse,
   );
+  // Not an enlargeable surface: over the whole app, it hides the node's
+  // terminal from the Agrandir shortcut, which does not touch it (CORE-425).
+  useForegroundSurface({ kind: "screen", layer: "modal" });
   const harness = agent?.harness ?? "";
   return (
     <>

@@ -22,6 +22,9 @@ import {
   type TerminalCompletion,
 } from "./EnlargedTerminalBar";
 import { useEnlargedTerminal } from "./useEnlargedTerminal";
+import { useForegroundSurface } from "../../../shared/lib/useForegroundSurface";
+import { isOnScreen } from "../../../shared/lib/foreground";
+import { shortcutKbd } from "../../../shared/lib/shortcuts";
 
 /** #44: the enlarged terminal's drop shadow and backdrop. */
 const OVERLAY_SHADOW = "0 30px 80px var(--shadow)";
@@ -95,6 +98,18 @@ export default function TerminalSection({
     () => setTerminalView((v) => (v === "expanded" ? "split" : "expanded")),
     [setTerminalView],
   );
+  // CORE-425: the session zone is the surface the Agrandir shortcut aims at
+  // when nothing stands above it, as long as it has something to enlarge and
+  // is on screen (the inspector keeps the Run pane mounted, hidden, under its
+  // Edit tab).
+  const enlargeable = showTerminal || !!conversation;
+  const rootRef = useRef<HTMLDivElement>(null);
+  useForegroundSurface(
+    enlargeable
+      ? { kind: "target", layer: "terminal", toggle: toggleExpanded, shown: () => isOnScreen(rootRef.current) }
+      : null,
+  );
+  const agrandirKbd = shortcutKbd("agrandir");
   // CORE-354: the session's tools sit right of the tabs, in this slot: the
   // terminal hands its own to it, the Conversation renders its own there.
   const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
@@ -186,6 +201,7 @@ export default function TerminalSection({
           session={sessionName}
           expanded={expanded}
           onExpand={toggleExpanded}
+          expandKbd={agrandirKbd}
           toolsTarget={sessionTabs && !expanded ? toolsSlot : undefined}
           toolbarIdentity={
             expanded ? (
@@ -240,6 +256,7 @@ export default function TerminalSection({
       copyKbd="Ctrl+C"
       expanded={conversationExpanded}
       onExpand={toggleExpanded}
+      expandKbd={agrandirKbd}
       expandLabels={CONVERSATION_EXPAND_LABELS}
     />
   ) : null;
@@ -287,6 +304,7 @@ export default function TerminalSection({
   if (terminalView === "minimized" && !conversation) {
     return (
       <div
+        ref={rootRef}
         className="flex min-h-0 flex-1 flex-col"
         data-testid="terminal-minimized"
       >
@@ -328,7 +346,10 @@ export default function TerminalSection({
       <ResizablePanel id="terminal" defaultSize={45} minSize="100px">
         {backdrop}
         <div
-          ref={sessionZoneRef}
+          ref={(el) => {
+            sessionZoneRef.current = el;
+            rootRef.current = el;
+          }}
           className={
             conversationExpanded
               ? "ri-session fixed inset-4 z-[41] overflow-hidden rounded border bg-surface-1"

@@ -30,6 +30,7 @@ import { useGuideNavigation } from "./useGuideNavigation";
 import { contextRunOf, selectedPipelineOf, selectedRunOf, selectedTriggerOf } from "./selection";
 import { useShellSelection } from "./useShellSelection";
 import { useEditorHotkeys } from "./useEditorHotkeys";
+import { useAgrandirShortcut } from "../shared/lib/agrandirShortcut";
 import { useLaunchActions } from "./useLaunchActions";
 import { useShellRefresh } from "./useShellRefresh";
 import { useDaemonEvents } from "./useDaemonEvents";
@@ -200,6 +201,7 @@ export default function App() {
   );
 
   useEditorHotkeys(hasEditTab, isActiveRunArchived);
+  useAgrandirShortcut();
 
   const bumpFiresRefreshKey = useCallback(() => setFiresRefreshKey((v) => v + 1), []);
   useDaemonEvents({

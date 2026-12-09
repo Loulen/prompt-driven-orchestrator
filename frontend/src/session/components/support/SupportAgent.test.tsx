@@ -33,6 +33,8 @@ vi.mock("../SessionTerminal", () => ({
 }));
 
 import SupportAgent from "./SupportAgent";
+import { foreground } from "../../../shared/lib/foreground";
+import { installAgrandirShortcut } from "../../../shared/lib/agrandirShortcut";
 import { OVERDUE_MS } from "./SupportStillThere";
 import { useSupportAgent } from "../../store/supportAgentStore";
 
@@ -178,6 +180,35 @@ describe("the support agent's enlarged terminal", () => {
     fireEvent.click(await screen.findByTestId("support-agent-end"));
     await waitFor(() => expect(api.closeSupportAgent).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByTestId("support-agent-terminal")).toBeNull());
+  });
+
+  // CORE-425: the Agrandir shortcut does not touch it, nor the node's terminal under it.
+  it("is no target of the Agrandir shortcut, and hides the node's terminal from it", async () => {
+    const nodeTerminal = vi.fn();
+    const offNode = foreground.register({ kind: "target", layer: "terminal", toggle: nodeTerminal });
+    const uninstall = installAgrandirShortcut();
+    try {
+      api.fetchSupportAgent.mockResolvedValue(live);
+      render(<SupportAgent />);
+      await waitFor(() => expect(useSupportAgent.getState().status).toEqual(live));
+      act(() => useSupportAgent.getState().expand());
+      await screen.findByTestId("support-agent-terminal");
+      // The app under the overlay does not get the chord either.
+      const app = vi.fn();
+      window.addEventListener("keydown", app);
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }),
+        );
+      });
+      expect(screen.getByTestId("support-agent-terminal")).toBeInTheDocument();
+      expect(nodeTerminal).not.toHaveBeenCalled();
+      window.removeEventListener("keydown", app);
+      expect(app).not.toHaveBeenCalled();
+    } finally {
+      uninstall();
+      offNode();
+    }
   });
 });
 

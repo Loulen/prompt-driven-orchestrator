@@ -23,6 +23,9 @@ interface Props {
   session: string;
   expanded?: boolean;
   onExpand?: () => void;
+  /** The key that toggles the full screen, on its button in both states
+   *  (CORE-425); absent: « Esc » on Collapse only. */
+  expandKbd?: string;
   status?: string;
   /** #617: where to read the post-mortem pane once the node's iteration is
    *  terminal. Omit ⇒ live attach only (the Run shell has no node identity). */
@@ -62,6 +65,7 @@ export default function TmuxTerminal({
   session,
   expanded = false,
   onExpand,
+  expandKbd,
   status,
   paneSource,
   onLiveSocketChange,
@@ -198,6 +202,7 @@ export default function TmuxTerminal({
         expanded={expanded}
         onDetach={mode !== "frozen" && !readOnly ? () => void handleDetach() : undefined}
         onExpand={onExpand}
+        expandKbd={expandKbd}
         onCopy={xterm.copySelection}
         onTakeControl={xterm.takeControl}
         identity={toolbarIdentity}

@@ -147,6 +147,7 @@ fn core_entry(
                 "cleanup_run",
                 "purge_caches",
                 "retry_all",
+                "set_aside",
             ],
         ),
         ResourceKind::Node => (

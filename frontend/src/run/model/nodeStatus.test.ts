@@ -6,6 +6,7 @@ import {
   deliveryFailureOf,
   exitedCleanly,
   PUSH_FAILED_CAUSE,
+  retryVerb,
   terminalPlaceholder,
   verdictHeadline,
 } from "./nodeStatus";
@@ -69,5 +70,19 @@ describe("exitedCleanly", () => {
     expect(exitedCleanly("session_died: the session s ended with exit code 3 on Runner r1")).toBe(false);
     expect(exitedCleanly("session_died: tmux session pdo-r-n-iter-1 no longer exists")).toBe(false);
     expect(exitedCleanly(null)).toBe(false);
+  });
+});
+
+// FP of CORE-492: Reopen, Retry and « relaunch the node » named one gesture.
+describe("retryVerb", () => {
+  const lost = "runner_lost: the Runner r1 was declared lost by its provider (its process exited)";
+  it("is Relaunch for an interrupted node whose Runner was lost", () => {
+    expect(retryVerb("interrupted", lost, "Reopen")).toBe("Relaunch");
+    expect(retryVerb("interrupted", lost, "Retry")).toBe("Relaunch");
+  });
+  it("keeps the surface's own verb otherwise", () => {
+    expect(retryVerb("interrupted", "tmux gone", "Reopen")).toBe("Reopen");
+    expect(retryVerb("interrupted", null, "Retry")).toBe("Retry");
+    expect(retryVerb("failed", lost, "Retry")).toBe("Retry");
   });
 });

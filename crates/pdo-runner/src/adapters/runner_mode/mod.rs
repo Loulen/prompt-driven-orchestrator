@@ -19,13 +19,16 @@ mod clone;
 mod conversation;
 mod deliver;
 mod disk;
+mod drain;
 mod handle;
+mod inherited;
 mod link;
 mod live;
 mod liveness;
 mod options;
 mod reference;
 mod relay;
+mod resume_point;
 mod sent;
 mod terminal;
 mod transcripts;
@@ -49,6 +52,7 @@ use crate::adapters::embedded::{EmbeddedOptions, EmbeddedRunner};
 use crate::application::Runner;
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{AgentReply, AttemptKey, FromRunner, ToRunner};
+use drain::{Drain, Next};
 pub(crate) use link::CurrentLink;
 use link::{reconnect, Inbound, LinkSink};
 pub use options::RunnerModeOptions;
@@ -123,6 +127,14 @@ pub(crate) struct RunnerSide {
     pub transcripts: transcripts::TranscriptRelay,
     /// The Dépôts de référence the Runs are cloned through.
     pub references: reference::ReferenceStore,
+    /// Its Drain on its stop signal (ADR-0133).
+    pub drain: Drain,
+    /// How many sessions a previous process left on its root, stopped at its
+    /// start: what its Welcome declares.
+    pub inherited_sessions_stopped: Option<u32>,
+    /// Its Instance (ADR-0133): what its Welcome says on every link, new at
+    /// each start of the process.
+    pub instance: String,
 }
 
 impl RunnerSide {
@@ -182,14 +194,25 @@ fn dead_pane_grace(heartbeat: Duration) -> Duration {
 }
 
 /// Run `pdo runner` until its link to the daemon closes and cannot be opened
-/// again within [`RunnerModeOptions::reconnect`]: its sessions, its clones
-/// and its outbox outlive a cut. `transport` opens the outbound link (the
+/// again within [`RunnerModeOptions::reconnect`] (its sessions, its clones
+/// and its outbox outlive a cut), or until it is drained after its stop
+/// signal (`SIGTERM`, ADR-0133). `transport` opens the outbound link (the
 /// extensions' `runner_transport`), handing frames from the daemon to the
-/// sink it is given; `None` when no extension carries one. On stopping, the
-/// Runner ends every session it launched.
+/// sink it is given, and told how many sessions a previous process left on
+/// the root, stopped before the first link opens (`None`: one could not be,
+/// no proof); `None` when no extension carries one. On stopping, the Runner ends every session it launched.
 pub async fn serve(
     options: RunnerModeOptions,
-    mut transport: impl FnMut(Arc<dyn FrameSink>) -> Option<Box<dyn FrameLink>>,
+    transport: impl FnMut(Arc<dyn FrameSink>, Option<u32>) -> Option<Box<dyn FrameLink>>,
+) -> anyhow::Result<()> {
+    serve_until(options, transport, drain::stop_signal()).await
+}
+
+/// [`serve`], drained when `stop` resolves rather than on `SIGTERM`.
+pub async fn serve_until(
+    options: RunnerModeOptions,
+    mut transport: impl FnMut(Arc<dyn FrameSink>, Option<u32>) -> Option<Box<dyn FrameLink>>,
+    stop: impl std::future::Future<Output = ()>,
 ) -> anyhow::Result<()> {
     std::fs::create_dir_all(&options.root)
         .with_context(|| format!("create the Runner's root {}", options.root.display()))?;
@@ -197,6 +220,11 @@ pub async fn serve(
         .await
         .context("bind the agent API relay")?;
     let port = listener.local_addr()?.port();
+
+    // What a previous process left on the root stops before the link opens:
+    // the provider reads that count as the proof of its loss.
+    let inherited = drain::stop_inherited(&options).await;
+    let mut transport = move |sink: Arc<dyn FrameSink>| transport(sink, inherited);
 
     let (tx, mut rx) = unbounded_channel();
     let first = transport(Arc::new(Inbound(tx.clone()))).ok_or_else(|| {
@@ -247,6 +275,9 @@ pub async fn serve(
         disk: Mutex::default(),
         transcripts: transcripts::TranscriptRelay::default(),
         references: reference::ReferenceStore::new(&options.root, options.reference),
+        drain: Drain::default(),
+        inherited_sessions_stopped: inherited,
+        instance: drain::new_instance(),
     });
     info!(
         "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}, {}",
@@ -301,33 +332,64 @@ pub async fn serve(
         })
     };
 
+    tokio::pin!(stop);
+    let mut stopping = false;
+    let mut deadline: Option<tokio::time::Instant> = None;
     loop {
-        while let Some(Some(frame)) = rx.recv().await {
-            let message: ToRunner = match from_frame(frame) {
-                Ok(m) => m,
-                Err(e) => {
-                    warn!("{e}");
-                    continue;
+        let next = tokio::select! {
+            frame = rx.recv() => Next::Frame(frame),
+            _ = &mut stop, if !stopping => Next::Stop,
+            _ = side.drain.notified(), if deadline.is_some() => Next::Drained,
+            _ = drain::sleep_until(deadline), if deadline.is_some() => Next::Deadline,
+        };
+        match next {
+            Next::Frame(Some(Some(frame))) => match from_frame::<ToRunner>(frame) {
+                Ok(message) => handle::dispatch(&side, message),
+                Err(e) => warn!("{e}"),
+            },
+            Next::Frame(_) => {
+                current.set(None);
+                // The next link says again whether its daemon takes the relay.
+                side.transcripts.enable(false);
+                side.terminals.close_all();
+                // Draining, nobody is left to set its Runs aside; a stop
+                // signal while it links again stops it at once.
+                if side.drain.draining() {
+                    break;
                 }
-            };
-            handle::dispatch(&side, message);
-        }
-        current.set(None);
-        // The next link says again whether its daemon takes the relay.
-        side.transcripts.enable(false);
-        side.terminals.close_all();
-        if !reconnect(&mut transport, &tx, &current, &side).await {
-            break;
+                let linked = tokio::select! {
+                    linked = reconnect(&mut transport, &tx, &current, &side) => linked,
+                    _ = &mut stop, if !stopping => false,
+                };
+                if !linked {
+                    break;
+                }
+            }
+            Next::Stop => {
+                stopping = true;
+                match side.start_drain() {
+                    Some(bound) => deadline = Some(tokio::time::Instant::now() + bound),
+                    None => break,
+                }
+            }
+            Next::Drained => {
+                info!("pdo runner `{}`: drained, stopping", options.name);
+                break;
+            }
+            Next::Deadline => {
+                warn!(
+                    "pdo runner `{}`: not drained in time, stopping",
+                    options.name
+                );
+                break;
+            }
         }
     }
     relay.abort();
     timers.abort();
     let ending = side.clone();
     let _ = tokio::task::spawn_blocking(move || ending.end_sessions(None)).await;
-    info!(
-        "pdo runner `{}`: the link is gone, its sessions ended, stopping",
-        options.name
-    );
+    info!("pdo runner `{}`: its sessions ended, stopped", options.name);
     Ok(())
 }
 

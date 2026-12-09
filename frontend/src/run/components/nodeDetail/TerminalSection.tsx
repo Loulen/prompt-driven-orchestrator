@@ -22,6 +22,7 @@ import {
   type TerminalCompletion,
 } from "./EnlargedTerminalBar";
 import { useEnlargedTerminal } from "./useEnlargedTerminal";
+import type { FrozenTerminal } from "./conversation/useSessionView";
 
 /** #44: the enlarged terminal's drop shadow and backdrop. */
 const OVERLAY_SHADOW = "0 30px 80px var(--shadow)";
@@ -55,6 +56,7 @@ export default function TerminalSection({
   sessionTabs,
   conversation = null,
   reply = null,
+  frozen = null,
 }: {
   node: NodeState;
   nodeName?: string | null;
@@ -81,6 +83,8 @@ export default function TerminalSection({
   /** The Réponse box at the foot of the session zone, under the Conversation
    *  (CORE-365); `null` when the iteration on screen does not take one. */
   reply?: ReactNode;
+  /** A node set aside (ADR-0133): its terminal is its last screen, read only. */
+  frozen?: FrozenTerminal | null;
 }) {
   // #44: the « Terminal agrandi ». The terminal's own wrapper switches to
   // `position: fixed` (same element, same React parent, no portal), so the
@@ -205,6 +209,7 @@ export default function TerminalSection({
           onSpectatingChange={setTerminalSpectating}
           onImportFiles={isArchived ? undefined : setImportFiles}
           importDisabledReason={importReason}
+          held={frozen}
         />
       ) : (
         <div className="flex h-full flex-col" data-mode="dark" data-testid="pending-placeholder">

@@ -91,13 +91,33 @@ export function callFailureTitle(failure: CallFailure | undefined): string {
   }
 }
 
+// The prefix of a lost Runner's interruption reason (`runner_lost: <detail>`,
+// CORE-388).
+export const RUNNER_LOST_PREFIX = "runner_lost: ";
+
 /**
- * How a session told dead by its Runner ended, when that end puts its work in
- * doubt (CORE-405): a non-zero exit code, a signal, an unknown or unread exit
- * status — the wording of `session_end_reason`
- * (`crates/pdo-runner/src/domain/session_end.rs`). `null` when the cause says
- * nothing of the kind (a clean exit, a session found gone).
+ * Whether an interrupted node's Runner was lost: its gesture is then a
+ * Relaunch on another Runner, from its Point de reprise (ADR-0133), named so
+ * on the banner and the node bar alike (FP of CORE-492).
  */
+export function lostItsRunner(reason: string | null | undefined): boolean {
+  return reason?.startsWith(RUNNER_LOST_PREFIX) ?? false;
+}
+
+/**
+ * The verb of a node's retry on every surface (banner, node bar, its
+ * confirmation, Ctrl+K): Relaunch for an interrupted node whose Runner was
+ * lost, `otherwise` for any other (FP of CORE-492: Reopen, Retry and
+ * « relaunch the node » named the one gesture).
+ */
+export function retryVerb<V extends string>(
+  status: NodeStatus,
+  reason: string | null | undefined,
+  otherwise: V,
+): V | "Relaunch" {
+  return status === "interrupted" && lostItsRunner(reason) ? "Relaunch" : otherwise;
+}
+
 /**
  * Whether a dead session's cause establishes its work intact (CORE-405): its
  * harness exited by itself with code 0, as its Runner told. A session found gone,
@@ -107,6 +127,13 @@ export function exitedCleanly(reason: string | null | undefined): boolean {
   return reason != null && /ended with exit code 0(?!\d)/.test(reason);
 }
 
+/**
+ * How a session told dead by its Runner ended, when that end puts its work in
+ * doubt (CORE-405): a non-zero exit code, a signal, an unknown or unread exit
+ * status — the wording of `session_end_reason`
+ * (`crates/pdo-runner/src/domain/session_end.rs`). `null` when the cause says
+ * nothing of the kind (a clean exit, a session found gone).
+ */
 export function abnormalSessionEnd(reason: string | null | undefined): string | null {
   if (!reason) return null;
   const code = /ended with exit code (-?\d+)/.exec(reason);

@@ -35,6 +35,12 @@
 //! asks again for the Affectation of the waiting Runs, oldest first, up to the
 //! first one that still waits. A provider that never answers `Wait` nor
 //! `Refused` behaves as before.
+//!
+//! A Runner **drains** (ADR-0133, [`DrainRequest`](crate::DrainRequest)) on its stop signal or
+//! when its provider asks ([`Host::drain_runner`](crate::Host::drain_runner)):
+//! its Runs are set aside, a node at work cut at the deadline and resumed
+//! elsewhere; the provider hears it ([`RunnerProvider::runner_draining`],
+//! [`RunnerProvider::runner_drained`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -94,6 +100,11 @@ pub struct AssignmentRequest {
     /// The Runner the Run was on, when the request is a relaunch after that
     /// Runner was lost.
     pub relaunch_of: Option<RunnerId>,
+    /// The Runner the Run was on before it was set aside, when the request
+    /// is its **Reprise** (ADR-0133): a provider may prefer it when it has a
+    /// place. A Reprise that waits ([`Assignment::Wait`]) is asked again
+    /// ahead of the new Runs.
+    pub previous_runner: Option<RunnerId>,
     /// Whether the Run already waits for a place (API 0.46): the core asks
     /// again after [`Host::runner_place_freed`](crate::Host::runner_place_freed)
     /// or a restart of the daemon.
@@ -134,6 +145,7 @@ impl AssignmentRequest {
             actor: None,
             sandboxed: false,
             relaunch_of: None,
+            previous_runner: None,
             waiting: false,
             harness: None,
             harnesses: Vec::new(),
@@ -159,6 +171,12 @@ impl AssignmentRequest {
 
     pub fn relaunching(mut self, lost: Option<RunnerId>) -> Self {
         self.relaunch_of = lost;
+        self
+    }
+
+    /// The Reprise of a Run set aside from `previous` ([`Self::previous_runner`]).
+    pub fn resuming(mut self, previous: Option<RunnerId>) -> Self {
+        self.previous_runner = previous;
         self
     }
 
@@ -293,8 +311,9 @@ pub trait FrameSink: Send + Sync {
 pub trait RunnerProvider: Send + Sync {
     /// Where the Run of `request` runs. Called once when a Run is created
     /// (after its target and sandbox are frozen, before anything of it is
-    /// executed), once per relaunch after its Runner was lost, and again for
-    /// a Run that waits ([`AssignmentRequest::waiting`]) each time the core
+    /// executed), once per relaunch after its Runner was lost, once per
+    /// Reprise of a Run set aside ([`AssignmentRequest::previous_runner`]),
+    /// and again for a Run that waits ([`AssignmentRequest::waiting`]) each time the core
     /// walks the waiting Runs. Keep it quick: it is on the creation's path.
     /// A panic is [`Assignment::Embedded`].
     fn assign(&self, request: &AssignmentRequest) -> Assignment;
@@ -320,41 +339,35 @@ pub trait RunnerProvider: Send + Sync {
     /// [`assign`](Self::assign): the creation of the Run (or its relaunch on
     /// a new Runner) failed after it, or the core did not keep the Runner
     /// named (a sandboxed Run, a repository it cannot host, a Runner it
-    /// cannot reach), and nothing of the Run runs on that Runner. Free what the provider reserved for it (a place on
-    /// the Runner). Called at most once per Affectation, never for an
-    /// [`Assignment::Embedded`] answer. Nothing by default.
+    /// cannot reach), and nothing of the Run runs on that Runner; or the Run
+    /// was set aside (ADR-0133): its sessions stopped, it gives its place
+    /// back until its Reprise asks [`assign`](Self::assign) again. Free what
+    /// the provider reserved for it (a place on the Runner). Called at most
+    /// once per Affectation, never for an [`Assignment::Embedded`] answer.
+    /// Nothing by default.
     fn forget(&self, _run_id: &str) {}
-}
 
-/// The command line of `pdo runner`, after `runner`: what the extension reads
-/// to open its outbound link (an address, a token, a file descriptor…). The
-/// core reads `--root <dir>` (where the Runner clones its workspaces) and
-/// `--name <name>` (how it names itself) from it too.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RunnerModeArgs {
-    pub args: Vec<String>,
-}
+    /// `runner` drains (ADR-0133): on its own stop signal, or because the
+    /// provider asked ([`Host::drain_runner`](crate::Host::drain_runner)).
+    /// Its Runs are being set aside; a node at work is cut at
+    /// [`RunnerDrain::deadline`](crate::RunnerDrain::deadline). Until it is
+    /// drained, the core places no Run there (an Affectation to it waits).
+    /// Called once per Drain, before any Run leaves. Nothing by default.
+    fn runner_draining(&self, _runner: &RunnerId, _drain: &crate::RunnerDrain) {}
 
-impl RunnerModeArgs {
-    pub fn new(args: Vec<String>) -> Self {
-        Self { args }
-    }
+    /// `runner` is drained (ADR-0133): every Run left it, or stays with its
+    /// reason ([`DrainReport::stayed`](crate::DrainReport::stayed)). One
+    /// drained on its stop signal stops now. Nothing by default.
+    fn runner_drained(&self, _runner: &RunnerId, _report: &crate::DrainReport) {}
 
-    /// The value after `--<name>` (or in `--<name>=<value>`), if any.
-    pub fn value(&self, name: &str) -> Option<&str> {
-        let flag = format!("--{name}");
-        let prefix = format!("--{name}=");
-        let mut it = self.args.iter();
-        while let Some(arg) = it.next() {
-            if arg == &flag {
-                return it.next().map(String::as_str);
-            }
-            if let Some(v) = arg.strip_prefix(&prefix) {
-                return Some(v);
-            }
-        }
-        None
-    }
+    /// The Drain of `runner` on its stop signal is lifted (ADR-0133): you
+    /// named it in an Affectation and a new process of it (a new Instance)
+    /// answered, so the core places Runs there again and asks the waiting
+    /// Runs again. A Drain you asked
+    /// ([`Host::drain_runner`](crate::Host::drain_runner)) is never lifted by
+    /// a link: whether the Runner takes Runs after it stays your decision.
+    /// Nothing by default.
+    fn runner_drain_lifted(&self, _runner: &RunnerId) {}
 }
 
 #[cfg(test)]
@@ -369,19 +382,6 @@ mod tests {
         };
         let json = serde_json::to_string(&frame).unwrap();
         assert_eq!(serde_json::from_str::<RunnerFrame>(&json).unwrap(), frame);
-    }
-
-    #[test]
-    fn the_mode_args_read_both_spellings() {
-        let args = RunnerModeArgs::new(vec![
-            "--root".into(),
-            "/r".into(),
-            "--name=r1".into(),
-            "--stdio".into(),
-        ]);
-        assert_eq!(args.value("root"), Some("/r"));
-        assert_eq!(args.value("name"), Some("r1"));
-        assert_eq!(args.value("absent"), None);
     }
 
     #[test]

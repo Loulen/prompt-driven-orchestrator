@@ -46,6 +46,7 @@ export function paletteSelection({ selectedTrigger, selectedRun, editTab, canvas
           iter: node.iter,
           releasable: approveReleasable(latest, node.status),
           released: latest?.completion_released === true,
+          failureReason: node.failure_reason,
         },
       };
     }

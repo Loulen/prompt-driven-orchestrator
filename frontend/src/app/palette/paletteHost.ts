@@ -24,6 +24,8 @@ export type PaletteSelection =
         releasable?: boolean;
         /** Its latest iteration's completion is released (« Auto-approve when ready » armed). */
         released?: boolean;
+        /** Why it settled: a lost Runner's node is relaunched, not retried. */
+        failureReason?: string | null;
       };
     }
   | { kind: "trigger"; trigger: Trigger }

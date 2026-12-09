@@ -160,6 +160,20 @@ mod provided_runner_files;
 #[path = "provided_runner_recover.rs"]
 mod provided_runner_recover;
 
+// The Point de reprise: pushed at a turn end, restored and the conversation
+// resumed on another Runner after a loss, deleted at the Run's end (ADR-0133).
+#[path = "provided_runner_resume_dialog.rs"]
+mod provided_runner_resume_dialog;
+#[path = "provided_runner_resume_point.rs"]
+mod provided_runner_resume_point;
+// The Mise de côté of a Run and its Reprise, here or elsewhere (ADR-0133).
+#[path = "provided_runner_set_aside.rs"]
+mod provided_runner_set_aside;
+// The Drain of a provided Runner, the sessions a previous process left, and
+// the relaunch a provider asks for a proven loss (ADR-0133).
+#[path = "provided_runner_drain.rs"]
+mod provided_runner_drain;
+
 // A push the remote refuses at a node's delivery names the push (CORE-405).
 #[path = "provided_runner_queue.rs"]
 mod provided_runner_queue;

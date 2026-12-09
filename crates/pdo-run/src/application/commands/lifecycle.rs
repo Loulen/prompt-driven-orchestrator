@@ -71,6 +71,11 @@ pub(super) async fn resume_run(state: Arc<Runs>, run_id: String) -> Response {
     if let Some(refused) = never_had_a_runner(&run_id, &events) {
         return refused;
     }
+    // ADR-0133: « Resume » a Run set aside brings it back on a Runner.
+    if run_state.status.is_live() && run_state.affectation.set_aside.is_some() {
+        let paused = run_state.status == state::RunStatus::Paused;
+        return Box::pin(state.resume_gesture(&run_id, paused)).await;
+    }
 
     match run_state.status {
         state::RunStatus::Paused => {

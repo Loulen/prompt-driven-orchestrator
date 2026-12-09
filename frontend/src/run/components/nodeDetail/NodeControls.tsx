@@ -3,7 +3,7 @@ import type { NodeState } from "../../../shared/generated/NodeState";
 import { IconButton, Tooltip } from "../../../shared/ui/kit";
 import { ReviewIcon } from "../../../shared/ui/brand/AccentIcons";
 import type { ActionVerdict } from "../../store/useNodeRun";
-import { RETRYABLE } from "../../model/nodeStatus";
+import { RETRYABLE, retryVerb } from "../../model/nodeStatus";
 import NodeBanner from "./NodeBanner";
 import type { NodeGestureRefusals } from "./types";
 
@@ -49,7 +49,8 @@ export default function NodeControls({
       {showRetry && (
         <IconButton
           icon={RotateCcw}
-          label="Retry"
+          // A lost Runner's node is relaunched elsewhere: the banner's verb (FP of CORE-492).
+          label={retryVerb(s, node.failure_reason, "Retry")}
           // A live node's retry, and a settled node's (the old « Play »).
           data-testid={s === "running" ? "retry-btn" : "play-retry-btn"}
           disabledReason={refused.retry}

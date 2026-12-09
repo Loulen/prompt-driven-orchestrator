@@ -120,6 +120,18 @@ describe("a Retry asks when it ends a live session or resets downstream nodes (C
     expect(c?.info).toBeUndefined();
   });
 
+  it("names a lost Runner's retry Relaunch, as its banner (FP of CORE-492)", () => {
+    const c = nodeGestureConfirmation({
+      gesture: "retry",
+      status: "interrupted",
+      nodeName: "implement",
+      downstreamWithArtifacts: 1,
+      failureReason: "runner_lost: the Runner r1 was declared lost by its provider (its process exited)",
+    });
+    expect(c?.title).toBe("Relaunch node implement?");
+    expect(c?.actionLabel).toBe("Relaunch");
+  });
+
   for (const status of ["failed", "stopped", "completed", "interrupted", "stale", "skipped"] as const) {
     it(`on a ${status} node with nothing downstream, goes at once`, () => {
       expect(retry(status)).toBeNull();

@@ -448,13 +448,13 @@
   .chat-files .chat-live-row {
     margin-inline: 0;
   }
-  /* Its type gives way before its name: a narrow drawer keeps the row on one line. */
+  /* Its type reads whole (« component · table »): the path gives way first. */
   .chat-live-row .d-chip {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: none;
     white-space: nowrap;
+  }
+  .chat-live-row .ri-port__where {
+    min-width: 0;
   }
   .chat-live-row__when {
     flex: none;
@@ -1111,6 +1111,16 @@
   /* The row's path gives way to the 44px name and tools: the row keeps to the drawer's width. */
   .chat-page__path .ri-port__where {
     min-width: 0;
+  }
+  /* A live artifact's row has no room left for its path in the drawer (its title keeps it); its type gives way last. */
+  .chat-page__path .chat-live-row .ri-port__where {
+    display: none;
+  }
+  .chat-page__path .chat-live-row .d-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .chat-page__path .chat-flow__loop {
     height: 44px;

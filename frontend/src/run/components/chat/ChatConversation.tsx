@@ -214,10 +214,11 @@ export default function ChatConversation({
           since={since ?? node.started_at}
           pending={interrupting}
           refusal={interruptRefusal}
+          last={last}
           onInterrupt={() => void interrupt()}
         />
       ) : null,
-    [working, node, nodeName, interrupting, interruptRefusal, interrupt],
+    [working, node, nodeName, interrupting, interruptRefusal, interrupt, last],
   );
   const current = useMemo<SectionExtras>(
     () => ({ live: liveItems, renderTail, reply: injectedReply, onLast: setLast }),

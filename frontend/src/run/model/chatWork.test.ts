@@ -4,6 +4,7 @@ import {
   agentWorking,
   chatApproveShown,
   currentAction,
+  quietSince,
   liveFileLabel,
   workingSince,
   writtenAt,
@@ -28,6 +29,22 @@ describe("agentWorking", () => {
     expect(agentWorking(n, 1, true)).toBe(false);
     expect(agentWorking(n, 2, false)).toBe(false);
     expect(agentWorking({ status: "awaiting_user", iter: 2 }, 2, true)).toBe(false);
+  });
+});
+
+describe("quietSince", () => {
+  const AT = "2026-12-09T10:00:00Z";
+  const now = Date.parse(AT);
+  it("is the time of the agent's last message once it stayed quiet 30 s", () => {
+    expect(quietSince(msg(1, "agent", AT), now + 30_000)).toBe(AT);
+    expect(quietSince(msg(1, "agent", AT), now + 29_000)).toBeNull();
+  });
+  it("is null after a person's message, during a call, or without a time", () => {
+    expect(quietSince(msg(1, "prompt", AT), now + 60_000)).toBeNull();
+    expect(quietSince(tool(1, "pending"), now + 60_000)).toBeNull();
+    expect(quietSince(tool(1, "ok"), now + 60_000)).toBeNull();
+    expect(quietSince(msg(1, "agent"), now + 60_000)).toBeNull();
+    expect(quietSince(undefined, now)).toBeNull();
   });
 });
 

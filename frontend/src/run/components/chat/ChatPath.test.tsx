@@ -161,8 +161,10 @@ describe("ChatPath", () => {
     expect(fetchNodeIO).toHaveBeenLastCalledWith("r1", "test", 1);
 
     fireEvent.click(screen.getByRole("radio", { name: /All/ }));
-    await waitFor(() => expect(fetchNodeIO).toHaveBeenCalledWith("r1", "test", 0));
-    expect(fetchNodeIO).toHaveBeenCalledWith("r1", "test", 1);
+    // Iterations count from 1 (CORE-490): « All » of a first iteration reads it alone.
+    await waitFor(() => expect(fetchNodeIO).toHaveBeenCalledTimes(2));
+    expect(fetchNodeIO).toHaveBeenLastCalledWith("r1", "test", 1);
+    expect(fetchNodeIO).not.toHaveBeenCalledWith("r1", "test", 0);
   });
 
   it("collapses to its rail from its header's button", () => {

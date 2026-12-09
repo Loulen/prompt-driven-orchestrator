@@ -2,7 +2,7 @@
  * Where the Mode Chat's thread poses a live artifact (CORE-483, ADR draft « Les
  * composants injectés sont décrits en OpenUI Lang », « L'Artefact live devient
  * la seule écriture »): under the row of actions holding the Transcript's
- * latest write of its file. A rewrite moves it under the newer write, and the
+ * first write of its file. A rewrite updates it in place (CORE-490) and the
  * thread counts the writes (« 2nd write »). Pure: no store, no request.
  */
 
@@ -14,9 +14,10 @@ import { producedFiles } from "./chatWork";
 const WRITE_TOOLS = new Set(["write", "edit", "multiedit"]);
 
 /**
- * One live artifact anchored at its latest write, and how many writes of its
+ * One live artifact anchored at its first write, and how many writes of its
  * file the rows read so far hold (1: the first). Limit: on a long Run read from
- * its newest end, the writes in pages not loaded yet are not counted.
+ * its newest end, the writes in pages not loaded yet are not counted, and it
+ * sits at the earliest write read until the older pages load.
  */
 export interface LiveAnchor<A> {
   artifact: A;
@@ -53,7 +54,7 @@ function isWrite(tool: ToolEntry): boolean {
 }
 
 /**
- * Each live artifact under the row of actions that last wrote one of its files
+ * Each live artifact under the row of actions that first wrote one of its files
  * (rows in transcript order); an artifact no write of the rows names goes to the foot.
  */
 export function placeLiveArtifacts<A extends Pick<LiveArtifactIO, "files">>(
@@ -68,14 +69,14 @@ export function placeLiveArtifacts<A extends Pick<LiveArtifactIO, "files">>(
   for (const artifact of artifacts) {
     const paths = producedFiles(artifact).map((f) => f.path);
     const own = writes.filter((w) => paths.some((p) => writesFile(w.summary, p)));
-    const last = own[own.length - 1];
-    if (!last) {
+    const first = own[0];
+    if (!first) {
       tail.push(artifact);
       continue;
     }
-    const at = anchored.get(last.key) ?? [];
+    const at = anchored.get(first.key) ?? [];
     at.push({ artifact, writes: own.length });
-    anchored.set(last.key, at);
+    anchored.set(first.key, at);
   }
   return { anchored, tail };
 }

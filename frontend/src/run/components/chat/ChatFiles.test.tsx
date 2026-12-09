@@ -74,6 +74,25 @@ describe("the live artifacts in the Files", () => {
     await waitFor(() => expect(rows().map((r) => r.getAttribute("data-live"))).toEqual(["notes", "results", "progress"]));
   });
 
+  it("are each listed once under « All », a declared one not produced only while no iteration wrote it", async () => {
+    const declared = (name: string, iter: number): LiveArtifactIO => ({ ...liveArtifact(name, iter), declared: true, files: [], updated_at: null });
+    // The daemon answers an iteration 0 too, with the declared artifacts unwritten: the Files never ask it.
+    io[0] = nodeIO([declared("results", 0), declared("progress", 0)]);
+    io[1] = nodeIO([declared("results", 1), declared("summary", 1)]);
+    io[2] = nodeIO([liveArtifact("results", 2), liveArtifact("progress", 2), declared("summary", 2)]);
+    render(<ChatFiles runId="r1" nodeId="b" iter={2} live={false} />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole("radio", { name: "All" }));
+    await waitFor(() =>
+      expect(rows().map((r) => [r.getAttribute("data-live"), r.getAttribute("data-produced")])).toEqual([
+        ["summary", "false"],
+        ["results", "true"],
+        ["progress", "true"],
+      ]),
+    );
+    expect(within(files()).getByText("Live artifacts").closest(".d-sec")).toHaveTextContent("3");
+  });
+
   it("are absent when the node wrote none", async () => {
     io = { 2: nodeIO([]) };
     render(<ChatFiles runId="r1" nodeId="b" iter={2} live={false} />);
@@ -119,6 +138,33 @@ describe("a write of a live artifact", () => {
       expect(row("progress")).not.toHaveAttribute("data-fresh");
       const modal = await screen.findByTestId("artifact-modal");
       await waitFor(() => expect(modal).toHaveTextContent("Step 4/4."));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps its fresh mark across a switch of scope, until opened", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<ChatFiles runId="r-fresh" nodeId="b" iter={2} live />);
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      const row = (name: string) => rows().find((r) => r.getAttribute("data-live") === name)!;
+      io[2] = nodeIO([liveArtifact("results", 2, "2026-12-08T12:15:00Z"), liveArtifact("progress", 2)]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      await waitFor(() => expect(row("results")).toHaveAttribute("data-fresh"));
+
+      fireEvent.click(screen.getByRole("radio", { name: "All" }));
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      fireEvent.click(screen.getByRole("radio", { name: "Current" }));
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      expect(row("results")).toHaveAttribute("data-fresh");
+      expect(row("results")).not.toHaveAttribute("data-pulse");
+      expect(row("progress")).not.toHaveAttribute("data-fresh");
+
+      fireEvent.click(within(row("results")).getByTestId("chat-live-row-open"));
+      expect(row("results")).not.toHaveAttribute("data-fresh");
     } finally {
       vi.useRealTimers();
     }

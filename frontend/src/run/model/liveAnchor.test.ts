@@ -44,15 +44,15 @@ describe("placeLiveArtifacts", () => {
     expect(tail).toEqual([]);
   });
 
-  it("moves a rewritten artifact under its latest write and counts the writes", () => {
+  it("keeps a rewritten artifact under its first write and counts the writes", () => {
     const items = [
       act(1, tool(1, "Write", `${ROOT}/${RESULTS}`)),
       msg(2, "Updated"),
       act(3, tool(3, "Edit", "src/cart.ts"), tool(4, "Edit", `${ROOT}/${RESULTS}`)),
     ];
     const { anchored } = placeLiveArtifacts(items, [results]);
-    expect(anchored.has("a1")).toBe(false);
-    expect(anchored.get("a3")).toEqual([{ artifact: results, writes: 2 }]);
+    expect(anchored.get("a1")).toEqual([{ artifact: results, writes: 2 }]);
+    expect(anchored.has("a3")).toBe(false);
   });
 
   it("ignores a write that failed, and a read of the file", () => {

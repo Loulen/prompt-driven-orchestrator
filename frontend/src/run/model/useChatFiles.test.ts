@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PortIO } from "../api/nodes";
 import type { LiveArtifactIO } from "../../shared/generated/LiveArtifactIO";
-import { mergeLive, mergePorts } from "./useChatFiles";
+import { filesIterations, mergeLive, mergePorts } from "./useChatFiles";
 
 const file = (path: string) => ({ path, exists: true, size: 1, frontmatter: null });
 const port = (name: string, paths: string[], missing = false): PortIO => ({
@@ -40,5 +40,23 @@ describe("mergeLive", () => {
       [live("results", "a/iter-2/live/results.md")],
     ]);
     expect(merged.map((a) => a.path)).toEqual(["a/iter-1/live/notes.md", "a/iter-2/live/notes.md", "a/iter-2/live/results.md"]);
+  });
+
+  const declared = (name: string, path: string): LiveArtifactIO => ({ ...live(name, path), declared: true, files: [] });
+  it("lists a declared artifact not produced once, and not at all once an iteration produced it", () => {
+    const merged = mergeLive([
+      [declared("notes", "a/iter-1/live/notes.md"), declared("results", "a/iter-1/live/results.md")],
+      [declared("notes", "a/iter-2/live/notes.md"), live("results", "a/iter-2/live/results.md")],
+      [declared("notes", "a/iter-3/live/notes.md"), declared("results", "a/iter-3/live/results.md")],
+    ]);
+    expect(merged.map((a) => a.path)).toEqual(["a/iter-1/live/notes.md", "a/iter-2/live/results.md"]);
+  });
+});
+
+describe("filesIterations", () => {
+  it("reads the current iteration, or every iteration from the first", () => {
+    expect(filesIterations(3, "current")).toEqual([3]);
+    expect(filesIterations(3, "all")).toEqual([1, 2, 3]);
+    expect(filesIterations(1, "all")).toEqual([1]);
   });
 });

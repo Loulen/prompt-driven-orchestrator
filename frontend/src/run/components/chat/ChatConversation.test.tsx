@@ -135,6 +135,20 @@ describe("the agent at work", () => {
     expect(await screen.findByTestId("chat-working-what")).toHaveTextContent("Tester is working…");
   });
 
+  it("says it seems to wait at its prompt once quiet 30 s after its own message, counting from it", async () => {
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go", at: new Date(Date.now() - 120_000).toISOString() },
+      { kind: "message", index: 1, speaker: "agent", text: "Done A.", at: new Date(Date.now() - 45_000).toISOString() },
+    ];
+    renderPage(node());
+    const bar = await screen.findByTestId("chat-working");
+    await waitFor(() => expect(within(bar).getByTestId("chat-working-what")).toHaveTextContent("Tester seems to wait at its prompt"));
+    expect(bar).toHaveAttribute("data-quiet");
+    expect(bar.querySelector(".d-spin")).toBeNull();
+    expect(within(bar).getByTestId("chat-working-time")).toHaveTextContent(/^4\ds$/);
+    expect(within(bar).getByTestId("chat-interrupt")).toBeInTheDocument();
+  });
+
   it("interrupts through the terminal's key, and says why when it could not", async () => {
     renderPage(node());
     fireEvent.click(await screen.findByTestId("chat-interrupt"));
@@ -528,7 +542,7 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
     expect(preview.querySelector("header")).not.toHaveTextContent("write");
   });
 
-  it("moves under its latest write once rewritten, still one component, its header counting the writes", async () => {
+  it("stays under its first write once rewritten, updated in place, its header counting the writes (CORE-490)", async () => {
     artifactText = TABLE;
     live = [results()];
     entries = [
@@ -542,7 +556,7 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
     renderPage(node());
     await within(await screen.findByTestId("chat-live-artifact")).findByTestId("injected-table");
     expect(screen.getAllByTestId("chat-live-artifact")).toHaveLength(1);
-    expect(order()).toEqual(["conversation-activity", "conversation-message-agent", "conversation-activity", "chat-live-artifact"]);
+    expect(order()).toEqual(["conversation-activity", "chat-live-artifact", "conversation-message-agent", "conversation-activity"]);
     expect(screen.getByTestId("chat-live-artifact").querySelector("header")).toHaveTextContent(/\d\d:\d\d · 2nd write/);
   });
 

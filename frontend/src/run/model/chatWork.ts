@@ -49,6 +49,21 @@ export function workingSince(
   return fallback;
 }
 
+/** How long the agent stays quiet after a message of its own before the thread says it seems to wait. */
+export const QUIET_TURN_MS = 30_000;
+
+/**
+ * When the agent's turn seems over: its last entry is a message of its own (no
+ * call in progress), dated, and `QUIET_TURN_MS` went by since without another
+ * entry — what the daemon's probe reads as a turn end (`TurnEnded`), with a
+ * margin for a message between two calls. `null` while it seems to work.
+ */
+export function quietSince(last: TranscriptEntry | undefined, now: number): string | null {
+  if (last?.kind !== "message" || last.speaker !== "agent" || !last.at) return null;
+  const at = Date.parse(last.at);
+  return !Number.isNaN(at) && now - at >= QUIET_TURN_MS ? last.at : null;
+}
+
 /** Approve is a gesture of the interactive nodes in the Mode Chat; a non interactive one completes by itself. */
 export function chatApproveShown(iteration: Pick<IterationInfo, "interactive"> | undefined): boolean {
   return iteration?.interactive === true;

@@ -30,7 +30,7 @@ export default function ChatLiveRow({
   const markdown = artifact.port_type === "markdown" && !!file;
   const text = useArtifactText(runId, markdown ? file.path : null, artifact.updated_at);
   const cls = classifyLive(artifact.port_type, text);
-  const { pulse, fresh, seen } = useWritePulse(artifact.updated_at);
+  const { pulse, fresh, seen } = useWritePulse(`${runId}\n${artifact.path}`, artifact.updated_at);
 
   if (!file) {
     return (
@@ -101,22 +101,32 @@ export default function ChatLiveRow({
 const PULSE_MS = 1400;
 
 /**
+ * The rows marked fresh and not opened yet, by run and path: the mark outlives
+ * the row (the scope switched, the drawer closed) until the person opens the
+ * artifact.
+ */
+const freshWrites = new Set<string>();
+
+/**
  * A write seen while the row is on screen: the row pulses once (`pulse`
  * alternates so two writes in a row each restart the animation, `null` once
  * it is over) and stays fresh until opened. The write the row is first drawn
- * with does neither.
+ * with does neither; a mark left by an earlier row stays.
  */
-function useWritePulse(version: string | null) {
+function useWritePulse(key: string, version: string | null) {
   const [last, setLast] = useState(version);
   const [count, setCount] = useState(0);
   const [pulsing, setPulsing] = useState(false);
-  const [fresh, setFresh] = useState(false);
+  const [fresh, setFresh] = useState(() => freshWrites.has(key));
   if (version !== last) {
     setLast(version);
     setCount((c) => c + 1);
     setPulsing(true);
     setFresh(true);
   }
+  useEffect(() => {
+    if (fresh) freshWrites.add(key);
+  }, [fresh, key]);
   useEffect(() => {
     if (count === 0) return;
     const timer = setTimeout(() => setPulsing(false), PULSE_MS);
@@ -125,6 +135,9 @@ function useWritePulse(version: string | null) {
   return {
     pulse: pulsing ? (count % 2 === 1 ? "odd" : "even") : null,
     fresh,
-    seen: () => setFresh(false),
+    seen: () => {
+      freshWrites.delete(key);
+      setFresh(false);
+    },
   };
 }

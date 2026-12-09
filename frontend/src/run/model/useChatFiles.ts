@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchNodeIO, type FileInfo, type NodeIO, type PortIO } from "../api/nodes";
 import type { LiveArtifactIO } from "../../shared/generated/LiveArtifactIO";
+import { producedFiles } from "./chatWork";
 
 const NO_LIVE: LiveArtifactIO[] = [];
 
@@ -28,20 +29,35 @@ export function mergePorts(lists: PortIO[][]): PortIO[] {
 /**
  * The live artifacts of several iterations as one list (CORE-490), in the order
  * of the iterations: each iteration writes its own `live/` folder, so an artifact
- * is told apart by its name and its path.
+ * is told apart by its name and its path. A declared artifact an iteration did
+ * not write shows once, « not produced », and only while no iteration wrote it.
  */
 export function mergeLive(lists: readonly LiveArtifactIO[][]): LiveArtifactIO[] {
   const seen = new Set<string>();
+  const produced = new Set<string>();
   const out: LiveArtifactIO[] = [];
   for (const list of lists) {
     for (const artifact of list) {
       const key = `${artifact.name}\n${artifact.path}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      if (producedFiles(artifact).length > 0) produced.add(artifact.name);
       out.push(artifact);
     }
   }
-  return out;
+  const pending = new Set<string>();
+  return out.filter((artifact) => {
+    if (producedFiles(artifact).length > 0) return true;
+    if (produced.has(artifact.name) || pending.has(artifact.name)) return false;
+    pending.add(artifact.name);
+    return true;
+  });
+}
+
+/** The iterations the Files read: the current one, or every one from the first (iterations count from 1). */
+export function filesIterations(iter: number, scope: FilesScope): number[] {
+  if (scope === "current" || iter < 1) return [iter];
+  return Array.from({ length: iter }, (_, i) => i + 1);
 }
 
 /**
@@ -64,7 +80,7 @@ export function useChatFiles(
     let stop = false;
     const load = async () => {
       try {
-        const iters = scope === "all" ? Array.from({ length: iter + 1 }, (_, i) => i) : [iter];
+        const iters = filesIterations(iter, scope);
         const results: NodeIO[] = await Promise.all(iters.map((i) => fetchNodeIO(runId, nodeId, i)));
         if (stop) return;
         setIo({

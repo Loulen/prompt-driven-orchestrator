@@ -46,8 +46,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Outputs, for the iteration or all of them: each row gives the type (`component · table` for one
   the thread shows), the path and the time of the last write, pulses once at each new write and
   opens in the enlarged panel. The thread keeps only the live artifacts that carry a component,
-  under the action that wrote them, in their node's section, updated in place; the others are no
-  longer previewed in the thread.
+  under the action that first wrote them, in their node's section, updated in place; the others are
+  no longer previewed in the thread.
+- Mode Chat: an agent quiet for 30 s after a message of its own no longer reads "is working…": the
+  line says it seems to wait at its prompt, and counts from that message.
 - API: `POST /runs/<run>/nodes/<node>/input` types a text into a node's agent input without
   Enter, `POST /runs/<run>/nodes/<node>/input/take` reads it back and empties it.
 

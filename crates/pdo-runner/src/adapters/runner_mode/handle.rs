@@ -115,7 +115,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             // session may call before the launch returns — and never comes
             // from an earlier one. A launch that creates nothing gives the
             // node back to the Tentative it had.
-            for superseded in side.untrack_superseded(&command.key) {
+            for superseded in side.untrack_superseded(&command.key, command.iterations) {
                 side.transcripts.unfollow(&superseded);
             }
             if let Err(LaunchError::AlreadyLaunched { reason }) =

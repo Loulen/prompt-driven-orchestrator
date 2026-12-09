@@ -47,7 +47,12 @@ réponse HTTP à laquelle mentir.
   Runner (une perte présumée laisse la session tourner). Mesuré (CORE-493) : après une perte
   présumée, un Retry sur le même Runner a adopté la session de la Tentative précédente ; deux
   personnes y ont travaillé pendant que la nouvelle Tentative n'existait pas, et sa complétion
-  était refusée.
+  était refusée. **Exception : les tours d'une région collection**, lancés côte à côte (un par
+  item, plusieurs vivants à la fois, #453). Tant que sa région est ouverte, le lancement d'un
+  membre de collection n'arrête que les Tentatives antérieures de sa propre itération : il ne
+  touche ni n'est refusé par un autre tour. Une fois le barrage franchi, le membre redevient un
+  nœud ordinaire (un Retry ouvre l'itération suivante et arrête l'orpheline du tour précédent). La Commande de nœud le dit au Runner (`iterations`, `in_sequence` ou
+  `side_by_side`) ; absent (daemon antérieur), côte à côte, le sens sûr.
 - **Un Runner fourni cru perdu qui se reconnecte** : la session vivante de la Tentative courante
   d'un nœud interrompu par cette perte est réattachée (même Tentative, rien n'est relancé :
   ADR-0049 tient) ; une session d'une Tentative antérieure est arrêtée.

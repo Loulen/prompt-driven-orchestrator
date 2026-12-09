@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::domain::contract::AttemptKey;
+use crate::domain::contract::{AttemptKey, Iterations};
 
 /// The answer to a launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,8 +45,8 @@ impl LaunchRegistry {
     /// Give back every Tentative of `key`'s node that `key` supersedes
     /// ([`AttemptKey::supersedes_key`]): their sessions were stopped by its
     /// launch.
-    pub fn release_superseded(&mut self, key: &AttemptKey) {
-        self.held.retain(|k| !key.supersedes_key(k));
+    pub fn release_superseded(&mut self, key: &AttemptKey, iterations: Iterations) {
+        self.held.retain(|k| !key.supersedes_key(k, iterations));
     }
 
     /// Forget every Tentative of a Run (archived, forgotten).
@@ -84,7 +84,7 @@ mod tests {
         for key in &keys {
             registry.claim(key);
         }
-        registry.release_superseded(&AttemptKey::new("r", "n", 2, 2));
+        registry.release_superseded(&AttemptKey::new("r", "n", 2, 2), Iterations::InSequence);
         let held: Vec<bool> = keys.iter().map(|k| registry.holds(k)).collect();
         assert_eq!(held, [false, false, true, true, true]);
     }

@@ -87,6 +87,12 @@ its Runner `test-runner`, a `pdo runner` child process cloning under `/tmp/<dir>
 the demo `HOME`. Kill that child (`pgrep -f runner_child`) to play a lost Runner; the relaunch goes
 to the embedded Runner. To play a cut link instead (frames dropped both ways, the link kept open,
 then back), `POST /ext/test/runners/test-runner/cut` with `{"cut": true}`, then `{"cut": false}`.
+To play a Runner **presumed lost** while it lives on (its `pdo runner` process, its tmux sessions
+and its agents keep running, CORE-501), `POST /ext/test/runners/test-runner/presume-lost`: its nodes
+turn Interrupted. The core has no silence timeout of its own, so freezing the child (`SIGSTOP`) does
+not lose it: only this route (the provider's verdict) does. Add `PDO_DEMO_RUNNER_RELAUNCH=same` to
+`DEMO_ENV` to send the relaunch (Retry, Restart, `pdo node recover`) back to `test-runner` instead of
+the embedded Runner. The Runner's node sessions live on its own tmux socket, not the demo daemon's.
 
 Drive it with the printed `PDO=` binary and `PDO_DAEMON_URL=`. Inside a PDO node, drop the node's
 own variables, every `PDO_*`, so the CLI does not act as the node of another daemon (the printed

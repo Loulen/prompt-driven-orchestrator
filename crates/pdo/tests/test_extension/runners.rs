@@ -233,13 +233,16 @@ impl Runners {
     /// clones live on (`Host::runner_lost`), as a provider whose watchdog
     /// misjudged it: the daemon closes its link, the process links again and
     /// waits to be accepted by the next `open_link` of that Runner.
-    pub fn presume_lost(&self, runner: &str) {
-        if let Some(spawned) = self.spawned.lock().unwrap().get_mut(&RunnerId::new(runner)) {
-            spawned.presumed_lost = true;
+    /// `false` when this provider never started that Runner.
+    pub fn presume_lost(&self, runner: &str) -> bool {
+        match self.spawned.lock().unwrap().get_mut(&RunnerId::new(runner)) {
+            Some(spawned) => spawned.presumed_lost = true,
+            None => return false,
         }
         if let Some(host) = self.host.lock().unwrap().clone() {
             host.runner_lost(&RunnerId::new(runner), "presumed lost by the test");
         }
+        true
     }
 
     /// Kill the Runner's process, as a machine going away.

@@ -15,7 +15,7 @@ mod transcript_relay;
 pub mod wire;
 mod workspace;
 
-pub use attempt::AttemptKey;
+pub use attempt::{AttemptKey, Iterations};
 pub use command::{NodeCommand, NodeTail, ResumeCommand, SandboxSpec};
 pub use event::{
     Delivery, DeliveryClass, EventSeq, LiveAttempt, NodeEnded, NodeOutcome, RunnerEvent, Sequenced,

@@ -21,6 +21,7 @@ mod guards;
 mod harness;
 mod interrupts;
 mod launch;
+pub(crate) use launch::iterations_of;
 mod reserve;
 mod resolve;
 mod warnings;
@@ -149,6 +150,8 @@ pub enum SpawnOutcome {
 
 /// Everything a spawn resolved and prepared before its reservation.
 struct Plan {
+    /// How the node's iterations follow one another, for its launch.
+    iterations: pdo_runner::domain::contract::Iterations,
     role_prompt: String,
     foreach_context: Option<crate::application::node::prompt::ForEachContext>,
     run_sandboxed: bool,
@@ -329,6 +332,11 @@ pub async fn spawn_node(
         resolved_model,
         resolved_effort,
         session_id,
+        iterations: iterations_of(
+            spawn_ctx.pipeline,
+            loaded.as_ref().map(|(_, run)| run),
+            &node.id,
+        ),
         attempt: loaded.as_ref().map_or(1, |(events, _)| {
             crate::domain::attempt::next_attempt(events, &node.id, iter)
         }),

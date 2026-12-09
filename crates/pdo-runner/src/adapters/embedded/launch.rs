@@ -11,9 +11,7 @@ use tracing::{info, warn};
 use super::EmbeddedRunner;
 use crate::application::sessions::Sessions;
 use crate::application::LaunchError;
-use crate::domain::contract::{
-    AttemptKey, NodeCommand, NodeTail, ResumeCommand, RunnerEvent, Sequenced,
-};
+use crate::domain::contract::{NodeCommand, NodeTail, ResumeCommand, RunnerEvent, Sequenced};
 use crate::domain::guarantees::Claim;
 
 /// Launch one Tentative: claimed in the launch registry first, so a second
@@ -62,15 +60,17 @@ pub(super) fn launch_node(
 }
 
 /// A Tentative never adopts the session of another (ADR-0050 §2): stop every
-/// live session of the node that runs a Tentative `command`'s supersedes, at
-/// any iteration — one that carries no attempt counts as earlier — and give
-/// their launches back. A session of the same Tentative, of another node or
-/// of another Run is never touched. The session's name carries the
-/// iteration, its environment the attempt.
+/// live session of the node that runs a Tentative `command`'s supersedes — at
+/// any iteration when the node's iterations follow one another, of its own
+/// iteration only when they run side by side (a collection's laps); one that
+/// carries no attempt counts as earlier — and give their launches back. A
+/// session of the same Tentative, of another node or of another Run is never
+/// touched. The session's name carries the iteration, its environment the
+/// attempt.
 ///
-/// A live session of a **later** Tentative of the node, whatever its
-/// iteration, makes this launch a late one: refused as the benign loser,
-/// nothing stopped, so an orphan of an earlier iteration is never born again.
+/// A live session of a **later** Tentative of the node makes this launch a
+/// late one: refused as the benign loser, nothing stopped, so an orphan of an
+/// earlier iteration is never born again.
 /// Idempotent: a second call finds nothing more to stop.
 pub(super) fn stop_superseded(
     runner: &EmbeddedRunner,
@@ -91,10 +91,11 @@ pub(super) fn stop_superseded(
         })
         .collect();
     sessions.sort();
-    if let Some((iter, Some(attempt), session)) = sessions.iter().find(|(iter, attempt, _)| {
-        attempt.is_some_and(|a| AttemptKey::new(&key.run_id, &key.node_id, *iter, a) != *key)
-            && !key.supersedes(*iter, *attempt)
-    }) {
+    let iterations = command.iterations;
+    if let Some((iter, Some(attempt), session)) = sessions
+        .iter()
+        .find(|(iter, attempt, _)| key.superseded_by(*iter, *attempt, iterations))
+    {
         return Err(LaunchError::AlreadyLaunched {
             reason: format!(
                 "session {session} runs a later Tentative (iteration {iter}, attempt {attempt}) \
@@ -103,7 +104,7 @@ pub(super) fn stop_superseded(
         });
     }
     for (iter, attempt, session) in sessions {
-        if !key.supersedes(iter, attempt) {
+        if !key.supersedes(iter, attempt, iterations) {
             continue;
         }
         runner.kill_node_session(&key.run_id, &session, command.sandbox.is_some());
@@ -113,7 +114,7 @@ pub(super) fn stop_superseded(
             attempt.map_or("unknown".to_string(), |a| a.to_string())
         );
     }
-    runner.launches().release_superseded(key);
+    runner.launches().release_superseded(key, iterations);
     Ok(())
 }
 

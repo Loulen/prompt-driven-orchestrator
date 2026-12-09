@@ -20,12 +20,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the session of the previous one still runs on the same Runner (a Runner presumed lost, a Retry
   at the next iteration): the launch first stops every live session of an earlier Tentative of
   the node, at any iteration, and the node's terminal shows the new session. A second launch of
-  the same Tentative stays a no-op. On a provided Runner, a `pdo complete` is attributed to the
-  session the launch created, never to one it found.
+  the same Tentative stays a no-op. The laps of an open collection region run side by side: a
+  lap's launch stops only the earlier attempts of its own lap, never a sibling lap. On a provided
+  Runner, a `pdo complete` is attributed to the session the launch created, never to one it found.
 - Extensions: a node's session carries its Tentative from its creation, in its tmux environment
   and exported to its agent as `PDO_ATTEMPT`, a name the core sets (never overwritten by an
   extension's variable). A session launched before this version, which carries none, counts as
   earlier: the next Tentative of its node stops it.
+- Installing or updating an extension no longer fails now and then with "Text file busy": its
+  freshly written executable is started again while another process of the daemon still holds it.
+- Runner contract: the node command gains `iterations` (`in_sequence` | `side_by_side`), which
+  live sessions of the node a launch stops; absent, `side_by_side` (only earlier attempts of the
+  same iteration). A compatible addition.
 - The `Tmux` port of the session context gains `new_session_with_env` and `session_env`; a
   session created over a live one of the same name no longer erases that one's end markers.
 

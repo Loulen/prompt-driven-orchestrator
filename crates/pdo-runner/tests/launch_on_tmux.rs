@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use pdo_runner::adapters::embedded::{EmbeddedOptions, EmbeddedRunner};
 use pdo_runner::application::transport::Discard;
 use pdo_runner::application::{LaunchError, Runner};
-use pdo_runner::domain::contract::{AttemptKey, NodeCommand, NodeTail};
+use pdo_runner::domain::contract::{AttemptKey, Iterations, NodeCommand, NodeTail};
 use pdo_sandbox::application::ports::{BoxFuture, SandboxProfileRepository, StoreError};
 use pdo_sandbox::domain::profile::draft::ProfileDraft;
 use pdo_sandbox::domain::profile::ProfileDiff;
@@ -72,14 +72,27 @@ impl Bench {
         }
     }
 
-    /// Launch Tentative `(run, node, iter, attempt)`: a script that writes
-    /// the attempt it was exported, then waits.
+    /// Launch Tentative `(run, node, iter, attempt)` of a node whose
+    /// iterations follow one another: a script that writes the attempt it was
+    /// exported, then waits.
     fn launch(
         &self,
         run: &str,
         node: &str,
         iter: i64,
         attempt: u32,
+    ) -> Result<String, LaunchError> {
+        self.launch_with(run, node, iter, attempt, Iterations::InSequence)
+    }
+
+    /// [`Self::launch`], its node's iterations following `iterations`.
+    fn launch_with(
+        &self,
+        run: &str,
+        node: &str,
+        iter: i64,
+        attempt: u32,
+        iterations: Iterations,
     ) -> Result<String, LaunchError> {
         let session = node_session_name(run, node, iter);
         let seen = self.seen(node, iter, attempt);
@@ -100,6 +113,7 @@ impl Bench {
             sandbox: None,
             turn_end_hook: false,
             session_env: vec![],
+            iterations,
         };
         self.runner.launch_node(&command).map(|_| session)
     }
@@ -258,4 +272,24 @@ fn a_late_launch_of_an_earlier_iteration_never_brings_its_session_back() {
 
     assert!(!bench.alive(&earlier), "no orphan born again");
     assert!(bench.alive(&later));
+}
+
+#[test]
+fn the_laps_of_a_collection_run_side_by_side_and_only_a_new_attempt_of_one_stops_it() {
+    let bench = Bench::new("laps");
+    let side = Iterations::SideBySide;
+    let first = bench.launch_with(RUN, "n", 1, 1, side).unwrap();
+    // The second lap starts while the first runs: neither is earlier.
+    let second = bench.launch_with(RUN, "n", 2, 1, side).unwrap();
+    assert!(bench.alive(&first), "a sibling lap is never stopped");
+    assert!(bench.alive(&second));
+
+    // A Retry of the first lap: its next attempt, a later lap running.
+    bench.launch_with(RUN, "n", 1, 2, side).unwrap();
+    assert_eq!(bench.attempt_of(&first).as_deref(), Some("2"));
+    assert!(
+        bench.alive(&second),
+        "a new attempt of one lap leaves the others"
+    );
+    assert_eq!(bench.attempt_of(&second).as_deref(), Some("1"));
 }

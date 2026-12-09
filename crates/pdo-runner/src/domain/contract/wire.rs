@@ -356,6 +356,7 @@ mod tests {
             sandbox: None,
             turn_end_hook: false,
             session_env: vec![],
+            iterations: crate::domain::contract::Iterations::InSequence,
         };
         vec![
             RunnerRequest::Hello(Hello::current()),

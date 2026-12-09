@@ -57,7 +57,13 @@
 //!   the embedded Runner. Kill the child (`pgrep -f runner_child`) to lose it.
 //!   `POST /ext/test/runners/test-runner/cut {"cut": true}` cuts its link
 //!   (frames dropped both ways, the link kept open), `{"cut": false}`
-//!   restores it.
+//!   restores it. `POST /ext/test/runners/test-runner/presume-lost` declares
+//!   it lost while its process, its sessions and its clones live on (a
+//!   provider's watchdog misjudging it, CORE-501): its nodes turn
+//!   Interrupted, the process links again at the next Run assigned to it.
+//! - `PDO_DEMO_RUNNER_RELAUNCH`: `same` sends a relaunch after a loss (Retry,
+//!   Restart, `pdo node recover`) back to `test-runner` instead of the
+//!   embedded Runner; with `PDO_DEMO_RUNNER` only.
 //!   Unset, every Run stays on the embedded Runner.
 //!   Set or not (API 0.46), `PUT /ext/test/runners {"answer": "wait"}` has
 //!   every new Run wait for a Runner, `{"answer": "refuse", "reason": …,
@@ -144,7 +150,7 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use crate::test_extension::hosted::{ContributorB, HostA};
 use crate::test_extension::interop::Peer;
-use crate::test_extension::runners::{Answer, RunnerSetup};
+use crate::test_extension::runners::{Answer, RunnerSetup, RUNNER};
 use crate::test_extension::{Refusal, SecondTestExtension, TestExtension};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -189,6 +195,11 @@ async fn demo_daemon() {
         let mut setup = RunnerSetup::under(std::path::Path::new(&dir));
         if let Some(home) = std::env::var_os("HOME") {
             setup.home = home.into();
+        }
+        match std::env::var("PDO_DEMO_RUNNER_RELAUNCH").as_deref() {
+            Ok("same") => setup.relaunch_to = Some(RUNNER.to_string()),
+            Ok("") | Ok("embedded") | Err(_) => {}
+            Ok(other) => panic!("PDO_DEMO_RUNNER_RELAUNCH: `{other}` (same, embedded)"),
         }
         control.runners.enable(setup);
     }

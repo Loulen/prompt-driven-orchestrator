@@ -250,6 +250,7 @@ mod tests {
             never_had_a_runner: false,
             preparation: None,
             preparation_failure: None,
+            set_aside: None,
             archived_at: None,
             archived_from: None,
             failure_reason: None,

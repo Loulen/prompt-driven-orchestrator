@@ -315,6 +315,7 @@ mod tests {
                     missing_outputs: Vec::new(),
                     delivery: None,
                     awaiting: None,
+                    set_aside: false,
                 },
             );
         }
@@ -385,6 +386,7 @@ mod tests {
                 missing_outputs: Vec::new(),
                 delivery: None,
                 awaiting: None,
+                set_aside: false,
             },
         );
         rs
@@ -528,6 +530,7 @@ mod tests {
                 missing_outputs: Vec::new(),
                 delivery: None,
                 awaiting: None,
+                set_aside: false,
             },
         );
         // An open loop region (exhausted at max_iter, not done) awaiting a route.
@@ -590,6 +593,7 @@ mod tests {
                 missing_outputs: Vec::new(),
                 delivery: None,
                 awaiting: None,
+                set_aside: false,
             },
         );
         // Node `b` is throttled `Waiting`: ready but no admission slot yet. No
@@ -620,6 +624,7 @@ mod tests {
                 missing_outputs: Vec::new(),
                 delivery: None,
                 awaiting: None,
+                set_aside: false,
             },
         );
 

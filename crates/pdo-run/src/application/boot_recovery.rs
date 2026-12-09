@@ -186,11 +186,12 @@ pub async fn run_boot_recovery(state: &std::sync::Arc<Runs>) {
         let (held, live): (Vec<_>, Vec<_>) = run_state
             .nodes
             .iter()
+            // ADR-0133: a node set aside holds no session until its Reprise.
             .filter(|(_, ns)| {
                 matches!(
                     ns.status,
                     state::NodeStatus::Running | state::NodeStatus::AwaitingUser
-                )
+                ) && !ns.set_aside
             })
             .partition(|(id, ns)| {
                 ns.status == state::NodeStatus::AwaitingUser
@@ -392,6 +393,7 @@ mod tests {
                 missing_outputs: Vec::new(),
                 delivery: None,
                 awaiting: None,
+                set_aside: false,
             },
         );
         rs

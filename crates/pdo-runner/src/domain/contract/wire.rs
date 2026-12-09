@@ -65,6 +65,10 @@ pub enum ToRunner {
     TerminalClose { stream: StreamId },
     /// The answer to a [`FromRunner::TranscriptDelta`] (revision 1).
     TranscriptLength(super::TranscriptLength),
+    /// The Runner is drained (ADR-0133): every Run left it, or stays. A
+    /// Runner draining on its stop signal stops; any other ignores it.
+    /// Revision 3.
+    Drained,
 }
 
 /// What a Runner sends the daemon.
@@ -87,6 +91,11 @@ pub enum FromRunner {
     TerminalClosed { stream: StreamId },
     /// What a live Tentative's transcript gained (best-effort, revision 1).
     TranscriptDelta(super::TranscriptDelta),
+    /// The Runner got its stop signal (ADR-0133): it takes no new launch,
+    /// and waits for its Runs to be set aside, a node at work given
+    /// `turn_delay_ms` to end its turn, until [`ToRunner::Drained`].
+    /// Revision 3.
+    Draining { turn_delay_ms: u64 },
 }
 
 /// A request's outcome.
@@ -160,6 +169,43 @@ pub enum RunnerRequest {
     /// would re-enter; answered with its path on the Runner, or null when
     /// none is written there.
     Conversation(ConversationQuery),
+    /// Commit everything `working_dir` holds that git does not ignore on
+    /// top of its HEAD (its index, branch and files untouched), and push it
+    /// to the Run's remote as the hidden ref `git_ref` (ADR-0133); answered
+    /// with [`PushedResumePoint`]: the commit, and the annex conversations
+    /// of `conversation` (the node's, when it has one) for the daemon's
+    /// mirror. Revision 2: never sent to a Runner that did not say it
+    /// speaks it.
+    PushResumePoint {
+        run_id: String,
+        working_dir: PathBuf,
+        git_ref: String,
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<ConversationQuery>,
+    },
+    /// Put into `working_dir` the newest of the hidden refs `refs` that
+    /// carries its HEAD (ADR-0133); answered with the commit restored, or
+    /// null when none applies. Revision 2.
+    RestoreResumePoint {
+        run_id: String,
+        working_dir: PathBuf,
+        refs: Vec<String>,
+    },
+    /// Write the conversation the daemon's mirror holds of a Tentative where
+    /// `harness` reads the conversations of `working_dir` on the Runner
+    /// (ADR-0133): `files`, relative to that folder, over what is there.
+    /// Revision 2.
+    WriteConversation {
+        run_id: String,
+        harness: String,
+        working_dir: PathBuf,
+        /// The node's frozen Claude projects folder (on the Runner), when it
+        /// has its own; `None`: the Runner's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        claude_root: Option<PathBuf>,
+        files: Vec<FileBlob>,
+    },
     /// Make an isolated node's sub-worktree usable; answered with
     /// [`WireEnsured`].
     EnsureSubWorktree {
@@ -265,6 +311,17 @@ pub enum SessionOp {
         node_id: String,
         iter: i64,
     },
+}
+
+/// What a Runner answers a [`RunnerRequest::PushResumePoint`] (ADR-0133):
+/// the commit pushed, and the annex conversations of the node's
+/// conversation (`claude`'s subagents), relative to its conversation
+/// folder: the live relay of the mirror only follows its transcript.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PushedResumePoint {
+    pub commit: String,
+    #[serde(default)]
+    pub annexes: Vec<FileBlob>,
 }
 
 /// One file shipped across the link: its path relative to the root the

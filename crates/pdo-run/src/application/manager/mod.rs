@@ -172,6 +172,13 @@ pub async fn ensure_run_manager(
             }),
         ));
     }
+    // ADR-0133: a Run set aside resumes when someone writes to its Manager.
+    if run_state.affectation.set_aside.is_some() {
+        let cause = crate::application::set_aside::resume::ResumeCause::Manager;
+        if let Err(error) = Box::pin(state.resume_now(run_id, cause)).await {
+            return Err((StatusCode::CONFLICT, serde_json::json!({ "error": error })));
+        }
+    }
     let session_name = pdo_session::domain::names::manager_session_name(run_id);
     let runner = state.runner();
     if runner.session_alive(&session_name) {

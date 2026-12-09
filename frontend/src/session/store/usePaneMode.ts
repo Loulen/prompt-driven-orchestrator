@@ -25,17 +25,20 @@ export function usePaneMode(
   session: string,
   status: string | undefined,
   paneSource: PaneSource | undefined,
+  /** The session is stopped whatever the status says (a node set aside, ADR-0133): read its pane. */
+  held = false,
 ): { mode: PaneMode; frozen: FrozenPane | null; reprobe: () => void } {
   const reaped =
     paneSource !== undefined &&
-    status !== undefined &&
-    REAPED_STATUSES.has(status);
+    ((status !== undefined && REAPED_STATUSES.has(status)) || held);
 
   const [frozen, setFrozen] = useState<FrozenPane | null>(null);
   const [mode, setMode] = useState<PaneMode>(reaped ? "probing" : "live");
-  const [decidedFor, setDecidedFor] = useState(session);
-  if (decidedFor !== session) {
-    setDecidedFor(session);
+  // Decided again when the session is held or let go: set aside, then resumed.
+  const identity = `${session}${held ? "|held" : ""}`;
+  const [decidedFor, setDecidedFor] = useState(identity);
+  if (decidedFor !== identity) {
+    setDecidedFor(identity);
     setMode(reaped ? "probing" : "live");
     setFrozen(null);
   }

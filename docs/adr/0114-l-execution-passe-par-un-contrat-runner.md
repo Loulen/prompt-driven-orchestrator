@@ -190,7 +190,7 @@ inscrit, inscrit seulement une fois accordé (une complétion refusée laisse la
 recompléter), une copie pendant son application laissée pour plus tard. Faute de réponse dans le
 délai, l'agent reçoit `202` « accepted, applied when the link is back ».
 
-**17. Runner perdu.** Sur `Host::runner_lost`, chaque Tentative vivante des Runs de ce Runner reçoit
+**17. Runner perdu.** *(Amendé par ADR-0133 : une relance après la perte d'un Runner reprend la conversation quand le daemon la détient.)* Sur `Host::runner_lost`, chaque Tentative vivante des Runs de ce Runner reçoit
 `NodeInterrupted { reason_code: "runner_lost" }`, et chacun de ses Runs, même sans nœud vivant (un
 Run entre deux nœuds), reçoit un `RunAssigned { lost }` qui inscrit la perte au journal ; le Runner
 ne prend plus de commande. Le lancement suivant d'un nœud ou du Pipeline Manager d'un tel Run le
@@ -235,7 +235,7 @@ Runner nommé que le core ne garde pas (Run sandboxé, dépôt sans `origin`, Ru
 Pas d'événement au journal : le Run n'existe pas, ou garde son Runner perdu. Le refus porte la
 chaîne complète des causes (`{e:#}`).
 
-**21. Une relance sur le même Runner repart du commit poussé.** `PrepareRun` porte `reset_to` :
+**21. Une relance sur le même Runner repart du commit poussé.** *(Amendé par ADR-0133 : le travail de la dernière fin de tour, poussé sur une ref cachée, survit à la relance.)* `PrepareRun` porte `reset_to` :
 à la relance, le commit au bout duquel le daemon a remis son miroir. Un Runner revenu avec son
 disque remet son clone à ce commit (`reset --hard`, puis `clean` hors `.pdo`), et le commit qu'il
 n'avait pas poussé disparaît, comme les fichiers non suivis laissés par le nœud : le Runner et le daemon repartent du même état. Champ optionnel : un pair qui l'ignore

@@ -280,7 +280,10 @@ fn run_runner(
         .context("failed to build tokio runtime")?
         .block_on(pdo_runner::adapters::runner_mode::serve(
             options,
-            |inbound| {
+            |inbound, inherited| {
+                // ADR-0133: the sessions a previous process left, stopped, are
+                // what the extension declares at its link's opening.
+                let args = args.clone().declaring_inherited_sessions(inherited);
                 extensions.iter().find_map(|extension| {
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         extension.runner_transport(&args, inbound.clone())

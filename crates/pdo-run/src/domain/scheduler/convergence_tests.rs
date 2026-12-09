@@ -98,6 +98,7 @@ pub(super) fn node(id: &str, laps: &[(i64, NodeStatus)]) -> NodeState {
         missing_outputs: Vec::new(),
         delivery: None,
         awaiting: None,
+        set_aside: false,
     }
 }
 

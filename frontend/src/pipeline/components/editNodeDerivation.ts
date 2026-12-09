@@ -12,6 +12,7 @@ import type { LoopBadge } from "./EditNode";
 import { nodeAgentLabel } from "../model/nodeAgent";
 import { profileLabel } from "../../settings/model/profileNames";
 import type { AgentProfile } from "../../shared/generated/AgentProfile";
+import { nodeShowsSetAside, setAsideCardTip } from "../../run/model/setAside";
 
 /**
  * A run "reaches its end" when it terminates successfully (`completed`). At
@@ -138,6 +139,10 @@ export function deriveEditNodes(
               cost: nodeRun.cost ?? null,
             }
           : undefined,
+        // ADR-0133: a node of a Run set aside, still awaiting you.
+        ...(runState?.set_aside && nodeShowsSetAside(nodeRun, runState.set_aside)
+          ? { setAside: { tip: setAsideCardTip(runState.set_aside) } }
+          : {}),
       },
     };
   });

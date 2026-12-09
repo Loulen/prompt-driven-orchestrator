@@ -10,6 +10,7 @@ pub mod pane;
 pub mod proposed_answers;
 pub mod pty_protocol;
 pub mod reaper;
+pub mod set_aside;
 pub mod settings;
 pub mod shared_terminal;
 pub mod support;

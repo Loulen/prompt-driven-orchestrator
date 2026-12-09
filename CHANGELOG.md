@@ -14,6 +14,89 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.126.0
+
+- Extensions: contract version 1.1. The Host can set a Run aside, drain a provided Runner and
+  relaunch a node after a proven loss; a Runner provider is told when the core lifts a drain. An
+  extension written for 1.0 runs unchanged.
+- Provided Runners: a node on a provided Runner leaves a Point de reprise at each turn end where it
+  hands back to you (a declared wait, or any turn end of an interactive node), its work in progress
+  (tracked and untracked files, not what git ignores, nor what a delivery leaves out: PDO's
+  artifacts and prompts, provisioned files) pushed on a hidden ref of the Run's remote
+  (`refs/pdo/runs/<run>/<node>/shared` for the Run's worktree, `…/<node>/<iter>` for an isolated
+  iteration), deleted when the Run ends. When its Runner is lost, its banner and its node bar say
+  Relaunch (they said Reopen and Retry), which (like `recover_node`) moves the Run to another
+  provided Runner from that ref, and resumes the agent's conversation there when the daemon's mirror
+  holds it (claude with its subagents, mirrored at each turn end; pi with the working directory of
+  its session header rewritten); the agent is told its machine was lost and that its last command
+  may have been cut. Without a conversation to resume, the node restarts as before.
+- Provided Runners: a node resumed on a Runner that did not launch it completes with its outputs
+  (its completion used to reach the daemon without them).
+- A resumed session is watched for its harness's dialogs, as a launched one: Claude Code asking again
+  to trust its managed settings on another Runner turns the node "Awaiting you" (it stayed
+  "Running").
+- Runner contract: protocol revision 2 adds `PushResumePoint` (answered with `PushedResumePoint`),
+  `RestoreResumePoint`, `WriteConversation` and the first message of a `ResumeCommand`. A Runner or
+  a daemon of revision 1 keeps working without the Point de reprise.
+- Harnesses: the resume templates of `claude` and `pi` gain a `{prompt}` hole, empty on every
+  resume but one on another Runner.
+- Provided Runners: a Run whose nodes all wait for you can be **set aside**: its sessions stop and
+  its place on the Runner is given back, its work in progress pushed as a Point de reprise and its
+  conversations completed in the daemon's mirror. Its nodes still wait for you, marked "set aside"
+  (a moon) on the canvas, in the Runs list and in the node's header; the node opens on its
+  Conversation, its terminal shows the last screen read-only with a Resume button. An answer, Resume
+  or a message to its Pipeline Manager resumes it, on the Runner it left or on another one, each
+  session told it changed machine and handed the answer; with every Runner full it waits ahead of
+  the new Runs ("Waiting for a Runner to resume · 1st in line"), the answer kept. A restart of the
+  daemon reads it back set aside. Refused with why: a node at work, a conversation the mirror lacks,
+  a node that cannot resume its session, a Run sandboxed or on the embedded Runner.
+- `POST /runs/{run_id}/set-aside {"turn_delay_secs"?}` and `pdo run set-aside <run> [--turn-delay
+  <secs>]` set a Run aside (verb `set_aside`); `resume_run` and `pdo run resume` resume a Run set
+  aside. The Run gains `set_aside` and `last_resume`, a node `set_aside`, the reply's answer
+  `set_aside`; new events `run_set_aside`, `run_resume_asked`, `run_resume_waits`, `run_resuming`,
+  `run_resume_refused`, `run_resume_done`.
+- Extension API (minor, compatible): `Host::set_aside_run(SetAsideRequest)` sets a Run aside, with
+  an optional delay for a node at work to end its turn, or answers a `SetAsideRefusal` with a
+  stable code; `AssignmentRequest::previous_runner` names the Runner a Reprise comes from;
+  `RunnerProvider::forget` is also called when a Run is set aside. See
+  `docs/reference/extension-api.md`, "A Run set aside".
+- Provided Runners: a Runner can be **drained**. It takes no new Run; each of its Runs is set aside,
+  a node at work given a delay to end its turn (60 s on the Runner's stop signal), then cut, set
+  aside and resumed at once on another Runner, the agent told that its last command may have been
+  cut. A Run between two nodes moves too, its next node launched on the other Runner from the work
+  of the last one. `pdo runner` drains on `SIGTERM`: it announces the Drain to the daemon, refuses every new
+  launch and stops once drained (`--drain-turn-ms`, `--drain-grace-ms`; at once without a link or
+  with a daemon that drains nothing).
+- Provided Runners: a `pdo runner` that starts first stops the sessions a previous process left on
+  its root (tmux servers of a process killed without stopping), and declares how many at its link's
+  opening, zero included (nothing declared when one could not be stopped, nor when the sessions of
+  a tmux server could not be read; started without a UTF-8 locale, it still reads them).
+- Provided Runners: a Run whose Reprise was refused a Runner that drains says so while it waits
+  (`set_aside.waits_because`, "the Runner … it was given to drains", instead of "every Runner that
+  carries it is full"), and the waiting Runs are asked again when a Runner is declared lost.
+- Runner contract: protocol revision 3 adds `FromRunner::Draining`, `ToRunner::Drained` and
+  `Welcome::inherited_sessions_stopped`. A Runner or a daemon of revision 2 keeps working without
+  the Drain. New event `node_relaunch_asked`; a Run set aside gains `set_aside.cut`.
+- Extension API (minor, compatible): `Host::drain_runner(DrainRequest)` drains a Runner and answers
+  a `DrainReport`; `RunnerProvider::runner_draining` and `RunnerProvider::runner_drained` tell the
+  provider a Runner drains (on its stop signal or asked, with the deadline) and is drained;
+  `RunnerModeArgs::inherited_sessions_stopped` gives the extension's transport the sessions a
+  previous process left, stopped, to declare at its opening; `Host::relaunch_node(NodeRelaunch)`
+  relaunches a node its Runner's loss interrupted, for a loss the provider proved (the core never
+  calls it itself). See `docs/reference/extension-api.md`, "A Runner drained".
+- Provided Runners: a Runner drained on its stop signal takes Runs again by itself once it comes
+  back as a new process (a new Instance): a Run set aside resumes there on its answer, a waiting Run
+  or a new Run goes there, without restarting the daemon and without the Runner being declared lost
+  (it used to stay drained for ever). The core asks which process answers only when the provider
+  names that Runner in an Affectation, through the provider's `open_link`, never at each walk of
+  the waiting Runs. The same process linking again keeps the Drain; a Drain its provider asked is
+  never lifted by a link. While a Runner drains, a Run its provider gives it is asked again about
+  once a second, its warning written once per Run and per Drain (the daemon looped on it, thousands
+  of lines a minute).
+- Runner contract: `Welcome::instance` (revision 3) says which process of the Runner answers, new at
+  each start of `pdo runner`.
+- Extension API (minor, compatible): `RunnerProvider::runner_drain_lifted(runner)` tells the provider
+  the Drain of a Runner on its stop signal is lifted (a new Instance linked); nothing by default.
 ## 2.125.3
 
 - Terminals: a mouse click that shows a terminal gives it the keyboard focus (the Manager tab of

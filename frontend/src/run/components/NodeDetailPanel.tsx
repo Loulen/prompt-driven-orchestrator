@@ -25,6 +25,7 @@ import ApproveButton from "./nodeDetail/ApproveButton";
 import { approveShown } from "../model/approve";
 import { useShowApprove } from "./nodeDetail/useShowApprove";
 import { isMarkCompletable, nodeSessionEnded } from "../model/nodeStatus";
+import { nodeShowsSetAside } from "../model/setAside";
 import type { ModalState, NodeDetailPanelProps as Props, TerminalView } from "./nodeDetail/types";
 import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
 import { useFocusTab } from "../store/runSearchStore";
@@ -57,6 +58,8 @@ function NodeDetailPanelOfRun({
   runTreeCost = null,
   isScript = false,
   noRepo = false,
+  setAside = null,
+  lastResume = null,
 }: Props) {
   const [modal, setModal] = useState<ModalState | null>(null);
   // #588: whether the inline terminal has a live PTY socket (the banner's hint
@@ -175,7 +178,7 @@ function NodeDetailPanelOfRun({
   const iterLive = !isArchived && (selectedIterStatus === "running" || selectedIterStatus === "awaiting_user");
   // CORE-363: the Conversation or the Terminal; under the Conversation no terminal reports.
   // CORE-365: the Réponse under both, on the current iteration while it lives.
-  const session = useSessionView({ runId, node, isScript, iter: selectedIter, live: iterLive });
+  const session = useSessionView({ runId, node, isScript, iter: selectedIter, live: iterLive, setAside, lastResume });
   const awaitsApproval =
     nodeAwaitsOnLatestIter && node.awaiting?.cause === "completion_not_released";
 
@@ -244,6 +247,7 @@ function NodeDetailPanelOfRun({
         onSelectIter={setSelectedIter}
         statusLabel={isOnDemand && node.status === "pending" ? "On demand" : undefined}
         trailing={barSlot ? null : controls}
+        setAside={nodeShowsSetAside(node, setAside)}
       />
       {barSlot?.element && barSlot.runActive && controls && createPortal(controls, barSlot.element)}
 
@@ -285,6 +289,8 @@ function NodeDetailPanelOfRun({
           restartIteration={askRestart}
           retry={retry}
           refused={refused}
+          runId={runId}
+          setAside={setAside}
         />
       </div>
 

@@ -60,6 +60,7 @@ mod cli;
 mod context;
 mod contract;
 mod display;
+mod drain;
 mod entity;
 mod event;
 mod extension;
@@ -83,7 +84,9 @@ mod run_creation;
 mod run_history;
 mod run_view;
 mod runner;
+mod runner_mode_args;
 mod session;
+mod set_aside;
 mod skill;
 mod ui;
 
@@ -103,6 +106,11 @@ pub use contract::{
     UnreadableContract, CONTRACT_MAJOR, CONTRACT_MINOR, CONTRACT_VERSION, OLDEST_ACCEPTED_MAJOR,
 };
 pub use display::ActorDisplay;
+pub use drain::{
+    DrainCause, DrainRefusal, DrainReport, DrainRequest, DrainingRunner, NodeRelaunch,
+    NodeRelaunching, RelaunchMechanism, RunnerDrain, DRAIN_TURN_DELAY, RELAUNCH_NOT_FOUND,
+    RELAUNCH_NOT_INTERRUPTED, RELAUNCH_REFUSED,
+};
 pub use entity::{Attributes, EntityRef};
 pub use event::{OperationApplied, OPERATION_APPLIED};
 pub use extension::Extension;
@@ -147,11 +155,18 @@ pub use run_view::{
 };
 pub use runner::{
     Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame,
-    RunnerId, RunnerModeArgs, RunnerProvider,
+    RunnerId, RunnerProvider,
 };
+pub use runner_mode_args::RunnerModeArgs;
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
     SESSION_STARTED, SESSION_TAKEN_OVER,
+};
+pub use set_aside::{
+    SetAsideRefusal, SetAsideRequest, SettingAside, SET_ASIDE_ALREADY, SET_ASIDE_CANNOT_RESUME,
+    SET_ASIDE_EMBEDDED, SET_ASIDE_FAILED, SET_ASIDE_MAX_TURN_DELAY, SET_ASIDE_NODE_WORKING,
+    SET_ASIDE_NOT_LIVE, SET_ASIDE_NO_CONVERSATION, SET_ASIDE_RUN_NOT_FOUND, SET_ASIDE_SANDBOXED,
+    SET_ASIDE_TURN_NOT_ENDED,
 };
 pub use skill::{ExtensionSkill, SkillFile};
 pub use ui::{
@@ -214,5 +229,11 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// of a Run, on the wire; 0.51 only added `AssignmentRequest::harness_nodes`,
 /// `PipelineNode`, `Host::pipeline_harnesses` and the types of its query and
 /// answer; 0.53 only added `NodeModel`, `AssignmentRequest::node_models` and
-/// `PipelineHarnesses::node_models`).
+/// `PipelineHarnesses::node_models`; since 0.53, unversioned yet, the Mise
+/// de côté of a Run, ADR-0133, only added `Host::set_aside_run`, `SetAsideRequest`, `SetAsideRefusal`,
+/// `SettingAside`, its refusal codes and `AssignmentRequest::previous_runner`;
+/// the Drain of a Runner, ADR-0133, only added `Host::drain_runner`,
+/// `Host::relaunch_node`, `RunnerProvider::runner_draining`,
+/// `RunnerProvider::runner_drained`, `RunnerModeArgs::inherited_sessions_stopped`
+/// and the types of the `drain` module).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

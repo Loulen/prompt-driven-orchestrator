@@ -13,9 +13,7 @@ use crate::application::workspaces::Workspaces;
 use crate::application::{LaunchError, Runner};
 use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
-    negotiate, negotiate_revision, FromRunner, NodeTail, PrepareRun, Reply, RunPrepared,
-    RunnerRequest, SessionOp, ToRunner, Welcome, PROTOCOL_REVISION, SPOKEN_PROTOCOLS,
-    TRANSCRIPT_RELAY_REVISION,
+    FromRunner, NodeTail, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
 };
 
 /// One message of the daemon: a request runs on a blocking thread and is
@@ -56,26 +54,19 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
         }
         ToRunner::TerminalClose { stream } => side.terminals.close(stream),
         ToRunner::TranscriptLength(answer) => side.transcripts.told(&answer),
+        ToRunner::Drained => side.drain.drained(),
     }
 }
 
 fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
+    if side.drain.draining() && super::drain::refuses_while_draining(&request) {
+        return Reply::err(format!(
+            "the Runner `{}` is draining: it takes no new launch",
+            side.options.name
+        ));
+    }
     match request {
-        RunnerRequest::Hello(hello) => match negotiate(&hello, SPOKEN_PROTOCOLS) {
-            Ok(protocol) => {
-                // The Welcome already goes in that version.
-                side.link.settle(protocol);
-                let revision = negotiate_revision(&hello, PROTOCOL_REVISION);
-                side.transcripts
-                    .enable(revision >= TRANSCRIPT_RELAY_REVISION);
-                Reply::ok(Welcome {
-                    protocol,
-                    runner: side.options.name.clone(),
-                    revision,
-                })
-            }
-            Err(mismatch) => Reply::err(mismatch),
-        },
+        RunnerRequest::Hello(hello) => super::link::welcome(side, &hello),
         RunnerRequest::PrepareRun(prepare) => Reply::from_result(prepare_run(side, prepare)),
         RunnerRequest::CreateSecondarySnapshot {
             url,
@@ -161,6 +152,16 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::ResumeNode(mut command) => {
             let mut none = String::new();
             side.own_daemon_url(&mut none, &mut command.session_env);
+            // This Runner carries the Tentative now, launched here or not (a
+            // node resumed from a lost Runner, ADR-0133): its completion
+            // goes with its outputs.
+            side.launched
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(
+                    (command.key.run_id.clone(), command.key.node_id.clone()),
+                    command.key.clone(),
+                );
             let resumed = side.embedded.resume_node(&command);
             if resumed.is_ok() {
                 side.track(&command.session, &command.key);
@@ -176,6 +177,41 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::Conversation(query) => Reply::ok(super::conversation::conversation_at(
             &side.embedded.transcript_locations(&query.run_id, false),
             &query,
+        )),
+        RunnerRequest::PushResumePoint {
+            run_id,
+            working_dir,
+            git_ref,
+            message,
+            conversation,
+        } => Reply::from_result(super::resume_point::push(
+            side,
+            &run_id,
+            (&working_dir, &git_ref, &message),
+            conversation.as_ref(),
+        )),
+        RunnerRequest::RestoreResumePoint {
+            run_id,
+            working_dir,
+            refs,
+        } => Reply::from_result(super::resume_point::restore(
+            side,
+            &run_id,
+            &working_dir,
+            &refs,
+        )),
+        RunnerRequest::WriteConversation {
+            run_id,
+            harness,
+            working_dir,
+            claude_root,
+            files: blobs,
+        } => Reply::from_result(super::resume_point::write_conversation(
+            side,
+            &run_id,
+            &harness,
+            (&working_dir, claude_root.as_deref()),
+            &blobs,
         )),
         RunnerRequest::EnsureSubWorktree {
             repo,

@@ -4,6 +4,8 @@ import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunStatus } from "../../../shared/generated/RunStatus";
 import type { ScopedProvisioningRules } from "../../../shared/generated/ScopedProvisioningRules";
 import type { TreeCost } from "../../../shared/generated/TreeCost";
+import type { LastResume } from "../../../shared/generated/LastResume";
+import type { SetAside } from "../../../shared/generated/SetAside";
 
 // The terminal inset has three mutually exclusive display modes (#346):
 //   - "split"     : terminal ~45% / detail pane ~55% (default for a live node)
@@ -71,4 +73,7 @@ export interface NodeDetailPanelProps {
   isScript?: boolean;
   /** CORE-383: the Run has no repository: no Review shortcut. */
   noRepo?: boolean;
+  /** ADR-0133: the Run is set aside (`run.set_aside`), and its last Reprise (`run.last_resume`). */
+  setAside?: SetAside | null;
+  lastResume?: LastResume | null;
 }

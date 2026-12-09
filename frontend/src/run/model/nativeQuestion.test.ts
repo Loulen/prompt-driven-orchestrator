@@ -28,6 +28,10 @@ describe("questionCardState (CORE-366)", () => {
 
   it("reads the answers, given here or at the terminal, and a dialog closed without one", () => {
     expect(questionCardState({ status: "ok", answered: true }, awaiting, 2, true)).toBe("answered");
+    // ADR-0133: a session stopped with its Run set aside takes no keys.
+    expect(questionCardState(pending, { ...awaiting, set_aside: true }, 2, true)).toBe("set_aside");
+    expect(questionCardState(pending, { ...awaiting, set_aside: true }, 1, true)).toBe("closed");
+    expect(questionCardState({ status: "ok", answered: true }, { ...awaiting, set_aside: true }, 2, true)).toBe("answered");
     expect(questionCardState({ status: "error", answered: false }, awaiting, 2, true)).toBe("closed");
     expect(questionCardState(pending, awaiting, 1, false)).toBe("closed");
     expect(questionCardState(pending, awaiting, 1, true)).toBe("closed");

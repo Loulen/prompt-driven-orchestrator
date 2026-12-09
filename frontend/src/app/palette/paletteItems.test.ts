@@ -34,6 +34,11 @@ describe("the selection's gestures", () => {
     expect(labels(node("failed"))).toEqual(["Approve", "Retry", "Pause", "Copy run id"]);
   });
 
+  it("offers a lost Runner's node Relaunch, as its banner (FP of CORE-492)", () => {
+    expect(labels(node("interrupted", { failureReason: "runner_lost: the Runner r1 was declared lost by its provider (its process exited)" }))).toContain("Relaunch");
+    expect(labels(node("interrupted", { failureReason: "tmux gone" }))).toContain("Retry");
+  });
+
   it("no longer offers « Mark complete »", () => {
     for (const status of ["awaiting_user", "running", "failed"]) {
       const all = selectionItems(node(status, { releasable: true }), NOTHING_REFUSED, vi.fn(), vi.fn()).map((i) => i.label);

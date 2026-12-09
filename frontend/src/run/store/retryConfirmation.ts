@@ -10,6 +10,8 @@ export interface RetryTarget {
   status: NodeStatus;
   /** The node's name, else its id. */
   nodeName: string;
+  /** The node's `failure_reason`: a lost Runner's retry is a Relaunch. */
+  failureReason?: string | null;
 }
 
 /**
@@ -19,12 +21,19 @@ export interface RetryTarget {
  * node's status. The one Retry decision of every surface (node panel and
  * banners, canvas ▶, Ctrl+K palette). A preview that fails rejects.
  */
-export async function retryConfirmation({ runId, nodeId, status, nodeName }: RetryTarget): Promise<GestureConfirmation | null> {
+export async function retryConfirmation({
+  runId,
+  nodeId,
+  status,
+  nodeName,
+  failureReason,
+}: RetryTarget): Promise<GestureConfirmation | null> {
   const preview = await retryNodePreview(runId, nodeId);
   return nodeGestureConfirmation({
     gesture: "retry",
     status,
     nodeName,
     downstreamWithArtifacts: preview.affected_count,
+    failureReason,
   });
 }

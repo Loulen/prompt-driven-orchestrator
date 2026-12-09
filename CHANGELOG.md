@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.126.1
 
 - Provided Runners: a node starts when the Run's artifacts pass 16 MiB. The daemon sends them to the
   Runner in batches under the link's frame limit (they went in one frame, which broke the Runner's

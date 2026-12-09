@@ -159,10 +159,12 @@ pub enum RunnerEvent {
         #[serde(default)]
         removed: Vec<String>,
     },
-    /// What changed in the `out/` folder of a live Tentative since the last
-    /// report, like [`RunnerEvent::LiveArtifacts`] for its outputs (CORE-505):
-    /// the daemon's mirror holds them before the completion, so a relaunch on
-    /// another Runner restores them. Revision 4
+    /// What changed in the outputs of a live Tentative since the last report,
+    /// like [`RunnerEvent::LiveArtifacts`] (CORE-505): every port folder of
+    /// its iteration, `live/` aside, paths relative to the iteration's folder
+    /// (`out/output.md`, `shots/a.png`); the daemon's mirror holds them
+    /// before the completion, so a relaunch on another Runner restores them.
+    /// Revision 4
     /// ([`OUTPUTS_RELAY_REVISION`](super::OUTPUTS_RELAY_REVISION)): never sent
     /// on a link that settled below it.
     OutputsChanged {

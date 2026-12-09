@@ -160,11 +160,12 @@ impl RemoteRunner {
 }
 
 impl RemoteRunner {
-    /// What changed in `folder` (its `live/` or `out/`) of Tentative `key` on
-    /// the Runner, into the mirror, where the node's live artifacts are read
-    /// and its outputs restored from at a relaunch: each file whole (written
-    /// aside, then renamed), confined to that folder. A Run this Runner does
-    /// not carry is left alone. Best-effort: logged.
+    /// What changed in `folder` (its `live/` or its outputs) of Tentative
+    /// `key` on the Runner, into the mirror, where the node's live artifacts
+    /// are read and its outputs restored from at a relaunch: each file whole
+    /// (written aside, then renamed), confined to that folder, a path the
+    /// folder does not hold refused (an output said under `live/`). A Run
+    /// this Runner does not carry is left alone. Best-effort: logged.
     pub(super) fn mirror_folder(
         &self,
         key: &AttemptKey,
@@ -172,14 +173,22 @@ impl RemoteRunner {
         blobs: &[FileBlob],
         removed: &[String],
     ) {
-        let name = folder.dir_name();
+        let name = folder.label();
         let Ok(placement) = self.placement(&key.run_id) else {
-            debug!("{key}: {name}/ of a Run not placed on `{}`", self.name);
+            debug!("{key}: {name} of a Run not placed on `{}`", self.name);
             return;
+        };
+        let held = |path: &str| {
+            let held = folder.holds(path);
+            if !held {
+                warn!("{key}: {path} is not among its {name}, refused");
+            }
+            held
         };
         let within = folder_of(key, folder);
         let blobs: Vec<FileBlob> = blobs
             .iter()
+            .filter(|blob| held(&blob.path))
             .map(|blob| FileBlob {
                 path: within.join(&blob.path).to_string_lossy().into_owned(),
                 overwrite: true,
@@ -187,36 +196,37 @@ impl RemoteRunner {
             })
             .collect();
         if let Err(e) = files::write_confined(&placement.daemon_root, &within, &blobs) {
-            warn!("{key}: {name}/ not mirrored: {e:#}");
+            warn!("{key}: {name} not mirrored: {e:#}");
         }
-        for path in removed {
+        for path in removed.iter().filter(|p| held(p)) {
             if let Err(e) = files::remove_confined(&placement.daemon_root, &within, path) {
-                warn!("{key}: {name}/{path} not removed from the mirror: {e:#}");
+                warn!("{key}: {path} of its {name} not removed from the mirror: {e:#}");
             }
         }
     }
 
-    /// The outputs of Tentative `key` that its completion or its Fin de nœud
-    /// (`shipped`, the whole iteration) no longer carries, out of the
-    /// mirror's `out/`: deleted on the Runner after their last relay. A
-    /// shipment without any file prunes nothing (an iteration the Runner
-    /// could not read is no deletion).
+    /// The outputs of Tentative `key` (every port folder of its iteration,
+    /// `live/` aside) that its completion or its Fin de nœud (`shipped`, the
+    /// whole iteration) no longer carries, out of the mirror: deleted on the
+    /// Runner after their last relay. A shipment without any file prunes
+    /// nothing (an iteration the Runner could not read is no deletion).
     pub(super) fn prune_outputs(&self, daemon_root: &Path, key: &AttemptKey, shipped: &[FileBlob]) {
         if shipped.is_empty() {
             return;
         }
-        let out = folder_of(key, RelayedFolder::Outputs);
+        let outputs = RelayedFolder::Outputs;
+        let iteration = folder_of(key, outputs);
         let kept: HashSet<PathBuf> = shipped.iter().map(|b| PathBuf::from(&b.path)).collect();
         let mut held = Vec::new();
-        files_under(&daemon_root.join(&out), Path::new(""), &mut held);
+        files_under(&daemon_root.join(&iteration), Path::new(""), &mut held);
         for rel in held {
-            if kept.contains(&out.join(&rel)) {
+            let shown = rel.to_string_lossy();
+            if !outputs.holds(&shown) || kept.contains(&iteration.join(&rel)) {
                 continue;
             }
-            let rel = rel.to_string_lossy();
-            match files::remove_confined(daemon_root, &out, &rel) {
-                Ok(()) => debug!("{key}: out/{rel} gone on the Runner, pruned from the mirror"),
-                Err(e) => warn!("{key}: out/{rel} not pruned from the mirror: {e:#}"),
+            match files::remove_confined(daemon_root, &iteration, &shown) {
+                Ok(()) => debug!("{key}: {shown} gone on the Runner, pruned from the mirror"),
+                Err(e) => warn!("{key}: {shown} not pruned from the mirror: {e:#}"),
             }
         }
     }
@@ -357,12 +367,14 @@ fn files_under(dir: &Path, rel: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `folder` of Tentative `key` in the daemon's repository.
+/// `folder` of Tentative `key` in the daemon's repository: its iteration's
+/// folder, or the one `folder` has in it.
 pub(super) fn folder_of(key: &AttemptKey, folder: RelayedFolder) -> PathBuf {
-    artifacts_of(&key.run_id)
-        .join(&key.node_id)
-        .join(format!("iter-{}", key.iter))
-        .join(folder.dir_name())
+    folder.under(
+        &artifacts_of(&key.run_id)
+            .join(&key.node_id)
+            .join(format!("iter-{}", key.iter)),
+    )
 }
 
 /// Where a Runner may write in the daemon's repository for a Run: its

@@ -1,7 +1,8 @@
 //! What a Runner relays of a live Tentative's folders to a daemon that does
 //! not share its disk: its `live/` folder (ADR-0089), read while the node
-//! runs, and its `out/` folder, which a relaunch on another Runner restores
-//! from the daemon's mirror (CORE-505). For each, the files changed since the
+//! runs, and its outputs (every port folder of the iteration, `live/` aside),
+//! which a relaunch on another Runner restores from the daemon's mirror
+//! (CORE-505). For each, the files changed since the
 //! last report, within a budget, and the ones gone. Pure: the Runner lists
 //! the folder, this decides, the Runner reads and sends.
 
@@ -21,12 +22,17 @@ pub const REPORT_BUDGET_BYTES: u64 = 4 * 1024 * 1024;
 /// not relayed.
 pub const MAX_RELAYED_FILES: usize = 512;
 
+/// The live artifacts' folder in an iteration (ADR-0089).
+const LIVE: &str = "live";
+
 /// A folder of an iteration the Runner relays while its Tentative runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RelayedFolder {
     /// `live/`: the node's live artifacts (ADR-0089).
     Live,
-    /// `out/`: the node's outputs, as written so far (CORE-505).
+    /// The node's outputs, as written so far (CORE-505): every port folder
+    /// of the iteration (`out/`, an image port's folder, …), `live/` and the
+    /// daemon's own folders (`_`-prefixed, never seeded) aside.
     Outputs,
 }
 
@@ -45,12 +51,35 @@ impl RelayedFolder {
             .collect()
     }
 
-    /// Its name in an iteration's folder: the pipeline context's `LIVE_DIR`
-    /// and `OUT_DIR`, which this context does not depend on.
-    pub fn dir_name(self) -> &'static str {
+    /// Its folder in `iteration`, an iteration's folder: `live` for the live
+    /// artifacts (the pipeline context's `LIVE_DIR`, which this context does
+    /// not depend on); none for the outputs, relayed from the iteration's
+    /// folder itself, paths relative to it (`out/output.md`, `shots/a.png`).
+    pub fn under(self, iteration: &std::path::Path) -> std::path::PathBuf {
         match self {
-            RelayedFolder::Live => "live",
-            RelayedFolder::Outputs => "out",
+            RelayedFolder::Live => iteration.join(LIVE),
+            RelayedFolder::Outputs => iteration.to_path_buf(),
+        }
+    }
+
+    /// How a log names it.
+    pub fn label(self) -> &'static str {
+        match self {
+            RelayedFolder::Live => "live/",
+            RelayedFolder::Outputs => "outputs",
+        }
+    }
+
+    /// Whether `path`, relative to the folder, belongs to it: for the
+    /// outputs, anything but `live/` (relayed on its own) and the daemon's
+    /// `_`-prefixed folders (`__override__`, which the seed never sends).
+    pub fn holds(self, path: &str) -> bool {
+        match self {
+            RelayedFolder::Live => true,
+            RelayedFolder::Outputs => {
+                let first = path.split(['/', '\\']).find(|c| !c.is_empty() && *c != ".");
+                first.is_some_and(|c| c != LIVE && !c.starts_with('_'))
+            }
         }
     }
 
@@ -282,12 +311,27 @@ mod tests {
 
     #[test]
     fn each_folder_names_its_place_in_the_iteration() {
-        assert_eq!(RelayedFolder::Live.dir_name(), "live");
-        assert_eq!(RelayedFolder::Outputs.dir_name(), "out");
+        let iteration = std::path::Path::new("n/iter-1");
+        assert_eq!(RelayedFolder::Live.under(iteration), iteration.join("live"));
+        assert_eq!(RelayedFolder::Outputs.under(iteration), iteration);
         assert_eq!(
             RelayedFolder::Outputs.max_file_bytes(),
             MAX_RELAYED_FILE_BYTES
         );
+    }
+
+    #[test]
+    fn the_outputs_are_every_port_folder_but_live_and_the_daemons_own() {
+        let outputs = RelayedFolder::Outputs;
+        assert!(outputs.holds("out/output.md"));
+        assert!(outputs.holds("shots/proof.png"));
+        assert!(outputs.holds("report.html/output.html"));
+        assert!(outputs.holds("./shots/proof.png"));
+        assert!(!outputs.holds("live/status.md"));
+        assert!(!outputs.holds("live"));
+        assert!(!outputs.holds("__override__/in/output.md"));
+        assert!(!outputs.holds(""));
+        assert!(RelayedFolder::Live.holds("status.md"));
     }
 
     #[test]

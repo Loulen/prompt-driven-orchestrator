@@ -135,9 +135,9 @@ pub fn resumed_after_lost_runner(runner: &str, restored: RestoredFrom) -> String
 /// were restored from: the daemon's mirror held them as the lost Runner last
 /// relayed them (CORE-505).
 pub const OUTPUTS_AS_LAST_RELAYED: &str =
-    "Your outputs in your iteration's `out/` folder (under `.pdo/artifacts/`) were restored as \
-     last relayed by your Runner (a few seconds before it was lost): check them before rewriting \
-     them.";
+    "Your outputs (every output folder of your iteration, under `.pdo/artifacts/`) were restored \
+     as last relayed by your Runner (a few seconds before it was lost): check them before \
+     rewriting them.";
 
 fn short(commit: &str) -> &str {
     commit.get(..12).unwrap_or(commit)
@@ -230,6 +230,10 @@ mod tests {
         for message in [&restored, &pushed, &earlier] {
             assert!(message.contains(OUTPUTS_AS_LAST_RELAYED), "{message}");
             assert!(message.contains("as last relayed"), "{message}");
+            assert!(
+                !message.contains("`out/`"),
+                "every output folder comes back, not only `out/`: {message}"
+            );
         }
     }
 

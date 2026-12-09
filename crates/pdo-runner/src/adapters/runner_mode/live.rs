@@ -1,4 +1,5 @@
-//! The `live/` and `out/` folders of the Tentatives running here, relayed to
+//! The `live/` folder and the outputs (every other port folder of the
+//! iteration) of the Tentatives running here, relayed to
 //! the daemon at every beat and before a Point de reprise is pushed: the
 //! daemon reads a node's live artifacts from its own copy of the Run
 //! (ADR-0089), which nothing else fills while the node runs, and restores its
@@ -26,8 +27,8 @@ use crate::domain::folder_relay::{
 };
 
 impl RunnerSide {
-    /// Relay what changed in the `live/` folder, and the `out/` folder when
-    /// the link carries it, of every Tentative running here; forget the ones
+    /// Relay what changed in the `live/` folder, and in the outputs when the
+    /// link carries them, of every Tentative running here; forget the ones
     /// that ended.
     pub(super) fn relay_folders(&self) {
         let mut live: Vec<AttemptKey> = self
@@ -81,13 +82,13 @@ impl RunnerSide {
 
     fn relay_folder_of(&self, key: &AttemptKey, folder: RelayedFolder, dir: &Path) {
         let at = (key.clone(), folder);
-        let name = folder.dir_name();
+        let name = folder.label();
         // From the listing to the record: a beat and a turn end relaying the
         // same folder at once never plan against each other's record (a
         // stale listing would say removed a file the other just sent), and
         // no report crosses the completion.
         let _gate = self.live_gate.lock().unwrap_or_else(|e| e.into_inner());
-        let now = list(dir);
+        let now = list(dir, folder);
         let report = {
             let reported = self
                 .folders_reported
@@ -101,7 +102,7 @@ impl RunnerSide {
             )
         };
         for (path, len) in &report.too_large {
-            warn!("{key}: {name}/{path} ({len} bytes) is too large to relay to the daemon");
+            warn!("{key}: {path} of its {name} ({len} bytes) is too large to relay to the daemon");
         }
         let mut sent: Vec<(String, Fingerprint)> = report
             .too_large
@@ -157,7 +158,7 @@ impl RunnerSide {
         };
         let sequenced = self.embedded.record(event);
         if !self.send(&FromRunner::Event(sequenced)) {
-            debug!("{key}: {name}/ not relayed, the link is down");
+            debug!("{key}: {name} not relayed, the link is down");
             return;
         }
         let mut reported = self
@@ -183,25 +184,28 @@ impl RunnerSide {
     }
 }
 
-/// Where Tentative `key` keeps `folder` in the Runner's clone.
+/// Where Tentative `key` keeps `folder` in the Runner's clone: its
+/// iteration's folder, or the one `folder` has in it.
 fn folder_dir(workspace_root: &Path, key: &AttemptKey, folder: RelayedFolder) -> PathBuf {
-    pdo_workspace::domain::worktree_layout::worktree_dir_for_run(workspace_root, &key.run_id)
-        .join(pdo_workspace::domain::worktree_layout::RUN_ARTIFACTS_RELATIVE)
-        .join(&key.node_id)
-        .join(format!("iter-{}", key.iter))
-        .join(folder.dir_name())
+    folder.under(
+        &pdo_workspace::domain::worktree_layout::worktree_dir_for_run(workspace_root, &key.run_id)
+            .join(pdo_workspace::domain::worktree_layout::RUN_ARTIFACTS_RELATIVE)
+            .join(&key.node_id)
+            .join(format!("iter-{}", key.iter)),
+    )
 }
 
-/// The regular files under `dir` (paths relative to it, sorted), scratch
-/// files and links aside, at most [`MAX_RELAYED_FILES`].
-fn list(dir: &Path) -> Vec<(String, Fingerprint)> {
+/// The regular files of `folder` under `dir` (paths relative to it, sorted),
+/// scratch files, links and what the folder does not hold aside, at most
+/// [`MAX_RELAYED_FILES`].
+fn list(dir: &Path, folder: RelayedFolder) -> Vec<(String, Fingerprint)> {
     let mut out = Vec::new();
-    list_into(dir, Path::new(""), &mut out);
+    list_into(dir, Path::new(""), folder, &mut out);
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
 }
 
-fn list_into(dir: &Path, rel: &Path, out: &mut Vec<(String, Fingerprint)>) {
+fn list_into(dir: &Path, rel: &Path, folder: RelayedFolder, out: &mut Vec<(String, Fingerprint)>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -219,8 +223,11 @@ fn list_into(dir: &Path, rel: &Path, out: &mut Vec<(String, Fingerprint)>) {
             continue;
         };
         let rel = rel.join(&name);
+        if !folder.holds(&rel.to_string_lossy()) {
+            continue;
+        }
         if meta.is_dir() {
-            list_into(&entry.path(), &rel, out);
+            list_into(&entry.path(), &rel, folder, out);
         } else if meta.is_file() {
             out.push((rel.to_string_lossy().to_string(), fingerprint(&meta)));
         }
@@ -267,13 +274,36 @@ mod tests {
         std::fs::write(dir.path().join("shots/one.png"), "png").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink("/etc/hostname", dir.path().join("link.md")).unwrap();
-        let listed: Vec<String> = list(dir.path()).into_iter().map(|(p, _)| p).collect();
+        let listed: Vec<String> = list(dir.path(), RelayedFolder::Live)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
         assert_eq!(listed, vec!["shots/one.png", "status.md"]);
     }
 
     #[test]
+    fn the_outputs_listed_are_every_port_folder_of_the_iteration_but_live() {
+        let iteration = tempfile::tempdir().unwrap();
+        for (path, body) in [
+            ("out/output.md", "text"),
+            ("shots/proof.png", "png"),
+            ("live/status.md", "up"),
+            ("__override__/in/output.md", "given"),
+        ] {
+            let file = iteration.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, body).unwrap();
+        }
+        let listed: Vec<String> = list(iteration.path(), RelayedFolder::Outputs)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        assert_eq!(listed, vec!["out/output.md", "shots/proof.png"]);
+    }
+
+    #[test]
     fn a_missing_folder_lists_nothing() {
-        assert!(list(Path::new("/nonexistent/live")).is_empty());
+        assert!(list(Path::new("/nonexistent/live"), RelayedFolder::Live).is_empty());
     }
 
     #[test]
@@ -287,7 +317,7 @@ mod tests {
         );
         let out = folder_dir(Path::new("/root"), &key, RelayedFolder::Outputs);
         assert!(
-            out.ends_with(".pdo/runs/r1/worktree/.pdo/artifacts/n/iter-2/out"),
+            out.ends_with(".pdo/runs/r1/worktree/.pdo/artifacts/n/iter-2"),
             "{}",
             out.display()
         );

@@ -17,7 +17,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 ## Unreleased
 
 - Provided Runners: a node relaunched on another Runner after the loss of its own finds the outputs
-  it had written in `out/`. The Runner relays them to the daemon while the node runs (at each beat
+  it had written, in `out/` and in every other output folder (an image port's folder, for one). The
+  Runner relays them to the daemon while the node runs (at each beat
   and each turn end, up to 4 MiB per report, files of 8 MiB at most), and the relaunch restores
   them; they were lost, although the relaunch message said the files were restored. The message now
   says what comes back: the files git tracks from the Point de reprise, and the outputs as the

@@ -85,9 +85,9 @@ pub const RESUME_POINT_REVISION: u32 = 2;
 /// and the daemon tells it once drained.
 pub const DRAIN_REVISION: u32 = 3;
 
-/// The revision from which a Runner relays the `out/` folder of a live
-/// Tentative ([`RunnerEvent::OutputsChanged`]): a daemon below it never
-/// receives the event.
+/// The revision from which a Runner relays the outputs (every port folder
+/// of the iteration) of a live Tentative ([`RunnerEvent::OutputsChanged`]):
+/// a daemon below it never receives the event.
 pub const OUTPUTS_RELAY_REVISION: u32 = 4;
 
 /// Whether a link settled on `revision` carries the outputs of a live

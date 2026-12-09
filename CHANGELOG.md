@@ -14,6 +14,17 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Interactive nodes under `pi`: when the agent ends its turn, the node and its run turn "Awaiting
+  you" with "The agent finished its turn and waits for you" on the banner, as under Claude Code. A
+  wait the agent already declared keeps its message.
+- Runner contract: a node's launch and resume commands carry an optional `interactive` field. A
+  Runner that predates it reads the node as not interactive.
+- Extensions: an installed extension whose executable was just copied no longer fails its start
+  with "Text file busy" while another process starts at the same moment; PDO tries again for
+  about a second.
+
 ## 2.125.1
 
 - Developers: the Markdown artifact modal's diagram tests look up the diagram's "Expand" and

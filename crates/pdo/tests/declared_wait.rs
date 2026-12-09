@@ -80,7 +80,7 @@ edges:
     target: { node: end, port: result }
 "#;
 
-fn git_init_with_commit(repo: &std::path::Path) -> anyhow::Result<()> {
+pub(crate) fn git_init_with_commit(repo: &std::path::Path) -> anyhow::Result<()> {
     let run = |args: &[&str]| -> anyhow::Result<()> {
         let out = std::process::Command::new("git")
             .args(args)

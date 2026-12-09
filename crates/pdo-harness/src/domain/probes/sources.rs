@@ -184,9 +184,11 @@ pub enum TurnEndSubstrate {
     /// pi's **turn-end extension** (#707, ADR-0043 applied): an ephemeral extension
     /// the daemon writes per node and pi loads through `-e`, which runs
     /// `pdo complete --auto` on `agent_settled`
-    /// ([`crate::domain::pi_session::TURN_END_EXTENSION_TS`]). The sweep's fallback reads the
-    /// session tail's `stopReason` ([`crate::domain::pi_session::turn_state`]). Governed by
-    /// the same `autocomplete_turn_end` setting as `claude`'s hook — no second switch.
+    /// ([`crate::domain::pi_session::TURN_END_EXTENSION_TS`]), then declares an
+    /// interactive node's `turn_ended` wait (CORE-497, ADR-0113). The sweep's fallback
+    /// reads the session tail's `stopReason` ([`crate::domain::pi_session::turn_state`]).
+    /// Written for an interactive node, or under the same `autocomplete_turn_end`
+    /// setting as `claude`'s hook — no second switch.
     PiAgentSettled,
 }
 

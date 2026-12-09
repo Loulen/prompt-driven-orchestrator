@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.126.0
 
 - Extensions: contract version 1.1. The Host gains the Mise de côté of a Run, the Drain of a
   provided Runner and the relaunch of a node after a proven loss; a Runner provider is told when

@@ -1,0 +1,99 @@
+//! The opening of the link to a provided Runner: the handshake that settles
+//! the version, the revision and the Instance that answers (ADR-0133).
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use anyhow::{anyhow, bail};
+use pdo_extension_api::FrameLink;
+use tracing::info;
+
+use super::inbound::Inbound;
+use super::RemoteRunner;
+use crate::domain::contract::{Hello, RunnerRequest, Welcome, OLDEST_PROTOCOL};
+
+impl RemoteRunner {
+    /// The open link, opened (and handshaken) when there is none.
+    pub(super) fn link(&self) -> anyhow::Result<Arc<dyn FrameLink>> {
+        if let Some(lost) = &self.state().lost {
+            bail!("the Runner `{}` was declared lost: {lost}", self.name);
+        }
+        if let Some(link) = self.state().link.clone() {
+            return Ok(link);
+        }
+        let _opening = self.opening.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(link) = self.state().link.clone() {
+            return Ok(link);
+        }
+        let generation = {
+            let mut state = self.state();
+            state.generation += 1;
+            // The opening speaks the oldest version: any spoken peer reads it.
+            state.protocol = OLDEST_PROTOCOL;
+            state.revision = 0;
+            state.generation
+        };
+        let inbound = Arc::new(Inbound {
+            runner: self.me.clone(),
+            generation,
+        });
+        let link: Arc<dyn FrameLink> = Arc::from(
+            self.wiring
+                .provider
+                .open_link(&self.id, inbound)
+                .map_err(|e| anyhow!("cannot reach the Runner `{}`: {e}", self.name))?,
+        );
+        let hello = Hello::current();
+        let welcome = self.exchange_on(
+            &link,
+            RunnerRequest::Hello(hello.clone()),
+            self.wiring.timeouts.command,
+        );
+        let welcome: Welcome = match welcome.and_then(|v| Ok(serde_json::from_value(v)?)) {
+            Ok(w) => w,
+            Err(e) => {
+                link.close();
+                bail!("the Runner `{}` did not open the link: {e:#}", self.name);
+            }
+        };
+        if !hello.protocols.contains(&welcome.protocol) {
+            link.close();
+            bail!(
+                "the Runner `{}` speaks protocol {}, this daemon {:?}",
+                self.name,
+                welcome.protocol,
+                hello.protocols
+            );
+        }
+        let (name, w) = (&self.name, &welcome);
+        info!(
+            "runner link open: `{name}` ({}, Instance {}) speaks protocol {} revision {}, {:?} session(s) a previous process left stopped",
+            w.runner,
+            w.instance.as_deref().unwrap_or("unsaid"),
+            w.protocol,
+            w.revision,
+            w.inherited_sessions_stopped
+        );
+        {
+            let mut state = self.state();
+            if state.closed_generation == generation {
+                bail!(
+                    "the link to the Runner `{}` closed while it opened",
+                    self.name
+                );
+            }
+            state.link = Some(link.clone());
+            state.own_name = Some(welcome.runner.clone());
+            state.protocol = welcome.protocol;
+            state.revision = welcome.revision;
+            state.instance = welcome.instance.clone();
+            state.probes.beat(Instant::now());
+        }
+        // What the Runner still holds unacknowledged comes again.
+        self.notify(&link, RunnerRequest::ResendUnacknowledged);
+        if welcome.revision >= crate::domain::contract::TRANSCRIPT_RELAY_REVISION {
+            self.tell_mirror_lengths(&link);
+        }
+        Ok(link)
+    }
+}

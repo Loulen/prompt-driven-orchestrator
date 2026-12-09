@@ -148,6 +148,19 @@ pub trait ProvidedRunner: Runner {
     /// Tell the Runner it is drained (ADR-0133): one that drains on its stop
     /// signal stops. Nothing on a link that does not carry it.
     fn tell_drained(&self) {}
+
+    /// The Instance of the Runner's process (ADR-0133): what its link's
+    /// Welcome said, the link opened when none is. `None` when the Runner
+    /// cannot be reached, or says none.
+    fn instance(&self) -> Option<String> {
+        None
+    }
+
+    /// The Instance its open link said, without opening one: `None` without
+    /// a link.
+    fn linked_instance(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Why a provided Runner did not take a Run at its creation (its clone

@@ -73,6 +73,16 @@ pub(super) async fn sleep_until(deadline: Option<tokio::time::Instant>) {
     }
 }
 
+/// The Instance of this process (ADR-0133): its pid and the instant it
+/// started, so that no two starts of `pdo runner` on a machine say the same.
+pub(super) fn new_instance() -> String {
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!("{}-{started:x}", std::process::id())
+}
+
 /// Stop the sessions a previous process left on the root: how many, `None`
 /// when one could not be (no proof of its loss then).
 pub(super) async fn stop_inherited(options: &RunnerModeOptions) -> Option<u32> {

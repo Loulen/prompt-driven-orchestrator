@@ -43,6 +43,10 @@ pub(super) struct FakeEnd {
     pub(super) stamps: Mutex<Vec<u32>>,
     /// The protocol revision the fake Runner says it speaks.
     pub(super) revision: Mutex<u32>,
+    /// The Instance the fake Runner's Welcome says (ADR-0133).
+    pub(super) instance: Mutex<Option<String>>,
+    /// The Runners the core told the provider their Drain is lifted.
+    pub(super) lifted: Mutex<Vec<RunnerId>>,
 }
 
 impl FakeEnd {
@@ -60,6 +64,7 @@ impl FakeEnd {
                 runner: "fake".into(),
                 revision: *self.revision.lock().unwrap(),
                 inherited_sessions_stopped: None,
+                instance: self.instance.lock().unwrap().clone(),
             }),
             RunnerRequest::PurgeCaches { run_id } => Reply::ok(PurgeReport {
                 bytes_freed: 42,
@@ -160,6 +165,10 @@ impl RunnerProvider for FakeProvider {
 
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
+    }
+
+    fn runner_drain_lifted(&self, runner: &RunnerId) {
+        self.0.lifted.lock().unwrap().push(runner.clone());
     }
 }
 

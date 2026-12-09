@@ -11,7 +11,9 @@
 //! agent told that its last command may have been cut. The provider learns
 //! that the Runner drains ([`RunnerProvider::runner_draining`](crate::RunnerProvider::runner_draining)),
 //! then that it is drained ([`RunnerProvider::runner_drained`](crate::RunnerProvider::runner_drained)).
-//! A Runner drained on its stop signal then stops.
+//! A Runner drained on its stop signal then stops; once a new process of it
+//! (a new Instance) links, it takes Runs again
+//! ([`RunnerProvider::runner_drain_lifted`](crate::RunnerProvider::runner_drain_lifted)).
 //!
 //! A provider that proves a loss (a new `pdo runner` process that stopped the
 //! sessions of the previous one, [`RunnerModeArgs::inherited_sessions_stopped`](crate::RunnerModeArgs::inherited_sessions_stopped))

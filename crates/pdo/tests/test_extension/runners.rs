@@ -40,8 +40,14 @@
 //! - **The Drain** (ADR-0133): [`Runners::terminate`] sends the Runner its
 //!   stop signal, [`Runners::drain`] asks it through `Host::drain_runner`;
 //!   `runner_draining` and `runner_drained` are recorded
-//!   ([`Runners::drains`], [`Runners::drained`]). [`Runners::relaunch`] asks
-//!   `Host::relaunch_node`.
+//!   ([`Runners::drains`], [`Runners::drained`]), and so is
+//!   `runner_drain_lifted` ([`Runners::lifted`]). [`Runners::relaunch`] asks
+//!   `Host::relaunch_node`. With [`RunnerSetup::drained_exit_is_no_loss`], a
+//!   Runner whose process exits once drained is not declared lost (it had no
+//!   Run left to lose); with [`RunnerSetup::forget_frees_a_place`], each
+//!   `forget` signals a place freed. [`Runners::hold`] keeps a Runner from
+//!   linking (its machine stopped): `open_link` fails, as for a Runner not
+//!   connected, until released.
 //! - **Slow or failing clones** (CORE-441): the Runner's `PATH` starts with a
 //!   `git` that, for a clone, waits then fails as [`Runners::clone_as`] (or
 //!   `PUT /ext/test/runners/clone {"delay_ms", "fail"}`) says, then runs the
@@ -100,6 +106,12 @@ pub struct RunnerSetup {
     pub env_remove: Vec<String>,
     /// More arguments of `pdo runner` (its `--reference` setting).
     pub args: Vec<String>,
+    /// A Runner whose process exits once drained is not declared lost
+    /// (ADR-0133): a Drain left it no Run to lose.
+    pub drained_exit_is_no_loss: bool,
+    /// Each `forget` signals a place freed, as a provider whose place the
+    /// Run held is free again.
+    pub forget_frees_a_place: bool,
 }
 
 impl RunnerSetup {
@@ -115,6 +127,8 @@ impl RunnerSetup {
             env: Vec::new(),
             env_remove: Vec::new(),
             args: Vec::new(),
+            drained_exit_is_no_loss: false,
+            forget_frees_a_place: false,
         }
     }
 }
@@ -174,6 +188,9 @@ pub struct Runners {
     answer: Arc<Mutex<Answer>>,
     drains: Arc<Mutex<Vec<(RunnerId, RunnerDrain)>>>,
     drained: Arc<Mutex<Vec<(RunnerId, DrainReport)>>>,
+    lifted: Arc<Mutex<Vec<RunnerId>>>,
+    held: Arc<Mutex<Vec<RunnerId>>>,
+    opened: Arc<Mutex<Vec<RunnerId>>>,
 }
 
 impl Runners {
@@ -322,6 +339,33 @@ impl Runners {
         self.drained.lock().unwrap().clone()
     }
 
+    /// Keep `runner` from linking (`true`: its machine is stopped,
+    /// `open_link` fails) or let it link again, a new process (`false`).
+    pub fn hold(&self, runner: &str, held: bool) {
+        let mut list = self.held.lock().unwrap();
+        list.retain(|r| r.as_str() != runner);
+        if held {
+            list.push(RunnerId::new(runner));
+        }
+    }
+
+    /// How many times the core asked to open a link to `runner`, held or
+    /// not.
+    pub fn links_asked(&self, runner: &str) -> usize {
+        self.opened
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.as_str() == runner)
+            .count()
+    }
+
+    /// Every Runner whose Drain on its stop signal the core told the
+    /// provider is lifted, in order.
+    pub fn lifted(&self) -> Vec<RunnerId> {
+        self.lifted.lock().unwrap().clone()
+    }
+
     /// How many sessions of a previous process the Runner `runner` declared
     /// stopped at its last link's opening (`RunnerModeArgs::inherited_sessions_stopped`).
     pub fn declared_inherited(&self, runner: &str) -> Option<u32> {
@@ -382,6 +426,10 @@ impl RunnerProvider for Provider {
             .unwrap()
             .clone()
             .ok_or("the test extension provides no Runner")?;
+        self.0.opened.lock().unwrap().push(runner.clone());
+        if self.0.held.lock().unwrap().contains(runner) {
+            return Err(format!("Runner {runner} is not connected"));
+        }
         // A Runner whose process still runs is linked again; else started.
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
@@ -477,13 +525,19 @@ impl RunnerProvider for Provider {
             Box::new(link)
         };
 
-        // The process gone: the link closes, the Runner is declared lost.
+        // The process gone: the link closes, the Runner is declared lost
+        // (but a drained one, by a provider a Drain empties).
         let (watched, host, name) = (child.clone(), self.0.host.clone(), runner.clone());
+        let (drained, quiet) = (self.0.drained.clone(), setup.drained_exit_is_no_loss);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(100));
             let exited = !matches!(watched.lock().unwrap().try_wait(), Ok(None));
             if exited {
                 inbound.closed("the Runner process exited");
+                let emptied = quiet && drained.lock().unwrap().iter().any(|(r, _)| *r == name);
+                if emptied {
+                    return;
+                }
                 if let Some(host) = host.lock().unwrap().clone() {
                     host.runner_lost(&name, "its process exited");
                 }
@@ -508,6 +562,16 @@ impl RunnerProvider for Provider {
 
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
+        let frees = self
+            .0
+            .setup
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|s| s.forget_frees_a_place);
+        if frees {
+            self.0.place_freed();
+        }
     }
 
     fn runner_draining(&self, runner: &RunnerId, drain: &RunnerDrain) {
@@ -524,6 +588,10 @@ impl RunnerProvider for Provider {
             .lock()
             .unwrap()
             .push((runner.clone(), report.clone()));
+    }
+
+    fn runner_drain_lifted(&self, runner: &RunnerId) {
+        self.0.lifted.lock().unwrap().push(runner.clone());
     }
 }
 

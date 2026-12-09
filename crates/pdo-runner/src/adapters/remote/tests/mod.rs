@@ -2,6 +2,7 @@
 //! against a fake Runner end that answers the wire in process.
 
 mod disk;
+mod drain;
 mod fake;
 mod reconciled;
 mod transcript_relay;
@@ -127,24 +128,6 @@ async fn a_run_that_waits_or_is_refused_is_on_no_runner_unless_sandboxed() {
     );
     assert!(w.end.requests.lock().unwrap().is_empty());
     assert!(w.end.forgotten.lock().unwrap().is_empty());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_run_given_to_a_runner_that_drains_waits_saying_so() {
-    use crate::application::registry::Placed;
-    use pdo_extension_api::{Assignment, RunnerId};
-    let w = world();
-    let a = RunnerId::new("A");
-    w.registry.start_drain(&a, true);
-    *w.end.answer.lock().unwrap() = Some(Assignment::Runner(a.clone()));
-    let Placed::Waits(Some(why)) = w
-        .registry
-        .assign(&AssignmentRequest::new("d"), w.repo.path())
-    else {
-        panic!("a Run given to a Runner that drains waits, saying why");
-    };
-    assert!(why.contains("drains"), "{why}");
-    assert!(w.registry.provided_for("d").is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

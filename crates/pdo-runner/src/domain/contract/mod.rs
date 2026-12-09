@@ -68,8 +68,8 @@ pub fn carries_disk(protocol: u32) -> bool {
 /// - 2: the Point de reprise (ADR-0133): [`RunnerRequest::PushResumePoint`],
 ///   [`RunnerRequest::RestoreResumePoint`], [`RunnerRequest::WriteConversation`]
 ///   and the first message of a [`ResumeCommand`].
-/// - 3: the Drain (ADR-0133): [`FromRunner::Draining`], [`ToRunner::Drained`]
-///   and [`Welcome::inherited_sessions_stopped`].
+/// - 3: the Drain (ADR-0133): [`FromRunner::Draining`], [`ToRunner::Drained`],
+///   [`Welcome::inherited_sessions_stopped`] and [`Welcome::instance`].
 pub const PROTOCOL_REVISION: u32 = 3;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
@@ -121,6 +121,12 @@ pub struct Welcome {
     /// that stops none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inherited_sessions_stopped: Option<u32>,
+    /// Which process of the Runner answers (its **Instance**, ADR-0133): a
+    /// new one at each start of `pdo runner`, the same over every link that
+    /// process opens. A Runner drained on its stop signal takes Runs again
+    /// once a new Instance links. `None` from a Runner that says none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
 }
 
 /// The revision both sides speak: the lower of the two.

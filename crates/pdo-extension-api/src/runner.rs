@@ -359,6 +359,15 @@ pub trait RunnerProvider: Send + Sync {
     /// reason ([`DrainReport::stayed`](crate::DrainReport::stayed)). One
     /// drained on its stop signal stops now. Nothing by default.
     fn runner_drained(&self, _runner: &RunnerId, _report: &crate::DrainReport) {}
+
+    /// The Drain of `runner` on its stop signal is lifted (ADR-0133): you
+    /// named it in an Affectation and a new process of it (a new Instance)
+    /// answered, so the core places Runs there again and asks the waiting
+    /// Runs again. A Drain you asked
+    /// ([`Host::drain_runner`](crate::Host::drain_runner)) is never lifted by
+    /// a link: whether the Runner takes Runs after it stays your decision.
+    /// Nothing by default.
+    fn runner_drain_lifted(&self, _runner: &RunnerId) {}
 }
 
 #[cfg(test)]

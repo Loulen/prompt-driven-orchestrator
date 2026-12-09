@@ -12,11 +12,13 @@
 mod inbound;
 mod mirror;
 mod off_workers;
+mod opening;
 mod passthrough;
 mod port;
 mod provided;
 mod resume_point;
 mod runs;
+mod terminal;
 mod workspaces;
 pub(crate) use port::{ALREADY_LAUNCHED, HARNESS_MISSING};
 mod timeouts;
@@ -31,15 +33,13 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail};
 use pdo_extension_api::{FrameLink, RunnerId, RunnerProvider};
 use tokio::sync::mpsc::UnboundedSender;
-use tracing::info;
 
 use crate::application::registry::{runner_name, ProvidedRunner, RunnerConnector};
 use crate::application::relay::{AgentApi, NetworkGit};
 use crate::application::Runner;
 use crate::domain::contract::wire::{to_frame_in, RequestId, StreamId};
 use crate::domain::contract::{
-    AttemptKey, DiskReport, Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome,
-    OLDEST_PROTOCOL,
+    AttemptKey, DiskReport, Reply, RunnerRequest, Sequenced, ToRunner, OLDEST_PROTOCOL,
 };
 use crate::domain::guarantees::ProbeCache;
 use crate::domain::session_end::naming_the_runner;
@@ -47,7 +47,7 @@ use runs::RunOnRunner;
 
 pub use tmux::RemoteTmux;
 
-use inbound::{answer, Inbound};
+use inbound::answer;
 use off_workers::off_the_workers;
 
 /// What the daemon's end of every provided Runner shares.
@@ -128,6 +128,9 @@ struct State {
     /// conversation folder, its name): its length is what the daemon says
     /// at a new link.
     relayed: HashMap<AttemptKey, (std::path::PathBuf, String)>,
+    /// The Instance the current link's Welcome said (ADR-0133): which
+    /// process of the Runner answers.
+    instance: Option<String>,
 }
 
 /// The daemon's end of one provided Runner.
@@ -170,6 +173,7 @@ impl RemoteRunner {
                 disk: None,
                 transcripts_ended: HashSet::new(),
                 relayed: HashMap::new(),
+                instance: None,
             }),
             opening: Mutex::new(()),
             transcripts: Mutex::new(()),
@@ -187,85 +191,6 @@ impl RemoteRunner {
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// The open link, opened (and handshaken) when there is none.
-    fn link(&self) -> anyhow::Result<Arc<dyn FrameLink>> {
-        if let Some(lost) = &self.state().lost {
-            bail!("the Runner `{}` was declared lost: {lost}", self.name);
-        }
-        if let Some(link) = self.state().link.clone() {
-            return Ok(link);
-        }
-        let _opening = self.opening.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(link) = self.state().link.clone() {
-            return Ok(link);
-        }
-        let generation = {
-            let mut state = self.state();
-            state.generation += 1;
-            // The opening speaks the oldest version: any spoken peer reads it.
-            state.protocol = OLDEST_PROTOCOL;
-            state.revision = 0;
-            state.generation
-        };
-        let inbound = Arc::new(Inbound {
-            runner: self.me.clone(),
-            generation,
-        });
-        let link: Arc<dyn FrameLink> = Arc::from(
-            self.wiring
-                .provider
-                .open_link(&self.id, inbound)
-                .map_err(|e| anyhow!("cannot reach the Runner `{}`: {e}", self.name))?,
-        );
-        let hello = Hello::current();
-        let welcome = self.exchange_on(
-            &link,
-            RunnerRequest::Hello(hello.clone()),
-            self.wiring.timeouts.command,
-        );
-        let welcome: Welcome = match welcome.and_then(|v| Ok(serde_json::from_value(v)?)) {
-            Ok(w) => w,
-            Err(e) => {
-                link.close();
-                bail!("the Runner `{}` did not open the link: {e:#}", self.name);
-            }
-        };
-        if !hello.protocols.contains(&welcome.protocol) {
-            link.close();
-            bail!(
-                "the Runner `{}` speaks protocol {}, this daemon {:?}",
-                self.name,
-                welcome.protocol,
-                hello.protocols
-            );
-        }
-        let (name, w) = (&self.name, &welcome);
-        info!(
-            "runner link open: `{name}` ({}) speaks protocol {} revision {}, {:?} session(s) a previous process left stopped",
-            w.runner, w.protocol, w.revision, w.inherited_sessions_stopped
-        );
-        {
-            let mut state = self.state();
-            if state.closed_generation == generation {
-                bail!(
-                    "the link to the Runner `{}` closed while it opened",
-                    self.name
-                );
-            }
-            state.link = Some(link.clone());
-            state.own_name = Some(welcome.runner.clone());
-            state.protocol = welcome.protocol;
-            state.revision = welcome.revision;
-            state.probes.beat(Instant::now());
-        }
-        // What the Runner still holds unacknowledged comes again.
-        self.notify(&link, RunnerRequest::ResendUnacknowledged);
-        if welcome.revision >= crate::domain::contract::TRANSCRIPT_RELAY_REVISION {
-            self.tell_mirror_lengths(&link);
-        }
-        Ok(link)
     }
 
     /// `message` as a frame of the version the link settled on.

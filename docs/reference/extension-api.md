@@ -1511,21 +1511,35 @@ last node done carries that work, and its next node launches on the new Runner. 
 drains, nothing launches there, and an Affectation you answer with it is overruled: the core tells
 you to `forget` the Run and it waits for another Runner (a Reprise says so: `set_aside.waits_because`
 names the Runner that drains). The waiting Runs are asked again once the Drain ends, and when you
-declare a Runner lost (`runner_lost`), without waiting for a `runner_place_freed`.
+declare a Runner lost (`runner_lost`), without waiting for a `runner_place_freed`. Right after an
+Affectation was overruled that way, the walks of the waiting Runs pause for one second: a provider
+that names the Runner again at each walk, and signals a place at each `forget`, is asked about once
+a second; the warning is written once per Run and per Drain. The pause holds every walk, whichever
+Runner freed a place: a walk waits one second at most.
 
 - **Two triggers.** The Runner's own stop signal: `pdo runner` catches `SIGTERM`, announces the
   Drain to the daemon (`--drain-turn-ms`, 60 000 by default, the delay for a node at work), refuses
   every new launch, and stops once the daemon says it is drained, or after the delay plus
-  `--drain-grace-ms` (30 000), or at once without a link. No Run is placed on it until you declare
-  it lost. Or you: **`Host::drain_runner(DrainRequest) -> DrainingRunner`**,
-  `DrainRequest::new(runner).with_turn_delay(delay)` (`DRAIN_TURN_DELAY`, 60 s, by default; at most
-  `SET_ASIDE_MAX_TURN_DELAY`). It answers a `DrainReport` once every Run left: `set_aside`, `cut`,
-  `moved` (between two nodes), `ended`, and `stayed` with each refusal (a node that cannot resume its conversation keeps its Run
-  there). The Runner stays up; whether it takes Runs again is your decision (answer `assign` with
-  it).
+  `--drain-grace-ms` (30 000), or at once without a link. No Run is placed on it until a **new
+  process** of it links (a new Instance: each `pdo runner` says its own in its `Welcome`), or until
+  you declare it lost. The core asks which process answers only when you name that Runner in an
+  Affectation: it opens a link through your `open_link` then, never otherwise, so it starts
+  nothing on its own. Fail `open_link` at once for a Runner that is not connected: the walk of
+  the waiting Runs waits for it. The same process linking again (a cut link) keeps the Drain; a new one lifts
+  it: the Runner takes the Run you named, a Run set aside resumes there, and the waiting Runs are
+  asked again. Once the Runner is back, a `runner_place_freed` is enough: each Run that waits for
+  it is asked again, and you name it. Or you: **`Host::drain_runner(DrainRequest) ->
+  DrainingRunner`**, `DrainRequest::new(runner).with_turn_delay(delay)` (`DRAIN_TURN_DELAY`, 60 s,
+  by default; at most `SET_ASIDE_MAX_TURN_DELAY`). It answers a `DrainReport` once every Run left:
+  `set_aside`, `cut`, `moved` (between two nodes), `ended`, and `stayed` with each refusal (a node
+  that cannot resume its conversation keeps its Run there). The Runner stays up; whether it takes
+  Runs again is your decision (answer `assign` with it). While a Drain you asked is under way, no
+  link lifts the Runner's Drain, even one on its stop signal.
 - **What you hear.** `RunnerProvider::runner_draining(runner, RunnerDrain { cause, deadline, runs })`
   before any Run leaves (`DrainCause::Signal` or `DrainCause::Asked`), then
-  `RunnerProvider::runner_drained(runner, DrainReport)`. Both do nothing by default.
+  `RunnerProvider::runner_drained(runner, DrainReport)`, and, for a Drain on the stop signal, once
+  a new Instance answers, `RunnerProvider::runner_drain_lifted(runner)`: show the Runner as taking
+  Runs again. A Drain you asked is never lifted by a link. All three do nothing by default.
 - **The sessions a previous process left.** A `pdo runner` that starts first stops every session a
   previous process left on its root (a process killed by `SIGKILL` leaves its tmux server running;
   read in UTF-8 whatever the locale it starts with),

@@ -138,6 +138,15 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
     if let Some(handle) = runtime {
         handle.spawn(consume_runner_events(runs.clone(), runner_events));
         handle.spawn(consume_runner_events(runs.clone(), remote_events));
+        // A Drain lifted (a Runner drained on its stop signal is back as a
+        // new process): the waiting Runs are asked again.
+        let lifted = Arc::downgrade(&runs);
+        let on = handle.clone();
+        runs.runners().on_drain_lifted(Arc::new(move || {
+            if let Some(runs) = lifted.upgrade() {
+                on.spawn(async move { runs.walk_waiting_runs().await });
+            }
+        }));
         let draining = runs.clone();
         handle.spawn(async move {
             while let Some((runner, turn_delay)) = drains.recv().await {

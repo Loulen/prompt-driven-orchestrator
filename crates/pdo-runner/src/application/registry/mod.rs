@@ -19,6 +19,7 @@ mod routing;
 mod routing_workspaces;
 mod sessions;
 
+pub use drain::{DrainLifted, DRAIN_WALK_PAUSE};
 pub use placed::{Affectation, Placed};
 pub use provided::{refused_by_runner, ProvidedRunner, RunnerConnector, RunnerRefusedRun};
 pub use sessions::run_of_session;
@@ -42,10 +43,14 @@ pub struct RunnerRegistry {
     connector: Option<Arc<dyn RunnerConnector>>,
     provided: Mutex<HashMap<RunnerId, Arc<dyn ProvidedRunner>>>,
     assignments: Mutex<HashMap<String, RunnerId>>,
-    /// The Runners that drain (ADR-0133): no Run is placed there. `true`
-    /// while it lasts for ever (a Drain on the Runner's stop signal: until it
-    /// is lost), `false` until the Drain ends.
-    draining: Mutex<HashMap<RunnerId, bool>>,
+    /// The Runners that drain (ADR-0133): no Run is placed there, until
+    /// the Drain ends (asked by the provider) or, on the Runner's stop
+    /// signal, until a new Instance of it links or it is lost.
+    draining: Mutex<HashMap<RunnerId, drain::Draining>>,
+    /// A walk of the waiting Runs waits for the end of a Drain's pause.
+    walk_put_off: std::sync::atomic::AtomicBool,
+    /// What a lifted Drain calls: the daemon asks the waiting Runs again.
+    drain_lifted: Mutex<Option<DrainLifted>>,
 }
 
 impl RunnerRegistry {
@@ -68,6 +73,8 @@ impl RunnerRegistry {
             provided: Mutex::default(),
             assignments: Mutex::default(),
             draining: Mutex::default(),
+            walk_put_off: Default::default(),
+            drain_lifted: Mutex::default(),
         })
     }
 
@@ -128,11 +135,8 @@ impl RunnerRegistry {
                 overruled(&id);
                 None
             }
-            Assignment::Runner(id) if self.is_draining(&id) => {
-                warn!(
-                    "run {}: Runner `{id}` drains: the Run waits for another one",
-                    request.run_id
-                );
+            Assignment::Runner(id) if self.still_draining(&id) => {
+                self.overrule_for_drain(&request.run_id, &id);
                 let name = self.name_of(&id);
                 overruled(&id);
                 self.record(&request.run_id, None);

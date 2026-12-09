@@ -319,6 +319,12 @@ async fn on_its_stop_signal_the_runner_announces_its_drain_and_stops_once_draine
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
     assert_eq!(welcome.inherited_sessions_stopped, Some(0));
+    // Its Instance: this process, said on every link it opens.
+    let instance = welcome.instance.clone().expect("it says its Instance");
+    assert!(
+        instance.starts_with(&format!("{}-", std::process::id())),
+        "{instance}"
+    );
 
     stop_tx.send(()).unwrap();
     loop {

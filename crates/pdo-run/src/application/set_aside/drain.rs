@@ -34,7 +34,8 @@ impl Runs {
     /// aside (a node at work given `turn_delay`, then cut and resumed at once
     /// elsewhere), then its provider and the Runner told it is drained. On
     /// the Runner's stop signal (`DrainCause::Signal`), no Run is placed
-    /// there until it is lost; asked, the Runner takes Runs again after.
+    /// there until a new Instance of it links, or it is lost; asked, the
+    /// Runner takes Runs again after.
     pub async fn drain_runner(
         self: &Arc<Self>,
         runner: &RunnerId,
@@ -42,8 +43,7 @@ impl Runs {
         cause: DrainCause,
     ) -> DrainReport {
         let turn_delay = turn_delay.min(SET_ASIDE_MAX_TURN_DELAY);
-        self.runners()
-            .start_drain(runner, cause == DrainCause::Signal);
+        self.runners().start_drain(runner, cause);
         let runs = self.runners().runs_on(runner);
         let name = self.runners().name_of(runner);
         info!(
@@ -90,7 +90,7 @@ impl Runs {
             report.stayed.len()
         );
         let (runners, id, told) = (self.runners().clone(), runner.clone(), report.clone());
-        let _ = tokio::task::spawn_blocking(move || runners.end_drain(&id, &told)).await;
+        let _ = tokio::task::spawn_blocking(move || runners.end_drain(&id, cause, &told)).await;
         let walker = self.clone();
         tokio::spawn(async move { walker.walk_waiting_runs().await });
         report
@@ -177,5 +177,33 @@ impl Runs {
             Err(e) => warn!("run {run_id}: its Reprise after the Drain was not asked: {e}"),
         }
         left
+    }
+}
+
+impl Runs {
+    /// Just after an Affectation was overruled because its Runner drains,
+    /// a walk of the waiting Runs waits for the end of the pause
+    /// ([`pdo_runner::application::registry::DRAIN_WALK_PAUSE`]): one walk
+    /// then, for every signal meanwhile. `true` when the walk is put off.
+    pub(crate) fn walk_after_the_drain_pause(self: &Arc<Self>) -> bool {
+        let Some(pause) = self.runners().drain_walk_pause() else {
+            return false;
+        };
+        if self.runners().put_off_walk() {
+            let runs = self.clone();
+            tokio::spawn(async move {
+                let mut pause = pause;
+                loop {
+                    tokio::time::sleep(pause).await;
+                    match runs.runners().drain_walk_pause() {
+                        Some(more) => pause = more,
+                        None => break,
+                    }
+                }
+                runs.runners().walk_goes();
+                runs.walk_now().await
+            });
+        }
+        true
     }
 }

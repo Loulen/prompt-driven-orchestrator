@@ -139,47 +139,7 @@ impl ProvidedRunner for RemoteRunner {
     }
 
     fn open_terminal(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal> {
-        let link = self.link().ok()?;
-        let (tx, rx) = tokio::sync::mpsc::channel(256);
-        let stream = {
-            let mut state = self.state();
-            let stream = state.next_stream;
-            state.next_stream += 1;
-            state.streams.insert(stream, tx);
-            stream
-        };
-        self.notify(
-            &link,
-            RunnerRequest::TerminalOpen {
-                stream,
-                session: session.to_string(),
-                cols,
-                rows,
-            },
-        );
-        let (input, resize, close) = (self.me.clone(), self.me.clone(), self.me.clone());
-        Some(RemoteTerminal {
-            output: rx,
-            input: Box::new(move |bytes: &[u8]| {
-                input.upgrade().is_some_and(|r| {
-                    r.send(&ToRunner::TerminalInput {
-                        stream,
-                        bytes: bytes.to_vec(),
-                    })
-                })
-            }),
-            resize: Box::new(move |cols, rows| {
-                if let Some(r) = resize.upgrade() {
-                    r.send(&ToRunner::TerminalResize { stream, cols, rows });
-                }
-            }),
-            close: Box::new(move || {
-                if let Some(r) = close.upgrade() {
-                    r.state().streams.remove(&stream);
-                    r.send(&ToRunner::TerminalClose { stream });
-                }
-            }),
-        })
+        self.open_terminal_stream(session, cols, rows)
     }
 
     fn mark_lost(&self, detail: &str) {
@@ -208,6 +168,17 @@ impl ProvidedRunner for RemoteRunner {
         if self.state().revision >= crate::domain::contract::DRAIN_REVISION {
             self.send(&ToRunner::Drained);
         }
+    }
+
+    fn instance(&self) -> Option<String> {
+        self.link().ok()?;
+        self.linked_instance()
+    }
+
+    fn linked_instance(&self) -> Option<String> {
+        let state = self.state();
+        state.link.as_ref()?;
+        state.instance.clone()
     }
 
     fn take_over(

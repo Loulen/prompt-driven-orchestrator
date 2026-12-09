@@ -190,8 +190,18 @@ impl Runs {
 
     /// Ask again for the Affectation of the waiting Runs, oldest first, up to
     /// the first one that still waits. One walk at a time; a signal during a
-    /// walk is served by the next one.
+    /// walk is served by the next one; put off during a Drain's pause, a
+    /// second at most whatever Runner freed a place
+    /// (`walk_after_the_drain_pause`).
     pub async fn walk_waiting_runs(self: &Arc<Self>) {
+        if self.walk_after_the_drain_pause() {
+            return;
+        }
+        self.walk_now().await
+    }
+
+    /// One walk of the waiting Runs, now.
+    pub(crate) async fn walk_now(self: &Arc<Self>) {
         // Without a provider (uninstalled since), the waiting Runs leave for
         // the embedded Runner, as every Run without one.
         let _walk = self.queue_walk.lock().await;

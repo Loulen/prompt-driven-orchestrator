@@ -14,7 +14,13 @@
 //!   on its root, and declares how many at its link's opening;
 //! - `Host::relaunch_node` relaunches a node lost with its Runner, its
 //!   conversation resumed elsewhere, and refuses a node that is not
-//!   interrupted.
+//!   interrupted;
+//! - a Runner drained on its stop signal that comes back as a new process
+//!   (a new Instance), never declared lost, takes Runs again by itself: a
+//!   Run set aside resumes there on its answer, a new Run goes there, its
+//!   provider told the Drain is lifted;
+//! - while a Runner drains, a Run its provider gives it is not asked again
+//!   in a tight loop.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,7 +33,7 @@ use crate::provided_runner::{
 };
 use crate::provided_runner_resume_point::{
     asks_with_its_resume_point, completes, holds_a_conversation, lose_the_runner, on_two_runners,
-    until, RUNNER_B,
+    post, until, RUNNER_B,
 };
 use crate::test_extension::runners::RUNNER;
 
@@ -331,4 +337,140 @@ async fn a_provider_relaunches_a_node_lost_with_its_runner_its_conversation_resu
         completes(&f, &run_id).await,
         "resumed with work in progress\n"
     );
+}
+
+#[tokio::test]
+async fn a_runner_back_as_a_new_process_after_its_stop_signal_takes_runs_again() {
+    // The Reprise goes to the Runner the Run left; its provider never
+    // declares a drained Runner lost.
+    let f = crate::provided_runner::agent_fixture_with(|setup| {
+        on_two_runners(setup);
+        setup.drained_exit_is_no_loss = true;
+    })
+    .await;
+    let run_id = create_run(&f.daemon).await;
+    let clone = at_work(&f, &run_id).await;
+    asks_with_its_resume_point(&f, &run_id, &clone).await;
+
+    f.control.runners.terminate(RUNNER);
+    wait_for(
+        &f.daemon,
+        &run_id,
+        "the Run set aside",
+        Duration::from_secs(30),
+        |r| r["set_aside"]["phase"] == "set_aside",
+    )
+    .await;
+    until("the Runner stopped", Duration::from_secs(30), || {
+        !f.control.runners.running(RUNNER)
+    })
+    .await;
+    // Its machine is down: nothing links.
+    f.control.runners.hold(RUNNER, true);
+
+    // The answer asks for the Runner the Run left: it waits for it.
+    post(
+        &f.daemon,
+        &format!("/runs/{run_id}/nodes/w/reply"),
+        serde_json::json!({ "text": "blue" }),
+    )
+    .await;
+    wait_for(
+        &f.daemon,
+        &run_id,
+        "the Reprise waiting",
+        Duration::from_secs(30),
+        |r| r["set_aside"]["phase"] == "waiting",
+    )
+    .await;
+    // So does a new Run, behind it.
+    let next = create_run(&f.daemon).await;
+    wait_for(
+        &f.daemon,
+        &next,
+        "the new Run waiting",
+        Duration::from_secs(30),
+        |r| r["status"] == "waiting_for_runner",
+    )
+    .await;
+    // Asked to link only when its provider names it (once per walk, for the
+    // Reprise first in line), never on its own.
+    let asked = f.control.runners.links_asked(RUNNER);
+    for _ in 0..5 {
+        f.control.runners.place_freed();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+    let walked = f.control.runners.links_asked(RUNNER) - asked;
+    assert!(walked <= 5, "{walked} links asked over 5 walks");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        f.control.runners.links_asked(RUNNER),
+        asked + walked,
+        "no link asked without a walk"
+    );
+    assert!(!f.control.runners.running(RUNNER));
+    assert!(f.control.runners.lifted().is_empty());
+
+    // The Runner comes back as a new process, its provider signals it.
+    f.control.runners.hold(RUNNER, false);
+    f.control.runners.place_freed();
+    let run = wait_for(
+        &f.daemon,
+        &run_id,
+        "the Reprise done",
+        Duration::from_secs(60),
+        |r| r["last_resume"].is_object() && r["set_aside"].is_null(),
+    )
+    .await;
+    assert_eq!(run["runner"], RUNNER, "{run:#}");
+    let lifted: Vec<String> = f
+        .control
+        .runners
+        .lifted()
+        .iter()
+        .map(|r| r.to_string())
+        .collect();
+    assert_eq!(lifted, vec![RUNNER.to_string()]);
+    assert_eq!(
+        completes(&f, &run_id).await,
+        "resumed with work in progress\n"
+    );
+    // The new Run left the queue for it too.
+    let run = wait_node(&f.daemon, &next, "w", "running").await;
+    assert_eq!(run["runner"], RUNNER, "{run:#}");
+}
+
+#[tokio::test]
+async fn a_run_given_to_a_runner_that_drains_is_not_asked_again_in_a_tight_loop() {
+    // A node at work keeps the Runner draining for 8 s; each `forget`
+    // signals a place freed, as a provider does.
+    let f = crate::provided_runner::agent_fixture_with(|setup| {
+        drains_to_b(setup, 8_000);
+        setup.forget_frees_a_place = true;
+    })
+    .await;
+    let working = create_run(&f.daemon).await;
+    at_work(&f, &working).await;
+
+    f.control.runners.terminate(RUNNER);
+    until("the Drain told", Duration::from_secs(20), || {
+        !f.control.runners.drains().is_empty()
+    })
+    .await;
+    // Its provider gives the new Run to the Runner that drains.
+    let next = create_run(&f.daemon).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let asked = f
+        .control
+        .runners
+        .requests()
+        .iter()
+        .filter(|r| r.run_id == next)
+        .count();
+    assert!(
+        (1..=6).contains(&asked),
+        "asked {asked} times in 3 s while its Runner drains"
+    );
+    let run = run_state(&f.daemon, &next).await;
+    assert_eq!(run["status"], "waiting_for_runner", "{run:#}");
 }

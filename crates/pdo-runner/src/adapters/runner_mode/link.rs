@@ -142,6 +142,7 @@ pub(super) fn welcome(side: &RunnerSide, hello: &crate::domain::contract::Hello)
                 runner: side.options.name.clone(),
                 revision,
                 inherited_sessions_stopped: side.inherited_sessions_stopped,
+                instance: Some(side.instance.clone()),
             })
         }
         Err(mismatch) => Reply::err(mismatch),

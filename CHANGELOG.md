@@ -81,6 +81,19 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   previous process left, stopped, to declare at its opening; `Host::relaunch_node(NodeRelaunch)`
   relaunches a node its Runner's loss interrupted, for a loss the provider proved (the core never
   calls it itself). See `docs/reference/extension-api.md`, "A Runner drained".
+- Provided Runners: a Runner drained on its stop signal takes Runs again by itself once it comes
+  back as a new process (a new Instance): a Run set aside resumes there on its answer, a waiting Run
+  or a new Run goes there, without restarting the daemon and without the Runner being declared lost
+  (it used to stay drained for ever). The core asks which process answers only when the provider
+  names that Runner in an Affectation, through the provider's `open_link`, never at each walk of
+  the waiting Runs. The same process linking again keeps the Drain; a Drain its provider asked is
+  never lifted by a link. While a Runner drains, a Run its provider gives it is asked again about
+  once a second, its warning written once per Run and per Drain (the daemon looped on it, thousands
+  of lines a minute).
+- Runner contract: `Welcome::instance` (revision 3) says which process of the Runner answers, new at
+  each start of `pdo runner`.
+- Extension API (minor, compatible): `RunnerProvider::runner_drain_lifted(runner)` tells the provider
+  the Drain of a Runner on its stop signal is lifted (a new Instance linked); nothing by default.
 
 ## 2.125.1
 

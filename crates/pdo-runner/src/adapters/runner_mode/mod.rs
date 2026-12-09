@@ -132,6 +132,9 @@ pub(crate) struct RunnerSide {
     /// How many sessions a previous process left on its root, stopped at its
     /// start: what its Welcome declares.
     pub inherited_sessions_stopped: Option<u32>,
+    /// Its Instance (ADR-0133): what its Welcome says on every link, new at
+    /// each start of the process.
+    pub instance: String,
 }
 
 impl RunnerSide {
@@ -274,6 +277,7 @@ pub async fn serve_until(
         references: reference::ReferenceStore::new(&options.root, options.reference),
         drain: Drain::default(),
         inherited_sessions_stopped: inherited,
+        instance: drain::new_instance(),
     });
     info!(
         "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}, {}",

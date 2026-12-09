@@ -193,6 +193,15 @@ pub enum TurnEndSubstrate {
 }
 
 impl TurnEndSubstrate {
+    /// Whether the liveness sweep declares an interactive node's `turn_ended`
+    /// wait off this substrate (CORE-498, ADR-0113): no hook or extension
+    /// reports `copilot`'s turn end to the daemon, so the sweep reads it in the
+    /// journal. `claude`'s `Stop` hook and pi's extension declare it
+    /// themselves.
+    pub fn sweep_declares_the_wait(self) -> bool {
+        matches!(self, TurnEndSubstrate::CopilotEventJournal)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             TurnEndSubstrate::ClaudeTranscript => {
@@ -332,6 +341,10 @@ pub enum BackgroundWorkSource {
     /// async agent), closed by their `<task-notification>` or a stop —
     /// [`crate::domain::claude_background`].
     ClaudeTaskNotifications,
+    /// GitHub Copilot's background shells (`async`, detached included) and
+    /// background agents, closed by their `system.notification`, the end of the
+    /// subagent or a stop — [`crate::domain::copilot_background`] (CORE-498).
+    CopilotJournalNotifications,
     /// Nothing to read: pi's `agent_settled` comes once nothing runs any more,
     /// so a pi turn end never has background work open.
     PiSettledTurn,
@@ -344,6 +357,9 @@ impl BackgroundWorkSource {
             BackgroundWorkSource::ClaudeTaskNotifications => {
                 crate::domain::claude_background::background_work_open(tail)
             }
+            BackgroundWorkSource::CopilotJournalNotifications => {
+                crate::domain::copilot_background::background_work_open(tail)
+            }
             BackgroundWorkSource::PiSettledTurn => false,
         }
     }
@@ -353,6 +369,10 @@ impl BackgroundWorkSource {
             BackgroundWorkSource::ClaudeTaskNotifications => {
                 "the transcript's background commands, monitors and agents, closed by their task \
                  notification or a stop"
+            }
+            BackgroundWorkSource::CopilotJournalNotifications => {
+                "the journal's background shells (detached included) and agents, closed by their \
+                 system notification, the subagent's end or a stop"
             }
             BackgroundWorkSource::PiSettledTurn => {
                 "nothing to wait for: the `agent_settled` turn end comes once nothing runs"

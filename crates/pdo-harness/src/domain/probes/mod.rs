@@ -83,8 +83,8 @@ pub use dialogs::{
 };
 pub use dispatch::{
     background_work_open, can_count_steering, can_read_transcript, context_peak,
-    exit_code_is_verdict, hard_error, observed_identities, steering_count, transcript_records,
-    turn_ended, turn_resumed, usage_limit_shown,
+    exit_code_is_verdict, hard_error, observed_identities, steering_count,
+    sweep_declares_turn_end_wait, transcript_records, turn_ended, turn_resumed, usage_limit_shown,
 };
 pub use injection::{
     session_settings, settings_hole_takes_claude_file, staging_set_absence_note,
@@ -711,16 +711,33 @@ mod tests {
         }
     }
 
-    /// CORE-496: background work is read with `claude`'s own parser; `pi`
-    /// answers « nothing open » on any tail, and so does every harness that
-    /// writes no such capability.
+    /// CORE-496 / CORE-498: background work is read with each harness's own
+    /// parser — `claude`'s transcript, `copilot`'s journal; `pi` answers
+    /// « nothing open » on any tail, and so does every harness that writes no
+    /// such capability.
     #[test]
-    fn open_background_work_dispatches_to_claude_and_is_absent_otherwise() {
+    fn open_background_work_dispatches_to_each_harness_and_is_absent_otherwise() {
         let launched = include_str!("../../../tests/fixtures/background_work/bash_launched.jsonl");
+        let copilot =
+            include_str!("../../../tests/fixtures/background_work/copilot_shell_launched.jsonl");
         assert!(background_work_open(CLAUDE, launched));
         assert!(!background_work_open(CLAUDE, FIXTURE_CLAUDE_TURN_ENDED));
-        for name in [PI, COPILOT, OPENCODE, "my-claude-wrapper"] {
+        assert!(!background_work_open(CLAUDE, copilot));
+        assert!(background_work_open(COPILOT, copilot));
+        assert!(!background_work_open(COPILOT, launched));
+        for name in [PI, OPENCODE, "my-claude-wrapper"] {
             assert!(!background_work_open(name, launched), "{name}");
+            assert!(!background_work_open(name, copilot), "{name}");
+        }
+    }
+
+    /// CORE-498: only `copilot`'s turn end reaches the daemon through the
+    /// sweep alone; `claude` and `pi` declare it from their hook.
+    #[test]
+    fn only_copilot_has_its_turn_end_wait_declared_by_the_sweep() {
+        assert!(sweep_declares_turn_end_wait(COPILOT));
+        for name in [CLAUDE, PI, OPENCODE, "my-claude-wrapper"] {
+            assert!(!sweep_declares_turn_end_wait(name), "{name}");
         }
     }
 

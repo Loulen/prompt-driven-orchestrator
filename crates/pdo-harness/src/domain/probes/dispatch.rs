@@ -65,6 +65,14 @@ pub fn turn_resumed(harness: &str, tail: &str) -> bool {
     resolved(harness).classify_turn_resumed(tail)
 }
 
+/// Whether the liveness sweep declares the `turn_ended` wait of `harness`'s
+/// interactive nodes, no hook reporting their turn end (CORE-498): `copilot`.
+pub fn sweep_declares_turn_end_wait(harness: &str) -> bool {
+    resolved(harness)
+        .turn_end_substrate()
+        .is_some_and(|substrate| substrate.sweep_declares_the_wait())
+}
+
 /// Whether `harness`'s agent has background work still open by this transcript
 /// `tail`, dispatched to its implementation (CORE-496, ADR-0113). A harness that
 /// writes no such capability answers `false`.

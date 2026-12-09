@@ -6,6 +6,7 @@ pub mod catalogue;
 pub(crate) mod claude_background;
 pub mod claude_transcript;
 pub mod context_peak;
+pub(crate) mod copilot_background;
 pub mod copilot_journal;
 pub mod pi_session;
 pub mod probes;

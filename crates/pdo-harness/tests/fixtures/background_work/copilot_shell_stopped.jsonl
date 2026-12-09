@@ -1,0 +1,4 @@
+{"type":"assistant.turn_start","data":{"turnId":"1"},"id":"s1","timestamp":"2026-12-09T10:01:00.000Z","parentId":"c6"}
+{"type":"tool.execution_start","data":{"toolCallId":"call_stop","toolName":"stop_bash","arguments":{"shellId":"3"}},"id":"s2","timestamp":"2026-12-09T10:01:01.000Z","parentId":"s1"}
+{"type":"tool.execution_complete","data":{"toolCallId":"call_stop","success":true,"result":{"content":"<command with id: 3 stopped>"}},"id":"s3","timestamp":"2026-12-09T10:01:01.100Z","parentId":"s2"}
+{"type":"assistant.turn_end","data":{"turnId":"1"},"id":"s4","timestamp":"2026-12-09T10:01:02.000Z","parentId":"s3"}

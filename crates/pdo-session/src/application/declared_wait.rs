@@ -205,15 +205,38 @@ impl DeclareWait {
             .on(node_target(run_id, node_id))
             .in_projects(self.projects.projects_of_run(run_id).await);
         authorize(self.host.as_ref(), actor, &operation).map_err(DeclareWaitError::Refused)?;
+        self.turn_end(run_id, node_id, iter)
+            .await
+            .map_err(DeclareWaitError::Wait)
+    }
+
+    /// The daemon's liveness sweep saw the turn end of `(node, iter)` on a
+    /// harness no hook reports it for (`copilot`, CORE-498, ADR-0113): the
+    /// same rule as [`Self::on_turn_end`], an internal transition, never
+    /// authorized, best-effort — a refusal is logged.
+    pub async fn on_swept_turn_end(&self, run_id: &str, node_id: &str, iter: i64) {
+        if let Err(refusal) = self.turn_end(run_id, node_id, iter).await {
+            warn!(
+                "Run {run_id}: the turn end of {node_id} iter-{iter} seen by the sweep could not \
+                 declare the wait ({})",
+                refusal.slug()
+            );
+        }
+    }
+
+    /// A turn end: the `turn_ended` wait of an interactive node, unless
+    /// background work is open.
+    async fn turn_end(
+        &self,
+        run_id: &str,
+        node_id: &str,
+        iter: i64,
+    ) -> Result<DeclareOutcome, WaitRefusal> {
         if self.waits.background_work_open(run_id, node_id, iter).await {
-            return self
-                .turn_end_at_work(run_id, node_id, iter)
-                .await
-                .map_err(DeclareWaitError::Wait);
+            return self.turn_end_at_work(run_id, node_id, iter).await;
         }
         self.declare_with(run_id, node_id, iter, |node| plan_turn_end(node, iter))
             .await
-            .map_err(DeclareWaitError::Wait)
     }
 
     /// A turn end while background work is open: no wait declared, and a

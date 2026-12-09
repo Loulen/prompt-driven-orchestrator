@@ -396,6 +396,16 @@ impl DeclaredWaits for Waits {
                 .push((run_id.to_string(), node_id.to_string(), iter));
         })
     }
+
+    /// No use case of these tests sweeps.
+    fn on_swept_turn_end<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _node_id: &'a str,
+        _iter: i64,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// The Projets, as a list; `broken` makes every read fail. The Projet each

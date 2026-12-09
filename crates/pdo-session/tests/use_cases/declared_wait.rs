@@ -348,6 +348,30 @@ async fn a_turn_end_on_open_background_work_lifts_only_a_turn_end_wait() {
     assert!(world.waits.resumed.lock().unwrap().is_empty());
 }
 
+/// CORE-498: the turn end the sweep saw (copilot) is the daemon's own
+/// transition — never authorized — under the same rule: declared on an
+/// interactive node, nothing while background work is open, a refusal (the
+/// pane died) only logged.
+#[tokio::test]
+async fn the_daemon_declares_a_swept_turn_end_without_asking_the_extensions() {
+    let world = World::new(interactive(running(None)), Host::refusing());
+    world.declare().on_swept_turn_end(RUN, "griller", 1).await;
+    assert!(world.host.asked().is_empty());
+    let awaiting = world.waits.awaiting.lock().unwrap().clone();
+    assert_eq!(awaiting.len(), 1);
+    assert_eq!(awaiting[0].3, serde_json::json!({ "cause": "turn_ended" }));
+
+    let world = World::new(interactive(running(None)), Host::refusing());
+    *world.waits.background_work.lock().unwrap() = true;
+    world.declare().on_swept_turn_end(RUN, "griller", 1).await;
+    assert!(world.waits.awaiting.lock().unwrap().is_empty());
+
+    let world = World::new(interactive(running(None)), Host::refusing());
+    world.tmux.sessions.lock().unwrap().clear();
+    world.declare().on_swept_turn_end(RUN, "griller", 1).await;
+    assert!(world.waits.awaiting.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_refused_turn_end_writes_nothing() {
     let world = World::new(interactive(running(None)), Host::refusing());

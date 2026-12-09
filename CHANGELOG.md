@@ -16,6 +16,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Interactive nodes under GitHub Copilot: when the agent ends its turn, the node and its run turn
+  "Awaiting you" with "The agent finished its turn and waits for you" on the banner, as under
+  Claude Code and pi. Copilot reports its turn end to no hook, so the liveness sweep declares the
+  wait, about a minute after the turn ended. A turn the agent ends while a background shell
+  (detached included) or a background subagent it launched still runs declares nothing, and no
+  longer auto-completes a node at its turn end; the harness support table's **Background work**
+  row is now present for `copilot`.
 - Claude Code nodes: a turn the agent ends while background work it launched still runs (a
   background command, a monitor, a background subagent) no longer turns an interactive node
   "Awaiting you", and no longer auto-completes a node at its turn end. The node stays running until

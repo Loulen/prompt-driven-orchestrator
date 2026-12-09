@@ -276,8 +276,8 @@ mod tests {
         assert!(Capability::Staging.mechanism(COPILOT).is_none());
         assert!(Capability::ContextUsage.mechanism(COPILOT).is_some());
         assert!(Capability::Steering.mechanism(COPILOT).is_some());
-        // CORE-496: copilot's background work is CORE-498's.
-        assert!(Capability::BackgroundWork.mechanism(COPILOT).is_none());
+        // CORE-498: copilot's background shells and agents.
+        assert!(Capability::BackgroundWork.mechanism(COPILOT).is_some());
         assert!(Capability::ALL
             .iter()
             .all(|c| c.mechanism(OPENCODE).is_none()));

@@ -289,16 +289,18 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
                 }
             }
 
-            // CORE-495: an agent woken by the end of its background work lifts
-            // the wait its turn end declared.
-            if *awaiting_user && assessment.detection == stale_detector::Detection::Ok {
-                super::turn_resume::lift_resumed_turn(
+            // CORE-495 / CORE-498: the agent's turn, on a node left running by
+            // its assessment — a resumed turn lifts its `turn_ended` wait, a
+            // turn end no hook reports declares it.
+            if assessment.detection == stale_detector::Detection::Ok {
+                super::turn_end_wait::follow_turn(
                     state,
                     &probes,
+                    &events,
                     &run_state,
-                    node_id,
-                    *iter,
+                    (node_id, *iter, *awaiting_user),
                     &node_harness,
+                    now,
                 )
                 .await;
             }

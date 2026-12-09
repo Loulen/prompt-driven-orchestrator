@@ -1,0 +1,3 @@
+{"type":"system.notification","data":{"content":"<system_notification>Detached shell \"End-to-end suite\" (shellId: e2e-1) has completed. Use list_bash to check available sessions.</system_notification>","kind":{"type":"shell_detached_completed","shellId":"e2e-1","description":"End-to-end suite"}},"id":"d5","timestamp":"2026-12-09T10:09:00.000Z","parentId":"d4"}
+{"type":"assistant.turn_start","data":{"turnId":"1"},"id":"d6","timestamp":"2026-12-09T10:09:00.100Z","parentId":"d5"}
+{"type":"assistant.turn_end","data":{"turnId":"1"},"id":"d7","timestamp":"2026-12-09T10:09:03.000Z","parentId":"d6"}

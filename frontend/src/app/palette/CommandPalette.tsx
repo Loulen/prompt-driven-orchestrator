@@ -29,6 +29,8 @@ import { readRecent, rememberPick } from "./recent";
 import { usePalette } from "./paletteStore";
 import { useSelectionMissingOutputs } from "./useSelectionMissingOutputs";
 import { useSupportGroup } from "./supportItems";
+import { useForegroundSurface } from "../../shared/lib/useForegroundSurface";
+import { matches } from "../../shared/lib/shortcuts";
 
 /**
  * The command palette under the top bar (Ctrl+K, or the command field):
@@ -111,6 +113,9 @@ function useFieldAnchor(box: React.RefObject<HTMLDivElement | null>): CSSPropert
 }
 
 function PaletteBox() {
+  // Over the node's terminal: the Agrandir shortcut leaves it alone while the
+  // palette is open, the next keys belonging to the search (CORE-425).
+  useForegroundSurface({ kind: "screen", layer: "modal" });
   const query = usePalette((s) => s.query);
   const setQuery = usePalette((s) => s.setQuery);
   const hide = usePalette((s) => s.hide);
@@ -285,6 +290,8 @@ function PaletteBox() {
         jumpGroup(-1);
         break;
       case "Enter":
+        // Not the Agrandir chord: the palette screens it, and follows no row (CORE-425).
+        if (matches("agrandir", e.nativeEvent)) return;
         pick(active);
         break;
       case "Escape":

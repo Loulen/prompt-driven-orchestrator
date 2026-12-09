@@ -19,9 +19,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Agrandir shortcut: Ctrl+Shift+Enter (⌘⇧↩ on a Mac) enlarges the terminal or the Conversation of the
   node on screen, and collapses it back to split, wherever the focus is, the terminal and a text
   field included; nothing reaches the agent or the field. Without a node on screen the keystroke
-  stays the browser's. The dialogs, Settings, Stats, the extensions' pages, the import window and
-  the support agent's terminal hide the node's terminal from it, and Ctrl+Shift+Enter no longer
-  submits a dialog (Ctrl+Enter still does). The Expand and Collapse buttons end their tooltip with
+  stays the browser's. The dialogs, the command palette, Settings, Stats, the extensions' pages,
+  the import window and the support agent's terminal hide the node's terminal from it, and
+  Ctrl+Shift+Enter no longer submits a dialog (Ctrl+Enter still does) nor follows a palette row. The Expand and Collapse buttons end their tooltip with
   the shortcut, which replaces "Esc" on Collapse.
 - Front: a shortcut registry (`shared/lib/shortcuts.ts`: `matches`, `label`, the one "the user is
   typing" guard `isTyping`) and a foreground registry (`shared/lib/foreground.ts`,

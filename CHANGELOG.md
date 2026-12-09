@@ -48,6 +48,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   sessions with their Tentative (`sessions` in its answer to the opening, each `{session, run_id,
   node_id, iter, attempt}`, `attempt` absent for a session that carries none). A compatible
   addition: a Runner of an earlier revision declares nothing, and nothing happens.
+
 ## 2.125.3
 
 - Terminals: a mouse click that shows a terminal gives it the keyboard focus (the Manager tab of

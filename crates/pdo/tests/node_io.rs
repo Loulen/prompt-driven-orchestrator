@@ -301,7 +301,7 @@ async fn artifact_endpoint_returns_markdown_content() {
             .unwrap()
             .to_str()
             .unwrap(),
-        "text/markdown"
+        "text/markdown; charset=utf-8"
     );
     let body = resp.text().await.unwrap();
     assert!(body.contains("# Plan"), "artifact should contain the plan");

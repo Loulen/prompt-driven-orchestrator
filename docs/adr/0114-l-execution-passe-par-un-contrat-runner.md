@@ -331,3 +331,57 @@ ne parle que le protocole 1 reste refusé.
 de transcript) vaut quelle que soit la version négociée : `Hello` offre `[3, 2]` à la révision
 courante, le Runner répond la version la plus haute et la révision la plus basse des deux. Les trames
 du relais portent elles aussi la version négociée.
+
+## Amendement CORE-504 : aucune trame au-delà de 16 Mio
+
+Avant chaque lancement ou reprise sur un Runner fourni, le daemon envoyait tous les artefacts du
+Run et les skills livrés dans **un seul** `Seed`, encodé en base64. Passé environ 12 Mo
+d'artefacts, la trame dépassait les 16 Mio qu'un transport WebSocket porte par défaut
+(`max_frame_size` de tungstenite) : le lecteur du Runner échouait, le transport fermait le lien
+**entier** du Runner, chaque Run qui s'y trouvait perdait son lien, et le nœud passait
+`Interrupted` (`spawn_aborted`). Chaque nouvel essai reconstruisait le même `Seed`.
+
+**29. Aucune trame au-delà de 16 Mio.** Le core n'envoie jamais une trame de plus de 16 Mio
+(`MAX_FRAME_BYTES`, dont 64 Kio laissés à l'enveloppe du transport) : un transport doit en porter
+au moins autant (`FrameLink::send`). Trois règles le tiennent :
+
+- le `Seed` part **par lots** d'au plus 4 Mo encodés, l'un après l'autre, chacun attendu ; un
+  fichier plus gros que le lot part seul, comme un artefact live (§25). Le registre des artefacts
+  injectés (§15) n'est vidé qu'une fois **tous** les lots acceptés ; un lot refusé le garde. La
+  provision des fichiers que git ne suit pas passe par les mêmes lots ;
+- un fichier de plus de **8 Mio** ne traverse plus le lien (au lieu de 64 Mio) : journalisé avec
+  sa taille et la limite, jamais envoyé, et le lancement continue. En base64, 8 Mio tiennent dans
+  une trame. Un tel fichier produit **sur** le Runner y est déjà ; un artefact injecté ou une
+  entrée écrite côté daemon de plus de 8 Mio n'atteint pas le Runner, qui garde sa copie
+  précédente s'il en a une (le registre l'oublie quand même : seul le journal le signale). Dans
+  l'autre sens, une sortie de nœud de plus de 8 Mio reste sur le Runner et **n'atteint plus le
+  daemon** (avant, une sortie de 8 à 12 Mo passait si la Fin de nœud tenait dans une trame) : la
+  demande de fin (`pdo complete`) et la Fin de nœud envoient à sa place une note
+  `<fichier>.not-shipped.md` qui nomme le fichier, sa taille, la limite et son chemin sur le
+  Runner. La note **tient lieu** du fichier pour une sortie déclarée : le port est écrit (une
+  image par la note d'une image, un markdown ou un html par la note de son `output.*`), la
+  validation passe et le nœud se termine ; les nœuds suivants du Run, sur le même Runner, lisent
+  le fichier lui-même. Seule exception : un markdown dont le port déclare un frontmatter est
+  refusé en nommant la limite, car ce frontmatter, que le routage lit, n'est pas sur le disque du
+  daemon ; un `when:` évalué sur rien prendrait la mauvaise arête sans le dire. Le panneau du nœud montre la note dans
+  le port (« Stayed on the Runner » pour une image). Un fichier non déclaré, lui, n'est pas plus
+  affiché que les autres fichiers non déclarés : sa note n'est lisible que dans les artefacts du
+  daemon (`pdo run artifact`). La note peut revenir sur le Runner par un `Seed` suivant, à côté
+  du fichier, sans effet ;
+- toute trame est mesurée avant `link.send` : au-delà de la limite, la requête échoue en nommant
+  la taille et la limite, **rien** ne part, et le lien reste ouvert pour les autres Runs. Une
+  réponse à un appel de l'agent trop grosse devient une réponse 502 qui le dit, pour que l'appel
+  se termine.
+
+Le protocole ne change pas : plusieurs `Seed` pour un même Run étaient déjà légaux, le Runner
+applique chacun indépendamment. Pas de nouvelle version ni de nouvelle révision ; un Runner plus
+ancien reste compatible.
+
+### Risques restants (hors périmètre)
+
+- Le sens Runner -> daemon n'est pas borné : la Fin de nœud emporte toutes les sorties et
+  transcripts d'une itération dans un seul événement, et une commande peut joindre jusqu'à 50 Mo
+  (§26), alors que le daemon lit lui aussi des trames de 16 Mio au plus. La limite de 8 Mio borne
+  chaque fichier, pas leur somme.
+- Le transport de la Distribution (`WebSocketConfig` explicite, refuser une trame sans couper le
+  lien entier) relève de son dépôt.

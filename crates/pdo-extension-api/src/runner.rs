@@ -287,6 +287,10 @@ pub trait FrameLink: Send + Sync {
     /// by a channel) gets its frame written while the core waits. A caller of
     /// the core that waits for a Runner's reply from async code moves off the
     /// runtime's workers first (`spawn_blocking`).
+    ///
+    /// The core never sends a frame larger than 16 MiB once serialized as
+    /// JSON (a WebSocket transport's default frame limit): a transport
+    /// carries at least that much.
     fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown>;
 
     /// Close the link. Nothing by default.

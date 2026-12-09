@@ -63,7 +63,7 @@ pub(in crate::adapters::http) async fn node_prompt(
     match std::fs::read_to_string(&prompt_path).or_else(|_| std::fs::read_to_string(&mirrored)) {
         Ok(content) => (
             StatusCode::OK,
-            [(header::CONTENT_TYPE, "text/markdown")],
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
             content,
         )
             .into_response(),

@@ -204,6 +204,11 @@ mod provided_runner_git_refusal;
 #[path = "provided_runner_preparation.rs"]
 mod provided_runner_preparation;
 
+// A seed larger than a frame of the link goes in several `Seed`s: the link
+// stays up and the next node launches (CORE-504).
+#[path = "provided_runner_seed.rs"]
+mod provided_runner_seed;
+
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]

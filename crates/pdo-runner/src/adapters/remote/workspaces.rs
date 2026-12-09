@@ -272,16 +272,7 @@ impl Workspaces for RemoteRunner {
                 files::collect_dereferenced(&p.daemon_root, &worktree.join(&e.relative_path))
             })
             .collect();
-        if !blobs.is_empty() {
-            self.request(
-                RunnerRequest::Seed {
-                    run_id,
-                    files: blobs,
-                },
-                self.wiring.timeouts.long,
-            )?;
-        }
-        Ok(())
+        self.seed_files(&run_id, blobs)
     }
 
     /// On the Runner, from its copy of the Run's worktree: the files the

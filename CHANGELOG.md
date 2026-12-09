@@ -46,6 +46,19 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Extensions: an installed extension whose executable was just copied no longer fails its start
   with "Text file busy" while another process starts at the same moment; PDO tries again for
   about a second.
+## 2.126.1
+
+- Provided Runners: a node starts when the Run's artifacts pass 16 MiB. The daemon sends them to the
+  Runner in batches under the link's frame limit (they went in one frame, which broke the Runner's
+  link for every Run on it and interrupted the node at each retry). No frame over 16 MiB leaves the
+  daemon: one that would is refused before the link.
+- Provided Runners: a file over 8 MiB is not shipped to or from the Runner (the limit was 64 MiB). It
+  stays where it is and leaves a `<file>.not-shipped.md` note naming its size and the limit; a
+  declared output kept on the Runner completes its node through its note, which the I/O panel shows
+  as "Stayed on the Runner".
+- A node interrupted because its outputs were refused says why in its banner ("Outputs refused")
+  with the violation, and a markdown artifact is served as UTF-8.
+
 ## 2.126.0
 
 - Extensions: contract version 1.1. The Host can set a Run aside, drain a provided Runner and

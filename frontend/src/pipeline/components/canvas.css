@@ -452,6 +452,7 @@
 .cv-line__msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Unfolded by « Show »: the whole first issue, on as many lines as it takes. */
 .cv-line__msg--full { white-space: normal; overflow-wrap: anywhere; padding: 3px 0; }
+.cv-line__msg--full .d-code { white-space: normal; }
 .cv-line__actions { flex: none; display: inline-flex; align-items: center; gap: var(--g-1); }
 .cv-line--sub { padding-left: calc(var(--pad-x) + 4px); border-top: 0; }
 .cv-line[data-kind="nudge"] { --st: var(--color-st-await); }

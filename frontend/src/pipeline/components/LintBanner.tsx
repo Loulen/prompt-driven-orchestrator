@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronUp, Lightbulb, TriangleAlert, X } from "lucide-react";
 import { Button, IconButton } from "../../shared/ui/kit";
+import { withCode } from "../../shared/ui/withCode";
 
 /**
  * One banner row. `kind` is the single source of truth for dismissibility
@@ -84,7 +85,7 @@ export default function LintBanner({ items, onDismiss }: Props) {
           className={open ? "cv-line__msg cv-line__msg--full" : "cv-line__msg"}
           title={first.message}
         >
-          {first.message}
+          {withCode(first.message)}
         </span>
         <span className="cv-line__actions">
           {(rest.length > 0 || truncated || open) && (
@@ -107,7 +108,7 @@ export default function LintBanner({ items, onDismiss }: Props) {
           <div key={item.kind === "nudge" ? item.id : `lint-${i}`} className="cv-line cv-line--sub" data-kind={item.kind}>
             <LintIcon kind={item.kind} />
             <span className="cv-line__msg" title={item.message}>
-              {item.message}
+              {withCode(item.message)}
             </span>
             <span className="cv-line__actions">
               <Dismiss item={item} onDismiss={onDismiss} />

@@ -23,7 +23,9 @@
 //!   are dropped both ways meanwhile.
 //! - When the child exits (killed by [`Runners::kill`], or on its own), the
 //!   link closes and the provider declares the Runner lost through its
-//!   `Host::runner_lost`.
+//!   `Host::runner_lost`; with [`RunnerSetup::exit_stops_its_sessions`], it
+//!   first stops the tmux sessions the process left, as its machine gone (a
+//!   drained Runner's exit, no loss, keeps them).
 //! - **Presumed lost** ([`Runners::presume_lost`]): declared lost through
 //!   `Host::runner_lost` while its process lives on; the daemon closes the
 //!   link, the process links again on the same listener, and the next
@@ -129,6 +131,12 @@ pub struct RunnerSetup {
     /// The Runner plays one of before revision 4: it declares no session
     /// when its link opens.
     pub declares_nothing: bool,
+    /// A Runner whose process exits takes its machine with it: the provider
+    /// stops the tmux sessions it left (those under `<root>/<runner>`), but
+    /// for a drained exit that is no loss. Off, they run on until a `pdo
+    /// runner` started again on that root stops them as inherited
+    /// (ADR-0133), or the provider stops.
+    pub exit_stops_its_sessions: bool,
 }
 
 impl RunnerSetup {
@@ -148,6 +156,7 @@ impl RunnerSetup {
             forget_frees_a_place: false,
             relink_signals: false,
             declares_nothing: false,
+            exit_stops_its_sessions: false,
         }
     }
 }
@@ -759,6 +768,9 @@ impl RunnerProvider for Provider {
         // (but a drained one, by a provider a Drain empties).
         let (watched, host, name) = (child.clone(), self.0.host.clone(), runner.clone());
         let (drained, quiet) = (self.0.drained.clone(), setup.drained_exit_is_no_loss);
+        let machine = setup
+            .exit_stops_its_sessions
+            .then(|| setup.root.join(runner.as_str()));
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(100));
             let exited = !matches!(watched.lock().unwrap().try_wait(), Ok(None));
@@ -767,6 +779,9 @@ impl RunnerProvider for Provider {
                 let emptied = quiet && drained.lock().unwrap().iter().any(|(r, _)| *r == name);
                 if emptied {
                     return;
+                }
+                if let Some(root) = &machine {
+                    stop_tmux_servers_under(root);
                 }
                 if let Some(host) = host.lock().unwrap().clone() {
                     host.runner_lost(&name, "its process exited");

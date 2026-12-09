@@ -6,6 +6,8 @@ use ts_rs::TS;
 
 use super::RunState;
 
+/// The laps of a bounded loop: a legacy `loop` node, or a `kind: bounded`
+/// region, keyed by its id.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, rename = "LoopStateInfo")]
 pub struct LoopState {
@@ -13,6 +15,11 @@ pub struct LoopState {
     pub current_iter: i64,
     pub max_iter: i64,
     pub break_received: bool,
+    /// Closed: a `loop` node that fired its `done` port, or a region a
+    /// manager ended (`end_region`). A region its exit edge left stays
+    /// `false`: a member retried later laps again from where it was, where a
+    /// closed region routes its exit at once. It so stays among the open
+    /// regions (`RegionStateKind::open_ids`).
     pub done: bool,
 }
 

@@ -21,7 +21,7 @@ use crate::provided_runner::{
     create_run, events, fixture_of, run_state, runner_worktree, wait_for, wait_node, Fixture,
     AGENT_YAML,
 };
-use crate::provided_runner_resume_point::holds_a_conversation;
+use crate::provided_runner_resume_point::{holds_a_conversation, RUNNER_B};
 use crate::test_extension::runners::RUNNER;
 
 pub(crate) const TAIL: &str =
@@ -309,6 +309,33 @@ async fn a_relaunch_after_a_proven_loss_resumes_the_node_as_a_new_tentative() {
     assert_eq!(recorded_attempt(&f, &run_id).await, json!(2));
     on_the_same_runner(&f, &run_id).await;
     completes(&f, &run_id, "1.2", 1).await;
+}
+
+/// A Runner killed with its machine, the Relaunch going to another Runner:
+/// nobody starts the lost one again, and its machine takes the session of
+/// the lost Tentative with it; the next one runs on the other Runner.
+#[tokio::test]
+async fn a_relaunch_elsewhere_after_a_proven_loss_leaves_no_session_on_the_lost_runner() {
+    let f = fixture_of(AGENT_YAML, vec![("w", "do it".to_string())], |setup| {
+        setup.tmux_cmd = Some(TAIL.to_string());
+        setup.completion_wait_ms = 1_500;
+        setup.relaunch_to = Some(RUNNER_B.to_string());
+        setup.exit_stops_its_sessions = true;
+    })
+    .await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1");
+    f.control.runners.kill(RUNNER);
+    wait_node(&f.daemon, &run_id, "w", "interrupted").await;
+    until_stopped(first, "the session of Tentative 1 on the lost Runner").await;
+
+    // Its conversation gone with the machine: the next iteration starts.
+    f.control.runners.relaunch(&run_id, "w").await.unwrap();
+    let second = pid_of(&f, "2.1");
+    assert!(runs(second));
+    assert_eq!(run_state(&f.daemon, &run_id).await["runner"], RUNNER_B);
+    completes(&f, &run_id, "2.1", 2).await;
 }
 
 /// Restart replaces the live iteration and stops its session itself once the

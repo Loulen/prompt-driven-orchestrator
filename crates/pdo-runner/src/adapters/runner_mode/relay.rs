@@ -104,6 +104,7 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
         .insert(id, tx);
 
     let completion = completion_of(&call.method, &call.path);
+    let iter = iteration_of(&call.body);
     // The sessions a completion untracked: tracked again if it is refused.
     let mut untracked: Vec<(String, crate::domain::contract::AttemptKey)> = Vec::new();
     let wait = match &completion {
@@ -112,8 +113,7 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
                 .launched
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .get(&(run_id.clone(), node_id.clone()))
-                .cloned();
+                .target(run_id, node_id, iter);
             match key {
                 Some(key) => {
                     // No live report crosses the completion: one read before
@@ -223,6 +223,15 @@ fn completion_of(method: &str, path: &str) -> Option<(String, String)> {
     Some((run.to_string(), node.to_string()))
 }
 
+/// The iteration a completion names (`pdo complete` sends `PDO_NODE_ITER`):
+/// `None` for a body that names none.
+fn iteration_of(body: &[u8]) -> Option<i64> {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()?
+        .get("iter")?
+        .as_i64()
+}
+
 fn response(reply: AgentReply) -> Response<Body> {
     let mut response = Response::new(Body::from(reply.body));
     *response.status_mut() = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::BAD_GATEWAY);
@@ -271,5 +280,12 @@ mod tests {
         assert_eq!(completion_of("GET", "/runs/r/nodes/n/done"), None);
         assert_eq!(completion_of("POST", "/runs/r/nodes/n/fail"), None);
         assert_eq!(completion_of("POST", "/runs/r/nodes/n/done/x"), None);
+    }
+
+    #[test]
+    fn a_completion_names_its_iteration_when_its_body_does() {
+        assert_eq!(iteration_of(br#"{"iter":2,"auto":false}"#), Some(2));
+        assert_eq!(iteration_of(br#"{"auto":true}"#), None);
+        assert_eq!(iteration_of(b""), None);
     }
 }

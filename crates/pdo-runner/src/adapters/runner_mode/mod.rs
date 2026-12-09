@@ -94,9 +94,9 @@ pub(crate) struct RunnerSide {
     /// The link to the daemon and the version it settled on.
     pub link: Arc<CurrentLink>,
     pub runs: Mutex<HashMap<String, ClonedRun>>,
-    /// The newest Tentative launched per `(run, node)`: what a `pdo
-    /// complete` from that node completes.
-    pub launched: Mutex<HashMap<(String, String), AttemptKey>>,
+    /// The Tentatives launched here: what a `pdo complete` of a node's
+    /// iteration completes.
+    pub launched: Mutex<crate::domain::guarantees::CompletionTargets>,
     /// Every session launched here, probed with the heartbeat.
     pub sessions: Mutex<HashSet<String>>,
     /// The sessions that run a Tentative, whose death the Runner tells

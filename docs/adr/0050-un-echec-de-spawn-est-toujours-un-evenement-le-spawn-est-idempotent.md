@@ -52,7 +52,9 @@ réponse HTTP à laquelle mentir.
   membre de collection n'arrête que les Tentatives antérieures de sa propre itération : il ne
   touche ni n'est refusé par un autre tour. Une fois le barrage franchi, le membre redevient un
   nœud ordinaire (un Retry ouvre l'itération suivante et arrête l'orpheline du tour précédent). La Commande de nœud le dit au Runner (`iterations`, `in_sequence` ou
-  `side_by_side`) ; absent (daemon antérieur), côte à côte, le sens sûr.
+  `side_by_side`) ; absent (daemon antérieur), côte à côte, le sens sûr. Sur un Runner fourni,
+  un `pdo complete` relayé complète la Tentative de **l'itération qu'il nomme** (`PDO_NODE_ITER`),
+  jamais le tour lancé en dernier.
 - **Un Runner fourni cru perdu qui se reconnecte** : la session vivante de la Tentative courante
   d'un nœud interrompu par cette perte est réattachée (même Tentative, rien n'est relancé :
   ADR-0049 tient) ; une session d'une Tentative antérieure est arrêtée.

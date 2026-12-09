@@ -22,7 +22,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the node, at any iteration, and the node's terminal shows the new session. A second launch of
   the same Tentative stays a no-op. The laps of an open collection region run side by side: a
   lap's launch stops only the earlier attempts of its own lap, never a sibling lap. On a provided
-  Runner, a `pdo complete` is attributed to the session the launch created, never to one it found.
+  Runner, a `pdo complete` is attributed to the session the launch created, never to one it found,
+  and each lap of a collection completes its own iteration: the Run no longer hangs when two laps
+  run there side by side. On the canvas, a collection member whose barrier is still open shows a
+  lap that failed, was interrupted or still runs instead of the last lap's completion.
 - Extensions: a node's session carries its Tentative from its creation, in its tmux environment
   and exported to its agent as `PDO_ATTEMPT`, a name the core sets (never overwritten by an
   extension's variable). A session launched before this version, which carries none, counts as

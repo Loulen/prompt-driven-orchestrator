@@ -111,10 +111,11 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             }
             // The sessions of the Tentatives this one supersedes are stopped
             // first (ADR-0050 §2), their ends no deaths: from then on, a
-            // `pdo complete` of the node completes this Tentative — its
+            // `pdo complete` of its iteration completes this Tentative — its
             // session may call before the launch returns — and never comes
-            // from an earlier one. A launch that creates nothing gives the
-            // node back to the Tentative it had.
+            // from an earlier one; a lap of a collection running beside it
+            // completes its own. A launch that creates nothing gives the
+            // node back to the Tentatives it had.
             for superseded in side.untrack_superseded(&command.key, command.iterations) {
                 side.transcripts.unfollow(&superseded);
             }
@@ -123,21 +124,17 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             {
                 return Reply::err(format!("{ALREADY_LAUNCHED}{reason}"));
             }
-            let node = (command.key.run_id.clone(), command.key.node_id.clone());
-            let previous = side
+            let replaced = side
                 .launched
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .insert(node.clone(), command.key.clone());
+                .launch(&command.key, command.iterations);
             let launched = side.embedded.launch_node(&command);
             if launched.is_err() {
-                let mut by_node = side.launched.lock().unwrap_or_else(|e| e.into_inner());
-                if by_node.get(&node) == Some(&command.key) {
-                    match previous {
-                        Some(previous) => by_node.insert(node, previous),
-                        None => by_node.remove(&node),
-                    };
-                }
+                side.launched
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .undo(&command.key, replaced);
             }
             match launched {
                 // Probed once it exists, never before: a session not yet

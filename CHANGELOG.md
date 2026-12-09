@@ -23,8 +23,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Provided Runners: a file over 8 MiB is not shipped to or from the Runner (the limit was 64 MiB). It
   stays where it is and leaves a `<file>.not-shipped.md` note naming its size and the limit; a
   declared output kept on the Runner completes its node through its note, which the I/O panel shows
-  as « Stayed on the Runner ».
-- A node interrupted because its outputs were refused says why in its banner (« Outputs refused »)
+  as "Stayed on the Runner".
+- A node interrupted because its outputs were refused says why in its banner ("Outputs refused")
   with the violation, and a markdown artifact is served as UTF-8.
 
 ## 2.126.0

@@ -49,6 +49,44 @@ pub fn check(
     on_provided: bool,
     live: &[LiveNode],
 ) -> Result<Vec<(String, i64)>, SetAsideRefusal> {
+    Ok(check_with(run, on_provided, live, Asking::Person)?
+        .into_iter()
+        .map(|node| (node.node_id, node.iter))
+        .collect())
+}
+
+/// A node to set aside, and whether it is **cut** at work (ADR-0133: the
+/// deadline of a Drain ran out before it ended its turn).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AsideNode {
+    pub node_id: String,
+    pub iter: i64,
+    pub cut: bool,
+}
+
+/// Who sets a Run aside, which changes what holds it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asking {
+    /// A person, or a provider's set-aside: only a Run whose live nodes all
+    /// wait for a person.
+    Person,
+    /// The Drain of its Runner (ADR-0133), before its deadline: a node that
+    /// waits for a session slot, or no live node at all (between two nodes),
+    /// holds nothing back; its next node launches where the Run moves. A node
+    /// at work is still waited for.
+    Drain,
+    /// The Drain at its deadline: a node at work is **cut** too.
+    DrainCutting,
+}
+
+/// [`check`], for whoever `asking` sets the Run aside.
+pub fn check_with(
+    run: &RunState,
+    on_provided: bool,
+    live: &[LiveNode],
+    asking: Asking,
+) -> Result<Vec<AsideNode>, SetAsideRefusal> {
+    let (draining, cutting) = (asking != Asking::Person, asking == Asking::DrainCutting);
     if run.affectation.set_aside.is_some() {
         return Err(SetAsideRefusal::new(
             SET_ASIDE_ALREADY,
@@ -94,7 +132,7 @@ pub fn check(
     }
     if let Some(working) = live
         .iter()
-        .find(|node| node.status != NodeStatus::AwaitingUser)
+        .find(|node| !cutting && node.status != NodeStatus::AwaitingUser)
     {
         return Err(SetAsideRefusal::new(
             SET_ASIDE_NODE_WORKING,
@@ -105,7 +143,7 @@ pub fn check(
     if let Some(throttled) = run
         .nodes
         .values()
-        .find(|node| node.status == NodeStatus::Waiting)
+        .find(|node| !draining && node.status == NodeStatus::Waiting)
     {
         return Err(SetAsideRefusal::new(
             SET_ASIDE_NODE_WORKING,
@@ -116,15 +154,19 @@ pub fn check(
         )
         .on_node(&throttled.node_id));
     }
-    if live.is_empty() {
+    if live.is_empty() && !draining {
         return Err(SetAsideRefusal::new(
             SET_ASIDE_NODE_WORKING,
             "no node of the Run waits for you: it is between two nodes",
         ));
     }
-    let mut nodes: Vec<(String, i64)> = live
+    let mut nodes: Vec<AsideNode> = live
         .iter()
-        .map(|node| (node.node_id.clone(), node.iter))
+        .map(|node| AsideNode {
+            node_id: node.node_id.clone(),
+            iter: node.iter,
+            cut: node.status != NodeStatus::AwaitingUser,
+        })
         .collect();
     nodes.sort();
     Ok(nodes)
@@ -161,6 +203,23 @@ pub fn resumed_message(from: Option<&str>, to: &str, answer: Option<&str>) -> St
         Some(answer) => format!("{head}\n\n{ANSWER_MARK}\n{answer}"),
         None => head,
     }
+}
+
+/// What a session cut at work by the Drain of its Runner reads first when
+/// it resumes (ADR-0133): where it was, where it is, and that its last
+/// command may have been cut.
+pub fn cut_message(from: Option<&str>, to: &str) -> String {
+    let from = match from {
+        Some(from) => format!("Runner `{from}`"),
+        None => "its Runner".to_string(),
+    };
+    pdo_harness::steering::runtime_message(&format!(
+        "PDO moved this Run off {from}, which was drained (stopped), while you were at work: \
+         your session was stopped and it resumes now on Runner `{to}`, with your conversation \
+         and your files as they stood when it was stopped. Your last command may have been \
+         cut: check what it did and run it again if needed. Your working directory may have \
+         changed. Carry on with your task."
+    ))
 }
 
 /// The line between PDO's words and the person's answer in the first

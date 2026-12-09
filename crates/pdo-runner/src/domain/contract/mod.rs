@@ -68,7 +68,9 @@ pub fn carries_disk(protocol: u32) -> bool {
 /// - 2: the Point de reprise (ADR-0133): [`RunnerRequest::PushResumePoint`],
 ///   [`RunnerRequest::RestoreResumePoint`], [`RunnerRequest::WriteConversation`]
 ///   and the first message of a [`ResumeCommand`].
-pub const PROTOCOL_REVISION: u32 = 2;
+/// - 3: the Drain (ADR-0133): [`FromRunner::Draining`], [`ToRunner::Drained`]
+///   and [`Welcome::inherited_sessions_stopped`].
+pub const PROTOCOL_REVISION: u32 = 3;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
@@ -77,6 +79,10 @@ pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
 /// node's work in progress on a hidden ref, restores it on another clone,
 /// and takes a conversation from the daemon's mirror.
 pub const RESUME_POINT_REVISION: u32 = 2;
+
+/// The revision from which a Runner announces its Drain on its stop signal
+/// and the daemon tells it once drained.
+pub const DRAIN_REVISION: u32 = 3;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +116,11 @@ pub struct Welcome {
     /// Runner that says none.
     #[serde(default)]
     pub revision: u32,
+    /// How many sessions a previous process left on the Runner's root,
+    /// stopped before it opened its link (ADR-0133); `None` from a Runner
+    /// that stops none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherited_sessions_stopped: Option<u32>,
 }
 
 /// The revision both sides speak: the lower of the two.

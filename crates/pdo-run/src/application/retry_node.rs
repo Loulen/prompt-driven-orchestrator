@@ -31,6 +31,10 @@ pub struct RetryNode {
     pub node_id: String,
 }
 
+fn command_of(run_id: String, node_id: String) -> RetryNode {
+    RetryNode { run_id, node_id }
+}
+
 impl Runs {
     /// Retry / Play (`POST /runs/{id}/nodes/{node}/retry`, the canvas Retry button).
     ///
@@ -63,6 +67,18 @@ impl Runs {
         {
             return denied.into_response();
         }
+        self.retry_node_authorized(actor, command_of(run_id, node_id))
+            .await
+    }
+
+    /// The retry of a node, once its caller is authorized (a person, or a
+    /// Runner provider that proved the loss of its Runner, ADR-0133).
+    pub(crate) async fn retry_node_authorized(
+        self: &Arc<Self>,
+        actor: &Actor,
+        command: RetryNode,
+    ) -> Response {
+        let RetryNode { run_id, node_id } = command;
         let state = self;
 
         let events = match load_events(state, &run_id).await {

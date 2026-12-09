@@ -115,6 +115,7 @@ impl Runner for EmbeddedRunner {
             protocol,
             runner: EMBEDDED_RUNNER.to_string(),
             revision: 0,
+            inherited_sessions_stopped: None,
         })
     }
 

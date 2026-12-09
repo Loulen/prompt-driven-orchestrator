@@ -35,6 +35,12 @@
 //! asks again for the Affectation of the waiting Runs, oldest first, up to the
 //! first one that still waits. A provider that never answers `Wait` nor
 //! `Refused` behaves as before.
+//!
+//! A Runner **drains** (ADR-0133, [`DrainRequest`](crate::DrainRequest)) on its stop signal or
+//! when its provider asks ([`Host::drain_runner`](crate::Host::drain_runner)):
+//! its Runs are set aside, a node at work cut at the deadline and resumed
+//! elsewhere; the provider hears it ([`RunnerProvider::runner_draining`],
+//! [`RunnerProvider::runner_drained`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -340,37 +346,19 @@ pub trait RunnerProvider: Send + Sync {
     /// once per Affectation, never for an [`Assignment::Embedded`] answer.
     /// Nothing by default.
     fn forget(&self, _run_id: &str) {}
-}
 
-/// The command line of `pdo runner`, after `runner`: what the extension reads
-/// to open its outbound link (an address, a token, a file descriptor…). The
-/// core reads `--root <dir>` (where the Runner clones its workspaces) and
-/// `--name <name>` (how it names itself) from it too.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RunnerModeArgs {
-    pub args: Vec<String>,
-}
+    /// `runner` drains (ADR-0133): on its own stop signal, or because the
+    /// provider asked ([`Host::drain_runner`](crate::Host::drain_runner)).
+    /// Its Runs are being set aside; a node at work is cut at
+    /// [`RunnerDrain::deadline`](crate::RunnerDrain::deadline). Until it is
+    /// drained, the core places no Run there (an Affectation to it waits).
+    /// Called once per Drain, before any Run leaves. Nothing by default.
+    fn runner_draining(&self, _runner: &RunnerId, _drain: &crate::RunnerDrain) {}
 
-impl RunnerModeArgs {
-    pub fn new(args: Vec<String>) -> Self {
-        Self { args }
-    }
-
-    /// The value after `--<name>` (or in `--<name>=<value>`), if any.
-    pub fn value(&self, name: &str) -> Option<&str> {
-        let flag = format!("--{name}");
-        let prefix = format!("--{name}=");
-        let mut it = self.args.iter();
-        while let Some(arg) = it.next() {
-            if arg == &flag {
-                return it.next().map(String::as_str);
-            }
-            if let Some(v) = arg.strip_prefix(&prefix) {
-                return Some(v);
-            }
-        }
-        None
-    }
+    /// `runner` is drained (ADR-0133): every Run left it, or stays with its
+    /// reason ([`DrainReport::stayed`](crate::DrainReport::stayed)). One
+    /// drained on its stop signal stops now. Nothing by default.
+    fn runner_drained(&self, _runner: &RunnerId, _report: &crate::DrainReport) {}
 }
 
 #[cfg(test)]
@@ -385,19 +373,6 @@ mod tests {
         };
         let json = serde_json::to_string(&frame).unwrap();
         assert_eq!(serde_json::from_str::<RunnerFrame>(&json).unwrap(), frame);
-    }
-
-    #[test]
-    fn the_mode_args_read_both_spellings() {
-        let args = RunnerModeArgs::new(vec![
-            "--root".into(),
-            "/r".into(),
-            "--name=r1".into(),
-            "--stdio".into(),
-        ]);
-        assert_eq!(args.value("root"), Some("/r"));
-        assert_eq!(args.value("name"), Some("r1"));
-        assert_eq!(args.value("absent"), None);
     }
 
     #[test]

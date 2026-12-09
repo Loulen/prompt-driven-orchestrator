@@ -65,6 +65,9 @@ pub struct RemoteWiring {
     pub timeouts: RemoteTimeouts,
     /// The daemon's port: its URL in a prompt is the Runner's relay there.
     pub daemon_port: u16,
+    /// Where a Runner's Drain on its stop signal goes (ADR-0133): the Runner
+    /// and the delay it asks for a node at work to end its turn.
+    pub drains: UnboundedSender<(RunnerId, Duration)>,
 }
 
 impl RunnerConnector for RemoteWiring {
@@ -238,9 +241,10 @@ impl RemoteRunner {
                 hello.protocols
             );
         }
+        let (name, w) = (&self.name, &welcome);
         info!(
-            "runner link open: `{}` ({}) speaks protocol {} revision {}",
-            self.name, welcome.runner, welcome.protocol, welcome.revision
+            "runner link open: `{name}` ({}) speaks protocol {} revision {}, {:?} session(s) a previous process left stopped",
+            w.runner, w.protocol, w.revision, w.inherited_sessions_stopped
         );
         {
             let mut state = self.state();

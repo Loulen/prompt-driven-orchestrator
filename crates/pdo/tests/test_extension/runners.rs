@@ -35,7 +35,13 @@
 //!   from a task of the daemon's tokio runtime, fed by a channel: its `send`
 //!   only wakes that task.
 //! - **`runner_transport`** (in the child): connects to the address
-//!   `--connect` names.
+//!   `--connect` names, and writes the inherited sessions the core declares
+//!   stopped (ADR-0133) where [`Runners::declared_inherited`] reads them.
+//! - **The Drain** (ADR-0133): [`Runners::terminate`] sends the Runner its
+//!   stop signal, [`Runners::drain`] asks it through `Host::drain_runner`;
+//!   `runner_draining` and `runner_drained` are recorded
+//!   ([`Runners::drains`], [`Runners::drained`]). [`Runners::relaunch`] asks
+//!   `Host::relaunch_node`.
 //! - **Slow or failing clones** (CORE-441): the Runner's `PATH` starts with a
 //!   `git` that, for a clone, waits then fails as [`Runners::clone_as`] (or
 //!   `PUT /ext/test/runners/clone {"delay_ms", "fail"}`) says, then runs the
@@ -53,7 +59,8 @@ use std::time::Duration;
 use pdo::extension_api::axum::routing::{get, post, put};
 use pdo::extension_api::axum::{Json, Router};
 use pdo::extension_api::{
-    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, Host, LinkDown,
+    Assignment, AssignmentRefusal, AssignmentRequest, DrainRefusal, DrainReport, DrainRequest,
+    FrameLink, FrameSink, Host, LinkDown, NodeRelaunch, RelaunchMechanism, RunnerDrain,
     RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal, SetAsideRequest,
 };
 
@@ -165,6 +172,8 @@ pub struct Runners {
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
     answer: Arc<Mutex<Answer>>,
+    drains: Arc<Mutex<Vec<(RunnerId, RunnerDrain)>>>,
+    drained: Arc<Mutex<Vec<(RunnerId, DrainReport)>>>,
 }
 
 impl Runners {
@@ -254,6 +263,74 @@ impl Runners {
         let host = self.host.lock().unwrap().clone().expect("the core's Host");
         let request = SetAsideRequest::new(run_id).with_turn_delay(turn_delay);
         host.set_aside_run(request).await
+    }
+
+    /// Send the Runner's process its stop signal (`SIGTERM`), as a service
+    /// stopping.
+    pub fn terminate(&self, runner: &str) {
+        if let Some(spawned) = self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
+            let pid = spawned.child.lock().unwrap().id();
+            let _ = Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status();
+        }
+    }
+
+    /// Whether the Runner's process this provider started still runs.
+    pub fn running(&self, runner: &str) -> bool {
+        self.spawned
+            .lock()
+            .unwrap()
+            .get(&RunnerId::new(runner))
+            .is_some_and(|s| matches!(s.child.lock().unwrap().try_wait(), Ok(None)))
+    }
+
+    /// Ask the core to drain `runner` (`Host::drain_runner`).
+    pub async fn drain(
+        &self,
+        runner: &str,
+        turn_delay: Duration,
+    ) -> Result<DrainReport, DrainRefusal> {
+        let host = self.host.lock().unwrap().clone().expect("the core's Host");
+        let request = DrainRequest::new(RunnerId::new(runner)).with_turn_delay(turn_delay);
+        host.drain_runner(request).await
+    }
+
+    /// Ask the core to relaunch a node lost with its Runner
+    /// (`Host::relaunch_node`).
+    pub async fn relaunch(
+        &self,
+        run_id: &str,
+        node_id: &str,
+    ) -> Result<RelaunchMechanism, SetAsideRefusal> {
+        let host = self.host.lock().unwrap().clone().expect("the core's Host");
+        host.relaunch_node(NodeRelaunch::new(
+            run_id,
+            node_id,
+            "its Runner restarted and stopped the previous sessions",
+        ))
+        .await
+    }
+
+    /// Every Drain the core told the provider of, in order.
+    pub fn drains(&self) -> Vec<(RunnerId, RunnerDrain)> {
+        self.drains.lock().unwrap().clone()
+    }
+
+    /// Every Runner the core told the provider is drained, in order.
+    pub fn drained(&self) -> Vec<(RunnerId, DrainReport)> {
+        self.drained.lock().unwrap().clone()
+    }
+
+    /// How many sessions of a previous process the Runner `runner` declared
+    /// stopped at its last link's opening (`RunnerModeArgs::inherited_sessions_stopped`).
+    pub fn declared_inherited(&self, runner: &str) -> Option<u32> {
+        let setup = self.setup.lock().unwrap().clone()?;
+        std::fs::read_to_string(setup.home.join(format!(".pdo-test-inherited-{runner}")))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
     }
 
     /// Kill every Runner this provider started.
@@ -431,6 +508,22 @@ impl RunnerProvider for Provider {
 
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
+    }
+
+    fn runner_draining(&self, runner: &RunnerId, drain: &RunnerDrain) {
+        self.0
+            .drains
+            .lock()
+            .unwrap()
+            .push((runner.clone(), drain.clone()));
+    }
+
+    fn runner_drained(&self, runner: &RunnerId, report: &DrainReport) {
+        self.0
+            .drained
+            .lock()
+            .unwrap()
+            .push((runner.clone(), report.clone()));
     }
 }
 
@@ -668,6 +761,17 @@ pub(super) fn transport(
     inbound: Arc<dyn FrameSink>,
 ) -> Option<Box<dyn FrameLink>> {
     let addr = args.value("connect")?;
+    // What it declares at its opening (ADR-0133), where the test reads it.
+    if let (Some(home), Some(name)) = (std::env::var_os("HOME"), args.value("name")) {
+        let declared = args
+            .inherited_sessions_stopped()
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        let _ = std::fs::write(
+            PathBuf::from(home).join(format!(".pdo-test-inherited-{name}")),
+            declared,
+        );
+    }
     let stream = TcpStream::connect(addr).ok()?;
     TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)))
         .ok()

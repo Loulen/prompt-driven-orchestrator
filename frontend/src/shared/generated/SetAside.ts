@@ -42,4 +42,9 @@ refusal?: string,
  * next; set on the way out (`GET /runs`, `GET /runs/{id}`), while
  * `waiting` only.
  */
-queue_rank?: number, };
+queue_rank?: number, 
+/**
+ * The nodes cut at work by the Drain of its Runner (ADR-0133): their
+ * sessions resume at once, told their last command may have been cut.
+ */
+cut?: Array<string>, };

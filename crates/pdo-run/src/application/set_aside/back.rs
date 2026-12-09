@@ -12,7 +12,7 @@ use crate::application::events::{append_event, load_events};
 use crate::application::paths::effective_repo_root;
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
-use crate::domain::set_aside::resumed_message;
+use crate::domain::set_aside::{cut_message, resumed_message};
 use crate::domain::state::RunState;
 use crate::Runs;
 
@@ -67,8 +67,9 @@ impl Runs {
     /// Resume the session of the node set aside on the Runner `to`: its
     /// sub-worktree and Point de reprise, its conversation sent, then the
     /// session resumed by its identity with what it reads first (the answer
-    /// kept for it). A node that cannot is interrupted, for a person to
-    /// relaunch it. Whether it resumed.
+    /// kept for it; for a node `cut` at work by a Drain, that its last
+    /// command may have been cut). A node that cannot is interrupted, for a
+    /// person to relaunch it. Whether it resumed.
     pub(super) async fn resume_node(
         &self,
         state: &RunState,
@@ -76,6 +77,7 @@ impl Runs {
         iter: i64,
         from: Option<&str>,
         to: &str,
+        cut: bool,
     ) -> bool {
         let run_id = state.run_id.as_str();
         let Ok(events) = load_events(self, run_id).await else {
@@ -93,7 +95,10 @@ impl Runs {
         let failure = match super::queue::bring_back(self, &events, &fresh, node_id, iter).await {
             Err(why) => Some(why),
             Ok(()) => {
-                let message = resumed_message(from, to, answer.as_deref());
+                let message = match cut {
+                    true => cut_message(from, to),
+                    false => resumed_message(from, to, answer.as_deref()),
+                };
                 let repo = effective_repo_root(self, &fresh);
                 let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
                 let outcome = crate::application::node::reattach::reattach_node_session(
@@ -110,7 +115,9 @@ impl Runs {
                 .await;
                 match outcome {
                     pdo_session::domain::pane::ReattachOutcome::Resumed => {
-                        if answer.is_none() {
+                        // A node cut at work carries on; one that waited
+                        // still waits without an answer.
+                        if answer.is_none() && !cut {
                             self.waits_again(&fresh, node_id, iter).await;
                         }
                         None

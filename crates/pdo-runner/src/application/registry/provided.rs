@@ -144,6 +144,10 @@ pub trait ProvidedRunner: Runner {
     fn delete_resume_points(&self, _run_id: &str, _daemon_root: &Path) -> anyhow::Result<usize> {
         Ok(0)
     }
+
+    /// Tell the Runner it is drained (ADR-0133): one that drains on its stop
+    /// signal stops. Nothing on a link that does not carry it.
+    fn tell_drained(&self) {}
 }
 
 /// Why a provided Runner did not take a Run at its creation (its clone

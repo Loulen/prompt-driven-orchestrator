@@ -1498,6 +1498,47 @@ the daemon reads it back as it was.
   longer set aside. `Embedded` or `Refused` refuses the Reprise:
   the Run stays set aside, `set_aside.refusal` says why.
 
+### A Runner drained (ADR-0133)
+
+A Runner you retire (an update, a smaller cluster, a Spot notice) **drains**: it takes no new Run
+and its Runs leave it without anyone's gesture. Each of its Runs is set aside as above, a node at
+work given a delay to end its turn. A node still at work at the deadline is **cut**: its session
+stops, its Run is set aside (`set_aside.cut` names the node) and resumed at once by a new
+Affectation (`previous_runner` names the Runner that drains), without waiting for an answer; its
+session reads first that its last command may have been cut, and carries on. A Run between two
+nodes (its node ended its work during the Drain) moves the same way: the Point de reprise of the
+last node done carries that work, and its next node launches on the new Runner. While a Runner
+drains, nothing launches there, and an Affectation you answer with it is overruled: the core tells
+you to `forget` the Run and it waits for another Runner.
+
+- **Two triggers.** The Runner's own stop signal: `pdo runner` catches `SIGTERM`, announces the
+  Drain to the daemon (`--drain-turn-ms`, 60 000 by default, the delay for a node at work), refuses
+  every new launch, and stops once the daemon says it is drained, or after the delay plus
+  `--drain-grace-ms` (30 000), or at once without a link. No Run is placed on it until you declare
+  it lost. Or you: **`Host::drain_runner(DrainRequest) -> DrainingRunner`**,
+  `DrainRequest::new(runner).with_turn_delay(delay)` (`DRAIN_TURN_DELAY`, 60 s, by default; at most
+  `SET_ASIDE_MAX_TURN_DELAY`). It answers a `DrainReport` once every Run left: `set_aside`, `cut`,
+  `moved` (between two nodes), `ended`, and `stayed` with each refusal (a node that cannot resume its conversation keeps its Run
+  there). The Runner stays up; whether it takes Runs again is your decision (answer `assign` with
+  it).
+- **What you hear.** `RunnerProvider::runner_draining(runner, RunnerDrain { cause, deadline, runs })`
+  before any Run leaves (`DrainCause::Signal` or `DrainCause::Asked`), then
+  `RunnerProvider::runner_drained(runner, DrainReport)`. Both do nothing by default.
+- **The sessions a previous process left.** A `pdo runner` that starts first stops every session a
+  previous process left on its root (a process killed by `SIGKILL` leaves its tmux server running),
+  then asks your `runner_transport`, whose `RunnerModeArgs::inherited_sessions_stopped()` says how
+  many, zero included: declare it at your link's opening. A new process that declares it proves the
+  loss of the previous one (its agents no longer write); `None` (a session that could not be
+  stopped, or a `pdo runner` older than this seam) proves nothing. Its `Welcome` carries the same count.
+- **Relaunch a node you proved lost.** `Host::relaunch_node(NodeRelaunch::new(run_id, node_id,
+  reason)) -> NodeRelaunching` is « Relaunch node » without a person: the Run moves to the Runner a
+  new Affectation names (`relaunch_of`), the node resumes its conversation from its Point de reprise
+  (`RelaunchMechanism::Resumed`) or restarts (`Restarted`). The journal records your `reason`
+  (`node_relaunch_asked`). Only a node its Runner's loss interrupted: refused with a
+  `SetAsideRefusal` whose code is `node_not_interrupted` (a node at work, or one a person stopped),
+  `node_not_found` or `relaunch_refused`. The core never calls it itself (ADR-0049): counting
+  relaunches, and deciding that a silence is no proof, are yours.
+
 ## The credentials of a git operation of the daemon
 
 The daemon reaches a remote itself for four gestures, each for an Actor. `git_env` receives a

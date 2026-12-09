@@ -80,7 +80,8 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::RunResumeWaits
             | EventKind::RunResuming
             | EventKind::RunResumeRefused
-            | EventKind::RunResumeDone => set_aside::apply(&mut state, event),
+            | EventKind::RunResumeDone
+            | EventKind::NodeRelaunchAsked => set_aside::apply(&mut state, event),
 
             EventKind::NodeWaiting
             | EventKind::NodeStarted

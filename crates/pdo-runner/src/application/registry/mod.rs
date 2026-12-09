@@ -10,6 +10,7 @@
 //! embedded Runner.
 
 mod disk;
+mod drain;
 mod placed;
 mod provided;
 mod queue;
@@ -41,6 +42,10 @@ pub struct RunnerRegistry {
     connector: Option<Arc<dyn RunnerConnector>>,
     provided: Mutex<HashMap<RunnerId, Arc<dyn ProvidedRunner>>>,
     assignments: Mutex<HashMap<String, RunnerId>>,
+    /// The Runners that drain (ADR-0133): no Run is placed there. `true`
+    /// while it lasts for ever (a Drain on the Runner's stop signal: until it
+    /// is lost), `false` until the Drain ends.
+    draining: Mutex<HashMap<RunnerId, bool>>,
 }
 
 impl RunnerRegistry {
@@ -62,6 +67,7 @@ impl RunnerRegistry {
             connector,
             provided: Mutex::default(),
             assignments: Mutex::default(),
+            draining: Mutex::default(),
         })
     }
 
@@ -121,6 +127,15 @@ impl RunnerRegistry {
                 );
                 overruled(&id);
                 None
+            }
+            Assignment::Runner(id) if self.is_draining(&id) => {
+                warn!(
+                    "run {}: Runner `{id}` drains: the Run waits for another one",
+                    request.run_id
+                );
+                overruled(&id);
+                self.record(&request.run_id, None);
+                return Placed::Waits;
             }
             Assignment::Runner(id) => {
                 let provided = self.fresh(&id);
@@ -246,6 +261,7 @@ impl RunnerRegistry {
     /// fail at once, naming the loss), and a later Affectation to the same
     /// name reaches it afresh.
     pub fn mark_lost(&self, runner: &RunnerId, detail: &str) {
+        self.draining_map().remove(runner);
         if let Some(lost) = self.provided(runner) {
             lost.mark_lost(detail);
         }

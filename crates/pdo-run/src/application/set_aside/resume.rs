@@ -29,6 +29,9 @@ pub enum ResumeCause {
     Resume,
     /// A message to its Pipeline Manager, or a launch in the Run.
     Manager,
+    /// The Drain of its Runner cut a node at work (ADR-0133): it resumes at
+    /// once elsewhere, without waiting for an answer.
+    Drain,
 }
 
 impl ResumeCause {
@@ -39,6 +42,7 @@ impl ResumeCause {
             }
             ResumeCause::Resume => serde_json::json!({ "source": "resume" }),
             ResumeCause::Manager => serde_json::json!({ "source": "manager" }),
+            ResumeCause::Drain => serde_json::json!({ "source": "drain" }),
         }
     }
 }
@@ -275,6 +279,7 @@ impl Runs {
             if !self.still_live(run_id).await {
                 return;
             }
+            let cut = aside.cut.contains(node_id);
             if self
                 .resume_node(
                     &state,
@@ -282,6 +287,7 @@ impl Runs {
                     node.iter,
                     aside.runner_name.as_deref(),
                     &to,
+                    cut,
                 )
                 .await
             {
@@ -309,6 +315,10 @@ impl Runs {
             "run {run_id}: resumed on Runner `{to}` ({} node(s))",
             resumed.len()
         );
+        // Its nodes held back while it was set aside (between two nodes, or
+        // waiting for a session slot) launch now, here, out of its turn.
+        drop(_turn);
+        crate::application::scheduler::advance::advance_run(self, run_id).await;
     }
 
     async fn still_live(&self, run_id: &str) -> bool {

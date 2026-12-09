@@ -57,6 +57,26 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   stable code; `AssignmentRequest::previous_runner` names the Runner a Reprise comes from;
   `RunnerProvider::forget` is also called when a Run is set aside. See
   `docs/reference/extension-api.md`, "A Run set aside".
+- Provided Runners: a Runner can be **drained**. It takes no new Run; each of its Runs is set aside,
+  a node at work given a delay to end its turn (60 s on the Runner's stop signal), then cut, set
+  aside and resumed at once on another Runner, the agent told that its last command may have been
+  cut. A Run between two nodes moves too, its next node launched on the other Runner from the work
+  of the last one. `pdo runner` drains on `SIGTERM`: it announces the Drain to the daemon, refuses every new
+  launch and stops once drained (`--drain-turn-ms`, `--drain-grace-ms`; at once without a link or
+  with a daemon that drains nothing).
+- Provided Runners: a `pdo runner` that starts first stops the sessions a previous process left on
+  its root (tmux servers of a process killed without stopping), and declares how many at its link's
+  opening, zero included (nothing declared when one could not be stopped).
+- Runner contract: protocol revision 3 adds `FromRunner::Draining`, `ToRunner::Drained` and
+  `Welcome::inherited_sessions_stopped`. A Runner or a daemon of revision 2 keeps working without
+  the Drain. New event `node_relaunch_asked`; a Run set aside gains `set_aside.cut`.
+- Extension API (minor, compatible): `Host::drain_runner(DrainRequest)` drains a Runner and answers
+  a `DrainReport`; `RunnerProvider::runner_draining` and `RunnerProvider::runner_drained` tell the
+  provider a Runner drains (on its stop signal or asked, with the deadline) and is drained;
+  `RunnerModeArgs::inherited_sessions_stopped` gives the extension's transport the sessions a
+  previous process left, stopped, to declare at its opening; `Host::relaunch_node(NodeRelaunch)`
+  relaunches a node its Runner's loss interrupted, for a loss the provider proved (the core never
+  calls it itself). See `docs/reference/extension-api.md`, "A Runner drained".
 
 ## 2.125.1
 

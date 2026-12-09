@@ -219,6 +219,12 @@ pub enum EventKind {
     /// Clears `set_aside`, projects `last_resume`. Wire form:
     /// `"run_resume_done"`.
     RunResumeDone,
+    /// A Runner provider asked to relaunch a node interrupted with its
+    /// Runner, for a loss it proved (ADR-0133, `Host::relaunch_node`; the
+    /// core never asks it itself). Informational: the relaunch's own events
+    /// follow. Payload: `reason` (the provider's words). Wire form:
+    /// `"node_relaunch_asked"`.
+    NodeRelaunchAsked,
     /// Informational (#410): a sandboxed Run's image is being prepared (pull/build)
     /// at the head of the detached prep task, before the first session spawns. Emitted
     /// only on the create path and only when the resolved mode is `full`/`minimal` (the

@@ -31,37 +31,33 @@ pub trait Host: Send + Sync {
     /// winning with its reason. An extension that panics refuses.
     fn authorize(&self, actor: &Actor, operation: &crate::Operation) -> Authorization;
 
-    /// Broadcast `event` on `/ws` and to the other extensions' `on_event`,
-    /// wrapped in the envelope of [`ExtensionEvent::to_event`]. Never waits
-    /// for an extension. An event [guarded](ExtensionEvent::guarded_by) by a
-    /// read reaches only the `/ws` connections whose Actor may run that read
-    /// (API 0.11), and never carries its guard.
+    /// Broadcast `event` on `/ws` and to the other extensions' `on_event`, wrapped in the envelope
+    /// of [`ExtensionEvent::to_event`]. Never waits for an extension. An event
+    /// [guarded](ExtensionEvent::guarded_by) by a read reaches only the `/ws` connections whose
+    /// Actor may run that read (API 0.11), and never carries its guard.
     fn publish(&self, event: ExtensionEvent);
 
-    /// Tell the core that an authorized mutation succeeded: `applied` is
-    /// broadcast as the other mutations' `OperationApplied` (on `/ws` and to
-    /// every extension's `on_event`). Never waits for an extension.
+    /// Tell the core that an authorized mutation succeeded: `applied` is broadcast as the other
+    /// mutations' `OperationApplied` (on `/ws` and to every extension's `on_event`). Never waits
+    /// for an extension.
     fn applied(&self, applied: OperationApplied);
 
     /// The attributes the **other** extensions stamp on `entity`, which
     /// `actor` just created, each key prefixed with its extension's id
-    /// (`<id>/<key>`). The extension stores them and returns them with the
-    /// entity; the core keeps none of them. A panicking extension stamps
-    /// nothing.
+    /// (`<id>/<key>`). The extension stores them and returns them with the entity; the core keeps
+    /// none of them. A panicking extension stamps nothing.
     fn on_create(&self, actor: &Actor, entity: &EntityRef) -> Attributes;
 
     /// How `actor` shows to a person: the first
-    /// [`Extension::display_name`](crate::Extension::display_name) that knows
-    /// it, the calling extension's included. `None` when none does (and by
-    /// default): show the Actor as you would without. Never call it from your
-    /// own `display_name`: the Host calls it back, without end.
+    /// [`Extension::display_name`](crate::Extension::display_name) that knows it, the calling
+    /// extension's included. `None` when none does (and by default): show the Actor as you would
+    /// without. Never call it from your own `display_name`: the Host calls it back, without end.
     fn display_name(&self, _actor: &Actor) -> Option<ActorDisplay> {
         None
     }
 
-    /// The catalogue of the Ressources: the core's, then those each
-    /// registered extension declares in its [`Manifest`](crate::Manifest), in
-    /// registration order. By default, the core's alone.
+    /// The catalogue of the Ressources: the core's, then those each registered extension declares
+    /// in its [`Manifest`](crate::Manifest), in registration order. By default, the core's alone.
     fn catalogue(&self) -> Vec<Resource> {
         crate::core_resources()
     }
@@ -72,31 +68,28 @@ pub trait Host: Send + Sync {
     /// the calling extension's included), the same attributes stamped before its first Node.
     /// Answers the new Run's id, or the refusal `POST /runs` would have answered.
     ///
-    /// The Run is a root Run (no node session), created by `actor`
-    /// (`created_by`). Never call it from a hook of the creation it starts
-    /// (`authorize`, `validate_create`, `on_create*`): those are asked again,
-    /// without end. By default (and with the [`NeutralHost`]), `503`: no Run
-    /// is created.
+    /// The Run is a root Run (no node session), created by `actor` (`created_by`). Never call it
+    /// from a hook of the creation it starts (`authorize`, `validate_create`, `on_create*`): those
+    /// are asked again, without end. By default (and with the [`NeutralHost`]), `503`: no Run is
+    /// created.
     fn create_run(&self, _actor: &Actor, _run: NewRun) -> RunCreation {
         Box::pin(std::future::ready(Err(RunNotCreated::unavailable(
             "this host cannot create a Run",
         ))))
     }
 
-    /// The name of the Projet `project_id` (API 0.11), as a person reads it
-    /// (`P1`), or `None` for an id the core does not know (and by default):
-    /// show the id then. Synchronous and quick, so an extension may call it
-    /// from its own `authorize` to name the Projet in a refusal's reason. It
-    /// follows a renaming as soon as the Projet's `project_changed` is
-    /// announced.
+    /// The name of the Projet `project_id` (API 0.11), as a person reads it (`P1`), or `None` for
+    /// an id the core does not know (and by default): show the id then. Synchronous and quick, so
+    /// an extension may call it from its own `authorize` to name the Projet in a refusal's reason.
+    /// It follows a renaming as soon as the Projet's `project_changed` is announced.
     fn project_name(&self, _project_id: &str) -> Option<String> {
         None
     }
 
-    /// The Projet the Run `run_id` was launched in (API 0.36, ADR-0087 of the
-    /// core): the `project_id` `GET /runs/{id}` shows. `None` for a Run the
-    /// core does not know (or forgot), a Run launched in no Projet, and by
-    /// default. Synchronous and quick: an extension may call it from its own
+    /// The Projet the Run `run_id` was launched in (API 0.36, ADR-0087 of the core): the
+    /// `project_id` `GET /runs/{id}` shows. `None` for a Run the core does not know (or forgot), a
+    /// Run launched in no Projet, and by default. Synchronous and quick: an extension may call it
+    /// from its own
     /// `authorize`, to place an Operation on a Run in the Run's Projet rather
     /// than in the one a client names.
     fn run_project(&self, _run_id: &str) -> Option<String> {
@@ -127,30 +120,27 @@ pub trait Host: Send + Sync {
         Box::pin(std::future::ready(None))
     }
 
-    /// The **État de fusion** of the Run `run_id`: for each repository where
-    /// it has commits since its fork point, whether its source branch holds
-    /// them (by ancestry, else by patch equivalence after a squash or a
-    /// rebase) and their **Date de fusion**; « no deliverable » for a Run
-    /// without commit (or without repository), « unreadable » (never « not
-    /// merged ») where git cannot tell; and whether the Run is archived, its
-    /// head then the last one its event log knows.
+    /// The **État de fusion** of the Run `run_id`: for each repository where it has commits since
+    /// its fork point, whether its source branch holds them (by ancestry, else by patch equivalence
+    /// after a squash or a rebase) and their **Date de fusion**; « no deliverable » for a Run
+    /// without commit (or without repository), « unreadable » (never « not merged ») where git
+    /// cannot tell; and whether the Run is archived, its head then the last one its event log
+    /// knows.
     ///
-    /// Read in git at each call: costly, await it from a route or a task, never
-    /// a hook. It asks no Actor: hiding a Run from who may not read it is the
-    /// caller's job. `None` for a Run the core does not know, and by default.
+    /// Read in git at each call: costly, await it from a route or a task, never a hook. It asks no
+    /// Actor: hiding a Run from who may not read it is the caller's job. `None` for a Run the core
+    /// does not know, and by default.
     fn run_merge_state(&self, _run_id: &str) -> RunMergeStateRead {
         Box::pin(std::future::ready(None))
     }
 
-    /// How people name the Run `run_id` and its Nodes (API 0.37): its display
-    /// name (its `name`, else its Pipeline's name) and, by Node id, the name
-    /// its pipeline gives each Node that has one, as `GET /runs/{id}` reads
-    /// them. An archived Run is named too (since 0.48), though `GET /runs` no
-    /// longer lists it. `None` only for a Run the core does not know, a
-    /// forgotten Run, and by default: show the ids then. Synchronous and
-    /// quick, from memory: a renaming is answered before its `run_renamed` is
-    /// announced. It asks no Actor: hiding a Run's name from who may not read
-    /// it (`run` × `read`) is the caller's job.
+    /// How people name the Run `run_id` and its Nodes (API 0.37): its display name (its `name`,
+    /// else its Pipeline's name) and, by Node id, the name its pipeline gives each Node that has
+    /// one, as `GET /runs/{id}` reads them. An archived Run is named too (since 0.48), though `GET
+    /// /runs` no longer lists it. `None` only for a Run the core does not know, a forgotten Run,
+    /// and by default: show the ids then. Synchronous and quick, from memory: a renaming is
+    /// answered before its `run_renamed` is announced. It asks no Actor: hiding a Run's name from
+    /// who may not read it (`run` × `read`) is the caller's job.
     fn run_names(&self, _run_id: &str) -> Option<RunNames> {
         None
     }
@@ -166,11 +156,10 @@ pub trait Host: Send + Sync {
         crate::run_history::no_history()
     }
 
-    /// Every event of the Run `run_id`, in append order, in the frozen
-    /// shape `/ws` carries ([`RunEvent`](crate::RunEvent)): its `kind` is the
-    /// wire name, and the Actor of a gesture is in its `payload.actor`
-    /// ([`RunEvent::actor`](crate::RunEvent::actor)). `404` for a Run the core
-    /// does not know and for one `actor` may not read. By default, `503`.
+    /// Every event of the Run `run_id`, in append order, in the frozen shape `/ws` carries
+    /// ([`RunEvent`](crate::RunEvent)): its `kind` is the wire name, and the Actor of a gesture is
+    /// in its `payload.actor` ([`RunEvent::actor`](crate::RunEvent::actor)). `404` for a Run the
+    /// core does not know and for one `actor` may not read. By default, `503`.
     fn run_events(&self, _actor: &Actor, _run_id: &str) -> RunEventsRead {
         crate::run_history::no_history()
     }
@@ -178,12 +167,11 @@ pub trait Host: Send + Sync {
     /// The Messages de pilotage of each attempt of an agent Node of the Run
     /// `run_id`, one [`NodeSteering`](crate::NodeSteering) per
     /// `NodeStarted`, in start order (a script Node has none, a re-attach that
-    /// resumes the same session is one): read from the harness's transcript
-    /// as Stats › Performance reads them. An attempt
-    /// whose harness has no steering source, or whose transcript cannot be
-    /// read, says so (`messages: None` and the reason), never `0`. `404` for
-    /// a Run the core does not know and for one `actor` may not read. Reads
-    /// the transcripts on disk: await it from a route or a task. By default,
+    /// resumes the same session is one): read from the harness's transcript as Stats › Performance
+    /// reads them. An attempt whose harness has no steering source, or whose transcript cannot be
+    /// read, says so (`messages: None` and the reason), never `0`. `404` for a Run the core does
+    /// not know and for one `actor` may not read. Reads the transcripts on disk: await it from a
+    /// route or a task. By default,
     /// `503`.
     fn run_steering(&self, _actor: &Actor, _run_id: &str) -> RunSteeringRead {
         crate::run_history::no_history()
@@ -240,9 +228,8 @@ pub trait Host: Send + Sync {
         crate::hosted::no_hosted_session()
     }
 
-    /// The Session hébergée the calling extension opened under `key` (API
-    /// 0.19), ended ones included; `None` for a key it never gave, and by
-    /// default. Synchronous and quick.
+    /// The Session hébergée the calling extension opened under `key` (API 0.19), ended ones
+    /// included; `None` for a key it never gave, and by default. Synchronous and quick.
     fn hosted_session(&self, _key: &str) -> Option<HostedSession> {
         None
     }
@@ -253,25 +240,22 @@ pub trait Host: Send + Sync {
         Vec::new()
     }
 
-    /// Terminate the Session hébergée `key` of the calling extension on
-    /// behalf of `actor` (API 0.19): the Operation `session` × `terminate`
-    /// (on the session, in its Projet) is asked first, then its process is
-    /// killed and it ends (`terminated`). Its record stays. An ended session
-    /// is answered as it is; `404` for a key it never gave. By default,
+    /// Terminate the Session hébergée `key` of the calling extension on behalf of `actor` (API
+    /// 0.19): the Operation `session` × `terminate` (on the session, in its Projet) is asked first,
+    /// then its process is killed and it ends (`terminated`). Its record stays. An ended session is
+    /// answered as it is; `404` for a key it never gave. By default,
     /// `503`.
     fn terminate_session(&self, _actor: &Actor, _key: &str) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
 
-    /// Relaunch the ended Session hébergée `key` of the calling extension on
-    /// behalf of `actor` (API 0.19), who becomes who started it: the
-    /// Operation `session` × `relaunch` first, then the Cap (a full Cap
-    /// refuses at once, `409`), then the Contribution au lancement asked
-    /// anew. An agent resumes its conversation when its harness re-enters one
-    /// by the identity pinned at its launch and its harness did not change;
-    /// otherwise it starts a new one, reading the extensions' text and its
-    /// initial prompt. A shell starts anew. It runs on its configuration as
-    /// it now stands ([`Host::configure_session`]); its Artefacts live stay.
+    /// Relaunch the ended Session hébergée `key` of the calling extension on behalf of `actor` (API
+    /// 0.19), who becomes who started it: the Operation `session` × `relaunch` first, then the Cap
+    /// (a full Cap refuses at once, `409`), then the Contribution au lancement asked anew. An agent
+    /// resumes its conversation when its harness re-enters one by the identity pinned at its launch
+    /// and its harness did not change; otherwise it starts a new one, reading the extensions' text
+    /// and its initial prompt. A shell starts anew. It runs on its configuration as it now stands
+    /// ([`Host::configure_session`]); its Artefacts live stay.
     ///
     /// Answers the session, `running`; `409` for a session that is not
     /// `ended`, `404` for a key it never gave. By default, `503`.
@@ -300,10 +284,9 @@ pub trait Host: Send + Sync {
     /// extension on behalf of `actor` (API 0.19): the Operation `session` ×
     /// `zoom` first. `zoom` is in percent, from
     /// [`MIN_TERMINAL_ZOOM`](crate::MIN_TERMINAL_ZOOM) to
-    /// [`MAX_TERMINAL_ZOOM`](crate::MAX_TERMINAL_ZOOM); it is recorded,
-    /// published at once and applies to its terminal on every Poste, live or
-    /// ended, agent or shell. Answers the session with its new zoom; `400`
-    /// for a zoom out of that range, `404` for a key it never gave. By
+    /// [`MAX_TERMINAL_ZOOM`](crate::MAX_TERMINAL_ZOOM); it is recorded, published at once and
+    /// applies to its terminal on every Poste, live or ended, agent or shell. Answers the session
+    /// with its new zoom; `400` for a zoom out of that range, `404` for a key it never gave. By
     /// default, `503`.
     fn zoom_session(&self, _actor: &Actor, _key: &str, _zoom: u16) -> HostedGesture {
         crate::hosted::no_hosted_session()
@@ -312,18 +295,17 @@ pub trait Host: Send + Sync {
     /// Lay `text` in the input of the live Session hébergée `key` of the
     /// calling extension on behalf of `actor` (API 0.19), as a paste,
     /// **without** submitting it: it waits for a person to complete it and
-    /// press Enter. The Operation `session` × `type` first. Answers the
-    /// session; `400` for an empty text, `409` for a session that is not
-    /// running, `404` for a key it never gave. By default, `503`.
+    /// press Enter. The Operation `session` × `type` first. Answers the session; `400` for an empty
+    /// text, `409` for a session that is not running, `404` for a key it never gave. By default,
+    /// `503`.
     fn type_in_session(&self, _actor: &Actor, _key: &str, _text: &str) -> HostedGesture {
         crate::hosted::no_hosted_session()
     }
 
-    /// Forget the ended Session hébergée `key` of the calling extension on
-    /// behalf of `actor` (API 0.19): the Operation `session` × `forget`
-    /// first, then its record and its state folder (its Artefacts live
-    /// included) are erased, and its key is free again. Answers the session
-    /// as it was last recorded; `409` for a session that is not `ended`,
+    /// Forget the ended Session hébergée `key` of the calling extension on behalf of `actor` (API
+    /// 0.19): the Operation `session` × `forget` first, then its record and its state folder (its
+    /// Artefacts live included) are erased, and its key is free again. Answers the session as it
+    /// was last recorded; `409` for a session that is not `ended`,
     /// `404` for a key it never gave. By default, `503`.
     fn forget_session(&self, _actor: &Actor, _key: &str) -> HostedGesture {
         crate::hosted::no_hosted_session()
@@ -337,11 +319,10 @@ pub trait Host: Send + Sync {
         Err(HostedRefusal::unavailable(crate::hosted::NO_HOSTED_SESSION))
     }
 
-    /// The content of the Artefact live `path` (as
-    /// [`Host::live_artifacts`] names it) of the Session hébergée `key` of
-    /// the calling extension (API 0.19). `404` for a key it never gave or a
-    /// file that is not there, `400` for a path that leaves `PDO_LIVE_DIR`.
-    /// By default, `503`. Synchronous.
+    /// The content of the Artefact live `path` (as [`Host::live_artifacts`] names it) of the
+    /// Session hébergée `key` of the calling extension (API 0.19). `404` for a key it never gave or
+    /// a file that is not there, `400` for a path that leaves `PDO_LIVE_DIR`. By default, `503`.
+    /// Synchronous.
     fn live_artifact(&self, _key: &str, _path: &str) -> Result<Vec<u8>, HostedRefusal> {
         Err(HostedRefusal::unavailable(crate::hosted::NO_HOSTED_SESSION))
     }
@@ -394,6 +375,20 @@ pub trait Host: Send + Sync {
     /// Resume or a message to its Manager resumes it. Await it from a task. Refused by default.
     fn set_aside_run(&self, _request: crate::SetAsideRequest) -> crate::SettingAside {
         crate::set_aside::not_set_aside()
+    }
+
+    /// Drain one of its Runners (ADR-0133, [`crate::DrainRequest`]): no new Run there, each Run
+    /// set aside, a node at work cut after `turn_delay` and resumed elsewhere at once. Answers the
+    /// [`crate::DrainReport`]; the Runner stays up. Await it from a task. Refused by default.
+    fn drain_runner(&self, _request: crate::DrainRequest) -> crate::DrainingRunner {
+        crate::drain::not_drained()
+    }
+
+    /// Relaunch a node lost with its Runner, for a loss the provider proved (ADR-0133,
+    /// [`crate::NodeRelaunch`]): its conversation resumes elsewhere, else it restarts. The core
+    /// never calls it itself (ADR-0049). Refused by default.
+    fn relaunch_node(&self, _request: crate::NodeRelaunch) -> crate::NodeRelaunching {
+        crate::drain::not_relaunched()
     }
 }
 

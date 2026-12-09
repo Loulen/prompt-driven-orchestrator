@@ -8,7 +8,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
 use pdo_extension_api::{
-    RunnerId, RunnerProvider, SetAsideRefusal, SetAsideRequest, SettingAside, SET_ASIDE_FAILED,
+    DrainRefusal, DrainRequest, DrainingRunner, NodeRelaunch, NodeRelaunching, RunnerId,
+    RunnerProvider, SetAsideRefusal, SetAsideRequest, SettingAside, RELAUNCH_REFUSED,
+    SET_ASIDE_FAILED,
 };
 
 use super::Extensions;
@@ -25,6 +27,32 @@ pub trait RunnerSignals: Send + Sync {
         let _ = request;
         not_wired()
     }
+    /// Drain a provided Runner (ADR-0133). Refused by default.
+    fn drain(&self, request: DrainRequest) -> DrainingRunner {
+        let _ = request;
+        not_wired_drain()
+    }
+    /// Relaunch a node interrupted with its Runner (ADR-0133). Refused by
+    /// default.
+    fn relaunch(&self, request: NodeRelaunch) -> NodeRelaunching {
+        let _ = request;
+        not_wired_relaunch()
+    }
+}
+
+/// The refusal of a Drain before the daemon wired its Runs.
+pub(super) fn not_wired_drain() -> DrainingRunner {
+    Box::pin(std::future::ready(Err(DrainRefusal::new(
+        "the daemon is starting or stopping: no Runner is drained",
+    ))))
+}
+
+/// The refusal of a relaunch before the daemon wired its Runs.
+pub(super) fn not_wired_relaunch() -> NodeRelaunching {
+    Box::pin(std::future::ready(Err(SetAsideRefusal::new(
+        RELAUNCH_REFUSED,
+        "the daemon is starting or stopping: no node is relaunched",
+    ))))
 }
 
 /// The refusal of a Mise de côté before the daemon wired its Runs.

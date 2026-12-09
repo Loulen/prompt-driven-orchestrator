@@ -65,6 +65,10 @@ pub enum ToRunner {
     TerminalClose { stream: StreamId },
     /// The answer to a [`FromRunner::TranscriptDelta`] (revision 1).
     TranscriptLength(super::TranscriptLength),
+    /// The Runner is drained (ADR-0133): every Run left it, or stays. A
+    /// Runner draining on its stop signal stops; any other ignores it.
+    /// Revision 3.
+    Drained,
 }
 
 /// What a Runner sends the daemon.
@@ -87,6 +91,11 @@ pub enum FromRunner {
     TerminalClosed { stream: StreamId },
     /// What a live Tentative's transcript gained (best-effort, revision 1).
     TranscriptDelta(super::TranscriptDelta),
+    /// The Runner got its stop signal (ADR-0133): it takes no new launch,
+    /// and waits for its Runs to be set aside, a node at work given
+    /// `turn_delay_ms` to end its turn, until [`ToRunner::Drained`].
+    /// Revision 3.
+    Draining { turn_delay_ms: u64 },
 }
 
 /// A request's outcome.

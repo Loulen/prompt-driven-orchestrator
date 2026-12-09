@@ -9,8 +9,10 @@
 //! resume go ahead of the new Runs ([`queue`]).
 
 mod back;
+mod drain;
 mod gesture;
 mod queue;
+mod relaunch;
 pub mod resume;
 
 pub use queue::{resume_ranks, resumes_in_order};
@@ -31,7 +33,9 @@ use crate::application::node::launch::{
 };
 use crate::domain::event::{Event, EventKind};
 use crate::domain::recovery::Conversation;
-use crate::domain::set_aside::{check, live_nodes, no_conversation, LiveNode};
+use crate::domain::set_aside::{
+    check_with, live_nodes, no_conversation, AsideNode, Asking, LiveNode,
+};
 use crate::domain::{projection, state::RunState};
 use crate::Runs;
 
@@ -53,6 +57,8 @@ pub fn turn_of(run_id: &str) -> Arc<tokio::sync::Mutex<()>> {
 pub struct SetAsideDone {
     pub nodes: Vec<String>,
     pub runner_name: Option<String>,
+    /// The nodes cut at work at the deadline of a Drain (ADR-0133).
+    pub cut: Vec<String>,
 }
 
 impl Runs {
@@ -63,23 +69,42 @@ impl Runs {
         self: &Arc<Self>,
         request: &SetAsideRequest,
     ) -> Result<SetAsideDone, SetAsideRefusal> {
+        self.set_aside_with(request, false).await
+    }
+
+    /// [`Self::set_aside`]; `cutting` (a Drain, ADR-0133): a node still at
+    /// work when the delay runs out is cut and set aside with the others.
+    pub(crate) async fn set_aside_with(
+        self: &Arc<Self>,
+        request: &SetAsideRequest,
+        cutting: bool,
+    ) -> Result<SetAsideDone, SetAsideRefusal> {
         let run_id = request.run_id.as_str();
         let deadline = request
             .turn_delay
             .map(|delay| Instant::now() + delay.min(SET_ASIDE_MAX_TURN_DELAY));
+        let mut cut = false;
+        let asking = |cut: bool| match (cutting, cut) {
+            (false, _) => Asking::Person,
+            (true, false) => Asking::Drain,
+            (true, true) => Asking::DrainCutting,
+        };
         let (events, run_state, nodes) = loop {
             let (events, run_state) = self.projected_for_set_aside(run_id).await?;
             let live = self.live_nodes_of(&events, &run_state);
-            match check(
+            match check_with(
                 &run_state,
                 self.runners().runner_of(run_id).is_some(),
                 &live,
+                asking(cut),
             ) {
                 Ok(nodes) => break (events, run_state, nodes),
                 Err(refusal) if refusal.code == SET_ASIDE_NODE_WORKING => match deadline {
                     Some(deadline) if Instant::now() < deadline => {
                         tokio::time::sleep(TURN_POLL).await;
                     }
+                    // A Drain: its nodes at work are cut now.
+                    Some(_) if cutting && !cut => cut = true,
                     Some(_) => {
                         return Err(SetAsideRefusal::new(
                             SET_ASIDE_TURN_NOT_ENDED,
@@ -96,7 +121,7 @@ impl Runs {
         let turn = turn_of(run_id);
         let _turn = turn.lock().await;
         // Its state first: a refusal past here leaves its sessions running.
-        for (node_id, iter) in &nodes {
+        for AsideNode { node_id, iter, .. } in &nodes {
             let pushed = crate::application::resume_point::push_now(
                 self, &events, &run_state, node_id, *iter,
             )
@@ -121,13 +146,17 @@ impl Runs {
                 return Err(no_conversation(node_id));
             }
         }
+        if nodes.is_empty() {
+            self.carry_last_done(&events, &run_state).await?;
+        }
         // An answer that came while the Point de reprise was pushed resumed
         // a node: it is at work again, the Run stays on its Runner.
         let (fresh_events, fresh) = self.projected_for_set_aside(run_id).await?;
-        let still = check(
+        let still = check_with(
             &fresh,
             self.runners().runner_of(run_id).is_some(),
             &self.live_nodes_of(&fresh_events, &fresh),
+            asking(cut),
         )?;
         if still != nodes {
             return Err(SetAsideRefusal::new(
@@ -148,12 +177,21 @@ impl Runs {
                 "runner_name": runner_name,
                 "nodes": nodes
                     .iter()
-                    .map(|(node_id, iter)| serde_json::json!({ "node_id": node_id, "iter": iter }))
+                    .map(|node| match node.cut {
+                        true => serde_json::json!({
+                            "node_id": node.node_id, "iter": node.iter, "cut": true,
+                        }),
+                        false => serde_json::json!({ "node_id": node.node_id, "iter": node.iter }),
+                    })
                     .collect::<Vec<_>>(),
             })),
         )
         .await;
-        self.stop_sessions(&run_state, &nodes).await;
+        let stopped: Vec<(String, i64)> = nodes
+            .iter()
+            .map(|node| (node.node_id.clone(), node.iter))
+            .collect();
+        self.stop_sessions(&run_state, &stopped).await;
         // Its place given back: its provider told, the waiting Runs asked.
         let (runners, run) = (self.runners().clone(), run_id.to_string());
         if let Err(e) = tokio::task::spawn_blocking(move || runners.forget(&run)).await {
@@ -167,7 +205,12 @@ impl Runs {
         let walker = self.clone();
         tokio::spawn(async move { walker.walk_waiting_runs().await });
         Ok(SetAsideDone {
-            nodes: nodes.into_iter().map(|(node_id, _)| node_id).collect(),
+            cut: nodes
+                .iter()
+                .filter(|node| node.cut)
+                .map(|node| node.node_id.clone())
+                .collect(),
+            nodes: nodes.into_iter().map(|node| node.node_id).collect(),
             runner_name,
         })
     }

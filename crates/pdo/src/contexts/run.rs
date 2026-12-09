@@ -75,6 +75,8 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
     // CORE-388: the Runners an extension provides, reached over the frames it
     // carries. Outside a runtime (a synchronous test of the wiring) none is.
     let (remote_tx, remote_events) = tokio::sync::mpsc::unbounded_channel();
+    // ADR-0133: a provided Runner's Drain on its own stop signal.
+    let (drains_tx, mut drains) = tokio::sync::mpsc::unbounded_channel();
     let provider = w.host.runner_provider();
     let runtime = tokio::runtime::Handle::try_current().ok();
     let connector: Option<Arc<dyn RunnerConnector>> = match (&provider, &runtime) {
@@ -87,6 +89,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             runtime: runtime.clone(),
             timeouts: RemoteTimeouts::default(),
             daemon_port: r.port,
+            drains: drains_tx,
         })),
         _ => None,
     };
@@ -135,6 +138,16 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
     if let Some(handle) = runtime {
         handle.spawn(consume_runner_events(runs.clone(), runner_events));
         handle.spawn(consume_runner_events(runs.clone(), remote_events));
+        let draining = runs.clone();
+        handle.spawn(async move {
+            while let Some((runner, turn_delay)) = drains.recv().await {
+                let runs = draining.clone();
+                tokio::spawn(async move {
+                    runs.drain_runner(&runner, turn_delay, pdo_extension_api::DrainCause::Signal)
+                        .await
+                });
+            }
+        });
     }
     runs
 }

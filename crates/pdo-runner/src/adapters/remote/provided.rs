@@ -204,6 +204,12 @@ impl ProvidedRunner for RemoteRunner {
         self.state().lost.is_some()
     }
 
+    fn tell_drained(&self) {
+        if self.state().revision >= crate::domain::contract::DRAIN_REVISION {
+            self.send(&ToRunner::Drained);
+        }
+    }
+
     fn take_over(
         &self,
         run_id: &str,

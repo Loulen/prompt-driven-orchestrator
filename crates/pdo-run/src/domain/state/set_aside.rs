@@ -45,6 +45,11 @@ pub struct SetAside {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub queue_rank: Option<u32>,
+    /// The nodes cut at work by the Drain of its Runner (ADR-0133): their
+    /// sessions resume at once, told their last command may have been cut.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub cut: Vec<String>,
 }
 
 /// How far the Reprise of a Run set aside went.

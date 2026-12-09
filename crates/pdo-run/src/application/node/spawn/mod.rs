@@ -195,15 +195,11 @@ pub async fn spawn_node(
     // guard projection — `sandbox` never changes over a Run's life. A `bool` and not
     // the mode (#432): the profile name is owned, and only the off-ness matters here.
     let run_sandboxed = loaded.as_ref().is_some_and(|(_, s)| !s.sandbox.is_off());
-    // ADR-0133: nothing launches in a Run set aside; only a person resumes
-    // it (an answer, Resume, a message to its Pipeline Manager).
-    if loaded
+    if let Some(reason) = loaded
         .as_ref()
-        .is_some_and(|(_, s)| s.affectation.set_aside.is_some())
+        .and_then(|(_, s)| guards::held_back(deps, s))
     {
-        return SpawnOutcome::Refused {
-            reason: "the Run is set aside: answer one of its nodes or resume it first".into(),
-        };
+        return SpawnOutcome::Refused { reason };
     }
 
     let admission_guard = match guards::admit(deps, run_id, node, iter).await {

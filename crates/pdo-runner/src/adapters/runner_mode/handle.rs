@@ -13,9 +13,7 @@ use crate::application::workspaces::Workspaces;
 use crate::application::{LaunchError, Runner};
 use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
-    negotiate, negotiate_revision, FromRunner, NodeTail, PrepareRun, Reply, RunPrepared,
-    RunnerRequest, SessionOp, ToRunner, Welcome, PROTOCOL_REVISION, SPOKEN_PROTOCOLS,
-    TRANSCRIPT_RELAY_REVISION,
+    FromRunner, NodeTail, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
 };
 
 /// One message of the daemon: a request runs on a blocking thread and is
@@ -56,26 +54,19 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
         }
         ToRunner::TerminalClose { stream } => side.terminals.close(stream),
         ToRunner::TranscriptLength(answer) => side.transcripts.told(&answer),
+        ToRunner::Drained => side.drain.drained(),
     }
 }
 
 fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
+    if side.drain.draining() && super::drain::refuses_while_draining(&request) {
+        return Reply::err(format!(
+            "the Runner `{}` is draining: it takes no new launch",
+            side.options.name
+        ));
+    }
     match request {
-        RunnerRequest::Hello(hello) => match negotiate(&hello, SPOKEN_PROTOCOLS) {
-            Ok(protocol) => {
-                // The Welcome already goes in that version.
-                side.link.settle(protocol);
-                let revision = negotiate_revision(&hello, PROTOCOL_REVISION);
-                side.transcripts
-                    .enable(revision >= TRANSCRIPT_RELAY_REVISION);
-                Reply::ok(Welcome {
-                    protocol,
-                    runner: side.options.name.clone(),
-                    revision,
-                })
-            }
-            Err(mismatch) => Reply::err(mismatch),
-        },
+        RunnerRequest::Hello(hello) => super::link::welcome(side, &hello),
         RunnerRequest::PrepareRun(prepare) => Reply::from_result(prepare_run(side, prepare)),
         RunnerRequest::CreateSecondarySnapshot {
             url,

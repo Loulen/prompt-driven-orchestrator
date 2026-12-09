@@ -51,7 +51,7 @@ pub(super) fn apply(state: &mut RunState, event: &Event) {
 }
 
 fn set_aside(state: &mut RunState, event: &Event) {
-    let nodes: Vec<(String, i64)> = event
+    let nodes: Vec<(String, i64, bool)> = event
         .payload
         .as_ref()
         .and_then(|p| p.get("nodes"))
@@ -61,17 +61,28 @@ fn set_aside(state: &mut RunState, event: &Event) {
                 .iter()
                 .filter_map(|n| {
                     let id = n.get("node_id")?.as_str()?.to_string();
-                    Some((id, n.get("iter").and_then(|i| i.as_i64()).unwrap_or(1)))
+                    let iter = n.get("iter").and_then(|i| i.as_i64()).unwrap_or(1);
+                    let cut = n.get("cut").and_then(|c| c.as_bool()).unwrap_or(false);
+                    Some((id, iter, cut))
                 })
                 .collect()
         })
         .unwrap_or_default();
-    for (node_id, iter) in &nodes {
+    let mut cut_nodes = Vec::new();
+    for (node_id, iter, cut) in &nodes {
         if let Some(node) = state.nodes.get_mut(node_id) {
-            // Only a node still waiting: one an answer resumed meanwhile
-            // is not set aside, whatever its session became.
-            node.set_aside =
-                node.iter == *iter && node.status == crate::domain::state::NodeStatus::AwaitingUser;
+            use crate::domain::state::NodeStatus;
+            // Only a node still waiting, or cut at work by a Drain: one an
+            // answer resumed meanwhile is not set aside, whatever its
+            // session became.
+            let held = match cut {
+                true => node.status == NodeStatus::Running,
+                false => node.status == NodeStatus::AwaitingUser,
+            };
+            node.set_aside = node.iter == *iter && held;
+            if node.set_aside && *cut {
+                cut_nodes.push(node_id.clone());
+            }
         }
     }
     state.affectation.set_aside = Some(Box::new(SetAside {
@@ -84,6 +95,7 @@ fn set_aside(state: &mut RunState, event: &Event) {
         answers: Vec::<KeptAnswer>::new(),
         refusal: None,
         queue_rank: None,
+        cut: cut_nodes,
     }));
     // Its place is given back: on no Runner until its Reprise.
     state.affectation.runner = None;

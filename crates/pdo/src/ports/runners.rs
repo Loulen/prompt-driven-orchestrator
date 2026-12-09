@@ -6,8 +6,9 @@
 use std::sync::Arc;
 
 use pdo_extension_api::{
-    Actor, GitOperation, GitOperationKind, RunnerId, SetAsideRefusal, SetAsideRequest,
-    SettingAside, SET_ASIDE_FAILED,
+    Actor, DrainCause, DrainRefusal, DrainRequest, DrainingRunner, GitOperation, GitOperationKind,
+    NodeRelaunch, NodeRelaunching, RunnerId, SetAsideRefusal, SetAsideRequest, SettingAside,
+    RELAUNCH_REFUSED, SET_ASIDE_FAILED,
 };
 use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, RunnerSignals};
 use pdo_run::Runs;
@@ -167,6 +168,42 @@ impl RunnerSignals for RunsRunnerSignals {
         Box::pin(async move {
             rx.await
                 .unwrap_or_else(|_| Err(refused("the daemon stopped before it was set aside")))
+        })
+    }
+
+    fn drain(&self, request: DrainRequest) -> DrainingRunner {
+        let (Ok(runs), Some(handle)) = (self.runs.get(), self.runtime()) else {
+            return Box::pin(std::future::ready(Err(DrainRefusal::new(
+                "the daemon is starting: no Runner is drained",
+            ))));
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        handle.spawn(async move {
+            let report = runs
+                .drain_runner(&request.runner, request.turn_delay, DrainCause::Asked)
+                .await;
+            let _ = tx.send(report);
+        });
+        Box::pin(async move {
+            rx.await
+                .map_err(|_| DrainRefusal::new("the daemon stopped before the Runner was drained"))
+        })
+    }
+
+    fn relaunch(&self, request: NodeRelaunch) -> NodeRelaunching {
+        let refused = |why: &str| SetAsideRefusal::new(RELAUNCH_REFUSED, why);
+        let (Ok(runs), Some(handle)) = (self.runs.get(), self.runtime()) else {
+            return Box::pin(std::future::ready(Err(refused(
+                "the daemon is starting: no node is relaunched",
+            ))));
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        handle.spawn(async move {
+            let _ = tx.send(runs.relaunch_node(&request).await);
+        });
+        Box::pin(async move {
+            rx.await
+                .unwrap_or_else(|_| Err(refused("the daemon stopped before it was relaunched")))
         })
     }
 }

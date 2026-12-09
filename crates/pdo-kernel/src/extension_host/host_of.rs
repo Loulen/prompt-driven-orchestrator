@@ -6,12 +6,13 @@ use std::sync::Weak;
 use std::sync::Arc;
 
 use pdo_extension_api::{
-    ActorDisplay, Attributes, Authorization, CallRefused, EntityRef, ExtensionCalling,
-    ExtensionData, ExtensionEvent, HarnessesQuery, HarnessesUnread, Host, HostedConfig,
-    HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun, NodeNotWritten, NodeWrite,
-    NodeWriting, OpenSession, OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead,
-    Resource, RunCostRead, RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated,
-    RunPeriod, RunSteeringRead, RunWorktree, RunsRead,
+    ActorDisplay, Attributes, Authorization, CallRefused, DrainRequest, DrainingRunner, EntityRef,
+    ExtensionCalling, ExtensionData, ExtensionEvent, HarnessesQuery, HarnessesUnread, Host,
+    HostedConfig, HostedGesture, HostedRefusal, HostedSession, LiveArtifact, NewRun,
+    NodeNotWritten, NodeRelaunch, NodeRelaunching, NodeWrite, NodeWriting, OpenSession,
+    OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead,
+    RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
+    RunSteeringRead, RunWorktree, RunsRead,
 };
 
 use super::{ExtensionHost, Extensions, HostedSessions, Registry};
@@ -376,6 +377,16 @@ impl Host for ExtensionHostOf {
             Some(signals) => signals.set_aside(request),
             None => super::runners::not_wired(),
         }
+    }
+
+    fn drain_runner(&self, request: DrainRequest) -> DrainingRunner {
+        let signals = self.runner_signals();
+        signals.map_or_else(super::runners::not_wired_drain, |s| s.drain(request))
+    }
+
+    fn relaunch_node(&self, request: NodeRelaunch) -> NodeRelaunching {
+        let signals = self.runner_signals();
+        signals.map_or_else(super::runners::not_wired_relaunch, |s| s.relaunch(request))
     }
 }
 

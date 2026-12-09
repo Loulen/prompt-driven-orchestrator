@@ -257,3 +257,91 @@ fn a_node_answered_meanwhile_is_not_marked_and_a_run_that_ends_is_no_longer_set_
     let state = project(&events).unwrap();
     assert!(state.affectation.set_aside.is_none());
 }
+
+#[test]
+fn at_the_deadline_of_a_drain_a_node_at_work_is_cut_rather_than_refused() {
+    let working = run(
+        RunStatus::Running,
+        &[("a", "awaiting_user"), ("b", "running"), ("c", "waiting")],
+    );
+    assert_eq!(
+        code(check(&working, true, &live(&working, true))),
+        SET_ASIDE_NODE_WORKING
+    );
+    // Before the deadline, the node at work is waited for; one waiting for a
+    // session slot is not.
+    assert_eq!(
+        check_with(&working, true, &live(&working, true), Asking::Drain)
+            .unwrap_err()
+            .node_id
+            .as_deref(),
+        Some("b")
+    );
+    let nodes = check_with(&working, true, &live(&working, true), Asking::DrainCutting).unwrap();
+    assert_eq!(
+        nodes,
+        vec![
+            AsideNode {
+                node_id: "a".into(),
+                iter: 1,
+                cut: false
+            },
+            AsideNode {
+                node_id: "b".into(),
+                iter: 1,
+                cut: true
+            },
+        ]
+    );
+    // A node that cannot resume still holds the Run back.
+    let refused =
+        check_with(&working, true, &live(&working, false), Asking::DrainCutting).unwrap_err();
+    assert_eq!(refused.code, SET_ASIDE_CANNOT_RESUME);
+}
+
+#[test]
+fn a_drain_sets_aside_a_run_between_two_nodes_with_none() {
+    let between = run(RunStatus::Running, &[("a", "completed"), ("b", "pending")]);
+    assert_eq!(
+        code(check(&between, true, &live(&between, true))),
+        SET_ASIDE_NODE_WORKING
+    );
+    assert_eq!(
+        check_with(&between, true, &live(&between, true), Asking::Drain).unwrap(),
+        vec![]
+    );
+}
+
+#[test]
+fn a_node_cut_at_work_is_set_aside_still_running_and_named_cut() {
+    let mut events = started();
+    let mut running = event(EventKind::NodeStarted, serde_json::json!({}));
+    running.node_id = Some("b".into());
+    running.iter = Some(1);
+    events.push(running);
+    events.push(event(
+        EventKind::RunSetAside,
+        serde_json::json!({ "runner": "A", "runner_name": "aws-1", "nodes": [
+            { "node_id": "a", "iter": 1 },
+            { "node_id": "b", "iter": 1, "cut": true },
+        ] }),
+    ));
+    let state = project(&events).unwrap();
+    assert!(state.nodes["a"].set_aside);
+    assert!(state.nodes["b"].set_aside);
+    assert_eq!(state.nodes["b"].status, NodeStatus::Running);
+    let aside = state.affectation.set_aside.unwrap();
+    assert_eq!(aside.cut, vec!["b".to_string()]);
+}
+
+#[test]
+fn a_session_cut_at_work_reads_that_its_last_command_may_have_been_cut() {
+    let message = cut_message(Some("aws-1"), "aws-2");
+    assert!(message.contains("Runner `aws-1`"), "{message}");
+    assert!(message.contains("Runner `aws-2`"), "{message}");
+    assert!(
+        message.contains("last command may have been cut"),
+        "{message}"
+    );
+    assert!(!message.contains(ANSWER_MARK));
+}

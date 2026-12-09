@@ -59,6 +59,7 @@ impl FakeEnd {
                 protocol: self.protocol.lock().unwrap().unwrap_or(PROTOCOL_VERSION),
                 runner: "fake".into(),
                 revision: *self.revision.lock().unwrap(),
+                inherited_sessions_stopped: None,
             }),
             RunnerRequest::PurgeCaches { run_id } => Reply::ok(PurgeReport {
                 bytes_freed: 42,
@@ -207,6 +208,7 @@ pub(super) fn world() -> World {
         events: tx,
         runtime: tokio::runtime::Handle::current(),
         daemon_port: 7000,
+        drains: tokio::sync::mpsc::unbounded_channel().0,
         timeouts: RemoteTimeouts {
             heartbeat: Duration::from_millis(300),
             ..RemoteTimeouts::default()

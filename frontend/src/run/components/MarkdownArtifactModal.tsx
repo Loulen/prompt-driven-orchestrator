@@ -19,7 +19,7 @@ import CopyButton from "./artifacts/CopyButton";
 import DownloadButton from "./artifacts/DownloadButton";
 import { useCopyToClipboard } from "../store/useCopyToClipboard";
 import { useMarkdownComponents } from "./artifacts/markdownComponents";
-import { formatBytes } from "../model/transcript";
+import { artifactMeta } from "../model/artifactMeta";
 
 export type ArtifactSource =
   | { kind: "static"; files: FileInfo[] }
@@ -282,21 +282,8 @@ export default function MarkdownArtifactModal({
   // An inline document is rendered as given (a release note may open on a `---` rule).
   const bodyContent = content ? (isInline ? content : stripFrontmatter(content)) : null;
 
-  // The meta line of the file shown: which Run, node and iteration it comes from,
-  // its kind and its size.
-  const meta = (
-    component
-      ? [portType]
-      : [
-          runName,
-          source.kind === "iter-nav" ? source.nodeId : null,
-          source.kind === "iter-nav" ? `iter ${iter}` : null,
-          portType,
-          file?.size != null ? formatBytes(file.size) : null,
-        ]
-  )
-    .filter(Boolean)
-    .join(" · ");
+  const at = source.kind === "iter-nav" ? { nodeId: source.nodeId, iter } : {};
+  const meta = artifactMeta({ component, runName, portType, size: file?.size, ...at });
 
   return (
     <div

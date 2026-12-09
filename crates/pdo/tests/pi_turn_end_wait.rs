@@ -137,7 +137,7 @@ async fn settle(daemon: &TestDaemon, run_id: &str, node: &str) -> String {
 }
 
 /// The extension is written for the interactive pi node only (the setting off),
-/// and its `agent_settled` declares the `turn_ended` wait, once.
+/// and its `agent_settled` declares the `turn_ended` wait.
 #[tokio::test]
 async fn the_pi_turn_end_declares_the_wait_of_an_interactive_node() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();
@@ -165,16 +165,29 @@ async fn the_pi_turn_end_declares_the_wait_of_an_interactive_node() {
     assert_eq!(run["nodes"]["chat"]["awaiting"]["cause"], "turn_ended");
     assert_eq!(run["nodes"]["plain"]["status"], "running");
 
-    // A second turn end writes no second wait.
+    // A second turn end refreshes the wait (CORE-495): same cause, the node
+    // still waits, nothing lifted it in between.
     settle(&daemon, &run_id, "chat").await;
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"]["chat"]["status"], "awaiting_user");
+    assert_eq!(run["nodes"]["chat"]["awaiting"]["cause"], "turn_ended");
     let events = get_json(&daemon, &format!("/runs/{run_id}/events")).await;
-    let waits = events
+    let chat: Vec<_> = events
         .as_array()
         .unwrap()
         .iter()
-        .filter(|e| e["kind"] == "node_awaiting_user" && e["node_id"] == "chat")
-        .count();
-    assert_eq!(waits, 1, "{events:#}");
+        .filter(|e| e["node_id"] == "chat")
+        .map(|e| (e["kind"].as_str().unwrap(), e["payload"]["cause"].as_str()))
+        .collect();
+    assert_eq!(
+        chat,
+        [
+            ("node_started", None),
+            ("node_awaiting_user", Some("turn_ended")),
+            ("node_awaiting_user", Some("turn_ended")),
+        ],
+        "{events:#}"
+    );
 }
 
 /// A wait the agent declared itself stays over its turn end.

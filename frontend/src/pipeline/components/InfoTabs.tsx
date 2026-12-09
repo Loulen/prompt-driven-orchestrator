@@ -160,7 +160,11 @@ export default function InfoTabs({
               label: items[i].title ?? items[i].label,
               icon: items[i].icon,
               hint: items[i].count != null ? String(items[i].count) : undefined,
-              onSelect: () => onChange(items[i].key),
+              onSelect: (click) => {
+                // CORE-494: a tab picked with the mouse from this menu focuses its terminal too.
+                if (click) armTerminalFocusOnMouse(click);
+                onChange(items[i].key);
+              },
             }))}
           />
         </span>

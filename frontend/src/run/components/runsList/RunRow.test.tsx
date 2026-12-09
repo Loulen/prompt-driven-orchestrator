@@ -22,6 +22,7 @@ import { exactDate } from "../../../shared/ui/kit/relativeDateFormat";
 import { archiveRun, resetArchiving } from "../../store/runsList/archivingRuns";
 import { resetOperations } from "../../../shared/http/operations";
 import { resetToasts, useToasts } from "../../../shared/ui/toast";
+import { consumeTerminalFocus, resetTerminalFocusIntent } from "../../../session/model/terminalFocusIntent";
 
 const NOW = Date.now();
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -298,5 +299,22 @@ describe("a Run's row while it is archived (CORE-378)", () => {
     expect(useToasts.getState().toasts).toEqual([
       expect.objectContaining({ kind: "error", message: expect.stringContaining("worktree is locked by another git process") }),
     ]);
+  });
+});
+
+describe("a Run's row: terminal focus intent (CORE-494)", () => {
+  beforeEach(() => resetTerminalFocusIntent());
+
+  it("opened with the mouse, arms the focus of the terminal it shows", () => {
+    mount([entry({})]);
+    fireEvent.click(row("r1"), { detail: 1 });
+    expect(consumeTerminalFocus()).toBe(true);
+  });
+
+  it("opened with Enter, does not", () => {
+    mount([entry({})]);
+    row("r1").focus();
+    fireEvent.keyDown(row("r1"), { key: "Enter" });
+    expect(consumeTerminalFocus()).toBe(false);
   });
 });

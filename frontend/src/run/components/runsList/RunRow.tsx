@@ -19,6 +19,7 @@ import { useAppearancePreview, useElementMarks, useElementShown } from "../../..
 import { useHideableContributions } from "../../../shared/extensions/hideableContributions";
 import { useRowArchiving } from "../../store/runsList/archivingRuns";
 import { rowStatus } from "../../model/runStatusWord";
+import { armTerminalFocusOnMouse } from "../../../session/model/terminalFocusIntent";
 
 /** What a row reads of the Runs tab's state. */
 export type RunRowPane = Pick<
@@ -199,7 +200,11 @@ export default function RunRow({
       aria-level={node.depth + 1}
       aria-expanded={hasChildren ? expanded : undefined}
       style={{ "--depth": node.depth } as CSSProperties}
-      onClick={() => onSelectRun(run.run_id)}
+      onClick={(e) => {
+        // CORE-494: a Run opened with the mouse focuses the terminal it shows.
+        armTerminalFocusOnMouse(e);
+        onSelectRun(run.run_id);
+      }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {

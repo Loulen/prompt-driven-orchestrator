@@ -3,6 +3,7 @@ import type { RunState } from "../shared/generated/RunState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { useMountedPages } from "../platform/store/mountedPages";
 import { landingNode } from "../run/model/orchestration";
+import { useLandedNode } from "../run/store/landedNode";
 
 /** What a navigation to a Run clears of the shell's other selections. */
 export interface RunNavigationTargets {
@@ -59,6 +60,8 @@ export function useRunNavigation({
       // while the child run is the selected one.)
       setOrchestratorReturn(null);
       setLandOnOrchestration(null);
+      // A gesture that names the node itself: the node it selects is chosen, not landed.
+      if (options?.land === false) useLandedNode.getState().forget(runId);
       landOn.current = options?.land === false ? null : runId;
       setLandingRequest((n) => n + 1);
       // A Run takes the center back from a mounted page's tab (which stays open).
@@ -111,7 +114,10 @@ export function useRunNavigation({
     landOn.current = null;
     const nodeId = landingNode(selectedRun);
     const nodeSelected = selection.kind === "node" && selection.id != null && selection.id in selectedRun.nodes;
-    if (nodeId && !nodeSelected) setSelection({ kind: "node", id: nodeId });
+    if (nodeId && !nodeSelected) {
+      setSelection({ kind: "node", id: nodeId });
+      useLandedNode.getState().land(runId, nodeId);
+    }
   }, [landingRequest, activeRunTab, selectedRun, selection.kind, selection.id, setSelection]);
   const handleBackToOrchestrator = useCallback(async () => {
     if (!orchestratorReturn) return;

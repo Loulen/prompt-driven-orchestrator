@@ -322,6 +322,45 @@ impl SteeringSource {
     }
 }
 
+/// How a harness tells whether **background work** the agent launched is still
+/// open at a turn end (CORE-496, ADR-0113 §1): such a turn end neither declares
+/// the wait nor auto-completes the node. The reader is the declaration's own
+/// ([`Self::open`]), so the two cannot drift apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundWorkSource {
+    /// Claude Code's background launches (`run_in_background`, `Monitor`, an
+    /// async agent), closed by their `<task-notification>` or a stop —
+    /// [`crate::domain::claude_background`].
+    ClaudeTaskNotifications,
+    /// Nothing to read: pi's `agent_settled` comes once nothing runs any more,
+    /// so a pi turn end never has background work open.
+    PiSettledTurn,
+}
+
+impl BackgroundWorkSource {
+    /// Whether the transcript `tail` shows background work still open.
+    pub fn open(self, tail: &str) -> bool {
+        match self {
+            BackgroundWorkSource::ClaudeTaskNotifications => {
+                crate::domain::claude_background::background_work_open(tail)
+            }
+            BackgroundWorkSource::PiSettledTurn => false,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            BackgroundWorkSource::ClaudeTaskNotifications => {
+                "the transcript's background commands, monitors and agents, closed by their task \
+                 notification or a stop"
+            }
+            BackgroundWorkSource::PiSettledTurn => {
+                "nothing to wait for: the `agent_settled` turn end comes once nothing runs"
+            }
+        }
+    }
+}
+
 /// Where a harness keeps the transcripts of a session's own **subagents**
 /// (#585, Stats → Performance's subagent breakdown). A marker: the adapter that
 /// reads the disk is its one interpreter.

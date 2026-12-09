@@ -65,6 +65,13 @@ pub fn turn_resumed(harness: &str, tail: &str) -> bool {
     resolved(harness).classify_turn_resumed(tail)
 }
 
+/// Whether `harness`'s agent has background work still open by this transcript
+/// `tail`, dispatched to its implementation (CORE-496, ADR-0113). A harness that
+/// writes no such capability answers `false`.
+pub fn background_work_open(harness: &str, tail: &str) -> bool {
+    resolved(harness).background_work_open(tail)
+}
+
 /// Whether `harness`'s usage-limit menu is showing in this `pane`, dispatched to
 /// its implementation (ADR-0051). A harness with no anchor answers `false`.
 pub fn usage_limit_shown(harness: &str, pane: &str) -> bool {

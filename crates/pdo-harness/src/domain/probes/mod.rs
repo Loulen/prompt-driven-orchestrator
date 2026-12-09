@@ -82,9 +82,9 @@ pub use dialogs::{
     blocking_dialog, has_blocking_dialogs, shown_dialog, HarnessDialog, CLAUDE_DIALOGS,
 };
 pub use dispatch::{
-    can_count_steering, can_read_transcript, context_peak, exit_code_is_verdict, hard_error,
-    observed_identities, steering_count, transcript_records, turn_ended, turn_resumed,
-    usage_limit_shown,
+    background_work_open, can_count_steering, can_read_transcript, context_peak,
+    exit_code_is_verdict, hard_error, observed_identities, steering_count, transcript_records,
+    turn_ended, turn_resumed, usage_limit_shown,
 };
 pub use injection::{
     session_settings, settings_hole_takes_claude_file, staging_set_absence_note,
@@ -98,8 +98,9 @@ pub use question::{
 };
 pub use question_keys::{Keystroke, QuestionAnswer, QuestionDialog, OTHER_MAX_CHARS};
 pub use sources::{
-    ContextUsageSource, CostSource, ObservedIdentity, ObservedIdentitySource, SteeringSource,
-    SubagentLayout, TranscriptReading, TranscriptResolution, TurnEndSubstrate, UsageLimitAnchor,
+    BackgroundWorkSource, ContextUsageSource, CostSource, ObservedIdentity, ObservedIdentitySource,
+    SteeringSource, SubagentLayout, TranscriptReading, TranscriptResolution, TurnEndSubstrate,
+    UsageLimitAnchor,
 };
 pub use staging::{
     staging_sets, AutonomyFixup, StagingEntry, StagingSet, CLAUDE_STAGING_SET, PI_STAGING_SET,
@@ -157,6 +158,11 @@ pub trait HarnessProbes: Sync {
     fn steering_source(&self) -> Option<SteeringSource> {
         None
     }
+    /// How a turn end tells open background work, or `None` (nothing is ever
+    /// seen open: the turn end is never held back). CORE-496.
+    fn background_work_source(&self) -> Option<BackgroundWorkSource> {
+        None
+    }
     /// The native question tool and the hooks that frame it, or `None` (no hook
     /// armed: the agent asks in text, the keystroke lifts the wait). CORE-349.
     fn question_tool(&self) -> Option<QuestionTool> {
@@ -191,6 +197,20 @@ pub trait HarnessProbes: Sync {
     /// [`Self::classify_turn_ended`], which also answers `false` on such a tail.
     fn classify_turn_resumed(&self, _tail: &str) -> bool {
         false
+    }
+
+    /// Whether the transcript `tail` shows **background work** still open — a
+    /// command, a monitor or a subagent the agent launched in the background,
+    /// whose end will wake it (CORE-496, ADR-0113 §1): a turn end then neither
+    /// declares the wait nor auto-completes the node.
+    ///
+    /// Read by the declared [`Self::background_work_source`], so the declaration
+    /// and the parser cannot drift apart; none declared ⇒ `false`. A reader errs
+    /// toward « open » on an end it cannot read, and toward « nothing » on a
+    /// launch it cannot read (ADR-0113 §4).
+    fn background_work_open(&self, tail: &str) -> bool {
+        self.background_work_source()
+            .is_some_and(|source| source.open(tail))
     }
 
     /// Whether the captured `pane` shows this harness's usage-limit menu.
@@ -688,6 +708,19 @@ mod tests {
         assert!(!turn_resumed(CLAUDE, ""), "an unknown tail lifts nothing");
         for name in [OPENCODE, "my-claude-wrapper"] {
             assert!(!turn_resumed(name, claude), "{name}");
+        }
+    }
+
+    /// CORE-496: background work is read with `claude`'s own parser; `pi`
+    /// answers « nothing open » on any tail, and so does every harness that
+    /// writes no such capability.
+    #[test]
+    fn open_background_work_dispatches_to_claude_and_is_absent_otherwise() {
+        let launched = include_str!("../../../tests/fixtures/background_work/bash_launched.jsonl");
+        assert!(background_work_open(CLAUDE, launched));
+        assert!(!background_work_open(CLAUDE, FIXTURE_CLAUDE_TURN_ENDED));
+        for name in [PI, COPILOT, OPENCODE, "my-claude-wrapper"] {
+            assert!(!background_work_open(name, launched), "{name}");
         }
     }
 

@@ -30,10 +30,10 @@ pub const DOCUMENT: &str = "docs/reference/harnesses.md";
 pub const BEGIN_MARKER: &str = "<!-- support-table:begin -->";
 pub const END_MARKER: &str = "<!-- support-table:end -->";
 
-/// One of the nine capabilities the support table publishes, in publication order.
+/// One of the ten capabilities the support table publishes, in publication order.
 ///
-/// A closed enum is right *here* (unlike the harness axis, ADR-0045): the nine are
-/// the trait's methods, so a tenth capability is a code change in
+/// A closed enum is right *here* (unlike the harness axis, ADR-0045): the ten are
+/// the trait's methods, so an eleventh capability is a code change in
 /// [`crate::domain::probes`] anyway — and this `match` is then the compiler's
 /// reminder to publish it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,11 +47,12 @@ pub enum Capability {
     Staging,
     ContextUsage,
     Steering,
+    BackgroundWork,
 }
 
 impl Capability {
-    /// The nine, in the order the table lists them.
-    pub const ALL: [Capability; 9] = [
+    /// The ten, in the order the table lists them.
+    pub const ALL: [Capability; 10] = [
         Capability::Cost,
         Capability::Transcript,
         Capability::TranscriptReading,
@@ -61,6 +62,7 @@ impl Capability {
         Capability::Staging,
         Capability::ContextUsage,
         Capability::Steering,
+        Capability::BackgroundWork,
     ];
 
     /// The capability's column name in the published table.
@@ -75,6 +77,7 @@ impl Capability {
             Capability::Staging => "Sandbox staging set",
             Capability::ContextUsage => "Context usage",
             Capability::Steering => "Steering",
+            Capability::BackgroundWork => "Background work",
         }
     }
 
@@ -100,6 +103,10 @@ impl Capability {
             Capability::Steering => {
                 "Count the steering messages a human typed per execution (Stats › Performance)"
             }
+            Capability::BackgroundWork => {
+                "Hold a turn end (no wait, no auto-completion) while background work the agent \
+                 launched still runs"
+            }
         }
     }
 
@@ -120,6 +127,7 @@ impl Capability {
             Capability::Staging => p.staging_set().map(|s| s.label()),
             Capability::ContextUsage => p.context_usage_source().map(|c| c.label()),
             Capability::Steering => p.steering_source().map(|c| c.label()),
+            Capability::BackgroundWork => p.background_work_source().map(|b| b.label()),
         }
     }
 }
@@ -268,6 +276,8 @@ mod tests {
         assert!(Capability::Staging.mechanism(COPILOT).is_none());
         assert!(Capability::ContextUsage.mechanism(COPILOT).is_some());
         assert!(Capability::Steering.mechanism(COPILOT).is_some());
+        // CORE-496: copilot's background work is CORE-498's.
+        assert!(Capability::BackgroundWork.mechanism(COPILOT).is_none());
         assert!(Capability::ALL
             .iter()
             .all(|c| c.mechanism(OPENCODE).is_none()));
@@ -280,6 +290,7 @@ mod tests {
         assert!(Capability::Steering.mechanism(PI).is_some());
         assert!(Capability::UsageLimit.mechanism(PI).is_none());
         assert!(Capability::Staging.mechanism(PI).is_some());
+        assert!(Capability::BackgroundWork.mechanism(PI).is_some());
         assert!(render().contains("`pi` 0.85.1"));
         assert!(render().contains("`agent_settled` extension"));
         assert!(Capability::ALL
@@ -288,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn render_names_every_harness_its_version_and_the_nine_capabilities() {
+    fn render_names_every_harness_its_version_and_the_ten_capabilities() {
         let block = render();
         for d in embedded_floor() {
             assert!(

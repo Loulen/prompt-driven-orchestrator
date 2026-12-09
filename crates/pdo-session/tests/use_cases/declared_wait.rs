@@ -297,6 +297,57 @@ async fn the_turn_end_never_replaces_a_wait_nor_waits_on_a_non_interactive_node(
     }
 }
 
+/// CORE-496: the agent waits on its own background work, whose end will wake
+/// it — not on its user.
+#[tokio::test]
+async fn the_turn_end_declares_nothing_while_background_work_is_open() {
+    let world = World::new(interactive(running(None)), Host::allowing());
+    *world.waits.background_work.lock().unwrap() = true;
+    let outcome = world
+        .declare()
+        .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert_eq!(outcome, Ok(DeclareOutcome::Noop));
+    assert!(world.waits.awaiting.lock().unwrap().is_empty());
+}
+
+/// CORE-496: the agent went back to work and launched background work again
+/// before the sweep lifted its earlier turn-end wait: this turn end lifts it.
+/// A wait the agent declared keeps its question.
+#[tokio::test]
+async fn a_turn_end_on_open_background_work_lifts_only_a_turn_end_wait() {
+    let marker = |cause: &str| AwaitingMarker {
+        cause: cause.into(),
+        message: None,
+        proposed: Default::default(),
+    };
+    let world = World::new(
+        interactive(running(Some(marker("turn_ended")))),
+        Host::allowing(),
+    );
+    *world.waits.background_work.lock().unwrap() = true;
+    let outcome = world
+        .declare()
+        .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+        .await;
+    assert_eq!(outcome, Ok(DeclareOutcome::Noop));
+    let resumed = world.waits.resumed.lock().unwrap().clone();
+    assert_eq!(resumed.len(), 1, "{resumed:?}");
+    assert_eq!(resumed[0].3["source"], "agent_resumed");
+
+    let world = World::new(
+        interactive(running(Some(marker("declared")))),
+        Host::allowing(),
+    );
+    *world.waits.background_work.lock().unwrap() = true;
+    world
+        .declare()
+        .on_turn_end(&Actor::LocalOperator, RUN, "griller", 1)
+        .await
+        .unwrap();
+    assert!(world.waits.resumed.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_refused_turn_end_writes_nothing() {
     let world = World::new(interactive(running(None)), Host::refusing());

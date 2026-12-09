@@ -117,7 +117,7 @@ mod tests {
         // v5 (CORE-350): with the native question tool PDO frames, the
         // harness's hooks declare the wait — no `pdo wait-user` before the
         // dialog; otherwise declare, then ask; a question in text is declared.
-        assert!(INTERACTIVE_SKILL_MD.contains("skill_version: 6"));
+        assert!(INTERACTIVE_SKILL_MD.contains("skill_version: 7"));
         assert!(INTERACTIVE_SKILL_MD.contains("## Let PDO know you wait, then ask"));
         assert!(!INTERACTIVE_SKILL_MD.contains("## Declare your wait, then ask"));
         assert!(INTERACTIVE_SKILL_MD.contains("native question tool is framed by PDO"));
@@ -125,6 +125,10 @@ mod tests {
         assert!(INTERACTIVE_SKILL_MD.contains("declare the wait as the dialog opens"));
         assert!(INTERACTIVE_SKILL_MD.contains("declare, then open the dialog"));
         assert!(INTERACTIVE_SKILL_MD.contains("A question you ask in text is always declared"));
+        // v7 (CORE-496): background work holds the turn end; work with no end
+        // (a dev server) needs `pdo wait-user` to hand the turn back.
+        assert!(INTERACTIVE_SKILL_MD.contains("## Background work does not hand the turn back"));
+        assert!(INTERACTIVE_SKILL_MD.contains("dev server"));
         // The orchestrate skill's v4 guidance is the blocking pull with no
         // timeout, in the background when the harness offers it: no polling
         // loop, no `sleep`, and the run's state read in one line.

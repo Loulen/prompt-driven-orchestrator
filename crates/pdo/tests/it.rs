@@ -89,6 +89,9 @@ mod declared_wait;
 #[path = "turn_end_resume.rs"]
 mod turn_end_resume;
 
+#[path = "turn_end_background_work.rs"]
+mod turn_end_background_work;
+
 #[path = "pi_turn_end_wait.rs"]
 mod pi_turn_end_wait;
 

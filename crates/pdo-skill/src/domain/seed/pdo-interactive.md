@@ -1,7 +1,7 @@
 ---
 name: pdo-interactive
 description: Talk with a human inside a PDO node — let PDO know when you wait for them (`pdo wait-user`, or the native question dialog it frames), keep the conversation open, complete once released.
-skill_version: 6
+skill_version: 7
 ---
 
 # Talking with a human inside a PDO node
@@ -89,6 +89,17 @@ question in the conversation or in the dialog. So:
   « the agent is waiting for you » with no hint of what about.
 - The command is refused (exit 3) only when there is no live session to wait
   in — nothing to do then. Never follow a refusal with `pdo fail`.
+
+## Background work does not hand the turn back
+
+When you end a turn while work you launched in the background still runs (a
+command, a monitor, a subagent), PDO keeps the node « running »: it reads that
+you wait for that work, whose end will wake you, not for the user. A turn you
+end with nothing left running turns the node awaiting the user.
+
+Work with no end — a dev server you start in the background, then ask the user
+to try — keeps the node « running » for as long as it runs. When you need the
+user then, declare the wait yourself with `pdo wait-user --message "…"`.
 
 ## Never block the conversation
 

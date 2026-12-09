@@ -323,6 +323,25 @@ pub fn liftable(node: &NodeWaitFacts, iter: i64) -> bool {
 /// `pty_enter`.
 pub const SOURCE_HARNESS_ANSWER: &str = "harness_answer";
 
+/// The `source` of the `NodeResumed` that lifts a `turn_ended` wait when the
+/// agent took up a turn again on its own, woken by the end of its background
+/// work (CORE-495, ADR-0113 §3): written by the liveness sweep, and by a turn
+/// end that finds background work open again (CORE-496).
+pub const SOURCE_AGENT_RESUMED: &str = "agent_resumed";
+
+/// Whether a turn end that finds background work open lifts the wait
+/// `(node, iter)` shows: only a `turn_ended` wait of that iteration, which the
+/// agent left behind when it went back to work (CORE-496). A wait the agent
+/// declared keeps its question.
+pub fn lifted_by_background_work(node: &NodeWaitFacts, iter: i64) -> bool {
+    node.iter == iter
+        && node.awaiting
+        && node
+            .marker
+            .as_ref()
+            .is_some_and(|marker| marker.cause == CAUSE_TURN_ENDED)
+}
+
 /// Whether the answer to a native question may lift the wait `(node, iter)`
 /// shows: the node awaits on its latest iteration with the cause `declared`
 /// only (a marker with no cause counts as declared, as for [`liftable`]). Never

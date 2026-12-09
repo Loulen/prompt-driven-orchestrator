@@ -238,6 +238,26 @@ pub async fn last_question(
     }
 }
 
+/// Whether the agent of `(node_id, iter)` has **background work** still open,
+/// by the tail of its transcript read with its harness's own capability
+/// (CORE-496, ADR-0113): a turn end then neither declares the wait nor
+/// auto-completes the node. `false` when PDO reads no transcript for it, or the
+/// file is not there: nothing seen open.
+pub async fn background_work_open(state: &Runs, run_id: &str, node_id: &str, iter: i64) -> bool {
+    let Ok(run) = RunTranscripts::load(state, run_id).await else {
+        return false;
+    };
+    let TranscriptSource::File { harness, path } = run.locate(node_id, iter) else {
+        return false;
+    };
+    tokio::task::spawn_blocking(move || {
+        crate::application::stale::detector::read_transcript_tail(&path)
+            .is_some_and(|tail| pdo_harness::probes::background_work_open(&harness, &tail.text))
+    })
+    .await
+    .unwrap_or(false)
+}
+
 async fn source(
     state: &Runs,
     run_id: &str,

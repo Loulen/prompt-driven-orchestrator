@@ -40,6 +40,11 @@ impl HarnessProbes for ClaudeProbes {
     fn steering_source(&self) -> Option<SteeringSource> {
         Some(SteeringSource::ClaudeTranscriptTurns)
     }
+    /// A background command, monitor or agent launched and not yet ended
+    /// (CORE-496).
+    fn background_work_source(&self) -> Option<BackgroundWorkSource> {
+        Some(BackgroundWorkSource::ClaudeTaskNotifications)
+    }
     /// `AskUserQuestion`, framed by `PreToolUse` / `PostToolUse` (CORE-349).
     fn question_tool(&self) -> Option<QuestionTool> {
         Some(CLAUDE_QUESTION_TOOL)

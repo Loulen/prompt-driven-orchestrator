@@ -213,7 +213,12 @@ question on the banner, and your choice with the arrows and Enter lifts it; Esc 
 Under a harness that signals its turn end (Claude Code, pi), an agent that ends its turn hands the node
 back to you as well: the node turns awaiting you with « The agent finished its turn and waits for
 you » on the banner, even when it asked in prose and forgot `pdo wait-user`. That turn end never
-replaces a wait already declared, and a node that is not interactive never waits on it. When the
+replaces a wait already declared, and a node that is not interactive never waits on it. Under Claude
+Code, a turn the agent ends while **background work** it launched still runs (a command, a monitor,
+a subagent) hands nothing back: the node stays running, since the end of that work wakes the agent.
+The same holds for the turn-end auto-completion of any node, which would kill that work. Work with
+no end, such as a dev server, keeps the node running: the agent declares the wait with
+`pdo wait-user`. When the
 agent takes up a turn again on its own, woken by the end of a job it ran in the background, that
 wait lifts by itself: within 30 s the node and its run are running again, and the event log says
 `agent_resumed`. A wait the agent declared keeps its question until you answer. The node's

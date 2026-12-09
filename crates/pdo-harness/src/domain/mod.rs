@@ -3,6 +3,7 @@
 pub mod agent_choice;
 pub mod argv;
 pub mod catalogue;
+pub(crate) mod claude_background;
 pub mod claude_transcript;
 pub mod context_peak;
 pub mod copilot_journal;

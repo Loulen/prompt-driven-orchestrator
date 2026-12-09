@@ -1092,6 +1092,29 @@ SwapFree:         204800 kB
         assert_eq!(a.detection, Detection::TurnEnded);
     }
 
+    /// CORE-496 (ADR-0113 §2): a finished turn with valid outputs is not
+    /// completed while a background command it launched runs; it is once the
+    /// command's end is in the transcript.
+    #[test]
+    fn a_finished_turn_with_background_work_open_is_not_auto_completed() {
+        const LAUNCHED: &str = include_str!(
+            "../../../../pdo-harness/tests/fixtures/background_work/bash_launched.jsonl"
+        );
+        const COMPLETED: &str = include_str!(
+            "../../../../pdo-harness/tests/fixtures/background_work/bash_completed.jsonl"
+        );
+        let settled = TURN_END_QUIET_PERIOD + Duration::from_secs(5);
+        let open = FakeProbes::with_tail(&format!("{LAUNCHED}{FIXTURE_TURN_ENDED}"), settled, true);
+        assert_eq!(assess(&open, true).detection, Detection::Ok);
+
+        let closed = FakeProbes::with_tail(
+            &format!("{LAUNCHED}{COMPLETED}{FIXTURE_TURN_ENDED}"),
+            settled,
+            true,
+        );
+        assert_eq!(assess(&closed, true).detection, Detection::TurnEnded);
+    }
+
     // --- setting OFF: the default path is one liveness probe (#469 §4, AC8) ---
 
     #[test]

@@ -353,7 +353,13 @@ au moins autant (`FrameLink::send`). Trois règles le tiennent :
   sa taille et la limite, jamais envoyé, et le lancement continue. En base64, 8 Mio tiennent dans
   une trame. Un tel fichier produit **sur** le Runner y est déjà ; un artefact injecté ou une
   entrée écrite côté daemon de plus de 8 Mio n'atteint pas le Runner, qui garde sa copie
-  précédente s'il en a une (le registre l'oublie quand même : seul le journal le signale) ;
+  précédente s'il en a une (le registre l'oublie quand même : seul le journal le signale). Dans
+  l'autre sens, une sortie de nœud de plus de 8 Mio reste sur le Runner et **n'atteint plus le
+  daemon** (avant, une sortie de 8 à 12 Mo passait si la Fin de nœud tenait dans une trame) : la
+  Fin de nœud envoie à sa place une note `<fichier>.not-shipped.md` qui nomme le fichier, sa taille
+  et la limite, et que l'utilisateur voit parmi les artefacts du nœud (UI, Review). Une sortie
+  déclarée qui est ce fichier manque donc côté daemon, comme toute sortie absente ; la note, elle,
+  peut revenir sur le Runner par un `Seed` suivant, à côté du fichier, sans effet ;
 - toute trame est mesurée avant `link.send` : au-delà de la limite, la requête échoue en nommant
   la taille et la limite, **rien** ne part, et le lien reste ouvert pour les autres Runs. Une
   réponse à un appel de l'agent trop grosse devient une réponse 502 qui le dit, pour que l'appel

@@ -6,14 +6,18 @@
 
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{bail, Context};
 use tracing::warn;
 
+mod git;
+pub use git::{
+    delete_remote_branch, fetch_branch, follow_branch, git, push_branch, push_url, secondary_url,
+};
+
 use crate::domain::contract::FileBlob;
 
-use crate::domain::seed_batches::MAX_SHIPPED_BYTES;
+use crate::domain::seed_batches::{not_shipped_note, MAX_SHIPPED_BYTES};
 
 /// Every file under `dir` (recursively), as blobs whose path is relative to
 /// `root`. A symbolic link travels as one, `overwrite` says whether the
@@ -21,7 +25,16 @@ use crate::domain::seed_batches::MAX_SHIPPED_BYTES;
 /// path relative to `dir`).
 pub fn collect(root: &Path, dir: &Path, overwrite_when: &dyn Fn(&Path) -> bool) -> Vec<FileBlob> {
     let mut blobs = Vec::new();
-    collect_into(root, dir, dir, overwrite_when, &mut blobs);
+    collect_into(root, dir, dir, overwrite_when, false, &mut blobs);
+    blobs
+}
+
+/// Like [`collect`], but a file too large to ship leaves a note in its
+/// place ([`not_shipped_note`]): what a Fin de nœud ships the daemon, so the
+/// user sees an output that stayed on the Runner (ADR-0114 §29).
+pub fn collect_noting_unshipped(root: &Path, dir: &Path) -> Vec<FileBlob> {
+    let mut blobs = Vec::new();
+    collect_into(root, dir, dir, &|_| true, true, &mut blobs);
     blobs
 }
 
@@ -30,6 +43,7 @@ fn collect_into(
     base: &Path,
     dir: &Path,
     overwrite_when: &dyn Fn(&Path) -> bool,
+    note_unshipped: bool,
     out: &mut Vec<FileBlob>,
 ) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -64,9 +78,12 @@ fn collect_into(
                 overwrite: false,
                 dir: true,
             });
-            collect_into(root, base, &path, overwrite_when, out);
+            collect_into(root, base, &path, overwrite_when, note_unshipped, out);
         } else if meta.is_file() {
             if too_large_to_ship(&path, meta.len()) {
+                if note_unshipped {
+                    out.push(not_shipped_note(&rel.to_string_lossy(), meta.len()));
+                }
                 continue;
             }
             match std::fs::read(&path) {
@@ -293,110 +310,6 @@ fn safe_relative(path: &str) -> anyhow::Result<PathBuf> {
     Ok(p.to_path_buf())
 }
 
-/// `git -C dir <args>` with `env` added, its stdout trimmed, or its stderr,
-/// in English: the daemon reads a refusal in it.
-pub fn git(dir: &Path, args: &[&str], env: &[(String, String)]) -> anyhow::Result<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
-        .output()
-        .with_context(|| format!("run git {}", args.join(" ")))?;
-    if !out.status.success() {
-        bail!(
-            "git {} failed in {}: {}",
-            args.join(" "),
-            dir.display(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-/// The URL `repo` pushes to: its `origin`'s.
-pub fn push_url(repo: &Path) -> Option<String> {
-    git(repo, &["remote", "get-url", "--push", "origin"], &[])
-        .ok()
-        .filter(|u| !u.is_empty())
-}
-
-/// Where a secondary repository is cloned from on the other end: its
-/// `origin` when `sha` is known to be there, its own path otherwise (a Runner
-/// on the same machine).
-pub fn secondary_url(repo: &Path, sha: &str) -> String {
-    if let Some(url) = push_url(repo) {
-        let on_origin = git(repo, &["branch", "-r", "--contains", sha], &[])
-            .map(|out| out.lines().any(|l| l.trim().starts_with("origin/")))
-            .unwrap_or(false);
-        if on_origin {
-            return url;
-        }
-    }
-    repo.to_string_lossy().to_string()
-}
-
-/// Push `branch` of `worktree` to `url`.
-pub fn push_branch(
-    worktree: &Path,
-    url: &str,
-    branch: &str,
-    env: &[(String, String)],
-) -> anyhow::Result<()> {
-    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
-    git(worktree, &["push", "--quiet", url, &refspec], env).map(|_| ())
-}
-
-/// Delete `branch` from `url`, pushing from `repo`.
-pub fn delete_remote_branch(
-    repo: &Path,
-    url: &str,
-    branch: &str,
-    env: &[(String, String)],
-) -> anyhow::Result<()> {
-    let refspec = format!(":refs/heads/{branch}");
-    git(repo, &["push", "--quiet", url, &refspec], env).map(|_| ())
-}
-
-/// Fetch `branch` from `url` and move `worktree` to it: a fast-forward, or
-/// a hard reset when the two diverged (the Runner's branch is authoritative).
-/// The commit the worktree is at.
-pub fn follow_branch(
-    worktree: &Path,
-    url: &str,
-    branch: &str,
-    env: &[(String, String)],
-) -> anyhow::Result<String> {
-    git(
-        worktree,
-        &["fetch", "--quiet", url, &format!("refs/heads/{branch}")],
-        env,
-    )?;
-    let fetched = git(worktree, &["rev-parse", "FETCH_HEAD"], &[])?;
-    if git(worktree, &["merge", "--ff-only", "--quiet", &fetched], &[]).is_err() {
-        warn!(
-            "{} diverged from {url} {branch}: reset to the Runner's {fetched}",
-            worktree.display()
-        );
-        git(worktree, &["reset", "--hard", "--quiet", &fetched], &[])?;
-    }
-    Ok(fetched)
-}
-
-/// Fetch `branch` from `url` into the local branch of the same name of
-/// `repo` (not checked out there).
-pub fn fetch_branch(
-    repo: &Path,
-    url: &str,
-    branch: &str,
-    env: &[(String, String)],
-) -> anyhow::Result<()> {
-    let refspec = format!("+refs/heads/{branch}:refs/heads/{branch}");
-    git(repo, &["fetch", "--quiet", url, &refspec], env).map(|_| ())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,6 +326,25 @@ mod tests {
         let paths: Vec<&str> = blobs.iter().map(|b| b.path.as_str()).collect();
         assert_eq!(paths, vec!["a/small.md"]);
         assert!(collect_dereferenced(from.path(), &dir.join("big.bin")).is_empty());
+    }
+
+    #[test]
+    fn an_output_over_the_shipped_limit_leaves_a_note_in_its_place() {
+        let from = tempfile::tempdir().unwrap();
+        let dir = from.path().join("out");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("output.md"), "kept").unwrap();
+        let big = std::fs::File::create(dir.join("walkthrough.gif")).unwrap();
+        big.set_len(MAX_SHIPPED_BYTES + 1).unwrap();
+        let mut paths: Vec<String> = collect_noting_unshipped(from.path(), &dir)
+            .into_iter()
+            .map(|b| b.path)
+            .collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec!["out/output.md", "out/walkthrough.gif.not-shipped.md"]
+        );
     }
 
     #[test]

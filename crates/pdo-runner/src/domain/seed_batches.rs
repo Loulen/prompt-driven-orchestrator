@@ -24,6 +24,32 @@ pub fn encoded_len(blob: &FileBlob) -> u64 {
     content + blob.path.len() as u64 + link + JSON_OVERHEAD
 }
 
+/// What the name of a file the sender kept ends with, in its place: the
+/// note that says so ([`not_shipped_note`]).
+const NOT_SHIPPED_SUFFIX: &str = ".not-shipped.md";
+
+/// The note that stands, next to where it would be, for the file at `path`
+/// (`len` bytes) that stayed on the sending end because it is over
+/// [`MAX_SHIPPED_BYTES`]: the receiver sees that it exists, where, and why
+/// it is missing, instead of nothing.
+pub fn not_shipped_note(path: &str, len: u64) -> FileBlob {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let text = format!(
+        "# `{name}` stayed on the Runner\n\n\
+         This file ({len} bytes) is over the {MAX_SHIPPED_BYTES}-byte limit (8 MiB) of what \
+         crosses the runner link (ADR-0114 §29): it was not shipped. It is still on the \
+         Runner's disk, at `{path}` in the Run's workspace.\n"
+    );
+    FileBlob {
+        path: format!("{path}{NOT_SHIPPED_SUFFIX}"),
+        bytes: text.into_bytes(),
+        gzip: false,
+        link: None,
+        overwrite: true,
+        dir: false,
+    }
+}
+
 /// `blobs` in batches of at most `budget` encoded bytes, in order: a blob
 /// larger than the budget makes a batch of its own. No batch when there is
 /// nothing to send.
@@ -105,6 +131,21 @@ mod tests {
         assert!(encoded_len(&dir) < 200);
         assert!(encoded_len(&link) < 200);
         assert_eq!(split(vec![dir, link], SEED_BATCH_BUDGET_BYTES).len(), 1);
+    }
+
+    #[test]
+    fn a_file_kept_on_the_runner_is_named_with_its_size_and_the_limit_in_a_note() {
+        let note = not_shipped_note(".pdo/artifacts/d/iter-1/out/walkthrough.gif", 12_000_000);
+        assert_eq!(
+            note.path,
+            format!(".pdo/artifacts/d/iter-1/out/walkthrough.gif{NOT_SHIPPED_SUFFIX}")
+        );
+        assert!(note.overwrite && !note.gzip && !note.dir && note.link.is_none());
+        let text = String::from_utf8(note.bytes).unwrap();
+        assert!(text.contains("`walkthrough.gif`"), "{text}");
+        assert!(text.contains("12000000 bytes"), "{text}");
+        assert!(text.contains(&MAX_SHIPPED_BYTES.to_string()), "{text}");
+        assert!((text.len() as u64) < MAX_SHIPPED_BYTES);
     }
 
     #[test]

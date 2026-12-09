@@ -83,7 +83,9 @@ impl Runs {
             // add `Some("html") => "text/html"` (ADR-0028): serving agent-authored HTML as
             // a top-level document at the daemon origin — no auth, no CSP — would let it
             // execute arbitrary script. It is only ever rendered in a sandboxed iframe.
-            _ => "text/markdown",
+            // `charset=utf-8`: an artifact is read as UTF-8 text; without it a browser
+            // opening the URL decodes Latin-1 (« Â§29 » for « §29 », FP of CORE-504).
+            _ => "text/markdown; charset=utf-8",
         };
 
         // #796: an artifact URL is stable across a same-iter re-spawn (same run,

@@ -561,7 +561,10 @@ async fn artifact_returns_content_with_text_markdown() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(resp.headers().get("content-type").unwrap(), "text/markdown");
+    assert_eq!(
+        resp.headers().get("content-type").unwrap(),
+        "text/markdown; charset=utf-8"
+    );
     assert_eq!(
         resp.headers().get("x-content-type-options").unwrap(),
         "nosniff"
@@ -612,7 +615,7 @@ async fn artifact_serves_html_as_text_markdown_never_text_html() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let ct = resp.headers().get("content-type").unwrap();
-    assert_eq!(ct, "text/markdown");
+    assert_eq!(ct, "text/markdown; charset=utf-8");
     assert_ne!(ct, "text/html");
     // The body is returned verbatim (the daemon does not sanitize) — the
     // safety comes entirely from the non-executable content type + the

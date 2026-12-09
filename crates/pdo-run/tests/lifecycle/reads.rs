@@ -294,7 +294,7 @@ async fn node_prompt_returns_markdown_when_file_exists() {
             .unwrap()
             .to_str()
             .unwrap(),
-        "text/markdown"
+        "text/markdown; charset=utf-8"
     );
 
     let body = axum::body::to_bytes(resp.into_body(), usize::MAX)

@@ -30,6 +30,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   while ← → page files and iterations, and reopens at its normal size. "What's new" and the Start
   inspector's viewer inherit it. An image opened large is in front of it: the shortcut closes the
   image, like Escape.
+- A diagram of the artifact viewer opens large: an Expand button top right of the diagram, always
+  shown on the first visible diagram, on hover on the others, opens it over the viewer with the
+  diagram fitted to the screen. While a diagram is visible, the Agrandir shortcut opens the
+  highest visible one instead of enlarging the viewer, and the viewer's Expand button says so;
+  with every diagram scrolled out of view it enlarges the viewer again. The shortcut, Escape, the
+  Close button or a click on the backdrop close the diagram alone: the viewer is back as it was
+  left, at its size and its scroll.
 - Front: a shortcut registry (`shared/lib/shortcuts.ts`: `matches`, `label`, the one "the user is
   typing" guard `isTyping`) and a foreground registry (`shared/lib/foreground.ts`,
   `useForegroundSurface`): a surface registers in its layer as a target or as a screen, and the one

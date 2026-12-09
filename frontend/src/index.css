@@ -341,6 +341,33 @@ body {
   height: auto;
   display: inline-block;
 }
+/* CORE-427: the diagram's Expand button, top right of its frame: always
+   shown on the diagram the Agrandir shortcut aims at (the first visible), on
+   hover or focus on the others. */
+.artifact-markdown .mermaid-frame {
+  position: relative;
+  margin: 0.75em 0;
+}
+.artifact-markdown .mermaid-frame > .mermaid-block {
+  margin: 0;
+}
+.mermaid-frame__expand {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-1);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.mermaid-frame:hover .mermaid-frame__expand,
+.mermaid-frame:focus-within .mermaid-frame__expand,
+.mermaid-frame[data-target] .mermaid-frame__expand {
+  opacity: 1;
+}
+.mermaid-frame__expand:hover {
+  background: var(--hover); /* the kit's hover, under this unlayered fill */
+}
 
 /* #779: the attachments zone flashes once when a drop is refused. */
 @keyframes pdo-attach-shake {

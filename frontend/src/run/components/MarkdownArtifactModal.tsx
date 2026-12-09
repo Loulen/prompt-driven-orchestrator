@@ -6,12 +6,15 @@ import { registerTransientOverlay } from "../../lib/overlays";
 import type { IterationInfo } from "../../shared/generated/IterationInfo";
 import type { PortType } from "../../shared/generated/PortType";
 import ImageLightbox from "../../shared/ui/ImageLightbox";
+import { DiagramHostContext } from "../../shared/ui/diagramHost";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
 import { stripFrontmatter } from "../model/frontmatter";
 import { filesPreviewKind } from "../model/nodeDetailFormat";
 import ArtifactBody from "./artifacts/ArtifactBody";
 import ArtifactHeader from "./artifacts/ArtifactHeader";
 import { useEnlargeableModal } from "./artifacts/useEnlargeableModal";
+import { useDiagramHost } from "./artifacts/useDiagramHost";
+import DiagramOverlay from "./artifacts/DiagramOverlay";
 import CopyButton from "./artifacts/CopyButton";
 import DownloadButton from "./artifacts/DownloadButton";
 import { useCopyToClipboard } from "../store/useCopyToClipboard";
@@ -164,7 +167,13 @@ export default function MarkdownArtifactModal({
   // lightbox, or null when it is closed (#312).
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
 
-  const { enlarged, toggle: toggleEnlarged, ref: modalRef } = useEnlargeableModal();
+  // CORE-427: the shortcut opens the first visible diagram before enlarging the modal.
+  const diagrams = useDiagramHost();
+  const { enlarged, toggle: toggleEnlarged, ref: modalRef } = useEnlargeableModal(diagrams.preferred);
+  const refreshDiagrams = diagrams.refresh; // enlarging changes what is visible
+  useEffect(() => {
+    refreshDiagrams();
+  }, [enlarged, refreshDiagrams]);
 
   useEffect(() => {
     if (skipFetch || isInline) return;
@@ -216,7 +225,8 @@ export default function MarkdownArtifactModal({
       // modal) and the arrow keys (page images, not files/iters) — this guard
       // is the ONLY thing preventing double-navigation: both listeners are on
       // `window`, where stopPropagation between them is a no-op.
-      if (lightbox !== null) return;
+      // CORE-427: same for a diagram open large.
+      if (lightbox !== null || diagrams.opened !== null) return;
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowLeft") {
         if (isRepeated && fileIndex > 0) setFileIndex(fileIndex - 1);
@@ -227,7 +237,7 @@ export default function MarkdownArtifactModal({
         else goNextIter();
       }
     },
-    [lightbox, onClose, isRepeated, fileIndex, total, goPrevIter, goNextIter],
+    [lightbox, diagrams.opened, onClose, isRepeated, fileIndex, total, goPrevIter, goNextIter],
   );
 
   useEffect(() => {
@@ -334,28 +344,32 @@ export default function MarkdownArtifactModal({
           }
           enlarged={enlarged}
           onToggleEnlarged={toggleEnlarged}
+          diagramOnScreen={diagrams.diagramOnScreen}
           onClose={onClose}
         />
 
-        <ArtifactBody
-          runId={runId}
-          portName={portName}
-          portType={portType}
-          isImage={isImage}
-          isHtml={isHtml}
-          isInline={isInline}
-          filePreview={filePreview}
-          files={files}
-          filesLoading={filesLoading}
-          fileIndex={fileIndex}
-          file={file}
-          loading={loading}
-          content={content}
-          bodyContent={bodyContent}
-          banner={banner}
-          markdownComponents={markdownComponents}
-          onZoom={zoom}
-        />
+        <DiagramHostContext.Provider value={diagrams.host}>
+          <ArtifactBody
+            bodyRef={diagrams.bodyRef}
+            runId={runId}
+            portName={portName}
+            portType={portType}
+            isImage={isImage}
+            isHtml={isHtml}
+            isInline={isInline}
+            filePreview={filePreview}
+            files={files}
+            filesLoading={filesLoading}
+            fileIndex={fileIndex}
+            file={file}
+            loading={loading}
+            content={content}
+            bodyContent={bodyContent}
+            banner={banner}
+            markdownComponents={markdownComponents}
+            onZoom={zoom}
+          />
+        </DiagramHostContext.Provider>
 
         {footer ? (
           <footer className="art__foot art__foot--bar">{footer}</footer>
@@ -376,6 +390,9 @@ export default function MarkdownArtifactModal({
           index={lightbox.index}
           onClose={() => setLightbox(null)}
         />
+      )}
+      {diagrams.opened && (
+        <DiagramOverlay diagram={diagrams.opened} portName={portName} path={file?.path} onClose={diagrams.close} />
       )}
     </div>
   );

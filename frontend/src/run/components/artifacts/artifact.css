@@ -51,6 +51,24 @@
   .art--enlarged .art__read {
     margin-inline: auto;
   }
+  /* CORE-427: a diagram opened large, in the lightbox layer: the enlarged
+     frame, the SVG fitted to the room left (contain), a 24 px margin. Mermaid
+     writes its width and max-width inline, hence the !important. */
+  .art__diagram {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 24px;
+    background: var(--surface-1);
+  }
+  .art__diagram > svg {
+    display: block;
+    flex: 1 1 auto;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+  }
   .art__head {
     display: flex;
     flex: none;

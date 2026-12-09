@@ -893,6 +893,15 @@ async fn inject_artifact_writes_file_and_appends_event() {
     let content = std::fs::read_to_string(&file_path).unwrap();
     assert!(content.contains("Injected"));
 
+    // A provided Runner gets it at the next seed (CORE-503).
+    let worktree = tmp.path().join(".pdo/runs").join(run_id).join("worktree");
+    assert_eq!(
+        pdo_workspace::adapters::fs::injected_ledger::pending(&worktree)
+            .into_keys()
+            .collect::<Vec<_>>(),
+        ["manual/iter-1/notes.md"]
+    );
+
     // Verify event was appended
     let events = load_events(&state.db, run_id).await.unwrap();
     let cmd_events: Vec<_> = events

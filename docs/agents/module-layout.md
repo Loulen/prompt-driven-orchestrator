@@ -56,8 +56,8 @@ cold `target/`). A check that needs the code of a product crate stays out of `ti
   checks that those are exactly the fourteen contexts.
 - **Runner boundary.** The decision side of a Run never reaches tmux, git or Docker but through
   the runner contract: no `crates/pdo-run/src` production file names `Tmux`, the session's
-  `launch`/`reap`/`messages`, `pdo_workspace::adapters::git`, the provisioner, the sandbox's
-  mechanics (`pdo_sandbox::adapters`, its `env`, profile store and routes aside), nor a raw
+  `launch`/`reap`/`messages`, `pdo_workspace::adapters` (its `fs::injected_ledger` aside), the
+  provisioner, the sandbox's mechanics (`pdo_sandbox::adapters`, its `env`, profile store and routes aside), nor a raw
   `Command::new("git" | "tmux" | "docker")` (`crates/tidy/tests/runner_boundary.rs`, proven on the
   fixtures of `crates/tidy/tests/fixtures/runner_boundary/`). Test code is exempt. Add the
   operation to the `Runner` port and implement it in the embedded Runner instead.
@@ -180,7 +180,8 @@ and unit tests beside the code.
   `TriggerFires`, which the composition root answers over the trigger context's tables
   (`crates/pdo/src/ports/trigger_fires.rs`).
 - `workspace` (`crates/pdo-workspace`, `frontend/src/workspace/`): the Projets, the repositories,
-  the recent ones, git (`adapters/git/`, behind the `Git` port), the worktrees, the provisioning.
+  the recent ones, git (`adapters/git/`, behind the `Git` port), the worktrees, the provisioning, the
+  ledger of the artifacts the daemon injected into a Run (`adapters/fs/injected_ledger.rs`).
 - `telemetry` (`crates/pdo-telemetry`, `frontend/src/settings/` for its page): the instance's
   metrics and traces pushed over OTLP (ADR-0090). The pure rules (the setting, the attributes, a
   repository named by its remote and never by a path, the Run lifecycle read off the events) are

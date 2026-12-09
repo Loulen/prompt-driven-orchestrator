@@ -94,6 +94,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   each start of `pdo runner`.
 - Extension API (minor, compatible): `RunnerProvider::runner_drain_lifted(runner)` tells the provider
   the Drain of a Runner on its stop signal is lifted (a new Instance linked); nothing by default.
+## 2.125.3
+
+- Terminals: a mouse click that shows a terminal gives it the keyboard focus (the Manager tab of
+  Pipeline info, the "More tabs" menu, "Start manager", a node's Terminal tab, a node on the graph,
+  a Run row on the home page), so you can type right away. Keyboard navigation (arrows, Enter,
+  Space) keeps the focus where it was.
+
+## 2.125.2
+
+- Runs on a provided Runner: an artifact injected on a finished node's output (`pdo run inject`, the
+  Manager's correction, a local skip's outputs) replaces the Runner's copy at the next launch or
+  resume of the Run. The Runner used to keep its stale copy, and the next node read it.
 
 ## 2.125.1
 

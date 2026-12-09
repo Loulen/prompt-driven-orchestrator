@@ -1,6 +1,7 @@
 import { MessagesSquare, SquareTerminal } from "lucide-react";
 import { Tabs } from "../../../../shared/ui/kit";
 import type { NodePanelMode } from "../../../../lib/appearance";
+import { armTerminalFocusOnMouse } from "../../../../session/model/terminalFocusIntent";
 
 /**
  * The `Terminal | Conversation` tabs at the head of a node's session zone
@@ -23,7 +24,11 @@ export default function SessionViewSwitch({
       <Tabs<NodePanelMode>
         label="Session view"
         value={mode}
-        onChange={onChange}
+        onChange={(next, click) => {
+          // CORE-494: the Terminal tab clicked with the mouse focuses the terminal it shows.
+          if (next === "terminal" && click) armTerminalFocusOnMouse(click);
+          onChange(next);
+        }}
         items={[
           { value: "terminal", label: "Terminal", icon: SquareTerminal, iconOnly: true, testId: "session-tab-terminal" },
           {

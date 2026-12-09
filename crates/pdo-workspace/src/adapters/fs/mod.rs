@@ -1,6 +1,8 @@
-//! The filesystem side of the workspace: the explorer, and provisioning on disk.
+//! The filesystem side of the workspace: the explorer, provisioning on disk,
+//! and the ledger of the artifacts the daemon injected into a Run.
 
 pub mod browse;
+pub mod injected_ledger;
 pub mod provisioner;
 
 use std::path::Path;

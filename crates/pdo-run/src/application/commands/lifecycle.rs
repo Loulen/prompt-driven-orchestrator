@@ -297,6 +297,15 @@ pub(super) async fn inject_artifact(
         )
             .into_response();
     }
+    // A provided Runner only fills what it is missing: the next seed must
+    // replace its copy with this one (CORE-503).
+    if let Err(e) = pdo_workspace::adapters::fs::injected_ledger::record(&worktree_dir, requested) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("failed to record the injection: {e:#}") })),
+        )
+            .into_response();
+    }
 
     let cmd_event = event::Event {
         id: None,

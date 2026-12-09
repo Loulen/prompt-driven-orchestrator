@@ -47,6 +47,8 @@ pub(super) struct FakeEnd {
     pub(super) instance: Mutex<Option<String>>,
     /// The Runners the core told the provider their Drain is lifted.
     pub(super) lifted: Mutex<Vec<RunnerId>>,
+    /// The fake Runner answers every `Seed` with an error.
+    pub(super) refuse_seed: Mutex<bool>,
 }
 
 impl FakeEnd {
@@ -66,6 +68,9 @@ impl FakeEnd {
                 inherited_sessions_stopped: None,
                 instance: self.instance.lock().unwrap().clone(),
             }),
+            RunnerRequest::Seed { .. } if *self.refuse_seed.lock().unwrap() => {
+                Reply::err("disk full")
+            }
             RunnerRequest::PurgeCaches { run_id } => Reply::ok(PurgeReport {
                 bytes_freed: 42,
                 purged: vec![PathBuf::from("/runner").join(run_id).join("target")],

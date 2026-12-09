@@ -118,6 +118,11 @@ export function chatPathOf(
     seen.add(e.source.node);
     previous.push(pathNode(run, e.source.node));
   }
+  // Once the node ran, a source that never did is not what led to it: the source of a loop's back
+  // edge on the first lap, an untaken branch. A node not reached yet keeps them all (a join waits
+  // on each). « Ran » counts a skipped or stale node: it was reached.
+  const reached = !!run.nodes[nodeId] && run.nodes[nodeId].status !== "pending";
+  const shown = reached ? previous.filter((p) => p.status !== "pending") : previous;
   const out = edges.filter((e) => e.source.node === nodeId);
   const exits: PathExit[] = out.map((edge) => {
     const target = pathNode(run, edge.target.node);
@@ -132,7 +137,7 @@ export function chatPathOf(
       loop,
     };
   });
-  return { previous, exits };
+  return { previous: shown, exits };
 }
 
 /** The counter of the current node, shown in the head of the thread and on its Path card. */

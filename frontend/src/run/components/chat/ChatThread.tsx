@@ -76,20 +76,21 @@ export default function ChatThread({
   const listRef = useRef<HTMLDivElement>(null);
   const settleRef = useRef<() => void>(() => {});
   const onSettle = useCallback(() => settleRef.current(), []);
-  const { followingRef, handleScroll, follow, reveal, scrollTo } = useFollowBottom(scrollRef, listRef, onSettle);
+  const { followingRef, handleScroll, follow, reveal, scrollTo, offsetOf } = useFollowBottom(scrollRef, listRef, onSettle);
 
   const [atBottom, setAtBottom] = useState(true);
   // The sections read once: they stay read. The live sections and the last one always are.
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(() => new Set());
   // The sections whose top is near the screen: their older pages load.
   const [near, setNear] = useState<ReadonlySet<string>>(() => new Set());
-  const anchorRef = useRef<{ el: HTMLElement; top: number } | null>(null);
+  // The row the reader's place is kept by, and where it started in the thread.
+  const anchorRef = useRef<{ el: HTMLElement; at: number } | null>(null);
   const shownRef = useRef<string | null | undefined>(undefined);
   const pendingFocus = useRef<string | null>(null);
   // The section asked for, held in view while it and the ones around it load, until the reader moves:
-  // where the thread put the reader, where the section then stood, and whether the pane was too short
-  // to bring it to the top (it is brought there once the rows make room).
-  const heldRef = useRef<{ key: string; top: number; offset: number; short: boolean } | null>(null);
+  // where the thread put the reader, where the section then started in the thread, and whether the pane
+  // was too short to bring it to the top (it is brought there once the rows make room).
+  const heldRef = useRef<{ key: string; top: number; at: number; short: boolean } | null>(null);
   const revealAfter = useRef<{ section: string; after: number } | null>(null);
   const sectionsRef = useRef(sections);
   const onScreenRef = useRef(onScreen);
@@ -140,7 +141,7 @@ export default function ChatThread({
     if (!el || !list) return;
     const top = el.getBoundingClientRect().top;
     const keep = (chosen: HTMLElement | null) => {
-      anchorRef.current = chosen ? { el: chosen, top: chosen.getBoundingClientRect().top - top } : null;
+      anchorRef.current = chosen ? { el: chosen, at: offsetOf(chosen) } : null;
     };
     let before: HTMLElement | null = null;
     for (const c of list.querySelectorAll<HTMLElement>(":scope > [data-anchor], :scope > [data-section]")) {
@@ -157,16 +158,16 @@ export default function ChatThread({
       if (crossing) before = crossing;
     }
     keep(before);
-  }, []);
+  }, [offsetOf]);
 
   /** What landed above moved the anchor: move the reader by as much. */
   const restoreAnchor = useCallback(() => {
     const a = anchorRef.current;
     const el = scrollRef.current;
     if (!a || !el || !a.el.isConnected) return;
-    const delta = a.el.getBoundingClientRect().top - el.getBoundingClientRect().top - a.top;
+    const delta = offsetOf(a.el) - a.at;
     if (Math.abs(delta) >= 1) scrollTo(el.scrollTop + delta);
-  }, [scrollTo]);
+  }, [scrollTo, offsetOf]);
 
   /** The bubbles of a person in a section, with their Transcript index. */
   const bubbles = (key: string) => {
@@ -189,15 +190,14 @@ export default function ChatThread({
     const target = focusKey ? sectionEls(list).find((s) => s.dataset.section === focusKey) : undefined;
     const waited = revealAfter.current;
     const bubble = waited ? bubbles(waited.section).find((b) => b.entry > waited.after) : undefined;
-    const offsetOf = (t: HTMLElement) => t.getBoundingClientRect().top - el.getBoundingClientRect().top;
     if (target && focusKey) {
       // Held and still where it was put: nothing moved it. A pane too short to bring it to the top
       // reveals it on each settle, which keeps the reader at the bottom until the rows make room.
-      if (pendingFocus.current || !held || held.short || Math.abs(offsetOf(target) - held.offset) >= 1) {
+      if (pendingFocus.current || !held || held.short || Math.abs(offsetOf(target) - held.at) >= 1) {
         pendingFocus.current = null;
         reveal(target);
         const short = el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
-        heldRef.current = { key: focusKey, top: el.scrollTop, offset: offsetOf(target), short };
+        heldRef.current = { key: focusKey, top: el.scrollTop, at: offsetOf(target), short };
       }
     } else if (bubble) {
       revealAfter.current = null;

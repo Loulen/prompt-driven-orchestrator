@@ -34,10 +34,11 @@ const transcripts: Record<string, unknown[]> = {
   "reviewer/2": say("Reviewer here"),
   "writer/1": say("Writer here"),
 };
-const fetchTranscriptPage = vi.fn(async (_r: string, nodeId: string, iter: number, after: number, limit: number) => {
+const defaultPage = async (_r: string, nodeId: string, iter: number, after: number, limit: number) => {
   const all = transcripts[`${nodeId}/${iter}`] ?? [];
   return { available: true, harness: "claude", entries: all.slice(after, after + limit), total: all.length, messages: all.length, tool_calls: 0 };
-});
+};
+const fetchTranscriptPage = vi.fn(defaultPage);
 vi.mock("../../api/transcript", () => ({
   fetchTranscriptPage: (...args: Parameters<typeof fetchTranscriptPage>) => fetchTranscriptPage(...args),
   fetchToolCallDetail: vi.fn(),
@@ -202,6 +203,39 @@ describe("the thread of the whole Run", () => {
     expect(await within(sectionOf("analyst/1")).findByText("Analyst lap 1")).toBeInTheDocument();
   });
 
+  it("keeps a loading section's skeleton until its first rows land, so the ones above stay far", async () => {
+    let land: () => void = () => {};
+    const waited = new Promise<void>((done) => (land = done));
+    fetchTranscriptPage.mockImplementationOnce(async (...args) => {
+      await waited;
+      return fetchTranscriptPage.getMockImplementation()!(...args);
+    });
+    render(page(run()));
+    // The last section is read at once, its page not here yet: it is still a skeleton, not an empty body.
+    await waitFor(() => expect(fetched("reviewer/2")).toBe(true));
+    expect(within(sectionOf("reviewer/2")).getByTestId("chat-node-loading")).toBeInTheDocument();
+    expect(within(sectionOf("reviewer/2")).queryByTestId("chat-node-body")).toBeNull();
+    land();
+    expect(await within(sectionOf("reviewer/2")).findByText("Reviewer here")).toBeInTheDocument();
+    expect(within(sectionOf("reviewer/2")).queryByTestId("chat-node-loading")).toBeNull();
+  });
+
+  it("stops waiting on a tail that comes back empty: the section shows its body", async () => {
+    // Counts of 60 rows, then a tail read with none (the transcript was rewritten in between).
+    fetchTranscriptPage.mockImplementation(async (_r, nodeId, iter) =>
+      nodeId === "reviewer" && iter === 2
+        ? { available: true, harness: "claude", entries: [], total: 60, messages: 60, tool_calls: 0 }
+        : { available: true, harness: "claude", entries: [], total: 0, messages: 0, tool_calls: 0 },
+    );
+    try {
+      render(page(run()));
+      await waitFor(() => expect(within(sectionOf("reviewer/2")).getByTestId("chat-node-body")).toBeInTheDocument());
+      expect(within(sectionOf("reviewer/2")).queryByTestId("chat-node-loading")).toBeNull();
+    } finally {
+      fetchTranscriptPage.mockImplementation(defaultPage);
+    }
+  });
+
   it("moves the Path to the section on screen, with a slide, and leaves the Sélection where it is", async () => {
     render(page(run()));
     const scroll = screen.getByTestId("conversation-scroll");
@@ -301,6 +335,8 @@ describe("the thread of the whole Run", () => {
 
     // Once the reader moves, the thread no longer holds the section.
     scrollTo(scroll, 600);
+    // A frame passes before anything lands: the thread reads where the reader now is.
+    await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
     rerender(page(run({ writer: nodeState("writer", "running", [["running", 40, null]]) }), "analyst"));
     await within(sectionOf("writer/1")).findByText("Writer here");
     expect(scroll.scrollTop).toBe(600);

@@ -857,8 +857,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--g-2);
-    /* About a screen of rows: the sections above stay far enough to load only as they near it. */
-    min-height: 60vh;
+    /* About a screen of rows (the app's zoom aside): the sections above stay far enough to load only as they near it. */
+    min-height: calc(60vh / var(--app-zoom, 1));
   }
   .chat-node__loading > span {
     height: 28px;
@@ -889,6 +889,13 @@
     padding: var(--g-2) var(--pad-x) 0;
     color: var(--text-3);
     font-size: var(--fs-xs);
+  }
+
+  /* On a phone, the band keeps the iteration and the duration: its start → end would not fit. */
+  @media (max-width: 768px) {
+    .chat-node__clock {
+      display: none;
+    }
   }
 
   /* A Path card that opens its node's thread. */

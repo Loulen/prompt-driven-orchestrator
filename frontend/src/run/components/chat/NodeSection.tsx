@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { LoaderCircle, MessageSquare, TriangleAlert } from "lucide-react";
 import { EmptyState, StatusIcon } from "../../../shared/ui/kit";
 import type { NodeState } from "../../../shared/generated/NodeState";
@@ -46,7 +46,7 @@ export function SectionSeparator({ section, runStatus }: { section: ThreadSectio
       <span className="chat-node__meta" data-testid="chat-node-meta">
         <span>iteration {section.iter}</span>
         {start && (
-          <span>
+          <span className="chat-node__clock">
             {start} → {end ?? ""}
           </span>
         )}
@@ -111,13 +111,23 @@ export default function NodeSection({
           extras={extras}
         />
       ) : (
-        <div className="chat-node__loading" aria-label={`${section.name}, loaded as you scroll`} data-testid="chat-node-loading">
-          <span />
-          <span />
-          <span />
-        </div>
+        <SectionSkeleton name={section.name} />
       )}
     </section>
+  );
+}
+
+/**
+ * A section whose rows are not here yet: about a screen of skeleton, so the
+ * sections above stay far from the screen until the reader goes up to them.
+ */
+function SectionSkeleton({ name }: { name: string }) {
+  return (
+    <div className="chat-node__loading" aria-label={`${name}, loaded as you scroll`} data-testid="chat-node-loading">
+      <span />
+      <span />
+      <span />
+    </div>
   );
 }
 
@@ -160,7 +170,16 @@ function SectionBody({
   }, [near, older, view.entries.length, loadOlder]);
 
   // Rows landed (older ones above, newer ones below): the thread places the reader.
-  useLayoutEffect(onSettle, [items, anchors, onSettle]);
+  useLayoutEffect(onSettle, [items, anchors, loaded, onSettle]);
+
+  // Until its first rows land, the section keeps its skeleton's height: an empty body would bring
+  // the section above near the screen, which would load and empty in turn, up to the top. A transcript
+  // longer than a page first reads its counts, then its tail: waited for once, not past the next read.
+  const [headView, setHeadView] = useState<typeof view | null>(null);
+  if (loaded && headView === null) setHeadView(view);
+  const tailRead = headView !== null && view !== headView;
+  const waiting = !loaded || (view.available && view.total > 0 && view.entries.length === 0 && !tailRead);
+  if (waiting && !error) return <SectionSkeleton name={section.name} />;
 
   return (
     <div className="chat-node__body" data-testid="chat-node-body">

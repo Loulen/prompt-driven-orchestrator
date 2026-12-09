@@ -87,6 +87,21 @@ describe("chatPathOf", () => {
     expect(chatPathOf(r, "impl", [edge("start", "impl")]).previous[0].status).toBe("completed");
   });
 
+  it("leaves out of Previous a node that has not run yet, the source of the loop's back edge", () => {
+    // The first lap: impl runs, test (whose Fail edge comes back to impl) has not started.
+    const first = chatPathOf(run({ impl: "running", test: "pending" }), "impl", [edge("start", "impl"), ...edges]);
+    expect(first.previous.map((p) => p.id)).toEqual(["start"]);
+    // Second lap: test ran, it is listed.
+    const second = chatPathOf(run({ impl: "running", test: "completed" }), "impl", [edge("start", "impl"), ...edges]);
+    expect(second.previous.map((p) => p.id)).toEqual(["start", "test"]);
+    // A node not started yet keeps the nodes before it, none of which ran either.
+    const ahead = chatPathOf(run({ impl: "pending", test: "pending", ship: "pending" }), "ship", edges);
+    expect(ahead.previous.map((p) => p.id)).toEqual(["test"]);
+    // A join not reached yet keeps the source it still waits on.
+    const join = chatPathOf(run({ impl: "completed", test: "pending", ship: "pending" }), "ship", [edge("impl", "ship"), edge("test", "ship")]);
+    expect(join.previous.map((p) => p.id)).toEqual(["impl", "test"]);
+  });
+
   it("marks an exit taken once its target started", () => {
     const after = chatPathOf(run({ impl: "completed", test: "completed", ship: "running" }), "test", edges);
     expect(after.exits.find((x) => x.target.id === "ship")?.taken).toBe(true);

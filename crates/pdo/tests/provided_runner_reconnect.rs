@@ -57,6 +57,7 @@ async fn a_runner_presumed_lost_that_links_again_gets_its_node_back_on_the_same_
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "w", "running").await;
     let first = pid_of(&f, "1.1");
+    let started_at = run_state(&f.daemon, &run_id).await["nodes"]["w"]["started_at"].clone();
 
     // Lost, then linked again at once: the provider signals it.
     assert!(f.control.runners.presume_lost(RUNNER));
@@ -89,6 +90,12 @@ async fn a_runner_presumed_lost_that_links_again_gets_its_node_back_on_the_same_
     assert_eq!(attempts_of_w(&f, &run_id).await, vec![json!(1), json!(1)]);
     let run = run_state(&f.daemon, &run_id).await;
     assert_eq!(run["runner"], RUNNER, "{run:#}");
+    // Its clock runs on from its first start.
+    assert_eq!(run["nodes"]["w"]["started_at"], started_at, "{run:#}");
+    assert_eq!(
+        run["nodes"]["w"]["iterations"][0]["started_at"], started_at,
+        "{run:#}"
+    );
     // It completes as if nothing happened.
     completes(&f, &run_id, "1.1", 1).await;
 }

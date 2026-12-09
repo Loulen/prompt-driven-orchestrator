@@ -63,7 +63,7 @@ edges:
     target: { node: c, port: in }
   - source: { node: c, port: out }
     target: { node: end, port: result }
-    when: "iter >= max"
+    when: { iter: { gte: 3 } }
   - source: { node: c, port: out }
     target: { node: w, port: in }
     else: true

@@ -39,7 +39,10 @@ pub(super) async fn resume_elsewhere(
     // The Runner may have come back while this relaunch waited for the Run's
     // turn (CORE-502): its node then runs on again there, and relaunching it
     // would stop the session it just got back.
-    if moved.is_none() && runs_again(state, run_id, node_id).await {
+    let now = crate::application::events::load_events(state, run_id)
+        .await
+        .unwrap_or_default();
+    if crate::domain::runner_loss::came_back_meanwhile(moved.is_some(), &now, node_id) {
         return Err(Box::new(relaunch_refused(
             "its Runner came back meanwhile and the node runs on again there: nothing relaunched",
         )));
@@ -202,15 +205,4 @@ pub(super) async fn retry_as_resume(
     body.insert("iter".into(), iter.into());
     body.insert("invalidated".into(), serde_json::json!([]));
     Some((status, Json(serde_json::Value::Object(body))).into_response())
-}
-
-/// Whether `node_id` of `run_id` runs again, as its journal says now: a
-/// Runner back with its session reattached it (CORE-502).
-async fn runs_again(state: &Runs, run_id: &str, node_id: &str) -> bool {
-    let Ok(events) = crate::application::events::load_events(state, run_id).await else {
-        return false;
-    };
-    crate::domain::projection::project(&events)
-        .and_then(|run| run.nodes.get(node_id).map(|n| n.status.holds_session()))
-        .unwrap_or(false)
 }

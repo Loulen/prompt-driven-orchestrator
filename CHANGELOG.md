@@ -56,6 +56,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   sessions with their Tentative (`sessions` in its answer to the opening, each `{session, run_id,
   node_id, iter, attempt}`, `attempt` absent for a session that carries none). A compatible
   addition: a Runner of an earlier revision declares nothing, and nothing happens.
+- A node a Runner back gets again keeps its chronometer: its time counts from its first start,
+  not from the reattach. "Relaunch node" refused while its Runner came back meanwhile says so,
+  and relaunches nothing.
+- The pipeline editor warns about a `when:` written as text (`when: "iter >= max"`): such a
+  clause never fires, a loop's exit included. A clause is a mapping of predicates, e.g.
+  `when: { iter: { gte: $max } }`.
 
 ## 2.126.0
 

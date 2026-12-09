@@ -62,7 +62,7 @@ edges:
     else: true
   - source: { node: rev, port: review }
     target: { node: end, port: result }
-    when: "iter >= max"
+    when: { iter: { gte: 3 } }
 loops:
   - id: review_loop
     kind: bounded

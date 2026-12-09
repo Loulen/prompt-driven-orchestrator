@@ -80,6 +80,18 @@ pub fn runner_lost_by(events: &[Event], node_id: &str, iter: i64) -> Option<Stri
         .map(String::from)
 }
 
+/// Whether a relaunch of `node_id` that waited for its Run's turn must give
+/// up (CORE-502): the Run did not move (`moved` false, no loss left since its
+/// last Affectation) and its journal, read now, has the node holding a
+/// session again. Its Runner came back meanwhile and reattached it;
+/// relaunching it would stop the session it just got back.
+pub fn came_back_meanwhile(moved: bool, now: &[Event], node_id: &str) -> bool {
+    !moved
+        && crate::domain::projection::project(now)
+            .and_then(|run| run.nodes.get(node_id).map(|n| n.status.holds_session()))
+            .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +166,51 @@ mod tests {
         let events = [on("r1"), lost, on("r2")];
         assert_eq!(runner_lost_by(&events, "n", 1).as_deref(), Some("r1"));
         assert_eq!(runner_lost_by(&events, "other", 1), None);
+    }
+
+    /// The journal of a Run on `r1` whose node `n` was interrupted by the
+    /// loss of `r1`, then `more`.
+    fn lost_then(more: Vec<Event>) -> Vec<Event> {
+        let mut started = ev(
+            EventKind::RunStarted,
+            serde_json::json!({ "pipeline": "p" }),
+        );
+        started.node_id = None;
+        let mut assigned = ev(
+            EventKind::RunAssigned,
+            serde_json::json!({ "runner": "r1", "workspace_root": "/r1" }),
+        );
+        assigned.node_id = None;
+        let mut events = vec![
+            started,
+            assigned,
+            ev(EventKind::NodeStarted, serde_json::json!({ "attempt": 1 })),
+            ev(
+                EventKind::NodeInterrupted,
+                interrupt_payload(RUNNER_LOST, "runner_lost: gone"),
+            ),
+        ];
+        events.extend(more);
+        events
+    }
+
+    #[test]
+    fn a_relaunch_that_finds_its_node_reattached_meanwhile_gives_up() {
+        let mut back = ev(
+            EventKind::RunAssigned,
+            serde_json::json!({ "runner": "r1", "workspace_root": "/r1", "back": true }),
+        );
+        back.node_id = None;
+        let reattached = lost_then(vec![
+            back,
+            ev(EventKind::NodeStarted, serde_json::json!({ "attempt": 1 })),
+        ]);
+        assert!(came_back_meanwhile(false, &reattached, "n"));
+        // The Run moved: the relaunch goes on, whatever the journal says.
+        assert!(!came_back_meanwhile(true, &reattached, "n"));
+        // Still interrupted: nothing came back, the relaunch goes on.
+        assert!(!came_back_meanwhile(false, &lost_then(vec![]), "n"));
+        assert!(!came_back_meanwhile(false, &reattached, "other"));
+        assert!(!came_back_meanwhile(false, &[], "n"));
     }
 }

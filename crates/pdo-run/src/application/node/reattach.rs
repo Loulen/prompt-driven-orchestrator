@@ -30,6 +30,10 @@ pub enum Reentry {
     /// the earlier Tentatives before resuming, so a session an earlier one
     /// left alive (a Runner only presumed lost) is never adopted.
     NewTentative,
+    /// The Tentative whose session lived on, on a provided Runner back
+    /// (CORE-502): its attempt kept, its `NodeStarted` marked `back`, so its
+    /// clock runs on from its first start.
+    SessionBack,
 }
 
 impl Reentry {
@@ -196,8 +200,8 @@ pub async fn reattach_node_session(
     ReattachOutcome::Resumed
 }
 
-/// Re-enter the current Tentative of `node_id` iteration `iter` (a reattach,
-/// a Runner back with its session, CORE-502): see [`enter_tentative`].
+/// Re-enter the current Tentative of `node_id` iteration `iter`, whose
+/// session lived on, on a Runner back (CORE-502): see [`enter_tentative`].
 pub(crate) async fn enter_same_tentative(
     state: &Runs,
     events: &[event::Event],
@@ -205,7 +209,7 @@ pub(crate) async fn enter_same_tentative(
     node_id: &str,
     iter: i64,
 ) -> Result<(), ReattachOutcome> {
-    enter_tentative(state, events, run_id, node_id, iter, Reentry::SameTentative)
+    enter_tentative(state, events, run_id, node_id, iter, Reentry::SessionBack)
         .await
         .map(|_| ())
 }
@@ -243,6 +247,15 @@ pub(crate) async fn enter_tentative(
     let mut payload = find_launch_node_started_payload(events, node_id, iter);
     let key = match reentry {
         Reentry::SameTentative => {
+            crate::domain::attempt::current_key(events, run_id, node_id, iter)
+        }
+        Reentry::SessionBack => {
+            let mut fields = match payload.take() {
+                Some(serde_json::Value::Object(map)) => map,
+                _ => serde_json::Map::new(),
+            };
+            fields.insert("back".into(), true.into());
+            payload = Some(serde_json::Value::Object(fields));
             crate::domain::attempt::current_key(events, run_id, node_id, iter)
         }
         Reentry::NewTentative => {

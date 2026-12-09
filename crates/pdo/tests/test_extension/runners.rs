@@ -463,10 +463,85 @@ impl Runners {
             .ok()
     }
 
-    /// Kill every Runner this provider started.
+    /// Kill every Runner this provider started, then the tmux servers they
+    /// leave: a `pdo runner` killed runs its sessions on, in a server of its
+    /// own (`pdo-<port>`), that would outlive the test.
     pub fn stop_all(&self) {
         for spawned in self.spawned.lock().unwrap().values() {
-            let _ = spawned.child.lock().unwrap().kill();
+            let mut child = spawned.child.lock().unwrap();
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(setup) = self.setup.lock().unwrap().clone() {
+            stop_tmux_servers_under(&setup.root);
+        }
+    }
+}
+
+/// Stop every PDO tmux server (`pdo-*`) of the user whose sessions all work
+/// under `root`, as a `pdo runner` finds what a previous one left (ADR-0133):
+/// the servers of this provider's Runners, never another test's or a live
+/// daemon's. A server with a session elsewhere only loses those under
+/// `root`. Best-effort.
+fn stop_tmux_servers_under(root: &std::path::Path) {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    // `${TMUX_TMPDIR:-/tmp}/tmux-*`: this module is an example's too, where
+    // the tests' `common` is not.
+    let tmp = std::env::var_os("TMUX_TMPDIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    let Ok(dirs) = std::fs::read_dir(&tmp) else {
+        return;
+    };
+    let sockets = dirs
+        .flatten()
+        .filter(|dir| dir.file_name().to_string_lossy().starts_with("tmux-"))
+        .flat_map(|dir| {
+            std::fs::read_dir(dir.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+        });
+    for socket in sockets {
+        let path = socket.path();
+        // A socket left by a server gone refuses at once: no tmux to run.
+        if !socket.file_name().to_string_lossy().starts_with("pdo-")
+            || std::os::unix::net::UnixStream::connect(&path).is_err()
+        {
+            continue;
+        }
+        let tmux = |args: &[&str]| {
+            Command::new("tmux")
+                .env_remove("TMUX")
+                .arg("-u")
+                .arg("-S")
+                .arg(&path)
+                .args(args)
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+        };
+        let Some(listed) = tmux(&["list-sessions", "-F", "#{session_name}\t#{session_path}"])
+        else {
+            continue;
+        };
+        let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+        let sessions: Vec<(&str, bool)> = listed
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(name, dir)| (name, std::path::Path::new(dir).starts_with(&root)))
+            .collect();
+        if sessions.is_empty() || !sessions.iter().any(|(_, ours)| *ours) {
+            continue;
+        }
+        if sessions.iter().all(|(_, ours)| *ours) {
+            tmux(&["kill-server"]);
+            let _ = std::fs::remove_file(&path);
+        } else {
+            for (name, _) in sessions.iter().filter(|(_, ours)| *ours) {
+                tmux(&["kill-session", "-t", name]);
+            }
         }
     }
 }

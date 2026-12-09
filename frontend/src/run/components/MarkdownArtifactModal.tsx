@@ -11,6 +11,7 @@ import { stripFrontmatter } from "../model/frontmatter";
 import { filesPreviewKind } from "../model/nodeDetailFormat";
 import ArtifactBody from "./artifacts/ArtifactBody";
 import ArtifactHeader from "./artifacts/ArtifactHeader";
+import { useEnlargeableModal } from "./artifacts/useEnlargeableModal";
 import CopyButton from "./artifacts/CopyButton";
 import DownloadButton from "./artifacts/DownloadButton";
 import { useCopyToClipboard } from "../store/useCopyToClipboard";
@@ -163,6 +164,8 @@ export default function MarkdownArtifactModal({
   // lightbox, or null when it is closed (#312).
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
 
+  const { enlarged, toggle: toggleEnlarged, ref: modalRef } = useEnlargeableModal();
+
   useEffect(() => {
     if (skipFetch || isInline) return;
 
@@ -274,11 +277,13 @@ export default function MarkdownArtifactModal({
 
   return (
     <div
-      className="art-scrim z-50"
+      className={`art-scrim z-50${enlarged ? " art-scrim--enlarged" : ""}`}
+      data-testid="artifact-scrim"
       {...backdrop}
     >
       <div
-        className={`art ${size === "m" ? "art--m" : ""}`}
+        ref={modalRef}
+        className={`art${size === "m" ? " art--m" : ""}${enlarged ? " art--enlarged" : ""}`}
         data-testid={testId}
         data-port={portName}
         // #825: `role="dialog"` is what makes this modal an Escape *owner* while
@@ -327,6 +332,8 @@ export default function MarkdownArtifactModal({
               />
             ) : undefined
           }
+          enlarged={enlarged}
+          onToggleEnlarged={toggleEnlarged}
           onClose={onClose}
         />
 

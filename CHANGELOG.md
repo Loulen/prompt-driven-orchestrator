@@ -23,6 +23,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   the import window and the support agent's terminal hide the node's terminal from it, and
   Ctrl+Shift+Enter no longer submits a dialog (Ctrl+Enter still does) nor follows a palette row. The Expand and Collapse buttons end their tooltip with
   the shortcut, which replaces "Esc" on Collapse.
+- The artifact viewer enlarges: an Expand button in its header, after Download and Copy, or the
+  Agrandir shortcut takes it to the enlarged Terminal's geometry (a 16 px margin, the backdrop
+  dimmed and blurred), the reading column centred at 76 characters; the same gesture brings it
+  back. Open over a node's terminal, the viewer is what the shortcut enlarges; it stays enlarged
+  while ← → page files and iterations, and reopens at its normal size. "What's new" and the Start
+  inspector's viewer inherit it. An image opened large is in front of it: the shortcut closes the
+  image, like Escape.
 - Front: a shortcut registry (`shared/lib/shortcuts.ts`: `matches`, `label`, the one "the user is
   typing" guard `isTyping`) and a foreground registry (`shared/lib/foreground.ts`,
   `useForegroundSurface`): a surface registers in its layer as a target or as a screen, and the one

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { useBackdropDismiss } from "./kit/backdropDismiss";
+import { useForegroundSurface } from "../lib/useForegroundSurface";
 
 interface Props {
   /** Ordered, fully-resolved image URLs the viewer can page through. */
@@ -26,8 +27,12 @@ interface Props {
  * Rendered as a `fixed inset-0` layer above any modal (z-60 > the modal's
  * z-50), so it works both inside MarkdownArtifactModal and standalone from the
  * NodeDetailPanel thumbnails.
+ *
+ * CORE-426: the foreground's lightbox layer, above any modal: the Agrandir
+ * shortcut closes it, like Escape, and leaves what is under it as it was.
  */
 export default function ImageLightbox({ images, index, alt = "", onClose }: Props) {
+  useForegroundSurface({ kind: "target", layer: "lightbox", toggle: onClose });
   const [current, setCurrent] = useState(index);
   // Re-seed if a caller reopens at a different index WITHOUT unmounting
   // ("adjust state during render" — no effect, no flash). Today every caller

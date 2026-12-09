@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight, FileCode2, FileImage, FileText, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileCode2, FileImage, FileText, Maximize2, Minimize2, X } from "lucide-react";
 import type { PortType } from "../../../shared/generated/PortType";
 import { IconButton } from "../../../shared/ui/kit";
+import { shortcutKbd } from "../../../shared/lib/shortcuts";
 
 /** The port's kind at a glance: an image, an html page, or text. */
 function TypeIcon({ portType }: { portType?: PortType }) {
@@ -12,7 +13,7 @@ function TypeIcon({ portType }: { portType?: PortType }) {
 
 /** The artifact viewer's header bar: the port and the file shown (or the
  *  caller's own header), the iteration and file pagers, the download and copy
- *  buttons, the close button. */
+ *  buttons, the Expand / Collapse button (CORE-426), the close button. */
 export default function ArtifactHeader({
   header,
   portName,
@@ -30,6 +31,8 @@ export default function ArtifactHeader({
   setFileIndex,
   downloadButton,
   copyButton,
+  enlarged,
+  onToggleEnlarged,
   onClose,
 }: {
   header?: ReactNode;
@@ -50,6 +53,9 @@ export default function ArtifactHeader({
   downloadButton?: ReactNode;
   /** #41: the « copy raw file » button, absent where nothing can be copied. */
   copyButton?: ReactNode;
+  /** CORE-426: whether the modal is enlarged, and the gesture that toggles it. */
+  enlarged: boolean;
+  onToggleEnlarged: () => void;
   onClose: () => void;
 }) {
   return (
@@ -118,6 +124,13 @@ export default function ArtifactHeader({
       <span className="d-grow" />
       {downloadButton}
       {copyButton}
+      <IconButton
+        icon={enlarged ? Minimize2 : Maximize2}
+        label={enlarged ? "Collapse" : "Expand"}
+        kbd={shortcutKbd("agrandir")}
+        onClick={onToggleEnlarged}
+        data-testid="artifact-expand"
+      />
       <span className="art__sep" aria-hidden="true" />
       <IconButton icon={X} label="Close" kbd="Esc" onClick={onClose} data-testid="artifact-close" />
     </header>

@@ -3,6 +3,8 @@
 //! socket of its own. A Tentative never adopts the session of another
 //! (ADR-0050 §2): its session carries its attempt from its creation, and its
 //! launch first stops every live session of an earlier Tentative of its node.
+//! A resume goes through the same guard: a node resumed after the loss of its
+//! Runner is a new Tentative of its iteration (ADR-0133).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -11,7 +13,7 @@ use std::time::{Duration, Instant};
 use pdo_runner::adapters::embedded::{EmbeddedOptions, EmbeddedRunner};
 use pdo_runner::application::transport::Discard;
 use pdo_runner::application::{LaunchError, Runner};
-use pdo_runner::domain::contract::{AttemptKey, Iterations, NodeCommand, NodeTail};
+use pdo_runner::domain::contract::{AttemptKey, Iterations, NodeCommand, NodeTail, ResumeCommand};
 use pdo_sandbox::application::ports::{BoxFuture, SandboxProfileRepository, StoreError};
 use pdo_sandbox::domain::profile::draft::ProfileDraft;
 use pdo_sandbox::domain::profile::ProfileDiff;
@@ -52,6 +54,12 @@ struct Bench {
 
 impl Bench {
     fn new(tag: &str) -> Self {
+        Self::with_tail(tag, None)
+    }
+
+    /// A bench whose agent sessions run `tail` instead of their harness (the
+    /// per-daemon test seam): what a resumed session runs here.
+    fn with_tail(tag: &str, tail: Option<String>) -> Self {
         let tmux = Arc::new(TmuxCli::on_socket(format!(
             "pdo-runner-it-{tag}-{}",
             std::process::id()
@@ -62,6 +70,7 @@ impl Bench {
             Arc::new(Discard),
             EmbeddedOptions {
                 daemon_port: 1,
+                tmux_cmd_override: tail,
                 ..EmbeddedOptions::default()
             },
         );
@@ -116,6 +125,25 @@ impl Bench {
             iterations,
         };
         self.runner.launch_node(&command).map(|_| session)
+    }
+
+    /// Resume Tentative `(RUN, node, iter, attempt)` on its conversation, as a
+    /// Relaunch after the loss of its Runner does (ADR-0133).
+    fn resume(&self, node: &str, iter: i64, attempt: u32) -> anyhow::Result<String> {
+        let session = node_session_name(RUN, node, iter);
+        let command = ResumeCommand {
+            key: AttemptKey::new(RUN, node, iter, attempt),
+            session: session.clone(),
+            working_dir: self.dir.path().to_path_buf(),
+            harness: Box::new(pdo_harness::registry::claude()),
+            effort: None,
+            session_id: Some("sid".into()),
+            sandbox: None,
+            turn_end_hook: false,
+            session_env: vec![],
+            message: None,
+        };
+        self.runner.resume_node(&command).map(|()| session)
     }
 
     /// Where Tentative `(node, iter, attempt)` writes the attempt it saw.
@@ -292,4 +320,59 @@ fn the_laps_of_a_collection_run_side_by_side_and_only_a_new_attempt_of_one_stops
         "a new attempt of one lap leaves the others"
     );
     assert_eq!(bench.attempt_of(&second).as_deref(), Some("1"));
+}
+
+/// The tail of a resumed session: it writes the attempt it was exported
+/// where `bench` reads it for `(node, iter)`, then waits.
+fn resumed_tail(dir: &Path, node: &str, iter: i64) -> String {
+    let seen = dir.join(format!("{node}-{iter}-resumed.seen"));
+    format!("echo \"$PDO_ATTEMPT\" > '{}'; sleep 60", seen.display())
+}
+
+#[test]
+fn a_relaunch_resumed_as_a_new_tentative_stops_the_session_of_the_earlier_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let bench = Bench::with_tail("resume-new", Some(resumed_tail(dir.path(), "n", 1)));
+    // Attempt 1 still runs: its Runner was only presumed lost.
+    let session = bench.launch(RUN, "n", 1, 1).unwrap();
+    wait_for_file(&bench.seen("n", 1, 1));
+
+    // « Relaunch node » resumes the conversation as attempt 2, on this Runner.
+    assert_eq!(bench.resume("n", 1, 2).unwrap(), session);
+
+    assert_eq!(bench.attempt_of(&session).as_deref(), Some("2"));
+    assert_eq!(
+        wait_for_file(&dir.path().join("n-1-resumed.seen")),
+        "2\n",
+        "the session is the resumed one, never the earlier Tentative's"
+    );
+}
+
+#[test]
+fn a_late_resume_of_an_earlier_attempt_never_stops_the_later_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let bench = Bench::with_tail("resume-late", Some(resumed_tail(dir.path(), "n", 1)));
+    let session = bench.launch(RUN, "n", 1, 2).unwrap();
+    wait_for_file(&bench.seen("n", 1, 2));
+
+    assert!(bench.resume("n", 1, 1).is_err());
+
+    assert!(bench.alive(&session));
+    assert_eq!(bench.attempt_of(&session).as_deref(), Some("2"));
+}
+
+#[test]
+fn a_resume_leaves_the_other_iterations_and_nodes_of_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let bench = Bench::with_tail("resume-others", Some(resumed_tail(dir.path(), "n", 2)));
+    let lap = bench
+        .launch_with(RUN, "n", 1, 1, Iterations::SideBySide)
+        .unwrap();
+    let other_node = bench.launch(RUN, "m", 2, 1).unwrap();
+
+    bench.resume("n", 2, 2).unwrap();
+
+    assert!(bench.alive(&lap), "another iteration of the node is left");
+    assert!(bench.alive(&other_node));
+    assert_eq!(wait_for_file(&dir.path().join("n-2-resumed.seen")), "2\n");
 }

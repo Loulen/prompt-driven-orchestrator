@@ -4,7 +4,9 @@
 //! node, whose session keeps running there. The node relaunched on that same
 //! Runner — Retry in a bounded loop (the same iteration), Retry outside one
 //! (the next iteration), Restart — stops the earlier session before starting
-//! its own, and its `pdo complete` is accepted.
+//! its own, and its `pdo complete` is accepted. So does a node whose
+//! conversation resumes after the loss of its Runner (« Relaunch node »,
+//! ADR-0133): the resume is a new Tentative, and adopts no session.
 //!
 //! Each session writes, under the Runner's `$HOME`, the pid of its shell
 //! (`<iter>.<attempt>.pid`), waits for its go (`go-<iter>.<attempt>`), then
@@ -16,8 +18,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::provided_runner::{
-    create_run, events, fixture_of, run_state, wait_for, wait_node, Fixture, AGENT_YAML,
+    create_run, events, fixture_of, run_state, runner_worktree, wait_for, wait_node, Fixture,
+    AGENT_YAML,
 };
+use crate::provided_runner_resume_point::holds_a_conversation;
 use crate::test_extension::runners::RUNNER;
 
 const TAIL: &str = "H=\"$HOME/tentatives\"; T=\"$PDO_NODE_ITER.$PDO_ATTEMPT\"; mkdir -p \"$H\"; \
@@ -244,6 +248,67 @@ async fn a_retry_at_the_next_iteration_after_a_presumed_loss_stops_the_orphan() 
     assert!(frozen.is_file(), "{} frozen", frozen.display());
     on_the_same_runner(&f, &run_id).await;
     completes(&f, &run_id, "2.1", 2).await;
+}
+
+/// The attempt the last `NodeStarted` of `w` recorded.
+async fn recorded_attempt(f: &Fixture, run_id: &str) -> Value {
+    events(&f.daemon, run_id)
+        .await
+        .into_iter()
+        .filter(|e| e["kind"] == "node_started" && e["node_id"] == "w")
+        .last()
+        .map(|e| e["payload"]["attempt"].clone())
+        .unwrap_or(Value::Null)
+}
+
+/// « Relaunch node » of a node whose conversation the daemon holds resumes
+/// it (ADR-0133): on the same Runner, presumed lost, as attempt 2 — the
+/// session of attempt 1, still alive there, is stopped, never adopted.
+#[tokio::test]
+async fn a_retry_resuming_the_conversation_after_a_presumed_loss_is_a_new_tentative() {
+    let f = fixture(AGENT_YAML).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1");
+    let clone = runner_worktree(&f.daemon, &run_id).await;
+    holds_a_conversation(&f, &run_id, &clone).await;
+    presume_lost(&f, &run_id).await;
+
+    let body = post(&f, &format!("/runs/{run_id}/nodes/w/retry"), json!({})).await;
+    assert_eq!(body["mechanism"], "reattach", "{body}");
+    assert_eq!(body["iter"], 1, "{body}");
+
+    let second = pid_of(&f, "1.2");
+    until_stopped(first, "the session of Tentative 1").await;
+    assert!(runs(second));
+    assert_eq!(recorded_attempt(&f, &run_id).await, json!(2));
+    on_the_same_runner(&f, &run_id).await;
+    completes(&f, &run_id, "1.2", 1).await;
+}
+
+/// The Relaunch a provider asks after proving the loss of its Runner (its
+/// process gone, ADR-0133) resumes the node as a new Tentative on the
+/// Runner started again, which adopts nothing of the earlier one.
+#[tokio::test]
+async fn a_relaunch_after_a_proven_loss_resumes_the_node_as_a_new_tentative() {
+    let f = fixture(AGENT_YAML).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1");
+    let clone = runner_worktree(&f.daemon, &run_id).await;
+    holds_a_conversation(&f, &run_id, &clone).await;
+    f.control.runners.kill(RUNNER);
+    wait_node(&f.daemon, &run_id, "w", "interrupted").await;
+
+    let mechanism = f.control.runners.relaunch(&run_id, "w").await.unwrap();
+    assert_eq!(mechanism, pdo_extension_api::RelaunchMechanism::Resumed);
+
+    let second = pid_of(&f, "1.2");
+    until_stopped(first, "the session of Tentative 1").await;
+    assert!(runs(second));
+    assert_eq!(recorded_attempt(&f, &run_id).await, json!(2));
+    on_the_same_runner(&f, &run_id).await;
+    completes(&f, &run_id, "1.2", 1).await;
 }
 
 /// Restart replaces the live iteration and stops its session itself once the

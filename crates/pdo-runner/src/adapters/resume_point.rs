@@ -1,0 +1,214 @@
+//! The git of the **Point de reprise** (ADR-0133): a node's work in progress
+//! committed on top of its working directory's HEAD without touching its
+//! index, branch or files, pushed on a hidden ref; restored on another clone;
+//! deleted from the remote at the Run's end.
+
+use std::path::Path;
+
+use anyhow::Context;
+use tracing::info;
+
+use pdo_workspace::adapters::git::manifest::materialized_paths;
+use pdo_workspace::domain::worktree_layout::{RUN_ARTIFACTS_RELATIVE, SESSION_PROMPTS_RELATIVE};
+
+use super::files::git;
+use crate::domain::resume_point::{is_ref_of_run, refs_of_run};
+
+/// Who signs a resume point commit: it is on no branch, read by no person.
+const IDENTITY: [(&str, &str); 4] = [
+    ("GIT_AUTHOR_NAME", "PDO"),
+    ("GIT_AUTHOR_EMAIL", "pdo@localhost"),
+    ("GIT_COMMITTER_NAME", "PDO"),
+    ("GIT_COMMITTER_EMAIL", "pdo@localhost"),
+];
+
+/// Commit everything `worktree` holds that git does not ignore (tracked and
+/// untracked files) on top of its HEAD, through an index of its own: the
+/// worktree's index, branch and files stay as they are. Left out, as a
+/// delivery leaves them out: PDO's artifacts and prompts, and what
+/// provisioning materialized (a secret it copied never reaches the remote).
+/// The commit.
+pub fn commit_work(worktree: &Path, message: &str) -> anyhow::Result<String> {
+    let git_dir = git(worktree, &["rev-parse", "--absolute-git-dir"], &[])?;
+    // An index of its own per commit: two turn ends of nodes sharing a
+    // worktree may commit at once.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let index = Path::new(&git_dir).join(format!(
+        "pdo-resume-point-index-{}-{nanos}",
+        std::process::id()
+    ));
+    let env = vec![(
+        "GIT_INDEX_FILE".to_string(),
+        index.to_string_lossy().into_owned(),
+    )];
+    let committed = (|| {
+        // A copy of the worktree's index keeps git's stat cache: `add -A`
+        // then rehashes only what changed.
+        if std::fs::copy(Path::new(&git_dir).join("index"), &index).is_err() {
+            git(worktree, &["read-tree", "HEAD"], &env)?;
+        }
+        git(worktree, &["add", "-A"], &env)?;
+        let excluded = pdo_owned_paths(worktree)?;
+        if !excluded.is_empty() {
+            let mut args = vec!["reset".to_string(), "--quiet".into(), "--".into()];
+            args.extend(excluded);
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            git(worktree, &args, &env)?;
+        }
+        let tree = git(worktree, &["write-tree"], &env)?;
+        let head = git(worktree, &["rev-parse", "HEAD"], &[])?;
+        let identity: Vec<(String, String)> = IDENTITY
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        git(
+            worktree,
+            &[
+                "commit-tree",
+                "--no-gpg-sign",
+                &tree,
+                "-p",
+                &head,
+                "-m",
+                message,
+            ],
+            &identity,
+        )
+    })();
+    let _ = std::fs::remove_file(&index);
+    committed.context("commit the work in progress")
+}
+
+/// The paths a delivery leaves out of `worktree`, as literal pathspecs.
+fn pdo_owned_paths(worktree: &Path) -> anyhow::Result<Vec<String>> {
+    let mut paths = vec![
+        RUN_ARTIFACTS_RELATIVE.to_string(),
+        SESSION_PROMPTS_RELATIVE.to_string(),
+    ];
+    paths.extend(
+        materialized_paths(worktree)?
+            .into_iter()
+            .map(|p| String::from_utf8_lossy(&p).into_owned()),
+    );
+    Ok(paths
+        .into_iter()
+        .map(|p| format!(":(top,literal){p}"))
+        .collect())
+}
+
+/// Push `commit` to `url` as the hidden ref `git_ref`, over what it was.
+pub fn push(
+    worktree: &Path,
+    url: &str,
+    commit: &str,
+    git_ref: &str,
+    env: &[(String, String)],
+) -> anyhow::Result<()> {
+    let refspec = format!("+{commit}:{git_ref}");
+    git(worktree, &["push", "--quiet", url, &refspec], env)
+        .map(|_| ())
+        .context("push the Point de reprise")
+}
+
+/// The hidden refs `url` holds among `refs`, with their commits.
+fn listed(
+    dir: &Path,
+    url: &str,
+    patterns: &[String],
+    env: &[(String, String)],
+) -> anyhow::Result<Vec<(String, String)>> {
+    let mut args = vec!["ls-remote", "--quiet", url];
+    args.extend(patterns.iter().map(String::as_str));
+    let out = git(dir, &args, env)?;
+    Ok(out
+        .lines()
+        .filter_map(|line| {
+            let (sha, name) = line.split_once('\t')?;
+            Some((name.trim().to_string(), sha.trim().to_string()))
+        })
+        .collect())
+}
+
+/// Put the newest of the hidden refs `refs` (on `url`) that carries
+/// `worktree`'s HEAD into `worktree`: its branch moved to what the node had
+/// committed itself, its files to what it left at its last turn end, its
+/// untracked files untracked again. A ref that does not carry HEAD (a
+/// delivery came after it) is older than the branch: left alone. The commit
+/// restored, `None` when no ref applies.
+pub fn restore(
+    worktree: &Path,
+    url: &str,
+    refs: &[String],
+    env: &[(String, String)],
+) -> anyhow::Result<Option<String>> {
+    if refs.is_empty() {
+        return Ok(None);
+    }
+    let mut newest: Option<(i64, String)> = None;
+    for (name, sha) in listed(worktree, url, refs, env)? {
+        if !refs.contains(&name) {
+            continue;
+        }
+        git(worktree, &["fetch", "--quiet", url, &name], env)
+            .with_context(|| format!("fetch {name}"))?;
+        let carries_head = git(
+            worktree,
+            &["merge-base", "--is-ancestor", "HEAD", &sha],
+            &[],
+        )
+        .is_ok();
+        if !carries_head {
+            info!(
+                "{}: {name} is older than the last delivered commit, left alone",
+                worktree.display()
+            );
+            continue;
+        }
+        let at: i64 = git(worktree, &["log", "-1", "--format=%ct", &sha], &[])?
+            .parse()
+            .unwrap_or_default();
+        if newest.as_ref().is_none_or(|(t, _)| at > *t) {
+            newest = Some((at, sha));
+        }
+    }
+    let Some((_, sha)) = newest else {
+        return Ok(None);
+    };
+    git(
+        worktree,
+        &["reset", "--hard", "--quiet", &format!("{sha}^")],
+        &[],
+    )?;
+    git(worktree, &["read-tree", "-u", "--reset", &sha], &[])?;
+    git(worktree, &["reset", "--quiet"], &[])?;
+    Ok(Some(sha))
+}
+
+/// Delete every hidden ref of Run `run_id` from `url`, pushing from `repo`.
+/// How many there were.
+pub fn delete_run(
+    repo: &Path,
+    url: &str,
+    run_id: &str,
+    env: &[(String, String)],
+) -> anyhow::Result<usize> {
+    let refs: Vec<String> = listed(repo, url, &[refs_of_run(run_id)], env)?
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| is_ref_of_run(run_id, name))
+        .collect();
+    if refs.is_empty() {
+        return Ok(0);
+    }
+    let mut args = vec!["push".to_string(), "--quiet".into(), url.to_string()];
+    args.extend(refs.iter().map(|r| format!(":{r}")));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    git(repo, &args, env).context("delete the Points de reprise")?;
+    Ok(refs.len())
+}
+
+#[cfg(test)]
+mod tests;

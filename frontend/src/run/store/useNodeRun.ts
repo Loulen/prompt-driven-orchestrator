@@ -278,6 +278,7 @@ export function useNodeRun(
         nodeId: node.node_id,
         status: node.status,
         nodeName: nodeName || node.node_id,
+        failureReason: node.failure_reason,
       });
     } catch (e) {
       refuseRetry(e);
@@ -286,7 +287,7 @@ export function useNodeRun(
     // Not retried yet → leave terminalView untouched.
     if (confirmation) setRetryConfirm(confirmation);
     else await sendRetry();
-  }, [runId, node.node_id, node.status, nodeName, sendRetry, refuseRetry]);
+  }, [runId, node.node_id, node.status, node.failure_reason, nodeName, sendRetry, refuseRetry]);
 
   const confirmRetry = useCallback(async () => {
     setRetryConfirm(null);

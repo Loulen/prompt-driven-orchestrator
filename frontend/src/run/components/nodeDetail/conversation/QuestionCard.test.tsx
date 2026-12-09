@@ -18,7 +18,7 @@ vi.mock("../../../../session/api/sessions", () => ({
 
 const { default: QuestionCard, SENT_GRACE_MS } = await import("./QuestionCard");
 
-const awaiting: Pick<NodeState, "status" | "iter" | "awaiting"> = {
+const awaiting: Pick<NodeState, "status" | "iter" | "awaiting" | "set_aside"> = {
   status: "awaiting_user",
   iter: 1,
   awaiting: { cause: "declared", message: "Which entries?", since: "2026-11-30T10:00:00Z" },
@@ -184,6 +184,17 @@ describe("QuestionCard", () => {
     expect(screen.queryByTestId("question-submit")).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId("question-open-terminal"));
     expect(onOpenTerminal).toHaveBeenCalled();
+  });
+
+  // ADR-0133: no session to type the dialog's keys into; the Réponse box answers and resumes it.
+  it("reads only on a node set aside, and points to the reply box", () => {
+    card({ node: { ...awaiting, set_aside: true } });
+    expect(screen.getByTestId("question-card")).toHaveAttribute("data-state", "set_aside");
+    expect(screen.getByTestId("question-set-aside")).toHaveTextContent("Answer in the reply box below: the answer resumes the Run");
+    expect(screen.getByText("Messages · Tool activity · PDO runtime lines")).toBeInTheDocument();
+    expect(screen.queryByTestId("question-submit")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("question-chip-0-0")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("question-open-terminal")).not.toBeInTheDocument();
   });
 
   it("says a dialog closed without an answer", () => {

@@ -11,7 +11,9 @@ use tracing::{info, warn};
 use super::EmbeddedRunner;
 use crate::application::sessions::Sessions;
 use crate::application::LaunchError;
-use crate::domain::contract::{NodeCommand, NodeTail, ResumeCommand, RunnerEvent, Sequenced};
+use crate::domain::contract::{
+    AttemptKey, Iterations, NodeCommand, NodeTail, ResumeCommand, RunnerEvent, Sequenced,
+};
 use crate::domain::guarantees::Claim;
 
 /// Launch one Tentative: claimed in the launch registry first, so a second
@@ -31,7 +33,12 @@ pub(super) fn launch_node(
             ),
         });
     }
-    stop_superseded(runner, command)?;
+    stop_superseded(
+        runner,
+        &command.key,
+        command.iterations,
+        command.sandbox.is_some(),
+    )?;
     match spawn_session(runner, command, Some(command.key.attempt)) {
         Ok(()) => Ok(runner.record(RunnerEvent::NodeLaunched {
             key: command.key.clone(),
@@ -60,13 +67,14 @@ pub(super) fn launch_node(
 }
 
 /// A Tentative never adopts the session of another (ADR-0050 §2): stop every
-/// live session of the node that runs a Tentative `command`'s supersedes — at
+/// live session of the node that runs a Tentative `key` supersedes — at
 /// any iteration when the node's iterations follow one another, of its own
 /// iteration only when they run side by side (a collection's laps); one that
 /// carries no attempt counts as earlier — and give their launches back. A
 /// session of the same Tentative, of another node or of another Run is never
 /// touched. The session's name carries the iteration, its environment the
-/// attempt.
+/// attempt. A launch and a resume both go through it: a node resumed after
+/// the loss of its Runner is a new Tentative too (ADR-0133).
 ///
 /// A live session of a **later** Tentative of the node makes this launch a
 /// late one: refused as the benign loser, nothing stopped, so an orphan of an
@@ -74,9 +82,10 @@ pub(super) fn launch_node(
 /// Idempotent: a second call finds nothing more to stop.
 pub(super) fn stop_superseded(
     runner: &EmbeddedRunner,
-    command: &NodeCommand,
+    key: &AttemptKey,
+    iterations: Iterations,
+    sandboxed: bool,
 ) -> Result<(), LaunchError> {
-    let key = &command.key;
     let mut sessions: Vec<(i64, Option<u32>, String)> = runner
         .tmux
         .list_pdo_sessions()
@@ -91,7 +100,6 @@ pub(super) fn stop_superseded(
         })
         .collect();
     sessions.sort();
-    let iterations = command.iterations;
     if let Some((iter, Some(attempt), session)) = sessions
         .iter()
         .find(|(iter, attempt, _)| key.superseded_by(*iter, *attempt, iterations))
@@ -107,7 +115,7 @@ pub(super) fn stop_superseded(
         if !key.supersedes(iter, attempt, iterations) {
             continue;
         }
-        runner.kill_node_session(&key.run_id, &session, command.sandbox.is_some());
+        runner.kill_node_session(&key.run_id, &session, sandboxed);
         info!(
             "{key}: stopped session {session} of an earlier Tentative (attempt {}) before \
              launching its own",
@@ -170,8 +178,18 @@ pub(super) fn spawn_session(
     )
 }
 
-/// Re-enter a Tentative's session on its pinned conversation.
+/// Re-enter a Tentative's session on its pinned conversation: the sessions of
+/// the earlier Tentatives of its iteration stopped first ([`stop_superseded`]),
+/// so a node resumed as a new Tentative (after the loss of its Runner,
+/// ADR-0133) adopts none; one a later Tentative already supersedes is refused.
 pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> anyhow::Result<()> {
+    stop_superseded(
+        runner,
+        &command.key,
+        Iterations::SideBySide,
+        command.sandbox.is_some(),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
     let sandbox = command.sandbox.as_ref().map(|spec| {
         SandboxExec::new(
             runner.options.docker_cmd_override.as_deref(),
@@ -197,6 +215,7 @@ pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> a
         command.turn_end_hook,
         &command.session_env,
         Some(command.key.attempt),
+        command.message.as_deref(),
     );
     if let Err(e) = &result {
         warn!("resume of {} failed: {e:#}", command.key);

@@ -7,12 +7,15 @@ use pdo_session::application::ports::{
 use pdo_session::domain::declared_wait::WaitFacts;
 use pdo_session::domain::launch::ContainerExec;
 use pdo_session::domain::pane::{PaneTarget, ReattachOutcome};
+use pdo_session::domain::set_aside::SetAsideResume;
 
+use pdo_run::application::gesture;
 use pdo_run::application::paths::effective_repo_root;
+use pdo_run::application::set_aside::resume::ResumeCause;
 use pdo_run::domain::event::EventKind;
 use pdo_run::domain::live_session::wait_facts;
 use pdo_run::domain::projection::project;
-use pdo_run::domain::state::{NodeStatus, RunStatus};
+use pdo_run::domain::state::{KeptAnswer, NodeStatus, RunStatus};
 use pdo_runner::adapters::embedded::SandboxExec;
 
 use super::RunSide;
@@ -74,6 +77,56 @@ impl NodeWaits for RunSide {
         };
         Box::pin(self.record(run_id, node_id, iter, kind, payload))
     }
+
+    fn hold_turn<'a>(&'a self, run_id: &'a str) -> BoxFuture<'a, Box<dyn Send + 'static>> {
+        Box::pin(async move {
+            let turn = pdo_run::application::set_aside::turn_of(run_id);
+            Box::new(turn.lock_owned().await) as Box<dyn Send>
+        })
+    }
+
+    fn resume_set_aside<'a>(
+        &'a self,
+        actor: &'a pdo_kernel::Actor,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: Option<i64>,
+        text: &'a str,
+        source: &'a str,
+    ) -> BoxFuture<'a, Result<Option<SetAsideResume>, String>> {
+        Box::pin(async move {
+            let runs = self.runs.get()?;
+            let events = self.events(run_id).await.map_err(|e| e.to_string())?;
+            let Some(run) = project(&events) else {
+                return Ok(None);
+            };
+            let asked = |node: &&pdo_run::domain::state::NodeState| {
+                node.set_aside && iter.is_none_or(|iter| iter == node.iter)
+            };
+            let Some(node) = run.nodes.get(node_id).filter(asked) else {
+                return Ok(None);
+            };
+            let answer = KeptAnswer {
+                node_id: node_id.to_string(),
+                iter: node.iter,
+                text: text.to_string(),
+            };
+            let cause = ResumeCause::Answer {
+                source: source.to_string(),
+                answer,
+            };
+            let asked = gesture::by(actor, run_id, runs.ask_resume(run_id, cause)).await?;
+            Ok(asked.map(|resumption| SetAsideResume {
+                iter: node.iter,
+                phase: serde_json::to_value(resumption.phase)
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default(),
+                runner_name: resumption.runner_name,
+                refusal: resumption.refusal,
+            }))
+        })
+    }
 }
 
 impl NodeQuestions for RunSide {
@@ -109,8 +162,10 @@ impl NodePanes for RunSide {
                 return Ok(None);
             };
             let iteration = node.iterations.iter().find(|i| i.iter == iter);
+            // ADR-0133: a node set aside shows its last screen, as an
+            // interrupted one: reading its pane never resumes it.
             let interrupted = iteration.is_some_and(|i| i.status.is_interrupted())
-                || (node.iter == iter && node.status.is_interrupted());
+                || (node.iter == iter && (node.status.is_interrupted() || node.set_aside));
             let terminal = iteration.is_some_and(|i| {
                 matches!(
                     i.status,
@@ -150,7 +205,16 @@ impl NodePanes for RunSide {
             };
             let repo_root = effective_repo_root(&runs, &run_state);
             pdo_run::application::node::reattach::reattach_node_session(
-                &runs, &events, &run_state, &repo_root, run_id, node_id, iter, session,
+                &runs,
+                &events,
+                &run_state,
+                &repo_root,
+                run_id,
+                node_id,
+                iter,
+                session,
+                None,
+                pdo_run::application::node::reattach::Reentry::SameTentative,
             )
             .await
         })

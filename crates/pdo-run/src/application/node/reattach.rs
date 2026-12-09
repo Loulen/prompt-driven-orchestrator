@@ -19,7 +19,35 @@ use crate::Runs;
 use pdo_runner::domain::contract::{ResumeCommand, SandboxSpec};
 use pdo_session::domain::pane::ReattachOutcome;
 
+/// Which Tentative a resumed session runs (ADR-0050 §2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reentry {
+    /// The Tentative it resumes, keeping its attempt: a resume in place, or
+    /// on another Runner after a Mise de côté.
+    SameTentative,
+    /// A new Tentative of the iteration: a node resumed after the loss of its
+    /// Runner (« Relaunch node », ADR-0133). The Runner stops the sessions of
+    /// the earlier Tentatives before resuming, so a session an earlier one
+    /// left alive (a Runner only presumed lost) is never adopted.
+    NewTentative,
+}
+
+impl Reentry {
+    /// A new Tentative when the node resumes after the loss of its Runner
+    /// (ADR-0050 §2), else the same.
+    pub fn after_runner_loss(lost_runner: bool) -> Self {
+        if lost_runner {
+            Self::NewTentative
+        } else {
+            Self::SameTentative
+        }
+    }
+}
+
 /// Re-attach a node's dead-but-non-terminal session in place (ADR-0049 §3(a)).
+/// `first_message` is what the resumed agent reads first, `None` for a plain
+/// resume (ADR-0133: why it resumes on another Runner). `reentry` says
+/// whether it re-enters its Tentative or opens the next one.
 ///
 /// Pure of the *response* shape: it performs the resume mechanics and returns a
 /// [`ReattachOutcome`] the caller renders. The caller must have already ruled out a
@@ -35,6 +63,8 @@ pub async fn reattach_node_session(
     node_id: &str,
     iter: i64,
     session_name: &str,
+    first_message: Option<String>,
+    reentry: Reentry,
 ) -> ReattachOutcome {
     let node_type = find_node_type(run_state, node_id).unwrap_or("agent");
     // #248 / ADR-0017: never resume a `script` node via `claude --continue`.
@@ -51,7 +81,10 @@ pub async fn reattach_node_session(
         iter,
         node_run_isolation(events, run_state, node_id, iter),
     );
-    if !working_dir.exists() {
+    // On a provided Runner the directory is the Runner's: an isolated node's
+    // sub-worktree has no copy in the daemon's mirror, and a resume that
+    // finds none there fails saying so.
+    if state.runners().runner_of(run_id).is_none() && !working_dir.exists() {
         return ReattachOutcome::WorkingDirMissing;
     }
 
@@ -103,6 +136,25 @@ pub async fn reattach_node_session(
         drop(admission_guard);
         return ReattachOutcome::CapReached { live, cap };
     }
+    // A reattach re-enters the same Tentative: it keeps its attempt (the
+    // `NodeStarted` re-carries the payload it resumes). A new Tentative records
+    // the next attempt in it.
+    let mut payload = find_launch_node_started_payload(events, node_id, iter);
+    let key = match reentry {
+        Reentry::SameTentative => {
+            crate::domain::attempt::current_key(events, run_id, node_id, iter)
+        }
+        Reentry::NewTentative => {
+            let attempt = crate::domain::attempt::next_attempt(events, node_id, iter);
+            let mut fields = match payload.take() {
+                Some(serde_json::Value::Object(map)) => map,
+                _ => serde_json::Map::new(),
+            };
+            fields.insert("attempt".into(), attempt.into());
+            payload = Some(serde_json::Value::Object(fields));
+            pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
+        }
+    };
     let resurrection_started = event::Event {
         id: None,
         run_id: run_id.to_string(),
@@ -110,7 +162,7 @@ pub async fn reattach_node_session(
         kind: event::EventKind::NodeStarted,
         node_id: Some(node_id.to_string()),
         iter: Some(iter),
-        payload: find_launch_node_started_payload(events, node_id, iter),
+        payload,
     };
     if let Err(e) = append_event(state, &resurrection_started).await {
         // The guard also enforces run-liveness on this append; a refusal means the
@@ -161,10 +213,8 @@ pub async fn reattach_node_session(
         let taken = session_names(Some(&descriptor.env), false, &set_env);
         apply(&mut extension, &resolved, run_state, &taken);
     }
-    // A reattach re-enters the same Tentative: it keeps its attempt (the
-    // `NodeStarted` above re-carries the payload it resumes).
     let command = ResumeCommand {
-        key: crate::domain::attempt::current_key(events, run_id, node_id, iter),
+        key,
         session: session_name.to_string(),
         working_dir: working_dir.clone(),
         harness: Box::new(descriptor),
@@ -174,6 +224,7 @@ pub async fn reattach_node_session(
         sandbox: (!run_state.sandbox.is_off()).then_some(SandboxSpec { set_env }),
         turn_end_hook: inject_hook,
         session_env: crate::application::node::extension_launch::env_pairs(&extension),
+        message: first_message,
     };
     if let Err(e) = state.runner().resume_node(&command) {
         return ReattachOutcome::ResumeFailed {
@@ -185,5 +236,11 @@ pub async fn reattach_node_session(
     state
         .sessions()
         .started_named(session_name, run_state.created_by.clone());
+    // CORE-400: a resumed harness may block on a dialog at start too, as a
+    // launched one: on another Runner (ADR-0133), Claude Code asks again to
+    // trust its managed settings, and the node stayed « Running » on it.
+    state
+        .dialog_watch()
+        .watch(command.key, session_name, &command.harness.name);
     ReattachOutcome::Resumed
 }

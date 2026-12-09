@@ -31,11 +31,28 @@
 //!   process, its sessions and clones, on a new link.
 //! - **`runner_name`**: [`RUNNER_NAME`] for [`RUNNER`], the id otherwise.
 //! - **`forget`**: recorded ([`Runners::forgotten`]).
+//! - **A Run set aside** (ADR-0133): [`Runners::set_aside`] (or `POST
+//!   /ext/test/runners/set-aside {"run_id", "turn_delay_ms"?}`) asks it
+//!   through `Host::set_aside_run`; its Reprise goes to the Runner it left,
+//!   or to [`RunnerSetup::resume_to`]. `{"answer": "embedded"}` places the
+//!   next Runs on the embedded Runner.
 //! - With [`RunnerSetup::writer_task`], the daemon's end of the link writes
 //!   from a task of the daemon's tokio runtime, fed by a channel: its `send`
 //!   only wakes that task.
 //! - **`runner_transport`** (in the child): connects to the address
-//!   `--connect` names.
+//!   `--connect` names, and writes the inherited sessions the core declares
+//!   stopped (ADR-0133) where [`Runners::declared_inherited`] reads them.
+//! - **The Drain** (ADR-0133): [`Runners::terminate`] sends the Runner its
+//!   stop signal, [`Runners::drain`] asks it through `Host::drain_runner`;
+//!   `runner_draining` and `runner_drained` are recorded
+//!   ([`Runners::drains`], [`Runners::drained`]), and so is
+//!   `runner_drain_lifted` ([`Runners::lifted`]). [`Runners::relaunch`] asks
+//!   `Host::relaunch_node`. With [`RunnerSetup::drained_exit_is_no_loss`], a
+//!   Runner whose process exits once drained is not declared lost (it had no
+//!   Run left to lose); with [`RunnerSetup::forget_frees_a_place`], each
+//!   `forget` signals a place freed. [`Runners::hold`] keeps a Runner from
+//!   linking (its machine stopped): `open_link` fails, as for a Runner not
+//!   connected, until released.
 //! - **Slow or failing clones** (CORE-441): the Runner's `PATH` starts with a
 //!   `git` that, for a clone, waits then fails as [`Runners::clone_as`] (or
 //!   `PUT /ext/test/runners/clone {"delay_ms", "fail"}`) says, then runs the
@@ -53,8 +70,9 @@ use std::time::Duration;
 use pdo::extension_api::axum::routing::{get, post, put};
 use pdo::extension_api::axum::{Json, Router};
 use pdo::extension_api::{
-    Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, Host, LinkDown,
-    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider,
+    Assignment, AssignmentRefusal, AssignmentRequest, DrainRefusal, DrainReport, DrainRequest,
+    FrameLink, FrameSink, Host, LinkDown, NodeRelaunch, RelaunchMechanism, RunnerDrain,
+    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal, SetAsideRequest,
 };
 
 use super::{Refusal, TestExtension};
@@ -80,6 +98,9 @@ pub struct RunnerSetup {
     pub tmux_cmd: Option<String>,
     /// Where a relaunch after a loss goes: `None` for the embedded Runner.
     pub relaunch_to: Option<String>,
+    /// Where the Reprise of a Run set aside goes: `None` for the Runner it
+    /// left.
+    pub resume_to: Option<String>,
     /// How long an agent's `pdo complete` waits for the daemon on the Runner.
     pub completion_wait_ms: u64,
     /// The daemon's end writes from a tokio task its `send` wakes.
@@ -90,6 +111,12 @@ pub struct RunnerSetup {
     pub env_remove: Vec<String>,
     /// More arguments of `pdo runner` (its `--reference` setting).
     pub args: Vec<String>,
+    /// A Runner whose process exits once drained is not declared lost
+    /// (ADR-0133): a Drain left it no Run to lose.
+    pub drained_exit_is_no_loss: bool,
+    /// Each `forget` signals a place freed, as a provider whose place the
+    /// Run held is free again.
+    pub forget_frees_a_place: bool,
 }
 
 impl RunnerSetup {
@@ -99,11 +126,14 @@ impl RunnerSetup {
             home: dir.join("runner-home"),
             tmux_cmd: None,
             relaunch_to: None,
+            resume_to: None,
             completion_wait_ms: 120_000,
             writer_task: false,
             env: Vec::new(),
             env_remove: Vec::new(),
             args: Vec::new(),
+            drained_exit_is_no_loss: false,
+            forget_frees_a_place: false,
         }
     }
 }
@@ -118,6 +148,8 @@ pub enum Answer {
     Wait,
     /// Nobody can carry the Run: it is refused with this refusal.
     Refuse(AssignmentRefusal),
+    /// The embedded Runner carries it, enabled or not.
+    Embedded,
 }
 
 impl Answer {
@@ -126,6 +158,7 @@ impl Answer {
     pub fn named(name: &str, reason: Option<&str>, remedy: Option<&str>) -> Self {
         match name {
             "wait" => Answer::Wait,
+            "embedded" => Answer::Embedded,
             "refuse" => {
                 let refusal = AssignmentRefusal::new(
                     REFUSAL_CODE,
@@ -166,6 +199,11 @@ pub struct Runners {
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
     answer: Arc<Mutex<Answer>>,
+    drains: Arc<Mutex<Vec<(RunnerId, RunnerDrain)>>>,
+    drained: Arc<Mutex<Vec<(RunnerId, DrainReport)>>>,
+    lifted: Arc<Mutex<Vec<RunnerId>>>,
+    held: Arc<Mutex<Vec<RunnerId>>>,
+    opened: Arc<Mutex<Vec<RunnerId>>>,
 }
 
 impl Runners {
@@ -261,6 +299,113 @@ impl Runners {
         Some(Arc::new(Provider(self.clone())))
     }
 
+    /// Ask the core to set `run_id` aside (`Host::set_aside_run`), a node
+    /// at work given `turn_delay` to end its turn.
+    pub async fn set_aside(
+        &self,
+        run_id: &str,
+        turn_delay: Option<Duration>,
+    ) -> Result<(), SetAsideRefusal> {
+        let host = self.host.lock().unwrap().clone().expect("the core's Host");
+        let request = SetAsideRequest::new(run_id).with_turn_delay(turn_delay);
+        host.set_aside_run(request).await
+    }
+
+    /// Send the Runner's process its stop signal (`SIGTERM`), as a service
+    /// stopping.
+    pub fn terminate(&self, runner: &str) {
+        if let Some(spawned) = self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
+            let pid = spawned.child.lock().unwrap().id();
+            let _ = Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status();
+        }
+    }
+
+    /// Whether the Runner's process this provider started still runs.
+    pub fn running(&self, runner: &str) -> bool {
+        self.spawned
+            .lock()
+            .unwrap()
+            .get(&RunnerId::new(runner))
+            .is_some_and(|s| matches!(s.child.lock().unwrap().try_wait(), Ok(None)))
+    }
+
+    /// Ask the core to drain `runner` (`Host::drain_runner`).
+    pub async fn drain(
+        &self,
+        runner: &str,
+        turn_delay: Duration,
+    ) -> Result<DrainReport, DrainRefusal> {
+        let host = self.host.lock().unwrap().clone().expect("the core's Host");
+        let request = DrainRequest::new(RunnerId::new(runner)).with_turn_delay(turn_delay);
+        host.drain_runner(request).await
+    }
+
+    /// Ask the core to relaunch a node lost with its Runner
+    /// (`Host::relaunch_node`).
+    pub async fn relaunch(
+        &self,
+        run_id: &str,
+        node_id: &str,
+    ) -> Result<RelaunchMechanism, SetAsideRefusal> {
+        let host = self.host.lock().unwrap().clone().expect("the core's Host");
+        host.relaunch_node(NodeRelaunch::new(
+            run_id,
+            node_id,
+            "its Runner restarted and stopped the previous sessions",
+        ))
+        .await
+    }
+
+    /// Every Drain the core told the provider of, in order.
+    pub fn drains(&self) -> Vec<(RunnerId, RunnerDrain)> {
+        self.drains.lock().unwrap().clone()
+    }
+
+    /// Every Runner the core told the provider is drained, in order.
+    pub fn drained(&self) -> Vec<(RunnerId, DrainReport)> {
+        self.drained.lock().unwrap().clone()
+    }
+
+    /// Keep `runner` from linking (`true`: its machine is stopped,
+    /// `open_link` fails) or let it link again, a new process (`false`).
+    pub fn hold(&self, runner: &str, held: bool) {
+        let mut list = self.held.lock().unwrap();
+        list.retain(|r| r.as_str() != runner);
+        if held {
+            list.push(RunnerId::new(runner));
+        }
+    }
+
+    /// How many times the core asked to open a link to `runner`, held or
+    /// not.
+    pub fn links_asked(&self, runner: &str) -> usize {
+        self.opened
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.as_str() == runner)
+            .count()
+    }
+
+    /// Every Runner whose Drain on its stop signal the core told the
+    /// provider is lifted, in order.
+    pub fn lifted(&self) -> Vec<RunnerId> {
+        self.lifted.lock().unwrap().clone()
+    }
+
+    /// How many sessions of a previous process the Runner `runner` declared
+    /// stopped at its last link's opening (`RunnerModeArgs::inherited_sessions_stopped`).
+    pub fn declared_inherited(&self, runner: &str) -> Option<u32> {
+        let setup = self.setup.lock().unwrap().clone()?;
+        std::fs::read_to_string(setup.home.join(format!(".pdo-test-inherited-{runner}")))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+
     /// Kill every Runner this provider started.
     pub fn stop_all(&self) {
         for spawned in self.spawned.lock().unwrap().values() {
@@ -341,10 +486,18 @@ impl RunnerProvider for Provider {
             Answer::Runner => {}
             Answer::Wait => return Assignment::Wait,
             Answer::Refuse(refusal) => return Assignment::Refused(refusal),
+            Answer::Embedded => return Assignment::Embedded,
         }
         let setup = self.0.setup.lock().unwrap().clone();
         match setup {
             None => Assignment::Embedded,
+            Some(setup) if request.previous_runner.is_some() => Assignment::Runner(
+                setup
+                    .resume_to
+                    .map(RunnerId::new)
+                    .or_else(|| request.previous_runner.clone())
+                    .expect("a previous Runner"),
+            ),
             Some(setup) if request.relaunch_of.is_some() => match setup.relaunch_to {
                 Some(runner) => Assignment::Runner(RunnerId::new(runner)),
                 None => Assignment::Embedded,
@@ -365,6 +518,10 @@ impl RunnerProvider for Provider {
             .unwrap()
             .clone()
             .ok_or("the test extension provides no Runner")?;
+        self.0.opened.lock().unwrap().push(runner.clone());
+        if self.0.held.lock().unwrap().contains(runner) {
+            return Err(format!("Runner {runner} is not connected"));
+        }
         // A Runner presumed lost whose process still runs is linked again;
         // else started.
         if let Some(link) = self.0.link_again(runner, &setup, inbound.clone())? {
@@ -442,13 +599,19 @@ impl RunnerProvider for Provider {
         let cut = Arc::new(AtomicBool::new(false));
         let link = accept_link(&listener, &child, &setup, inbound.clone(), cut.clone())?;
 
-        // The process gone: the link closes, the Runner is declared lost.
+        // The process gone: the link closes, the Runner is declared lost
+        // (but a drained one, by a provider a Drain empties).
         let (watched, host, name) = (child.clone(), self.0.host.clone(), runner.clone());
+        let (drained, quiet) = (self.0.drained.clone(), setup.drained_exit_is_no_loss);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(100));
             let exited = !matches!(watched.lock().unwrap().try_wait(), Ok(None));
             if exited {
                 inbound.closed("the Runner process exited");
+                let emptied = quiet && drained.lock().unwrap().iter().any(|(r, _)| *r == name);
+                if emptied {
+                    return;
+                }
                 if let Some(host) = host.lock().unwrap().clone() {
                     host.runner_lost(&name, "its process exited");
                 }
@@ -477,6 +640,36 @@ impl RunnerProvider for Provider {
 
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
+        let frees = self
+            .0
+            .setup
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|s| s.forget_frees_a_place);
+        if frees {
+            self.0.place_freed();
+        }
+    }
+
+    fn runner_draining(&self, runner: &RunnerId, drain: &RunnerDrain) {
+        self.0
+            .drains
+            .lock()
+            .unwrap()
+            .push((runner.clone(), drain.clone()));
+    }
+
+    fn runner_drained(&self, runner: &RunnerId, report: &DrainReport) {
+        self.0
+            .drained
+            .lock()
+            .unwrap()
+            .push((runner.clone(), report.clone()));
+    }
+
+    fn runner_drain_lifted(&self, runner: &RunnerId) {
+        self.0.lifted.lock().unwrap().push(runner.clone());
     }
 }
 
@@ -542,7 +735,26 @@ pub(super) fn routes(runners: Runners) -> Router {
     let signal = runners.clone();
     let journal = runners.clone();
     let clones = runners.clone();
+    let aside = runners.clone();
     Router::new()
+        .route(
+            "/runners/set-aside",
+            post(move |Json(body): Json<serde_json::Value>| {
+                let aside = aside.clone();
+                async move {
+                    let run_id = body["run_id"].as_str().unwrap_or_default().to_string();
+                    let delay = body["turn_delay_ms"].as_u64().map(Duration::from_millis);
+                    Json(match aside.set_aside(&run_id, delay).await {
+                        Ok(()) => serde_json::json!({ "ok": true }),
+                        Err(refusal) => serde_json::json!({
+                            "error": refusal.code,
+                            "message": refusal.reason,
+                            "node_id": refusal.node_id,
+                        }),
+                    })
+                }
+            }),
+        )
         .route(
             "/runners/clone",
             put(move |Json(body): Json<serde_json::Value>| {
@@ -569,6 +781,7 @@ pub(super) fn routes(runners: Runners) -> Router {
                             "waiting": r.waiting,
                             "sandboxed": r.sandboxed,
                             "relaunch_of": r.relaunch_of.map(|id| id.0),
+                            "previous_runner": r.previous_runner.map(|id| id.0),
                         })
                     })
                     .collect();
@@ -694,6 +907,17 @@ pub(super) fn transport(
     inbound: Arc<dyn FrameSink>,
 ) -> Option<Box<dyn FrameLink>> {
     let addr = args.value("connect")?;
+    // What it declares at its opening (ADR-0133), where the test reads it.
+    if let (Some(home), Some(name)) = (std::env::var_os("HOME"), args.value("name")) {
+        let declared = args
+            .inherited_sessions_stopped()
+            .map(|n| n.to_string())
+            .unwrap_or_default();
+        let _ = std::fs::write(
+            PathBuf::from(home).join(format!(".pdo-test-inherited-{name}")),
+            declared,
+        );
+    }
     let stream = TcpStream::connect(addr).ok()?;
     TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)))
         .ok()

@@ -132,8 +132,9 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   the whole `Host` trait over it, so the methods that return futures, the reads and
   `live_artifact`'s bytes (base64 on the wire) answer what a compiled extension's Host does.
   Called while the daemon stops or the extension is removed, a method fails cleanly: `authorize`
-  refuses, the futures answer `503`, the reads answer nothing. `runner_lost` and
-  `runner_place_freed` are not carried: a Runner is provided by a compiled extension only.
+  refuses, the futures answer `503`, the reads answer nothing. `runner_lost`,
+  `runner_place_freed` and `set_aside_run` are not carried: a Runner is provided by a compiled
+  extension only (`set_aside_run` answers the refusal `set_aside_failed` there).
 
 ### The Sources par défaut of a Distribution
 
@@ -1294,7 +1295,8 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   - `forget(run_id)` (default: nothing): the core dropped the Affectation it got for `run_id`,
     because the creation of the Run (or its relaunch on a new Runner) failed after it (a clone
     the Runner refused, for instance), or because it did not keep the Runner you named (a
-    sandboxed Run, a repository without `origin`). Free what you reserved for the Run (its place on the
+    sandboxed Run, a repository without `origin`), or because the Run was
+    [set aside](#a-run-set-aside-adr-0133). Free what you reserved for the Run (its place on the
     Runner). Never called after an `Embedded` answer, at most once per Affectation; a provider that does not
     implement it compiles and works as before.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
@@ -1334,7 +1336,14 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   daemon's copy of the Run to the last commit the lost Runner pushed, and starts the node again
   on the new Runner, or on the embedded one. A Runner that comes back with its disk (the same
   name, its clone kept) resets its clone to that same commit: a commit it made but never pushed
-  is dropped, the Runner and the daemon start again from the same state.
+  is dropped, the Runner and the daemon start again from the same state. Since ADR-0133, a
+  Runner of protocol revision 2 also pushes the **Point de reprise** of a node at each turn end
+  where it hands back (a declared wait, or any turn end of an interactive node): its work in
+  progress, on a hidden ref `refs/pdo/runs/<run>/<node>/…` of the Run's remote,
+  deleted when the Run ends. The new provided Runner restores it when it carries the last commit
+  delivered, and a node whose harness resumes by identity gets its conversation from the daemon's
+  mirror and resumes it there (`recover_node`, and Relaunch, the retry of the node), told that its
+  machine was lost. Without that conversation, the node restarts as above.
 
 What a Run on a provided Runner does differently:
 
@@ -1439,6 +1448,113 @@ of them can carry a Run. A provider that never gives them behaves as before; one
 - A sandboxed Run stays on the embedded Runner whatever the answer, as before. On a relaunch
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
+
+### A Run set aside (ADR-0133)
+
+A Run whose nodes all wait for a person holds its place on a Runner for nothing. **Setting it
+aside** gives that place back: the core pushes the Point de reprise of each node that waits,
+checks that the daemon's mirror holds its conversation, stops its sessions (its nodes' and its
+Pipeline Manager's), then tells you to `forget` the Run and asks the waiting Runs again (as
+`runner_place_freed` does). Its nodes still wait for a person, marked set aside (`set_aside: true`
+on the node, `set_aside: {since, runner, runner_name, phase, …}` on the Run in `GET /runs` and
+`GET /runs/{id}`, and on `/ws`); its status, its alerts and the Inbox do not change. A restart of
+the daemon reads it back as it was.
+
+- **`Host::set_aside_run(SetAsideRequest) -> SettingAside`**: set the Run aside. A future, `Ok(())`
+  once it is, or `Err(SetAsideRefusal { code, reason, node_id })`, the Run left as it was on its
+  Runner. `SetAsideRequest::new(run_id).with_turn_delay(Some(delay))` grants a node at work
+  `delay` to end its turn (at most `SET_ASIDE_MAX_TURN_DELAY`, 30 minutes): the core waits for
+  it, then refuses if it did not. The core never sets
+  a Run aside by itself; a person does it too (`POST /runs/{run_id}/set-aside {"turn_delay_secs"?}`,
+  `pdo run set-aside <run> [--turn-delay <secs>]`, verb `set_aside` on the Run). A host that does
+  not implement it (the default) refuses with `set_aside_failed`. The refusal codes, stable:
+
+  | `code` | why |
+  | --- | --- |
+  | `run_not_found` | no such Run (`404` on the route) |
+  | `already_set_aside` | the Run is set aside already |
+  | `not_live` | the Run is neither running nor awaiting a person |
+  | `sandboxed` | a sandboxed Run stays on the embedded Runner |
+  | `embedded_runner` | the Run is on the embedded Runner: no place to give back |
+  | `node_cannot_resume` | a live node cannot resume its conversation: a `script` node, or a harness that does not resume a session by its identity (`node_id` names it) |
+  | `conversation_missing` | the daemon's mirror lacks the conversation of a node (`node_id`) |
+  | `node_working` | a node is at work, waits for a session slot, was answered meanwhile, or the Run is between two nodes, and no delay was granted |
+  | `turn_not_ended` | a node at work did not end its turn within the delay |
+  | `set_aside_failed` | the Point de reprise was not pushed, or the host sets nothing aside |
+
+- **Its Reprise.** An answer to one of its nodes (the Réponse, `Host::write_to_node`), Resume
+  (`resume_run`, `pdo run resume <run>`) or a message to its Pipeline Manager asks for it. The
+  core asks for its Affectation again with `AssignmentRequest::previous_runner` set to the Runner
+  it left: answer that Runner to keep it there, another one to move it, `Wait` to make it wait.
+  A Run that waits to resume goes **ahead of the new Runs**: each walk of the queue
+  (`runner_place_freed`) asks for the Runs that wait to resume first, in the order their Reprise
+  was asked, then the others. On a Runner, the Run takes its Point de reprise and each
+  conversation back there, and each session resumes by its identity, told that it changed
+  machine; the answer is kept until then and delivered in that first message, which lifts the
+  node's wait (a session back without an answer waits again). An answer that comes while the
+  sessions are brought back waits for them, then reaches the live session. Its Pipeline Manager
+  resumes only when someone writes to it or starts it, which resumes the Run first (`409` while
+  the Run waits for a Runner). Nothing else launches in a Run set aside. A Run that ends is no
+  longer set aside. `Embedded` or `Refused` refuses the Reprise:
+  the Run stays set aside, `set_aside.refusal` says why.
+
+### A Runner drained (ADR-0133)
+
+A Runner you retire (an update, a smaller cluster, a Spot notice) **drains**: it takes no new Run
+and its Runs leave it without anyone's gesture. Each of its Runs is set aside as above, a node at
+work given a delay to end its turn. A node still at work at the deadline is **cut**: its session
+stops, its Run is set aside (`set_aside.cut` names the node) and resumed at once by a new
+Affectation (`previous_runner` names the Runner that drains), without waiting for an answer; its
+session reads first that its last command may have been cut, and carries on. A Run between two
+nodes (its node ended its work during the Drain) moves the same way: the Point de reprise of the
+last node done carries that work, and its next node launches on the new Runner. While a Runner
+drains, nothing launches there, and an Affectation you answer with it is overruled: the core tells
+you to `forget` the Run and it waits for another Runner (a Reprise says so: `set_aside.waits_because`
+names the Runner that drains). The waiting Runs are asked again once the Drain ends, and when you
+declare a Runner lost (`runner_lost`), without waiting for a `runner_place_freed`. Right after an
+Affectation was overruled that way, the walks of the waiting Runs pause for one second: a provider
+that names the Runner again at each walk, and signals a place at each `forget`, is asked about once
+a second; the warning is written once per Run and per Drain. The pause holds every walk, whichever
+Runner freed a place: a walk waits one second at most.
+
+- **Two triggers.** The Runner's own stop signal: `pdo runner` catches `SIGTERM`, announces the
+  Drain to the daemon (`--drain-turn-ms`, 60 000 by default, the delay for a node at work), refuses
+  every new launch, and stops once the daemon says it is drained, or after the delay plus
+  `--drain-grace-ms` (30 000), or at once without a link. No Run is placed on it until a **new
+  process** of it links (a new Instance: each `pdo runner` says its own in its `Welcome`), or until
+  you declare it lost. The core asks which process answers only when you name that Runner in an
+  Affectation: it opens a link through your `open_link` then, never otherwise, so it starts
+  nothing on its own. Fail `open_link` at once for a Runner that is not connected: the walk of
+  the waiting Runs waits for it. The same process linking again (a cut link) keeps the Drain; a new one lifts
+  it: the Runner takes the Run you named, a Run set aside resumes there, and the waiting Runs are
+  asked again. Once the Runner is back, a `runner_place_freed` is enough: each Run that waits for
+  it is asked again, and you name it. Or you: **`Host::drain_runner(DrainRequest) ->
+  DrainingRunner`**, `DrainRequest::new(runner).with_turn_delay(delay)` (`DRAIN_TURN_DELAY`, 60 s,
+  by default; at most `SET_ASIDE_MAX_TURN_DELAY`). It answers a `DrainReport` once every Run left:
+  `set_aside`, `cut`, `moved` (between two nodes), `ended`, and `stayed` with each refusal (a node
+  that cannot resume its conversation keeps its Run there). The Runner stays up; whether it takes
+  Runs again is your decision (answer `assign` with it). While a Drain you asked is under way, no
+  link lifts the Runner's Drain, even one on its stop signal.
+- **What you hear.** `RunnerProvider::runner_draining(runner, RunnerDrain { cause, deadline, runs })`
+  before any Run leaves (`DrainCause::Signal` or `DrainCause::Asked`), then
+  `RunnerProvider::runner_drained(runner, DrainReport)`, and, for a Drain on the stop signal, once
+  a new Instance answers, `RunnerProvider::runner_drain_lifted(runner)`: show the Runner as taking
+  Runs again. A Drain you asked is never lifted by a link. All three do nothing by default.
+- **The sessions a previous process left.** A `pdo runner` that starts first stops every session a
+  previous process left on its root (a process killed by `SIGKILL` leaves its tmux server running;
+  read in UTF-8 whatever the locale it starts with),
+  then asks your `runner_transport`, whose `RunnerModeArgs::inherited_sessions_stopped()` says how
+  many, zero included: declare it at your link's opening. A new process that declares it proves the
+  loss of the previous one (its agents no longer write); `None` (a session that could not be
+  stopped, or a `pdo runner` older than this seam) proves nothing. Its `Welcome` carries the same count.
+- **Relaunch a node you proved lost.** `Host::relaunch_node(NodeRelaunch::new(run_id, node_id,
+  reason)) -> NodeRelaunching` is « Relaunch node » without a person: the Run moves to the Runner a
+  new Affectation names (`relaunch_of`), the node resumes its conversation from its Point de reprise
+  (`RelaunchMechanism::Resumed`) or restarts (`Restarted`). The journal records your `reason`
+  (`node_relaunch_asked`). Only a node its Runner's loss interrupted: refused with a
+  `SetAsideRefusal` whose code is `node_not_interrupted` (a node at work, or one a person stopped),
+  `node_not_found` or `relaunch_refused`. The core never calls it itself (ADR-0049): counting
+  relaunches, and deciding that a silence is no proof, are yours.
 
 ## The credentials of a git operation of the daemon
 

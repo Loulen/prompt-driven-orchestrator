@@ -101,7 +101,7 @@ pub(super) fn recover_response(
 }
 
 /// What the harness's store says about the conversation a re-attach would resume.
-fn conversation_on_disk(
+pub(crate) fn conversation_on_disk(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
@@ -272,28 +272,39 @@ pub(super) async fn recover_node(
     // A resume of a conversation that was never written dies at once (`claude
     // --resume` answers « No conversation found » and exits): the node is
     // restarted instead, and the response says why.
-    // CORE-388: a node whose Runner was lost restarts on the Runner of a new
-    // Affectation, from the last commit the lost one pushed; its conversation
-    // stayed there.
+    // CORE-388, ADR-0133: a node whose Runner was lost moves to the Runner of
+    // a new Affectation, and resumes there when it can (`resume_elsewhere`).
     let lost_runner =
         crate::application::affectation::iteration_lost_its_runner(&events, &node_id, iter);
-    if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id, None)).await {
-        return recover_conflict(
-            crate::domain::recovery::RecoveryMechanism::RestartWithArtifacts,
-            "relaunch_refused",
-            &message,
+    let moved = match Box::pin(state.relaunch_elsewhere(&run_id, None)).await {
+        Ok(moved) => moved,
+        Err(message) => return super::resume_elsewhere::relaunch_refused(&message),
+    };
+    let (conversation, first_message) = if lost_runner {
+        let resumed = super::resume_elsewhere::resume_elsewhere(
+            &state,
+            &events,
+            &run_state,
+            &descriptor,
+            &node_id,
+            iter,
+            moved,
         );
-    }
+        match resumed.await {
+            Ok(resumed) => resumed,
+            Err(refused) => return *refused,
+        }
     // CORE-401: a node of a Run on a provided Runner still connected resumes
     // its conversation there, if that Runner has one.
-    let conversation = if lost_runner {
-        crate::domain::recovery::Conversation::OnLostRunner
     } else if let Some(on_runner) =
         conversation_on_runner(&state, &events, &run_state, &node_id, iter).await
     {
-        on_runner
+        (on_runner, None)
     } else {
-        conversation_on_disk(&state, &events, &run_state, &node_id, iter)
+        (
+            conversation_on_disk(&state, &events, &run_state, &node_id, iter),
+            None,
+        )
     };
     let mechanism = crate::domain::recovery::choose_recovery(descriptor.can_resume(), conversation);
     let reason = crate::domain::recovery::fallback_reason(descriptor.can_resume(), conversation);
@@ -345,9 +356,9 @@ pub(super) async fn recover_node(
             with_recovery(restarted, mechanism, reason).await
         }
         crate::domain::recovery::RecoveryMechanism::Reattach => {
-            // The optimal path: re-attach the SAME session in place, without
-            // re-driving the run. Re-open a parked/terminal Run first, or the
-            // resurrection `NodeStarted` append is refused.
+            // The optimal path: re-attach the session in place, without
+            // re-driving the run (as a new Tentative after a Runner loss). Re-open
+            // a parked/terminal Run first, or the `NodeStarted` append is refused.
             let run_state = match crate::application::reopen::embed_reopen_for_targeted_command(
                 &state, &run_id, run_state,
             )
@@ -369,8 +380,6 @@ pub(super) async fn recover_node(
                 }
             };
             let repo_root = effective_repo_root(&state, &run_state);
-            let session_name =
-                pdo_session::domain::names::node_session_name(&run_id, &node_id, iter);
             let outcome = crate::application::node::reattach::reattach_node_session(
                 &state,
                 &events,
@@ -379,7 +388,9 @@ pub(super) async fn recover_node(
                 &run_id,
                 &node_id,
                 iter,
-                &session_name,
+                &pdo_session::domain::names::node_session_name(&run_id, &node_id, iter),
+                first_message,
+                crate::application::node::reattach::Reentry::after_runner_loss(lost_runner),
             )
             .await;
             recover_response(mechanism, &run_id, &node_id, iter, outcome)

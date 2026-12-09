@@ -1,6 +1,7 @@
 //! The Tentative of an iteration (CORE-387): each `NodeStarted` of one
 //! `(node, iter)` opens the next attempt, recorded in its payload; a reattach
-//! re-appends the payload it resumes, so it keeps the attempt. A log written
+//! re-appends the payload it resumes, so it keeps the attempt, but a resume
+//! after the loss of its Runner records the next one (ADR-0050 §2). A log written
 //! before attempts were recorded reads attempt 1.
 
 use pdo_runner::AttemptKey;

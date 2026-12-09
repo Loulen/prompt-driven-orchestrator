@@ -5,7 +5,11 @@
 
 use std::sync::Arc;
 
-use pdo_extension_api::{Actor, GitOperation, GitOperationKind, RunnerId};
+use pdo_extension_api::{
+    Actor, DrainCause, DrainRefusal, DrainRequest, DrainingRunner, GitOperation, GitOperationKind,
+    NodeRelaunch, NodeRelaunching, RunnerId, SetAsideRefusal, SetAsideRequest, SettingAside,
+    RELAUNCH_REFUSED, SET_ASIDE_FAILED,
+};
 use pdo_kernel::extension_host::{ExtensionHost, GitCredentials, RunnerSignals};
 use pdo_run::Runs;
 use pdo_runner::application::relay::{AgentApi, NetworkGit};
@@ -102,7 +106,8 @@ impl NetworkGit for ExtensionGit {
 
 /// What a provider signals about its Runners, as the extensions' `Host` says
 /// it: a Runner lost (`runner_lost`), the Runs interrupt the nodes it held; a
-/// place freed (`runner_place_freed`), the waiting Runs are asked again.
+/// place freed (`runner_place_freed`), the waiting Runs are asked again; a
+/// Run to set aside (`set_aside_run`, ADR-0133), the Runs set it aside.
 /// Called from whatever thread the extension signals on: the work runs on the
 /// daemon's runtime.
 pub(crate) struct RunsRunnerSignals {
@@ -142,5 +147,63 @@ impl RunnerSignals for RunsRunnerSignals {
             }
             None => tracing::warn!("a Runner place freed outside the daemon's runtime"),
         }
+    }
+
+    fn set_aside(&self, request: SetAsideRequest) -> SettingAside {
+        let refused = |why: &str| SetAsideRefusal::new(SET_ASIDE_FAILED, why);
+        let Ok(runs) = self.runs.get() else {
+            return Box::pin(std::future::ready(Err(refused(
+                "the daemon is starting: nothing is set aside",
+            ))));
+        };
+        let Some(handle) = self.runtime() else {
+            return Box::pin(std::future::ready(Err(refused(
+                "asked outside the daemon's runtime: nothing is set aside",
+            ))));
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        handle.spawn(async move {
+            let _ = tx.send(runs.set_aside(&request).await.map(|_| ()));
+        });
+        Box::pin(async move {
+            rx.await
+                .unwrap_or_else(|_| Err(refused("the daemon stopped before it was set aside")))
+        })
+    }
+
+    fn drain(&self, request: DrainRequest) -> DrainingRunner {
+        let (Ok(runs), Some(handle)) = (self.runs.get(), self.runtime()) else {
+            return Box::pin(std::future::ready(Err(DrainRefusal::new(
+                "the daemon is starting: no Runner is drained",
+            ))));
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        handle.spawn(async move {
+            let report = runs
+                .drain_runner(&request.runner, request.turn_delay, DrainCause::Asked)
+                .await;
+            let _ = tx.send(report);
+        });
+        Box::pin(async move {
+            rx.await
+                .map_err(|_| DrainRefusal::new("the daemon stopped before the Runner was drained"))
+        })
+    }
+
+    fn relaunch(&self, request: NodeRelaunch) -> NodeRelaunching {
+        let refused = |why: &str| SetAsideRefusal::new(RELAUNCH_REFUSED, why);
+        let (Ok(runs), Some(handle)) = (self.runs.get(), self.runtime()) else {
+            return Box::pin(std::future::ready(Err(refused(
+                "the daemon is starting: no node is relaunched",
+            ))));
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        handle.spawn(async move {
+            let _ = tx.send(runs.relaunch_node(&request).await);
+        });
+        Box::pin(async move {
+            rx.await
+                .unwrap_or_else(|_| Err(refused("the daemon stopped before it was relaunched")))
+        })
     }
 }

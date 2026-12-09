@@ -17,6 +17,25 @@ use crate::domain::transition_guard;
 use pdo_pipeline::domain::pipeline;
 
 /// The Run's log and projection, loaded once at the head of the spawn.
+/// ADR-0133: why nothing launches in `run` now: it is set aside (only a
+/// person resumes it: an answer, Resume, a message to its Pipeline Manager),
+/// or its Runner drains (its Drain moves it elsewhere, its Reprise launches
+/// the node there).
+pub(super) fn held_back(
+    deps: SpawnDeps<'_>,
+    run: &crate::domain::state::RunState,
+) -> Option<String> {
+    if run.affectation.set_aside.is_some() {
+        return Some("the Run is set aside: answer one of its nodes or resume it first".into());
+    }
+    let runner = run.affectation.runner.as_deref()?;
+    let runner = pdo_extension_api::RunnerId::new(runner);
+    deps.runs
+        .runners()
+        .is_draining(&runner)
+        .then(|| format!("the Runner `{runner}` drains: the node launches where the Run moves"))
+}
+
 pub(super) type Loaded = Option<(Vec<event::Event>, crate::domain::state::RunState)>;
 
 /// Refuse, defer or fail the spawn before any side effect — or hand back the

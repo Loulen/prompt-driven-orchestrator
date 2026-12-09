@@ -105,6 +105,62 @@ pub trait ProvidedRunner: Runner {
     /// `daemon_root`) to the last commit the Runner pushed. The commit, `None`
     /// when nothing was pushed, or why it could not.
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>>;
+
+    /// Commit the work in progress of `working_dir` (the daemon's path) on
+    /// the Runner and push it as the hidden ref `git_ref` (ADR-0133), and
+    /// mirror the annex conversations of `conversation` (the node's): the
+    /// commit, `None` when the Runner keeps no Point de reprise.
+    fn push_resume_point(
+        &self,
+        _run_id: &str,
+        _working_dir: &Path,
+        _git_ref: &str,
+        _message: &str,
+        _conversation: Option<&ConversationQuery>,
+    ) -> anyhow::Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// Restore into `working_dir` (the daemon's path) the newest of the
+    /// hidden refs `refs` that carries its HEAD: the commit restored.
+    fn restore_resume_point(
+        &self,
+        _run_id: &str,
+        _working_dir: &Path,
+        _refs: &[String],
+    ) -> anyhow::Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// Send the conversation `query` names (its paths the daemon's) the
+    /// daemon's mirror holds to where the Runner reads it: `false` when there
+    /// is none to send, or the Runner takes none.
+    fn send_conversation(&self, _query: &ConversationQuery) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+
+    /// Delete the hidden refs of the Run from its remote, from the daemon's
+    /// repository `daemon_root`: how many there were.
+    fn delete_resume_points(&self, _run_id: &str, _daemon_root: &Path) -> anyhow::Result<usize> {
+        Ok(0)
+    }
+
+    /// Tell the Runner it is drained (ADR-0133): one that drains on its stop
+    /// signal stops. Nothing on a link that does not carry it.
+    fn tell_drained(&self) {}
+
+    /// The Instance of the Runner's process (ADR-0133): what its link's
+    /// Welcome said, the link opened when none is. `None` when the Runner
+    /// cannot be reached, or says none.
+    fn instance(&self) -> Option<String> {
+        None
+    }
+
+    /// The Instance its open link said, without opening one: `None` without
+    /// a link.
+    fn linked_instance(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Why a provided Runner did not take a Run at its creation (its clone

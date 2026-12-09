@@ -43,6 +43,10 @@ pub(super) struct FakeEnd {
     pub(super) stamps: Mutex<Vec<u32>>,
     /// The protocol revision the fake Runner says it speaks.
     pub(super) revision: Mutex<u32>,
+    /// The Instance the fake Runner's Welcome says (ADR-0133).
+    pub(super) instance: Mutex<Option<String>>,
+    /// The Runners the core told the provider their Drain is lifted.
+    pub(super) lifted: Mutex<Vec<RunnerId>>,
     /// The fake Runner answers every `Seed` with an error.
     pub(super) refuse_seed: Mutex<bool>,
 }
@@ -61,6 +65,8 @@ impl FakeEnd {
                 protocol: self.protocol.lock().unwrap().unwrap_or(PROTOCOL_VERSION),
                 runner: "fake".into(),
                 revision: *self.revision.lock().unwrap(),
+                inherited_sessions_stopped: None,
+                instance: self.instance.lock().unwrap().clone(),
             }),
             RunnerRequest::Seed { .. } if *self.refuse_seed.lock().unwrap() => {
                 Reply::err("disk full")
@@ -165,6 +171,10 @@ impl RunnerProvider for FakeProvider {
     fn forget(&self, run_id: &str) {
         self.0.forgotten.lock().unwrap().push(run_id.to_string());
     }
+
+    fn runner_drain_lifted(&self, runner: &RunnerId) {
+        self.0.lifted.lock().unwrap().push(runner.clone());
+    }
 }
 
 /// A link whose `send` only wakes the task that writes.
@@ -212,6 +222,7 @@ pub(super) fn world() -> World {
         events: tx,
         runtime: tokio::runtime::Handle::current(),
         daemon_port: 7000,
+        drains: tokio::sync::mpsc::unbounded_channel().0,
         timeouts: RemoteTimeouts {
             heartbeat: Duration::from_millis(300),
             ..RemoteTimeouts::default()

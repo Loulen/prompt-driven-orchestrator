@@ -193,6 +193,40 @@ pub enum EventKind {
     /// `RunFailed` the cause of the clone. Inert on any other status. Wire
     /// form: `"run_preparing"`.
     RunPreparing,
+    /// The Run is **mis de côté** (ADR-0133): its Point de reprise pushed,
+    /// its sessions stopped, its Affectation given back. Payload: `runner`,
+    /// `runner_name` (the Runner it left), `nodes` (`[{node_id, iter}]`, the
+    /// nodes that wait set aside). Projects `RunState::set_aside` and the
+    /// nodes' `set_aside`; clears the Run's Runner. Wire form: `"run_set_aside"`.
+    RunSetAside,
+    /// A person asked for the Reprise of a Run set aside. Payload: `source`
+    /// (`reply`, `extension`, `resume`, `manager`) and, for an answer,
+    /// `answer: {node_id, iter, text}`, kept until its session is back. Wire
+    /// form: `"run_resume_asked"`.
+    RunResumeAsked,
+    /// No Runner has a place for the Reprise: the Run waits ahead of the new
+    /// Runs. Payload, when PDO knows why better than "full": `reason` (the
+    /// Runner the provider named drains); written again when it changes.
+    /// Wire form: `"run_resume_waits"`.
+    RunResumeWaits,
+    /// A Runner took the Reprise. Payload: `runner`, `runner_name`. Its
+    /// `RunAssigned` (`resumed_from`) follows. Wire form: `"run_resuming"`.
+    RunResuming,
+    /// The Reprise was refused (the provider, a Runner that could not take
+    /// the Run): it stays set aside. Payload: `reason`. Wire form:
+    /// `"run_resume_refused"`.
+    RunResumeRefused,
+    /// The sessions of a Run set aside are back: the Reprise is done.
+    /// Payload: `runner`, `runner_name`, `from_name`, `took_ms`, `nodes`.
+    /// Clears `set_aside`, projects `last_resume`. Wire form:
+    /// `"run_resume_done"`.
+    RunResumeDone,
+    /// A Runner provider asked to relaunch a node interrupted with its
+    /// Runner, for a loss it proved (ADR-0133, `Host::relaunch_node`; the
+    /// core never asks it itself). Informational: the relaunch's own events
+    /// follow. Payload: `reason` (the provider's words). Wire form:
+    /// `"node_relaunch_asked"`.
+    NodeRelaunchAsked,
     /// Informational (#410): a sandboxed Run's image is being prepared (pull/build)
     /// at the head of the detached prep task, before the first session spawns. Emitted
     /// only on the create path and only when the resolved mode is `full`/`minimal` (the

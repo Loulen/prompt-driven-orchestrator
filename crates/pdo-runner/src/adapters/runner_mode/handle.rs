@@ -6,16 +6,13 @@ use tracing::info;
 
 use super::{ClonedRun, RunnerSide};
 use crate::adapters::files;
-use crate::adapters::remote::{ALREADY_LAUNCHED, HARNESS_MISSING};
 use crate::application::sandboxes::Sandboxes;
 use crate::application::sessions::Sessions;
 use crate::application::workspaces::Workspaces;
-use crate::application::{LaunchError, Runner};
+use crate::application::Runner;
 use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
-    negotiate, negotiate_revision, FromRunner, NodeTail, PrepareRun, Reply, RunPrepared,
-    RunnerRequest, SessionOp, ToRunner, Welcome, PROTOCOL_REVISION, SPOKEN_PROTOCOLS,
-    TRANSCRIPT_RELAY_REVISION,
+    FromRunner, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
 };
 
 /// One message of the daemon: a request runs on a blocking thread and is
@@ -56,26 +53,19 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
         }
         ToRunner::TerminalClose { stream } => side.terminals.close(stream),
         ToRunner::TranscriptLength(answer) => side.transcripts.told(&answer),
+        ToRunner::Drained => side.drain.drained(),
     }
 }
 
 fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
+    if side.drain.draining() && super::drain::refuses_while_draining(&request) {
+        return Reply::err(format!(
+            "the Runner `{}` is draining: it takes no new launch",
+            side.options.name
+        ));
+    }
     match request {
-        RunnerRequest::Hello(hello) => match negotiate(&hello, SPOKEN_PROTOCOLS) {
-            Ok(protocol) => {
-                // The Welcome already goes in that version.
-                side.link.settle(protocol);
-                let revision = negotiate_revision(&hello, PROTOCOL_REVISION);
-                side.transcripts
-                    .enable(revision >= TRANSCRIPT_RELAY_REVISION);
-                Reply::ok(Welcome {
-                    protocol,
-                    runner: side.options.name.clone(),
-                    revision,
-                })
-            }
-            Err(mismatch) => Reply::err(mismatch),
-        },
+        RunnerRequest::Hello(hello) => super::link::welcome(side, &hello),
         RunnerRequest::PrepareRun(prepare) => Reply::from_result(prepare_run(side, prepare)),
         RunnerRequest::CreateSecondarySnapshot {
             url,
@@ -100,73 +90,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             side.run(&run_id)
                 .and_then(|run| files::write_all(&run.workspace_root, &blobs)),
         ),
-        RunnerRequest::LaunchNode(mut command) => {
-            if let Some(reason) = super::liveness::harness_missing(side, &command) {
-                return Reply::err(format!("{HARNESS_MISSING}{reason}"));
-            }
-            side.own_daemon_url(&mut command.prompt, &mut command.session_env);
-            if let crate::domain::contract::NodeTail::Script { env, .. } = &mut command.tail {
-                let mut none = String::new();
-                side.own_daemon_url(&mut none, env);
-            }
-            // The sessions of the Tentatives this one supersedes are stopped
-            // first (ADR-0050 §2), their ends no deaths: from then on, a
-            // `pdo complete` of its iteration completes this Tentative — its
-            // session may call before the launch returns — and never comes
-            // from an earlier one; a lap of a collection running beside it
-            // completes its own. A launch that creates nothing gives the
-            // node back to the Tentatives it had.
-            for superseded in side.untrack_superseded(&command.key, command.iterations) {
-                side.transcripts.unfollow(&superseded);
-            }
-            if let Err(LaunchError::AlreadyLaunched { reason }) =
-                side.embedded.stop_superseded(&command)
-            {
-                return Reply::err(format!("{ALREADY_LAUNCHED}{reason}"));
-            }
-            let replaced = side
-                .launched
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .launch(&command.key, command.iterations);
-            let launched = side.embedded.launch_node(&command);
-            if launched.is_err() {
-                side.launched
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .undo(&command.key, replaced);
-            }
-            match launched {
-                // Probed once it exists, never before: a session not yet
-                // created is no death. One that exits at once keeps its
-                // pane (`remain-on-exit`) until the next beat reads it.
-                Ok(launched) => {
-                    side.track(&command.session, &command.key);
-                    if let NodeTail::Agent {
-                        harness,
-                        session_id,
-                        ..
-                    } = &command.tail
-                    {
-                        side.transcripts.follow(
-                            &command.key,
-                            &harness.name,
-                            &command.working_dir,
-                            session_id.as_deref(),
-                        );
-                    }
-                    Reply::ok(launched)
-                }
-                Err(LaunchError::AlreadyLaunched { reason }) => {
-                    Reply::err(format!("{ALREADY_LAUNCHED}{reason}"))
-                }
-                Err(LaunchError::HarnessMissing { reason }) => {
-                    Reply::err(format!("{HARNESS_MISSING}{reason}"))
-                }
-                // Nothing runs: the failure is the reply.
-                Err(LaunchError::Failed(e)) => Reply::err(e),
-            }
-        }
+        RunnerRequest::LaunchNode(command) => super::tentative::launch(side, command),
         RunnerRequest::LaunchInfra(mut command) => {
             side.own_daemon_url(&mut command.prompt, &mut command.session_env);
             let launched = side.embedded.launch_infra_session(&command);
@@ -178,24 +102,45 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             }
             Reply::from_result(launched)
         }
-        RunnerRequest::ResumeNode(mut command) => {
-            let mut none = String::new();
-            side.own_daemon_url(&mut none, &mut command.session_env);
-            let resumed = side.embedded.resume_node(&command);
-            if resumed.is_ok() {
-                side.track(&command.session, &command.key);
-                side.transcripts.follow(
-                    &command.key,
-                    &command.harness.name,
-                    &command.working_dir,
-                    command.session_id.as_deref(),
-                );
-            }
-            Reply::from_result(resumed)
-        }
+        RunnerRequest::ResumeNode(command) => super::tentative::resume(side, command),
         RunnerRequest::Conversation(query) => Reply::ok(super::conversation::conversation_at(
             &side.embedded.transcript_locations(&query.run_id, false),
             &query,
+        )),
+        RunnerRequest::PushResumePoint {
+            run_id,
+            working_dir,
+            git_ref,
+            message,
+            conversation,
+        } => Reply::from_result(super::resume_point::push(
+            side,
+            &run_id,
+            (&working_dir, &git_ref, &message),
+            conversation.as_ref(),
+        )),
+        RunnerRequest::RestoreResumePoint {
+            run_id,
+            working_dir,
+            refs,
+        } => Reply::from_result(super::resume_point::restore(
+            side,
+            &run_id,
+            &working_dir,
+            &refs,
+        )),
+        RunnerRequest::WriteConversation {
+            run_id,
+            harness,
+            working_dir,
+            claude_root,
+            files: blobs,
+        } => Reply::from_result(super::resume_point::write_conversation(
+            side,
+            &run_id,
+            &harness,
+            (&working_dir, claude_root.as_deref()),
+            &blobs,
         )),
         RunnerRequest::EnsureSubWorktree {
             repo,

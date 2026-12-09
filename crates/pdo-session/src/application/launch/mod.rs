@@ -275,7 +275,20 @@ pub fn resume(
     inject_hook: bool,
     extension_env: &[(String, String)],
     attempt: Option<u32>,
+    first_message: Option<&str>,
 ) -> Result<()> {
+    // ADR-0133: what the resumed agent reads first (why it resumes on another
+    // Runner), beside its prompt, read by the `{prompt}` hole of the resume.
+    let first_message = match first_message.filter(|m| !m.trim().is_empty()) {
+        Some(text) => {
+            let prompt_dir = working_dir.join(".pdo").join("prompts");
+            std::fs::create_dir_all(&prompt_dir)?;
+            let path = prompt_dir.join(format!("{node_id}-iter-{iter}.resume.md"));
+            std::fs::write(&path, text)?;
+            Some(path)
+        }
+        None => None,
+    };
     // #433 / ADR-0043 (D7): a resumed session must re-carry the `Stop` hook.
     // Re-write the settings file (idempotent; same path `spawn` used) and
     // reference it. `create_dir_all` covers the rare case where the prompt dir was
@@ -319,6 +332,7 @@ pub fn resume(
         sandbox,
         settings_path.as_deref(),
         &node_env,
+        first_message.as_deref(),
     );
     new_attempt_session(
         tmux,
@@ -796,6 +810,7 @@ mod tests {
             false,
             &[],
             None,
+            None,
         )
         .unwrap();
         let body =
@@ -804,6 +819,41 @@ mod tests {
         assert!(hooks["PreToolUse"].is_array());
         assert!(hooks["PostToolUse"].is_array());
         assert!(tmux.created.lock().unwrap()[0].1.contains("--settings"));
+    }
+
+    #[test]
+    fn a_session_resumed_elsewhere_reads_its_first_message_from_a_file_beside_its_prompt() {
+        let wd = tempfile::tempdir().unwrap();
+        let tmux = Recorder::default();
+        resume(
+            &tmux,
+            &node_session_name("run-r", "n", 1),
+            wd.path(),
+            "run-r",
+            "n",
+            1,
+            6172,
+            &pdo_harness::registry::claude(),
+            None,
+            Some("sid"),
+            None,
+            None,
+            false,
+            &[],
+            None,
+            Some("your machine was lost"),
+        )
+        .unwrap();
+        let file = wd.path().join(".pdo/prompts/n-iter-1.resume.md");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "your machine was lost"
+        );
+        let script = tmux.created.lock().unwrap()[0].1.clone();
+        assert!(
+            script.contains(&format!("$(cat '{}')", file.display())),
+            "{script}"
+        );
     }
 
     #[test]

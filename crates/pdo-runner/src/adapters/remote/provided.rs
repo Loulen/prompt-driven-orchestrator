@@ -139,47 +139,7 @@ impl ProvidedRunner for RemoteRunner {
     }
 
     fn open_terminal(&self, session: &str, cols: u16, rows: u16) -> Option<RemoteTerminal> {
-        let link = self.link().ok()?;
-        let (tx, rx) = tokio::sync::mpsc::channel(256);
-        let stream = {
-            let mut state = self.state();
-            let stream = state.next_stream;
-            state.next_stream += 1;
-            state.streams.insert(stream, tx);
-            stream
-        };
-        self.notify(
-            &link,
-            RunnerRequest::TerminalOpen {
-                stream,
-                session: session.to_string(),
-                cols,
-                rows,
-            },
-        );
-        let (input, resize, close) = (self.me.clone(), self.me.clone(), self.me.clone());
-        Some(RemoteTerminal {
-            output: rx,
-            input: Box::new(move |bytes: &[u8]| {
-                input.upgrade().is_some_and(|r| {
-                    r.send(&ToRunner::TerminalInput {
-                        stream,
-                        bytes: bytes.to_vec(),
-                    })
-                })
-            }),
-            resize: Box::new(move |cols, rows| {
-                if let Some(r) = resize.upgrade() {
-                    r.send(&ToRunner::TerminalResize { stream, cols, rows });
-                }
-            }),
-            close: Box::new(move || {
-                if let Some(r) = close.upgrade() {
-                    r.state().streams.remove(&stream);
-                    r.send(&ToRunner::TerminalClose { stream });
-                }
-            }),
-        })
+        self.open_terminal_stream(session, cols, rows)
     }
 
     fn mark_lost(&self, detail: &str) {
@@ -202,6 +162,23 @@ impl ProvidedRunner for RemoteRunner {
 
     fn is_lost(&self) -> bool {
         self.state().lost.is_some()
+    }
+
+    fn tell_drained(&self) {
+        if self.state().revision >= crate::domain::contract::DRAIN_REVISION {
+            self.send(&ToRunner::Drained);
+        }
+    }
+
+    fn instance(&self) -> Option<String> {
+        self.link().ok()?;
+        self.linked_instance()
+    }
+
+    fn linked_instance(&self) -> Option<String> {
+        let state = self.state();
+        state.link.as_ref()?;
+        state.instance.clone()
     }
 
     fn take_over(
@@ -350,6 +327,34 @@ impl ProvidedRunner for RemoteRunner {
         self.state().runs.entry(run_id.to_string()).or_default().url = Some(url);
         self.take_over(run_id, daemon_root, secondaries)
             .map_err(|e| e.context(format!("the Runner `{}` could not take the Run", self.name)))
+    }
+
+    fn push_resume_point(
+        &self,
+        run_id: &str,
+        working_dir: &Path,
+        git_ref: &str,
+        message: &str,
+        conversation: Option<&ConversationQuery>,
+    ) -> anyhow::Result<Option<String>> {
+        self.push_resume_point_of(run_id, (working_dir, git_ref, message), conversation)
+    }
+
+    fn restore_resume_point(
+        &self,
+        run_id: &str,
+        working_dir: &Path,
+        refs: &[String],
+    ) -> anyhow::Result<Option<String>> {
+        self.restore_resume_point_of(run_id, working_dir, refs)
+    }
+
+    fn send_conversation(&self, query: &ConversationQuery) -> anyhow::Result<bool> {
+        self.send_conversation_of(query)
+    }
+
+    fn delete_resume_points(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<usize> {
+        self.delete_resume_points_of(run_id, daemon_root)
     }
 
     fn reset_mirror(&self, run_id: &str, daemon_root: &Path) -> anyhow::Result<Option<String>> {

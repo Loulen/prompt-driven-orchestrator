@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import Markdown from "react-markdown";
 import { REMARK_PLUGINS } from "../../../shared/markdown/plugins";
 import type { Components } from "react-markdown";
@@ -29,6 +29,7 @@ export default function ArtifactBody({
   banner,
   markdownComponents,
   onZoom,
+  bodyRef,
 }: {
   runId: string;
   portName: string;
@@ -48,10 +49,12 @@ export default function ArtifactBody({
   banner?: ReactNode;
   markdownComponents: Components;
   onZoom: (images: string[], index: number) => void;
+  /** CORE-427: the scrolling zone, where « the first visible diagram » is read. */
+  bodyRef?: RefObject<HTMLDivElement | null>;
 }) {
   const frontmatter = file?.frontmatter;
   return (
-    <div className="art__body">
+    <div ref={bodyRef} className="art__body">
       {filePreview && filePreview !== "text" ? (
         filesLoading ? (
           <span className="art__state">

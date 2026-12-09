@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import { useBackdropDismiss } from "./kit/backdropDismiss";
-import { useForegroundSurface } from "../lib/useForegroundSurface";
+import { useLightboxLayer } from "./useLightboxLayer";
 
 interface Props {
   /** Ordered, fully-resolved image URLs the viewer can page through. */
@@ -32,7 +32,7 @@ interface Props {
  * shortcut closes it, like Escape, and leaves what is under it as it was.
  */
 export default function ImageLightbox({ images, index, alt = "", onClose }: Props) {
-  useForegroundSurface({ kind: "target", layer: "lightbox", toggle: onClose });
+  useLightboxLayer(onClose);
   const [current, setCurrent] = useState(index);
   // Re-seed if a caller reopens at a different index WITHOUT unmounting
   // ("adjust state during render" — no effect, no flash). Today every caller
@@ -54,11 +54,8 @@ export default function ImageLightbox({ images, index, alt = "", onClose }: Prop
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        // Stop the event from also reaching a parent modal's Escape handler.
-        e.stopPropagation();
-        onClose();
-      } else if (e.key === "ArrowLeft") {
+      // Escape: `useLightboxLayer`.
+      if (e.key === "ArrowLeft") {
         // stopPropagation is hygiene; preventDefault stops the background page
         // from scrolling on the arrow key.
         e.stopPropagation();
@@ -70,7 +67,7 @@ export default function ImageLightbox({ images, index, alt = "", onClose }: Prop
         goNext();
       }
     },
-    [onClose, goPrev, goNext],
+    [goPrev, goNext],
   );
 
   useEffect(() => {

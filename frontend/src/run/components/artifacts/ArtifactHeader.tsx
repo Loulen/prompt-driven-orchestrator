@@ -33,6 +33,7 @@ export default function ArtifactHeader({
   copyButton,
   enlarged,
   onToggleEnlarged,
+  diagramOnScreen = false,
   onClose,
 }: {
   header?: ReactNode;
@@ -56,6 +57,9 @@ export default function ArtifactHeader({
   /** CORE-426: whether the modal is enlarged, and the gesture that toggles it. */
   enlarged: boolean;
   onToggleEnlarged: () => void;
+  /** CORE-427: a diagram is visible, so the shortcut opens it, not the modal:
+   *  the button does not show the key, it says where it goes. */
+  diagramOnScreen?: boolean;
   onClose: () => void;
 }) {
   return (
@@ -127,7 +131,8 @@ export default function ArtifactHeader({
       <IconButton
         icon={enlarged ? Minimize2 : Maximize2}
         label={enlarged ? "Collapse" : "Expand"}
-        kbd={shortcutKbd("agrandir")}
+        kbd={diagramOnScreen ? undefined : shortcutKbd("agrandir")}
+        description={diagramOnScreen ? `${shortcutKbd("agrandir")} expands the diagram on screen` : undefined}
         onClick={onToggleEnlarged}
         data-testid="artifact-expand"
       />

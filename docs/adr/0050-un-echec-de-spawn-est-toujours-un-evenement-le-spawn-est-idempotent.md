@@ -5,6 +5,8 @@
 > valait que sur la réponse HTTP ; il vaut désormais sur la couche **scheduler/event**, où il n'y a
 > pas de réponse à dire vrai. **Fondation d'ADR-0049** : un `Interrupted` visible suppose un spawn
 > qui appende son propre échec.
+> **Amendé (CORE-493)** : le perdant bénin ne vaut que pour la même Tentative ; un lancement arrête
+> les sessions des Tentatives antérieures ; la reconnexion d'un Runner cru perdu réattache la courante.
 
 ## Contexte
 
@@ -35,7 +37,20 @@ réponse HTTP à laquelle mentir.
   qui clôt la collision de #498.
 - **Garde « une seule itération vivante » partagée** entre le handler de `resume` et le balayage
   d'admission — l'invariant #212 cesse d'avoir un chemin qui le contourne.
-- **`duplicate session` est un perdant bénin** : un `no-op`, jamais un `node_failed`.
+- **`duplicate session` est un perdant bénin quand la session vivante est celle de la même
+  Tentative** : un `no-op`, jamais un `node_failed`.
+- **Une Tentative n'adopte jamais la session d'une autre.** La session porte sa Tentative, inscrite
+  à sa création. Avant de créer la sienne, le lancement d'une Tentative arrête, sur le Runner, toute
+  session vivante d'une Tentative antérieure du même nœud, quelle que soit son itération ; une
+  session sans Tentative inscrite compte comme antérieure. La garde est au lancement, là où vit la
+  session, et non dans chaque geste de relance : elle ne dépend pas de ce que le daemon croit du
+  Runner (une perte présumée laisse la session tourner). Mesuré (CORE-493) : après une perte
+  présumée, un Retry sur le même Runner a adopté la session de la Tentative précédente ; deux
+  personnes y ont travaillé pendant que la nouvelle Tentative n'existait pas, et sa complétion
+  était refusée.
+- **Un Runner fourni cru perdu qui se reconnecte** : la session vivante de la Tentative courante
+  d'un nœud interrompu par cette perte est réattachée (même Tentative, rien n'est relancé :
+  ADR-0049 tient) ; une session d'une Tentative antérieure est arrêtée.
 
 ### 3. La classification de sous-worktree tolère l'environnement de l'agent
 

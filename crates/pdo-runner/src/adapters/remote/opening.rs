@@ -89,6 +89,11 @@ impl RemoteRunner {
             state.instance = welcome.instance.clone();
             state.probes.beat(Instant::now());
         }
+        // What still runs there: the decision side reattaches or stops it.
+        // Only from a peer that negotiated it (revision 4).
+        if welcome.revision >= crate::domain::contract::SESSIONS_DECLARED_REVISION {
+            self.hand_declared(welcome.sessions);
+        }
         // What the Runner still holds unacknowledged comes again.
         self.notify(&link, RunnerRequest::ResendUnacknowledged);
         if welcome.revision >= crate::domain::contract::TRANSCRIPT_RELAY_REVISION {

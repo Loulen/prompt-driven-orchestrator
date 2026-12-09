@@ -348,6 +348,42 @@ fn a_relaunch_resumed_as_a_new_tentative_stops_the_session_of_the_earlier_one() 
     );
 }
 
+/// What a Runner declares at the opening of a link (CORE-502): each node
+/// session alive there with the attempt it carries, none for a session
+/// launched before sessions carried it; never a session of no node.
+#[test]
+fn a_runner_declares_its_live_node_sessions_with_their_tentative() {
+    let bench = Bench::new("declares");
+    let marked = bench.launch(RUN, "n", 2, 3).unwrap();
+    let unmarked = node_session_name(RUN, "k", 1);
+    bench
+        .tmux
+        .new_session(&unmarked, bench.dir.path(), "sleep 60", None)
+        .unwrap();
+    let manager = pdo_session::domain::names::manager_session_name(RUN);
+    bench
+        .tmux
+        .new_session(&manager, bench.dir.path(), "sleep 60", None)
+        .unwrap();
+
+    let declared = bench.runner.declare_sessions();
+
+    let found: Vec<(String, String, i64, Option<u32>)> = declared
+        .into_iter()
+        .map(|d| {
+            assert_eq!(d.run_id, RUN);
+            (d.session, d.node_id, d.iter, d.attempt)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            (unmarked, "k".to_string(), 1, None),
+            (marked, "n".to_string(), 2, Some(3)),
+        ]
+    );
+}
+
 #[test]
 fn a_late_resume_of_an_earlier_attempt_never_stops_the_later_one() {
     let dir = tempfile::tempdir().unwrap();
@@ -375,4 +411,16 @@ fn a_resume_leaves_the_other_iterations_and_nodes_of_the_run() {
     assert!(bench.alive(&lap), "another iteration of the node is left");
     assert!(bench.alive(&other_node));
     assert_eq!(wait_for_file(&dir.path().join("n-2-resumed.seen")), "2\n");
+}
+
+#[test]
+fn a_declared_session_is_stopped_only_while_it_runs_the_declared_tentative() {
+    let bench = Bench::new("stopdecl");
+    let session = bench.launch(RUN, "n", 1, 2).unwrap();
+    // Declared with attempt 1, it now runs attempt 2 under the same name.
+    assert!(!bench.runner.runs_declared(&session, Some(1)));
+    assert!(!bench.runner.runs_declared(&session, None));
+    assert!(bench.runner.runs_declared(&session, Some(2)));
+    bench.tmux.kill(&session);
+    assert!(!bench.runner.runs_declared(&session, Some(2)), "gone");
 }

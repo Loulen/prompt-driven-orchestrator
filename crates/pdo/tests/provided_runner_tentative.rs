@@ -24,7 +24,8 @@ use crate::provided_runner::{
 use crate::provided_runner_resume_point::holds_a_conversation;
 use crate::test_extension::runners::RUNNER;
 
-const TAIL: &str = "H=\"$HOME/tentatives\"; T=\"$PDO_NODE_ITER.$PDO_ATTEMPT\"; mkdir -p \"$H\"; \
+pub(crate) const TAIL: &str =
+    "H=\"$HOME/tentatives\"; T=\"$PDO_NODE_ITER.$PDO_ATTEMPT\"; mkdir -p \"$H\"; \
      echo $$ > \"$H/$T.pid\"; \
      while [ ! -f \"$H/go-$T\" ]; do sleep 0.2; done; \
      mkdir -p .pdo/artifacts/w/iter-$PDO_NODE_ITER/out; \
@@ -90,11 +91,11 @@ async fn fixture(yaml: &'static str) -> Fixture {
     .await
 }
 
-fn tentatives(f: &Fixture) -> PathBuf {
+pub(crate) fn tentatives(f: &Fixture) -> PathBuf {
     f.daemon.repo_root().join("runner-home/tentatives")
 }
 
-fn wait_file(path: &Path) -> String {
+pub(crate) fn wait_file(path: &Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         if let Ok(text) = std::fs::read_to_string(path) {
@@ -112,14 +113,14 @@ fn wait_file(path: &Path) -> String {
 }
 
 /// The pid Tentative `tentative` (`<iter>.<attempt>`) wrote.
-fn pid_of(f: &Fixture, tentative: &str) -> u32 {
+pub(crate) fn pid_of(f: &Fixture, tentative: &str) -> u32 {
     wait_file(&tentatives(f).join(format!("{tentative}.pid")))
         .parse()
         .unwrap()
 }
 
 /// Whether process `pid` runs (a zombie does not).
-fn runs(pid: u32) -> bool {
+pub(crate) fn runs(pid: u32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()
         .and_then(|stat| {
@@ -129,7 +130,7 @@ fn runs(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
-async fn until_stopped(pid: u32, what: &str) {
+pub(crate) async fn until_stopped(pid: u32, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while runs(pid) {
         assert!(Instant::now() < deadline, "{what} still runs (pid {pid})");
@@ -139,7 +140,7 @@ async fn until_stopped(pid: u32, what: &str) {
 
 /// Declare the Runner lost while everything of it runs, until `w` is
 /// interrupted for it.
-async fn presume_lost(f: &Fixture, run_id: &str) {
+pub(crate) async fn presume_lost(f: &Fixture, run_id: &str) {
     f.control.runners.presume_lost(RUNNER);
     let run = wait_for(
         &f.daemon,
@@ -157,7 +158,7 @@ async fn presume_lost(f: &Fixture, run_id: &str) {
     );
 }
 
-async fn post(f: &Fixture, path: &str, body: Value) -> Value {
+pub(crate) async fn post(f: &Fixture, path: &str, body: Value) -> Value {
     let resp = reqwest::Client::new()
         .post(format!("{}{path}", f.daemon.url()))
         .json(&body)
@@ -172,7 +173,7 @@ async fn post(f: &Fixture, path: &str, body: Value) -> Value {
 
 /// Tentative `tentative` completes once let go: accepted (`pdo complete`
 /// exits 0), and `w`'s iteration `iter` completes.
-async fn completes(f: &Fixture, run_id: &str, tentative: &str, iter: i64) {
+pub(crate) async fn completes(f: &Fixture, run_id: &str, tentative: &str, iter: i64) {
     std::fs::write(tentatives(f).join(format!("go-{tentative}")), "").unwrap();
     assert_eq!(
         wait_file(&tentatives(f).join(format!("{tentative}.complete"))),

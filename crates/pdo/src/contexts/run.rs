@@ -19,6 +19,7 @@ use pdo_run::adapters::contexts::{ContextSkills, SessionWaits, WorkspaceProjects
 use pdo_run::adapters::disk_live_facts::DiskLiveFacts;
 use pdo_run::adapters::manager_sessions::RunnerManagerSessions;
 use pdo_run::adapters::sqlite_event_store::SqliteEventStore;
+use pdo_run::application::affectation::consume_declarations;
 use pdo_run::application::runner_events::consume_runner_events;
 use pdo_run::{Runs, RunsOptions, RunsPorts};
 use pdo_runner::adapters::embedded::{EmbeddedOptions, EmbeddedRunner};
@@ -77,6 +78,8 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
     let (remote_tx, remote_events) = tokio::sync::mpsc::unbounded_channel();
     // ADR-0133: a provided Runner's Drain on its own stop signal.
     let (drains_tx, mut drains) = tokio::sync::mpsc::unbounded_channel();
+    // CORE-502: what a provided Runner declares alive when its link opens.
+    let (declared_tx, declarations) = tokio::sync::mpsc::unbounded_channel();
     let provider = w.host.runner_provider();
     let runtime = tokio::runtime::Handle::try_current().ok();
     let connector: Option<Arc<dyn RunnerConnector>> = match (&provider, &runtime) {
@@ -86,6 +89,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
             api: Arc::new(LoopbackApi::on_port(r.port)),
             git: Arc::new(ExtensionGit(w.host.clone())),
             events: remote_tx,
+            declared: declared_tx,
             runtime: runtime.clone(),
             timeouts: RemoteTimeouts::default(),
             daemon_port: r.port,
@@ -157,6 +161,7 @@ pub(super) fn run(w: RunWiring<'_>) -> Arc<Runs> {
                 });
             }
         });
+        handle.spawn(consume_declarations(runs.clone(), declarations));
     }
     runs
 }

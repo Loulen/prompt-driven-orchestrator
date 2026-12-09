@@ -45,6 +45,17 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Runner contract: a resume (`ResumeNode`) first stops the live sessions of the earlier attempts
   of its iteration, as a launch does, and is refused as the benign loser when a later attempt
   already runs.
+- A provided Runner presumed lost that comes back gets its nodes back by itself: when its
+  provider signals it (`Host::runner_place_freed`, the signal that places may have freed, to send
+  when a Runner links again), the daemon reaches it again and the node its loss interrupted runs on, on the
+  same Tentative and the same conversation, with no gesture and nothing relaunched. A session
+  there of an earlier Tentative (the node was relaunched elsewhere or on that Runner meanwhile),
+  of a node or Run that ended, is stopped, only if it still runs that Tentative. A node
+  interrupted for another cause stays interrupted; one the session cap leaves no room for too.
+- Runner contract, revision 4: at the opening of a link, `pdo runner` declares its live node
+  sessions with their Tentative (`sessions` in its answer to the opening, each `{session, run_id,
+  node_id, iter, attempt}`, `attempt` absent for a session that carries none). A compatible
+  addition: a Runner of an earlier revision declares nothing, and nothing happens.
 
 ## 2.126.0
 
@@ -129,6 +140,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   each start of `pdo runner`.
 - Extension API (minor, compatible): `RunnerProvider::runner_drain_lifted(runner)` tells the provider
   the Drain of a Runner on its stop signal is lifted (a new Instance linked); nothing by default.
+
 ## 2.125.3
 
 - Terminals: a mouse click that shows a terminal gives it the keyboard focus (the Manager tab of

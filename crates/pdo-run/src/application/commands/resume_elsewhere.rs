@@ -36,6 +36,14 @@ pub(super) async fn resume_elsewhere(
 ) -> Result<(Conversation, Option<String>), Box<Response>> {
     let restart = Ok((Conversation::OnLostRunner, None));
     let run_id = &run_state.run_id;
+    // The Runner may have come back while this relaunch waited for the Run's
+    // turn (CORE-502): its node then runs on again there, and relaunching it
+    // would stop the session it just got back.
+    if moved.is_none() && runs_again(state, run_id, node_id).await {
+        return Err(Box::new(relaunch_refused(
+            "its Runner came back meanwhile and the node runs on again there: nothing relaunched",
+        )));
+    }
     if state.runners().runner_of(run_id).is_none() {
         return restart;
     }
@@ -99,7 +107,12 @@ pub(super) async fn resume_elsewhere(
             })
             .unwrap_or_else(|| "unknown".to_string()),
     };
-    let text = crate::domain::recovery::resumed_after_lost_runner(&from, from_point);
+    let now_on = state
+        .runners()
+        .runner_of(run_id)
+        .map(|id| state.runners().name_of(&id));
+    let text =
+        crate::domain::recovery::resumed_after_lost_runner(&from, now_on.as_deref(), from_point);
     Ok((
         Conversation::SentFromMirror,
         Some(pdo_harness::steering::runtime_message(&text)),
@@ -189,4 +202,15 @@ pub(super) async fn retry_as_resume(
     body.insert("iter".into(), iter.into());
     body.insert("invalidated".into(), serde_json::json!([]));
     Some((status, Json(serde_json::Value::Object(body))).into_response())
+}
+
+/// Whether `node_id` of `run_id` runs again, as its journal says now: a
+/// Runner back with its session reattached it (CORE-502).
+async fn runs_again(state: &Runs, run_id: &str, node_id: &str) -> bool {
+    let Ok(events) = crate::application::events::load_events(state, run_id).await else {
+        return false;
+    };
+    crate::domain::projection::project(&events)
+        .and_then(|run| run.nodes.get(node_id).map(|n| n.status.holds_session()))
+        .unwrap_or(false)
 }

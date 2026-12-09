@@ -367,7 +367,8 @@ pub trait Host: Send + Sync {
     fn runner_lost(&self, _runner: &crate::RunnerId, _detail: &str) {}
 
     /// A place on one of its Runners may have freed (API 0.46): the core asks again for the
-    /// Affectation of the waiting Runs, oldest first. Cheap: call it whenever in doubt.
+    /// Affectation of the waiting Runs, oldest first, and reaches again the Runners declared lost
+    /// (a Runner that links again: its live sessions run on). Cheap: call it whenever in doubt.
     fn runner_place_freed(&self) {}
 
     /// Set a Run of one of its Runners aside (ADR-0133, [`crate::SetAsideRequest`]): its Point de

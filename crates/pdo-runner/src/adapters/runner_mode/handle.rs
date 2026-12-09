@@ -279,6 +279,14 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
             tmux.kill(session);
             Reply::ok(())
         }
+        SessionOp::StopDeclared { attempt } => {
+            let stopped = side.embedded.runs_declared(session, attempt);
+            if stopped {
+                side.untrack(session);
+                tmux.kill(session);
+            }
+            Reply::ok(stopped)
+        }
         SessionOp::SendKeys { text } => {
             tmux.send_keys(session, &text);
             Reply::ok(())

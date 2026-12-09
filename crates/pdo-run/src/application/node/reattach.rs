@@ -119,60 +119,11 @@ pub async fn reattach_node_session(
     let inject_hook = stored_autocomplete_turn_end(state).await;
 
     // A resurrection IS a (re)spawn: pass the admission gate and leave a
-    // `NodeStarted` trace, holding the lock across check-and-reserve then dropping it
-    // before the slower tmux relaunch, exactly as `spawn_node` orders it.
-    let admission_guard = state.admission_lock.lock().await;
-    let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
-    let live = count_global_live_sessions_excluding(
-        state,
-        Some(admission::SlotExclusion {
-            run_id,
-            node_id,
-            iter,
-        }),
-    )
-    .await;
-    if !admission::can_admit(live, cap) {
-        drop(admission_guard);
-        return ReattachOutcome::CapReached { live, cap };
-    }
-    // A reattach re-enters the same Tentative: it keeps its attempt (the
-    // `NodeStarted` re-carries the payload it resumes). A new Tentative records
-    // the next attempt in it.
-    let mut payload = find_launch_node_started_payload(events, node_id, iter);
-    let key = match reentry {
-        Reentry::SameTentative => {
-            crate::domain::attempt::current_key(events, run_id, node_id, iter)
-        }
-        Reentry::NewTentative => {
-            let attempt = crate::domain::attempt::next_attempt(events, node_id, iter);
-            let mut fields = match payload.take() {
-                Some(serde_json::Value::Object(map)) => map,
-                _ => serde_json::Map::new(),
-            };
-            fields.insert("attempt".into(), attempt.into());
-            payload = Some(serde_json::Value::Object(fields));
-            pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
-        }
+    // `NodeStarted` trace before the slower tmux relaunch.
+    let key = match enter_tentative(state, events, run_id, node_id, iter, reentry).await {
+        Ok(key) => key,
+        Err(refused) => return refused,
     };
-    let resurrection_started = event::Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: pdo_kernel::clock::now_iso(),
-        kind: event::EventKind::NodeStarted,
-        node_id: Some(node_id.to_string()),
-        iter: Some(iter),
-        payload,
-    };
-    if let Err(e) = append_event(state, &resurrection_started).await {
-        // The guard also enforces run-liveness on this append; a refusal means the
-        // event log has no room for this session, so do not launch it.
-        drop(admission_guard);
-        return ReattachOutcome::TraceRefused {
-            error: e.to_string(),
-        };
-    }
-    drop(admission_guard);
 
     // #708: the frozen harness's staging set is already on disk (filled at the first
     // spawn, marker present) — `stage_harness_set` returns its env idempotently, which
@@ -243,6 +194,85 @@ pub async fn reattach_node_session(
         .dialog_watch()
         .watch(command.key, session_name, &command.harness.name);
     ReattachOutcome::Resumed
+}
+
+/// Re-enter the current Tentative of `node_id` iteration `iter` (a reattach,
+/// a Runner back with its session, CORE-502): see [`enter_tentative`].
+pub(crate) async fn enter_same_tentative(
+    state: &Runs,
+    events: &[event::Event],
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+) -> Result<(), ReattachOutcome> {
+    enter_tentative(state, events, run_id, node_id, iter, Reentry::SameTentative)
+        .await
+        .map(|_| ())
+}
+
+/// Enter the Tentative `reentry` names for `node_id` iteration `iter`: pass
+/// the admission gate, then append the `NodeStarted` that re-carries the
+/// payload it resumes, the lock held across check-and-reserve exactly as
+/// `spawn_node` orders it. The same Tentative keeps its attempt; a new one
+/// records the next attempt in that payload (ADR-0050 §2). `Ok`: the key of
+/// the Tentative entered. `Err`: the cap is reached
+/// ([`ReattachOutcome::CapReached`]) or the journal refuses the trace
+/// ([`ReattachOutcome::TraceRefused`]); nothing recorded.
+pub(crate) async fn enter_tentative(
+    state: &Runs,
+    events: &[event::Event],
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+    reentry: Reentry,
+) -> Result<pdo_runner::AttemptKey, ReattachOutcome> {
+    let _admission = state.admission_lock.lock().await;
+    let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
+    let live = count_global_live_sessions_excluding(
+        state,
+        Some(admission::SlotExclusion {
+            run_id,
+            node_id,
+            iter,
+        }),
+    )
+    .await;
+    if !admission::can_admit(live, cap) {
+        return Err(ReattachOutcome::CapReached { live, cap });
+    }
+    let mut payload = find_launch_node_started_payload(events, node_id, iter);
+    let key = match reentry {
+        Reentry::SameTentative => {
+            crate::domain::attempt::current_key(events, run_id, node_id, iter)
+        }
+        Reentry::NewTentative => {
+            let attempt = crate::domain::attempt::next_attempt(events, node_id, iter);
+            let mut fields = match payload.take() {
+                Some(serde_json::Value::Object(map)) => map,
+                _ => serde_json::Map::new(),
+            };
+            fields.insert("attempt".into(), attempt.into());
+            payload = Some(serde_json::Value::Object(fields));
+            pdo_runner::AttemptKey::new(run_id, node_id, iter, attempt)
+        }
+    };
+    let started = event::Event {
+        id: None,
+        run_id: run_id.to_string(),
+        ts: pdo_kernel::clock::now_iso(),
+        kind: event::EventKind::NodeStarted,
+        node_id: Some(node_id.to_string()),
+        iter: Some(iter),
+        payload,
+    };
+    // The guard also enforces run-liveness on this append; a refusal means
+    // the event log has no room for this session.
+    append_event(state, &started)
+        .await
+        .map(|_| key)
+        .map_err(|e| ReattachOutcome::TraceRefused {
+            error: e.to_string(),
+        })
 }
 
 #[cfg(test)]

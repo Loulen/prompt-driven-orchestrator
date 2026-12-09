@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { useTerminalOverlayStore } from "../../../session/store/terminalOverlayStore";
 import type { GesturePopover } from "./EnlargedTerminalBar";
+import { matches } from "../../../shared/lib/shortcuts";
+import { foreground } from "../../../shared/lib/foreground";
 
 /**
  * The behaviour of the « Terminal agrandi » (#44, core #968): the overlay's
@@ -10,7 +12,8 @@ import type { GesturePopover } from "./EnlargedTerminalBar";
  * the overlay, the import), the keyboard is the modal's. With `fieldsKeepKeys`
  * (the enlarged Conversation, CORE-354), a keystroke aimed at a text field
  * inside the frame (the reply box) is the field's; Escape still closes. Any
- * other keystroke stops before React's handlers, a frame's own included.
+ * other keystroke stops before React's handlers, a frame's own included, but
+ * the Agrandir shortcut, which goes on to its own listener (CORE-425).
  */
 export function useEnlargedTerminal(
   expanded: boolean,
@@ -50,6 +53,9 @@ export function useEnlargedTerminal(
   useEffect(() => {
     if (!expanded || keyboardSuspended) return;
     const onKey = (e: KeyboardEvent) => {
+      // The Agrandir shortcut is its own listener's when it has a target
+      // (CORE-425): it collapses the overlay from anywhere, xterm included.
+      if (matches("agrandir", e) && foreground.resolve() !== null) return;
       const active = document.activeElement;
       if (active && active.classList.contains("xterm-helper-textarea")) return;
       const inField =

@@ -20,6 +20,7 @@ import ImportedText from "./ImportedText";
 import { useBackdropDismiss } from "../../../shared/ui/kit/backdropDismiss";
 import FramedDialog from "../../../shared/ui/FramedDialog";
 import { escapeForALayer } from "../../../shared/ui/escapeForALayer";
+import { useForegroundSurface } from "../../../shared/lib/useForegroundSurface";
 
 interface Props {
   runId: string;
@@ -75,6 +76,9 @@ export default function ImportFilesModal({
   sendBlockedReason,
   onClose,
 }: Props) {
+  // A modal made by hand, with no enlarged state: it hides the terminal under
+  // it from the Agrandir shortcut (CORE-425).
+  useForegroundSurface({ kind: "screen", layer: "modal" });
   const [staged, setStaged] = useState<File[]>(initialFiles);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);

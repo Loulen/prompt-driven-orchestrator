@@ -11,6 +11,7 @@ import { errorAlreadyShown, failuresSaidByCaller } from "../../http/operations";
 import { showToast } from "../toast";
 import { useBackdropDismiss } from "./backdropDismiss";
 import { useModalFrame } from "./modalFrame";
+import { useForegroundSurface } from "../../lib/useForegroundSurface";
 
 export interface ModalProps {
   title: React.ReactNode;
@@ -75,6 +76,8 @@ export function Modal({
   gestures = true,
   frameKey,
 }: ModalProps) {
+  // It hides what is under it from the Agrandir shortcut (CORE-425).
+  useForegroundSurface({ kind: "screen", layer: "modal" });
   const ref = React.useRef<HTMLDialogElement>(null);
   const frame = useModalFrame(ref, { size, frameKey: frameKey ?? testId, gestures, separator: dismissable });
   const submit = React.useRef(onSubmit);
@@ -145,7 +148,8 @@ export function Modal({
           if (closable) close.current();
           return;
         }
-        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && submit.current) {
+        // Not with Shift: Ctrl+Shift+Enter is the Agrandir shortcut (CORE-425).
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && submit.current) {
           e.preventDefault();
           submit.current();
         }

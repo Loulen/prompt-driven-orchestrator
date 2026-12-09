@@ -5,6 +5,7 @@ import { FOCUSABLE } from "./kit/layer";
 import { markFocusGivenBack } from "./kit/focusGivenBack";
 import { useModalFrame } from "./kit/modalFrame";
 import { cx } from "./kit/util";
+import { useForegroundSurface } from "../lib/useForegroundSurface";
 
 /**
  * The kit's dialog frame (a 32 px title bar, the body, a 40 px footer) in a
@@ -50,6 +51,8 @@ export default function OverlayDialog({
   /** The kind of modal, for the cadre de modale's memory. Default `testId`; neither: none. */
   frameKey?: string;
 }) {
+  // It hides what is under it from the Agrandir shortcut (CORE-425).
+  useForegroundSurface({ kind: "screen", layer: "modal" });
   const ref = useRef<HTMLDivElement>(null);
   const frame = useModalFrame(ref, { size, frameKey: frameKey ?? testId });
   const close = useRef(onClose);
@@ -126,7 +129,8 @@ export default function OverlayDialog({
             close.current();
             return;
           }
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && submit.current) {
+          // Not with Shift: Ctrl+Shift+Enter is the Agrandir shortcut (CORE-425).
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && submit.current) {
             e.preventDefault();
             submit.current();
           }

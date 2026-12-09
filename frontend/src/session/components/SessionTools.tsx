@@ -17,6 +17,10 @@ export interface SessionToolsProps {
   copyKbd?: string;
   expanded: boolean;
   onExpand?: () => void;
+  /** The key that toggles the full screen, shown on its button in both states
+   *  (the Agrandir shortcut, CORE-425). Absent: « Esc » on Collapse only (the
+   *  support agent's terminal, which the shortcut does not aim at). */
+  expandKbd?: string;
   /** The names of the full screen's two ways (the terminal's by default). */
   expandLabels?: { expand: string; collapse: string };
   /** Absent once there is no session left to open elsewhere. */
@@ -38,6 +42,7 @@ export default function SessionTools({
   copyKbd = "Ctrl+Shift+C",
   expanded,
   onExpand,
+  expandKbd,
   expandLabels = { expand: EXPAND_LABEL, collapse: COLLAPSE_LABEL },
   onDetach,
 }: SessionToolsProps) {
@@ -77,7 +82,7 @@ export default function SessionTools({
           icon={expanded ? Minimize2 : Maximize2}
           size="sm"
           label={expanded ? expandLabels.collapse : expandLabels.expand}
-          kbd={expanded ? "Esc" : undefined}
+          kbd={expandKbd ?? (expanded ? "Esc" : undefined)}
           data-testid="term-expand"
           onClick={onExpand}
         />

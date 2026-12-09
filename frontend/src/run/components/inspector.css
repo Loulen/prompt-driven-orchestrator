@@ -354,6 +354,8 @@ button.ri-port__name:hover { text-decoration: underline; }
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
+/* A path that gives way entirely before its row's other parts (a live artifact's type, CORE-490). */
+.ri-port__where--yield { min-width: 0; }
 .ri-port__size { flex: none; font-family: var(--font-code); font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
 .ri-port__tools { flex: none; display: inline-flex; align-items: center; gap: 0; opacity: 0; }
 .ri-port__line:hover .ri-port__tools, .ri-port__tools:focus-within { opacity: 1; }

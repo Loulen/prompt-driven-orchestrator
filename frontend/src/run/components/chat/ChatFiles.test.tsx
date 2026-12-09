@@ -62,6 +62,8 @@ describe("the live artifacts in the Files", () => {
     const [results, progress] = rows();
     await waitFor(() => expect(within(results).getByTestId("chat-live-type")).toHaveTextContent("component · table"));
     expect(within(progress).getByTestId("chat-live-type")).toHaveTextContent("markdown");
+    // A narrow row ellipsizes the type last: its whole label stays in the chip's title.
+    expect(within(results).getByTestId("chat-live-type")).toHaveAttribute("title", "component · table");
     expect(results).toHaveTextContent("b/iter-2/live/results.md");
     expect(within(results).getByTestId("chat-live-when")).toHaveTextContent(/^\d\d:\d\d$/);
     expect(within(results).getByRole("img", { name: "live" })).toBeInTheDocument();

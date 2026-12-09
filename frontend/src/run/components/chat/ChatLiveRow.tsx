@@ -57,6 +57,7 @@ export default function ChatLiveRow({
   };
   const Icon = PORT_ICON[artifact.port_type] ?? FileText;
   const time = writtenAt(artifact.updated_at);
+  const type = liveTypeLabel(artifact.port_type, cls);
   return (
     <div
       className="ri-port ri-port--card chat-live-row"
@@ -80,10 +81,10 @@ export default function ChatLiveRow({
         <button type="button" className="ri-port__name" onClick={open} data-testid="chat-live-row-open">
           {artifact.name}
         </button>
-        <span className="d-chip d-chip--mono" data-testid="chat-live-type">
-          {liveTypeLabel(artifact.port_type, cls)}
+        <span className="d-chip d-chip--mono" data-testid="chat-live-type" title={type}>
+          <span className="chat-live-row__type">{type}</span>
         </span>
-        <span className="ri-port__where">{artifact.path}</span>
+        <span className="ri-port__where ri-port__where--yield">{artifact.path}</span>
         {time && (
           <time className="chat-live-row__when" dateTime={artifact.updated_at ?? undefined} data-testid="chat-live-when">
             {time}

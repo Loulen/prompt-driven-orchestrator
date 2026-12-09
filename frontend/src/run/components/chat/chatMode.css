@@ -448,13 +448,32 @@
   .chat-files .chat-live-row {
     margin-inline: 0;
   }
-  /* Its type reads whole (« component · table »): the path gives way first. */
+  /*
+   * Its type reads whole (« component · table »): the path gives way first (it only
+   * takes the room left), then goes in a narrow row (its title keeps it); the type
+   * ellipsizes last. The time and Expand never give way.
+   */
+  .chat-live-row {
+    container-type: inline-size;
+  }
   .chat-live-row .d-chip {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     white-space: nowrap;
   }
-  .chat-live-row .ri-port__where {
+  .chat-live-row__type {
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @container (max-width: 360px) {
+    .chat-live-row .ri-port__line {
+      gap: var(--g-2);
+    }
+    .chat-live-row .ri-port__where {
+      display: none;
+    }
   }
   .chat-live-row__when {
     flex: none;
@@ -1112,15 +1131,9 @@
   .chat-page__path .ri-port__where {
     min-width: 0;
   }
-  /* A live artifact's row has no room left for its path in the drawer (its title keeps it); its type gives way last. */
+  /* A live artifact's row has no room left for its path in the drawer (its title keeps it). */
   .chat-page__path .chat-live-row .ri-port__where {
     display: none;
-  }
-  .chat-page__path .chat-live-row .d-chip {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .chat-page__path .chat-flow__loop {
     height: 44px;

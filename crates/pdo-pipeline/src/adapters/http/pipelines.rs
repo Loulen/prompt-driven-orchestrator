@@ -140,7 +140,7 @@ pub(super) async fn restore(
 }
 
 /// The answer of a save: where it landed, its version, the pipeline the
-/// previous version was kept as.
+/// previous version was kept as, the warnings of the saved file.
 fn saved_response(saved: Result<SaveOutcome, PipelineError>) -> Response {
     match saved {
         Ok(saved) => {
@@ -149,6 +149,7 @@ fn saved_response(saved: Result<SaveOutcome, PipelineError>) -> Response {
                 "id": saved.id,
                 "renamed": saved.renamed,
                 "version": saved.version,
+                "diagnostics": saved.diagnostics,
             });
             if let Some(kept) = saved.kept {
                 body["kept"] = serde_json::json!({ "id": kept.id });

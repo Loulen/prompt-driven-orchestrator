@@ -268,6 +268,8 @@
   cursor: grab;
 }
 .cv-pill[data-else] { color: var(--text-3); font-style: italic; }
+/* A `when:` that never fires (not a mapping): the lint banner's warning, on the edge. */
+.cv-pill[data-never-fires] { border-color: var(--color-st-blocked); color: var(--color-st-blocked); text-decoration: underline wavy; }
 .cv-pill[data-selected] { border-color: var(--selected-edge); color: var(--text); }
 /* An output's name at the departure: mono, no frame, a paper halo. */
 .cv-port-label {
@@ -448,6 +450,8 @@
 .cv-line > svg { flex: none; color: var(--st, var(--color-st-blocked)); }
 .cv-line__count { flex: none; font-family: var(--font-code); font-size: var(--fs-xs); font-weight: var(--w-strong); color: var(--text); }
 .cv-line__msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Unfolded by « Show »: the whole first issue, on as many lines as it takes. */
+.cv-line__msg--full { white-space: normal; overflow-wrap: anywhere; padding: 3px 0; }
 .cv-line__actions { flex: none; display: inline-flex; align-items: center; gap: var(--g-1); }
 .cv-line--sub { padding-left: calc(var(--pad-x) + 4px); border-top: 0; }
 .cv-line[data-kind="nudge"] { --st: var(--color-st-await); }

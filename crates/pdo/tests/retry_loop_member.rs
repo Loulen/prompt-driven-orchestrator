@@ -9,6 +9,8 @@
 //! 2. **The same-lap upstream is spared.** The downstream walk must stop at the
 //!    region's re-entry (back) edge, so retrying a later member never resets an
 //!    earlier member of the *running* lap whose output is already validated.
+//! 3. **The invalidated slice stays on the lap.** On a later lap, the in-lap
+//!    downstream the retry reset runs that lap again, never lap 1.
 //!
 //! Both are driven against a real daemon over a review-loop pipeline (`impl -> rev`
 //! with a `rev -> impl` else back-edge, auto-covered by a bounded region).
@@ -342,4 +344,75 @@ async fn retry_of_a_loop_member_reuses_the_lap_and_spares_the_upstream() {
     );
 
     kill_session(&daemon, &run_id, "rev", 1);
+}
+
+/// Waits until `node_id` runs `iter`, its session up.
+async fn wait_for_lap(daemon: &TestDaemon, run_id: &str, node_id: &str, iter: i64) {
+    wait_until(&format!("{node_id} to run lap {iter}"), || async {
+        get_run(daemon, run_id).await["nodes"][node_id]["iter"].as_i64() == Some(iter)
+            && crate::common::flow::node_is_live(daemon, run_id, node_id).await
+    })
+    .await;
+}
+
+/// Completes `node_id` on `iter`: its `port` output on disk, then `/done`.
+async fn complete_lap(daemon: &TestDaemon, run_id: &str, node_id: &str, port: &str, iter: i64) {
+    wait_for_lap(daemon, run_id, node_id, iter).await;
+    let dir = daemon
+        .repo_root()
+        .join(".pdo/runs")
+        .join(run_id)
+        .join(format!(
+            "worktree/.pdo/artifacts/{node_id}/iter-{iter}/{port}"
+        ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("output.md"), "# out\n").unwrap();
+    let resp = reqwest::Client::new()
+        .post(format!(
+            "{}/runs/{run_id}/nodes/{node_id}/done",
+            daemon.url()
+        ))
+        .json(&serde_json::json!({ "iter": iter }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200, "POST {node_id}/done on lap {iter}");
+}
+
+/// A Retry of a member on lap 2 invalidates its in-lap downstream `rev`: `rev`
+/// then runs lap 2, never lap 1 again, and the loop goes on to `End`.
+#[tokio::test]
+async fn retry_of_a_loop_member_on_a_later_lap_keeps_its_downstream_on_that_lap() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(&daemon).await;
+    complete_impl_lap1(&daemon, &run_id).await;
+    complete_lap(&daemon, &run_id, "rev", "review", 1).await;
+    wait_for_lap(&daemon, &run_id, "impl", 2).await;
+
+    let resp = reqwest::Client::new()
+        .post(format!("{}/runs/{run_id}/nodes/impl/retry", daemon.url()))
+        .send()
+        .await
+        .unwrap();
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["ok"], true, "{body}");
+    assert_eq!(body["iter"], 2, "{body}");
+
+    complete_lap(&daemon, &run_id, "impl", "code", 2).await;
+    complete_lap(&daemon, &run_id, "rev", "review", 2).await;
+    assert_eq!(
+        started_pairs(&daemon, &run_id)
+            .await
+            .iter()
+            .filter(|(id, it)| id == "rev" && *it == 1)
+            .count(),
+        1,
+        "rev must not run lap 1 again after the retry of impl on lap 2"
+    );
+    complete_lap(&daemon, &run_id, "impl", "code", 3).await;
+    complete_lap(&daemon, &run_id, "rev", "review", 3).await;
+    wait_until("the Run to complete", || async {
+        get_run(&daemon, &run_id).await["status"] == "completed"
+    })
+    .await;
 }

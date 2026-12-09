@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronUp, Lightbulb, TriangleAlert, X } from "lucide-react";
 import { Button, IconButton } from "../../shared/ui/kit";
 
@@ -46,12 +46,31 @@ function Dismiss({ item, onDismiss }: { item: LintBannerItem; onDismiss: Props["
   );
 }
 
+/** Whether the text of `ref` overflows its one line, re-read when it changes, unfolds or resizes. */
+function useTruncated(ref: RefObject<HTMLElement | null>, text: string | undefined, open: boolean): boolean {
+  const [truncated, setTruncated] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setTruncated(el.scrollWidth > el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, text, open]);
+  return truncated;
+}
+
 /**
  * One 24 px line under the tab bar: the icon, the count, the first issue;
- * « Show » unfolds the others, one line each.
+ * « Show » unfolds the others, one line each, and the whole first issue when
+ * its line cuts it.
  */
 export default function LintBanner({ items, onDismiss }: Props) {
   const [open, setOpen] = useState(false);
+  const firstRef = useRef<HTMLSpanElement>(null);
+  const truncated = useTruncated(firstRef, items[0]?.message, open);
   if (items.length === 0) return null;
   const [first, ...rest] = items;
   const kind = items.some((i) => i.kind === "lint") ? "lint" : "nudge";
@@ -60,11 +79,15 @@ export default function LintBanner({ items, onDismiss }: Props) {
       <div className="cv-line" data-kind={kind}>
         <LintIcon kind={kind} />
         <span className="cv-line__count">{items.length}</span>
-        <span className="cv-line__msg" title={first.message}>
+        <span
+          ref={firstRef}
+          className={open ? "cv-line__msg cv-line__msg--full" : "cv-line__msg"}
+          title={first.message}
+        >
           {first.message}
         </span>
         <span className="cv-line__actions">
-          {rest.length > 0 && (
+          {(rest.length > 0 || truncated || open) && (
             <Button
               tone="ghost"
               size="sm"

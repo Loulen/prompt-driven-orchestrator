@@ -61,7 +61,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   and relaunches nothing.
 - The pipeline editor warns about a `when:` written as text (`when: "iter >= max"`): such a
   clause never fires, a loop's exit included. A clause is a mapping of predicates, e.g.
-  `when: { iter: { gte: $max } }`.
+  `when: { iter: { gte: $max } }`. The warning leads with its fix, "Show" unfolds it whole when
+  the banner cuts it, the edge's pill is marked, and `pdo pipeline save` prints it too (the save
+  answer carries the file's `diagnostics`).
+- A Retry, a Restart or a Relaunch of a bounded loop's member after its first lap no longer
+  hangs the Run: the next member, reset by the retry, runs that same lap again instead of lap 1,
+  and the loop goes on to its exit.
 
 ## 2.126.0
 

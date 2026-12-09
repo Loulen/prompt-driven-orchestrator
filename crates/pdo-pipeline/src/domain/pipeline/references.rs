@@ -94,8 +94,8 @@ pub(super) fn when_clauses_never_firing(pipeline: &PipelineDef) -> Vec<String> {
     let told = |what: String, when: &serde_yaml::Value| {
         let written = serde_yaml::to_string(when).unwrap_or_default();
         format!(
-            "{what}: its `when:` `{}` is not a mapping of predicates and never fires; \
-             write it as one, e.g. `when: {{ iter: {{ gte: $max }} }}`",
+            "{what} never fires: write its `when:` as a mapping of predicates, \
+             e.g. `when: {{ iter: {{ gte: $max }} }}`, not `{}`",
             written.trim()
         )
     };

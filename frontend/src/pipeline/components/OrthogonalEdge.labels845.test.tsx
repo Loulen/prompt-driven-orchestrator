@@ -259,6 +259,30 @@ describe("condition label (#845)", () => {
     expect(pill.style.pointerEvents).toBe("all");
   });
 
+  it("marks a `when:` that never fires, and says how to write it", () => {
+    seedEdge();
+    const { container } = render(
+      <OrthogonalEdge {...edgeProps({ label: "iter >= max", whenNeverFires: true })} />,
+      { wrapper: Wrapper },
+    );
+
+    const pill = label(container, "edge-condition-label-e-0");
+    expect(pill).toHaveAttribute("data-never-fires");
+    expect(pill.title).toContain("never fires");
+    expect(pill.title).toContain("{ iter: { gte: $max } }");
+  });
+
+  it("leaves a firing condition unmarked", () => {
+    seedEdge();
+    const { container } = render(<OrthogonalEdge {...edgeProps(conditional)} />, {
+      wrapper: Wrapper,
+    });
+
+    const pill = label(container, "edge-condition-label-e-0");
+    expect(pill).not.toHaveAttribute("data-never-fires");
+    expect(pill.title).toBe("out.has_design_work = true");
+  });
+
   it("looks unlike an output tag — a framed chip against a bare label", () => {
     seedEdge();
     const { container } = render(<OrthogonalEdge {...edgeProps(conditional)} />, {

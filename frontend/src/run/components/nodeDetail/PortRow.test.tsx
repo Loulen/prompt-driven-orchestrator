@@ -226,6 +226,24 @@ describe("PortRow — an output card", () => {
     expect(screen.getByTestId("port-missing")).toHaveTextContent("missing");
   });
 
+  it("an image kept on the provided Runner shows its note, and the port is written", () => {
+    renderOutput({
+      port: "walk",
+      repeated: false,
+      port_type: "image",
+      files: [
+        { path: "g/iter-1/walk/walkthrough.gif.not-shipped.md", exists: true, size: 300, frontmatter: null },
+      ],
+      missing: false,
+    });
+    expect(screen.queryByTestId("port-missing")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("image-thumbnails")).not.toBeInTheDocument();
+    expect(screen.getByTestId("port-not-shipped")).toHaveTextContent("Stayed on the Runner");
+    const chip = screen.getByTestId("not-shipped-chip");
+    expect(chip).toHaveTextContent("walkthrough.gif.not-shipped.md");
+    expect(chip.getAttribute("href")).toContain("walkthrough.gif.not-shipped.md");
+  });
+
   it("a written output is not « missing », nor is an input", () => {
     renderOutput(review(null));
     expect(screen.queryByTestId("port-missing")).not.toBeInTheDocument();

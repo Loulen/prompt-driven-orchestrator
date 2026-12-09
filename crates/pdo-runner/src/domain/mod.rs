@@ -10,4 +10,5 @@ pub mod live_relay;
 pub mod placement;
 pub mod push_failure;
 pub mod resume_point;
+pub mod seed_batches;
 pub mod session_end;

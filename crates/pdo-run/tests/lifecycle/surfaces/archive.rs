@@ -1267,7 +1267,10 @@ async fn artifact_serves_archived_run_content() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(resp.headers().get("content-type").unwrap(), "text/markdown");
+    assert_eq!(
+        resp.headers().get("content-type").unwrap(),
+        "text/markdown; charset=utf-8"
+    );
     // #796: never cached — a re-spawned node rewrites the same URL.
     assert_eq!(resp.headers().get("cache-control").unwrap(), "no-store");
     let body = axum::body::to_bytes(resp.into_body(), usize::MAX)

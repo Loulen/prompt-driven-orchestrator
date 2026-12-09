@@ -15,6 +15,7 @@ use crate::domain::contract::{
     AttemptKey, FileBlob, MirrorVerdict, NodeCommand, NodeEnded, RunnerRequest, TranscriptDelta,
     TranscriptLength, MAX_DELTA_BYTES,
 };
+use crate::domain::seed_batches;
 
 impl RemoteRunner {
     /// The files the daemon wrote for a launch that the Runner must have:
@@ -41,18 +42,32 @@ impl RemoteRunner {
         for skills in [".agents/skills", ".claude/skills"] {
             blobs.extend(files::collect(root, &working_dir.join(skills), &|_| false));
         }
-        if !blobs.is_empty() {
-            self.request(
-                RunnerRequest::Seed {
-                    run_id: run_id.to_string(),
-                    files: blobs,
-                },
-                self.wiring.timeouts.long,
-            )?;
-        }
+        self.seed_files(run_id, blobs)?;
         // Shipped, or gone from the daemon's disk: nothing left to send.
         if let Err(e) = injected_ledger::forget(&run_worktree, &injected) {
             warn!("run {run_id}: injected artifacts not cleared from the ledger: {e:#}");
+        }
+        Ok(())
+    }
+
+    /// `blobs` to the Runner in as many `Seed`s as it takes for each frame to
+    /// stay under what a link carries (ADR-0114 §29), one after the other:
+    /// `Ok` once the Runner took every one, the first refusal otherwise.
+    pub(super) fn seed_files(&self, run_id: &str, blobs: Vec<FileBlob>) -> anyhow::Result<()> {
+        let batches = seed_batches::split(blobs, seed_batches::SEED_BATCH_BUDGET_BYTES);
+        let count = batches.len();
+        if count > 1 {
+            debug!("run {run_id}: seed sent in {count} batches");
+        }
+        for (i, files) in batches.into_iter().enumerate() {
+            self.request(
+                RunnerRequest::Seed {
+                    run_id: run_id.to_string(),
+                    files,
+                },
+                self.wiring.timeouts.long,
+            )
+            .with_context(|| format!("seed batch {}/{count} of run {run_id}", i + 1))?;
         }
         Ok(())
     }
@@ -276,16 +291,15 @@ impl RemoteRunner {
                 continue;
             };
             // In the version the link settled on, like every frame it sends.
-            let _ = link.send(
-                self.frame(&crate::domain::contract::ToRunner::TranscriptLength(
-                    TranscriptLength {
-                        key,
-                        file,
-                        length,
-                        accepted: false,
-                        restart: false,
-                    },
-                )),
+            let _ = self.send_on(
+                link,
+                &crate::domain::contract::ToRunner::TranscriptLength(TranscriptLength {
+                    key,
+                    file,
+                    length,
+                    accepted: false,
+                    restart: false,
+                }),
             );
         }
     }

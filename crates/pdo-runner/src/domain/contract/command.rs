@@ -129,6 +129,11 @@ pub struct ResumeCommand {
     pub interactive: bool,
     #[serde(default)]
     pub session_env: Vec<(String, String)>,
+    /// What the resumed agent reads first, as its harness's positional
+    /// prompt (ADR-0133: why it resumes on another Runner); `None` for a
+    /// plain resume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// How a sandboxed session enters its Run's container.

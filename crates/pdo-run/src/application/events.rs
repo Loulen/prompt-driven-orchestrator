@@ -43,6 +43,21 @@ pub async fn append_event(state: &Runs, event: &event::Event) -> Result<()> {
         // runtime purge les caches de build d'un Run terminé »): detached too.
         crate::application::purge_caches::purge_on_terminal(state, &event.run_id).await;
     }
+    // ADR-0133: the Point de reprise of a Run on a provided Runner, pushed at
+    // each turn end of a node, deleted at the Run's end. Both detached.
+    match event.kind {
+        event::EventKind::NodeAwaitingUser => {
+            crate::application::resume_point::push_on_turn_end(state, event).await;
+        }
+        event::EventKind::RunCompleted
+        | event::EventKind::RunFailed
+        | event::EventKind::RunSkipped
+        | event::EventKind::RunHalted
+        | event::EventKind::RunArchived => {
+            crate::application::resume_point::delete_on_end(state, &event.run_id).await;
+        }
+        _ => {}
+    }
     Ok(())
 }
 

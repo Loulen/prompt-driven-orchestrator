@@ -161,6 +161,12 @@ pub struct NodeState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub awaiting: Option<AwaitingInfo>,
+    /// ADR-0133: the node waits **mis de côté**: still `AwaitingUser`, its
+    /// session stopped with its Run's place, until the Reprise brings it
+    /// back. Absent (`false`) on any other node.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub set_aside: bool,
 }
 
 /// The declared wait of a node (#588 / ADR-0069), as the surfaces read it.

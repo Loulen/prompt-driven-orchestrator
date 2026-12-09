@@ -14,6 +14,15 @@ import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 /** What the runtime prefixes its own messages to the agent with (`steering.rs`). */
 export const RUNTIME_PREFIX = "[pdo-runtime]";
 
+/**
+ * The line between PDO's words and the person's answer in the first message
+ * of a session resumed after its Run was set aside (ADR-0133).
+ */
+export const ANSWER_MARK = "[pdo-answer]";
+
+/** The key suffix of the person's answer split from PDO's words. */
+export const ANSWER_KEY = "+answer";
+
 type MessageEntry = Extract<TranscriptEntry, { kind: "message" }>;
 export type ToolEntry = Extract<TranscriptEntry, { kind: "tool" }>;
 /** A tool call that is a native question: it carries its questions. */
@@ -58,22 +67,34 @@ export function threadItems(entries: readonly TranscriptEntry[], fromStart: bool
     }
     const first = !sawMessage;
     sawMessage = true;
-    items.push(messageItem(entry, first && fromStart));
+    items.push(...messageItems(entry, first && fromStart));
   }
   return items;
 }
 
-function messageItem(entry: MessageEntry, brief: boolean): ThreadItem {
+function messageItems(entry: MessageEntry, brief: boolean): ThreadItem[] {
   const key = `m${entry.index}`;
-  if (entry.speaker === "agent") return { kind: "message", key, index: entry.index, from: "agent", text: entry.text };
-  if (brief) return { kind: "brief", key, index: entry.index, text: entry.text };
+  if (entry.speaker === "agent") return [{ kind: "message", key, index: entry.index, from: "agent", text: entry.text }];
+  if (brief) return [{ kind: "brief", key, index: entry.index, text: entry.text }];
   const trimmed = entry.text.trimStart();
   if (trimmed.startsWith(RUNTIME_PREFIX)) {
-    return { kind: "runtime", key, index: entry.index, text: trimmed.slice(RUNTIME_PREFIX.length).trim() };
+    // A resumed session's first message: PDO's words, then the person's answer.
+    const [said, answer] = splitAnswer(trimmed.slice(RUNTIME_PREFIX.length));
+    const runtime: ThreadItem = { kind: "runtime", key, index: entry.index, text: said };
+    if (answer === null) return [runtime];
+    return [runtime, { kind: "message", key: `${key}${ANSWER_KEY}`, index: entry.index, from: "human", text: answer }];
   }
   const notice = harnessNotice(trimmed);
-  if (notice !== null) return { kind: "notice", key, index: entry.index, text: notice };
-  return { kind: "message", key, index: entry.index, from: "human", text: entry.text };
+  if (notice !== null) return [{ kind: "notice", key, index: entry.index, text: notice }];
+  return [{ kind: "message", key, index: entry.index, from: "human", text: entry.text }];
+}
+
+/** PDO's words and the answer after {@link ANSWER_MARK}, each trimmed; `null` without one. */
+export function splitAnswer(text: string): [string, string | null] {
+  const mark = text.indexOf(`\n${ANSWER_MARK}\n`);
+  if (mark < 0) return [text.trim(), null];
+  const answer = text.slice(mark + ANSWER_MARK.length + 2).trim();
+  return [text.slice(0, mark).trim(), answer === "" ? null : answer];
 }
 
 /** The inner text of `<tag>…</tag>` in `text`, trimmed, or `null`. */

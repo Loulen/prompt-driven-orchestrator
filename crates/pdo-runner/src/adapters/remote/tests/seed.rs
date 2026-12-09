@@ -175,6 +175,7 @@ async fn a_resume_and_an_infra_session_also_ship_a_pending_injection() {
         sandbox: None,
         turn_end_hook: false,
         session_env: vec![],
+        message: None,
     };
     tokio::task::spawn_blocking(move || registry.resume_node(&resume))
         .await

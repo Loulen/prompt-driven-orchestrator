@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from "react";
-import { Copy } from "lucide-react";
-import { IconButton, StatusIcon, toast } from "../../../shared/ui/kit";
+import { Copy, Moon } from "lucide-react";
+import { Chip, IconButton, StatusIcon, toast } from "../../../shared/ui/kit";
+import { SET_ASIDE_TIP } from "../../model/setAside";
 import { copyToClipboard } from "../../../shared/lib/clipboard";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import { ExtensionActionButtons } from "../../../shared/extensions/ExtensionActions";
@@ -34,7 +35,8 @@ export function HarnessGlyph({ harness }: { harness: string }) {
 
 /**
  * The node header, one 32 px line: the status icon, the name, the frozen
- * harness, then the iteration on screen, its duration (Total or Active at a
+ * harness, then the iteration on screen, « set aside » on a node of a Run
+ * set aside (ADR-0133), its duration (Total or Active at a
  * click), the cost, the extensions' `node/toolbar` actions (#30) and a copy
  * of the node id. `trailing` takes the node's controls when the tab bar does
  * not carry them.
@@ -47,6 +49,7 @@ export default function NodeDetailHeader({
   onSelectIter,
   statusLabel,
   trailing,
+  setAside = false,
 }: {
   node: NodeState;
   /** Overrides the status label: an on-demand node not launched reads « On
@@ -57,6 +60,8 @@ export default function NodeDetailHeader({
   selectedIter: number;
   onSelectIter: (iter: number) => void;
   trailing?: ReactNode;
+  /** ADR-0133: the node waits in a Run set aside, its session stopped. */
+  setAside?: boolean;
 }) {
   const extra = useMemo(() => {
     const entity: NodeEntity = {
@@ -104,6 +109,13 @@ export default function NodeDetailHeader({
           node.iter > 0 && <IterMark iter={node.iter} />
         )}
       </span>
+      {setAside && (
+        <span className="ri-nh__meta" data-testid="node-set-aside-chip">
+          <Chip icon={Moon} mono title={SET_ASIDE_TIP}>
+            set aside
+          </Chip>
+        </span>
+      )}
       {/* The duration of the SELECTED iteration; its start and end live in
           the tooltip. A click switches it between Total and Active. */}
       <span className="ri-nh__meta inline-flex items-center">

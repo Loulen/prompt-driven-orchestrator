@@ -22,13 +22,13 @@ use crate::domain::projection::{is_stalled, project};
 use crate::domain::provenance::RunProvenance;
 use crate::domain::run_activity::{activity_of, ActivitySpan};
 use crate::domain::state::{
-    never_left_queue, NodeStatus, PreparationFailure, RunPreparation, RunState, RunStatus,
+    never_left_queue, NodeStatus, PreparationFailure, RunPreparation, RunState, RunStatus, SetAside,
 };
 
 /// The shape of [`RunSummary`]: the Résumés written under another version
 /// are rebuilt from the event log at boot. Bump it with any change of the
 /// fields or of how they are derived.
-pub const SUMMARY_VERSION: i64 = 12;
+pub const SUMMARY_VERSION: i64 = 13;
 
 /// One Run, as the lists show it and the access checks read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -56,6 +56,9 @@ pub struct RunSummary {
     /// cause, for the Failed row's second line.
     #[serde(default)]
     pub preparation_failure: Option<Box<PreparationFailure>>,
+    /// A Run set aside (ADR-0133): where its Reprise stands.
+    #[serde(default)]
+    pub set_aside: Option<Box<SetAside>>,
     /// When it was last archived: the instant of its last `RunArchived`
     /// (CONTEXT.md « Archivés à la demande »); `None` for a Run not archived.
     #[serde(default)]
@@ -171,6 +174,7 @@ impl RunSummary {
             never_had_a_runner: run.status.is_terminal() && never_left_queue(events),
             preparation: run.affectation.preparation.clone(),
             preparation_failure: run.affectation.preparation_failure.clone(),
+            set_aside: run.affectation.set_aside.clone(),
             archived_at: archived_at(run, events),
             archived_from: archived_from(run, events),
             failure_reason: run.failure_reason.clone(),

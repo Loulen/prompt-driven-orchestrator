@@ -16,6 +16,7 @@ use ts_rs::TS;
 
 use super::terminal_text::refusal;
 use crate::application::reply::{ReplyCommand, ReplyError, REPLY_MAX_BYTES};
+use crate::domain::set_aside::SetAsideResume;
 use crate::domain::shared_terminal::sanitize_poste;
 use crate::Session;
 
@@ -41,6 +42,11 @@ pub struct ReplyResponse {
     pub resumed: bool,
     /// Another poste has the hand on the terminal, and keeps it.
     pub pilot_elsewhere: bool,
+    /// The node waited set aside (ADR-0133): the Réponse is kept, and the
+    /// Reprise of its Run it asked for stands here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub set_aside: Option<SetAsideResume>,
 }
 
 const NOTHING: &str = "nothing sent";
@@ -74,6 +80,7 @@ pub(super) async fn send(
                 iter: replied.iter,
                 resumed: replied.resumed,
                 pilot_elsewhere: replied.pilot_elsewhere,
+                set_aside: replied.set_aside,
             }),
         )
             .into_response(),
@@ -108,6 +115,11 @@ pub(super) async fn send(
             StatusCode::BAD_GATEWAY,
             "paste_failed",
             format!("tmux refused the reply into {tmux_session}; {NOTHING}"),
+        ),
+        Err(ReplyError::NotKept(why)) => refusal(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "not_kept",
+            format!("the node is set aside and its answer was not kept ({why}); {NOTHING}"),
         ),
     }
 }

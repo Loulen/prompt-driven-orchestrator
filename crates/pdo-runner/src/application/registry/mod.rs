@@ -10,13 +10,16 @@
 //! embedded Runner.
 
 mod disk;
+mod drain;
 mod placed;
 mod provided;
 mod queue;
+mod resume_point;
 mod routing;
 mod routing_workspaces;
 mod sessions;
 
+pub use drain::{DrainLifted, DRAIN_WALK_PAUSE};
 pub use placed::{Affectation, Placed};
 pub use provided::{refused_by_runner, ProvidedRunner, RunnerConnector, RunnerRefusedRun};
 pub use sessions::run_of_session;
@@ -40,6 +43,14 @@ pub struct RunnerRegistry {
     connector: Option<Arc<dyn RunnerConnector>>,
     provided: Mutex<HashMap<RunnerId, Arc<dyn ProvidedRunner>>>,
     assignments: Mutex<HashMap<String, RunnerId>>,
+    /// The Runners that drain (ADR-0133): no Run is placed there, until
+    /// the Drain ends (asked by the provider) or, on the Runner's stop
+    /// signal, until a new Instance of it links or it is lost.
+    draining: Mutex<HashMap<RunnerId, drain::Draining>>,
+    /// A walk of the waiting Runs waits for the end of a Drain's pause.
+    walk_put_off: std::sync::atomic::AtomicBool,
+    /// What a lifted Drain calls: the daemon asks the waiting Runs again.
+    drain_lifted: Mutex<Option<DrainLifted>>,
 }
 
 impl RunnerRegistry {
@@ -61,6 +72,9 @@ impl RunnerRegistry {
             connector,
             provided: Mutex::default(),
             assignments: Mutex::default(),
+            draining: Mutex::default(),
+            walk_put_off: Default::default(),
+            drain_lifted: Mutex::default(),
         })
     }
 
@@ -106,7 +120,7 @@ impl RunnerRegistry {
             }
             Assignment::Wait => {
                 self.record(&request.run_id, None);
-                return Placed::Waits;
+                return Placed::Waits(None);
             }
             Assignment::Refused(refusal) => {
                 self.record(&request.run_id, None);
@@ -120,6 +134,15 @@ impl RunnerRegistry {
                 );
                 overruled(&id);
                 None
+            }
+            Assignment::Runner(id) if self.still_draining(&id) => {
+                self.overrule_for_drain(&request.run_id, &id);
+                let name = self.name_of(&id);
+                overruled(&id);
+                self.record(&request.run_id, None);
+                return Placed::Waits(Some(format!(
+                    "the Runner {name} it was given to drains: it waits for another one"
+                )));
             }
             Assignment::Runner(id) => {
                 let provided = self.fresh(&id);
@@ -245,6 +268,7 @@ impl RunnerRegistry {
     /// fail at once, naming the loss), and a later Affectation to the same
     /// name reaches it afresh.
     pub fn mark_lost(&self, runner: &RunnerId, detail: &str) {
+        self.draining_map().remove(runner);
         if let Some(lost) = self.provided(runner) {
             lost.mark_lost(detail);
         }

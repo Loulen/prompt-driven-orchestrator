@@ -103,11 +103,13 @@ pub fn count_correlated_deaths(
 /// `AwaitingUser` one whose agent waits in its session for its user (a declared
 /// wait, a refused unreleased completion) — `true` for those, probed for the
 /// death of their session only: their turn ended on a question, it never
-/// completes them. A node parked on its children has no session to probe.
+/// completes them. A node parked on its children has no session to probe, nor
+/// a node set aside (ADR-0133): its session was stopped with its Run's place.
 pub fn session_holding_nodes(run_state: &state::RunState) -> Vec<(String, i64, bool)> {
     run_state
         .nodes
         .iter()
+        .filter(|(_, ns)| !ns.set_aside)
         .filter_map(|(id, ns)| match ns.status {
             NodeStatus::Running => Some((id.clone(), ns.iter, false)),
             NodeStatus::AwaitingUser

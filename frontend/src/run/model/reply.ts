@@ -2,11 +2,14 @@
 // the agent waits for it, and what its status line says.
 
 import type { NodeState } from "../../shared/generated/NodeState";
+import type { SetAsideResume } from "../../shared/generated/SetAsideResume";
 
 /** What became of the last Réponse sent from this box. */
 export type ReplyOutcome =
   | { kind: "idle" }
   | { kind: "sent"; pilotElsewhere: boolean }
+  /** Sent to a node set aside (ADR-0133): kept, and the Reprise it asked for. */
+  | { kind: "kept"; resume: SetAsideResume }
   | { kind: "refused"; message: string };
 
 export const REPLY_SENT = "Sent — the agent reads it as soon as it finishes what it is doing.";
@@ -19,15 +22,35 @@ export function replyStatus(outcome: ReplyOutcome): string {
       return "";
     case "sent":
       return outcome.pilotElsewhere ? REPLY_SENT_SPECTATOR : REPLY_SENT;
+    case "kept":
+      return keptStatus(outcome.resume);
     case "refused":
       return outcome.message;
   }
 }
 
 /**
+ * The status line of an answer to a node set aside: where the Reprise it
+ * asked for stands; a refused Reprise says why, the answer kept all the same.
+ */
+export function keptStatus(resume: SetAsideResume): string {
+  if (resume.refusal) return `Kept · ${resume.refusal}`;
+  if (resume.phase === "resuming") {
+    return `Sent · it resumes on ${resume.runner_name ?? "a Runner"}, the answer follows`;
+  }
+  return "Kept · delivered when it resumes";
+}
+
+/** What a sent Réponse became, from the daemon's answer. */
+export function sentOutcome(replied: { pilot_elsewhere: boolean; set_aside?: SetAsideResume }): ReplyOutcome {
+  return replied.set_aside ? { kind: "kept", resume: replied.set_aside } : { kind: "sent", pilotElsewhere: replied.pilot_elsewhere };
+}
+
+/**
  * Whether the panel offers the Réponse: on the node's current iteration while
  * its session lives (`live`: `running` / `awaiting_user`, the Run not
- * archived), never on an older iteration, an ended session, nor a `script`
+ * archived) or while its Run is set aside (ADR-0133: the answer is kept and
+ * resumes it), never on an older iteration, an ended session, nor a `script`
  * node (no agent).
  */
 export function replyOffered({
@@ -36,13 +59,13 @@ export function replyOffered({
   live,
   isScript,
 }: {
-  node: Pick<NodeState, "iter">;
+  node: Pick<NodeState, "iter" | "set_aside">;
   /** The iteration on screen. */
   iter: number;
   live: boolean;
   isScript: boolean;
 }): boolean {
-  return live && !isScript && iter === node.iter;
+  return (live || node.set_aside === true) && !isScript && iter === node.iter;
 }
 
 /** The agent waits for the user's answer (a declared wait, a turn end): the box turns to « Answer ». */

@@ -112,6 +112,7 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
                     missing_outputs: Vec::new(),
                     delivery: None,
                     awaiting: None,
+                    set_aside: false,
                 },
             );
         }

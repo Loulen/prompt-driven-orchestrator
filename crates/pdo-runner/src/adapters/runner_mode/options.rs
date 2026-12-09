@@ -35,12 +35,19 @@ pub struct RunnerModeOptions {
     /// Its Dépôts de référence (`--reference`, `--reference-max-size`,
     /// `--reference-max-age`).
     pub reference: pdo_extension_api::ReferenceRepos,
+    /// On its stop signal (ADR-0133), how long the Runner asks the daemon to
+    /// give a node at work to end its turn before it is cut.
+    pub drain_turn_delay: Duration,
+    /// On its stop signal, how long past [`Self::drain_turn_delay`] it waits
+    /// for the daemon to say it is drained before it stops anyway.
+    pub drain_grace: Duration,
 }
 
 impl RunnerModeOptions {
     /// The options `args` names (`--root`, `--name`, `--tmux-cmd`,
     /// `--heartbeat-ms`, `--resend-ms`, `--completion-wait-ms`,
-    /// `--reconnect-ms`, `--disk-measure-ms`, `--transcript-ms`, and the
+    /// `--reconnect-ms`, `--disk-measure-ms`, `--transcript-ms`,
+    /// `--drain-turn-ms`, `--drain-grace-ms`, and the
     /// Dépôts de référence's `--reference…`), with their defaults.
     pub fn from_args(args: &RunnerModeArgs) -> anyhow::Result<Self> {
         let ms = |name: &str, default: u64| -> anyhow::Result<Duration> {
@@ -73,6 +80,11 @@ impl RunnerModeOptions {
             disk_measure: ms("disk-measure-ms", 300_000)?,
             transcript: ms("transcript-ms", 2_000)?,
             reference: args.reference_repos().map_err(|e| anyhow!(e))?,
+            drain_turn_delay: ms(
+                "drain-turn-ms",
+                pdo_extension_api::DRAIN_TURN_DELAY.as_millis() as u64,
+            )?,
+            drain_grace: ms("drain-grace-ms", 30_000)?,
         })
     }
 }

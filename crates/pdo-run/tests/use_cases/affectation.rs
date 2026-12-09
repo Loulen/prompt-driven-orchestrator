@@ -105,7 +105,7 @@ async fn without_a_provider_no_affectation_is_asked_nor_loaded_and_a_relaunch_mo
     assert!(!w.runs.runners().has_provider());
     w.runs.load_assignments().await.unwrap();
     assert_eq!(w.runs.runners().runner_of("plain"), None);
-    assert_eq!(w.runs.relaunch_elsewhere("plain", None).await, Ok(()));
+    assert_eq!(w.runs.relaunch_elsewhere("plain", None).await, Ok(None));
     assert!(!kinds(&w, "plain").contains(&EventKind::RunAssigned));
 }
 
@@ -149,4 +149,30 @@ async fn a_restart_without_a_provider_fails_a_run_in_preparation_with_why() {
     assert_eq!(failed.failure_reason.as_deref(), Some(NO_PROVIDER_ANY_MORE));
     assert_eq!(failed.affectation.preparation, None);
     assert_eq!(state(&w, "other").status, RunStatus::Running, "untouched");
+}
+
+#[tokio::test]
+async fn a_lost_runner_asks_again_for_the_waiting_runs() {
+    // A Run refused a Runner that drained waits for another one: the loss of
+    // that Runner asks again, without waiting for a place to free.
+    let w = world();
+    seed_relay(&w, "queued").await;
+    w.runs
+        .append_event()
+        .execute(&event("queued", EventKind::RunWaitingForRunner, None))
+        .await
+        .unwrap();
+
+    w.runs.runner_lost(&RunnerId::new("r1"), "gone").await;
+
+    // Without a provider, a waiting Run asked again leaves for the embedded
+    // Runner.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !kinds(&w, "queued").contains(&EventKind::RunAssigned) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the waiting Run was not asked again"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }

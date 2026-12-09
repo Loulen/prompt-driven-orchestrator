@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DEFAULT_UI_SCALE, setUiScale } from "../../lib/uiScale";
+import { armTerminalFocus, resetTerminalFocusIntent } from "../model/terminalFocusIntent";
 import { setTheme } from "../../hooks/useTheme";
 
 globalThis.ResizeObserver = class {
@@ -122,6 +123,7 @@ const { mockTerminalCalls, mockTerminalInstances, proposeDimensionsImpl } = vi.h
 
 interface MockTerminal {
   loadAddon: ReturnType<typeof vi.fn>;
+  focus: ReturnType<typeof vi.fn>;
   open: ReturnType<typeof vi.fn>;
   write: ReturnType<typeof vi.fn>;
   onData: ReturnType<typeof vi.fn>;
@@ -158,6 +160,7 @@ vi.mock("@xterm/xterm", () => ({
     const selectionListeners: (() => void)[] = [];
     const instance: MockTerminal = {
       loadAddon: vi.fn(),
+      focus: vi.fn(),
       open: vi.fn((el: HTMLElement) => {
         const cs = getComputedStyle(el);
         instance.typographyAtOpen = {
@@ -260,6 +263,16 @@ describe("TmuxTerminal", () => {
 
   afterEach(() => {
     wsInstances.forEach((ws) => ws.close());
+  });
+
+  it("CORE-494: takes the keyboard when a mouse click armed the focus, once", () => {
+    resetTerminalFocusIntent();
+    armTerminalFocus(null);
+    const { unmount } = render(<TmuxTerminal session="pdo-mgr-run1" />);
+    expect(mockTerminalInstances[0].focus).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<TmuxTerminal session="pdo-mgr-run1" />);
+    expect(mockTerminalInstances[1].focus).not.toHaveBeenCalled();
   });
 
   it("renders terminal container and toolbar", () => {

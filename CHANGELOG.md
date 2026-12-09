@@ -16,9 +16,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## 2.126.0
 
-- Extensions: contract version 1.1. The Host gains the Mise de côté of a Run, the Drain of a
-  provided Runner and the relaunch of a node after a proven loss; a Runner provider is told when
-  the core lifts a Drain. An extension written for 1.0 runs unchanged.
+- Extensions: contract version 1.1. The Host can set a Run aside, drain a provided Runner and
+  relaunch a node after a proven loss; a Runner provider is told when the core lifts a drain. An
+  extension written for 1.0 runs unchanged.
 - Provided Runners: a node on a provided Runner leaves a Point de reprise at each turn end where it
   hands back to you (a declared wait, or any turn end of an interactive node), its work in progress
   (tracked and untracked files, not what git ignores, nor what a delivery leaves out: PDO's

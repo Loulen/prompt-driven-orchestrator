@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { consumeTerminalFocus } from "../model/terminalFocusIntent";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -172,6 +173,8 @@ export function useXtermSession(
 
     terminalRef.current = term;
     fitAddonRef.current = fitAddon;
+    // CORE-494: opened by a mouse click, the terminal takes the keyboard.
+    if (!isFrozen && consumeTerminalFocus()) term.focus();
 
     // #772 / #788: the mouse, the clipboard keys and the wheel of the pane.
     const stopPointer = wirePointerAndKeys(term, container);

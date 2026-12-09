@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEve
 import { ChevronDown } from "lucide-react";
 import { IconButton, Menu } from "../../shared/ui/kit";
 import type { Icon } from "../../shared/ui/kit";
+import { armTerminalFocusOnMouse } from "../../session/model/terminalFocusIntent";
 
 export interface InfoTabItem {
   key: string;
@@ -115,7 +116,11 @@ export default function InfoTabs({
             title={t.title ?? t.label}
             className="pi-tab"
             style={{ order: slot }}
-            onClick={() => onChange(t.key)}
+            onClick={(e) => {
+              // CORE-494: a mouse click that shows a terminal focuses it; the keys do not.
+              armTerminalFocusOnMouse(e);
+              onChange(t.key);
+            }}
             data-testid={`info-tab-${t.key}`}
           >
             <t.icon size={13} strokeWidth={1.5} aria-hidden />

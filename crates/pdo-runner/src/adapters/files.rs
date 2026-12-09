@@ -13,9 +13,7 @@ use tracing::warn;
 
 use crate::domain::contract::FileBlob;
 
-/// A file larger than this is not shipped (logged): the link carries a Run's
-/// texts, not its build products.
-pub(crate) const MAX_SHIPPED_BYTES: u64 = 64 * 1024 * 1024;
+use crate::domain::seed_batches::MAX_SHIPPED_BYTES;
 
 /// Every file under `dir` (recursively), as blobs whose path is relative to
 /// `root`. A symbolic link travels as one, `overwrite` says whether the
@@ -68,12 +66,7 @@ fn collect_into(
             });
             collect_into(root, base, &path, overwrite_when, out);
         } else if meta.is_file() {
-            if meta.len() > MAX_SHIPPED_BYTES {
-                warn!(
-                    "{} ({} bytes) is too large to ship to the other end of the runner link",
-                    path.display(),
-                    meta.len()
-                );
+            if too_large_to_ship(&path, meta.len()) {
                 continue;
             }
             match std::fs::read(&path) {
@@ -89,6 +82,19 @@ fn collect_into(
             }
         }
     }
+}
+
+/// Whether a file of `len` bytes stays on this end (logged, ADR-0114 §29).
+fn too_large_to_ship(path: &Path, len: u64) -> bool {
+    let too_large = len > MAX_SHIPPED_BYTES;
+    if too_large {
+        warn!(
+            "{} ({len} bytes) is too large to ship to the other end of the runner link \
+             (limit {MAX_SHIPPED_BYTES} bytes): not shipped",
+            path.display()
+        );
+    }
+    too_large
 }
 
 /// One file (or a directory, recursively, links followed) as blobs relative
@@ -107,7 +113,11 @@ pub fn collect_dereferenced(root: &Path, path: &Path) -> Vec<FileBlob> {
     let Ok(rel) = path.strip_prefix(root) else {
         return Vec::new();
     };
+    if too_large_to_ship(path, meta.len()) {
+        return Vec::new();
+    }
     match std::fs::read(path) {
+        // Checked again: the file may have grown since its metadata.
         Ok(bytes) if (bytes.len() as u64) <= MAX_SHIPPED_BYTES => vec![FileBlob {
             path: rel.to_string_lossy().to_string(),
             bytes,
@@ -390,6 +400,20 @@ pub fn fetch_branch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_over_the_shipped_limit_is_left_out_and_the_others_collected() {
+        let from = tempfile::tempdir().unwrap();
+        let dir = from.path().join("a");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("small.md"), "kept").unwrap();
+        let big = std::fs::File::create(dir.join("big.bin")).unwrap();
+        big.set_len(MAX_SHIPPED_BYTES + 1024 * 1024).unwrap();
+        let blobs = collect(from.path(), &dir, &|_| false);
+        let paths: Vec<&str> = blobs.iter().map(|b| b.path.as_str()).collect();
+        assert_eq!(paths, vec!["a/small.md"]);
+        assert!(collect_dereferenced(from.path(), &dir.join("big.bin")).is_empty());
+    }
 
     #[test]
     fn blobs_round_trip_with_their_links_and_compression() {

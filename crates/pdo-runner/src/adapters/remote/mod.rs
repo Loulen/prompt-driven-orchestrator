@@ -9,6 +9,7 @@
 //! feeds ([`ProbeCache`]). The paths of the daemon are rewritten to the
 //! Runner's on the way out ([`Placement`]).
 
+mod exchange;
 mod inbound;
 mod mirror;
 mod off_workers;
@@ -25,7 +26,7 @@ pub use timeouts::RemoteTimeouts;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::{anyhow, bail};
 use pdo_extension_api::{FrameLink, RunnerId, RunnerProvider};
@@ -35,10 +36,9 @@ use tracing::info;
 use crate::application::registry::{runner_name, ProvidedRunner, RunnerConnector};
 use crate::application::relay::{AgentApi, NetworkGit};
 use crate::application::Runner;
-use crate::domain::contract::wire::{to_frame_in, RequestId, StreamId};
+use crate::domain::contract::wire::{RequestId, StreamId};
 use crate::domain::contract::{
-    AttemptKey, DiskReport, Hello, Reply, RunnerRequest, Sequenced, ToRunner, Welcome,
-    OLDEST_PROTOCOL,
+    AttemptKey, DiskReport, Hello, Reply, RunnerRequest, Sequenced, Welcome, OLDEST_PROTOCOL,
 };
 use crate::domain::guarantees::ProbeCache;
 use crate::domain::session_end::naming_the_runner;
@@ -46,8 +46,7 @@ use runs::RunOnRunner;
 
 pub use tmux::RemoteTmux;
 
-use inbound::{answer, Inbound};
-use off_workers::off_the_workers;
+use inbound::Inbound;
 
 /// What the daemon's end of every provided Runner shares.
 #[derive(Clone)]
@@ -255,132 +254,6 @@ impl RemoteRunner {
             self.tell_mirror_lengths(&link);
         }
         Ok(link)
-    }
-
-    /// `message` as a frame of the version the link settled on.
-    fn frame(&self, message: &ToRunner) -> pdo_extension_api::RunnerFrame {
-        to_frame_in(self.state().protocol, message)
-    }
-
-    /// The version `link` settled on, read with it under one lock; `None`
-    /// once another link replaced it.
-    pub(super) fn protocol_of(&self, link: &Arc<dyn FrameLink>) -> Option<u32> {
-        let state = self.state();
-        let current = state.link.as_ref().is_some_and(|l| Arc::ptr_eq(l, link));
-        current.then_some(state.protocol)
-    }
-
-    /// Send a request without waiting for its reply.
-    fn notify(&self, link: &Arc<dyn FrameLink>, request: RunnerRequest) {
-        let id = self.next_id();
-        let _ = link.send(self.frame(&ToRunner::Request {
-            id,
-            request: Box::new(request),
-        }));
-    }
-
-    fn next_id(&self) -> RequestId {
-        let mut state = self.state();
-        let id = state.next_id;
-        state.next_id += 1;
-        id
-    }
-
-    /// One request on `link`, waited for on this thread, off the runtime's
-    /// workers ([`off_the_workers`]).
-    fn exchange_on(
-        &self,
-        link: &Arc<dyn FrameLink>,
-        request: RunnerRequest,
-        timeout: Duration,
-    ) -> anyhow::Result<serde_json::Value> {
-        off_the_workers(|| self.exchange_blocking(link, request, timeout))
-    }
-
-    fn exchange_blocking(
-        &self,
-        link: &Arc<dyn FrameLink>,
-        request: RunnerRequest,
-        timeout: Duration,
-    ) -> anyhow::Result<serde_json::Value> {
-        let id = self.next_id();
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.state().pending.insert(id, Pending::Blocking(tx));
-        if let Err(e) = link.send(self.frame(&ToRunner::Request {
-            id,
-            request: Box::new(request),
-        })) {
-            self.state().pending.remove(&id);
-            return Err(e.into());
-        }
-        let reply = rx.recv_timeout(timeout);
-        self.state().pending.remove(&id);
-        match reply {
-            Ok(reply) => answer(reply),
-            Err(_) => bail!(
-                "the Runner `{}` did not answer within {}s",
-                self.name,
-                timeout.as_secs()
-            ),
-        }
-    }
-
-    /// One request, waited for on this thread.
-    fn request(
-        &self,
-        request: RunnerRequest,
-        timeout: Duration,
-    ) -> anyhow::Result<serde_json::Value> {
-        let link = self.link()?;
-        self.exchange_on(&link, request, timeout)
-    }
-
-    /// One request, awaited.
-    async fn request_async(
-        &self,
-        request: RunnerRequest,
-        timeout: Duration,
-    ) -> anyhow::Result<serde_json::Value> {
-        let me = self.me.upgrade().ok_or_else(|| anyhow!("runner gone"))?;
-        let link = tokio::task::spawn_blocking(move || me.link()).await??;
-        let id = self.next_id();
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        self.state().pending.insert(id, Pending::Async(tx));
-        if let Err(e) = link.send(self.frame(&ToRunner::Request {
-            id,
-            request: Box::new(request),
-        })) {
-            self.state().pending.remove(&id);
-            return Err(e.into());
-        }
-        let reply = tokio::time::timeout(timeout, rx).await;
-        self.state().pending.remove(&id);
-        match reply {
-            Ok(Ok(reply)) => answer(reply),
-            Ok(Err(_)) => bail!("the link to the Runner `{}` closed", self.name),
-            Err(_) => bail!(
-                "the Runner `{}` did not answer within {}s",
-                self.name,
-                timeout.as_secs()
-            ),
-        }
-    }
-
-    /// Send one message on the open link, best-effort.
-    fn send(&self, message: &ToRunner) -> bool {
-        let link = self.state().link.clone();
-        let Some(link) = link else {
-            return false;
-        };
-        let sent = link.send(self.frame(message)).is_ok();
-        if !sent {
-            // A link that cannot send is down: the next command opens another.
-            let mut state = self.state();
-            if state.link.as_ref().is_some_and(|l| Arc::ptr_eq(l, &link)) {
-                state.link = None;
-            }
-        }
-        sent
     }
 }
 

@@ -20,7 +20,8 @@
 //!   `pdo::main_from(["pdo", "runner", …])` with the test extension) — and
 //!   links it over a local TCP socket, one JSON [`RunnerFrame`] per line. The
 //!   link can be cut and restored without closing ([`Runners::cut`]): frames
-//!   are dropped both ways meanwhile.
+//!   are dropped both ways meanwhile. A frame over 16 MiB breaks the link,
+//!   as a WebSocket transport's (CORE-504).
 //! - When the child exits (killed by [`Runners::kill`], or on its own), the
 //!   link closes and the provider declares the Runner lost through its
 //!   `Host::runner_lost`.
@@ -60,6 +61,10 @@ pub const RUNNER: &str = "test-runner";
 /// How the test extension names [`RUNNER`] to people
 /// (`RunnerProvider::runner_name`); any other Runner keeps its id.
 pub const RUNNER_NAME: &str = "Test Runner";
+
+/// The largest frame the link carries, as a WebSocket transport's default
+/// (tungstenite's `max_frame_size`): past it, the link breaks.
+const MAX_FRAME_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The command line of the child, after `pdo runner`, split on `\x1f`.
 const ARGS_ENV: &str = "PDO_TEST_RUNNER_ARGS";
@@ -568,9 +573,20 @@ impl TcpLink {
     ) -> Result<Self, String> {
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
         let cut_in = cut.clone();
+        let shut = stream.try_clone().map_err(|e| e.to_string())?;
         std::thread::spawn(move || {
             for line in BufReader::new(reader).lines() {
                 let Ok(line) = line else { break };
+                if line.len() as u64 > MAX_FRAME_BYTES {
+                    // As a WebSocket transport does: a frame too large breaks
+                    // the whole link (CORE-504).
+                    let _ = shut.shutdown(std::net::Shutdown::Both);
+                    inbound.closed(&format!(
+                        "Space limit exceeded: Message too long: {} > {MAX_FRAME_BYTES}",
+                        line.len()
+                    ));
+                    return;
+                }
                 if cut_in.load(Ordering::SeqCst) {
                     continue;
                 }

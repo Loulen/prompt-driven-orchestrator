@@ -15,7 +15,8 @@
 //! Authorized as the « send text into a node's terminal » gesture
 //! (`node` × `send_text`). Refused by name: a `script` node, a node with no
 //! live session (ended, an older iteration, never started), a blank or
-//! oversized text.
+//! oversized text. A node whose Run was set aside (ADR-0133) holds no
+//! session: its Réponse is kept, and asks for the Reprise of its Run.
 
 use std::sync::Arc;
 
@@ -30,6 +31,7 @@ use crate::application::ports::{NoRunProjects, NodeWaits, RunProjects, Tmux};
 use crate::application::shared_terminal::SharedTerminalRegistry;
 use crate::application::terminal_text::live_node_session;
 use crate::domain::declared_wait::{liftable, WaitRefusal};
+use crate::domain::set_aside::SetAsideResume;
 
 /// The longest Réponse: a few paragraphs, never a document — the same cap as
 /// « Copy & send to terminal ».
@@ -61,6 +63,9 @@ pub struct Replied {
     pub resumed: bool,
     /// Another poste has the hand on the terminal, and keeps it.
     pub pilot_elsewhere: bool,
+    /// The node waited set aside (ADR-0133): no session received it, it is
+    /// kept and asked for the Reprise of its Run.
+    pub set_aside: Option<SetAsideResume>,
 }
 
 /// Why nothing was sent.
@@ -76,6 +81,9 @@ pub enum ReplyError {
     TooLong,
     /// tmux refused the paste (or the Enter) into this session.
     Failed(String),
+    /// The node waits set aside, and its Run could not be read to keep the
+    /// Réponse: why.
+    NotKept(String),
 }
 
 pub struct Reply {
@@ -140,15 +148,32 @@ impl Reply {
             return Err(ReplyError::TooLong);
         }
         let _turn = self.one_at_a_time.lock().await;
-        let (iter, session) = live_node_session(
+        // A node set aside holds no session: its answer resumes its Run.
+        if let Some(kept) = self.kept_if_set_aside(actor, &command).await? {
+            return Ok(kept);
+        }
+        // The Run's turn up to the paste: no Mise de côté stops the session
+        // that receives it.
+        let run_turn = self.waits.hold_turn(&command.run_id).await;
+        let live = live_node_session(
             self.waits.as_ref(),
             self.tmux.as_ref(),
             &command.run_id,
             &command.node_id,
             command.iter,
         )
-        .await
-        .map_err(|(refusal, iter)| ReplyError::Session(refusal, iter))?;
+        .await;
+        let (iter, session) = match live {
+            Ok(live) => live,
+            Err((refusal, iter)) => {
+                // Set aside meanwhile: kept, as above.
+                drop(run_turn);
+                if let Some(kept) = self.kept_if_set_aside(actor, &command).await? {
+                    return Ok(kept);
+                }
+                return Err(ReplyError::Session(refusal, iter));
+            }
+        };
 
         // As is, line breaks included: a harness agent asks for bracketed
         // paste, which keeps a multi-line text one message until the Enter —
@@ -177,7 +202,41 @@ impl Reply {
             iter,
             resumed,
             pilot_elsewhere,
+            set_aside: None,
         })
+    }
+
+    /// The Réponse kept, when its node waits set aside: the Reprise of its
+    /// Run asked.
+    async fn kept_if_set_aside(
+        &self,
+        actor: &Actor,
+        command: &ReplyCommand,
+    ) -> Result<Option<Replied>, ReplyError> {
+        let set_aside = self
+            .waits
+            .resume_set_aside(
+                actor,
+                &command.run_id,
+                &command.node_id,
+                command.iter,
+                &command.text,
+                SOURCE,
+            )
+            .await
+            .map_err(ReplyError::NotKept)?;
+        Ok(set_aside.map(|set_aside| {
+            info!(
+                "Run {}: a reply to {}, set aside, is kept; its Reprise is {}",
+                command.run_id, command.node_id, set_aside.phase
+            );
+            Replied {
+                iter: set_aside.iter,
+                resumed: true,
+                pilot_elsewhere: false,
+                set_aside: Some(set_aside),
+            }
+        }))
     }
 
     /// Lift the wait `(node, iter)` shows, when a person's answer lifts it

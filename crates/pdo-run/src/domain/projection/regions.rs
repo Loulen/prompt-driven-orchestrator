@@ -53,6 +53,7 @@ pub(super) fn apply_switch_event(state: &mut RunState, event: &Event) {
                     missing_outputs: Vec::new(),
                     delivery: None,
                     awaiting: None,
+                    set_aside: false,
                 });
             node.status = NodeStatus::Completed;
             node.completed_at = Some(event.ts.clone());

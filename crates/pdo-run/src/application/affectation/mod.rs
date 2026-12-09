@@ -29,6 +29,8 @@ use crate::Runs;
 
 mod relaunch;
 
+pub use relaunch::Moved;
+
 /// The machine reason of a node interrupted because its Runner was lost.
 pub const RUNNER_LOST: &str = "runner_lost";
 
@@ -81,7 +83,7 @@ pub(crate) async fn assign_new_run(
             name: affectation.name,
             waits: false,
         }),
-        Placed::Waits => Ok(Assigned {
+        Placed::Waits(_) => Ok(Assigned {
             waits: true,
             ..Assigned::default()
         }),
@@ -101,6 +103,19 @@ pub(crate) async fn record_assignment(
     if assigned.runner.is_none() && relaunch_of.is_none() {
         return;
     }
+    let provenance = serde_json::json!({ "relaunch_of": relaunch_of.map(RunnerId::as_str) });
+    Box::pin(record_assignment_with(runs, run_id, assigned, provenance)).await;
+}
+
+/// Record a provided Runner's Affectation with where it comes from
+/// (`provenance`: `relaunch_of`, or `resumed_from` for the Reprise of a Run
+/// set aside, ADR-0133) merged into its `RunAssigned`.
+pub(crate) async fn record_assignment_with(
+    runs: &Runs,
+    run_id: &str,
+    assigned: &Assigned,
+    provenance: serde_json::Value,
+) {
     let workspace_root = runs
         .runners()
         .workspace_root(run_id)
@@ -108,6 +123,17 @@ pub(crate) async fn record_assignment(
     // How the clone went there (its duration, its Dépôt de référence): the
     // journal says it, not only the daemon's log.
     let prepared = runs.runners().prepared(run_id).unwrap_or_default();
+    let mut payload = serde_json::json!({
+        "runner": assigned.runner.as_ref().map(RunnerId::as_str),
+        "runner_name": assigned.name,
+        "workspace_root": workspace_root,
+        "prepared_in_ms": prepared.took_ms,
+        "reference": prepared.reference,
+    });
+    if let (Some(payload), serde_json::Value::Object(extra)) = (payload.as_object_mut(), provenance)
+    {
+        payload.extend(extra);
+    }
     let event = Event {
         id: None,
         run_id: run_id.to_string(),
@@ -115,14 +141,7 @@ pub(crate) async fn record_assignment(
         kind: EventKind::RunAssigned,
         node_id: None,
         iter: None,
-        payload: Some(serde_json::json!({
-            "runner": assigned.runner.as_ref().map(RunnerId::as_str),
-            "runner_name": assigned.name,
-            "workspace_root": workspace_root,
-            "prepared_in_ms": prepared.took_ms,
-            "reference": prepared.reference,
-            "relaunch_of": relaunch_of.map(RunnerId::as_str),
-        })),
+        payload: Some(payload),
     };
     if let Err(e) = append_event(runs, &event).await {
         error!("run {run_id}: its Affectation could not be recorded: {e:#}");
@@ -199,6 +218,7 @@ impl Runs {
     /// A provider declared `runner` lost (`Host::runner_lost`): every live
     /// node of every Run on it is interrupted, reason `runner_lost`, and the
     /// Runner takes no more commands. Runs on other Runners are untouched.
+    /// Then the waiting Runs are asked again.
     pub async fn runner_lost(self: &Arc<Self>, runner: &RunnerId, detail: &str) {
         let run_ids = self.runners().runs_on(runner);
         self.runners().mark_lost(runner, detail);
@@ -242,8 +262,8 @@ impl Runs {
                         RUNNER_LOST,
                         format!(
                             "{RUNNER_LOST}: the Runner {name} was declared lost by its \
-                             provider ({detail}); relaunch the node to start it again from \
-                             the last commit that Runner pushed"
+                             provider ({detail}); relaunch the node to resume it on another \
+                             Runner from its last turn end"
                         ),
                     )),
                 };
@@ -274,6 +294,11 @@ impl Runs {
                 error!("run {run_id}: the loss of its Runner not recorded: {e:#}");
             }
         }
+        // A Run refused that Runner while it drained waits for another one:
+        // asked again now that its provider knows it lost, without waiting
+        // for a place to free.
+        let walker = self.clone();
+        tokio::spawn(async move { walker.walk_waiting_runs().await });
     }
 }
 
@@ -336,6 +361,25 @@ pub fn iteration_lost_its_runner(events: &[Event], node_id: &str, iter: i64) -> 
         == Some(RUNNER_LOST)
 }
 
+/// The Runner the iteration `(node, iter)` was on when it was interrupted by
+/// that Runner's loss: the one the last Affectation before it named.
+pub fn runner_lost_by(events: &[Event], node_id: &str, iter: i64) -> Option<String> {
+    let lost_at = events.iter().rposition(|e| {
+        e.kind == EventKind::NodeInterrupted
+            && e.node_id.as_deref() == Some(node_id)
+            && e.iter.unwrap_or(1) == iter
+    })?;
+    events[..lost_at]
+        .iter()
+        .rev()
+        .find(|e| e.kind == EventKind::RunAssigned)?
+        .payload
+        .as_ref()?
+        .get("runner")?
+        .as_str()
+        .map(String::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,6 +419,23 @@ mod tests {
             None
         );
         assert!(iteration_lost_its_runner(&[lost], "n", 1));
+    }
+
+    #[test]
+    fn the_runner_an_iteration_lost_is_the_one_assigned_before_its_interruption() {
+        let on = |runner: &str| {
+            ev(
+                EventKind::RunAssigned,
+                serde_json::json!({ "runner": runner }),
+            )
+        };
+        let lost = ev(
+            EventKind::NodeInterrupted,
+            interrupt_payload(RUNNER_LOST, "runner_lost: gone"),
+        );
+        let events = [on("r1"), lost, on("r2")];
+        assert_eq!(runner_lost_by(&events, "n", 1).as_deref(), Some("r1"));
+        assert_eq!(runner_lost_by(&events, "other", 1), None);
     }
 
     #[test]

@@ -6,6 +6,7 @@ import type { PreparationFailure } from "./PreparationFailure";
 import type { RunPreparation } from "./RunPreparation";
 import type { RunProvenance } from "./RunProvenance";
 import type { RunStatus } from "./RunStatus";
+import type { SetAside } from "./SetAside";
 
 export type RunListEntry = { run_id: string, pipeline_name: string, status: RunStatus, 
 /**
@@ -128,4 +129,9 @@ attributes?: { [key in string]: string },
  * A waiting Run's place in the queue (API 0.46), `1` for the next to
  * leave it, counted over every Run; absent for any other Run.
  */
-queue_rank?: number, };
+queue_rank?: number, 
+/**
+ * A Run set aside (ADR-0133): where its Reprise stands, with its place
+ * among the Runs that wait for a Runner to resume. Absent for any other.
+ */
+set_aside?: SetAside, };

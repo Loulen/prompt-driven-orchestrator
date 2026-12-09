@@ -93,7 +93,8 @@ export interface MenuItem {
    * tooltip of the entry instead. Implies `disabled`.
    */
   disabledReason?: string;
-  onSelect?: () => void;
+  /** `click` is the click that picked it: `detail` tells a mouse (> 0) from Enter / Space (0). */
+  onSelect?: (click?: React.MouseEvent<HTMLButtonElement>) => void;
   submenu?: MenuEntry[];
 }
 
@@ -114,7 +115,7 @@ function MenuList({
 }: {
   entries: MenuEntry[];
   label: string;
-  onPick: (item: MenuItem) => void;
+  onPick: (item: MenuItem, click?: React.MouseEvent<HTMLButtonElement>) => void;
   openSub: number | null;
   onSubOpen: (index: number | null, row: HTMLElement | null) => void;
   reasons?: MenuReasonsAt;
@@ -154,7 +155,7 @@ function MenuList({
             onClick={(ev) => {
               if (isOff(it)) return;
               if (it.submenu) onSubOpen(subOpen ? null : i, ev.currentTarget);
-              else onPick(it);
+              else onPick(it, ev);
             }}
           >
             <span className="d-pop__mark">
@@ -251,7 +252,7 @@ function SubMenu({
   row: HTMLElement;
   entries: MenuEntry[];
   label: string;
-  onPick: (it: MenuItem) => void;
+  onPick: (it: MenuItem, click?: React.MouseEvent<HTMLButtonElement>) => void;
   onClose: (refocus: boolean) => void;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
@@ -328,10 +329,10 @@ export function Menu({ trigger, entries, label, align = "start", reasons = "foot
     setOpen(false);
     setSub(null);
   }, []);
-  const pick = (it: MenuItem) => {
+  const pick = (it: MenuItem, click?: React.MouseEvent<HTMLButtonElement>) => {
     close();
     focusTrigger();
-    it.onSelect?.();
+    it.onSelect?.(click);
   };
   React.useEffect(() => {
     if (!open) return;

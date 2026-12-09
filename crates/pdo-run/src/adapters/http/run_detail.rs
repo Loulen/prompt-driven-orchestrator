@@ -23,6 +23,7 @@ pub(super) async fn detail(State(runs): State<Arc<Runs>>, Path(run_id): Path<Str
         Ok(Some(detail)) => {
             let archived_at = archived_at(&detail.state, &detail.events);
             let waits = detail.state.status == crate::domain::state::RunStatus::WaitingForRunner;
+            let live = detail.state.status.is_live();
             // API 0.46: stopped while it waited, it never had a Runner: the
             // UI greys its Reopen with why (the daemon refuses it in 409).
             let never_had_a_runner = detail.state.status.is_terminal()
@@ -38,6 +39,19 @@ pub(super) async fn detail(State(runs): State<Arc<Runs>>, Path(run_id): Path<Str
             if waits {
                 if let Some(rank) = runs.queue_ranks().await.get(&run_id) {
                     response["queue_rank"] = serde_json::json!(rank);
+                }
+            }
+            // ADR-0133: a Run that ended is no longer read as set aside (a
+            // reopen resumes it first); one that waits to resume, its place.
+            if !live {
+                if let Some(state) = response.as_object_mut() {
+                    state.remove("set_aside");
+                }
+            }
+            // ADR-0133: a Run that waits for a Runner to resume, its place.
+            if response["set_aside"]["phase"] == "waiting" {
+                if let Some(rank) = Box::pin(runs.resume_ranks()).await.get(&run_id) {
+                    response["set_aside"]["queue_rank"] = serde_json::json!(rank);
                 }
             }
             if never_had_a_runner {

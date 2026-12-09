@@ -5,21 +5,23 @@ import NodeBanner from "./NodeBanner";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { NodeStatus } from "../../../shared/generated/NodeStatus";
 import AwaitingBanner from "./AwaitingBanner";
+import SetAsideBanner from "./SetAsideBanner";
+import type { SetAside } from "../../../shared/generated/SetAside";
 import {
   abnormalSessionEnd,
   callFailureTitle,
   exitedCleanly,
   deliveryFailureOf,
   isOutputValidationFailure,
+  lostItsRunner,
+  retryVerb,
+  RUNNER_LOST_PREFIX,
 } from "../../model/nodeStatus";
 import type { NodeGestureRefusals } from "./types";
 
 // The prefix the daemon puts on a merge-back conflict's interruption reason
 // (`merge_conflict: <detail>`, #601).
 const MERGE_CONFLICT_PREFIX = "merge_conflict: ";
-// The prefix of a lost Runner's interruption reason (`runner_lost: <detail>`,
-// CORE-388).
-const RUNNER_LOST_PREFIX = "runner_lost: ";
 // The prefix of a harness whose binary is absent from the Runner or the sandbox
 // image (`harness_binary_missing: <detail>`, #708, CORE-399).
 const HARNESS_MISSING_PREFIX = "harness_binary_missing: ";
@@ -133,12 +135,15 @@ function interruptedBanner(node: NodeState): {
     const detail = reason.slice(MERGE_CONFLICT_PREFIX.length);
     return { title: "Merge-back conflict", text: `${detail} · work kept in the node's worktree` };
   }
-  // A lost Runner took its unpushed work with it: the relaunch starts from the
-  // last commit it pushed, so « work presumed intact » would be false.
-  if (reason?.startsWith(RUNNER_LOST_PREFIX)) {
+  // A lost Runner took the work after the node's last turn end with it: the
+  // relaunch resumes from its Point de reprise (ADR-0133), so « work presumed
+  // intact » would be false. The line stays whole on a 480 px panel beside
+  // Relaunch (FP of CORE-492); the tooltip says where it resumes.
+  if (reason && lostItsRunner(reason)) {
     return {
       title: "Runner lost",
-      text: "unpushed work lost · Reopen restarts from the last pushed commit",
+      text: "work after the last turn end lost",
+      tip: "Runner lost · the work after the node's last turn end is lost · Relaunch resumes the node on another Runner from there",
       children: (
         <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
           <li>{reason.slice(RUNNER_LOST_PREFIX.length)}</li>
@@ -203,6 +208,8 @@ export default function NodeBanners({
   restartIteration,
   retry,
   refused,
+  runId,
+  setAside = null,
 }: {
   node: NodeState;
   isArchived?: boolean;
@@ -225,7 +232,13 @@ export default function NodeBanners({
   retry: () => void;
   /** CORE-205: the gestures on this node the caller may not make, and why; they stay, greyed. */
   refused: NodeGestureRefusals;
+  runId: string;
+  /** ADR-0133: the Run is set aside; its banner shows on a node it set aside. */
+  setAside?: SetAside | null;
 }) {
+  const shownAside = !isArchived && node.set_aside === true && selectedIter === node.iter ? setAside : null;
+  // While its Reprise is under way or waits for a Runner, that banner says what comes next.
+  const asideHidesWait = shownAside != null && shownAside.phase !== "set_aside";
   // A failed node is retried from its banner too.
   const failedActions = !isArchived && (
     <Button size="sm" icon={RotateCcw} data-testid="failed-retry-btn" disabledReason={refused.retry} onClick={retry}>
@@ -241,7 +254,8 @@ export default function NodeBanners({
           iteration is trusted through `node.awaiting` as well, so the banner
           cannot vanish when the two disagree. */}
       {(selectedIterStatus === "awaiting_user" || nodeAwaitsOnLatestIter) &&
-        !completionReleased && (
+        !completionReleased &&
+        !asideHidesWait && (
         <AwaitingBanner
           awaiting={selectedIter === node.iter ? node.awaiting : null}
           terminalLive={terminalLive ?? true}
@@ -253,6 +267,7 @@ export default function NodeBanners({
           failedChildId={failedChildId}
         />
       )}
+      {shownAside && <SetAsideBanner runId={runId} setAside={shownAside} />}
 
       {/* Stale banner — HISTORICAL RUNS ONLY since #469 (ADR-0032 §1).
           Nothing in the daemon marks a live node `stale` any more: the idle
@@ -295,7 +310,8 @@ export default function NodeBanners({
       {/* Interrupted banner — #598 / ADR-0049. An infra incident killed the
           session (tmux gone, daemon restart, spawn-abort); the work on disk is
           presumed intact and the run is parked, not failed. The one action that
-          matters here is Reopen: it re-drives the interrupted node (the daemon
+          matters here is Reopen (Relaunch on a lost Runner, which moves it
+          elsewhere): it re-drives the interrupted node (the daemon
           reopens the run atomically on the node retry). */}
       {node.status === "interrupted" && (
         <NodeBanner
@@ -311,7 +327,7 @@ export default function NodeBanners({
                 disabledReason={refused.retry}
                 onClick={retry}
               >
-                Reopen
+                {retryVerb(node.status, node.failure_reason, "Reopen")}
               </Button>
             )
           }

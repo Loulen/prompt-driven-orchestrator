@@ -98,6 +98,7 @@ pub(super) fn node_interrupted(state: &mut RunState, event: &Event) {
                 missing_outputs: Vec::new(),
                 delivery: None,
                 awaiting: None,
+                set_aside: false,
             });
         // Node-level status derives from the LATEST iteration, mirroring
         // the `NodeFailed` #196/#212 guard: interrupting an older iter

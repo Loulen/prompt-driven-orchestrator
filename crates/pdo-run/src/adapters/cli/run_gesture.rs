@@ -10,7 +10,7 @@ use pdo_platform::adapters::cli::daemon::{print_json, read_text, segment, Answer
 use serde_json::{json, Value};
 
 use super::run_pipeline_cli::{run_run_pipeline, RunPipelineAction};
-use super::run_render::{node_lines, purged_line};
+use super::run_render::{cost_cap, node_lines, purged_line, resumed_line, CostCap};
 use super::run_repos::edit_repos;
 
 /// The gestures on one Run, and what it shows. Exits **4** when the daemon
@@ -38,9 +38,21 @@ pub enum RunGesture {
         #[arg(long)]
         json: bool,
     },
-    /// Resume a paused, halted or failed Run.
+    /// Resume a paused, halted or failed Run; a Run set aside resumes its
+    /// sessions, on a provided Runner that carries it.
     Resume {
         run_id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set a Run aside: its sessions stop, its place on its Runner is given
+    /// back; its nodes still wait for you. An answer or `pdo run resume`
+    /// resumes it. A node at work refuses, or is waited for `--turn-delay`.
+    SetAside {
+        run_id: String,
+        /// Seconds a node at work may take to end its turn.
+        #[arg(long)]
+        turn_delay: Option<u64>,
         #[arg(long)]
         json: bool,
     },
@@ -188,7 +200,17 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
         }
         RunGesture::Resume { run_id, json } => {
             let answer = command(&daemon, &run_id, json!({ "kind": "resume_run" }))?;
-            said(&answer, json, &format!("{run_id} resumed"));
+            said(&answer, json, &resumed_line(&run_id, &answer));
+        }
+        RunGesture::SetAside {
+            run_id,
+            turn_delay,
+            json,
+        } => {
+            let body = json!({ "turn_delay_secs": turn_delay });
+            let path = format!("/runs/{}/set-aside", segment(&run_id));
+            let answer = value(daemon.post(&path, Some(&body))?)?;
+            said(&answer, json, &format!("{run_id} set aside"));
         }
         RunGesture::Retry { run_id, json } => {
             let answer = command(&daemon, &run_id, json!({ "kind": "retry_all" }))?;
@@ -325,25 +347,6 @@ pub fn run_run_gesture(gesture: RunGesture) -> Result<()> {
         RunGesture::Pipeline { action } => run_run_pipeline(&daemon, action)?,
     }
     Ok(())
-}
-
-/// A `--max-cost` value: a dollar amount, or `None` for `none` (remove the cap).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CostCap(pub Option<f64>);
-
-/// `--max-cost`'s parser: `none`, or a number. Whether the amount is above 0
-/// is the daemon's call, so the CLI answers its words.
-fn cost_cap(raw: &str) -> std::result::Result<CostCap, String> {
-    let raw = raw.trim();
-    if raw.eq_ignore_ascii_case("none") {
-        return Ok(CostCap(None));
-    }
-    raw.trim_start_matches('$')
-        .parse::<f64>()
-        .ok()
-        .filter(|usd| usd.is_finite())
-        .map(|usd| CostCap(Some(usd)))
-        .ok_or_else(|| format!("`{raw}` is not an amount in dollars nor `none`"))
 }
 
 /// One Pipeline Manager command on `run_id`, as the UI sends it.

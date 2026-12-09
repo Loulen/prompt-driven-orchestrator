@@ -8,6 +8,7 @@ import {
   pickedReply,
   replyStatus,
   sendPickedLabel,
+  sentOutcome,
   type ProposedAnswers,
   type ReplyOutcome,
 } from "../../../model/reply";
@@ -62,7 +63,7 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed }: Re
       if (!replied) return;
       if (fromBox) setText("");
       else setPicked(new Set());
-      setOutcome({ kind: "sent", pilotElsewhere: replied.pilot_elsewhere });
+      setOutcome(sentOutcome(replied));
     } catch (cause) {
       const message =
         cause instanceof ApiError
@@ -149,8 +150,8 @@ export default function ReplyBox({ runId, nodeId, iter, awaiting, proposed }: Re
       {status && (
         <p
           className="ri-reply__status"
-          data-kind={outcome.kind}
-          role={outcome.kind === "refused" ? "alert" : undefined}
+          data-kind={outcome.kind === "kept" && outcome.resume.refusal ? "refused" : outcome.kind}
+          role={outcome.kind === "refused" || (outcome.kind === "kept" && outcome.resume.refusal) ? "alert" : undefined}
           data-testid="reply-status"
         >
           {status}

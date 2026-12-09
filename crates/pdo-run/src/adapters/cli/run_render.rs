@@ -279,6 +279,37 @@ pub(super) fn write_bytes(bytes: &[u8], output: Option<&Path>) -> Result<()> {
     }
 }
 
+/// A `--max-cost` value: a dollar amount, or `None` for `none` (remove the cap).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CostCap(pub Option<f64>);
+
+/// `--max-cost`'s parser: `none`, or a number. Whether the amount is above 0
+/// is the daemon's call, so the CLI answers its words.
+pub(super) fn cost_cap(raw: &str) -> std::result::Result<CostCap, String> {
+    let raw = raw.trim();
+    if raw.eq_ignore_ascii_case("none") {
+        return Ok(CostCap(None));
+    }
+    raw.trim_start_matches('$')
+        .parse::<f64>()
+        .ok()
+        .filter(|usd| usd.is_finite())
+        .map(|usd| CostCap(Some(usd)))
+        .ok_or_else(|| format!("`{raw}` is not an amount in dollars nor `none`"))
+}
+
+/// `pdo run resume`'s line: a Run set aside says where it resumes.
+pub(super) fn resumed_line(run_id: &str, answer: &Value) -> String {
+    let on = answer["set_aside"]["runner_name"]
+        .as_str()
+        .unwrap_or("a Runner");
+    match answer["set_aside"]["phase"].as_str() {
+        Some("resuming") => format!("{run_id} resuming on {on}"),
+        Some("waiting") => format!("{run_id} waits for a Runner to resume"),
+        _ => format!("{run_id} resumed"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

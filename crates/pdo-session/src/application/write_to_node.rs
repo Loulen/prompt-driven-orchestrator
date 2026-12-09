@@ -9,7 +9,8 @@
 //! keeps that take-over when the pilot changes (`NodeTakenOver`). Only a Node
 //! that waits for a person receives it: running, ended, waiting on its
 //! children or unknown, it is refused with the stable reason `not_waiting`,
-//! and nothing is written.
+//! and nothing is written. A Node whose Run was set aside (ADR-0133) keeps the
+//! text, and its Run resumes.
 
 use std::sync::Arc;
 
@@ -123,7 +124,23 @@ impl WriteToNode {
                 ),
             ));
         }
+        // A node set aside holds no session: the text is kept, and resumes
+        // its Run (ADR-0133).
+        if let Some(kept) = self.kept_if_set_aside(actor, &write, &session).await? {
+            return Ok(kept);
+        }
+        // The Run's turn up to the Enter: no Mise de côté stops the session
+        // that receives it. Its facts again, under that turn.
+        let run_turn = self.waits.hold_turn(&write.run_id).await;
+        let facts = match self.waits.wait_facts(&write.run_id, &write.node_id).await {
+            Ok(Some(fresh)) => fresh,
+            _ => facts,
+        };
         if !waits_for_a_person(&facts, iter) || !self.tmux.session_exists(&session) {
+            drop(run_turn);
+            if let Some(kept) = self.kept_if_set_aside(actor, &write, &session).await? {
+                return Ok(kept);
+            }
             return Err(NodeNotWritten::not_waiting(true));
         }
 
@@ -161,6 +178,42 @@ impl WriteToNode {
             actor.kind()
         );
         Ok(NodeWritten::new(write.run_id, write.node_id, iter, session))
+    }
+}
+
+impl WriteToNode {
+    /// The text kept, when its Node waits set aside: the Reprise of its Run
+    /// asked.
+    async fn kept_if_set_aside(
+        &self,
+        actor: &Actor,
+        write: &NodeWrite,
+        session: &str,
+    ) -> Result<Option<NodeWritten>, NodeNotWritten> {
+        let set_aside = self
+            .waits
+            .resume_set_aside(
+                actor,
+                &write.run_id,
+                &write.node_id,
+                write.iter,
+                &write.text,
+                SOURCE,
+            )
+            .await
+            .map_err(|e| NodeNotWritten::new(502, NODE_WRITE_FAILED, e))?;
+        Ok(set_aside.map(|set_aside| {
+            info!(
+                "Run {}: a text for {}, set aside, is kept; its Reprise is {}",
+                write.run_id, write.node_id, set_aside.phase
+            );
+            NodeWritten::new(
+                write.run_id.clone(),
+                write.node_id.clone(),
+                set_aside.iter,
+                session.to_string(),
+            )
+        }))
     }
 }
 

@@ -88,6 +88,8 @@ export function paneIndicator(
   connected: boolean,
   status: string | undefined,
   frozen: FrozenPane | null,
+  /** Why the session stopped, when it is not reaped (« set aside »). */
+  frozenAs?: string,
 ): { dotClass: string; statusLabel: string } {
   const isActive =
     status === "running" || status === "awaiting_user" || status === "stale";
@@ -99,7 +101,7 @@ export function paneIndicator(
     // froze when it reaped the session, and the reap is the invariant, not a fault.
     return {
       dotClass: "bg-text-3",
-      statusLabel: frozen?.preserved ? "snapshot · session reaped" : "no pane kept",
+      statusLabel: frozen?.preserved ? `snapshot · ${frozenAs ?? "session reaped"}` : "no pane kept",
     };
   }
   if (!connected) return { dotClass: "bg-text-3", statusLabel: "disconnected" };

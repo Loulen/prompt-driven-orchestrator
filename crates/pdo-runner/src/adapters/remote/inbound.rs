@@ -50,6 +50,15 @@ impl RemoteRunner {
             FromRunner::TerminalClosed { stream } => {
                 self.state().streams.remove(&stream);
             }
+            FromRunner::Draining { turn_delay_ms } => {
+                warn!(
+                    "runner `{}` got its stop signal: draining it ({}s for a node at work)",
+                    self.name,
+                    turn_delay_ms / 1000
+                );
+                let delay = std::time::Duration::from_millis(turn_delay_ms);
+                let _ = self.wiring.drains.send((self.id.clone(), delay));
+            }
             FromRunner::TranscriptDelta(delta) => match self.mirror_transcript_delta(&delta) {
                 Ok(Some(length)) => {
                     self.send(&ToRunner::TranscriptLength(length));

@@ -382,6 +382,7 @@ mod tests {
             missing_outputs: Vec::new(),
             delivery: None,
             awaiting: None,
+            set_aside: false,
         };
         let mut s = RunState::new("run-1".into(), "test".into());
         s.nodes.insert(node_id.to_string(), node);

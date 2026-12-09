@@ -78,17 +78,6 @@ export function liveSessionNodes(run: RunState): ActiveNode[] {
 }
 
 /**
- * The nodes that run alongside the current one without being talked to: live,
- * not interactive, not the current node. Their messages are interleaved in the
- * thread under a separator with their name.
- */
-export function parallelNodes(run: RunState, currentId: string): ActiveNode[] {
-  return liveSessionNodes(run).filter(
-    (n) => n.id !== currentId && !isInteractive(run, n.id),
-  );
-}
-
-/**
  * Who receives the Réponse: the node the person chose in the selector while it
  * still has a live session; else the current node; else the first node with a
  * live session; `null` when none has one.
@@ -101,12 +90,4 @@ export function replyRecipient(
   for (const id of [chosenId, currentId])
     if (id && recipients.some((r) => r.id === id)) return id;
   return recipients[0]?.id ?? null;
-}
-
-/** How many colours tell the parallel nodes apart (status tokens, cycled). */
-export const NODE_TONES = 4;
-
-/** The colour of a node's bubbles: its place in the pipeline, stable while it runs. */
-export function nodeTone(run: RunState, id: string): number {
-  return Math.max(0, run.node_defs.findIndex((d) => d.id === id)) % NODE_TONES;
 }

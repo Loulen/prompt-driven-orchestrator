@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useRef } from "react";
+import { toCss } from "../shared/ui/zoom";
 import { isAtBottom } from "./usePinToBottom";
 
-/** The room kept above a line `reveal` brings into view, in px. */
+/** The room kept above a line `reveal` brings into view, in CSS px. */
 const REVEAL_MARGIN = 8;
 /** How far under the hook's own scroll its event may read, snapped to device pixels, in px. */
 const SNAP = 1;
+
+/**
+ * Where `target` starts in what `el` scrolls, in CSS px from its top. A rect is
+ * in screen pixels and `scrollTop` in CSS pixels: under the app's zoom
+ * (`--app-zoom`) the two differ, by more the further the line is (CORE-489).
+ */
+function contentOffset(el: HTMLElement, target: HTMLElement): number {
+  return toCss(target.getBoundingClientRect().top - el.getBoundingClientRect().top, el) + el.scrollTop;
+}
 
 /**
  * Keeps a thread at its bottom while its reader is there (CORE-484): what
@@ -20,8 +30,9 @@ const SNAP = 1;
  * scroll the hook made: it lands a frame later, maybe after a component grew,
  * so it measures the pane short of a bottom the reader never left. Only a
  * scroll above the place the hook put them is the reader's. `scrollTo` places
- * the reader the same way. The hook lives as long as its thread (the thread is
- * keyed by node and iteration).
+ * the reader the same way; `offsetOf` tells where a line starts in the thread
+ * (`contentOffset`). The hook lives as long as its thread (the Mode
+ * Conversation's is keyed by node and iteration, the Mode Chat's by Run).
  */
 export function useFollowBottom(
   scrollRef: React.RefObject<HTMLElement | null>,
@@ -75,16 +86,24 @@ export function useFollowBottom(
     toBottom();
   }, [toBottom]);
 
+  const offsetOf = useCallback(
+    (target: HTMLElement) => {
+      const el = scrollRef.current;
+      return el ? contentOffset(el, target) : 0;
+    },
+    [scrollRef],
+  );
+
   const reveal = useCallback(
     (target: HTMLElement) => {
       const el = scrollRef.current;
       if (!el) return;
-      const top = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - REVEAL_MARGIN;
+      const top = offsetOf(target) - REVEAL_MARGIN;
       scrollTo(Math.max(0, Math.min(el.scrollHeight - el.clientHeight, top)));
       followingRef.current = isAtBottom(el);
     },
-    [scrollRef, scrollTo],
+    [scrollRef, scrollTo, offsetOf],
   );
 
-  return { followingRef, handleScroll, follow, reveal, scrollTo };
+  return { followingRef, handleScroll, follow, reveal, scrollTo, offsetOf };
 }

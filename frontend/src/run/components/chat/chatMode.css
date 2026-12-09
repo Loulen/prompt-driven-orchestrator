@@ -184,31 +184,54 @@
     position: relative;
     width: 214px;
   }
+  /* CORE-489: on the card's own tint, never a white patch. */
   .chat-path__iter,
   .chat-path__pill {
     padding: 0 var(--g-1);
     border: 1px solid var(--line);
     border-radius: var(--radius-ui);
-    background: var(--surface-0);
+    background: var(--surface-2);
     color: var(--text-2);
     font-family: var(--font-code);
     font-size: var(--fs-xs, var(--fs-sm));
   }
-  .chat-path__meta {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--g-1) var(--g-2);
-    margin: 0;
-    padding: var(--g-1) var(--g-2) var(--g-2);
-    color: var(--text-2);
-    font-family: var(--font-code);
-    font-size: var(--fs-xs, var(--fs-sm));
+  /* « Current node · live », « On screen · completed » (CORE-489): the state in its colour. */
+  .chat-path__state {
+    margin-left: var(--g-2);
+    padding: 0 var(--g-2);
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--st, var(--text-3)) 22%, var(--surface-2));
+    color: var(--text);
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
   }
-  .chat-path__meta dd {
-    margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .chat-path__bar {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    padding: var(--g-1) var(--pad-x) 0;
+  }
+  .chat-path__head .chat-path__title {
+    margin-right: auto;
+  }
+  /* The mini flow follows the section on screen (CORE-489): it slides in from where the reader went. */
+  .chat-flow[data-slide="down"] {
+    animation: chat-flow-down 170ms ease-out;
+  }
+  .chat-flow[data-slide="up"] {
+    animation: chat-flow-up 170ms ease-out;
+  }
+  @keyframes chat-flow-down {
+    from { opacity: 0.4; transform: translateY(-24px); }
+  }
+  @keyframes chat-flow-up {
+    from { opacity: 0.4; transform: translateY(24px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chat-flow[data-slide] {
+      animation: none;
+    }
   }
   /* CORE-481: the Path as a mini flow, centred: previous, current, next. */
   .chat-flow {
@@ -260,17 +283,10 @@
   .chat-flow__current .cv-n {
     width: 100%;
   }
+  /* Approve right under the card, no frame of its own (CORE-489). */
   .chat-flow__approve:not(:empty) {
     display: flex;
-    padding: 6px;
-    border: 1px solid var(--selected-edge, var(--primary));
-    border-top: 0;
-    border-radius: 0 0 var(--radius-ui) var(--radius-ui);
-    background: color-mix(in oklab, var(--primary) 8%, var(--surface-1));
-  }
-  .chat-flow__current:has(.chat-flow__approve:not(:empty)) .cv-n {
-    border-bottom-right-radius: 0;
-    border-bottom-left-radius: 0;
+    padding-top: var(--g-1);
   }
   .chat-flow__approve .ri-approve,
   .chat-flow__approve .d-split {
@@ -765,40 +781,97 @@
   }
 }
 
-/* The thread of a Run with several active nodes (CORE-464): one tint per node, status tokens only. */
+/* The thread of the whole Run (CORE-489): the Run's start, then one section per (node, iteration). */
 @layer components {
+  .chat-thread {
+    position: relative;
+  }
+  .chat-thread__start,
+  .chat-thread__note {
+    align-self: center;
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--fs-xs);
+  }
   .chat-node {
-    --node-tone: var(--color-st-running);
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-3);
+    min-width: 0;
+  }
+  /* Its band sticks at the top of the thread while the section is read. */
+  .chat-node__sep {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--g-2);
+    min-width: 0;
+    margin: 0 calc(-1 * var(--pad-x));
+    padding: var(--g-1) var(--pad-x);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid color-mix(in oklab, var(--st, var(--line)) 45%, var(--line));
+    background: var(--surface-1);
+    color: var(--text-2);
+    font-size: var(--fs-xs);
+  }
+  .chat-node__icon {
+    flex: none;
+    color: var(--primary);
+  }
+  .chat-node__name {
+    flex: none;
+    color: var(--text);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+  }
+  .chat-node__meta {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-code);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .chat-node__meta > span + span::before {
+    padding: 0 var(--g-1);
+    content: "·";
+  }
+  .chat-node__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--g-3);
+    min-width: 0;
+  }
+  /* A section not read yet: a skeleton, read as it nears the screen. */
+  .chat-node__loading {
     display: flex;
     flex-direction: column;
     gap: var(--g-2);
-    min-width: 0;
+    /* About a screen of rows (the app's zoom aside): the sections above stay far enough to load only as they near it. */
+    min-height: calc(60vh / var(--app-zoom, 1));
   }
-  .chat-node[data-tone="1"] { --node-tone: var(--color-st-done); }
-  .chat-node[data-tone="2"] { --node-tone: var(--color-st-blocked); }
-  .chat-node[data-tone="3"] { --node-tone: var(--color-st-await); }
-  .chat-node__sep {
-    display: flex;
-    align-items: center;
-    align-self: flex-start;
-    gap: var(--g-1);
-    padding: var(--g-1) 0 0;
-    border: 0;
-    background: none;
-    color: var(--text-2);
-    font-size: var(--fs-xs);
-    cursor: pointer;
-    text-align: left;
+  .chat-node__loading > span {
+    height: 28px;
+    border-radius: var(--radius-pop);
+    background: var(--surface-2);
   }
-  .chat-node__sep:hover .chat-node__name { text-decoration: underline; }
-  .chat-node__dot {
-    flex: none;
-    width: var(--g-4);
-    height: var(--g-4);
+  .chat-node__loading > span:nth-child(1) { width: 70%; }
+  .chat-node__loading > span:nth-child(2) { width: 45%; align-self: flex-end; }
+  .chat-node__loading > span:nth-child(3) { width: 60%; }
+  /* « Back to … (live) », over the bottom of the thread. */
+  .chat-thread__back {
+    position: absolute;
+    bottom: var(--g-3);
+    left: 50%;
+    z-index: 3;
+    transform: translateX(-50%);
+    /* An opaque pill: the rows it passes over never show through. */
     border-radius: var(--radius-ui);
-    background: var(--node-tone);
+    background: var(--surface-1);
+    box-shadow: 0 2px 8px var(--shadow);
   }
-  .chat-node__name { color: var(--text); font-weight: 600; }
 
   .chat-recipient {
     display: flex;
@@ -808,6 +881,13 @@
     padding: var(--g-2) var(--pad-x) 0;
     color: var(--text-3);
     font-size: var(--fs-xs);
+  }
+
+  /* On a phone, the band keeps the iteration and the duration: its start → end would not fit. */
+  @media (max-width: 768px) {
+    .chat-node__clock {
+      display: none;
+    }
   }
 
   /* A Path card that opens its node's thread. */
@@ -841,36 +921,27 @@
   border-color: color-mix(in oklab, var(--primary) 45%, var(--line));
   background: color-mix(in oklab, var(--primary) 18%, var(--surface-0));
 }
-.chat-page .ri-cv__act,
-.chat-page .ri-cv__brief {
+:is(.chat-page, .chat-preview) .ri-cv__act,
+:is(.chat-page, .chat-preview) .ri-cv__brief {
   border: 0;
 }
-.chat-node .ri-cv__msg[data-from="agent"] {
-  background: color-mix(in oklab, var(--node-tone) 20%, var(--surface-0));
-}
-/* Its actions carry its colour too: they read as that node's, not the current one's. */
-.chat-node .ri-cv__act {
-  border-left: 2px solid var(--node-tone);
-  border-radius: 0;
-}
-
 /* Unlayered too, for the same reason: they refine rules of `inspector.css`. */
 /* The thread's roles (CORE-482): tool calls and PDO's brief read as quiet lines. */
-.chat-page .ri-cv__actline,
-.chat-page .ri-cv__briefline {
+:is(.chat-page, .chat-preview) .ri-cv__actline,
+:is(.chat-page, .chat-preview) .ri-cv__briefline {
   gap: var(--g-2);
   padding: var(--g-1) var(--g-2);
   font-size: var(--fs-xs);
 }
-.chat-page .ri-cv__actlead {
+:is(.chat-page, .chat-preview) .ri-cv__actlead {
   flex: none;
   color: var(--text-2);
 }
-.chat-page .ri-cv__actsum {
+:is(.chat-page, .chat-preview) .ri-cv__actsum {
   color: var(--text-3);
   font-family: var(--font-code);
 }
-.chat-page .ri-cv__actline > svg:last-child {
+:is(.chat-page, .chat-preview) .ri-cv__actline > svg:last-child {
   margin-left: auto;
 }
 

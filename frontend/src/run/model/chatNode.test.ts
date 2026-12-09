@@ -3,9 +3,6 @@ import type { RunState } from "../../shared/generated/RunState";
 import {
   chatNodeOf,
   liveSessionNodes,
-  NODE_TONES,
-  nodeTone,
-  parallelNodes,
   replyRecipient,
 } from "./chatNode";
 
@@ -106,7 +103,7 @@ describe("chatNodeOf with several active nodes", () => {
   });
 });
 
-describe("liveSessionNodes / parallelNodes", () => {
+describe("liveSessionNodes", () => {
   const r = multi({
     a: { status: "running", interactive: true },
     b: { status: "running" },
@@ -123,11 +120,6 @@ describe("liveSessionNodes / parallelNodes", () => {
   it("lists none for an archived Run", () => {
     expect(liveSessionNodes(multi({ a: { status: "running" } }, "archived"))).toEqual([]);
   });
-
-  it("keeps the live non-interactive nodes other than the current one", () => {
-    expect(parallelNodes(r, "a").map((n) => n.id)).toEqual(["b"]);
-    expect(parallelNodes(r, "b")).toEqual([]);
-  });
 });
 
 describe("replyRecipient", () => {
@@ -142,15 +134,5 @@ describe("replyRecipient", () => {
     expect(replyRecipient(rec, "a", "gone")).toBe("a");
     expect(replyRecipient(rec, "done", "gone")).toBe("a");
     expect(replyRecipient([], "a", null)).toBeNull();
-  });
-});
-
-describe("nodeTone", () => {
-  it("cycles through the tones by place in the pipeline", () => {
-    const r = multi({ a: { status: "running" }, b: { status: "running" } });
-    expect(nodeTone(r, "a")).toBe(0);
-    expect(nodeTone(r, "b")).toBe(1);
-    expect(nodeTone(r, "ghost")).toBe(0);
-    expect(NODE_TONES).toBe(4);
   });
 });

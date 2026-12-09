@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, apiErrorMessage } from "../../../shared/http/client";
 import { replyToNode } from "../../../session/api/sessions";
 import type { NodeState } from "../../../shared/generated/NodeState";
@@ -8,67 +8,130 @@ import { interruptNode } from "../../../session/api/interrupt";
 import { agentWorking, chatApproveShown, producedFiles } from "../../model/chatWork";
 import { approveShown } from "../../model/approve";
 import { proposedAnswers, replyAwaited } from "../../model/reply";
-import { liveSessionNodes, nodeTone, parallelNodes, replyRecipient } from "../../model/chatNode";
+import { liveSessionNodes, replyRecipient } from "../../model/chatNode";
+import { sectionKey, type ThreadSection } from "../../model/threadSections";
 import { Select } from "../../../shared/ui/kit";
 import { useNarrowScreen } from "../../../hooks/usePanelCollapse";
-import NodeSection, { NodeFeedSource } from "./NodeSection";
 import { liveFormAnswer, type ThreadItem } from "../../model/conversation";
-import type { NodeFeed } from "../../model/threadInterleave";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
 import ChatApprove from "./ChatApprove";
-import ConversationView, { type ThreadAnchors } from "../nodeDetail/conversation/ConversationView";
+import type { ThreadAnchors, ThreadTail } from "../nodeDetail/conversation/ConversationView";
 import { placeLiveArtifacts } from "../../model/liveAnchor";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import ReplyBox from "../nodeDetail/conversation/ReplyBox";
 import { InjectedActionsContext, type InjectedActions } from "./injected/InjectedActions";
 import MarkdownArtifactModal, { type ArtifactSource } from "../MarkdownArtifactModal";
-import { InjectedReplyContext, type InjectedReply } from "./injected/replyContext";
+import type { InjectedReply } from "./injected/replyContext";
 import LivePreview, { type LiveExpand } from "./LivePreview";
 import ExpandedFrame from "./ExpandedFrame";
 import WorkingBar from "./WorkingBar";
+import ChatThread, { type ThreadFocus } from "./ChatThread";
+import type { SectionExtras } from "./NodeSection";
 import InputNeededLine from "./InputNeededLine";
 import { inputNeeded } from "../../model/inputNeeded";
 import type { TranscriptEntry } from "../../../shared/generated/TranscriptEntry";
 
+const NO_LIVE: LiveArtifactIO[] = [];
+
 /**
- * The thread of the current node and what the Mode Chat lets a person do in it
- * (CORE-462): while the agent works, the « is working… » line with Interrupt;
- * its live artifacts as previews with Expand, each under the row of actions
- * that last wrote it (CORE-483); Approve on an interactive node
- * (in the head and the Path, `ChatApprove`);
- * the Réponse box with the options of a declared wait. The nodes running
- * alongside slot their rows in the thread at their time (CORE-482). The gestures are the
- * ones of the Mode Canvas (`useNodeRun`, the Rights asked once for the Run);
- * Retry, Start, Restart and Stop are not here.
+ * The gestures of the current node (`useNodeRun`, the Rights asked once for
+ * the Run), keyed by the node and its iteration: Approve in its two places,
+ * and its live artifacts handed to the thread. Draws nothing else.
  */
-export default function ChatConversation({
+function NodeGestures({
   run,
   node,
   nodeName,
-  onOpenCanvas,
-  onOpenTerminal,
-  onSelectNode,
+  onLive,
 }: {
   run: RunState;
   node: NodeState;
   nodeName: string;
+  onLive: (artifacts: LiveArtifactIO[]) => void;
+}) {
+  const iter = node.iter;
+  const isArchived = run.status === "archived";
+  const gestures = useNodeRun(run.run_id, node, iter, { isArchived, nodeName });
+  const refused = useNodeGestureRefusals(run.run_id, node.node_id);
+  useEffect(() => onLive(gestures.live), [gestures.live, onLive]);
+  const iteration = node.iterations?.find((i) => i.iter === iter);
+  const runStatus: RunStatus = isArchived ? "archived" : run.status;
+  if (!(chatApproveShown(iteration) && approveShown(node, iter, runStatus))) return null;
+  return (
+    <ChatApprove
+      node={node}
+      selectedIter={iter}
+      runStatus={runStatus}
+      outputs={gestures.outputsIter === iter ? gestures.outputs : null}
+      refused={refused}
+      markVerdict={gestures.markVerdict}
+      releaseVerdict={gestures.releaseVerdict}
+      markComplete={gestures.markComplete}
+      release={gestures.releaseCompletion}
+    />
+  );
+}
+
+/**
+ * The thread of the whole Run and what the Mode Chat lets a person do in it
+ * (CORE-462, CORE-489): the sections of every node (`ChatThread`); in the
+ * current node's live section, the « is working… » line with Interrupt and
+ * its live artifacts as previews with Expand, each under the row of actions
+ * that last wrote it (CORE-483); Approve on an interactive node (in the head
+ * and the Path, `ChatApprove`); the Réponse box, which always goes to a node
+ * with a live session, whatever section is on screen. Retry, Start, Restart
+ * and Stop are not here.
+ */
+export default function ChatConversation({
+  run,
+  nodeId,
+  nodeName,
+  sections,
+  showBrief,
+  focus,
+  liveRequest,
+  onScreen,
+  onOpenCanvas,
+  onOpenTerminal,
+  onSelectNode,
+  note,
+}: {
+  run: RunState;
+  /** The node the bottom of the thread is about (the live one), started or not: its gestures and Réponse. */
+  nodeId: string;
+  nodeName: string;
+  sections: readonly ThreadSection[];
+  showBrief: boolean;
+  focus: ThreadFocus;
+  liveRequest: number;
+  /** The section on screen changed: its key, `null` at the bottom. */
+  onScreen: (key: string | null) => void;
   onOpenCanvas: () => void;
   /** The node's terminal, in the thread's place (CORE-488); the Mode Canvas when absent. */
   onOpenTerminal?: () => void;
-  /** Open another node's thread (its separator's click). */
-  onSelectNode: (nodeId: string) => void;
+  /** Bring another node into view (the input-needed line of a node not at the bottom). */
+  onSelectNode?: (nodeId: string) => void;
+  /** A line under the last section: why the current node has none. */
+  note?: string | null;
 }) {
-  const nodeId = node.node_id;
-  const iter = node.iter;
+  const node: NodeState | null = run.nodes[nodeId] ?? null;
+  const iter = node?.iter ?? 0;
+  const nodeKey = sectionKey(nodeId, iter);
   const isArchived = run.status === "archived";
-  const live = !isArchived && (node.status === "running" || node.status === "awaiting_user");
-  const gestures = useNodeRun(run.run_id, node, iter, { isArchived, nodeName });
-  const refused = useNodeGestureRefusals(run.run_id, nodeId);
-  const working = agentWorking(node, iter, live);
+  const live = !!node && !isArchived && (node.status === "running" || node.status === "awaiting_user");
+  const working = !!node && agentWorking(node, iter, live);
+  const started = !!node && node.status !== "pending" && node.status !== "waiting";
 
+  // The interrupt of the current node: a new node starts with none.
   const [interrupting, setInterrupting] = useState(false);
   const [interruptRefusal, setInterruptRefusal] = useState<string | null>(null);
+  const [interruptKey, setInterruptKey] = useState(nodeKey);
+  if (interruptKey !== nodeKey) {
+    setInterruptKey(nodeKey);
+    setInterrupting(false);
+    setInterruptRefusal(null);
+  }
   const interruptBusy = useRef(false);
   const interrupt = useCallback(async () => {
     if (interruptBusy.current) return;
@@ -81,6 +144,11 @@ export default function ChatConversation({
     setInterrupting(false);
   }, [run.run_id, nodeId, iter]);
 
+  // The current node's live artifacts, as its gestures read them.
+  const [liveArtifacts, setLiveArtifacts] = useState<{ key: string; items: LiveArtifactIO[] }>({ key: nodeKey, items: NO_LIVE });
+  const onLive = useCallback((items: LiveArtifactIO[]) => setLiveArtifacts({ key: nodeKey, items }), [nodeKey]);
+  const liveItems = liveArtifacts.key === nodeKey ? liveArtifacts.items : NO_LIVE;
+
   // The live artifact enlarged, and the component it is when alone in its file (CORE-482).
   const [expanded, setExpanded] = useState<LiveExpand | null>(null);
   const expandedSource = useMemo<ArtifactSource | null>(
@@ -88,7 +156,7 @@ export default function ChatConversation({
     [expanded],
   );
   const closeExpanded = useCallback(() => setExpanded(null), []);
-  const previews = useMemo(() => gestures.live.filter((artifact) => producedFiles(artifact).length > 0), [gestures.live]);
+  const previews = useMemo(() => liveItems.filter((artifact) => producedFiles(artifact).length > 0), [liveItems]);
   // Each live artifact under the row of actions that last wrote it (CORE-483).
   const anchor = useCallback(
     (items: readonly ThreadItem[]): ThreadAnchors => {
@@ -110,66 +178,37 @@ export default function ChatConversation({
     [previews, run.run_id],
   );
 
-  const iteration = node.iterations?.find((i) => i.iter === iter);
-  const runStatus: RunStatus = isArchived ? "archived" : run.status;
-  const showApprove = chatApproveShown(iteration) && approveShown(node, iter, runStatus);
   // The Réponse goes to a node with a live session: the current one by default,
   // or the one chosen in the selector (CORE-464).
   const recipients = useMemo(() => liveSessionNodes(run), [run]);
-  const parallel = useMemo(() => parallelNodes(run, nodeId), [run, nodeId]);
-  // The rows of the nodes running alongside, slotted in the thread at their time (CORE-482).
-  const [feedItems, setFeedItems] = useState<Record<string, ThreadItem[]>>({});
-  const onFeedItems = useCallback(
-    (id: string, items: ThreadItem[]) => setFeedItems((f) => (f[id] === items ? f : { ...f, [id]: items })),
-    [],
-  );
-  const feeds = useMemo<NodeFeed[]>(
-    () => parallel.map((p) => ({ nodeId: p.id, items: feedItems[p.id] ?? [] })),
-    [parallel, feedItems],
-  );
-  const renderFeed = useCallback(
-    (id: string, items: ThreadItem[], key: string) => {
-      const state = run.nodes[id];
-      const name = parallel.find((p) => p.id === id)?.name ?? id;
-      return state ? (
-        <NodeSection
-          key={key}
-          runId={run.run_id}
-          node={state}
-          name={name}
-          tone={nodeTone(run, id)}
-          items={items}
-          onOpen={onSelectNode}
-        />
-      ) : null;
-    },
-    [run, parallel, onSelectNode],
-  );
-  const parallelRows = useMemo(() => ({ feeds, renderFeed }), [feeds, renderFeed]);
   const [chosen, setChosen] = useState<string | null>(null);
-  // A phone keeps the line to its field (CORE-484): another node is answered from its own thread,
-  // so the Réponse goes to the node read, whatever was chosen on a wider screen.
+  // A phone keeps the line to its field (CORE-484): no selector there, so the Réponse goes to the
+  // bottom node, whatever was chosen on a wider screen.
   const narrow = useNarrowScreen();
   const recipientId = replyRecipient(recipients, nodeId, narrow ? null : chosen);
   const recipient = recipientId ? (run.nodes[recipientId] ?? null) : null;
   // The recipient is named only when there is a choice: two nodes with a live session (CORE-488).
   const choosesRecipient = !narrow && recipients.length >= 2;
   const openTerminal = onOpenTerminal ?? onOpenCanvas;
-  // What the agent waits for, said above the box (CORE-488): the thread's last entry tells a
-  // permission or a native question apart, when the box answers the node read.
+  // What the agent waits for, said above the box (CORE-488): the current node's section hands
+  // its Transcript's last entry, which tells a permission or a native question apart.
   const [last, setLast] = useState<TranscriptEntry | undefined>(undefined);
+  const [lastKey, setLastKey] = useState(nodeKey);
+  if (lastKey !== nodeKey) {
+    setLastKey(nodeKey);
+    setLast(undefined);
+  }
   // Another node's Transcript is not read here: its line says no more than its declared wait.
   const needed = recipient ? inputNeeded(recipient, recipientId === nodeId ? last : null) : null;
 
-  // Each Réponse leaving brings the thread back to its bottom, then, when it answers the node read,
-  // the person's bubble into view (CORE-484).
-  const [sent, setSent] = useState({ count: 0, reveal: false });
-  const onSend = useCallback((reveal: boolean) => setSent((s) => ({ count: s.count + 1, reveal })), []);
+  // Each Réponse leaving brings the thread back to its bottom, then the person's bubble into view (CORE-484).
+  const [sent, setSent] = useState<{ count: number; nodeId: string | null }>({ count: 0, nodeId: null });
+  const onSend = useCallback((to: string) => setSent((s) => ({ count: s.count + 1, nodeId: to })), []);
 
   // A form of the thread answers through the same Réponse as the box below it.
   const sendForm = useCallback(
     async (text: string): Promise<string | null> => {
-      onSend(true);
+      onSend(nodeId);
       try {
         const replied = await replyToNode(run.run_id, nodeId, iter, text);
         return replied ? null : "The reply was not sent";
@@ -180,11 +219,39 @@ export default function ChatConversation({
     },
     [run.run_id, nodeId, iter, onSend],
   );
-  // A form belongs to the current node's thread: it answers that node, while it has a live session.
+  // A form belongs to the current node's live section: it answers that node, while it has a live session.
   const canAnswerForm = recipients.some((r) => r.id === nodeId);
   const injectedReply = useMemo<InjectedReply>(
     () => ({ send: canAnswerForm ? sendForm : undefined, answer: null }),
     [canAnswerForm, sendForm],
+  );
+
+  // What the current node's live section carries: its live artifacts, its « is working… » line, its forms.
+  const renderTail = useCallback(
+    ({ action, since }: ThreadTail) =>
+      working && node ? (
+        <WorkingBar
+          name={nodeName}
+          action={action}
+          since={since ?? node.started_at}
+          pending={interrupting}
+          refusal={interruptRefusal}
+          onInterrupt={() => void interrupt()}
+        />
+      ) : null,
+    [working, node, nodeName, interrupting, interruptRefusal, interrupt],
+  );
+  const current = useMemo<SectionExtras>(
+    () => ({ anchor, renderTail, reply: injectedReply, onLast: setLast }),
+    [anchor, renderTail, injectedReply],
+  );
+  const extras = useCallback((section: ThreadSection) => (section.key === nodeKey ? current : undefined), [nodeKey, current]);
+
+  // The bottom of the thread, where « Back to … » goes: the last section.
+  const bottom = sections[sections.length - 1];
+  const liveName = useMemo(
+    () => (bottom ? { name: bottom.name, live: bottom.live } : null),
+    [bottom],
   );
 
   // An injected component may fill the Réponse box, never send it (CORE-469).
@@ -196,51 +263,21 @@ export default function ChatConversation({
 
   return (
     <InjectedActionsContext.Provider value={actions}>
-      <div className="chat-page__body">
-        <InjectedReplyContext.Provider value={injectedReply}>
-        <ConversationView
-          runId={run.run_id}
-          node={node}
-          iter={iter}
-          live={live}
-          onUnreadable={() => {}}
-          onOpenTerminal={openTerminal}
-          onLast={setLast}
-          injected
-          parallel={parallelRows}
-          sent={sent}
-          anchor={anchor}
-          renderTail={({ action, since }) =>
-            working && (
-              <WorkingBar
-                name={nodeName}
-                action={action}
-                since={since ?? node.started_at}
-                pending={interrupting}
-                refusal={interruptRefusal}
-                onInterrupt={() => void interrupt()}
-              />
-            )
-          }
-        />
-        </InjectedReplyContext.Provider>
-        {parallel.map((p) => {
-          const state = run.nodes[p.id];
-          return state ? <NodeFeedSource key={`${p.id}/${state.iter}`} runId={run.run_id} node={state} onItems={onFeedItems} /> : null;
-        })}
-      </div>
-      {showApprove && (
-        <ChatApprove
-          node={node}
-          selectedIter={iter}
-          runStatus={runStatus}
-          outputs={gestures.outputsIter === iter ? gestures.outputs : null}
-          refused={refused}
-          markVerdict={gestures.markVerdict}
-          releaseVerdict={gestures.releaseVerdict}
-          markComplete={gestures.markComplete}
-          release={gestures.releaseCompletion}
-        />
+      <ChatThread
+        run={run}
+        sections={sections}
+        showBrief={showBrief}
+        focus={focus}
+        liveRequest={liveRequest}
+        sent={sent}
+        liveName={liveName}
+        onScreen={onScreen}
+        onOpenTerminal={openTerminal}
+        extras={extras}
+        note={note}
+      />
+      {node && started && (
+        <NodeGestures key={nodeKey} run={run} node={node} nodeName={nodeName} onLive={onLive} />
       )}
       {recipient && recipientId && (
         <ReplyBox
@@ -252,14 +289,14 @@ export default function ChatConversation({
           awaiting={replyAwaited(recipient)}
           proposed={proposedAnswers(recipient)}
           prefill={prefill}
-          onSend={() => onSend(recipientId === nodeId)}
+          onSend={() => onSend(recipientId)}
           notice={
             needed && (
               <InputNeededLine
                 needed={needed}
                 name={recipients.find((r) => r.id === recipientId)?.name ?? recipientId}
                 onOpenTerminal={openTerminal}
-                onShowThread={recipientId === nodeId ? undefined : () => onSelectNode(recipientId)}
+                onShowThread={recipientId === nodeId || !onSelectNode ? undefined : () => onSelectNode(recipientId)}
               />
             )
           }

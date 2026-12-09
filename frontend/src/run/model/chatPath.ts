@@ -118,6 +118,11 @@ export function chatPathOf(
     seen.add(e.source.node);
     previous.push(pathNode(run, e.source.node));
   }
+  // Once the node ran, a source that never did is not what led to it: the source of a loop's back
+  // edge on the first lap, an untaken branch. A node not reached yet keeps them all (a join waits
+  // on each). « Ran » counts a skipped or stale node: it was reached.
+  const reached = !!run.nodes[nodeId] && run.nodes[nodeId].status !== "pending";
+  const shown = reached ? previous.filter((p) => p.status !== "pending") : previous;
   const out = edges.filter((e) => e.source.node === nodeId);
   const exits: PathExit[] = out.map((edge) => {
     const target = pathNode(run, edge.target.node);
@@ -132,7 +137,7 @@ export function chatPathOf(
       loop,
     };
   });
-  return { previous, exits };
+  return { previous: shown, exits };
 }
 
 /** The counter of the current node, shown in the head of the thread and on its Path card. */
@@ -141,19 +146,37 @@ export interface NodeCounter {
   title: string;
 }
 
+/** The last lap of the closed loop holding `current` (a finished Run's), `current/max`; `null` when none. */
+function closedLap(run: RunState, current: string, loops: readonly LoopRegion[]): string | null {
+  const ids = new Set(loops.filter((r) => r.members.includes(current)).map((r) => r.id));
+  const closed = Object.entries(run.loop_states ?? {}).find(([id, l]) => l.done && (ids.has(id) || ids.has(l.loop_node_id)));
+  return closed ? `${closed[1].current_iter}/${closed[1].max_iter}` : null;
+}
+
 /**
  * One counter for the node read, wherever it shows: the loop's lap (`2/5`, the
- * one its loop card carries) when its Path goes back in a loop, else its
+ * one its loop card carries) when the node runs in a loop (its Path goes back
+ * in one, or the pipeline's regions hold it, open or closed), else its
  * iteration out of the ones it ran (`2/3`); `null` on a first and only run.
+ * `iter`: an iteration of the node read in the thread (CORE-489), counted on
+ * the same denominator.
  */
-export function nodeCounter(run: RunState, nodeId: string, path: ChatPath): NodeCounter | null {
-  const loop = path.exits.find((x) => x.loop)?.loop;
+export function nodeCounter(
+  run: RunState,
+  nodeId: string,
+  path: ChatPath,
+  { iter, loops }: { iter?: number; loops?: readonly LoopRegion[] } = {},
+): NodeCounter | null {
+  const state = run.nodes[nodeId];
+  const past = iter !== undefined && state !== undefined && iter !== state.iter;
+  const loop = path.exits.find((x) => x.loop)?.loop ?? (loops ? (ownLap(run, nodeId, loops) ?? closedLap(run, nodeId, loops)) : null);
   if (loop) {
     const [lap, max] = loop.split("/");
-    return { label: loop, title: `Lap ${lap} of ${max} of the loop` };
+    const shown = past ? String(iter) : lap;
+    return { label: `${shown}/${max}`, title: `Lap ${shown} of ${max} of the loop` };
   }
-  const state = run.nodes[nodeId];
   const iterations = state?.iterations?.length ?? 0;
   if (!state || iterations <= 1) return null;
-  return { label: `${state.iter}/${iterations}`, title: `Iteration ${state.iter} of ${iterations}` };
+  const shown = past ? iter : state.iter;
+  return { label: `${shown}/${iterations}`, title: `Iteration ${shown} of ${iterations}` };
 }

@@ -7,6 +7,10 @@
 //! iter 1 keeps serving its iter-1 artifact to consumers at any lap — it is
 //! never dragged into a loop lap (#195/#199).
 //!
+//! The inspector's `/io` view of an iteration that already ended is the one
+//! departure: it reads the laps completed when that iteration started
+//! ([`resolved_iters_as_of`]), what it read then, not what completed since.
+//!
 //! [`resolve_consumer_inputs`] is the single edge-walk that turns a consumer's
 //! incoming edges into concrete Blackboard paths, with that iteration decision
 //! baked in. Every production resolution path projects over it — none walks the
@@ -144,6 +148,88 @@ pub fn resolved_repeated_iters(
             (e.source.node.clone(), iters)
         })
         .collect()
+}
+
+/// When the iteration `iter` of `node_id`, once it ended, read its inputs: when
+/// it started (its end when the projection lost its start). `None` while it
+/// runs, or when the projection says neither. The latest entry of the lap
+/// counts (a same-lap re-spawn re-poses it).
+fn iteration_read_at(
+    run_state: &RunState,
+    node_id: &str,
+    iter: i64,
+) -> Option<chrono::DateTime<chrono::Utc>> {
+    let lap = run_state
+        .nodes
+        .get(node_id)?
+        .iterations
+        .iter()
+        .rev()
+        .find(|i| i.iter == iter)?;
+    let ended = lap.completed_at.as_deref()?;
+    let at = lap.started_at.as_deref().unwrap_or(ended);
+    chrono::DateTime::parse_from_rfc3339(at)
+        .ok()
+        .map(|dt| dt.with_timezone(&chrono::Utc))
+}
+
+/// The completed iterations of `source` (asc) that had settled by `read_at`.
+/// An iteration whose end the projection does not record is kept.
+fn completed_iters_by(
+    run_state: &RunState,
+    source: &str,
+    read_at: chrono::DateTime<chrono::Utc>,
+) -> Vec<i64> {
+    let Some(node) = run_state.nodes.get(source) else {
+        return Vec::new();
+    };
+    let mut iters: Vec<i64> = node
+        .iterations
+        .iter()
+        .filter(|it| it.status.is_settled_complete())
+        .filter(|it| {
+            it.completed_at
+                .as_deref()
+                .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+                .is_none_or(|at| at.with_timezone(&chrono::Utc) <= read_at)
+        })
+        .map(|it| it.iter)
+        .collect();
+    iters.sort_unstable();
+    iters.dedup();
+    iters
+}
+
+/// [`resolved_source_iters`] and [`resolved_repeated_iters`] as the inspector
+/// shows an iteration of `node_id` that already ended (the Mode Chat's Files
+/// follow the section on screen, CORE-489): the sources' laps that had
+/// completed when that iteration started and read its inputs, not the ones
+/// completed since. A Reviewer's lap 1 read the Builder's lap 1, even once the
+/// Builder ran lap 2. An iteration still running, or with no recorded end,
+/// resolves as the latest; so does a source with no lap completed by then.
+pub fn resolved_iters_as_of(
+    pipeline: &PipelineDef,
+    run_state: &RunState,
+    node_id: &str,
+    consumer_iter: i64,
+) -> (HashMap<String, i64>, HashMap<String, Vec<i64>>) {
+    let mut single = resolved_source_iters(pipeline, run_state, node_id, consumer_iter);
+    let mut pooled = resolved_repeated_iters(pipeline, run_state, node_id);
+    let Some(read_at) = iteration_read_at(run_state, node_id, consumer_iter) else {
+        return (single, pooled);
+    };
+    for (source, iter) in single.iter_mut() {
+        if let Some(last) = completed_iters_by(run_state, source, read_at).last() {
+            *iter = *last;
+        }
+    }
+    for (source, iters) in pooled.iter_mut() {
+        let by = completed_iters_by(run_state, source, read_at);
+        if !by.is_empty() {
+            *iters = by;
+        }
+    }
+    (single, pooled)
 }
 
 /// One consumer input, fully resolved to concrete Blackboard path(s).
@@ -328,6 +414,77 @@ mod tests {
             s.nodes.insert(n.node_id.clone(), n);
         }
         s
+    }
+
+    fn lap(iter: i64, started_at: &str, completed_at: &str) -> IterationInfo {
+        IterationInfo {
+            iter,
+            status: NodeStatus::Completed,
+            started_at: Some(started_at.to_string()),
+            completed_at: Some(completed_at.to_string()),
+            interactive: false,
+            completion_released: false,
+            waited_ms: 0,
+            open_wait_since: None,
+        }
+    }
+
+    #[test]
+    fn an_ended_iteration_reads_the_source_laps_completed_by_its_end() {
+        // CORE-489: Builder → Reviewer in a loop of two laps. Reviewer's lap 1
+        // read Builder's lap 1; Builder's lap 2 came after, it is not lap 1's input.
+        use pdo_pipeline::domain::pipeline::{EdgeDef, EdgeEndpoint, EdgeSource, PipelineDef};
+        let edge = |repeated: bool| EdgeDef {
+            source: EdgeSource::single("builder", "build"),
+            target: EdgeEndpoint {
+                node: if repeated {
+                    "pool".into()
+                } else {
+                    "reviewer".into()
+                },
+                port: "build".into(),
+            },
+            repeated,
+            ..Default::default()
+        };
+        let pipeline = PipelineDef {
+            name: "loop".into(),
+            version: None,
+            variables: HashMap::new(),
+            nodes: vec![],
+            edges: vec![edge(false), edge(true)],
+            loops: vec![],
+            notes: Vec::new(),
+            prompt_required: true,
+            grid_size: None,
+            wait_for_started_nodes: false,
+        };
+        let mut builder = node_with_iterations("builder", &[]);
+        builder.iterations = vec![
+            lap(1, "2026-12-08T10:00:00Z", "2026-12-08T10:01:00Z"),
+            lap(2, "2026-12-08T10:02:30Z", "2026-12-08T10:03:00Z"),
+        ];
+        builder.iter = 2;
+        builder.status = NodeStatus::Completed;
+        let mut reviewer = node_with_iterations("reviewer", &[]);
+        // Reviewer's lap 1 started after Builder's lap 1 and ended once Builder's lap 2
+        // had started: it read lap 1. A lap completed while it ran is not what it read.
+        reviewer.iterations = vec![lap(1, "2026-12-08T10:01:30Z", "2026-12-08T10:04:00Z")];
+        let mut pool = node_with_iterations("pool", &[]);
+        pool.iterations = vec![lap(1, "2026-12-08T10:01:30Z", "2026-12-08T10:04:00Z")];
+        let mut live = node_with_iterations("reviewer", &[(2, NodeStatus::Running)]);
+        live.iterations
+            .insert(0, lap(1, "2026-12-08T10:01:30Z", "2026-12-08T10:02:00Z"));
+        let state = state_with(vec![builder.clone(), reviewer, pool]);
+
+        let (single, _) = resolved_iters_as_of(&pipeline, &state, "reviewer", 1);
+        assert_eq!(single.get("builder"), Some(&1));
+        let (_, pooled) = resolved_iters_as_of(&pipeline, &state, "pool", 1);
+        assert_eq!(pooled.get("builder"), Some(&vec![1]));
+        // The lap still running reads the latest.
+        let state = state_with(vec![builder, live]);
+        let (single, _) = resolved_iters_as_of(&pipeline, &state, "reviewer", 2);
+        assert_eq!(single.get("builder"), Some(&2));
     }
 
     #[test]

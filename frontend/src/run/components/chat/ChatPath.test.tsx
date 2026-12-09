@@ -173,3 +173,99 @@ describe("ChatPath", () => {
     expect(collapse).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the cards of the Path (CORE-489)", () => {
+  const cards = () => screen.getAllByTestId("node-card");
+  const currentCard = () => within(screen.getByTestId("chat-path-current")).getByTestId("node-card");
+
+  it("draws no ring around the current card", () => {
+    renderPath();
+    expect(currentCard()).not.toHaveAttribute("data-selected");
+  });
+
+  it("paints the current and the previous cards in the colour of their status", () => {
+    renderPath();
+    expect(currentCard()).toHaveAttribute("data-st", "running");
+    const previous = within(screen.getByTestId("chat-path-previous")).getByTestId("node-card");
+    expect(previous).toHaveAttribute("data-st", "done");
+  });
+
+  it("gives every card its node's icon, the canvas's own: an interactive agent's person", () => {
+    const interactive = {
+      ...run,
+      nodes: { ...run.nodes, test: st("test", "running", { iterations: [{ iter: 1, status: "running", interactive: true }] }) },
+    } as unknown as RunState;
+    render(<ChatPath run={interactive} nodeId="test" edges={edges} live />);
+    expect(within(currentCard()).getByRole("img", { name: "Interactive agent" })).toBeInTheDocument();
+    for (const card of cards().filter((c) => c.closest("[data-testid=chat-flow]")))
+      expect(card.querySelector(".cv-n__type")).not.toBeNull();
+  });
+
+  it("reads the current node as the canvas's meta grid: model, effort, duration, cost", () => {
+    renderPath();
+    const grid = screen.getByTestId("chat-path-meta");
+    expect(grid).toHaveClass("cv-n__grid");
+    expect([...grid.querySelectorAll(".cv-n__cell")].map((c) => c.getAttribute("title"))).toEqual([
+      "Model: sonnet-5.5",
+      "Effort: medium",
+      expect.stringMatching(/^Duration/),
+      "Cost",
+    ]);
+  });
+
+  it("says the current node is live, its state in a pill", () => {
+    render(<ChatPath run={run} nodeId="test" edges={edges} live />);
+    expect(screen.getByTestId("chat-path-current")).toHaveTextContent(/Current node\s*live/);
+    expect(screen.getByTestId("chat-path-state")).toHaveAttribute("data-st", "running");
+  });
+
+  it("follows the section on screen: « On screen » and its state, no Approve, « Live node » back", () => {
+    const onLive = vi.fn();
+    const slot = vi.fn();
+    render(
+      <ChatPath
+        run={run}
+        nodeId="impl"
+        edges={edges}
+        live={false}
+        onScreen
+        onLive={onLive}
+        approveSlot={slot}
+        slide={{ key: "impl/1", dir: "down" }}
+      />,
+    );
+    expect(screen.getByTestId("chat-path-current")).toHaveTextContent(/On screen\s*completed/);
+    expect(screen.getByTestId("chat-path-current")).toHaveTextContent("Node impl");
+    expect(screen.queryByTestId("chat-path-approve")).toBeNull();
+    expect(screen.getByTestId("chat-flow")).toHaveAttribute("data-slide", "down");
+    fireEvent.click(screen.getByTestId("chat-path-live"));
+    expect(onLive).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps « Live node » in a phone's drawer, which has no header", () => {
+    render(<ChatPath run={run} nodeId="impl" edges={edges} live={false} onScreen onLive={() => {}} titled={false} />);
+    expect(screen.getByTestId("chat-path-live")).toBeInTheDocument();
+  });
+
+  it("counts a past iteration on screen as itself, with its own status and Files", async () => {
+    const twice = {
+      ...run,
+      nodes: {
+        ...run.nodes,
+        test: st("test", "running", {
+          iter: 2,
+          iterations: [
+            { iter: 1, status: "completed", started_at: "2026-01-01T00:01:00Z", completed_at: "2026-01-01T00:02:00Z" },
+            { iter: 2, status: "running", started_at: "2026-01-01T00:03:00Z", completed_at: null },
+          ],
+        }),
+      },
+    } as unknown as RunState;
+    render(<ChatPath run={twice} nodeId="test" iter={1} edges={edges} live={false} onScreen />);
+    // In its loop: the lap read, out of the loop's laps, as the current card counts them.
+    expect(screen.getByTestId("chat-path-iter")).toHaveTextContent("1/5");
+    expect(screen.getByTestId("chat-path-state")).toHaveTextContent("completed");
+    await waitFor(() => expect(fetchNodeIO).toHaveBeenCalledWith("r1", "test", 1));
+  });
+});
+

@@ -140,6 +140,15 @@ describe("useFollowBottom", () => {
     expect(result.current.followingRef.current).toBe(false);
   });
 
+  it("reveal reads a line's place in CSS pixels under the app's zoom", () => {
+    const { el, result } = setup(1000, 300, 200);
+    Object.defineProperty(el, "currentCSSZoom", { configurable: true, value: 1.25 });
+    const line = document.createElement("article");
+    line.getBoundingClientRect = () => ({ top: 375 }) as DOMRect; // 300 CSS px under the pane's top: 600 in the thread
+    act(() => result.current.reveal(line));
+    expect(el.scrollTop).toBe(592);
+  });
+
   it("tells its caller each resize, after following it", () => {
     const el = pane(1000, 800, 200);
     const seen: number[] = [];

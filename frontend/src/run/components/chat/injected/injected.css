@@ -177,8 +177,9 @@
   .inj-arch__bar { display: flex; align-items: center; gap: var(--g-2); padding: var(--g-1) var(--pad-x); border-bottom: 1px solid var(--line); }
   .inj-arch__title { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text); }
   .inj-arch__tools { display: flex; gap: var(--g-1); margin-left: auto; }
-  .inj-arch__viewport { overflow: auto; flex: 1; min-height: 0; max-height: 28rem; overscroll-behavior: contain; }
-  .inj-arch[data-full] .inj-arch__viewport { max-height: none; }
+  /* In the thread, the wheel at the diagram's edge scrolls the thread on (CORE-489); enlarged, it stays in. */
+  .inj-arch__viewport { overflow: auto; flex: 1; min-height: 0; max-height: 28rem; overscroll-behavior: auto; }
+  .inj-arch[data-full] .inj-arch__viewport { max-height: none; overscroll-behavior: contain; }
   .inj-arch__sizer { position: relative; }
   .inj-arch[data-full] .inj-arch__viewport { display: flex; }
   .inj-arch[data-full] .inj-arch__sizer { flex: none; margin: auto; }

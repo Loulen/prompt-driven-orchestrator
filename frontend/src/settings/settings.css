@@ -1180,6 +1180,25 @@
     white-space: pre-wrap;
     background: color-mix(in oklab, var(--color-paper) 82%, black);
   }
+  /* The Chat mode block's sample section (CORE-489): its separator, then its rows. */
+  .chat-preview {
+    padding: var(--g-2) var(--g-3) var(--g-3);
+  }
+  .chat-preview .chat-node__sep {
+    position: static;
+    margin: 0;
+    padding: 0 0 var(--g-2);
+    border-top: 0;
+    background: none;
+  }
+  .chat-preview .ri-cv__list {
+    padding: var(--g-2) 0 0;
+  }
+  .chat-preview .ri-cv__msg[data-from="agent"] {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pop);
+    background: var(--surface-2);
+  }
   /* Point to see: the pointed element ringed, a hidden one back as a ghost. */
   .set-preview [data-pointed] {
     border-radius: var(--radius-ui);

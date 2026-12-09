@@ -6,6 +6,7 @@ import { useEditStore } from "../pipeline/store/editStore";
 import { selectedRunOf, type Selection } from "./selection";
 import { writeNodeAddress } from "./useSelectionAddress";
 import { chatNodeOf } from "../run/model/chatNode";
+import { chosenNode, useLandedNode } from "../run/store/landedNode";
 
 /**
  * The Mode Chat in the shell (CONTEXT.md « Mode Chat », CORE-461): shown when
@@ -32,13 +33,16 @@ export function useChatShell({
   const setSelection = useEditStore((s) => s.setSelection);
   const editTab = useEditStore((s) => s.openTabs.find((t) => t.id === s.activeTabId));
   const runOfSelection = selectedRunOf(selected);
+  const landed = useLandedNode((s) => s.landed);
+  // A node the Run landed on by itself is no node named: the head follows the live node (CORE-489).
+  const selectedNodeId = chosenNode(runOfSelection, nodeSelection.kind === "node" ? (nodeSelection.id ?? null) : null, landed);
   const shown = mode === "chat" && runOfSelection != null && !pageShown;
   return {
     shown,
     page: (runsPane: ReactNode, runsRail?: ReactNode) => (
       <ChatModePage
         run={selectedRun?.run_id === runOfSelection ? selectedRun : null}
-        selectedNodeId={nodeSelection.kind === "node" ? (nodeSelection.id ?? null) : null}
+        selectedNodeId={selectedNodeId}
         runsPane={runsPane}
         runsRail={runsRail}
         hotkeys={!surfaceOpen}
@@ -48,7 +52,8 @@ export function useChatShell({
         onSelectNode={(id) => {
           // The node read names itself in the address: « Back » goes back to the one before (CORE-482).
           const run = selectedRun?.run_id === runOfSelection ? selectedRun : null;
-          if (run) writeNodeAddress(run.run_id, chatNodeOf(run, nodeSelection.kind === "node" ? (nodeSelection.id ?? null) : null), id);
+          if (run) writeNodeAddress(run.run_id, chatNodeOf(run, selectedNodeId), id);
+          if (run) useLandedNode.getState().forget(run.run_id);
           setSelection({ kind: "node", id });
         }}
       />

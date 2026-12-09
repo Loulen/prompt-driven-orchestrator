@@ -200,6 +200,72 @@ pub(crate) fn validate_region_cost_caps(pipeline: &PipelineDef) -> Result<(), Pa
     Ok(())
 }
 
+/// The operators a `when:` predicate knows (the run evaluates these, nothing else).
+pub const CONDITION_OPERATORS: &[&str] = &["eq", "neq", "lt", "lte", "gt", "gte", "in", "not_in"];
+
+/// What in a `when:` clause the run cannot evaluate, so the condition is never met:
+/// an unknown operator (`equals` for `eq`), a field compared to a bare value
+/// instead of `{ op: value }`. Warnings while edited, like a dangling reference:
+/// the edge is kept, but a Run would never take it, silently.
+pub fn unknown_condition_operators(pipeline: &PipelineDef) -> Vec<String> {
+    fn walk(when: &serde_yaml::Value, at: &str, out: &mut Vec<String>) {
+        let Some(map) = when.as_mapping() else {
+            out.push(format!(
+                "{at}: condition is not a mapping of fields; it is never met"
+            ));
+            return;
+        };
+        for (key, predicate) in map {
+            let Some(field) = key.as_str() else { continue };
+            if field == "any" {
+                match predicate.as_sequence() {
+                    Some(clauses) => clauses.iter().for_each(|c| walk(c, at, out)),
+                    None => out.push(format!(
+                        "{at}: 'any' takes a list of conditions; it is never met"
+                    )),
+                }
+                continue;
+            }
+            let Some(ops) = predicate.as_mapping() else {
+                out.push(format!(
+                    "{at}: field '{field}' needs an operator, e.g. {{ eq: ... }}; the condition is never met"
+                ));
+                continue;
+            };
+            for op in ops.keys().filter_map(|k| k.as_str()) {
+                if !CONDITION_OPERATORS.contains(&op) {
+                    out.push(format!(
+                        "{at}: unknown operator '{op}' on field '{field}' (known: {}); the condition is never met",
+                        CONDITION_OPERATORS.join(", ")
+                    ));
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for edge in &pipeline.edges {
+        if let Some(when) = &edge.when {
+            walk(when, &edge_label(edge), &mut out);
+        }
+    }
+    for node in pipeline
+        .nodes
+        .iter()
+        .filter(|n| n.node_type == NodeType::Switch)
+    {
+        for port in &node.outputs {
+            if let Some(when) = &port.when {
+                walk(
+                    when,
+                    &format!("switch '{}' output '{}'", node.id, port.name),
+                    &mut out,
+                );
+            }
+        }
+    }
+    out
+}
+
 pub(crate) fn validate_switch_when_clauses(pipeline: &PipelineDef) -> Result<(), ParseError> {
     let variable_names: HashSet<&str> = pipeline.variables.keys().map(|k| k.as_str()).collect();
 

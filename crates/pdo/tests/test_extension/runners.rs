@@ -26,6 +26,11 @@
 //!   `Host::runner_lost`.
 //! - **`runner_name`**: [`RUNNER_NAME`] for [`RUNNER`], the id otherwise.
 //! - **`forget`**: recorded ([`Runners::forgotten`]).
+//! - **A Run set aside** (ADR-0133): [`Runners::set_aside`] (or `POST
+//!   /ext/test/runners/set-aside {"run_id", "turn_delay_ms"?}`) asks it
+//!   through `Host::set_aside_run`; its Reprise goes to the Runner it left,
+//!   or to [`RunnerSetup::resume_to`]. `{"answer": "embedded"}` places the
+//!   next Runs on the embedded Runner.
 //! - With [`RunnerSetup::writer_task`], the daemon's end of the link writes
 //!   from a task of the daemon's tokio runtime, fed by a channel: its `send`
 //!   only wakes that task.
@@ -49,7 +54,7 @@ use pdo::extension_api::axum::routing::{get, post, put};
 use pdo::extension_api::axum::{Json, Router};
 use pdo::extension_api::{
     Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, Host, LinkDown,
-    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider,
+    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal, SetAsideRequest,
 };
 
 use super::{Refusal, TestExtension};
@@ -75,6 +80,9 @@ pub struct RunnerSetup {
     pub tmux_cmd: Option<String>,
     /// Where a relaunch after a loss goes: `None` for the embedded Runner.
     pub relaunch_to: Option<String>,
+    /// Where the Reprise of a Run set aside goes: `None` for the Runner it
+    /// left.
+    pub resume_to: Option<String>,
     /// How long an agent's `pdo complete` waits for the daemon on the Runner.
     pub completion_wait_ms: u64,
     /// The daemon's end writes from a tokio task its `send` wakes.
@@ -94,6 +102,7 @@ impl RunnerSetup {
             home: dir.join("runner-home"),
             tmux_cmd: None,
             relaunch_to: None,
+            resume_to: None,
             completion_wait_ms: 120_000,
             writer_task: false,
             env: Vec::new(),
@@ -113,6 +122,8 @@ pub enum Answer {
     Wait,
     /// Nobody can carry the Run: it is refused with this refusal.
     Refuse(AssignmentRefusal),
+    /// The embedded Runner carries it, enabled or not.
+    Embedded,
 }
 
 impl Answer {
@@ -121,6 +132,7 @@ impl Answer {
     pub fn named(name: &str, reason: Option<&str>, remedy: Option<&str>) -> Self {
         match name {
             "wait" => Answer::Wait,
+            "embedded" => Answer::Embedded,
             "refuse" => {
                 let refusal = AssignmentRefusal::new(
                     REFUSAL_CODE,
@@ -232,6 +244,18 @@ impl Runners {
         Some(Arc::new(Provider(self.clone())))
     }
 
+    /// Ask the core to set `run_id` aside (`Host::set_aside_run`), a node
+    /// at work given `turn_delay` to end its turn.
+    pub async fn set_aside(
+        &self,
+        run_id: &str,
+        turn_delay: Option<Duration>,
+    ) -> Result<(), SetAsideRefusal> {
+        let host = self.host.lock().unwrap().clone().expect("the core's Host");
+        let request = SetAsideRequest::new(run_id).with_turn_delay(turn_delay);
+        host.set_aside_run(request).await
+    }
+
     /// Kill every Runner this provider started.
     pub fn stop_all(&self) {
         for spawned in self.spawned.lock().unwrap().values() {
@@ -249,10 +273,18 @@ impl RunnerProvider for Provider {
             Answer::Runner => {}
             Answer::Wait => return Assignment::Wait,
             Answer::Refuse(refusal) => return Assignment::Refused(refusal),
+            Answer::Embedded => return Assignment::Embedded,
         }
         let setup = self.0.setup.lock().unwrap().clone();
         match setup {
             None => Assignment::Embedded,
+            Some(setup) if request.previous_runner.is_some() => Assignment::Runner(
+                setup
+                    .resume_to
+                    .map(RunnerId::new)
+                    .or_else(|| request.previous_runner.clone())
+                    .expect("a previous Runner"),
+            ),
             Some(setup) if request.relaunch_of.is_some() => match setup.relaunch_to {
                 Some(runner) => Assignment::Runner(RunnerId::new(runner)),
                 None => Assignment::Embedded,
@@ -464,7 +496,26 @@ pub(super) fn routes(runners: Runners) -> Router {
     let signal = runners.clone();
     let journal = runners.clone();
     let clones = runners.clone();
+    let aside = runners.clone();
     Router::new()
+        .route(
+            "/runners/set-aside",
+            post(move |Json(body): Json<serde_json::Value>| {
+                let aside = aside.clone();
+                async move {
+                    let run_id = body["run_id"].as_str().unwrap_or_default().to_string();
+                    let delay = body["turn_delay_ms"].as_u64().map(Duration::from_millis);
+                    Json(match aside.set_aside(&run_id, delay).await {
+                        Ok(()) => serde_json::json!({ "ok": true }),
+                        Err(refusal) => serde_json::json!({
+                            "error": refusal.code,
+                            "message": refusal.reason,
+                            "node_id": refusal.node_id,
+                        }),
+                    })
+                }
+            }),
+        )
         .route(
             "/runners/clone",
             put(move |Json(body): Json<serde_json::Value>| {
@@ -491,6 +542,7 @@ pub(super) fn routes(runners: Runners) -> Router {
                             "waiting": r.waiting,
                             "sandboxed": r.sandboxed,
                             "relaunch_of": r.relaunch_of.map(|id| id.0),
+                            "previous_runner": r.previous_runner.map(|id| id.0),
                         })
                     })
                     .collect();

@@ -37,6 +37,26 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   a daemon of revision 1 keeps working without the Point de reprise.
 - Harnesses: the resume templates of `claude` and `pi` gain a `{prompt}` hole, empty on every
   resume but one on another Runner.
+- Provided Runners: a Run whose nodes all wait for you can be **set aside**: its sessions stop and
+  its place on the Runner is given back, its work in progress pushed as a Point de reprise and its
+  conversations completed in the daemon's mirror. Its nodes still wait for you, marked "set aside"
+  (a moon) on the canvas, in the Runs list and in the node's header; the node opens on its
+  Conversation, its terminal shows the last screen read-only with a Resume button. An answer, Resume
+  or a message to its Pipeline Manager resumes it, on the Runner it left or on another one, each
+  session told it changed machine and handed the answer; with every Runner full it waits ahead of
+  the new Runs ("Waiting for a Runner to resume · 1st in line"), the answer kept. A restart of the
+  daemon reads it back set aside. Refused with why: a node at work, a conversation the mirror lacks,
+  a node that cannot resume its session, a Run sandboxed or on the embedded Runner.
+- `POST /runs/{run_id}/set-aside {"turn_delay_secs"?}` and `pdo run set-aside <run> [--turn-delay
+  <secs>]` set a Run aside (verb `set_aside`); `resume_run` and `pdo run resume` resume a Run set
+  aside. The Run gains `set_aside` and `last_resume`, a node `set_aside`, the reply's answer
+  `set_aside`; new events `run_set_aside`, `run_resume_asked`, `run_resume_waits`, `run_resuming`,
+  `run_resume_refused`, `run_resume_done`.
+- Extension API (minor, compatible): `Host::set_aside_run(SetAsideRequest)` sets a Run aside, with
+  an optional delay for a node at work to end its turn, or answers a `SetAsideRefusal` with a
+  stable code; `AssignmentRequest::previous_runner` names the Runner a Reprise comes from;
+  `RunnerProvider::forget` is also called when a Run is set aside. See
+  `docs/reference/extension-api.md`, "A Run set aside".
 
 ## 2.125.1
 

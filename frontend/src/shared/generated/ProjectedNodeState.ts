@@ -115,4 +115,10 @@ delivery?: NodeDelivery,
  * ([`crate::domain::child_awaiting`]). Present only while `status == AwaitingUser`;
  * cleared by `NodeResumed`, `NodeCompletionReleased` and every re-spawn.
  */
-awaiting?: AwaitingInfo, };
+awaiting?: AwaitingInfo, 
+/**
+ * ADR-0133: the node waits **mis de côté**: still `AwaitingUser`, its
+ * session stopped with its Run's place, until the Reprise brings it
+ * back. Absent (`false`) on any other node.
+ */
+set_aside?: boolean, };

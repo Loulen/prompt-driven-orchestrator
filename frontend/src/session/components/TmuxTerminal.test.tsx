@@ -984,6 +984,35 @@ describe("TmuxTerminal", () => {
       expect(screen.queryByTestId("term-detach")).toBeNull();
     });
 
+    // ADR-0133: a node set aside still reads `awaiting_user`, its session stopped all the same.
+    it("reads the last screen of a node set aside, says why, and puts its footer under it", async () => {
+      frozenPane("❯ ");
+      render(
+        <TmuxTerminal
+          session="pdo-run-1-cop-iter-1"
+          status="awaiting_user"
+          paneSource={paneSource}
+          held={{ as: "set aside", footer: <div data-testid="held-foot">Read-only</div> }}
+        />,
+      );
+      expect(await screen.findByText("snapshot · set aside")).toBeInTheDocument();
+      expect(fetchPaneMock).toHaveBeenCalledWith("run-1", "cop", 1);
+      expect(wsInstances).toHaveLength(0);
+      expect(screen.getByTestId("held-foot")).toBeInTheDocument();
+      expect(screen.queryByTestId("term-detach")).toBeNull();
+    });
+
+    it("attaches again once the node set aside is resumed", async () => {
+      frozenPane("❯ ");
+      const { rerender } = render(
+        <TmuxTerminal session="pdo-run-1-cop-iter-1" status="awaiting_user" paneSource={paneSource} held={{ as: "set aside" }} />,
+      );
+      expect(await screen.findByText("snapshot · set aside")).toBeInTheDocument();
+      rerender(<TmuxTerminal session="pdo-run-1-cop-iter-1" status="awaiting_user" paneSource={paneSource} held={null} />);
+      await waitFor(() => expect(wsInstances).toHaveLength(1));
+      expect(screen.queryByText("snapshot · set aside")).toBeNull();
+    });
+
     it("says so plainly when no pane was kept", async () => {
       fetchPaneMock.mockResolvedValue({
         content: "Session no longer available",

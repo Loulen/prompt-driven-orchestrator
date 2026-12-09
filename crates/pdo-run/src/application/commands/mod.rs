@@ -33,6 +33,7 @@ mod skip;
 
 pub use parse::RunCommandRequest;
 use parse::*;
+pub(crate) use recover::conversation_on_disk;
 use reeval::*;
 use reeval_pass::*;
 

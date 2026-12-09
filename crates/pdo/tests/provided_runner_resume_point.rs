@@ -154,14 +154,20 @@ pub(crate) async fn holds_a_conversation(f: &Fixture, run_id: &str, clone: &Path
     .await;
 }
 
-/// `w`, told to ask (`ASK` in `clone`), waits; its Point de reprise pushed.
+/// `w`, told to ask (`ASK` in `clone`), waits; the Point de reprise of
+/// that wait pushed (a newer one than any pushed before: a wait on its
+/// harness's dialog at start pushed one already).
 pub(crate) async fn asks_with_its_resume_point(f: &Fixture, run_id: &str, clone: &Path) {
+    let before = hidden_ref(&f.daemon, run_id);
     std::fs::write(clone.join("ASK"), "").unwrap();
     wait_node(&f.daemon, run_id, "w", "awaiting_user").await;
     until(
-        "the Point de reprise on the remote",
+        "the Point de reprise of its wait on the remote",
         Duration::from_secs(20),
-        || hidden_ref(&f.daemon, run_id).is_some(),
+        || {
+            let now = hidden_ref(&f.daemon, run_id);
+            now.is_some() && now != before
+        },
     )
     .await;
 }

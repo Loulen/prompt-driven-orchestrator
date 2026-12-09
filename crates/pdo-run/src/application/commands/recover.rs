@@ -101,7 +101,7 @@ pub(super) fn recover_response(
 }
 
 /// What the harness's store says about the conversation a re-attach would resume.
-pub(super) fn conversation_on_disk(
+pub(crate) fn conversation_on_disk(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,

@@ -132,8 +132,9 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   the whole `Host` trait over it, so the methods that return futures, the reads and
   `live_artifact`'s bytes (base64 on the wire) answer what a compiled extension's Host does.
   Called while the daemon stops or the extension is removed, a method fails cleanly: `authorize`
-  refuses, the futures answer `503`, the reads answer nothing. `runner_lost` and
-  `runner_place_freed` are not carried: a Runner is provided by a compiled extension only.
+  refuses, the futures answer `503`, the reads answer nothing. `runner_lost`,
+  `runner_place_freed` and `set_aside_run` are not carried: a Runner is provided by a compiled
+  extension only (`set_aside_run` answers the refusal `set_aside_failed` there).
 
 ### The Sources par défaut of a Distribution
 
@@ -1294,7 +1295,8 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   - `forget(run_id)` (default: nothing): the core dropped the Affectation it got for `run_id`,
     because the creation of the Run (or its relaunch on a new Runner) failed after it (a clone
     the Runner refused, for instance), or because it did not keep the Runner you named (a
-    sandboxed Run, a repository without `origin`). Free what you reserved for the Run (its place on the
+    sandboxed Run, a repository without `origin`), or because the Run was
+    [set aside](#a-run-set-aside-adr-0133). Free what you reserved for the Run (its place on the
     Runner). Never called after an `Embedded` answer, at most once per Affectation; a provider that does not
     implement it compiles and works as before.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
@@ -1446,6 +1448,55 @@ of them can carry a Run. A provider that never gives them behaves as before; one
 - A sandboxed Run stays on the embedded Runner whatever the answer, as before. On a relaunch
   after a loss (`relaunch_of` set), `Wait` and `Refused` refuse the relaunch with why; the node
   stays interrupted and can be relaunched again later.
+
+### A Run set aside (ADR-0133)
+
+A Run whose nodes all wait for a person holds its place on a Runner for nothing. **Setting it
+aside** gives that place back: the core pushes the Point de reprise of each node that waits,
+checks that the daemon's mirror holds its conversation, stops its sessions (its nodes' and its
+Pipeline Manager's), then tells you to `forget` the Run and asks the waiting Runs again (as
+`runner_place_freed` does). Its nodes still wait for a person, marked set aside (`set_aside: true`
+on the node, `set_aside: {since, runner, runner_name, phase, …}` on the Run in `GET /runs` and
+`GET /runs/{id}`, and on `/ws`); its status, its alerts and the Inbox do not change. A restart of
+the daemon reads it back as it was.
+
+- **`Host::set_aside_run(SetAsideRequest) -> SettingAside`**: set the Run aside. A future, `Ok(())`
+  once it is, or `Err(SetAsideRefusal { code, reason, node_id })`, the Run left as it was on its
+  Runner. `SetAsideRequest::new(run_id).with_turn_delay(Some(delay))` grants a node at work
+  `delay` to end its turn (at most `SET_ASIDE_MAX_TURN_DELAY`, 30 minutes): the core waits for
+  it, then refuses if it did not. The core never sets
+  a Run aside by itself; a person does it too (`POST /runs/{run_id}/set-aside {"turn_delay_secs"?}`,
+  `pdo run set-aside <run> [--turn-delay <secs>]`, verb `set_aside` on the Run). A host that does
+  not implement it (the default) refuses with `set_aside_failed`. The refusal codes, stable:
+
+  | `code` | why |
+  | --- | --- |
+  | `run_not_found` | no such Run (`404` on the route) |
+  | `already_set_aside` | the Run is set aside already |
+  | `not_live` | the Run is neither running nor awaiting a person |
+  | `sandboxed` | a sandboxed Run stays on the embedded Runner |
+  | `embedded_runner` | the Run is on the embedded Runner: no place to give back |
+  | `node_cannot_resume` | a live node cannot resume its conversation: a `script` node, or a harness that does not resume a session by its identity (`node_id` names it) |
+  | `conversation_missing` | the daemon's mirror lacks the conversation of a node (`node_id`) |
+  | `node_working` | a node is at work, waits for a session slot, was answered meanwhile, or the Run is between two nodes, and no delay was granted |
+  | `turn_not_ended` | a node at work did not end its turn within the delay |
+  | `set_aside_failed` | the Point de reprise was not pushed, or the host sets nothing aside |
+
+- **Its Reprise.** An answer to one of its nodes (the Réponse, `Host::write_to_node`), Resume
+  (`resume_run`, `pdo run resume <run>`) or a message to its Pipeline Manager asks for it. The
+  core asks for its Affectation again with `AssignmentRequest::previous_runner` set to the Runner
+  it left: answer that Runner to keep it there, another one to move it, `Wait` to make it wait.
+  A Run that waits to resume goes **ahead of the new Runs**: each walk of the queue
+  (`runner_place_freed`) asks for the Runs that wait to resume first, in the order their Reprise
+  was asked, then the others. On a Runner, the Run takes its Point de reprise and each
+  conversation back there, and each session resumes by its identity, told that it changed
+  machine; the answer is kept until then and delivered in that first message, which lifts the
+  node's wait (a session back without an answer waits again). An answer that comes while the
+  sessions are brought back waits for them, then reaches the live session. Its Pipeline Manager
+  resumes only when someone writes to it or starts it, which resumes the Run first (`409` while
+  the Run waits for a Runner). Nothing else launches in a Run set aside. A Run that ends is no
+  longer set aside. `Embedded` or `Refused` refuses the Reprise:
+  the Run stays set aside, `set_aside.refusal` says why.
 
 ## The credentials of a git operation of the daemon
 

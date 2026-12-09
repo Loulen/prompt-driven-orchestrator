@@ -26,6 +26,7 @@ mod regions;
 mod routes;
 mod run_events;
 mod run_started;
+mod set_aside;
 mod support;
 
 pub use finalize::is_stalled;
@@ -70,7 +71,16 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::RunArchived
             | EventKind::RunInterrupted
             | EventKind::SandboxPrepStarted
-            | EventKind::SandboxPrepReady => apply_run_event(&mut state, event),
+            | EventKind::SandboxPrepReady => {
+                apply_run_event(&mut state, event);
+                set_aside::end_with_run(&mut state);
+            }
+            EventKind::RunSetAside
+            | EventKind::RunResumeAsked
+            | EventKind::RunResumeWaits
+            | EventKind::RunResuming
+            | EventKind::RunResumeRefused
+            | EventKind::RunResumeDone => set_aside::apply(&mut state, event),
 
             EventKind::NodeWaiting
             | EventKind::NodeStarted
@@ -85,7 +95,10 @@ pub fn project(events: &[Event]) -> Option<RunState> {
             | EventKind::NodeStopped
             | EventKind::NodeStale
             | EventKind::NodeInvalidated
-            | EventKind::FrontmatterRetryPending => apply_node_event(&mut state, event),
+            | EventKind::FrontmatterRetryPending => {
+                apply_node_event(&mut state, event);
+                set_aside::settle(&mut state, event);
+            }
 
             EventKind::MergeConflictDetected
             | EventKind::MergeResolvedInNodeFavour
@@ -713,6 +726,7 @@ mod tests {
             missing_outputs: vec![],
             delivery: None,
             awaiting: None,
+            set_aside: false,
         };
         assert!(
             serde_json::to_value(&bare)
@@ -4193,6 +4207,7 @@ mod tests {
             missing_outputs: Vec::new(),
             delivery: None,
             awaiting: None,
+            set_aside: false,
         }
     }
 

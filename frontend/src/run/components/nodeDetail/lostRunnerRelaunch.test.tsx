@@ -25,6 +25,7 @@ function renderBoth(node: NodeState) {
         restartIteration={vi.fn()}
         retry={vi.fn()}
         refused={{}}
+        runId="r1"
       />
       <NodeControls node={node} stop={vi.fn()} restartIteration={vi.fn()} start={vi.fn()} retry={vi.fn()} refused={{}} />
     </>,

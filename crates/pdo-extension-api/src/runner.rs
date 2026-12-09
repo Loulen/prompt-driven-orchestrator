@@ -94,6 +94,11 @@ pub struct AssignmentRequest {
     /// The Runner the Run was on, when the request is a relaunch after that
     /// Runner was lost.
     pub relaunch_of: Option<RunnerId>,
+    /// The Runner the Run was on before it was set aside, when the request
+    /// is its **Reprise** (ADR-0133): a provider may prefer it when it has a
+    /// place. A Reprise that waits ([`Assignment::Wait`]) is asked again
+    /// ahead of the new Runs.
+    pub previous_runner: Option<RunnerId>,
     /// Whether the Run already waits for a place (API 0.46): the core asks
     /// again after [`Host::runner_place_freed`](crate::Host::runner_place_freed)
     /// or a restart of the daemon.
@@ -134,6 +139,7 @@ impl AssignmentRequest {
             actor: None,
             sandboxed: false,
             relaunch_of: None,
+            previous_runner: None,
             waiting: false,
             harness: None,
             harnesses: Vec::new(),
@@ -159,6 +165,12 @@ impl AssignmentRequest {
 
     pub fn relaunching(mut self, lost: Option<RunnerId>) -> Self {
         self.relaunch_of = lost;
+        self
+    }
+
+    /// The Reprise of a Run set aside from `previous` ([`Self::previous_runner`]).
+    pub fn resuming(mut self, previous: Option<RunnerId>) -> Self {
+        self.previous_runner = previous;
         self
     }
 
@@ -293,8 +305,9 @@ pub trait FrameSink: Send + Sync {
 pub trait RunnerProvider: Send + Sync {
     /// Where the Run of `request` runs. Called once when a Run is created
     /// (after its target and sandbox are frozen, before anything of it is
-    /// executed), once per relaunch after its Runner was lost, and again for
-    /// a Run that waits ([`AssignmentRequest::waiting`]) each time the core
+    /// executed), once per relaunch after its Runner was lost, once per
+    /// Reprise of a Run set aside ([`AssignmentRequest::previous_runner`]),
+    /// and again for a Run that waits ([`AssignmentRequest::waiting`]) each time the core
     /// walks the waiting Runs. Keep it quick: it is on the creation's path.
     /// A panic is [`Assignment::Embedded`].
     fn assign(&self, request: &AssignmentRequest) -> Assignment;
@@ -320,9 +333,12 @@ pub trait RunnerProvider: Send + Sync {
     /// [`assign`](Self::assign): the creation of the Run (or its relaunch on
     /// a new Runner) failed after it, or the core did not keep the Runner
     /// named (a sandboxed Run, a repository it cannot host, a Runner it
-    /// cannot reach), and nothing of the Run runs on that Runner. Free what the provider reserved for it (a place on
-    /// the Runner). Called at most once per Affectation, never for an
-    /// [`Assignment::Embedded`] answer. Nothing by default.
+    /// cannot reach), and nothing of the Run runs on that Runner; or the Run
+    /// was set aside (ADR-0133): its sessions stopped, it gives its place
+    /// back until its Reprise asks [`assign`](Self::assign) again. Free what
+    /// the provider reserved for it (a place on the Runner). Called at most
+    /// once per Affectation, never for an [`Assignment::Embedded`] answer.
+    /// Nothing by default.
     fn forget(&self, _run_id: &str) {}
 }
 

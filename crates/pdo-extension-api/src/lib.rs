@@ -84,6 +84,7 @@ mod run_history;
 mod run_view;
 mod runner;
 mod session;
+mod set_aside;
 mod skill;
 mod ui;
 
@@ -153,6 +154,12 @@ pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
     SESSION_STARTED, SESSION_TAKEN_OVER,
 };
+pub use set_aside::{
+    SetAsideRefusal, SetAsideRequest, SettingAside, SET_ASIDE_ALREADY, SET_ASIDE_CANNOT_RESUME,
+    SET_ASIDE_EMBEDDED, SET_ASIDE_FAILED, SET_ASIDE_MAX_TURN_DELAY, SET_ASIDE_NODE_WORKING,
+    SET_ASIDE_NOT_LIVE, SET_ASIDE_NO_CONVERSATION, SET_ASIDE_RUN_NOT_FOUND, SET_ASIDE_SANDBOXED,
+    SET_ASIDE_TURN_NOT_ENDED,
+};
 pub use skill::{ExtensionSkill, SkillFile};
 pub use ui::{
     CommandOperation, CompletionRender, ContextKey, HostedLocation, PageCounter, Slot, UiCommand,
@@ -214,5 +221,7 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// of a Run, on the wire; 0.51 only added `AssignmentRequest::harness_nodes`,
 /// `PipelineNode`, `Host::pipeline_harnesses` and the types of its query and
 /// answer; 0.53 only added `NodeModel`, `AssignmentRequest::node_models` and
-/// `PipelineHarnesses::node_models`).
+/// `PipelineHarnesses::node_models`; since 0.53, unversioned yet, the Mise
+/// de côté of a Run, ADR-0133, only added `Host::set_aside_run`, `SetAsideRequest`, `SetAsideRefusal`,
+/// `SettingAside`, its refusal codes and `AssignmentRequest::previous_runner`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

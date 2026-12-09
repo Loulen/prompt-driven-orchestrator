@@ -213,6 +213,20 @@
   color: var(--text-3);
   white-space: nowrap;
 }
+/* ADR-0133: under the last screen of a node set aside, why it is read only, and Resume. */
+.ri-term-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--g-3);
+  padding: var(--g-2) var(--g-1) var(--g-2) var(--pad-x);
+  background: color-mix(in oklab, var(--color-paper) 92%, black);
+  border-top: 1px solid color-mix(in oklch, var(--text) 12%, transparent);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.ri-term-foot > svg { flex: none; color: var(--text-3); }
+.ri-term-foot__text { flex: 1; min-width: 0; }
 /* #867, #870: who drives the session, a chip with a ruby accent (P2). */
 .ri-term-bar__role {
   flex: none;

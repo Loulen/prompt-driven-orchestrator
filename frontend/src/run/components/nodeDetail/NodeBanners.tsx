@@ -5,6 +5,8 @@ import NodeBanner from "./NodeBanner";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { NodeStatus } from "../../../shared/generated/NodeStatus";
 import AwaitingBanner from "./AwaitingBanner";
+import SetAsideBanner from "./SetAsideBanner";
+import type { SetAside } from "../../../shared/generated/SetAside";
 import {
   abnormalSessionEnd,
   callFailureTitle,
@@ -162,6 +164,8 @@ export default function NodeBanners({
   restartIteration,
   retry,
   refused,
+  runId,
+  setAside = null,
 }: {
   node: NodeState;
   isArchived?: boolean;
@@ -184,7 +188,13 @@ export default function NodeBanners({
   retry: () => void;
   /** CORE-205: the gestures on this node the caller may not make, and why; they stay, greyed. */
   refused: NodeGestureRefusals;
+  runId: string;
+  /** ADR-0133: the Run is set aside; its banner shows on a node it set aside. */
+  setAside?: SetAside | null;
 }) {
+  const shownAside = !isArchived && node.set_aside === true && selectedIter === node.iter ? setAside : null;
+  // While its Reprise is under way or waits for a Runner, that banner says what comes next.
+  const asideHidesWait = shownAside != null && shownAside.phase !== "set_aside";
   // A failed node is retried from its banner too.
   const failedActions = !isArchived && (
     <Button size="sm" icon={RotateCcw} data-testid="failed-retry-btn" disabledReason={refused.retry} onClick={retry}>
@@ -200,7 +210,8 @@ export default function NodeBanners({
           iteration is trusted through `node.awaiting` as well, so the banner
           cannot vanish when the two disagree. */}
       {(selectedIterStatus === "awaiting_user" || nodeAwaitsOnLatestIter) &&
-        !completionReleased && (
+        !completionReleased &&
+        !asideHidesWait && (
         <AwaitingBanner
           awaiting={selectedIter === node.iter ? node.awaiting : null}
           terminalLive={terminalLive ?? true}
@@ -212,6 +223,7 @@ export default function NodeBanners({
           failedChildId={failedChildId}
         />
       )}
+      {shownAside && <SetAsideBanner runId={runId} setAside={shownAside} />}
 
       {/* Stale banner — HISTORICAL RUNS ONLY since #469 (ADR-0032 §1).
           Nothing in the daemon marks a live node `stale` any more: the idle

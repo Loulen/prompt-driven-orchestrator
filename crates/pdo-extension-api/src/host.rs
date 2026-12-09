@@ -11,17 +11,11 @@ use crate::{
 /// that two extensions installed together interoperate without naming each other. Handed over
 /// in [`ExtensionContext::host`](crate::ExtensionContext::host) when the daemon starts.
 ///
-/// A mutation of the extension, on an entity it owns
-/// ([`ResourceKind::Extension`](crate::ResourceKind::Extension)), goes like a
-/// mutation of the core:
-///
-/// 1. [`Host::authorize`] the Operation; on a refusal, change nothing and
-///    answer the [`Denied`](crate::Denied) of
-///    [`Authorization::into_result`];
-/// 2. run it; for a creation, store and return the attributes
-///    [`Host::on_create`] gives;
-/// 3. once it succeeded, [`Host::publish`] what happened, if anything, then
-///    [`Host::applied`].
+/// A mutation of the extension, on an entity it owns ([`ResourceKind::Extension`](crate::ResourceKind::Extension)),
+/// goes like a mutation of the core: 1. [`Host::authorize`] the Operation; on a refusal, change
+/// nothing and answer the [`Denied`](crate::Denied) of [`Authorization::into_result`]; 2. run
+/// it; for a creation, store and return the attributes [`Host::on_create`] gives; 3. once it
+/// succeeded, [`Host::publish`] what happened, if anything, then [`Host::applied`].
 ///
 /// The actor of a request is the one the core identified: a route of the extension reads it
 /// with axum's `Extension<Actor>` extractor.
@@ -394,6 +388,13 @@ pub trait Host: Send + Sync {
     /// A place on one of its Runners may have freed (API 0.46): the core asks again for the
     /// Affectation of the waiting Runs, oldest first. Cheap: call it whenever in doubt.
     fn runner_place_freed(&self) {}
+
+    /// Set a Run of one of its Runners aside (ADR-0133, [`crate::SetAsideRequest`]): its Point de
+    /// reprise pushed, its sessions stopped, its Affectation given back (`forget`). An answer, a
+    /// Resume or a message to its Manager resumes it. Await it from a task. Refused by default.
+    fn set_aside_run(&self, _request: crate::SetAsideRequest) -> crate::SettingAside {
+        crate::set_aside::not_set_aside()
+    }
 }
 
 #[cfg(test)]

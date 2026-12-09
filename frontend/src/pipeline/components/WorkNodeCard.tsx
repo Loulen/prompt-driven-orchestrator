@@ -138,6 +138,11 @@ export function WorkNodeCard({
           budget reached · awaiting you
         </div>
       )}
+      {data.setAside && (
+        <div className="cv-n__budget" title={data.setAside.tip} data-testid="node-set-aside">
+          set aside · awaiting you
+        </div>
+      )}
       {/* #723 — a parent node's child runs (ADR-0064, toggle or not): « N runs »
           and the Orchestration tab's pastilles; omitted entirely without children. */}
       {runs}

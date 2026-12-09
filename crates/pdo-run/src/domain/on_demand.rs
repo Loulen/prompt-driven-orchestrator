@@ -124,6 +124,7 @@ mod tests {
             missing_outputs: Vec::new(),
             delivery: None,
             awaiting: None,
+            set_aside: false,
         }
     }
 

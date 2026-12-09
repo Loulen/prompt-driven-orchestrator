@@ -202,6 +202,10 @@ impl Runs {
                 return;
             }
         };
+        // ADR-0133: the Reprises first, ahead of the new Runs.
+        if !Box::pin(self.walk_resumes(&summaries)).await {
+            return;
+        }
         for run_id in waiting_in_order(&summaries) {
             if let Departure::StillWaits = self.ask_again(&run_id).await {
                 return;

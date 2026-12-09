@@ -103,6 +103,19 @@ pub(crate) async fn record_assignment(
     if assigned.runner.is_none() && relaunch_of.is_none() {
         return;
     }
+    let provenance = serde_json::json!({ "relaunch_of": relaunch_of.map(RunnerId::as_str) });
+    Box::pin(record_assignment_with(runs, run_id, assigned, provenance)).await;
+}
+
+/// Record a provided Runner's Affectation with where it comes from
+/// (`provenance`: `relaunch_of`, or `resumed_from` for the Reprise of a Run
+/// set aside, ADR-0133) merged into its `RunAssigned`.
+pub(crate) async fn record_assignment_with(
+    runs: &Runs,
+    run_id: &str,
+    assigned: &Assigned,
+    provenance: serde_json::Value,
+) {
     let workspace_root = runs
         .runners()
         .workspace_root(run_id)
@@ -110,6 +123,17 @@ pub(crate) async fn record_assignment(
     // How the clone went there (its duration, its Dépôt de référence): the
     // journal says it, not only the daemon's log.
     let prepared = runs.runners().prepared(run_id).unwrap_or_default();
+    let mut payload = serde_json::json!({
+        "runner": assigned.runner.as_ref().map(RunnerId::as_str),
+        "runner_name": assigned.name,
+        "workspace_root": workspace_root,
+        "prepared_in_ms": prepared.took_ms,
+        "reference": prepared.reference,
+    });
+    if let (Some(payload), serde_json::Value::Object(extra)) = (payload.as_object_mut(), provenance)
+    {
+        payload.extend(extra);
+    }
     let event = Event {
         id: None,
         run_id: run_id.to_string(),
@@ -117,14 +141,7 @@ pub(crate) async fn record_assignment(
         kind: EventKind::RunAssigned,
         node_id: None,
         iter: None,
-        payload: Some(serde_json::json!({
-            "runner": assigned.runner.as_ref().map(RunnerId::as_str),
-            "runner_name": assigned.name,
-            "workspace_root": workspace_root,
-            "prepared_in_ms": prepared.took_ms,
-            "reference": prepared.reference,
-            "relaunch_of": relaunch_of.map(RunnerId::as_str),
-        })),
+        payload: Some(payload),
     };
     if let Err(e) = append_event(runs, &event).await {
         error!("run {run_id}: its Affectation could not be recorded: {e:#}");

@@ -62,46 +62,79 @@ pub async fn push_on_turn_end(state: &Runs, event: &Event) {
         .iter
         .or_else(|| run_state.nodes.get(node_id).map(|n| n.iter))
         .unwrap_or(1);
-    let isolated = node_run_isolation(&events, &run_state, node_id, iter);
-    let working_dir = node_working_dir(state, &run_state, node_id, iter, isolated);
+    let push = push_job(state, &events, &run_state, node_id, iter);
+    let node = node_id.to_string();
+    let run = run_id.to_string();
+    tokio::task::spawn_blocking(move || match push() {
+        Some(Ok(Some(commit))) => {
+            info!("run {run}: {node}'s turn end, its Point de reprise {commit} pushed")
+        }
+        Some(Ok(None)) | None => {}
+        Some(Err(e)) => {
+            warn!("run {run}: {node}'s Point de reprise not pushed at its turn end: {e:#}")
+        }
+    });
+}
+
+/// Push the Point de reprise of `(node, iter)` now and wait for it (the Mise
+/// de côté, ADR-0133): the commit pushed, `None` when its Runner keeps none
+/// or the Run is on the embedded Runner. Its conversation, annexes included,
+/// is completed in the mirror on the way.
+pub(crate) async fn push_now(
+    state: &Runs,
+    events: &[Event],
+    run_state: &RunState,
+    node_id: &str,
+    iter: i64,
+) -> anyhow::Result<Option<String>> {
+    let push = push_job(state, events, run_state, node_id, iter);
+    match tokio::task::spawn_blocking(push).await? {
+        Some(pushed) => pushed,
+        None => Ok(None),
+    }
+}
+
+/// The push of `(node, iter)`'s Point de reprise, to run off the runtime's
+/// workers, in turn with the Run's other pushes and its deletion.
+fn push_job(
+    state: &Runs,
+    events: &[Event],
+    run_state: &RunState,
+    node_id: &str,
+    iter: i64,
+) -> impl FnOnce() -> Option<anyhow::Result<Option<String>>> + Send + 'static {
+    let run_id = run_state.run_id.as_str();
+    let isolated = node_run_isolation(events, run_state, node_id, iter);
+    let working_dir = node_working_dir(state, run_state, node_id, iter, isolated);
     let runners = state.runners().clone();
     let (run, node) = (run_id.to_string(), node_id.to_string());
     let git_ref = resume_point_ref(&run, &node, isolated.then_some(iter));
     let message = commit_message(&run, &node, iter);
     let conversation =
-        find_launch_session_id(&events, node_id, iter).map(|session_id| ConversationQuery {
+        find_launch_session_id(events, node_id, iter).map(|session_id| ConversationQuery {
             run_id: run.clone(),
-            harness: find_launch_harness(&events, node_id, iter)
+            harness: find_launch_harness(events, node_id, iter)
                 .unwrap_or_else(|| pdo_harness::registry::CLAUDE.to_string()),
             working_dir: working_dir.clone(),
-            claude_root: find_launch_claude_root(&events, node_id, iter),
+            claude_root: find_launch_claude_root(events, node_id, iter),
             session_id: Some(session_id),
         });
     // A turn end: the Run lives (again, after a retry of its end).
     let gate = gate(run_id);
     gate.ended.store(false, Ordering::SeqCst);
-    tokio::task::spawn_blocking(move || {
+    move || {
         let _turn = gate.turn.lock().unwrap_or_else(|e| e.into_inner());
         if gate.ended.load(Ordering::SeqCst) {
-            return;
+            return None;
         }
-        let pushed = runners.push_resume_point(
+        runners.push_resume_point(
             &run,
             &working_dir,
             &git_ref,
             &message,
             conversation.as_ref(),
-        );
-        match pushed {
-            Some(Ok(Some(commit))) => {
-                info!("run {run}: {node}'s turn end, its Point de reprise {commit} pushed")
-            }
-            Some(Ok(None)) | None => {}
-            Some(Err(e)) => {
-                warn!("run {run}: {node}'s Point de reprise not pushed at its turn end: {e:#}")
-            }
-        }
-    });
+        )
+    }
 }
 
 /// The Run ended (completed, failed, stopped, skipped, archived): its hidden

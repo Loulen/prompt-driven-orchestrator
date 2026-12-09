@@ -7,7 +7,9 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
-use pdo_extension_api::{RunnerId, RunnerProvider};
+use pdo_extension_api::{
+    RunnerId, RunnerProvider, SetAsideRefusal, SetAsideRequest, SettingAside, SET_ASIDE_FAILED,
+};
 
 use super::Extensions;
 
@@ -18,6 +20,19 @@ pub trait RunnerSignals: Send + Sync {
     fn lost(&self, runner: &RunnerId, detail: &str);
     /// A place on a provided Runner may have freed.
     fn place_freed(&self);
+    /// Set a Run aside (ADR-0133). Refused by default.
+    fn set_aside(&self, request: SetAsideRequest) -> SettingAside {
+        let _ = request;
+        not_wired()
+    }
+}
+
+/// The refusal of a Mise de côté before the daemon wired its Runs.
+pub(super) fn not_wired() -> SettingAside {
+    Box::pin(std::future::ready(Err(SetAsideRefusal::new(
+        SET_ASIDE_FAILED,
+        "the daemon is starting or stopping: nothing is set aside",
+    ))))
 }
 
 impl Extensions {

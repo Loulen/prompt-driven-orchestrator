@@ -1,0 +1,175 @@
+//! What the Reprise of a Run set aside brings back on its Runner
+//! (ADR-0133): its workspace taken over there, then each node's session
+//! resumed by its identity, told where it went.
+
+use std::path::PathBuf;
+
+use pdo_extension_api::RunnerId;
+use tracing::warn;
+
+use crate::application::affectation::{record_assignment_with, Assigned};
+use crate::application::events::{append_event, load_events};
+use crate::application::paths::effective_repo_root;
+use crate::domain::event::{Event, EventKind};
+use crate::domain::projection;
+use crate::domain::set_aside::resumed_message;
+use crate::domain::state::RunState;
+use crate::Runs;
+
+impl Runs {
+    /// The Run's workspace cloned on `runner`, its Affectation recorded
+    /// (`resumed_from`); `Err` says why it could not.
+    pub(super) async fn take_over(
+        &self,
+        state: &RunState,
+        runner: &RunnerId,
+    ) -> Result<(), String> {
+        let run_id = state.run_id.as_str();
+        let repo = effective_repo_root(self, state);
+        let name = self.runners().name_of(runner);
+        let provided = self
+            .runners()
+            .fresh(runner)
+            .ok_or_else(|| format!("the Runner `{name}` cannot be reached"))?;
+        let secondaries: Vec<(PathBuf, PathBuf, String)> = state
+            .target_repos
+            .iter()
+            .map(|pin| {
+                (
+                    PathBuf::from(&pin.repo),
+                    pdo_workspace::domain::worktree_layout::secondary_snapshot_path(
+                        &repo, run_id, &pin.alias,
+                    ),
+                    pin.sha.clone(),
+                )
+            })
+            .collect();
+        let (run, root) = (run_id.to_string(), repo.clone());
+        tokio::task::spawn_blocking(move || provided.take_over(&run, &root, &secondaries))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("the Runner `{name}` could not take the Run: {e:#}"))?;
+        let previous = state
+            .affectation
+            .set_aside
+            .as_ref()
+            .and_then(|a| a.runner.clone());
+        let assigned = Assigned {
+            runner: Some(runner.clone()),
+            name: Some(name),
+            waits: false,
+        };
+        let provenance = serde_json::json!({ "resumed_from": previous });
+        record_assignment_with(self, run_id, &assigned, provenance).await;
+        Ok(())
+    }
+
+    /// Resume the session of the node set aside on the Runner `to`: its
+    /// sub-worktree and Point de reprise, its conversation sent, then the
+    /// session resumed by its identity with what it reads first (the answer
+    /// kept for it). A node that cannot is interrupted, for a person to
+    /// relaunch it. Whether it resumed.
+    pub(super) async fn resume_node(
+        &self,
+        state: &RunState,
+        node_id: &str,
+        iter: i64,
+        from: Option<&str>,
+        to: &str,
+    ) -> bool {
+        let run_id = state.run_id.as_str();
+        let Ok(events) = load_events(self, run_id).await else {
+            return false;
+        };
+        // The answers kept up to now, the last ones included.
+        let fresh = projection::project(&events).unwrap_or_else(|| state.clone());
+        let answer = fresh
+            .affectation
+            .set_aside
+            .as_ref()
+            .and_then(|aside| aside.answer_to(node_id).cloned())
+            .filter(|kept| kept.iter == iter)
+            .map(|kept| kept.text);
+        let failure = match super::queue::bring_back(self, &events, &fresh, node_id, iter).await {
+            Err(why) => Some(why),
+            Ok(()) => {
+                let message = resumed_message(from, to, answer.as_deref());
+                let repo = effective_repo_root(self, &fresh);
+                let session = pdo_session::domain::names::node_session_name(run_id, node_id, iter);
+                let outcome = crate::application::node::reattach::reattach_node_session(
+                    self,
+                    &events,
+                    &fresh,
+                    &repo,
+                    run_id,
+                    node_id,
+                    iter,
+                    &session,
+                    Some(message),
+                )
+                .await;
+                match outcome {
+                    pdo_session::domain::pane::ReattachOutcome::Resumed => {
+                        if answer.is_none() {
+                            self.waits_again(&fresh, node_id, iter).await;
+                        }
+                        None
+                    }
+                    other => Some(format!("{other:?}")),
+                }
+            }
+        };
+        let Some(why) = failure else {
+            return true;
+        };
+        warn!("run {run_id}: {node_id} iter {iter} not resumed: {why}");
+        let interrupted = Event {
+            id: None,
+            run_id: run_id.to_string(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind: EventKind::NodeInterrupted,
+            node_id: Some(node_id.to_string()),
+            iter: Some(iter),
+            payload: Some(crate::domain::projection::interrupt_payload(
+                "resume_failed",
+                format!(
+                    "resume_failed: the node could not resume on Runner `{to}` ({why}); relaunch it{}",
+                    if answer.is_some() {
+                        ", then answer it again: the answer kept for it was not delivered"
+                    } else {
+                        ""
+                    }
+                ),
+            )),
+        };
+        if let Err(e) = append_event(self, &interrupted).await {
+            warn!("run {run_id}: {node_id} iter {iter} not interrupted: {e:#}");
+        }
+        false
+    }
+
+    /// A node resumed with nobody's answer still waits for one: its wait as
+    /// it was before it was set aside (its session back reads it too).
+    async fn waits_again(&self, before: &RunState, node_id: &str, iter: i64) {
+        let awaiting = before.nodes.get(node_id).and_then(|n| n.awaiting.as_ref());
+        let payload = match awaiting {
+            Some(wait) => serde_json::json!({ "cause": wait.cause, "message": wait.message }),
+            None => serde_json::json!({ "cause": "declared" }),
+        };
+        let event = Event {
+            id: None,
+            run_id: before.run_id.clone(),
+            ts: pdo_kernel::clock::now_iso(),
+            kind: EventKind::NodeAwaitingUser,
+            node_id: Some(node_id.to_string()),
+            iter: Some(iter),
+            payload: Some(payload),
+        };
+        if let Err(e) = append_event(self, &event).await {
+            warn!(
+                "run {}: {node_id} iter {iter} not waiting again: {e:#}",
+                before.run_id
+            );
+        }
+    }
+}

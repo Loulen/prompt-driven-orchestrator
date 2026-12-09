@@ -139,7 +139,8 @@ async fn a_reply_to_a_waiting_node_is_submitted_as_is_and_resumes_it() {
         Ok(Replied {
             iter: 2,
             resumed: true,
-            pilot_elsewhere: false
+            pilot_elsewhere: false,
+            set_aside: None
         })
     );
     // As is: no runtime prefix, its line breaks kept, then one Enter.
@@ -201,7 +202,8 @@ async fn a_reply_during_the_agent_s_turn_is_queued_and_resumes_nothing() {
         Ok(Replied {
             iter: 1,
             resumed: false,
-            pilot_elsewhere: false
+            pilot_elsewhere: false,
+            set_aside: None
         })
     );
     let (pasted, entered) = world.written();
@@ -237,7 +239,8 @@ async fn a_spectator_replies_and_the_pilot_keeps_the_terminal() {
         Ok(Replied {
             iter: 1,
             resumed: true,
-            pilot_elsewhere: true
+            pilot_elsewhere: true,
+            set_aside: None
         })
     );
     // Alice still pilots: neither the shared terminal nor the log changed hands.

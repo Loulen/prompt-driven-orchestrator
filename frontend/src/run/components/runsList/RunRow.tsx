@@ -10,7 +10,17 @@ import HoverBar, { RowAction } from "../../../shared/ui/leftList/HoverBar";
 import RunRowMenu, { type RunRowMenuPane } from "./RunRowMenu";
 import RunParentLink, { type RunParentLinkPane } from "./RunParentLink";
 import RunRowPeople from "./RunRowPeople";
-import { ChildPills, ExternalSourceChip, Highlighted, NodePips, RunFigures, RunRowLead, RunStatusMark, TriggerMark } from "./RunRowParts";
+import {
+  ChildPills,
+  ExternalSourceChip,
+  Highlighted,
+  NodePips,
+  RunFigures,
+  RunRowLead,
+  RunStatusMark,
+  SetAsideMark,
+  TriggerMark,
+} from "./RunRowParts";
 import { searchRun } from "../../model/runListSearch";
 import { shownNodes } from "../../model/runRowNodes";
 import type { RunGesture } from "../../model/runGestures";
@@ -319,6 +329,7 @@ export default function RunRow({
                 (`run/item/people`, API 0.12), before the figures; nothing at all
                 without a contribution, or with every one hidden. */}
             <span className="lp-deco">
+              <SetAsideMark run={run} />
               <ExtensionDecorations<DecorationContext> location="run/item" extra={decorated} nowrap />
               <RunRowPeople run={run} />
             </span>

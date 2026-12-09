@@ -1,0 +1,232 @@
+//! The **Mise de côté** of a Run on a provided Runner (ADR-0133): its Point
+//! de reprise pushed, its conversations completed in the daemon's mirror,
+//! its sessions (its nodes', its Pipeline Manager's) stopped, its
+//! Affectation given back. Its nodes still wait for a person, marked set
+//! aside. A person (`pdo run set-aside`, its route) or a Runner provider
+//! (`Host::set_aside_run`) asks for it; the core never decides it alone.
+//!
+//! Its **Reprise** is in [`resume`]; the Runs that wait for a Runner to
+//! resume go ahead of the new Runs ([`queue`]).
+
+mod back;
+mod gesture;
+mod queue;
+pub mod resume;
+
+pub use queue::{resume_ranks, resumes_in_order};
+
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use pdo_extension_api::{
+    SetAsideRefusal, SetAsideRequest, SET_ASIDE_FAILED, SET_ASIDE_MAX_TURN_DELAY,
+    SET_ASIDE_NODE_WORKING, SET_ASIDE_RUN_NOT_FOUND, SET_ASIDE_TURN_NOT_ENDED,
+};
+use tracing::{info, warn};
+
+use crate::application::events::{emit_run_event, load_events};
+use crate::application::node::launch::{
+    find_launch_harness, find_launch_session_id, find_node_type,
+};
+use crate::domain::event::{Event, EventKind};
+use crate::domain::recovery::Conversation;
+use crate::domain::set_aside::{check, live_nodes, no_conversation, LiveNode};
+use crate::domain::{projection, state::RunState};
+use crate::Runs;
+
+/// How often a Mise de côté with a delay looks whether the nodes at work
+/// ended their turn.
+const TURN_POLL: Duration = Duration::from_millis(500);
+
+/// One Mise de côté or Reprise of a Run at a time.
+static TURNS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(Default::default);
+
+pub fn turn_of(run_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut turns = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    turns.entry(run_id.to_string()).or_default().clone()
+}
+
+/// A Run set aside: the nodes that wait set aside, and the Runner it left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetAsideDone {
+    pub nodes: Vec<String>,
+    pub runner_name: Option<String>,
+}
+
+impl Runs {
+    /// Set the Run of `request` aside, or say why not
+    /// ([`SetAsideRefusal`]). A node at work refuses at once, or is waited
+    /// for up to `request.turn_delay` to end its turn.
+    pub async fn set_aside(
+        self: &Arc<Self>,
+        request: &SetAsideRequest,
+    ) -> Result<SetAsideDone, SetAsideRefusal> {
+        let run_id = request.run_id.as_str();
+        let deadline = request
+            .turn_delay
+            .map(|delay| Instant::now() + delay.min(SET_ASIDE_MAX_TURN_DELAY));
+        let (events, run_state, nodes) = loop {
+            let (events, run_state) = self.projected_for_set_aside(run_id).await?;
+            let live = self.live_nodes_of(&events, &run_state);
+            match check(
+                &run_state,
+                self.runners().runner_of(run_id).is_some(),
+                &live,
+            ) {
+                Ok(nodes) => break (events, run_state, nodes),
+                Err(refusal) if refusal.code == SET_ASIDE_NODE_WORKING => match deadline {
+                    Some(deadline) if Instant::now() < deadline => {
+                        tokio::time::sleep(TURN_POLL).await;
+                    }
+                    Some(_) => {
+                        return Err(SetAsideRefusal::new(
+                            SET_ASIDE_TURN_NOT_ENDED,
+                            format!("{}, and did not end its turn in time", refusal.reason),
+                        ))
+                    }
+                    None => return Err(refusal),
+                },
+                Err(refusal) => return Err(refusal),
+            }
+        };
+        // Its turn taken once its nodes wait: an answer or a Reprise meanwhile
+        // is not held up by the delay (the check below sees what they did).
+        let turn = turn_of(run_id);
+        let _turn = turn.lock().await;
+        // Its state first: a refusal past here leaves its sessions running.
+        for (node_id, iter) in &nodes {
+            let pushed = crate::application::resume_point::push_now(
+                self, &events, &run_state, node_id, *iter,
+            )
+            .await;
+            match pushed {
+                Ok(commit) => info!(
+                    "run {run_id}: {node_id}'s Point de reprise {} before it is set aside",
+                    commit.as_deref().unwrap_or("(none kept)")
+                ),
+                Err(e) => {
+                    return Err(SetAsideRefusal::new(
+                        SET_ASIDE_FAILED,
+                        format!("the Point de reprise of the node {node_id} was not pushed: {e:#}"),
+                    )
+                    .on_node(node_id))
+                }
+            }
+            let conversation = crate::application::commands::conversation_on_disk(
+                self, &events, &run_state, node_id, *iter,
+            );
+            if conversation != Conversation::OnDisk {
+                return Err(no_conversation(node_id));
+            }
+        }
+        // An answer that came while the Point de reprise was pushed resumed
+        // a node: it is at work again, the Run stays on its Runner.
+        let (fresh_events, fresh) = self.projected_for_set_aside(run_id).await?;
+        let still = check(
+            &fresh,
+            self.runners().runner_of(run_id).is_some(),
+            &self.live_nodes_of(&fresh_events, &fresh),
+        )?;
+        if still != nodes {
+            return Err(SetAsideRefusal::new(
+                SET_ASIDE_NODE_WORKING,
+                "a node was answered while the Run was being set aside",
+            ));
+        }
+        let runner = self.runners().runner_of(run_id);
+        let runner_name = runner.as_ref().map(|r| self.runners().name_of(r));
+        // Marked first: the liveness sweep never reads the stopped sessions
+        // as dead ones.
+        emit_run_event(
+            self,
+            run_id,
+            EventKind::RunSetAside,
+            Some(serde_json::json!({
+                "runner": runner.as_ref().map(|r| r.as_str()),
+                "runner_name": runner_name,
+                "nodes": nodes
+                    .iter()
+                    .map(|(node_id, iter)| serde_json::json!({ "node_id": node_id, "iter": iter }))
+                    .collect::<Vec<_>>(),
+            })),
+        )
+        .await;
+        self.stop_sessions(&run_state, &nodes).await;
+        // Its place given back: its provider told, the waiting Runs asked.
+        let (runners, run) = (self.runners().clone(), run_id.to_string());
+        if let Err(e) = tokio::task::spawn_blocking(move || runners.forget(&run)).await {
+            warn!("run {run_id}: its Affectation was not given back: {e}");
+        }
+        info!(
+            "run {run_id}: set aside from Runner `{}` ({} node(s) wait set aside)",
+            runner_name.as_deref().unwrap_or("?"),
+            nodes.len()
+        );
+        let walker = self.clone();
+        tokio::spawn(async move { walker.walk_waiting_runs().await });
+        Ok(SetAsideDone {
+            nodes: nodes.into_iter().map(|(node_id, _)| node_id).collect(),
+            runner_name,
+        })
+    }
+
+    async fn projected_for_set_aside(
+        &self,
+        run_id: &str,
+    ) -> Result<(Vec<Event>, RunState), SetAsideRefusal> {
+        let not_found = |why: String| SetAsideRefusal::new(SET_ASIDE_FAILED, why);
+        let events = load_events(self, run_id)
+            .await
+            .map_err(|e| not_found(format!("the Run's journal could not be read: {e:#}")))?;
+        let run_state = projection::project(&events).ok_or_else(|| {
+            SetAsideRefusal::new(SET_ASIDE_RUN_NOT_FOUND, format!("run {run_id} not found"))
+        })?;
+        Ok((events, run_state))
+    }
+
+    /// The nodes of `run_state` that hold a session, and whether each one
+    /// resumes: not a `script`, its frozen harness resumes by identity, its
+    /// session has one.
+    fn live_nodes_of(&self, events: &[Event], run_state: &RunState) -> Vec<LiveNode> {
+        let descriptors = pdo_harness::adapters::descriptor_file::load(&self.runner().host_home());
+        live_nodes(run_state, |node_id, iter| {
+            let script = find_node_type(run_state, node_id) == Some("script");
+            let resumes = find_launch_session_id(events, node_id, iter).is_some()
+                && match find_launch_harness(events, node_id, iter) {
+                    Some(name) => descriptors.resolve(&name).is_some_and(|d| d.can_resume()),
+                    None => true,
+                };
+            (script, resumes)
+        })
+    }
+
+    /// Stop the sessions of the Run set aside: each node's (its last screen
+    /// kept), and its Pipeline Manager's.
+    async fn stop_sessions(&self, run_state: &RunState, nodes: &[(String, i64)]) {
+        let run_id = run_state.run_id.as_str();
+        let run_dir = crate::application::paths::run_dir(self, run_state);
+        for (node_id, iter) in nodes {
+            crate::application::node::reap::reap_node_session(
+                self, &run_dir, run_id, node_id, *iter, false,
+            );
+        }
+        let manager = pdo_session::domain::names::manager_session_name(run_id);
+        if self.runner().session_alive(&manager) {
+            emit_run_event(self, run_id, EventKind::ManagerStopped, None).await;
+            self.runner().kill_session(&manager);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_has_one_turn_for_its_mise_de_cote_and_its_reprise() {
+        assert!(Arc::ptr_eq(&turn_of("r"), &turn_of("r")));
+        assert!(!Arc::ptr_eq(&turn_of("r"), &turn_of("s")));
+    }
+}

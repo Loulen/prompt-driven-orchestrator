@@ -29,6 +29,11 @@ pub(super) struct ExtensionHostOf {
 }
 
 impl ExtensionHostOf {
+    fn runner_signals(&self) -> Option<Arc<dyn super::runners::RunnerSignals>> {
+        let registry = self.registry.upgrade()?;
+        registry.runner_signals.get().cloned()
+    }
+
     fn extensions(&self) -> Option<Extensions> {
         self.registry
             .upgrade()
@@ -345,11 +350,7 @@ impl Host for ExtensionHostOf {
     }
 
     fn runner_lost(&self, runner: &pdo_extension_api::RunnerId, detail: &str) {
-        let losses = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.runner_signals.get().cloned());
-        match losses {
+        match self.runner_signals() {
             Some(losses) => losses.lost(runner, detail),
             None => tracing::warn!(
                 "extension `{}` declared Runner `{runner}` lost ({detail}) before the daemon \
@@ -360,14 +361,20 @@ impl Host for ExtensionHostOf {
     }
 
     fn runner_place_freed(&self) {
-        let signals = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.runner_signals.get().cloned());
         // Before the daemon wired its Runs, nothing waits yet: its start
         // walks the waiting Runs anyway.
-        if let Some(signals) = signals {
+        if let Some(signals) = self.runner_signals() {
             signals.place_freed();
+        }
+    }
+
+    fn set_aside_run(
+        &self,
+        request: pdo_extension_api::SetAsideRequest,
+    ) -> pdo_extension_api::SettingAside {
+        match self.runner_signals() {
+            Some(signals) => signals.set_aside(request),
+            None => super::runners::not_wired(),
         }
     }
 }

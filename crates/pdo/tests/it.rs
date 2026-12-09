@@ -154,6 +154,9 @@ mod provided_runner_recover;
 mod provided_runner_resume_dialog;
 #[path = "provided_runner_resume_point.rs"]
 mod provided_runner_resume_point;
+// The Mise de côté of a Run and its Reprise, here or elsewhere (ADR-0133).
+#[path = "provided_runner_set_aside.rs"]
+mod provided_runner_set_aside;
 
 // A push the remote refuses at a node's delivery names the push (CORE-405).
 #[path = "provided_runner_queue.rs"]

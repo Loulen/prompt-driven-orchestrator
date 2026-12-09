@@ -10,17 +10,7 @@ import HoverBar, { RowAction } from "../../../shared/ui/leftList/HoverBar";
 import RunRowMenu, { type RunRowMenuPane } from "./RunRowMenu";
 import RunParentLink, { type RunParentLinkPane } from "./RunParentLink";
 import RunRowPeople from "./RunRowPeople";
-import {
-  ChildPills,
-  ExternalSourceChip,
-  Highlighted,
-  NodePips,
-  RunFigures,
-  RunRowLead,
-  RunStatusMark,
-  SetAsideMark,
-  TriggerMark,
-} from "./RunRowParts";
+import { ChildPills, ExternalSourceChip, Highlighted, NodePips, RunFigures, RunRowLead, RunStatusMark, SetAsideMark, TriggerMark } from "./RunRowParts";
 import { searchRun } from "../../model/runListSearch";
 import { shownNodes } from "../../model/runRowNodes";
 import type { RunGesture } from "../../model/runGestures";

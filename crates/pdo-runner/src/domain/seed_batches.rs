@@ -8,7 +8,7 @@ use crate::domain::contract::FileBlob;
 /// A file larger than this is not shipped across the link (logged): the link
 /// carries a Run's texts and captures, not its build products. In base64, it
 /// still fits in one frame ([`MAX_FRAME_BYTES`](super::contract::wire::MAX_FRAME_BYTES)),
-/// like a live file ([`MAX_LIVE_FILE_BYTES`](super::live_relay::MAX_LIVE_FILE_BYTES)).
+/// like a live file ([`MAX_RELAYED_FILE_BYTES`](super::folder_relay::MAX_RELAYED_FILE_BYTES)).
 pub const MAX_SHIPPED_BYTES: u64 = 8 * 1024 * 1024;
 
 /// How many encoded bytes one `Seed` carries at most: the rest goes in the

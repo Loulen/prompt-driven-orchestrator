@@ -46,6 +46,19 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Extensions: an installed extension whose executable was just copied no longer fails its start
   with "Text file busy" while another process starts at the same moment; PDO tries again for
   about a second.
+## 2.126.2
+
+- Provided Runners: a node relaunched on another Runner after the loss of its own finds the outputs
+  it had written, in `out/` and in every other output folder (an image port's folder, for one). The
+  Runner relays them to the daemon while the node runs (at each beat
+  and each turn end, up to 4 MiB per report, files of 8 MiB at most), and the relaunch restores
+  them; they were lost, although the relaunch message said the files were restored. The message now
+  says what comes back: the files git tracks from the Point de reprise, and the outputs as the
+  Runner last relayed them. While the node runs, the Run page shows its outputs on a provided Runner
+  as on the embedded one.
+- Runner contract: protocol revision 4 adds the best-effort event `outputs_changed`. A Runner
+  sends it only to a daemon of revision 4 or later; an older Runner relays no outputs.
+
 ## 2.126.1
 
 - Provided Runners: a node starts when the Run's artifacts pass 16 MiB. The daemon sends them to the

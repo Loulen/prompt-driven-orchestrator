@@ -10,6 +10,7 @@ use tracing::{debug, warn};
 use super::RemoteRunner;
 use crate::domain::contract::wire::from_frame;
 use crate::domain::contract::{FromRunner, Reply, RunnerEvent, Sequenced, ToRunner};
+use crate::domain::folder_relay::RelayedFolder;
 
 impl RemoteRunner {
     /// What the Runner sent.
@@ -89,7 +90,12 @@ impl RemoteRunner {
                 key,
                 files,
                 removed,
-            } => self.mirror_live(key, files, removed),
+            } => self.mirror_folder(key, RelayedFolder::Live, files, removed),
+            RunnerEvent::OutputsChanged {
+                key,
+                files,
+                removed,
+            } => self.mirror_folder(key, RelayedFolder::Outputs, files, removed),
             RunnerEvent::DiskReport(report) => {
                 self.state().disk =
                     Some((report.clone(), pdo_kernel::clock::now_iso(), Instant::now()));

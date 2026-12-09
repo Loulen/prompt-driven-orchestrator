@@ -1343,7 +1343,9 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   deleted when the Run ends. The new provided Runner restores it when it carries the last commit
   delivered, and a node whose harness resumes by identity gets its conversation from the daemon's
   mirror and resumes it there (`recover_node`, and Relaunch, the retry of the node), told that its
-  machine was lost. Without that conversation, the node restarts as above.
+  machine was lost. Without that conversation, the node restarts as above. The Point de reprise
+  holds the files git tracks only; the node's outputs (`.pdo/artifacts/<node>/iter-N/out/`) come
+  back from the daemon's mirror, as a Runner of revision 4 last relayed them.
 
 What a Run on a provided Runner does differently:
 
@@ -1381,8 +1383,13 @@ What a Run on a provided Runner does differently:
   node: the review, the diffs and the reads work as for any Run. The outputs and the `claude`
   transcript of a node come back with its end, so validation, the inspector and the cost read the
   daemon's disk as before. While a node runs, the files of its `live/` folder are relayed at each
-  beat of the Runner (what changed only, written whole into the mirror), so its live artifacts
-  read there too.
+  beat of the Runner (what changed only, written whole into the mirror), so its live artifacts read
+  there too. A Runner of protocol revision 4 relays the files of its `out/` folder the same way
+  (event `outputs_changed`, at each beat and before each Point de reprise, 4 MiB per report and 8
+  MiB per file at most, the rest at the next beats): a node relaunched on another Runner after the
+  loss of its own gets its outputs back as last relayed, and is told so. The completion still
+  carries the whole iteration and prunes from the mirror's `out/` what it no longer holds. A Runner
+  never sends the event to a daemon below revision 4.
 - **The files a command names travel with it.** `pdo page mount` sends the page's folder and `pdo
   ext <id>` the files its arguments name (50 MB per command at most): the daemon mounts its own
   copy of the page, and runs the extension's command line in a copy of the caller's working

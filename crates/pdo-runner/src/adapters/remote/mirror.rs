@@ -3,7 +3,8 @@
 //! (the prompt its session read, a Fin de nœud's outputs and transcripts, the
 //! transcripts relayed while a node runs).
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use tracing::{debug, info, warn};
@@ -15,6 +16,7 @@ use crate::domain::contract::{
     AttemptKey, FileBlob, MirrorVerdict, NodeCommand, NodeEnded, RunnerRequest, TranscriptDelta,
     TranscriptLength, MAX_DELTA_BYTES,
 };
+use crate::domain::folder_relay::RelayedFolder;
 use crate::domain::seed_batches;
 
 impl RemoteRunner {
@@ -112,6 +114,7 @@ impl RemoteRunner {
         let placement = self.placement(run_id)?;
         files::write_confined(&placement.daemon_root, &artifacts_of(run_id), &ended.files)
             .context("write the node's outputs into the mirror")?;
+        self.prune_outputs(&placement.daemon_root, &request.key, &ended.files);
         {
             // The whole transcript replaces what the deltas wrote: it is the
             // reference, and no delta of the Tentative is taken after it.
@@ -157,33 +160,63 @@ impl RemoteRunner {
 }
 
 impl RemoteRunner {
-    /// What changed in the `live/` folder of Tentative `key` on the Runner,
-    /// into the mirror, where the node's live artifacts are read: each file
-    /// whole (written aside, then renamed), confined to that folder. A Run
-    /// this Runner does not carry is left alone. Best-effort: logged.
-    pub(super) fn mirror_live(&self, key: &AttemptKey, blobs: &[FileBlob], removed: &[String]) {
+    /// What changed in `folder` (its `live/` or `out/`) of Tentative `key` on
+    /// the Runner, into the mirror, where the node's live artifacts are read
+    /// and its outputs restored from at a relaunch: each file whole (written
+    /// aside, then renamed), confined to that folder. A Run this Runner does
+    /// not carry is left alone. Best-effort: logged.
+    pub(super) fn mirror_folder(
+        &self,
+        key: &AttemptKey,
+        folder: RelayedFolder,
+        blobs: &[FileBlob],
+        removed: &[String],
+    ) {
+        let name = folder.dir_name();
         let Ok(placement) = self.placement(&key.run_id) else {
-            debug!(
-                "{key}: live artifacts of a Run not placed on `{}`",
-                self.name
-            );
+            debug!("{key}: {name}/ of a Run not placed on `{}`", self.name);
             return;
         };
-        let live = live_of(key);
+        let within = folder_of(key, folder);
         let blobs: Vec<FileBlob> = blobs
             .iter()
             .map(|blob| FileBlob {
-                path: live.join(&blob.path).to_string_lossy().into_owned(),
+                path: within.join(&blob.path).to_string_lossy().into_owned(),
                 overwrite: true,
                 ..blob.clone()
             })
             .collect();
-        if let Err(e) = files::write_confined(&placement.daemon_root, &live, &blobs) {
-            warn!("{key}: live artifacts not mirrored: {e:#}");
+        if let Err(e) = files::write_confined(&placement.daemon_root, &within, &blobs) {
+            warn!("{key}: {name}/ not mirrored: {e:#}");
         }
         for path in removed {
-            if let Err(e) = files::remove_confined(&placement.daemon_root, &live, path) {
-                warn!("{key}: live/{path} not removed from the mirror: {e:#}");
+            if let Err(e) = files::remove_confined(&placement.daemon_root, &within, path) {
+                warn!("{key}: {name}/{path} not removed from the mirror: {e:#}");
+            }
+        }
+    }
+
+    /// The outputs of Tentative `key` that its completion or its Fin de nœud
+    /// (`shipped`, the whole iteration) no longer carries, out of the
+    /// mirror's `out/`: deleted on the Runner after their last relay. A
+    /// shipment without any file prunes nothing (an iteration the Runner
+    /// could not read is no deletion).
+    pub(super) fn prune_outputs(&self, daemon_root: &Path, key: &AttemptKey, shipped: &[FileBlob]) {
+        if shipped.is_empty() {
+            return;
+        }
+        let out = folder_of(key, RelayedFolder::Outputs);
+        let kept: HashSet<PathBuf> = shipped.iter().map(|b| PathBuf::from(&b.path)).collect();
+        let mut held = Vec::new();
+        files_under(&daemon_root.join(&out), Path::new(""), &mut held);
+        for rel in held {
+            if kept.contains(&out.join(&rel)) {
+                continue;
+            }
+            let rel = rel.to_string_lossy();
+            match files::remove_confined(daemon_root, &out, &rel) {
+                Ok(()) => debug!("{key}: out/{rel} gone on the Runner, pruned from the mirror"),
+                Err(e) => warn!("{key}: out/{rel} not pruned from the mirror: {e:#}"),
             }
         }
     }
@@ -305,12 +338,31 @@ impl RemoteRunner {
     }
 }
 
-/// The `live/` folder of Tentative `key` in the daemon's repository.
-pub(super) fn live_of(key: &AttemptKey) -> std::path::PathBuf {
+/// The regular files under `dir` (paths relative to it, prefixed by `rel`),
+/// links aside: what the mirror holds of a folder, its contents unread.
+fn files_under(dir: &Path, rel: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        let rel = rel.join(entry.file_name());
+        if meta.is_dir() {
+            files_under(&entry.path(), &rel, out);
+        } else if meta.is_file() {
+            out.push(rel);
+        }
+    }
+}
+
+/// `folder` of Tentative `key` in the daemon's repository.
+pub(super) fn folder_of(key: &AttemptKey, folder: RelayedFolder) -> PathBuf {
     artifacts_of(&key.run_id)
         .join(&key.node_id)
         .join(format!("iter-{}", key.iter))
-        .join("live")
+        .join(folder.dir_name())
 }
 
 /// Where a Runner may write in the daemon's repository for a Run: its

@@ -22,6 +22,9 @@ pub(super) fn push(
     conversation: Option<&ConversationQuery>,
 ) -> anyhow::Result<PushedResumePoint> {
     let run = side.run(run_id)?;
+    // The outputs travel apart from the Point de reprise (git only, ADR-0133):
+    // relayed now, the daemon holds them at the latest at this turn end.
+    side.relay_folders_of_run(run_id);
     let commit = resume_point::commit_work(working_dir, message)?;
     resume_point::push(working_dir, &run.url, &commit, git_ref, &run.git_env)?;
     info!("run {run_id}: Point de reprise {commit} pushed as {git_ref}");

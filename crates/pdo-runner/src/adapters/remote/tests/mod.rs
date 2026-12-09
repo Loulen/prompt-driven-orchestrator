@@ -5,6 +5,7 @@ mod disk;
 mod drain;
 mod fake;
 mod frame_limit;
+mod outputs_relay;
 mod reconciled;
 mod seed;
 mod transcript_relay;

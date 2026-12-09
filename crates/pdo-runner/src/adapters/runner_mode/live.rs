@@ -1,12 +1,15 @@
-//! The `live/` folders of the Tentatives running here, relayed to the daemon
-//! at every beat (ADR-0089): the daemon reads a node's live artifacts from
-//! its own copy of the Run, which nothing else fills while the node runs.
+//! The `live/` and `out/` folders of the Tentatives running here, relayed to
+//! the daemon at every beat and before a Point de reprise is pushed: the
+//! daemon reads a node's live artifacts from its own copy of the Run
+//! (ADR-0089), which nothing else fills while the node runs, and restores its
+//! outputs from it when the node is relaunched on another Runner (CORE-505).
 //!
 //! Best-effort and idempotent: a report carries the files changed since the
 //! last one that left (whole, compressed, within a budget), and the ones
 //! gone; a report that could not leave is made again at the next beat, and
 //! everything is sent again once the link is opened again. A daemon older
-//! than the event ignores it.
+//! than the live event ignores it; the outputs go only to a daemon that
+//! speaks [`OUTPUTS_RELAY_REVISION`](crate::domain::contract::OUTPUTS_RELAY_REVISION).
 
 use std::path::{Path, PathBuf};
 
@@ -17,14 +20,16 @@ use crate::adapters::files;
 #[cfg(test)]
 use crate::domain::contract::FileBlob;
 use crate::domain::contract::{AttemptKey, FromRunner, RunnerEvent};
-use crate::domain::live_relay::{
-    is_scratch, plan, record, Fingerprint, LIVE_REPORT_BUDGET_BYTES, MAX_LIVE_FILES,
+use crate::domain::folder_relay::{
+    forget_versions, is_scratch, plan, record, Fingerprint, RelayedFolder, MAX_RELAYED_FILES,
+    REPORT_BUDGET_BYTES,
 };
 
 impl RunnerSide {
-    /// Relay what changed in the `live/` folder of every Tentative running
-    /// here; forget the ones that ended.
-    pub(super) fn relay_live(&self) {
+    /// Relay what changed in the `live/` folder, and the `out/` folder when
+    /// the link carries it, of every Tentative running here; forget the ones
+    /// that ended.
+    pub(super) fn relay_folders(&self) {
         let mut live: Vec<AttemptKey> = self
             .tentatives
             .lock()
@@ -34,31 +39,69 @@ impl RunnerSide {
             .collect();
         live.sort();
         live.dedup();
-        self.live_reported
+        self.folders_reported
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .retain(|key, _| live.contains(key));
+            .retain(|(key, _), _| live.contains(key));
+        let folders = RelayedFolder::relayed_on(self.link.revision());
         for key in live {
-            let Ok(run) = self.run(&key.run_id) else {
-                continue;
-            };
-            let dir = live_dir(&run.workspace_root, &key);
-            self.relay_live_of(&key, &dir);
+            if let Ok(run) = self.run(&key.run_id) {
+                self.relay_tentative(&run.workspace_root, &key, &folders);
+            }
         }
     }
 
-    fn relay_live_of(&self, key: &AttemptKey, dir: &Path) {
+    /// Relay the folders of the Tentatives of Run `run_id` running here: what
+    /// a Point de reprise is pushed after, so that the daemon holds its
+    /// outputs at the latest at each turn end.
+    pub(super) fn relay_folders_of_run(&self, run_id: &str) {
+        let keys: Vec<AttemptKey> = self
+            .tentatives
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .filter(|k| k.run_id == run_id)
+            .cloned()
+            .collect();
+        let Ok(run) = self.run(run_id) else {
+            return;
+        };
+        let folders = RelayedFolder::relayed_on(self.link.revision());
+        for key in keys {
+            self.relay_tentative(&run.workspace_root, &key, &folders);
+        }
+    }
+
+    fn relay_tentative(&self, workspace_root: &Path, key: &AttemptKey, folders: &[RelayedFolder]) {
+        for &folder in folders {
+            let dir = folder_dir(workspace_root, key, folder);
+            self.relay_folder_of(key, folder, &dir);
+        }
+    }
+
+    fn relay_folder_of(&self, key: &AttemptKey, folder: RelayedFolder, dir: &Path) {
+        let at = (key.clone(), folder);
+        let name = folder.dir_name();
+        // From the listing to the record: a beat and a turn end relaying the
+        // same folder at once never plan against each other's record (a
+        // stale listing would say removed a file the other just sent), and
+        // no report crosses the completion.
+        let _gate = self.live_gate.lock().unwrap_or_else(|e| e.into_inner());
         let now = list(dir);
         let report = {
-            let reported = self.live_reported.lock().unwrap_or_else(|e| e.into_inner());
+            let reported = self
+                .folders_reported
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             plan(
-                reported.get(key).unwrap_or(&Default::default()),
+                folder,
+                reported.get(&at).unwrap_or(&Default::default()),
                 &now,
-                LIVE_REPORT_BUDGET_BYTES,
+                REPORT_BUDGET_BYTES,
             )
         };
         for (path, len) in &report.too_large {
-            warn!("{key}: live/{path} ({len} bytes) is too large to relay to the daemon");
+            warn!("{key}: {name}/{path} ({len} bytes) is too large to relay to the daemon");
         }
         let mut sent: Vec<(String, Fingerprint)> = report
             .too_large
@@ -67,12 +110,14 @@ impl RunnerSide {
             .collect();
         if report.is_empty() {
             if !sent.is_empty() {
-                let mut reported = self.live_reported.lock().unwrap_or_else(|e| e.into_inner());
-                record(reported.entry(key.clone()).or_default(), &report, &sent);
+                let mut reported = self
+                    .folders_reported
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                record(reported.entry(at).or_default(), &report, &sent);
             }
             return;
         }
-        let _gate = self.live_gate.lock().unwrap_or_else(|e| e.into_inner());
         // Its completion was asked meanwhile: it carries these files.
         let still_live = self
             .tentatives
@@ -98,45 +143,57 @@ impl RunnerSide {
                 sent.push((path.clone(), *print));
             }
         }
-        let event = RunnerEvent::LiveArtifacts {
-            key: key.clone(),
-            files: blobs,
-            removed: report.removed.clone(),
+        let event = match folder {
+            RelayedFolder::Live => RunnerEvent::LiveArtifacts {
+                key: key.clone(),
+                files: blobs,
+                removed: report.removed.clone(),
+            },
+            RelayedFolder::Outputs => RunnerEvent::OutputsChanged {
+                key: key.clone(),
+                files: blobs,
+                removed: report.removed.clone(),
+            },
         };
         let sequenced = self.embedded.record(event);
         if !self.send(&FromRunner::Event(sequenced)) {
-            debug!("{key}: live artifacts not relayed, the link is down");
+            debug!("{key}: {name}/ not relayed, the link is down");
             return;
         }
-        let mut reported = self.live_reported.lock().unwrap_or_else(|e| e.into_inner());
-        record(reported.entry(key.clone()).or_default(), &report, &sent);
+        let mut reported = self
+            .folders_reported
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        record(reported.entry(at).or_default(), &report, &sent);
     }
 
     /// The link was opened again (to a daemon that may have restarted):
-    /// every live file is sent again.
-    pub(super) fn forget_live_reports(&self) {
-        self.live_reported
+    /// every relayed file is sent again, and a file removed while the link
+    /// was down is still said removed.
+    pub(super) fn forget_folder_reports(&self) {
+        let _gate = self.live_gate.lock().unwrap_or_else(|e| e.into_inner());
+        for reported in self
+            .folders_reported
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clear();
+            .values_mut()
+        {
+            forget_versions(reported);
+        }
     }
 }
 
-/// Where Tentative `key` publishes its live artifacts in the Runner's clone.
-fn live_dir(workspace_root: &Path, key: &AttemptKey) -> PathBuf {
+/// Where Tentative `key` keeps `folder` in the Runner's clone.
+fn folder_dir(workspace_root: &Path, key: &AttemptKey, folder: RelayedFolder) -> PathBuf {
     pdo_workspace::domain::worktree_layout::worktree_dir_for_run(workspace_root, &key.run_id)
         .join(pdo_workspace::domain::worktree_layout::RUN_ARTIFACTS_RELATIVE)
         .join(&key.node_id)
         .join(format!("iter-{}", key.iter))
-        .join(LIVE_DIR)
+        .join(folder.dir_name())
 }
 
-/// The folder of an iteration a node publishes its live artifacts in: the
-/// pipeline context's `LIVE_DIR`, which this context does not depend on.
-const LIVE_DIR: &str = "live";
-
 /// The regular files under `dir` (paths relative to it, sorted), scratch
-/// files and links aside, at most [`MAX_LIVE_FILES`].
+/// files and links aside, at most [`MAX_RELAYED_FILES`].
 fn list(dir: &Path) -> Vec<(String, Fingerprint)> {
     let mut out = Vec::new();
     list_into(dir, Path::new(""), &mut out);
@@ -151,7 +208,7 @@ fn list_into(dir: &Path, rel: &Path, out: &mut Vec<(String, Fingerprint)>) {
     let mut entries: Vec<_> = entries.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
-        if out.len() >= MAX_LIVE_FILES {
+        if out.len() >= MAX_RELAYED_FILES {
             return;
         }
         let name = entry.file_name().to_string_lossy().to_string();
@@ -220,13 +277,19 @@ mod tests {
     }
 
     #[test]
-    fn the_live_folder_is_the_iterations_in_the_runs_worktree() {
+    fn the_relayed_folders_are_the_iterations_in_the_runs_worktree() {
         let key = AttemptKey::new("r1", "n", 2, 1);
-        let dir = live_dir(Path::new("/root"), &key);
+        let live = folder_dir(Path::new("/root"), &key, RelayedFolder::Live);
         assert!(
-            dir.ends_with(".pdo/runs/r1/worktree/.pdo/artifacts/n/iter-2/live"),
+            live.ends_with(".pdo/runs/r1/worktree/.pdo/artifacts/n/iter-2/live"),
             "{}",
-            dir.display()
+            live.display()
+        );
+        let out = folder_dir(Path::new("/root"), &key, RelayedFolder::Outputs);
+        assert!(
+            out.ends_with(".pdo/runs/r1/worktree/.pdo/artifacts/n/iter-2/out"),
+            "{}",
+            out.display()
         );
     }
 

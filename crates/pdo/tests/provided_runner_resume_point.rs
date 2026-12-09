@@ -351,3 +351,73 @@ async fn an_isolated_node_restarts_in_its_sub_worktree_from_its_own_point_de_rep
         "resumed with work in progress\n"
     );
 }
+
+/// `rel` under `w`'s outputs of its first iteration, in `worktree`.
+fn output_of(worktree: &Path, rel: &str) -> PathBuf {
+    worktree.join(".pdo/artifacts/w/iter-1/out").join(rel)
+}
+
+#[tokio::test]
+async fn the_outputs_written_before_the_runner_was_lost_come_back_with_the_relaunch() {
+    let f = fixture().await;
+    let run_id = create_run(&f.daemon).await;
+    let clone = waiting_with_its_resume_point(&f, &run_id, true).await;
+    let mirror = worktree(&f.daemon, &run_id);
+
+    // While it waits, `w` has written outputs on A: relayed at its beat.
+    let shot: Vec<u8> = (0..=255u8).cycle().take(70_000).collect();
+    for (rel, bytes) in [
+        ("shot.png", shot.as_slice()),
+        ("draft.md", b"the code word is PANAIS\n".as_slice()),
+        ("old.md", b"to be removed\n".as_slice()),
+    ] {
+        let path = output_of(&clone, rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    until(
+        "the outputs in the daemon's mirror",
+        Duration::from_secs(20),
+        || {
+            std::fs::read(output_of(&mirror, "shot.png")).is_ok_and(|b| b == shot)
+                && output_of(&mirror, "old.md").is_file()
+        },
+    )
+    .await;
+    // One the agent removes before the loss leaves the mirror too.
+    std::fs::remove_file(output_of(&clone, "old.md")).unwrap();
+    until(
+        "the removed output out of the mirror",
+        Duration::from_secs(20),
+        || !output_of(&mirror, "old.md").exists(),
+    )
+    .await;
+    lose_the_runner(&f, &run_id, &clone).await;
+
+    post(
+        &f.daemon,
+        &format!("/runs/{run_id}/nodes/w/retry"),
+        json!({}),
+    )
+    .await;
+    let run = wait_node(&f.daemon, &run_id, "w", "running").await;
+    assert_eq!(run["runner"], RUNNER_B, "{run:#}");
+    let on_b = runner_worktree(&f.daemon, &run_id).await;
+    assert_ne!(on_b, clone);
+    assert_eq!(std::fs::read(output_of(&on_b, "shot.png")).unwrap(), shot);
+    assert_eq!(
+        std::fs::read_to_string(output_of(&on_b, "draft.md")).unwrap(),
+        "the code word is PANAIS\n"
+    );
+    assert!(!output_of(&on_b, "old.md").exists());
+    let first = std::fs::read_to_string(on_b.join(".pdo/prompts/w-iter-1.resume.md")).unwrap();
+    assert!(first.contains("as last relayed"), "{first}");
+
+    assert_eq!(
+        completes(&f, &run_id).await,
+        "resumed with work in progress\n"
+    );
+    // The completion carried them: the mirror holds what B held.
+    assert_eq!(std::fs::read(output_of(&mirror, "shot.png")).unwrap(), shot);
+    assert!(!output_of(&mirror, "old.md").exists());
+}

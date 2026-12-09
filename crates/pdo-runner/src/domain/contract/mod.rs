@@ -70,7 +70,8 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   and the first message of a [`ResumeCommand`].
 /// - 3: the Drain (ADR-0133): [`FromRunner::Draining`], [`ToRunner::Drained`],
 ///   [`Welcome::inherited_sessions_stopped`] and [`Welcome::instance`].
-pub const PROTOCOL_REVISION: u32 = 3;
+/// - 4: the relay of a live Tentative's outputs ([`RunnerEvent::OutputsChanged`]).
+pub const PROTOCOL_REVISION: u32 = 4;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
@@ -83,6 +84,17 @@ pub const RESUME_POINT_REVISION: u32 = 2;
 /// The revision from which a Runner announces its Drain on its stop signal
 /// and the daemon tells it once drained.
 pub const DRAIN_REVISION: u32 = 3;
+
+/// The revision from which a Runner relays the `out/` folder of a live
+/// Tentative ([`RunnerEvent::OutputsChanged`]): a daemon below it never
+/// receives the event.
+pub const OUTPUTS_RELAY_REVISION: u32 = 4;
+
+/// Whether a link settled on `revision` carries the outputs of a live
+/// Tentative.
+pub fn carries_outputs(revision: u32) -> bool {
+    revision >= OUTPUTS_RELAY_REVISION
+}
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -245,5 +257,21 @@ mod tests {
             negotiate_revision(&newer, PROTOCOL_REVISION),
             PROTOCOL_REVISION
         );
+    }
+
+    #[test]
+    fn the_outputs_relay_only_on_a_link_at_revision_four() {
+        let older = Hello {
+            protocols: SPOKEN_PROTOCOLS.to_vec(),
+            revision: DRAIN_REVISION,
+        };
+        assert!(!carries_outputs(negotiate_revision(
+            &older,
+            PROTOCOL_REVISION
+        )));
+        assert!(carries_outputs(negotiate_revision(
+            &Hello::current(),
+            PROTOCOL_REVISION
+        )));
     }
 }

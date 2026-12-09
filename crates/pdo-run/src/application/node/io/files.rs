@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use pdo_pipeline::domain::pipeline;
 use pdo_runner::application::reads::Reads;
 
 use super::*;
@@ -163,8 +162,28 @@ pub(super) fn serde_yaml_to_json(v: &serde_yaml::Value) -> serde_json::Value {
     }
 }
 
+/// The images of a port folder, and the notes of those that stayed on the
+/// provided Runner (CORE-504): the user sees why one is not here.
 pub(super) fn list_image_files(artifacts_dir: &Path, port_dir: &Path) -> Vec<FileInfo> {
-    list_port_files(artifacts_dir, port_dir, pipeline::is_image_file)
+    list_port_files(
+        artifacts_dir,
+        port_dir,
+        crate::application::node::outputs::image_or_its_note,
+    )
+}
+
+/// The output file at `path`, or, when it stayed on the provided Runner
+/// (CORE-504), the note that stands in its place.
+pub(super) fn output_file_or_its_note(
+    artifacts_dir: &Path,
+    path: &Path,
+    read: fn(&Path, &Path) -> FileInfo,
+) -> FileInfo {
+    let note = crate::domain::blackboard::note_path_of(path);
+    if !path.exists() && note.is_file() {
+        return file_info(artifacts_dir, &note);
+    }
+    read(artifacts_dir, path)
 }
 
 /// The regular files of a port folder that `keep` accepts, sorted by path; a

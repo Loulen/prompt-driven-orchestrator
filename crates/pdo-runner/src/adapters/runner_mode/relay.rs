@@ -4,8 +4,9 @@
 //! and body untouched — so the exit codes of the CLI are the daemon's.
 //!
 //! A completion (`POST /runs/{run}/nodes/{node}/done`) is more than a call:
-//! it travels as a reliable `CompletionRequested`, with the node's outputs,
-//! kept in the Runner's outbox until the daemon applied it. One asked while
+//! it travels as a reliable `CompletionRequested`, with the node's outputs
+//! (one too large to ship replaced by its `.not-shipped.md` note, ADR-0114
+//! §29), kept in the Runner's outbox until the daemon applied it. One asked while
 //! the link is down is applied once it is back; the agent, after
 //! [`RunnerModeOptions::completion_wait`](super::RunnerModeOptions), is told
 //! so (`202`).
@@ -133,7 +134,7 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
                                 .join("artifacts")
                                 .join(node_id)
                                 .join(format!("iter-{}", key.iter));
-                            files::collect(&run.workspace_root, &dir, &|_| true)
+                            files::collect_noting_unshipped(&run.workspace_root, &dir)
                         })
                         .unwrap_or_default();
                     info!(

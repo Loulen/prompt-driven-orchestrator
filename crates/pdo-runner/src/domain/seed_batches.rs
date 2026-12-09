@@ -26,7 +26,7 @@ pub fn encoded_len(blob: &FileBlob) -> u64 {
 
 /// What the name of a file the sender kept ends with, in its place: the
 /// note that says so ([`not_shipped_note`]).
-const NOT_SHIPPED_SUFFIX: &str = ".not-shipped.md";
+pub const NOT_SHIPPED_SUFFIX: &str = ".not-shipped.md";
 
 /// The note that stands, next to where it would be, for the file at `path`
 /// (`len` bytes) that stayed on the sending end because it is over

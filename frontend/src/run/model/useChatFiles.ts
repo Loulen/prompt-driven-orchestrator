@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { fetchNodeIO, type FileInfo, type NodeIO, type PortIO } from "../api/nodes";
+import type { LiveArtifactIO } from "../../shared/generated/LiveArtifactIO";
+
+const NO_LIVE: LiveArtifactIO[] = [];
 
 /** `current`: the iteration the node is at; `all`: every iteration it ran. */
 export type FilesScope = "current" | "all";
@@ -23,7 +26,26 @@ export function mergePorts(lists: PortIO[][]): PortIO[] {
 }
 
 /**
- * The Files of the current node (CORE-463): its Inputs and Outputs, read through
+ * The live artifacts of several iterations as one list (CORE-490), in the order
+ * of the iterations: each iteration writes its own `live/` folder, so an artifact
+ * is told apart by its name and its path.
+ */
+export function mergeLive(lists: readonly LiveArtifactIO[][]): LiveArtifactIO[] {
+  const seen = new Set<string>();
+  const out: LiveArtifactIO[] = [];
+  for (const list of lists) {
+    for (const artifact of list) {
+      const key = `${artifact.name}\n${artifact.path}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(artifact);
+    }
+  }
+  return out;
+}
+
+/**
+ * The Files of the current node (CORE-463): its Inputs, Outputs and live artifacts (CORE-490), read through
  * the same `GET /runs/{id}/nodes/{node}/io` as the node's panel. Polled while the
  * node works (its files appear), read once otherwise.
  */
@@ -33,8 +55,8 @@ export function useChatFiles(
   iter: number,
   scope: FilesScope,
   live: boolean,
-): { inputs: PortIO[]; outputs: PortIO[]; loaded: boolean } {
-  const [io, setIo] = useState<{ key: string; inputs: PortIO[]; outputs: PortIO[] } | null>(null);
+): { inputs: PortIO[]; outputs: PortIO[]; live: LiveArtifactIO[]; loaded: boolean } {
+  const [io, setIo] = useState<{ key: string; inputs: PortIO[]; outputs: PortIO[]; live: LiveArtifactIO[] } | null>(null);
   const key = `${runId}/${nodeId}/${scope === "all" ? "all" : iter}`;
 
   useEffect(() => {
@@ -49,10 +71,11 @@ export function useChatFiles(
           key,
           inputs: mergePorts(results.map((r) => r.inputs)),
           outputs: mergePorts(results.map((r) => r.outputs)),
+          live: mergeLive(results.map((r) => r.live ?? [])),
         });
       } catch {
         // A node that has not started has no I/O yet: the lists stay empty.
-        if (!stop) setIo({ key, inputs: [], outputs: [] });
+        if (!stop) setIo({ key, inputs: [], outputs: [], live: [] });
       }
     };
     void load();
@@ -64,5 +87,5 @@ export function useChatFiles(
   }, [runId, nodeId, iter, scope, live, key]);
 
   const shown = io && io.key === key ? io : null;
-  return { inputs: shown?.inputs ?? [], outputs: shown?.outputs ?? [], loaded: shown != null };
+  return { inputs: shown?.inputs ?? [], outputs: shown?.outputs ?? [], live: shown?.live ?? NO_LIVE, loaded: shown != null };
 }

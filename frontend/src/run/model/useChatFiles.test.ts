@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PortIO } from "../api/nodes";
-import { mergePorts } from "./useChatFiles";
+import type { LiveArtifactIO } from "../../shared/generated/LiveArtifactIO";
+import { mergeLive, mergePorts } from "./useChatFiles";
 
 const file = (path: string) => ({ path, exists: true, size: 1, frontmatter: null });
 const port = (name: string, paths: string[], missing = false): PortIO => ({
@@ -19,5 +20,25 @@ describe("mergePorts", () => {
   it("keeps a port missing only while every iteration lacks it", () => {
     expect(mergePorts([[port("o", [], true)], [port("o", ["x"], false)]])[0].missing).toBe(false);
     expect(mergePorts([[port("o", [], true)], [port("o", [], true)]])[0].missing).toBe(true);
+  });
+});
+
+describe("mergeLive", () => {
+  const live = (name: string, path: string): LiveArtifactIO => ({
+    name,
+    port_type: "markdown",
+    declared: false,
+    path,
+    files: [file(path)],
+    schema_warnings: [],
+    updated_at: null,
+  });
+  it("lists the live artifacts of every iteration in their order, each once", () => {
+    const merged = mergeLive([
+      [live("notes", "a/iter-1/live/notes.md")],
+      [live("notes", "a/iter-2/live/notes.md"), live("results", "a/iter-2/live/results.md")],
+      [live("results", "a/iter-2/live/results.md")],
+    ]);
+    expect(merged.map((a) => a.path)).toEqual(["a/iter-1/live/notes.md", "a/iter-2/live/notes.md", "a/iter-2/live/results.md"]);
   });
 });

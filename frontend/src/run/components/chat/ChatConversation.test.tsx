@@ -6,6 +6,7 @@
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetArtifactReads } from "../../store/useArtifactText";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunState } from "../../../shared/generated/RunState";
@@ -48,6 +49,8 @@ vi.mock("../../api/completion", async (importOriginal) => ({
 }));
 let live: LiveArtifactIO[] = [];
 let artifactText = "---\ntitle: x\n---\n# Report body\n\nAll good.";
+/** A file's own text, when a test gives one; any other file reads `artifactText`. */
+let texts: Record<string, string> = {};
 vi.mock("../../api/nodes", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchPrompt: async () => "",
@@ -55,7 +58,7 @@ vi.mock("../../api/nodes", async (importOriginal) => ({
 }));
 vi.mock("../../api/artifacts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  fetchArtifact: async () => artifactText,
+  fetchArtifact: async (_run: string, path: string) => texts[path] ?? artifactText,
 }));
 
 const { default: ChatModePage } = await import("./ChatModePage");
@@ -103,11 +106,14 @@ const artifact = (over: Partial<LiveArtifactIO> = {}): LiveArtifactIO => ({
 });
 
 beforeEach(() => {
+  // CORE-490: reads are shared by version; a fixture changes a file under the same one.
+  forgetArtifactReads();
   entries = [
     { kind: "message", index: 0, speaker: "prompt", text: "Go", at: new Date(Date.now() - 65_000).toISOString() },
     { kind: "tool", index: 1, name: "Bash", summary: "ls -la", status: "pending" },
   ];
   live = [];
+  texts = {};
   artifactText = "---\ntitle: x\n---\n# Report body\n\nAll good.";
   replyToNode.mockReset().mockResolvedValue({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });
   interruptNode.mockReset().mockResolvedValue({ kind: "sent" });
@@ -362,21 +368,31 @@ describe("Approve", () => {
 });
 
 describe("the live artifact", () => {
-  it("previews in the thread, then Expand opens the enlarged panel", async () => {
-    live = [artifact()];
+  it("of a component shows in the thread, marked live, then Expand opens the enlarged panel", async () => {
+    artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
+    live = [artifact({ name: "results" })];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
+    const preview = await screen.findByTestId("chat-live-artifact");
     expect(within(preview).getByTestId("chat-live-mark")).toHaveTextContent("live");
-    await waitFor(() => expect(within(preview).getByTestId("chat-live-body")).toHaveTextContent("Report body"));
+    await within(preview).findByTestId("injected-table");
     fireEvent.click(within(preview).getByTestId("chat-live-expand"));
     expect(await screen.findByTestId("artifact-modal")).toBeInTheDocument();
+  });
+
+  it("of text alone stays out of the thread: only the Files list it (CORE-490)", async () => {
+    live = [artifact()];
+    renderPage(node());
+    const row = await within(screen.getByTestId("chat-files")).findByTestId("chat-live-row");
+    await waitFor(() => expect(within(row).getByTestId("chat-live-type")).toHaveTextContent("markdown"));
+    expect(screen.queryByTestId("chat-live-artifact")).toBeNull();
+    expect(screen.queryByTestId("chat-live-body")).toBeNull();
   });
 
   it("renders a live artifact of a component by the catalogue, with no « injected » label", async () => {
     artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
     live = [artifact({ name: "results" })];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
+    const preview = await screen.findByTestId("chat-live-artifact");
     expect(await within(preview).findByTestId("injected-table")).toBeInTheDocument();
     expect(within(preview).getByTestId("chat-live-component")).toBeInTheDocument();
     expect(preview.querySelector("header")).not.toHaveTextContent(/injected|graph/i);
@@ -386,7 +402,7 @@ describe("the live artifact", () => {
     artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
     live = [artifact({ name: "results", files: [{ path: "b/iter-1/live/results.md", exists: true, size: 10, frontmatter: null }] })];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
+    const preview = await screen.findByTestId("chat-live-artifact");
     const table = await within(preview).findByTestId("injected-table");
     await waitFor(() => expect(preview).toHaveAttribute("data-kind", "Table"));
     const head = preview.querySelector("header")!;
@@ -402,7 +418,7 @@ describe("the live artifact", () => {
     artifactText = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
     live = [artifact({ name: "results" })];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
+    const preview = await screen.findByTestId("chat-live-artifact");
     await within(preview).findByTestId("injected-table");
     fireEvent.click(within(preview).getByTestId("chat-live-expand"));
     const modal = await screen.findByTestId("artifact-modal");
@@ -421,7 +437,7 @@ describe("the live artifact", () => {
     window.innerWidth = 390;
     try {
       renderPage(node());
-      const preview = await screen.findByTestId("chat-live-preview");
+      const preview = await screen.findByTestId("chat-live-artifact");
       await waitFor(() => expect(preview).toHaveAttribute("data-kind", "Table"));
       expect(preview.querySelector("header")).not.toHaveTextContent("live/results.md");
       fireEvent.click(within(preview).getByRole("button", { name: "Expand" }));
@@ -437,17 +453,9 @@ describe("the live artifact", () => {
     artifactText = 'Some context.\n\n```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```\n\nMore text.';
     live = [artifact({ name: "mixed" })];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
+    const preview = await screen.findByTestId("chat-live-artifact");
     await within(preview).findByTestId("injected-table");
     expect(preview.querySelector(".chat-art__body")).not.toHaveAttribute("data-cut");
-  });
-
-  it("cuts an artifact of text alone to a preview", async () => {
-    live = [artifact()];
-    renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
-    await waitFor(() => expect(within(preview).getByTestId("chat-live-body")).toHaveTextContent("Report body"));
-    expect(preview.querySelector(".chat-art__body")).toHaveAttribute("data-cut");
   });
 
   it("keeps a form sent once the thread holds its Réponse, written after the artifact (reload, CORE-482)", async () => {
@@ -458,7 +466,7 @@ describe("the live artifact", () => {
       { kind: "message", index: 1, speaker: "prompt", text: "Form reply: env: staging", at: "2026-01-01T00:01:00Z" },
     ];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
+    const preview = await screen.findByTestId("chat-live-artifact");
     const form = await within(preview).findByTestId("injected-form");
     expect(form).toHaveAttribute("data-state", "sent");
   });
@@ -471,7 +479,7 @@ describe("the live artifact", () => {
       { kind: "message", index: 1, speaker: "prompt", text: "Form reply: env: staging", at: "2026-01-01T00:01:00Z" },
     ];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
+    const preview = await screen.findByTestId("chat-live-artifact");
     const form = await within(preview).findByTestId("injected-form");
     expect(form).not.toHaveAttribute("data-state");
   });
@@ -480,7 +488,7 @@ describe("the live artifact", () => {
     live = [artifact({ files: [{ path: "p", exists: false, size: null, frontmatter: null }] })];
     renderPage(node());
     await screen.findByTestId("chat-working");
-    expect(screen.queryByTestId("chat-live-preview")).toBeNull();
+    expect(screen.queryByTestId("chat-live-artifact")).toBeNull();
   });
 });
 
@@ -501,7 +509,7 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
   const order = () =>
     Array.from(screen.getByTestId("conversation-scroll").querySelectorAll("[data-testid]"))
       .map((el) => el.getAttribute("data-testid"))
-      .filter((id) => id === "conversation-activity" || id === "chat-live-preview" || id === "conversation-message-agent");
+      .filter((id) => id === "conversation-activity" || id === "chat-live-artifact" || id === "conversation-message-agent");
 
   it("is posed in the thread under the row of actions that wrote its file, not at the foot", async () => {
     artifactText = TABLE;
@@ -513,9 +521,9 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
       say(3, "Anything else?"),
     ];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
+    const preview = await screen.findByTestId("chat-live-artifact");
     await within(preview).findByTestId("injected-table");
-    expect(order()).toEqual(["conversation-message-agent", "conversation-activity", "chat-live-preview", "conversation-message-agent"]);
+    expect(order()).toEqual(["conversation-message-agent", "conversation-activity", "chat-live-artifact", "conversation-message-agent"]);
     expect(screen.getByTestId("conversation-activity")).toHaveTextContent("Write live/results.md");
     expect(preview.querySelector("header")).not.toHaveTextContent("write");
   });
@@ -532,10 +540,27 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
       write(5, "Edit"),
     ];
     renderPage(node());
-    await within(await screen.findByTestId("chat-live-preview")).findByTestId("injected-table");
-    expect(screen.getAllByTestId("chat-live-preview")).toHaveLength(1);
-    expect(order()).toEqual(["conversation-activity", "conversation-message-agent", "conversation-activity", "chat-live-preview"]);
-    expect(screen.getByTestId("chat-live-preview").querySelector("header")).toHaveTextContent(/\d\d:\d\d · 2nd write/);
+    await within(await screen.findByTestId("chat-live-artifact")).findByTestId("injected-table");
+    expect(screen.getAllByTestId("chat-live-artifact")).toHaveLength(1);
+    expect(order()).toEqual(["conversation-activity", "conversation-message-agent", "conversation-activity", "chat-live-artifact"]);
+    expect(screen.getByTestId("chat-live-artifact").querySelector("header")).toHaveTextContent(/\d\d:\d\d · 2nd write/);
+  });
+
+  it("closes its node's section when no write of the rows names it (a Bash redirection), never a text artifact (CORE-490)", async () => {
+    texts = { "b/iter-1/live/report.md": "# Progress" };
+    artifactText = TABLE;
+    live = [artifact(), results()];
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go" },
+      { kind: "tool", index: 1, name: "Bash", summary: "cat > live/results.md", status: "ok" },
+      say(2, "Table written."),
+    ];
+    renderPage(node());
+    const frame = await screen.findByTestId("chat-live-artifact");
+    await within(frame).findByTestId("injected-table");
+    expect(frame).toHaveAttribute("data-live", "results");
+    expect(screen.getAllByTestId("chat-live-artifact")).toHaveLength(1);
+    expect(order()).toEqual(["conversation-activity", "conversation-message-agent", "chat-live-artifact"]);
   });
 
   it("is written nowhere in the message: a message that only says what it shows stays text", async () => {
@@ -543,7 +568,7 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
     live = [results()];
     entries = [{ kind: "message", index: 0, speaker: "prompt", text: "Go" }, say(1, "The steps are in the table."), write(2)];
     renderPage(node());
-    await screen.findByTestId("chat-live-preview");
+    await screen.findByTestId("chat-live-artifact");
     expect(screen.queryByTestId("chat-component")).toBeNull();
   });
 
@@ -552,17 +577,27 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
     renderPage(node());
     const frame = await screen.findByTestId("chat-component");
     expect(await within(frame).findByTestId("injected-table")).toBeInTheDocument();
-    expect(screen.queryByTestId("chat-live-preview")).toBeNull();
+    expect(screen.queryByTestId("chat-live-artifact")).toBeNull();
   });
 
-  it("keeps the preview of a live artifact with no component, at its write", async () => {
-    live = [artifact()];
-    entries = [{ kind: "message", index: 0, speaker: "prompt", text: "Go" }, write(1, "Write", `${ROOT}/b/iter-1/live/report.md`), say(2, "Done.")];
+  it("shows only the component: a live artifact of text, written alongside, is in the Files alone (CORE-490)", async () => {
+    texts = { "b/iter-1/live/report.md": "# Progress\n\nStep 3/4." };
+    artifactText = TABLE;
+    live = [artifact(), results()];
+    entries = [
+      { kind: "message", index: 0, speaker: "prompt", text: "Go" },
+      write(1, "Write", `${ROOT}/b/iter-1/live/report.md`),
+      say(2, "Now the table."),
+      write(3),
+    ];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
-    await waitFor(() => expect(within(preview).getByTestId("chat-live-body")).toHaveTextContent("Report body"));
-    expect(preview.querySelector(".chat-art__body")).toHaveAttribute("data-cut");
-    expect(order()).toEqual(["conversation-activity", "chat-live-preview", "conversation-message-agent"]);
+    const frame = await screen.findByTestId("chat-live-artifact");
+    await within(frame).findByTestId("injected-table");
+    expect(screen.getAllByTestId("chat-live-artifact")).toHaveLength(1);
+    expect(frame).toHaveAttribute("data-live", "results");
+    expect(order()).toEqual(["conversation-activity", "conversation-message-agent", "conversation-activity", "chat-live-artifact"]);
+    const rows = within(screen.getByTestId("chat-files-live")).getAllByTestId("chat-live-row");
+    expect(rows.map((r) => r.getAttribute("data-live"))).toEqual(["report", "results"]);
   });
 
   it("sends its form's Réponse as readable text and marks it answered", async () => {
@@ -570,7 +605,7 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
     live = [artifact({ name: "deploy", files: [{ path: "b/iter-1/live/deploy.md", exists: true, size: 10, frontmatter: null }] })];
     entries = [{ kind: "message", index: 0, speaker: "prompt", text: "Go" }, write(1, "Write", `${ROOT}/b/iter-1/live/deploy.md`)];
     renderPage(node());
-    const form = await within(await screen.findByTestId("chat-live-preview")).findByTestId("injected-form");
+    const form = await within(await screen.findByTestId("chat-live-artifact")).findByTestId("injected-form");
     fireEvent.change(within(form).getByRole("combobox"), { target: { value: "staging" } });
     fireEvent.click(within(form).getByTestId("injected-form-submit"));
     await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "b", 1, "Form reply: env: staging"));
@@ -583,7 +618,7 @@ describe("a component born of a live artifact's write (CORE-483)", () => {
     live = [artifact({ name: "architecture", files: [{ path: "b/iter-1/live/architecture.md", exists: true, size: 10, frontmatter: null }] })];
     entries = [{ kind: "message", index: 0, speaker: "prompt", text: "Go" }, write(1, "Write", `${ROOT}/b/iter-1/live/architecture.md`)];
     renderPage(node());
-    const preview = await screen.findByTestId("chat-live-preview");
+    const preview = await screen.findByTestId("chat-live-artifact");
     fireEvent.click(await within(preview).findByTestId("arch-node-api"));
     fireEvent.click(within(preview).getByTestId("arch-ask"));
     expect(within(screen.getByTestId("reply-box")).getByRole("textbox")).toHaveValue("About Checkout API: ");

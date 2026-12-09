@@ -444,6 +444,63 @@
     font-family: var(--font-code);
     font-size: var(--fs-xs, var(--fs-sm));
   }
+  /* CORE-490: the live artifacts in the Files; a write pulses the row once, fresh until opened. */
+  .chat-files .chat-live-row {
+    margin-inline: 0;
+  }
+  /* Its type gives way before its name: a narrow drawer keeps the row on one line. */
+  .chat-live-row .d-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-live-row__when {
+    flex: none;
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .chat-live-row[data-pulse="odd"] {
+    animation: chat-live-pulse-odd 1.4s ease-out 1;
+  }
+  .chat-live-row[data-pulse="even"] {
+    animation: chat-live-pulse-even 1.4s ease-out 1;
+  }
+  /* Two names for one pulse: alternating them restarts the animation at each write. */
+  @keyframes chat-live-pulse-odd {
+    0% {
+      background: color-mix(in oklab, var(--color-st-running) 35%, transparent);
+    }
+    100% {
+      background: var(--surface-0);
+    }
+  }
+  @keyframes chat-live-pulse-even {
+    0% {
+      background: color-mix(in oklab, var(--color-st-running) 35%, transparent);
+    }
+    100% {
+      background: var(--surface-0);
+    }
+  }
+  .chat-live-row[data-fresh] .ri-port__name::after {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 5px;
+    border-radius: 50%;
+    background: var(--color-st-running);
+    vertical-align: middle;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chat-live-row[data-pulse] {
+      animation: none;
+    }
+  }
   /* CORE-462: the gestures of the thread. */
   .chat-working {
     display: flex;
@@ -576,21 +633,7 @@
     min-width: 0;
     font-size: var(--fs-sm);
   }
-  .chat-art__body[data-cut] {
-    max-height: 150px;
-    overflow: hidden;
-    padding: var(--g-2) var(--pad-x);
-  }
-  .chat-art__body[data-cut]::after {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    height: 46px;
-    background: linear-gradient(transparent, var(--surface-0));
-    content: "";
-  }
-  .chat-art__body:not([data-cut]) > .artifact-markdown {
+  .chat-art__body > .artifact-markdown {
     padding: 0;
   }
   /* Text and components mixed in a live artifact keep the frame's margin; a component alone fills it. */

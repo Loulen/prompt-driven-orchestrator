@@ -40,7 +40,7 @@ Un seul composant `Chart(kind, labels, series, title?)` porte les quatre types (
 
 ## Livraison du skill et Artefact live (CORE-467)
 
-Le skill seedé s'appelle `pdo-components` (dossier « PDO », verrouillé). Il n'est pas lié à un toggle : au lancement de chaque nœud agent, le daemon l'ajoute aux skills actifs (`with_always_delivered`), sans opt-in et sans toucher au préambule de base. L'Artefact live d'un composant est un fichier Markdown de `live/` qui contient le même bloc `openui` : aucun nouveau type de port, le visualiseur d'artefact et l'aperçu du fil rendent par le catalogue tout Markdown qui porte un bloc `openui`.
+Le skill seedé s'appelle `pdo-components` (dossier « PDO », verrouillé). Il n'est pas lié à un toggle : au lancement de chaque nœud agent, le daemon l'ajoute aux skills actifs (`with_always_delivered`), sans opt-in et sans toucher au préambule de base. L'Artefact live d'un composant est un fichier Markdown de `live/` qui contient le même bloc `openui` : aucun nouveau type de port, le visualiseur d'artefact et le fil rendent par le catalogue tout Markdown qui porte un bloc `openui` ; le fil n'affiche que ces Artefacts live-là, les autres n'étant listés que dans les Files (CORE-490).
 
 ## L'Artefact live devient la seule écriture (CORE-460, second lot)
 

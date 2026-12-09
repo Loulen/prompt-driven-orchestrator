@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import Markdown from "react-markdown";
 import { LoaderCircle, MessageSquare, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Button, EmptyState } from "../../../../shared/ui/kit";
@@ -29,12 +29,6 @@ interface ConversationViewProps {
   onUnreadable: (harness: string | null) => void;
   /** « Open the terminal »: this panel only, the Actor's choice stays. */
   onOpenTerminal: () => void;
-}
-
-/** What the Mode Chat poses under the rows of a section (`SectionExtras.anchor`). */
-export interface ThreadAnchors {
-  after: ReadonlyMap<string, ReactNode>;
-  foot: ReactNode;
 }
 
 /** What the thread tells its tail: the transcript read so far. */

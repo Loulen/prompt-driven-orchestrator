@@ -5,6 +5,7 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetArtifactReads } from "../../store/useArtifactText";
 import type { NodeState } from "../../../shared/generated/NodeState";
 import type { RunState } from "../../../shared/generated/RunState";
 
@@ -45,7 +46,14 @@ vi.mock("../../../session/api/interrupt", () => ({ interruptNode: vi.fn() }));
 vi.mock("../../api/nodes", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchPrompt: async () => "",
-  fetchNodeIO: async () => ({ inputs: [], outputs: [], live: [] }),
+  fetchNodeIO: async (_r: string, nodeId: string) => ({ inputs: [], outputs: [], live: lives[nodeId] ?? [] }),
+}));
+/** The live artifacts each node's iteration holds (CORE-490). */
+const lives: Record<string, unknown[]> = {};
+const texts: Record<string, string> = {};
+vi.mock("../../api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchArtifact: async (_r: string, path: string) => texts[path] ?? "",
 }));
 
 const { default: ChatModePage } = await import("./ChatModePage");
@@ -96,6 +104,8 @@ const renderPage = (selected: string | null = null) =>
   );
 
 beforeEach(() => {
+  // CORE-490: reads are shared by version; a fixture changes a file under the same one.
+  forgetArtifactReads();
   onSelectNode.mockReset();
   replyToNode.mockReset().mockResolvedValue({ ok: true, iter: 1, resumed: false, pilot_elsewhere: false });
 });
@@ -147,6 +157,37 @@ describe("the thread of the whole Run (CORE-489)", () => {
       expect(line).toHaveTextContent("Bash sleep 240");
     } finally {
       transcripts.watcher = saved;
+    }
+  });
+
+  it("shows a finished node's component at its write, in that node's section, and none of its text artifacts (CORE-490)", async () => {
+    const saved = transcripts.builder;
+    const liveFile = (name: string) => ({
+      name,
+      port_type: "markdown",
+      declared: false,
+      path: `builder/iter-1/live/${name}.md`,
+      files: [{ path: `builder/iter-1/live/${name}.md`, exists: true, size: 10, frontmatter: null }],
+      schema_warnings: [],
+      updated_at: "2023-11-14T00:00:00Z",
+    });
+    transcripts.builder = [
+      { kind: "message", index: 0, speaker: "agent", text: "Builder was here" },
+      { kind: "tool", index: 1, name: "Write", summary: "/repo/.pdo/artifacts/builder/iter-1/live/notes.md", status: "ok" },
+      { kind: "tool", index: 2, name: "Write", summary: "/repo/.pdo/artifacts/builder/iter-1/live/results.md", status: "ok" },
+    ];
+    lives.builder = [liveFile("notes"), liveFile("results")];
+    texts["builder/iter-1/live/notes.md"] = "# Notes\n\nAll good.";
+    texts["builder/iter-1/live/results.md"] = '```openui\nroot = Table(["Name","Score"], [["a", 1]], "Results")\n```';
+    try {
+      renderPage();
+      const frame = await within(sectionOf("builder")).findByTestId("chat-live-artifact");
+      await within(frame).findByTestId("injected-table");
+      expect(frame).toHaveAttribute("data-live", "results");
+      expect(screen.getAllByTestId("chat-live-artifact")).toHaveLength(1);
+    } finally {
+      transcripts.builder = saved;
+      delete lives.builder;
     }
   });
 });

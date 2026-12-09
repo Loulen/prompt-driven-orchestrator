@@ -6,23 +6,29 @@ import type { TranscriptEntry } from "../../../shared/generated/TranscriptEntry"
 import type { RunStatus } from "../../../shared/generated/RunStatus";
 import { NodeTypeIcon } from "../../../pipeline/components/NodeTypeIcon";
 import { nodeStatusTone } from "../../../shared/ui/kit/statusMeta";
-import { formAnswer, needsTerminal, threadItems, type ThreadItem } from "../../model/conversation";
-import { currentAction, workingSince } from "../../model/chatWork";
+import { formAnswer, liveFormAnswer, needsTerminal, threadItems } from "../../model/conversation";
+import { currentAction, producedFiles, workingSince } from "../../model/chatWork";
+import { placeLiveArtifacts } from "../../model/liveAnchor";
+import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
+import { useSectionLive } from "../../store/useSectionLive";
 import { formatClock } from "../../model/nodeDetailFormat";
 import { formatDuration, useRunDuration } from "../../model/runDuration";
 import type { ThreadSection } from "../../model/threadSections";
 import { olderRemaining } from "../../model/transcript";
 import { useTranscript } from "../../store/useTranscript";
 import { STATUS_LABELS } from "../nodeDetail/labels";
-import { OpenTerminalCard, ThreadRow, type ThreadAnchors, type ThreadTail } from "../nodeDetail/conversation/ConversationView";
+import { OpenTerminalCard, ThreadRow, type ThreadTail } from "../nodeDetail/conversation/ConversationView";
 import { InjectedReplyContext, type InjectedReply } from "./injected/replyContext";
+import LiveComponent from "./LiveComponent";
+import { useLiveExpand } from "./liveExpand";
 
 const NO_REPLY: InjectedReply = { answer: null };
+const NO_EXPAND = () => {};
 
 /** What the page adds to one section: the current node's live artifacts, its « is working… » line, its forms' Réponse. */
 export interface SectionExtras {
-  /** What the section poses under its rows (`ThreadAnchors`), given the rows read so far. */
-  anchor?: (items: readonly ThreadItem[]) => ThreadAnchors;
+  /** The section's live artifacts as the page already reads them; absent: the section reads its own. */
+  live?: readonly LiveArtifactIO[];
   /** What closes the section, under its last row. */
   renderTail?: (tail: ThreadTail) => ReactNode;
   /** How a form of the section answers; none: it does not. */
@@ -163,8 +169,30 @@ function SectionBody({
   const all = useMemo(() => threadItems(view.entries, older === 0), [view.entries, older]);
   const items = useMemo(() => (showBrief ? all : all.filter((i) => i.kind !== "brief")), [all, showBrief]);
   const position = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items]);
-  const anchor = extras?.anchor;
-  const anchors = useMemo(() => anchor?.(items), [anchor, items]);
+  // CORE-490: the live artifacts carrying a component, each under the row of actions that last wrote it.
+  const handed = extras?.live;
+  const read = useSectionLive(runId, nodeId, iter, live, handed === undefined);
+  const liveItems = handed ?? read;
+  const produced = useMemo(() => liveItems.filter((a) => producedFiles(a).length > 0), [liveItems]);
+  const onExpand = useLiveExpand();
+  const anchors = useMemo(() => {
+    const { anchored, tail } = placeLiveArtifacts(items, produced);
+    const frame = (artifact: LiveArtifactIO, writes: number) => (
+      <LiveComponent
+        key={`${artifact.declared ? "d" : "f"}:${artifact.name}`}
+        runId={runId}
+        artifact={artifact}
+        writes={writes}
+        answer={liveFormAnswer(items, artifact.updated_at)}
+        onExpand={onExpand ?? NO_EXPAND}
+      />
+    );
+    const after = new Map<string, ReactNode>();
+    for (const [key, at] of anchored) after.set(key, at.map((a) => frame(a.artifact, a.writes)));
+    // A component no write of the rows read names (a `Bash` redirection, a page not loaded yet) closes
+    // the section until its write is read; any other live artifact is only in the Files.
+    return { after, foot: tail.map((artifact) => frame(artifact, 1)) };
+  }, [items, produced, runId, onExpand]);
   const last = view.entries[view.entries.length - 1];
   const unreadable = loaded && !view.available;
   // The last entry must be the transcript's last to tell what the agent is blocked on.
@@ -232,12 +260,12 @@ function SectionBody({
               injected
               formAnswer={item.kind === "message" && item.from === "agent" ? formAnswer(items, position.get(item.key) ?? 0) : null}
             />
-            {anchors?.after.get(item.key)}
+            {anchors.after.get(item.key)}
           </Fragment>
         ))}
       </InjectedReplyContext.Provider>
       {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
-      {anchors?.foot}
+      {anchors.foot}
       {extras?.renderTail?.({ action: currentAction(view.entries), since: workingSince(view.entries, null) })}
     </div>
   );

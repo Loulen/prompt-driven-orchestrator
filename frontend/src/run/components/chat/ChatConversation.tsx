@@ -12,18 +12,16 @@ import { liveSessionNodes, replyRecipient } from "../../model/chatNode";
 import { sectionKey, type ThreadSection } from "../../model/threadSections";
 import { Select } from "../../../shared/ui/kit";
 import { useNarrowScreen } from "../../../hooks/usePanelCollapse";
-import { liveFormAnswer, type ThreadItem } from "../../model/conversation";
 import { useNodeGestureRefusals } from "../../store/useNodeGestureRefusals";
 import { useNodeRun } from "../../store/useNodeRun";
 import ChatApprove from "./ChatApprove";
-import type { ThreadAnchors, ThreadTail } from "../nodeDetail/conversation/ConversationView";
-import { placeLiveArtifacts } from "../../model/liveAnchor";
+import type { ThreadTail } from "../nodeDetail/conversation/ConversationView";
 import type { LiveArtifactIO } from "../../../shared/generated/LiveArtifactIO";
 import ReplyBox from "../nodeDetail/conversation/ReplyBox";
 import { InjectedActionsContext, type InjectedActions } from "./injected/InjectedActions";
 import MarkdownArtifactModal, { type ArtifactSource } from "../MarkdownArtifactModal";
 import type { InjectedReply } from "./injected/replyContext";
-import LivePreview, { type LiveExpand } from "./LivePreview";
+import { LiveExpandContext, type LiveExpand } from "./liveExpand";
 import ExpandedFrame from "./ExpandedFrame";
 import WorkingBar from "./WorkingBar";
 import ChatThread, { type ThreadFocus } from "./ChatThread";
@@ -76,9 +74,10 @@ function NodeGestures({
 /**
  * The thread of the whole Run and what the Mode Chat lets a person do in it
  * (CORE-462, CORE-489): the sections of every node (`ChatThread`); in the
- * current node's live section, the « is working… » line with Interrupt and
- * its live artifacts as previews with Expand, each under the row of actions
- * that last wrote it (CORE-483); Approve on an interactive node (in the head
+ * current node's live section, the « is working… » line with Interrupt; in
+ * every section, the live artifacts carrying a component, each under the row
+ * of actions that last wrote it (CORE-483, CORE-490), Expand opening them
+ * here; Approve on an interactive node (in the head
  * and the Path, `ChatApprove`); the Réponse box, which always goes to a node
  * with a live session, whatever section is on screen. Retry, Start, Restart
  * and Stop are not here.
@@ -156,27 +155,6 @@ export default function ChatConversation({
     [expanded],
   );
   const closeExpanded = useCallback(() => setExpanded(null), []);
-  const previews = useMemo(() => liveItems.filter((artifact) => producedFiles(artifact).length > 0), [liveItems]);
-  // Each live artifact under the row of actions that last wrote it (CORE-483).
-  const anchor = useCallback(
-    (items: readonly ThreadItem[]): ThreadAnchors => {
-      const { anchored, tail } = placeLiveArtifacts(items, previews);
-      const preview = (artifact: LiveArtifactIO, writes: number) => (
-        <LivePreview
-          key={`${artifact.declared ? "d" : "f"}:${artifact.name}`}
-          runId={run.run_id}
-          artifact={artifact}
-          writes={writes}
-          answer={liveFormAnswer(items, artifact.updated_at)}
-          onExpand={setExpanded}
-        />
-      );
-      const after = new Map<string, ReactNode>();
-      for (const [key, at] of anchored) after.set(key, at.map((a) => preview(a.artifact, a.writes)));
-      return { after, foot: tail.map((artifact) => preview(artifact, 1)) };
-    },
-    [previews, run.run_id],
-  );
 
   // The Réponse goes to a node with a live session: the current one by default,
   // or the one chosen in the selector (CORE-464).
@@ -242,8 +220,8 @@ export default function ChatConversation({
     [working, node, nodeName, interrupting, interruptRefusal, interrupt],
   );
   const current = useMemo<SectionExtras>(
-    () => ({ anchor, renderTail, reply: injectedReply, onLast: setLast }),
-    [anchor, renderTail, injectedReply],
+    () => ({ live: liveItems, renderTail, reply: injectedReply, onLast: setLast }),
+    [liveItems, renderTail, injectedReply],
   );
   const extras = useCallback((section: ThreadSection) => (section.key === nodeKey ? current : undefined), [nodeKey, current]);
 
@@ -263,6 +241,7 @@ export default function ChatConversation({
 
   return (
     <InjectedActionsContext.Provider value={actions}>
+      <LiveExpandContext.Provider value={setExpanded}>
       <ChatThread
         run={run}
         sections={sections}
@@ -276,6 +255,7 @@ export default function ChatConversation({
         extras={extras}
         note={note}
       />
+      </LiveExpandContext.Provider>
       {node && started && (
         <NodeGestures key={nodeKey} run={run} node={node} nodeName={nodeName} onLive={onLive} />
       )}

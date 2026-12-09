@@ -42,6 +42,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Claude Code's folder trust dialog ("Quick safety check") is recognized as a blocking dialog of
   the harness: the node waits for you with "Claude Code is asking you", in the banner and above
   the reply box.
+- Mode Chat: the live artifacts move to the Path's Files, in a "Live artifacts" section under the
+  Outputs, for the iteration or all of them: each row gives the type (`component · table` for one
+  the thread shows), the path and the time of the last write, pulses once at each new write and
+  opens in the enlarged panel. The thread keeps only the live artifacts that carry a component,
+  under the action that wrote them, in their node's section, updated in place; the others are no
+  longer previewed in the thread.
 - API: `POST /runs/<run>/nodes/<node>/input` types a text into a node's agent input without
   Enter, `POST /runs/<run>/nodes/<node>/input/take` reads it back and empties it.
 

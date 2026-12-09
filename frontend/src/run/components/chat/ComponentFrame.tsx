@@ -20,7 +20,7 @@ export function KindIcon({ kind, className }: { kind?: InjectedKind; className?:
 
 /**
  * The single frame of a thing posed in the Mode Chat's thread (design
- * CORE-482): a component, or the preview of a live artifact. Its header holds
+ * CORE-482): a component, of a message or of a live artifact. Its header holds
  * the icon of the kind, the caption, the file and its « live » mark with the
  * time of the write, the component's own tools, then Expand. The thing inside
  * draws no frame of its own.
@@ -36,7 +36,6 @@ export default function ComponentFrame({
   live = false,
   time,
   onExpand,
-  cut = false,
   testId,
   dataLive,
   children,
@@ -50,8 +49,6 @@ export default function ComponentFrame({
   /** When it was written (« 12:47 »). */
   time?: string | null;
   onExpand?: () => void;
-  /** Cut the body to a preview (a plain artifact), Expand reaching the rest. */
-  cut?: boolean;
   testId: string;
   dataLive?: string;
   children?: ReactNode;
@@ -93,7 +90,7 @@ export default function ComponentFrame({
           ))}
       </header>
       {children && (
-        <div className="chat-art__body" data-cut={cut ? "" : undefined}>
+        <div className="chat-art__body">
           {/* Framing one component, the header speaks for it; else what is inside keeps its captions. */}
           {kind ? <ComponentFrameContext.Provider value={slot}>{children}</ComponentFrameContext.Provider> : children}
         </div>

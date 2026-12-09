@@ -30,6 +30,27 @@
   .art--m {
     width: 680px;
   }
+  /* CORE-426: enlarged, like the enlarged Terminal: a 16 px margin, the
+     backdrop dimmed and blurred. The reading column stays at 76 characters,
+     centred: enlarging serves diagrams, images, tables and html, not longer lines.
+     The backdrop and the shadow repeat the enlarged Terminal's
+     (OVERLAY_BACKDROP / OVERLAY_SHADOW in nodeDetail/TerminalSection.tsx):
+     change them together. */
+  .art-scrim--enlarged {
+    background: var(--dim);
+    backdrop-filter: blur(4px);
+  }
+  .art--enlarged {
+    position: fixed;
+    inset: 16px;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    box-shadow: 0 30px 80px var(--shadow);
+  }
+  .art--enlarged .art__read {
+    margin-inline: auto;
+  }
   .art__head {
     display: flex;
     flex: none;

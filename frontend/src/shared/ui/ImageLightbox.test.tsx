@@ -3,6 +3,8 @@ import { describe, it, expect, vi } from "vitest";
 
 import ImageLightbox from "./ImageLightbox";
 import { clickBackdrop } from "../../test/clickBackdrop";
+import { installAgrandirShortcut } from "../lib/agrandirShortcut";
+import { foreground } from "../lib/foreground";
 
 describe("ImageLightbox", () => {
   it("renders the image at the given index", () => {
@@ -159,5 +161,25 @@ describe("ImageLightbox", () => {
     // No crash / no state effect: the listener was removed on unmount.
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+// CORE-426: the lightbox is the foreground's lightbox layer; the Agrandir
+// shortcut closes it, like Escape, over whatever lies under it.
+describe("ImageLightbox: Agrandir", () => {
+  it("closes on the Agrandir shortcut, the surface under it untouched", () => {
+    const under = vi.fn();
+    const off = foreground.register({ kind: "target", layer: "modal", toggle: under });
+    const uninstall = installAgrandirShortcut();
+    try {
+      const onClose = vi.fn();
+      render(<ImageLightbox images={["/x.png"]} index={0} onClose={onClose} />);
+      fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true, shiftKey: true });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(under).not.toHaveBeenCalled();
+    } finally {
+      uninstall();
+      off();
+    }
   });
 });

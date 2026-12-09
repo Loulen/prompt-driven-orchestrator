@@ -43,6 +43,8 @@ pub(super) struct FakeEnd {
     pub(super) stamps: Mutex<Vec<u32>>,
     /// The protocol revision the fake Runner says it speaks.
     pub(super) revision: Mutex<u32>,
+    /// The fake Runner answers every `Seed` with an error.
+    pub(super) refuse_seed: Mutex<bool>,
 }
 
 impl FakeEnd {
@@ -60,6 +62,9 @@ impl FakeEnd {
                 runner: "fake".into(),
                 revision: *self.revision.lock().unwrap(),
             }),
+            RunnerRequest::Seed { .. } if *self.refuse_seed.lock().unwrap() => {
+                Reply::err("disk full")
+            }
             RunnerRequest::PurgeCaches { run_id } => Reply::ok(PurgeReport {
                 bytes_freed: 42,
                 purged: vec![PathBuf::from("/runner").join(run_id).join("target")],

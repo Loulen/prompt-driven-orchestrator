@@ -16,6 +16,16 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Dialogs enlarge: every dialog of the design system (New Run, Edit Project, Report a bug, an
+  extension's `Modal`…) has an Expand button before Close, and Ctrl+Shift+Enter (⌘⇧↩ on a Mac)
+  takes the dialog on top to the screen less 16 px, its body stretched and its long text areas
+  grown, its footer at the bottom; the button or the shortcut again brings it back. Escape,
+  Ctrl+Enter and a click on the backdrop keep their role. A confirmation has no such button, and
+  neither it nor the windows drawn by hand (Validate, Launch draft, the skills' import, the Run
+  shell, the folder explorer, the agent profile, Combine, Welcome…) let the shortcut through to what
+  is under them. Nothing is remembered: a dialog opens at its size.
+- Extension UI: `Modal` gains `enlargeable` (default true); `false` keeps it at its size, a screen
+  for the Agrandir shortcut.
 - Agrandir shortcut: Ctrl+Shift+Enter (⌘⇧↩ on a Mac) enlarges the terminal or the Conversation of the
   node on screen, and collapses it back to split, wherever the focus is, the terminal and a text
   field included; nothing reaches the agent or the field. Without a node on screen the keystroke

@@ -8,6 +8,10 @@ import { foreground, isOnScreen, resolveForeground } from "./foreground";
 import { Modal, ConfirmDialog } from "../ui/kit/Modal";
 import OverlayDialog from "../ui/OverlayDialog";
 import FullWindowShell from "../ui/FullWindowShell";
+import FinishEditingConfirmModal from "../../pipeline/components/FinishEditingConfirmModal";
+import PipelineChangedModal from "../../pipeline/components/PipelineChangedModal";
+import WelcomeModal from "../../app/tour/WelcomeModal";
+import { ModalFrame } from "../../stats/components/StatsAbsorption";
 
 const AGRANDIR = { key: "Enter", ctrlKey: true, shiftKey: true };
 
@@ -38,6 +42,33 @@ describe("the surfaces that hide the node's terminal", () => {
       ),
     ],
   ];
+
+  // CORE-428: the modals made by hand register as screens.
+  const byHand: [string, () => ReactElement][] = [
+    ["Finish editing", () => <FinishEditingConfirmModal onCancel={() => {}} onDiscard={() => {}} onSave={() => {}} />],
+    ["Pipeline changed", () => <PipelineChangedModal open pipelineName="p" onReload={() => {}} onKeep={() => {}} />],
+    ["Welcome", () => <WelcomeModal onStartFullTour={() => {}} onStartTour={() => {}} onLater={() => {}} />],
+    [
+      "a Stats dialog (Combine, Members)",
+      () => (
+        <ModalFrame testid="combine" onDismiss={() => {}} title="Combine">
+          body
+        </ModalFrame>
+      ),
+    ],
+  ];
+
+  it.each(byHand)("the modal made by hand %s leaves the terminal under it alone, the keystroke the browser's", (_name, ui) => {
+    render(ui());
+    expect(fireEvent.keyDown(document.body, AGRANDIR)).toBe(true);
+    expect(terminal).not.toHaveBeenCalled();
+  });
+
+  it("a modal made by hand hides nothing once closed", () => {
+    render(<PipelineChangedModal open={false} pipelineName="p" onReload={() => {}} onKeep={() => {}} />);
+    fireEvent.keyDown(document.body, AGRANDIR);
+    expect(terminal).toHaveBeenCalledTimes(1);
+  });
 
   it.each(cases)("%s leaves the terminal under it alone", (_name, ui) => {
     render(ui());

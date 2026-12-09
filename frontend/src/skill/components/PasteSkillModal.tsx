@@ -8,6 +8,7 @@ import SkillFileDropZone, { DropOverlay } from "./SkillFileDropZone";
 import PasteSkillSidebar from "./PasteSkillSidebar";
 import StagedRow from "./StagedFileRow";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 interface Props {
   folders: SkillFolder[];
@@ -49,6 +50,8 @@ export default function PasteSkillModal({
   onClose,
   onCreated,
 }: Props) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const paste = usePasteSkill({ existingNames, initialFolderId, onClose, onCreated });
   const {
     text,

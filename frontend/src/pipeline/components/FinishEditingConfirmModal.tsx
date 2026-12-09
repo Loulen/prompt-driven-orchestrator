@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /**
  * ADR-0085: « Finish editing » with unsaved edits. Three ways out: keep
@@ -16,6 +17,8 @@ export default function FinishEditingConfirmModal({
   onDiscard: () => void;
   onSave: () => void;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
       if (e.key === "Escape") onCancel();

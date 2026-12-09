@@ -8,6 +8,7 @@ import ImportScanStates from "./ImportScanStates";
 import ImportCandidates from "./ImportCandidates";
 import ImportSidebar from "./ImportSidebar";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 interface Props {
   folders: SkillFolder[];
@@ -41,6 +42,8 @@ export default function ImportSkillsModal({
   onClose,
   onImported,
 }: Props) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const imp = useImportSkills({ folders, existingNames, initialFolderId, onClose, onImported });
   const { step, setText, browsing, setBrowsing, setScanError, inputRef, confirmDiscard, setConfirmDiscard } = imp;
   const { parsed, startScan, summary, canImport, submit, requestClose } = imp;

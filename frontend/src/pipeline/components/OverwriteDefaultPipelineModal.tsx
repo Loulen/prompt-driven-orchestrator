@@ -5,6 +5,7 @@ import type { OverwritePreview } from "../../shared/generated/OverwritePreview";
 import { useEditStore } from "../store/editStore";
 import type { OpenPipeline } from "../store/editState";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /**
  * ADR-0085: the warning before « Overwrite default pipeline ». It says who is
@@ -20,6 +21,8 @@ export default function OverwriteDefaultPipelineModal({
   tab: OpenPipeline & { runId: string };
   onClose: () => void;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const overwrite = useEditStore((s) => s.overwriteDefaultPipeline);
   const runId = tab.runId;
   const [preview, setPreview] = useState<OverwritePreview | null>(null);

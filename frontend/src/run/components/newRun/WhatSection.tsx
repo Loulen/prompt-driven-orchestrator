@@ -60,7 +60,7 @@ export default function WhatSection({ form }: { form: NewRunForm }) {
         <div className="ln-col ln-grow">
           <textarea
             id="new-run-input"
-            className={form.prefillMarked("input") ? "d-input d-area ln-area ln-prefilled" : "d-input d-area ln-area"}
+            className={form.prefillMarked("input") ? "d-input d-area d-area--grow ln-area ln-prefilled" : "d-input d-area d-area--grow ln-area"}
             data-prefilled={form.prefillMarked("input") || undefined}
             rows={4}
             placeholder={trigger ? "Free-text input" : "Free-text prompt or issue URL"}

@@ -15,6 +15,7 @@ import {
   type AbsorptionDimension,
 } from "../model/statsAbsorption";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /**
  * **Absorption** in Stats (#890, ADR-0077) — the visual pattern #891, #892 and
@@ -167,6 +168,8 @@ export function ModalFrame({
   size?: "s" | "m";
   children: React.ReactNode;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const backdrop = useBackdropDismiss(onDismiss);
   return (
     <div

@@ -27,3 +27,13 @@ export function useForegroundSurface(surface: Surface | null) {
     });
   }, [layer, kind]);
 }
+
+/**
+ * A modal made by hand, with no enlarged state, registers as a **screen** of
+ * the modal layer while `open`: the Agrandir shortcut neither enlarges it nor
+ * reaches what is under it (CORE-428). Every new one must call it, else the
+ * shortcut enlarges the node's terminal under the modal.
+ */
+export function useModalScreen(open = true) {
+  useForegroundSurface(open ? { kind: "screen", layer: "modal" } : null);
+}

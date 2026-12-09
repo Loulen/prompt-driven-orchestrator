@@ -9,12 +9,15 @@ import { importWorkflow } from "../api/library";
 import { announceSkillsChanged } from "../../skill/store/useSkillBank";
 import { useEditStore } from "../store/editStore";
 import { brandName } from "../../shared/ui/brand/brand";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 export default function ImportWorkflowModal({
   onClose,
 }: {
   onClose: () => void;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const [mode, setMode] = useState<"pdo" | "claude">("pdo");
   const [file, setFile] = useState<File | null>(null);
   const [content, setContent] = useState("");

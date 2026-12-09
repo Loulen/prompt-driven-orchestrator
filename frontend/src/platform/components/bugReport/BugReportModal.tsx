@@ -239,7 +239,7 @@ export default function BugReportModal({ prefill, onClose }: { prefill: BugRepor
           <>
             <TextArea
               mono
-              className="br-preview"
+              className="br-preview d-area--grow"
               aria-label="Preview"
               value={edited ?? generated}
               onChange={(e) => {

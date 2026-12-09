@@ -6,8 +6,11 @@ import { useState } from "react";
 import { ApiError } from "../../shared/http/client";
 import { createPipeline } from "../api/pipelines";
 import { useEditStore } from "../store/editStore";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 export default function NewPipelineModal({ onClose }: { onClose: () => void }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const [name, setName] = useState("");
   // #825 (FP iteration 2): what the daemon said when it refused. This used to be
   // swallowed, and a refused Create was a button that did nothing — no message,

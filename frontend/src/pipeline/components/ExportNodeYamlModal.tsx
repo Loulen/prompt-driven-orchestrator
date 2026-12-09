@@ -5,6 +5,7 @@ import { highlightYaml } from "./yamlHighlight";
 import type { EditorNodeDef } from "../model/pipeline";
 import { copyToClipboard } from "../../shared/lib/clipboard";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /**
  * Export a single node's definition as YAML (#345). Pure front-end: the YAML is
@@ -24,6 +25,8 @@ export default function ExportNodeYamlModal({
   prompt: string;
   onClose: () => void;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const yaml = useMemo(() => exportNodeAsYaml(node, prompt), [node, prompt]);
   const [copied, setCopied] = useState(false);
 

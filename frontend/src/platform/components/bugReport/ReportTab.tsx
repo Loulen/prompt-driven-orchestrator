@@ -71,7 +71,7 @@ export default function ReportTab({
   return (
     <>
       <TextArea
-        className="br-desc"
+        className="br-desc d-area--grow"
         aria-label="Description"
         placeholder="Describe the bug encountered, add a screenshot if possible"
         value={form.description}

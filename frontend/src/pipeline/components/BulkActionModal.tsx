@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { runBulk, type BulkItem, type BulkOutcome } from "../../lib/bulk";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 interface Props {
   /** Confirm-dialog heading, e.g. "Cleanup 3 runs?". */
@@ -53,6 +54,8 @@ export default function BulkActionModal({
   onClose,
   onSettled,
 }: Props) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const [phase, setPhase] = useState<Phase>(skipConfirm ? "running" : "confirm");
   // The total is fixed when the action starts (runBulk reports it); the parent's
   // live list may shrink while it runs (e.g. archived Runs drop out of Cleanup, CORE-299).

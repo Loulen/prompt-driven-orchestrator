@@ -4,6 +4,7 @@ import { Button } from "../../shared/ui/kit";
 import type { UpdateStatus } from "../model/update";
 import { activeRunsWarning } from "../model/updateFlow";
 import { channelLabel } from "../model/updateStatus";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /**
  * The confirm before an in-app update (#699). Says what will happen — the method's
@@ -22,6 +23,8 @@ export default function UpdateConfirmModal({
   onCancel: () => void;
   busy?: boolean;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
       if (e.key === "Escape") onCancel();

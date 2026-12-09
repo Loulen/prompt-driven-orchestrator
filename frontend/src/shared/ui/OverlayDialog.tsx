@@ -3,7 +3,8 @@ import { X } from "lucide-react";
 import { IconButton } from "./kit";
 import { FOCUSABLE } from "./kit/layer";
 import { markFocusGivenBack } from "./kit/focusGivenBack";
-import { useForegroundSurface } from "../lib/useForegroundSurface";
+import { EnlargeButton } from "./kit/enlarge";
+import { useEnlargedDialog } from "./kit/useEnlargedDialog";
 
 /**
  * The kit's dialog frame (a 32 px title bar, the body, a 40 px footer) in a
@@ -13,6 +14,7 @@ import { useForegroundSurface } from "../lib/useForegroundSurface";
  * cover. Mount it to open it. The focus goes to the control marked
  * `data-autofocus` (else the body's first control), Tab keeps it inside, and it comes back to the opener; Escape (unless a layer
  * inside took it) and a click on the backdrop close it; Ctrl+Enter submits.
+ * An Expand button and the Agrandir shortcut enlarge it (CORE-428), not remembered.
  */
 export default function OverlayDialog({
   title,
@@ -40,8 +42,8 @@ export default function OverlayDialog({
   className?: string;
   testId?: string;
 }) {
-  // It hides what is under it from the Agrandir shortcut (CORE-425).
-  useForegroundSurface({ kind: "screen", layer: "modal" });
+  // The Agrandir shortcut's target in the modal layer (CORE-428).
+  const enlarge = useEnlargedDialog(true);
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   const submit = useRef(onSubmit);
@@ -91,7 +93,7 @@ export default function OverlayDialog({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className={["d-dlg", `d-dlg--${size}`, "ln-dlg", className].filter(Boolean).join(" ")}
+        className={["d-dlg", `d-dlg--${size}`, "ln-dlg", enlarge.enlarged && "d-dlg--enlarged", className].filter(Boolean).join(" ")}
         data-testid={testId}
         onKeyDown={(e) => {
           // Tab stays in the dialog: past the last control, back to the first.
@@ -130,6 +132,7 @@ export default function OverlayDialog({
             </h2>
             {headerExtra}
             <span className="d-grow" />
+            <EnlargeButton {...enlarge} />
             <IconButton icon={X} label="Close" kbd="Esc" onClick={() => close.current()} />
           </header>
           <div className="d-frame__body">{children}</div>

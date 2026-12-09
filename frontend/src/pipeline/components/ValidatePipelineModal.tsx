@@ -5,6 +5,7 @@ import type { Project } from "../../workspace/model/project";
 import { setPipelineValidation } from "../api/pipelines";
 import { projectIdsOf, validationFromChoice } from "../model/pipelineValidation";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /**
  * The Validate modal (CONTEXT.md « Pipeline validé »): Projets to tick, plus « All
@@ -31,6 +32,8 @@ export default function ValidatePipelineModal({
   onClose: () => void;
   onSaved: (validation: PipelineValidation) => void;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen(open);
   const [all, setAll] = useState(false);
   const [ticked, setTicked] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);

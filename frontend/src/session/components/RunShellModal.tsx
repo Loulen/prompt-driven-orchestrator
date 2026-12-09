@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { X } from "lucide-react";
 import TmuxTerminal from "./TmuxTerminal";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 interface Props {
   /** tmux session to attach to (e.g. `pdo-shell-<run-id>`), from `openRunShell`. */
@@ -20,6 +21,8 @@ interface Props {
  * scrollback.
  */
 export default function RunShellModal({ session, onClose }: Props) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   // Escape-to-close, but not at the terminal's expense. Unlike a plain
   // confirm/markdown modal, this one wraps a live shell where Escape is a
   // load-bearing key (vim, less, readline all consume it). So:

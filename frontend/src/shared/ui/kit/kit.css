@@ -1407,6 +1407,26 @@
     min-height: 0;
     max-height: calc(100dvh / var(--app-zoom, 1) - 66px);
   }
+  /* Enlarged (the Expand button, the Agrandir shortcut): the screen less 16 px,
+     the body stretched and scrolling, the footer at the bottom; a long text
+     area marked `d-area--grow` (a prompt, a report) grows with it. The 16 px
+     margin is the enlarged terminal's (`inset-4`), zoomed like it. */
+  .d-dlg.d-dlg--enlarged {
+    position: fixed;
+    inset: 16px;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+  }
+  .d-dlg--enlarged > .d-frame {
+    height: 100%;
+    max-height: none;
+  }
+  .d-dlg--enlarged .d-frame__body .d-area--grow {
+    min-height: calc(50dvh / var(--app-zoom, 1));
+  }
   .d-frame__head {
     display: flex;
     flex: none;

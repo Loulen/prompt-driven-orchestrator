@@ -18,7 +18,7 @@ import { useFileDropTarget } from "../../../skill/store/useFileDropTarget";
 import { DropOverlay } from "../../../skill/components/SkillFileDropZone";
 import ImportedText from "./ImportedText";
 import { useBackdropDismiss } from "../../../shared/ui/kit/backdropDismiss";
-import { useForegroundSurface } from "../../../shared/lib/useForegroundSurface";
+import { useModalScreen } from "../../../shared/lib/useForegroundSurface";
 
 interface Props {
   runId: string;
@@ -76,7 +76,7 @@ export default function ImportFilesModal({
 }: Props) {
   // A modal made by hand, with no enlarged state: it hides the terminal under
   // it from the Agrandir shortcut (CORE-425).
-  useForegroundSurface({ kind: "screen", layer: "modal" });
+  useModalScreen();
   const [staged, setStaged] = useState<File[]>(initialFiles);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);

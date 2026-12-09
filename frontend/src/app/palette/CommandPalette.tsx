@@ -29,7 +29,7 @@ import { readRecent, rememberPick } from "./recent";
 import { usePalette } from "./paletteStore";
 import { useSelectionMissingOutputs } from "./useSelectionMissingOutputs";
 import { useSupportGroup } from "./supportItems";
-import { useForegroundSurface } from "../../shared/lib/useForegroundSurface";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 import { matches } from "../../shared/lib/shortcuts";
 
 /**
@@ -115,7 +115,7 @@ function useFieldAnchor(box: React.RefObject<HTMLDivElement | null>): CSSPropert
 function PaletteBox() {
   // Over the node's terminal: the Agrandir shortcut leaves it alone while the
   // palette is open, the next keys belonging to the search (CORE-425).
-  useForegroundSurface({ kind: "screen", layer: "modal" });
+  useModalScreen();
   const query = usePalette((s) => s.query);
   const setQuery = usePalette((s) => s.setQuery);
   const hide = usePalette((s) => s.hide);

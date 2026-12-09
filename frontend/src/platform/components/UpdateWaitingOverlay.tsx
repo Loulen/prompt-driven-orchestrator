@@ -9,6 +9,7 @@ import {
   type UpdateFlowStep,
   type UpdateFlowState,
 } from "../model/updateFlow";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /** One step of the waiting screen, with its mark: done, failed, or in progress. */
 function Step({ step, testId }: { step: UpdateFlowStep; testId?: string }) {
@@ -45,6 +46,8 @@ export default function UpdateWaitingOverlay({
   onDismiss: () => void;
   onOpenVersionSettings: () => void;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen(flow.phase !== "idle");
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     if (!isUpdateInProgress(flow)) return;

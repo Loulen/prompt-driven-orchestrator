@@ -10,7 +10,8 @@ import { Banner } from "./structure";
 import { errorAlreadyShown, failuresSaidByCaller } from "../../http/operations";
 import { showToast } from "../toast";
 import { useBackdropDismiss } from "./backdropDismiss";
-import { useForegroundSurface } from "../../lib/useForegroundSurface";
+import { EnlargeButton } from "./enlarge";
+import { useEnlargedDialog } from "./useEnlargedDialog";
 
 export interface ModalProps {
   title: React.ReactNode;
@@ -35,6 +36,13 @@ export interface ModalProps {
   size?: "s" | "m" | "l";
   /** Run by Ctrl+Enter (the primary action). */
   onSubmit?: () => void;
+  /**
+   * false: no Expand control, and the Agrandir shortcut does not enlarge it;
+   * it still hides what is under it from the shortcut (a confirmation).
+   * Default true: an Expand button before Close, and the shortcut, take it to
+   * the screen less 16 px, then bring it back (CORE-428).
+   */
+  enlargeable?: boolean;
   /** Lets the test of an extension find its dialog. */
   "data-testid"?: string;
 }
@@ -45,7 +53,9 @@ export interface ModalProps {
  * to the control marked `data-autofocus`, else to the dialog, and comes back
  * to what opened it; the rest of the page is inert. Escape and a click on the
  * backdrop (press and release both on it) close it unless `dismissable={false}`
- * or while `locked`; Ctrl+Enter runs `onSubmit`.
+ * or while `locked`; Ctrl+Enter runs `onSubmit`. Unless `enlargeable={false}`,
+ * an Expand button and the Agrandir shortcut enlarge it, its body stretched,
+ * its footer at the bottom; the state is not remembered.
  */
 export function Modal({
   title,
@@ -59,10 +69,12 @@ export function Modal({
   locked,
   size = "m",
   onSubmit,
+  enlargeable = true,
   "data-testid": testId,
 }: ModalProps) {
-  // It hides what is under it from the Agrandir shortcut (CORE-425).
-  useForegroundSurface({ kind: "screen", layer: "modal" });
+  // The Agrandir shortcut's target in the modal layer, or a screen that hides
+  // what is under it (CORE-425, CORE-428).
+  const enlarge = useEnlargedDialog(enlargeable);
   const ref = React.useRef<HTMLDialogElement>(null);
   const submit = React.useRef(onSubmit);
   const close = React.useRef(onClose);
@@ -114,7 +126,7 @@ export function Modal({
       tabIndex={-1}
       aria-label={name}
       data-testid={testId}
-      className={cx("d-dlg", `d-dlg--${size}`)}
+      className={cx("d-dlg", `d-dlg--${size}`, enlarge.enlarged && "d-dlg--enlarged")}
       onCancel={(e) => {
         e.preventDefault();
         const taken = swallowed.current;
@@ -145,6 +157,7 @@ export function Modal({
             {title}
           </h2>
           <span className="d-grow" />
+          {enlargeable && <EnlargeButton {...enlarge} />}
           {dismissable && (
             <IconButton icon={X} label="Close" kbd="Esc" disabledReason={locked} onClick={() => close.current()} />
           )}
@@ -318,6 +331,8 @@ export function ConfirmDialog({
   return (
     <Modal
       size="s"
+      // A confirmation stays at its size, and hides what is under it (CORE-428).
+      enlargeable={false}
       title={title}
       onClose={onClose}
       onSubmit={confirm}

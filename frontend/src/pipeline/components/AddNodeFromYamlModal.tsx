@@ -7,6 +7,7 @@ import { generateNodeId } from "../../lib/nanoid";
 import { foldHarnessOntoNode } from "../../harness/model/nodeHarness";
 import type { EditorNodeDef } from "../model/pipeline";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /**
  * Add a node to the canvas from YAML (#345): paste a node definition OR upload a
@@ -27,6 +28,8 @@ export default function AddNodeFromYamlModal({
   getDropPosition: () => { x: number; y: number };
   onClose: () => void;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const [yaml, setYaml] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);

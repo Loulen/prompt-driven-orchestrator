@@ -9,6 +9,7 @@ import HarnessSelect from "../../harness/components/HarnessSelect";
 import { findHarnessOption, effortOffer, modelCount, probedAgo } from "../../harness/model/catalog";
 import { useHarnessCatalog, useRefreshModels, useRefreshModelsRefused } from "../../harness/store/useHarnessCatalog";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /**
  * The agent profile editor (#899): one modal for both a row's **Edit** pencil
@@ -39,6 +40,8 @@ export default function AgentProfileModal({
   /** CORE-205: why the caller may not save it (Save greyed, its tooltip says why), else absent. */
   saveRefused?: string;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const [draft, setDraft] = useState(() => ({
     name: profile?.name ?? "",
     harness: profile?.harness ?? "",

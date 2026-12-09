@@ -9,6 +9,7 @@ import { registerTransientOverlay } from "../../lib/overlays";
 import { Button, IconButton } from "../../shared/ui/kit";
 import MidPath from "../../shared/ui/MidPath";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 interface Props {
   /**
@@ -93,6 +94,8 @@ export default function FsExplorerModal({
   testIdPrefix = "fs-browse",
   modalTestId,
 }: Props) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const [currentDir, setCurrentDir] = useState("");
   const [parent, setParent] = useState<string | null>(null);
   const [entries, setEntries] = useState<BrowseEntry[]>([]);

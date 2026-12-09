@@ -5,6 +5,7 @@ import { BrandLockup } from "../../shared/ui/brand/BrandLockup";
 import { BySignature } from "../../shared/ui/brand/BySignature";
 import { currentBrand } from "../../shared/ui/brand/brand";
 import { TOUR_CATALOG, fullTourMinutes } from "../../lib/tours";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 /**
  * The **Modale de bienvenue** (#823, spec #821 stories 1–4).
@@ -30,6 +31,8 @@ interface Props {
 const ICON: Record<string, LucideIcon> = { overview: Compass, "first-run": Rocket, "first-pipeline": Workflow };
 
 export default function WelcomeModal({ onStartFullTour, onStartTour, onLater }: Props) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const full = fullTourMinutes();
   const available = TOUR_CATALOG.filter((entry) => entry.def != null).length;
   const brand = currentBrand();

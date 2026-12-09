@@ -495,6 +495,12 @@ export interface ModalProps {
   size?: "s" | "m" | "l";
   /** Run by Ctrl+Enter. */
   onSubmit?: () => void;
+  /**
+   * false: no Expand control, and the Agrandir shortcut (Ctrl/⌘+Shift+Enter)
+   * does not enlarge it (a confirmation). Default true: the Expand button and
+   * the shortcut take it to the screen less 16 px, then bring it back.
+   */
+  enlargeable?: boolean;
   "data-testid"?: string;
 }
 /** A native modal dialog: title bar, body, footer. Mount to open, unmount to close. */

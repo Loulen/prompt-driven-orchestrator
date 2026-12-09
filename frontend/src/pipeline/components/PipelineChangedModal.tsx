@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 interface Props {
   open: boolean;
@@ -14,6 +15,8 @@ export default function PipelineChangedModal({
   onReload,
   onKeep,
 }: Props) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen(open);
   useEffect(() => {
     if (!open) return;
     function handleKey(e: KeyboardEvent) {

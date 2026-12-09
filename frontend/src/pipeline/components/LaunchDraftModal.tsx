@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Play, X } from "lucide-react";
 import { changesLabel, versionLabel, type DraftLaunch } from "../model/versions";
 import { useBackdropDismiss } from "../../shared/ui/kit/backdropDismiss";
+import { useModalScreen } from "../../shared/lib/useForegroundSurface";
 
 export type LaunchChoice = "save" | "last";
 
@@ -20,6 +21,8 @@ export default function LaunchDraftModal({
   onChoose: (choice: LaunchChoice) => void;
   onCancel: () => void;
 }) {
+  // A modal made by hand: hides what is under it from the Agrandir shortcut.
+  useModalScreen();
   const [choice, setChoice] = useState<LaunchChoice>("save");
 
   useEffect(() => {

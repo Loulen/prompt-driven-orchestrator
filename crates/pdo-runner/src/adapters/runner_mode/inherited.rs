@@ -26,20 +26,30 @@ pub(super) fn socket_dir(tmux_tmpdir: Option<PathBuf>, uid: u32) -> PathBuf {
 }
 
 /// The sessions of `listed` (`<name>\t<path>` per line, as
-/// `list-sessions -F` prints them) whose working directory is under `root`.
-pub(super) fn sessions_under(listed: &str, root: &Path) -> Vec<String> {
-    listed
-        .lines()
-        .filter_map(|line| line.split_once('\t'))
-        .filter(|(_, path)| Path::new(path).starts_with(root))
-        .map(|(name, _)| name.to_string())
-        .collect()
+/// `list-sessions -F` prints them) whose working directory is under `root`;
+/// `None` when a line cannot be read: a session left unread is no proof.
+pub(super) fn sessions_under(listed: &str, root: &Path) -> Option<Vec<String>> {
+    let mut sessions = Vec::new();
+    for line in listed.lines().filter(|line| !line.is_empty()) {
+        let (name, path) = line.split_once('\t')?;
+        if Path::new(path).starts_with(root) {
+            sessions.push(name.to_string());
+        }
+    }
+    Some(sessions)
 }
 
 /// Stop every session a previous process left under `root` (on any `pdo-*`
 /// socket: a relay port a killed process used may be this one's now): how
 /// many were stopped, `None` when one could not be: no proof then.
 pub(super) fn stop_inherited_sessions(root: &Path) -> Option<u32> {
+    stop_inherited_sessions_without(root, &["TMUX"])
+}
+
+/// [`stop_inherited_sessions`], the variables `dropped` left out of the
+/// environment of the tmux that lists the sessions (`TMUX`, from which tmux
+/// guesses UTF-8: `-u` is then the only one at play).
+fn stop_inherited_sessions_without(root: &Path, dropped: &[&str]) -> Option<u32> {
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let dir = socket_dir(
         std::env::var_os("TMUX_TMPDIR").map(PathBuf::from),
@@ -55,8 +65,17 @@ pub(super) fn stop_inherited_sessions(root: &Path) -> Option<u32> {
         if !socket.starts_with(SOCKET_PREFIX) {
             continue;
         }
-        let listed = Command::new("tmux")
+        // Without a UTF-8 locale (a service started without `LANG`), tmux
+        // rewrites the tab and every non-ASCII byte of a path as `_`: `-u`
+        // forces UTF-8. The locale itself is kept: a tmux that finds no
+        // UTF-8 locale to fall back on refuses to start.
+        let mut list = Command::new("tmux");
+        for variable in dropped {
+            list.env_remove(variable);
+        }
+        let listed = list
             .args([
+                "-u",
                 "-L",
                 &socket,
                 "list-sessions",
@@ -66,11 +85,25 @@ pub(super) fn stop_inherited_sessions(root: &Path) -> Option<u32> {
             .output();
         let Ok(listed) = listed else { continue };
         if !listed.status.success() {
+            // No server behind the socket: nothing left there. Any other
+            // failure leaves its sessions unread: no proof.
+            let error = String::from_utf8_lossy(&listed.stderr);
+            if !no_server(&error) {
+                warn!("the sessions of the socket {socket} could not be listed ({}): no proof of the previous Runner process' loss", error.trim());
+                failed = true;
+            }
             continue;
         }
         let listed = String::from_utf8_lossy(&listed.stdout);
-        let mut sessions = sessions_under(&listed, root);
-        sessions.extend(sessions_under(&listed, &canonical));
+        let (Some(mut sessions), Some(canonical_sessions)) = (
+            sessions_under(&listed, root),
+            sessions_under(&listed, &canonical),
+        ) else {
+            warn!("the sessions of the socket {socket} could not be read: no proof of the previous Runner process' loss");
+            failed = true;
+            continue;
+        };
+        sessions.extend(canonical_sessions);
         sessions.sort();
         sessions.dedup();
         for session in sessions {
@@ -90,6 +123,12 @@ pub(super) fn stop_inherited_sessions(root: &Path) -> Option<u32> {
         }
     }
     (!failed).then_some(stopped)
+}
+
+/// Whether tmux's `error` says no server listens on the socket (a stale
+/// socket file, or none).
+fn no_server(error: &str) -> bool {
+    error.contains("no server running") || error.contains("error connecting to")
 }
 
 #[cfg(test)]
@@ -113,11 +152,31 @@ mod tests {
     fn only_the_sessions_under_the_root_are_inherited() {
         let listed = "pdo-run-a-w-1\t/home/r/.pdo/runner/run-a/worktree\n\
                       hosted-1\t/home/r/projects/x\n\
-                      pdo-run-b-w-1\t/home/r/.pdo/runner-b/run-b\n\
-                      garbage\n";
+                      pdo-run-b-w-1\t/home/r/.pdo/runner-b/run-b\n";
         assert_eq!(
             sessions_under(listed, Path::new("/home/r/.pdo/runner")),
-            vec!["pdo-run-a-w-1".to_string()]
+            Some(vec!["pdo-run-a-w-1".to_string()])
+        );
+    }
+
+    #[test]
+    fn only_a_socket_without_server_is_empty_any_other_failure_is_no_proof() {
+        assert!(no_server("no server running on /tmp/tmux-1000/pdo-1"));
+        assert!(no_server(
+            "error connecting to /tmp/tmux-1000/pdo-1 (No such file or directory)"
+        ));
+        assert!(!no_server(
+            "need UTF-8 locale (LC_CTYPE) but have ANSI_X3.4-1968"
+        ));
+    }
+
+    #[test]
+    fn a_line_that_cannot_be_read_is_no_proof() {
+        // What tmux prints without a UTF-8 locale and without `-u`.
+        let listed = "pdo-run-a-w-1_/home/r/.pdo/runner/run-a/worktree\n";
+        assert_eq!(
+            sessions_under(listed, Path::new("/home/r/.pdo/runner")),
+            None
         );
     }
 
@@ -126,7 +185,11 @@ mod tests {
         if Command::new("tmux").arg("-V").output().is_err() {
             return;
         }
-        let root = tempfile::tempdir().unwrap();
+        // A non-ASCII root: what tmux mangles without a UTF-8 locale.
+        let root = tempfile::Builder::new()
+            .prefix("racine-é")
+            .tempdir()
+            .unwrap();
         let other = tempfile::tempdir().unwrap();
         let socket = format!("pdo-inherited-test-{}", std::process::id());
         let start = |name: &str, dir: &Path| {
@@ -140,7 +203,12 @@ mod tests {
         assert!(start("orphan", root.path()).success());
         assert!(start("elsewhere", other.path()).success());
 
-        assert_eq!(stop_inherited_sessions(root.path()), Some(1));
+        // Without a locale, nor `TMUX`: as a service started without `LANG`.
+        let without_locale = ["TMUX", "LANG", "LC_ALL", "LC_CTYPE"];
+        assert_eq!(
+            stop_inherited_sessions_without(root.path(), &without_locale),
+            Some(1)
+        );
         let left = Command::new("tmux")
             .args(["-L", &socket, "list-sessions", "-F", "#{session_name}"])
             .output()

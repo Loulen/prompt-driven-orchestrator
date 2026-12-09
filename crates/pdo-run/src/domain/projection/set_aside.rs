@@ -34,14 +34,19 @@ pub(super) fn apply(state: &mut RunState, event: &Event) {
                 aside.keep(answer);
             }
         }
-        EventKind::RunResumeWaits => aside.phase = SetAsidePhase::Waiting,
+        EventKind::RunResumeWaits => {
+            aside.phase = SetAsidePhase::Waiting;
+            aside.waits_because = text(event, "reason");
+        }
         EventKind::RunResuming => {
             aside.phase = SetAsidePhase::Resuming;
+            aside.waits_because = None;
             aside.resuming_on = text(event, "runner_name").or_else(|| text(event, "runner"));
         }
         EventKind::RunResumeRefused => {
             aside.phase = SetAsidePhase::SetAside;
             aside.resuming_on = None;
+            aside.waits_because = None;
             aside.resume_asked_at = None;
             aside.refusal = text(event, "reason");
         }
@@ -96,6 +101,7 @@ fn set_aside(state: &mut RunState, event: &Event) {
         refusal: None,
         queue_rank: None,
         cut: cut_nodes,
+        waits_because: None,
     }));
     // Its place is given back: on no Runner until its Reprise.
     state.affectation.runner = None;

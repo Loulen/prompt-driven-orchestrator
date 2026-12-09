@@ -205,7 +205,9 @@ pub enum EventKind {
     /// form: `"run_resume_asked"`.
     RunResumeAsked,
     /// No Runner has a place for the Reprise: the Run waits ahead of the new
-    /// Runs. No payload. Wire form: `"run_resume_waits"`.
+    /// Runs. Payload, when PDO knows why better than "full": `reason` (the
+    /// Runner the provider named drains); written again when it changes.
+    /// Wire form: `"run_resume_waits"`.
     RunResumeWaits,
     /// A Runner took the Reprise. Payload: `runner`, `runner_name`. Its
     /// `RunAssigned` (`resumed_from`) follows. Wire form: `"run_resuming"`.

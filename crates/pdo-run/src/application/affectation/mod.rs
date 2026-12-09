@@ -83,7 +83,7 @@ pub(crate) async fn assign_new_run(
             name: affectation.name,
             waits: false,
         }),
-        Placed::Waits => Ok(Assigned {
+        Placed::Waits(_) => Ok(Assigned {
             waits: true,
             ..Assigned::default()
         }),
@@ -218,6 +218,7 @@ impl Runs {
     /// A provider declared `runner` lost (`Host::runner_lost`): every live
     /// node of every Run on it is interrupted, reason `runner_lost`, and the
     /// Runner takes no more commands. Runs on other Runners are untouched.
+    /// Then the waiting Runs are asked again.
     pub async fn runner_lost(self: &Arc<Self>, runner: &RunnerId, detail: &str) {
         let run_ids = self.runners().runs_on(runner);
         self.runners().mark_lost(runner, detail);
@@ -293,6 +294,11 @@ impl Runs {
                 error!("run {run_id}: the loss of its Runner not recorded: {e:#}");
             }
         }
+        // A Run refused that Runner while it drained waits for another one:
+        // asked again now that its provider knows it lost, without waiting
+        // for a place to free.
+        let walker = self.clone();
+        tokio::spawn(async move { walker.walk_waiting_runs().await });
     }
 }
 

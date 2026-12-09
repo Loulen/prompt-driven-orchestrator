@@ -107,6 +107,17 @@ describe("the banner of a node set aside", () => {
       resume: false,
     });
   });
+
+  it("says the Runner it was given to drains rather than that every Runner is full", () => {
+    const because = "the Runner aws-1 it was given to drains: it waits for another one";
+    expect(setAsideBanner(aside({ phase: "waiting", queue_rank: 1, waits_because: because }))).toMatchObject({
+      text: `${because} · it resumes first`,
+    });
+    expect(setAsideCanvasLine(aside({ phase: "waiting", waits_because: because }), 1)?.title).toBe(
+      `${because[0].toUpperCase()}${because.slice(1)}. It resumes first, ahead of the new Runs.`,
+    );
+    expect(setAsideThread(aside({ phase: "waiting", waits_because: because }), "grill", 1).phase).toBe(because);
+  });
 });
 
 describe("PDO's lines in a set-aside node's Conversation", () => {

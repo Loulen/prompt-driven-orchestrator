@@ -47,4 +47,9 @@ queue_rank?: number,
  * The nodes cut at work by the Drain of its Runner (ADR-0133): their
  * sessions resume at once, told their last command may have been cut.
  */
-cut?: Array<string>, };
+cut?: Array<string>, 
+/**
+ * Why it waits, while `waiting`, when PDO knows better than "every
+ * Runner that carries it is full": the Runner it was given to drains.
+ */
+waits_because?: string, };

@@ -113,7 +113,7 @@ impl RunnerRegistry {
             }
             Assignment::Wait => {
                 self.record(&request.run_id, None);
-                return Placed::Waits;
+                return Placed::Waits(None);
             }
             Assignment::Refused(refusal) => {
                 self.record(&request.run_id, None);
@@ -133,9 +133,12 @@ impl RunnerRegistry {
                     "run {}: Runner `{id}` drains: the Run waits for another one",
                     request.run_id
                 );
+                let name = self.name_of(&id);
                 overruled(&id);
                 self.record(&request.run_id, None);
-                return Placed::Waits;
+                return Placed::Waits(Some(format!(
+                    "the Runner {name} it was given to drains: it waits for another one"
+                )));
             }
             Assignment::Runner(id) => {
                 let provided = self.fresh(&id);

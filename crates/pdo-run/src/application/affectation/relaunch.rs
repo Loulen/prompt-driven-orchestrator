@@ -75,7 +75,7 @@ impl Runs {
         // relaunch asks again.
         let affectation = match runners.assign(&request, &repo) {
             Placed::On(affectation) => affectation,
-            Placed::Waits => {
+            Placed::Waits(_) => {
                 runners.record(run_id, Some(lost_id.clone()));
                 return Err("no Runner that can carry the Run has a free place: \
                             relaunch it once one has"

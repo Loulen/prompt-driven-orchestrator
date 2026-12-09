@@ -233,7 +233,7 @@ impl Runs {
         };
         let affectation = match placed {
             Ok(Placed::On(affectation)) => affectation,
-            Ok(Placed::Waits) => return Departure::StillWaits,
+            Ok(Placed::Waits(_)) => return Departure::StillWaits,
             Ok(Placed::Refused(refusal)) => {
                 self.fail_waiting(run_id, refused_sentence(&refusal)).await;
                 return Departure::Left;

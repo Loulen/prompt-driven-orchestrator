@@ -1509,7 +1509,9 @@ session reads first that its last command may have been cut, and carries on. A R
 nodes (its node ended its work during the Drain) moves the same way: the Point de reprise of the
 last node done carries that work, and its next node launches on the new Runner. While a Runner
 drains, nothing launches there, and an Affectation you answer with it is overruled: the core tells
-you to `forget` the Run and it waits for another Runner.
+you to `forget` the Run and it waits for another Runner (a Reprise says so: `set_aside.waits_because`
+names the Runner that drains). The waiting Runs are asked again once the Drain ends, and when you
+declare a Runner lost (`runner_lost`), without waiting for a `runner_place_freed`.
 
 - **Two triggers.** The Runner's own stop signal: `pdo runner` catches `SIGTERM`, announces the
   Drain to the daemon (`--drain-turn-ms`, 60 000 by default, the delay for a node at work), refuses
@@ -1525,7 +1527,8 @@ you to `forget` the Run and it waits for another Runner.
   before any Run leaves (`DrainCause::Signal` or `DrainCause::Asked`), then
   `RunnerProvider::runner_drained(runner, DrainReport)`. Both do nothing by default.
 - **The sessions a previous process left.** A `pdo runner` that starts first stops every session a
-  previous process left on its root (a process killed by `SIGKILL` leaves its tmux server running),
+  previous process left on its root (a process killed by `SIGKILL` leaves its tmux server running;
+  read in UTF-8 whatever the locale it starts with),
   then asks your `runner_transport`, whose `RunnerModeArgs::inherited_sessions_stopped()` says how
   many, zero included: declare it at your link's opening. A new process that declares it proves the
   loss of the previous one (its agents no longer write); `None` (a session that could not be

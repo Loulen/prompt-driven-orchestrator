@@ -168,6 +168,11 @@ impl Runs {
         let Some(state) = projection::project(&events) else {
             return refused(format!("run {run_id} not found"));
         };
+        let waits_because = state
+            .affectation
+            .set_aside
+            .as_ref()
+            .and_then(|aside| aside.waits_because.clone());
         let previous = state
             .affectation
             .set_aside
@@ -206,9 +211,11 @@ impl Runs {
                          provided Runner"
                     .to_string(),
             },
-            Ok(Placed::Waits) => {
-                if !waiting {
-                    emit_run_event(self, run_id, EventKind::RunResumeWaits, None).await;
+            Ok(Placed::Waits(reason)) => {
+                // Recorded when it starts to wait, or when why it waits changed.
+                if !waiting || reason != waits_because {
+                    let payload = reason.map(|reason| serde_json::json!({ "reason": reason }));
+                    emit_run_event(self, run_id, EventKind::RunResumeWaits, payload).await;
                 }
                 return Resumption {
                     phase: SetAsidePhase::Waiting,

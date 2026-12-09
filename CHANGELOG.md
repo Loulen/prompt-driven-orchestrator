@@ -66,7 +66,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   with a daemon that drains nothing).
 - Provided Runners: a `pdo runner` that starts first stops the sessions a previous process left on
   its root (tmux servers of a process killed without stopping), and declares how many at its link's
-  opening, zero included (nothing declared when one could not be stopped).
+  opening, zero included (nothing declared when one could not be stopped, nor when the sessions of
+  a tmux server could not be read; started without a UTF-8 locale, it still reads them).
+- Provided Runners: a Run whose Reprise was refused a Runner that drains says so while it waits
+  (`set_aside.waits_because`, "the Runner … it was given to drains", instead of "every Runner that
+  carries it is full"), and the waiting Runs are asked again when a Runner is declared lost.
 - Runner contract: protocol revision 3 adds `FromRunner::Draining`, `ToRunner::Drained` and
   `Welcome::inherited_sessions_stopped`. A Runner or a daemon of revision 2 keeps working without
   the Drain. New event `node_relaunch_asked`; a Run set aside gains `set_aside.cut`.

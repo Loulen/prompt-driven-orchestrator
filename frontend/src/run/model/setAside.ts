@@ -60,6 +60,16 @@ function keepsAnswer(setAside: SetAside): boolean {
   return (setAside.answers?.length ?? 0) > 0;
 }
 
+/** Why it waits for a Runner: what PDO knows, else that every one is full (`full`). */
+function waitsBecause(setAside: SetAside, full = "every Runner that carries it is full"): string {
+  return setAside.waits_because ?? full;
+}
+
+/** `text`, its first letter in capital. */
+function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** The line above a Run's canvas: its words, its tone and its mark. */
 export interface SetAsideLine {
   tone: StatusTone;
@@ -93,7 +103,7 @@ export function setAsideCanvasLine(setAside: SetAside | null | undefined, nodeCo
         tone: "skipped",
         icon: "hourglass",
         text: `Waiting for a Runner to resume${inLine(setAside.queue_rank)}${keepsAnswer(setAside) ? " · your answer is kept" : ""}`,
-        title: "Every Runner that carries it is full. It resumes first, ahead of the new Runs.",
+        title: `${sentence(waitsBecause(setAside))}. It resumes first, ahead of the new Runs.`,
       };
   }
 }
@@ -146,7 +156,7 @@ export function setAsideBanner(setAside: SetAside): SetAsideBannerText {
       return {
         tone: "skipped",
         title: `Waiting for a Runner to resume${inLine(setAside.queue_rank)}`,
-        text: `every Runner that carries it is full${keepsAnswer(setAside) ? " · your answer is kept" : " · it resumes first"}`,
+        text: `${waitsBecause(setAside)}${keepsAnswer(setAside) ? " · your answer is kept" : " · it resumes first"}`,
         resume: false,
       };
   }
@@ -178,7 +188,7 @@ export function setAsideThread(setAside: SetAside, nodeId: string, iter: number)
       return {
         setAside: head,
         answer,
-        phase: `no free place on a Runner that carries it${inLine(setAside.queue_rank)}${answer ? " · your answer is kept" : ""}`,
+        phase: `${waitsBecause(setAside, "no free place on a Runner that carries it")}${inLine(setAside.queue_rank)}${answer ? " · your answer is kept" : ""}`,
       };
   }
 }

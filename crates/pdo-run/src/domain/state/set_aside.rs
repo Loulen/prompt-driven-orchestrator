@@ -50,6 +50,11 @@ pub struct SetAside {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub cut: Vec<String>,
+    /// Why it waits, while `waiting`, when PDO knows better than "every
+    /// Runner that carries it is full": the Runner it was given to drains.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub waits_because: Option<String>,
 }
 
 /// How far the Reprise of a Run set aside went.

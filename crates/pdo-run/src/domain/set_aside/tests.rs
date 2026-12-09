@@ -198,6 +198,40 @@ fn a_refused_reprise_leaves_the_run_set_aside_saying_why() {
 }
 
 #[test]
+fn a_reprise_that_waits_says_why_when_pdo_knows_better_than_full() {
+    let mut events = started();
+    events.push(event(
+        EventKind::RunSetAside,
+        serde_json::json!({ "runner": "A", "nodes": [{ "node_id": "a", "iter": 1 }] }),
+    ));
+    events.push(event(
+        EventKind::RunResumeWaits,
+        serde_json::json!({ "reason": "the Runner aws-1 it was given to drains" }),
+    ));
+    let aside = project(&events).unwrap().affectation.set_aside.unwrap();
+    assert_eq!(
+        aside.waits_because.as_deref(),
+        Some("the Runner aws-1 it was given to drains")
+    );
+
+    // Full, this time: no reason any more.
+    events.push(event(EventKind::RunResumeWaits, serde_json::json!({})));
+    let aside = project(&events).unwrap().affectation.set_aside.unwrap();
+    assert_eq!(aside.waits_because, None);
+
+    events.push(event(
+        EventKind::RunResumeWaits,
+        serde_json::json!({ "reason": "drains" }),
+    ));
+    events.push(event(
+        EventKind::RunResuming,
+        serde_json::json!({ "runner": "B", "runner_name": "aws-2" }),
+    ));
+    let aside = project(&events).unwrap().affectation.set_aside.unwrap();
+    assert_eq!(aside.waits_because, None);
+}
+
+#[test]
 fn the_resumed_session_reads_where_it_went_then_the_answer_apart() {
     let with = resumed_message(Some("aws-1"), "aws-2", Some("blue"));
     assert!(with.starts_with("[pdo-runtime] "), "{with}");

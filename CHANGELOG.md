@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.126.2
 
 - Provided Runners: a node relaunched on another Runner after the loss of its own finds the outputs
   it had written, in `out/` and in every other output folder (an image port's folder, for one). The

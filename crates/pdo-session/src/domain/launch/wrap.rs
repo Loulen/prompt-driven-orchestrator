@@ -26,6 +26,11 @@ pub const CORE_ENV_NAMES: &[&str] = &[
     "PDO_SESSION_ID",
 ];
 
+/// The Tentative a node's session runs (ADR-0050 §2): posed in the tmux
+/// session's environment at its creation, where the next launch of the node
+/// reads it, and exported to its agent. Only a Tentative's session carries it.
+pub const ATTEMPT_ENV: &str = "PDO_ATTEMPT";
+
 /// The extensions' variables a session may carry (API 0.8): every pair but
 /// those whose name the core sets itself ([`CORE_ENV_NAMES`], and each name
 /// of `core`: the harness's env, a script's catalogue, a staging set's env),

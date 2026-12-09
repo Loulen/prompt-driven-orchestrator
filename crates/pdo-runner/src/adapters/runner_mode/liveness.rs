@@ -147,6 +147,22 @@ impl RunnerSide {
             .remove(session);
     }
 
+    /// [`Self::untrack`] the sessions of the Tentatives `key` supersedes
+    /// ([`AttemptKey::supersedes_key`]): its launch stops them. Which Tentatives
+    /// they ran.
+    pub(crate) fn untrack_superseded(&self, key: &AttemptKey) -> Vec<AttemptKey> {
+        let mut tentatives = self.tentatives.lock().unwrap_or_else(|e| e.into_inner());
+        let superseded: Vec<(String, AttemptKey)> = tentatives
+            .iter()
+            .filter(|(_, k)| key.supersedes_key(k))
+            .map(|(s, k)| (s.clone(), k.clone()))
+            .collect();
+        for (session, _) in &superseded {
+            tentatives.remove(session);
+        }
+        superseded.into_iter().map(|(_, k)| k).collect()
+    }
+
     /// [`Self::untrack`] the sessions of Tentative `key`: which they were.
     pub(crate) fn untrack_key(&self, key: &AttemptKey) -> Vec<String> {
         let mut tentatives = self.tentatives.lock().unwrap_or_else(|e| e.into_inner());

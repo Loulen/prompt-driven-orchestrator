@@ -342,6 +342,11 @@ pub async fn spawn_node(
             })
             .unwrap_or_default(),
     };
+    if let Some((_, run)) = &loaded {
+        crate::application::node::reap::freeze_the_previous_iteration(
+            deps.runs, run, &node.id, iter,
+        );
+    }
     let (full_prompt, script_env) =
         match reserve::reserve(deps, spawn_ctx, node, iter, &plan, admission_guard).await {
             Ok(reserved) => reserved,

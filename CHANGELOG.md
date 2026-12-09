@@ -14,6 +14,21 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- A Retry, a Restart or a `pdo node recover` always starts the Tentative it promises, even when
+  the session of the previous one still runs on the same Runner (a Runner presumed lost, a Retry
+  at the next iteration): the launch first stops every live session of an earlier Tentative of
+  the node, at any iteration, and the node's terminal shows the new session. A second launch of
+  the same Tentative stays a no-op. On a provided Runner, a `pdo complete` is attributed to the
+  session the launch created, never to one it found.
+- Extensions: a node's session carries its Tentative from its creation, in its tmux environment
+  and exported to its agent as `PDO_ATTEMPT`, a name the core sets (never overwritten by an
+  extension's variable). A session launched before this version, which carries none, counts as
+  earlier: the next Tentative of its node stops it.
+- The `Tmux` port of the session context gains `new_session_with_env` and `session_env`; a
+  session created over a live one of the same name no longer erases that one's end markers.
+
 ## 2.125.1
 
 - Developers: the Markdown artifact modal's diagram tests look up the diagram's "Expand" and

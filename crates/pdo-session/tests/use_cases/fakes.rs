@@ -124,6 +124,8 @@ pub struct FakeTmux {
     /// Runs once, inside the next `new_session`, before the session exists.
     #[allow(clippy::type_complexity)]
     pub on_next_spawn: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The environment each session was created with (`new-session -e`).
+    pub env: Mutex<std::collections::HashMap<String, Vec<(String, String)>>>,
     /// When each session last wrote in its window.
     pub outputs: Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
     /// Runs once, inside the next `list_pdo_sessions`, after the list is taken.
@@ -182,6 +184,35 @@ impl Tmux for FakeTmux {
         Ok(())
     }
 
+    fn new_session_with_env(
+        &self,
+        name: &str,
+        working_dir: &Path,
+        script: &str,
+        what: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
+        self.new_session(name, working_dir, script, what)?;
+        self.env.lock().unwrap().insert(
+            name.to_string(),
+            env.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        );
+        Ok(())
+    }
+    fn session_env(&self, name: &str, var: &str) -> Option<String> {
+        if !self.session_exists(name) {
+            return None;
+        }
+        self.env
+            .lock()
+            .unwrap()
+            .get(name)?
+            .iter()
+            .find(|(k, _)| k == var)
+            .map(|(_, v)| v.clone())
+    }
     fn kill(&self, name: &str) {
         self.killed.lock().unwrap().push(name.into());
         if !*self.unkillable.lock().unwrap() {

@@ -80,6 +80,22 @@ impl Tmux for RemoteTmux {
         bail!("session {name} belongs to a Run on another Runner: it is launched there")
     }
 
+    fn new_session_with_env(
+        &self,
+        name: &str,
+        working_dir: &Path,
+        script: &str,
+        what: Option<&str>,
+        _env: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
+        self.new_session(name, working_dir, script, what)
+    }
+
+    /// Read on the Runner itself, by its launch: the daemon never asks.
+    fn session_env(&self, _name: &str, _var: &str) -> Option<String> {
+        None
+    }
+
     fn kill(&self, name: &str) {
         if let Some(runner) = self.runner.upgrade() {
             runner.state().probes.killed(name);

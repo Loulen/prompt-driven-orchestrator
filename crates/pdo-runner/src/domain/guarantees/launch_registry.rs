@@ -42,6 +42,13 @@ impl LaunchRegistry {
             .retain(|k| !(k.run_id == run_id && k.node_id == node_id && k.iter == iter));
     }
 
+    /// Give back every Tentative of `key`'s node that `key` supersedes
+    /// ([`AttemptKey::supersedes_key`]): their sessions were stopped by its
+    /// launch.
+    pub fn release_superseded(&mut self, key: &AttemptKey) {
+        self.held.retain(|k| !key.supersedes_key(k));
+    }
+
     /// Forget every Tentative of a Run (archived, forgotten).
     pub fn forget_run(&mut self, run_id: &str) {
         self.held.retain(|k| k.run_id != run_id);
@@ -62,6 +69,24 @@ mod tests {
         let key = AttemptKey::new("r", "n", 1, 1);
         assert_eq!(registry.claim(&key), Claim::Claimed);
         assert_eq!(registry.claim(&key), Claim::AlreadyLaunched);
+    }
+
+    #[test]
+    fn a_launch_gives_back_the_tentatives_it_supersedes_and_only_those() {
+        let mut registry = LaunchRegistry::default();
+        let keys = [
+            AttemptKey::new("r", "n", 1, 1),
+            AttemptKey::new("r", "n", 2, 1),
+            AttemptKey::new("r", "n", 2, 3),
+            AttemptKey::new("r", "m", 1, 1),
+            AttemptKey::new("q", "n", 1, 1),
+        ];
+        for key in &keys {
+            registry.claim(key);
+        }
+        registry.release_superseded(&AttemptKey::new("r", "n", 2, 2));
+        let held: Vec<bool> = keys.iter().map(|k| registry.holds(k)).collect();
+        assert_eq!(held, [false, false, true, true, true]);
     }
 
     #[test]

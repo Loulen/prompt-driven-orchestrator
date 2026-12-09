@@ -1,0 +1,271 @@
+//! A Tentative never adopts the session of another (CORE-493, ADR-0050 §2),
+//! on a Runner an extension provides: a Runner presumed lost (declared lost
+//! while its process, its sessions and its clones live on) interrupts its
+//! node, whose session keeps running there. The node relaunched on that same
+//! Runner — Retry in a bounded loop (the same iteration), Retry outside one
+//! (the next iteration), Restart — stops the earlier session before starting
+//! its own, and its `pdo complete` is accepted.
+//!
+//! Each session writes, under the Runner's `$HOME`, the pid of its shell
+//! (`<iter>.<attempt>.pid`), waits for its go (`go-<iter>.<attempt>`), then
+//! writes its output and completes, saying how (`<iter>.<attempt>.complete`).
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::provided_runner::{
+    create_run, events, fixture_of, run_state, wait_for, wait_node, Fixture, AGENT_YAML,
+};
+use crate::test_extension::runners::RUNNER;
+
+const TAIL: &str = "H=\"$HOME/tentatives\"; T=\"$PDO_NODE_ITER.$PDO_ATTEMPT\"; mkdir -p \"$H\"; \
+     echo $$ > \"$H/$T.pid\"; \
+     while [ ! -f \"$H/go-$T\" ]; do sleep 0.2; done; \
+     mkdir -p .pdo/artifacts/w/iter-$PDO_NODE_ITER/out; \
+     echo \"done by $T\" > .pdo/artifacts/w/iter-$PDO_NODE_ITER/out/output.md; \
+     pdo complete; echo \"complete=$?\" > \"$H/$T.complete\"; sleep 600";
+
+/// `start → w → c`, `c → w` until the third lap: `w` and `c` a bounded loop.
+const LOOP_YAML: &str = r#"name: two-on-runner
+version: "1.0"
+nodes:
+  - id: start
+    name: Start
+    type: start
+    outputs:
+      - name: user_prompt
+  - id: w
+    name: w
+    type: agent
+    outputs:
+      - name: out
+  - id: c
+    name: c
+    type: script
+    outputs:
+      - name: out
+  - id: end
+    name: End
+    type: end
+    inputs:
+      - name: result
+edges:
+  - source: { node: start, port: user_prompt }
+    target: { node: w, port: in }
+  - source: { node: w, port: out }
+    target: { node: c, port: in }
+  - source: { node: c, port: out }
+    target: { node: end, port: result }
+    when: "iter >= max"
+  - source: { node: c, port: out }
+    target: { node: w, port: in }
+    else: true
+loops:
+  - id: lap
+    kind: bounded
+    members: [c, w]
+    max_iter: 3
+"#;
+
+/// `c` waits for ever: the loop never laps again during the test.
+const STUCK_SCRIPT: &str = "#!/usr/bin/env bash\nsleep 600\n";
+
+async fn fixture(yaml: &'static str) -> Fixture {
+    let mut prompts = vec![("w", "do it".to_string())];
+    if yaml == LOOP_YAML {
+        prompts.push(("c", STUCK_SCRIPT.to_string()));
+    }
+    fixture_of(yaml, prompts, |setup| {
+        setup.tmux_cmd = Some(TAIL.to_string());
+        setup.completion_wait_ms = 1_500;
+        // A relaunch after the loss goes back to the same Runner.
+        setup.relaunch_to = Some(RUNNER.to_string());
+    })
+    .await
+}
+
+fn tentatives(f: &Fixture) -> PathBuf {
+    f.daemon.repo_root().join("runner-home/tentatives")
+}
+
+fn wait_file(path: &Path) -> String {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if !text.trim().is_empty() {
+                return text.trim().to_string();
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{} never written",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The pid Tentative `tentative` (`<iter>.<attempt>`) wrote.
+fn pid_of(f: &Fixture, tentative: &str) -> u32 {
+    wait_file(&tentatives(f).join(format!("{tentative}.pid")))
+        .parse()
+        .unwrap()
+}
+
+/// Whether process `pid` runs (a zombie does not).
+fn runs(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| {
+            stat.rsplit_once(')')
+                .map(|(_, rest)| !rest.trim_start().starts_with('Z'))
+        })
+        .unwrap_or(false)
+}
+
+async fn until_stopped(pid: u32, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while runs(pid) {
+        assert!(Instant::now() < deadline, "{what} still runs (pid {pid})");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Declare the Runner lost while everything of it runs, until `w` is
+/// interrupted for it.
+async fn presume_lost(f: &Fixture, run_id: &str) {
+    f.control.runners.presume_lost(RUNNER);
+    let run = wait_for(
+        &f.daemon,
+        run_id,
+        "w interrupted",
+        Duration::from_secs(30),
+        |r| r["nodes"]["w"]["status"] == "interrupted",
+    )
+    .await;
+    assert!(
+        run["nodes"]["w"]["failure_reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("runner_lost: ")),
+        "{run:#}"
+    );
+}
+
+async fn post(f: &Fixture, path: &str, body: Value) -> Value {
+    let resp = reqwest::Client::new()
+        .post(format!("{}{path}", f.daemon.url()))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    assert!(status.is_success(), "{path}: {status}: {body}");
+    body
+}
+
+/// Tentative `tentative` completes once let go: accepted (`pdo complete`
+/// exits 0), and `w`'s iteration `iter` completes.
+async fn completes(f: &Fixture, run_id: &str, tentative: &str, iter: i64) {
+    std::fs::write(tentatives(f).join(format!("go-{tentative}")), "").unwrap();
+    assert_eq!(
+        wait_file(&tentatives(f).join(format!("{tentative}.complete"))),
+        "complete=0"
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let done = events(&f.daemon, run_id).await.into_iter().any(|e| {
+            e["kind"] == "node_completed" && e["node_id"] == "w" && e["iter"] == json!(iter)
+        });
+        if done {
+            break;
+        }
+        assert!(Instant::now() < deadline, "w iter {iter} never completed");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// The relaunch went back to the same Runner, the same process.
+async fn on_the_same_runner(f: &Fixture, run_id: &str) {
+    let run = run_state(&f.daemon, run_id).await;
+    assert_eq!(run["runner"], RUNNER, "{run:#}");
+    let requests = f.control.runners.requests();
+    assert_eq!(
+        requests
+            .last()
+            .and_then(|r| r.relaunch_of.clone())
+            .map(|id| id.0),
+        Some(RUNNER.to_string())
+    );
+}
+
+#[tokio::test]
+async fn a_retry_in_a_bounded_loop_after_a_presumed_loss_stops_the_earlier_session() {
+    let f = fixture(LOOP_YAML).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1");
+    presume_lost(&f, &run_id).await;
+    assert!(runs(first), "a presumed loss kills nothing");
+
+    let body = post(&f, &format!("/runs/{run_id}/nodes/w/retry"), json!({})).await;
+    assert_eq!(body["iter"], 1, "the same lap: {body}");
+
+    let second = pid_of(&f, "1.2");
+    until_stopped(first, "the session of Tentative 1").await;
+    assert!(runs(second));
+    on_the_same_runner(&f, &run_id).await;
+    completes(&f, &run_id, "1.2", 1).await;
+}
+
+#[tokio::test]
+async fn a_retry_at_the_next_iteration_after_a_presumed_loss_stops_the_orphan() {
+    let f = fixture(AGENT_YAML).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1");
+    presume_lost(&f, &run_id).await;
+
+    let body = post(&f, &format!("/runs/{run_id}/nodes/w/retry"), json!({})).await;
+    assert_eq!(body["iter"], 2, "{body}");
+
+    let second = pid_of(&f, "2.1");
+    until_stopped(first, "the session of iteration 1").await;
+    assert!(runs(second));
+    // Its terminal stays readable: its pane was frozen before it stopped.
+    let frozen = f
+        .daemon
+        .repo_root()
+        .join(".pdo/runs")
+        .join(&run_id)
+        .join("nodes/w/pane-iter-1.snapshot");
+    assert!(frozen.is_file(), "{} frozen", frozen.display());
+    on_the_same_runner(&f, &run_id).await;
+    completes(&f, &run_id, "2.1", 2).await;
+}
+
+/// Restart replaces the live iteration and stops its session itself once the
+/// Runner is linked again; the launch's guard is its backstop.
+#[tokio::test]
+async fn a_restart_during_a_presumed_loss_stops_the_earlier_session_on_the_same_runner() {
+    let f = fixture(AGENT_YAML).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1");
+    presume_lost(&f, &run_id).await;
+
+    post(
+        &f,
+        &format!("/runs/{run_id}/commands"),
+        json!({ "kind": "restart_node", "node_id": "w", "iter": 1 }),
+    )
+    .await;
+
+    let second = pid_of(&f, "1.2");
+    until_stopped(first, "the session of Tentative 1").await;
+    assert!(runs(second));
+    on_the_same_runner(&f, &run_id).await;
+    completes(&f, &run_id, "1.2", 1).await;
+}

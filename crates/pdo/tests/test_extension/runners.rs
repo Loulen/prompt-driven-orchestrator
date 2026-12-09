@@ -24,6 +24,11 @@
 //! - When the child exits (killed by [`Runners::kill`], or on its own), the
 //!   link closes and the provider declares the Runner lost through its
 //!   `Host::runner_lost`.
+//! - **Presumed lost** ([`Runners::presume_lost`]): declared lost through
+//!   `Host::runner_lost` while its process lives on; the daemon closes the
+//!   link, the process links again on the same listener, and the next
+//!   `open_link` of that Runner (a relaunch to it) accepts it there: the same
+//!   process, its sessions and clones, on a new link.
 //! - **`runner_name`**: [`RUNNER_NAME`] for [`RUNNER`], the id otherwise.
 //! - **`forget`**: recorded ([`Runners::forgotten`]).
 //! - With [`RunnerSetup::writer_task`], the daemon's end of the link writes
@@ -142,6 +147,14 @@ pub const REFUSAL_CODE: &str = "test_no_runner";
 struct Spawned {
     child: Arc<Mutex<Child>>,
     cut: Arc<AtomicBool>,
+    /// Where the process links: kept, so that once the daemon closed its
+    /// link, the process links again there and is accepted by the next
+    /// `open_link` of a Runner presumed lost.
+    listener: Arc<TcpListener>,
+    /// Declared lost while its process lives ([`Runners::presume_lost`]):
+    /// the next `open_link` links that process again instead of starting
+    /// another.
+    presumed_lost: bool,
 }
 
 /// The provider's state, shared with the test.
@@ -216,6 +229,19 @@ impl Runners {
         }
     }
 
+    /// Declare the Runner lost while its process, its sessions and its
+    /// clones live on (`Host::runner_lost`), as a provider whose watchdog
+    /// misjudged it: the daemon closes its link, the process links again and
+    /// waits to be accepted by the next `open_link` of that Runner.
+    pub fn presume_lost(&self, runner: &str) {
+        if let Some(spawned) = self.spawned.lock().unwrap().get_mut(&RunnerId::new(runner)) {
+            spawned.presumed_lost = true;
+        }
+        if let Some(host) = self.host.lock().unwrap().clone() {
+            host.runner_lost(&RunnerId::new(runner), "presumed lost by the test");
+        }
+    }
+
     /// Kill the Runner's process, as a machine going away.
     pub fn kill(&self, runner: &str) {
         if let Some(spawned) = self.spawned.lock().unwrap().get(&RunnerId::new(runner)) {
@@ -238,6 +264,69 @@ impl Runners {
             let _ = spawned.child.lock().unwrap().kill();
         }
     }
+}
+
+impl Runners {
+    /// The link of `runner` again, when it was presumed lost and its process
+    /// still runs: that process links again on its listener.
+    fn link_again(
+        &self,
+        runner: &RunnerId,
+        setup: &RunnerSetup,
+        inbound: Arc<dyn FrameSink>,
+    ) -> Result<Option<Box<dyn FrameLink>>, String> {
+        let mut spawned = self.spawned.lock().unwrap();
+        let Some(live) = spawned.get_mut(runner) else {
+            return Ok(None);
+        };
+        if !live.presumed_lost || !matches!(live.child.lock().unwrap().try_wait(), Ok(None)) {
+            return Ok(None);
+        }
+        live.presumed_lost = false;
+        live.cut = Arc::new(AtomicBool::new(false));
+        accept_link(
+            &live.listener,
+            &live.child,
+            setup,
+            inbound,
+            live.cut.clone(),
+        )
+        .map(Some)
+    }
+}
+
+/// The link the Runner's process opens on `listener`, once accepted.
+fn accept_link(
+    listener: &TcpListener,
+    child: &Mutex<Child>,
+    setup: &RunnerSetup,
+    inbound: Arc<dyn FrameSink>,
+    cut: Arc<AtomicBool>,
+) -> Result<Box<dyn FrameLink>, String> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() > deadline {
+                    let _ = child.lock().unwrap().kill();
+                    return Err("the Runner process never connected".into());
+                }
+                if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
+                    return Err("the Runner process exited before connecting".into());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+    let link = TcpLink::over(stream, inbound, cut)?;
+    Ok(if setup.writer_task {
+        Box::new(TaskLink::over(link)?)
+    } else {
+        Box::new(link)
+    })
 }
 
 struct Provider(Runners);
@@ -273,7 +362,11 @@ impl RunnerProvider for Provider {
             .unwrap()
             .clone()
             .ok_or("the test extension provides no Runner")?;
-        // A Runner whose process still runs is linked again; else started.
+        // A Runner presumed lost whose process still runs is linked again;
+        // else started.
+        if let Some(link) = self.0.link_again(runner, &setup, inbound.clone())? {
+            return Ok(link);
+        }
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
         let mut args = vec![
@@ -342,31 +435,9 @@ impl RunnerProvider for Provider {
         let child = Arc::new(Mutex::new(child));
 
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-        let deadline = std::time::Instant::now() + Duration::from_secs(60);
-        let stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if std::time::Instant::now() > deadline {
-                        let _ = child.lock().unwrap().kill();
-                        return Err("the Runner process never connected".into());
-                    }
-                    if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
-                        return Err("the Runner process exited before connecting".into());
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(e) => return Err(e.to_string()),
-            }
-        };
-        stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+        let listener = Arc::new(listener);
         let cut = Arc::new(AtomicBool::new(false));
-        let link = TcpLink::over(stream, inbound.clone(), cut.clone())?;
-        let link: Box<dyn FrameLink> = if setup.writer_task {
-            Box::new(TaskLink::over(link)?)
-        } else {
-            Box::new(link)
-        };
+        let link = accept_link(&listener, &child, &setup, inbound.clone(), cut.clone())?;
 
         // The process gone: the link closes, the Runner is declared lost.
         let (watched, host, name) = (child.clone(), self.0.host.clone(), runner.clone());
@@ -381,11 +452,15 @@ impl RunnerProvider for Provider {
                 return;
             }
         });
-        self.0
-            .spawned
-            .lock()
-            .unwrap()
-            .insert(runner.clone(), Spawned { child, cut });
+        self.0.spawned.lock().unwrap().insert(
+            runner.clone(),
+            Spawned {
+                child,
+                cut,
+                listener,
+                presumed_lost: false,
+            },
+        );
         Ok(link)
     }
 

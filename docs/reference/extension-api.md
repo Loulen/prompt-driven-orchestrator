@@ -740,7 +740,7 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
   (`/proc/<pid>/environ`, readable by the same user only). In a sandbox they are also in the
   environment of the host's `docker` client, so a `DOCKER_*` name steers it. A name the core sets is **never
   overwritten**: dropped with a warning (`PATH`, `HOME`, `PDO_RUN_ID`, `PDO_NODE_ID`,
-  `PDO_NODE_ITER`, `PDO_DAEMON_URL`, `PDO_SBX_SESSION`, `PDO_SESSION_ID`, the harness's variables, a script's
+  `PDO_NODE_ITER`, `PDO_ATTEMPT`, `PDO_DAEMON_URL`, `PDO_SBX_SESSION`, `PDO_SESSION_ID`, the harness's variables, a script's
   `PDO_INPUT_*`/`PDO_OUTPUT_*`/…, the sandbox profile's env). A name that is no shell identifier
   (`[A-Za-z_][A-Za-z0-9_]*`) is refused. Other `PDO_*` names are allowed (`PDO_TOKEN`).
 - **Declared variables** (CORE-382): the instance's, the Projet's, the Run's and the node's

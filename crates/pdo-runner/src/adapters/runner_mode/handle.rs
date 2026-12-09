@@ -109,14 +109,37 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 let mut none = String::new();
                 side.own_daemon_url(&mut none, env);
             }
-            side.launched
+            // The sessions of the Tentatives this one supersedes are stopped
+            // first (ADR-0050 §2), their ends no deaths: from then on, a
+            // `pdo complete` of the node completes this Tentative — its
+            // session may call before the launch returns — and never comes
+            // from an earlier one. A launch that creates nothing gives the
+            // node back to the Tentative it had.
+            for superseded in side.untrack_superseded(&command.key) {
+                side.transcripts.unfollow(&superseded);
+            }
+            if let Err(LaunchError::AlreadyLaunched { reason }) =
+                side.embedded.stop_superseded(&command)
+            {
+                return Reply::err(format!("{ALREADY_LAUNCHED}{reason}"));
+            }
+            let node = (command.key.run_id.clone(), command.key.node_id.clone());
+            let previous = side
+                .launched
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .insert(
-                    (command.key.run_id.clone(), command.key.node_id.clone()),
-                    command.key.clone(),
-                );
-            match side.embedded.launch_node(&command) {
+                .insert(node.clone(), command.key.clone());
+            let launched = side.embedded.launch_node(&command);
+            if launched.is_err() {
+                let mut by_node = side.launched.lock().unwrap_or_else(|e| e.into_inner());
+                if by_node.get(&node) == Some(&command.key) {
+                    match previous {
+                        Some(previous) => by_node.insert(node, previous),
+                        None => by_node.remove(&node),
+                    };
+                }
+            }
+            match launched {
                 // Probed once it exists, never before: a session not yet
                 // created is no death. One that exits at once keeps its
                 // pane (`remain-on-exit`) until the next beat reads it.

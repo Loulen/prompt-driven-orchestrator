@@ -91,6 +91,17 @@ impl EmbeddedRunner {
         self.launches.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Stop the sessions of the Tentatives `command` supersedes, before its
+    /// launch (which does it too): `Err` when a later Tentative already runs.
+    /// The `pdo runner` mode calls it first, so that no call of an earlier
+    /// session is ever taken for the new Tentative's.
+    pub(crate) fn stop_superseded(
+        &self,
+        command: &crate::domain::contract::NodeCommand,
+    ) -> Result<(), crate::application::LaunchError> {
+        launch::stop_superseded(self, command)
+    }
+
     /// Number `event`, keep it when reliable, and send it: an event no command
     /// answers with (the heartbeat).
     pub fn emit(&self, event: RunnerEvent) -> Sequenced {
@@ -150,7 +161,7 @@ impl Runner for EmbeddedRunner {
         &self,
         command: &crate::domain::contract::NodeCommand,
     ) -> anyhow::Result<()> {
-        launch::spawn_session(self, command)
+        launch::spawn_session(self, command, None)
     }
 
     fn resume_node(&self, command: &crate::domain::contract::ResumeCommand) -> anyhow::Result<()> {

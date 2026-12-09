@@ -67,6 +67,25 @@ pub trait Tmux: Send + Sync {
         what: Option<&str>,
     ) -> anyhow::Result<()>;
 
+    /// [`Self::new_session`], with `env` posed in the session's environment
+    /// by the creation itself (`new-session -e`): there is no moment the
+    /// session exists without it, and its first process inherits it. Read
+    /// back with [`Self::session_env`]. No default: an adapter that drops
+    /// it would make every Tentative's session look unmarked (ADR-0050 §2).
+    fn new_session_with_env(
+        &self,
+        name: &str,
+        working_dir: &Path,
+        script: &str,
+        what: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> anyhow::Result<()>;
+
+    /// The value of `var` in the session's environment, as its creation
+    /// posed it ([`Self::new_session_with_env`]); `None` for a variable it
+    /// does not hold, or a session gone.
+    fn session_env(&self, name: &str, var: &str) -> Option<String>;
+
     /// Kill a session. Best-effort: an absent session is not an error.
     fn kill(&self, name: &str);
 

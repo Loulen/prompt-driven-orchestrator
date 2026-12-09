@@ -18,34 +18,42 @@ use crate::domain::contract::{
 
 impl RemoteRunner {
     /// The files the daemon wrote for a launch that the Runner must have:
-    /// the Run's artifacts (its inputs overwrite, the rest only fills what is
-    /// missing) and the skills delivered into the working directory.
+    /// the Run's artifacts (its inputs and the artifacts injected since the
+    /// last seed overwrite, the rest only fills what is missing) and the
+    /// skills delivered into the working directory. An injection leaves the
+    /// ledger once the Runner took the seed, so it overwrites once.
     pub(super) fn seed(&self, run_id: &str, working_dir: &Path) -> anyhow::Result<()> {
+        use pdo_workspace::adapters::fs::injected_ledger;
         let placement = self.placement(run_id)?;
         let root = &placement.daemon_root;
         let run_worktree =
             pdo_workspace::domain::worktree_layout::worktree_dir_for_run(root, run_id);
+        let injected = injected_ledger::pending(&run_worktree);
         let mut blobs = files::collect(
             root,
             &run_worktree.join(".pdo").join("artifacts"),
             &|rel: &Path| {
                 rel.components()
                     .any(|c| c.as_os_str().to_string_lossy().starts_with('_'))
+                    || injected_ledger::normalize(rel).is_some_and(|r| injected.contains_key(&r))
             },
         );
         for skills in [".agents/skills", ".claude/skills"] {
             blobs.extend(files::collect(root, &working_dir.join(skills), &|_| false));
         }
-        if blobs.is_empty() {
-            return Ok(());
+        if !blobs.is_empty() {
+            self.request(
+                RunnerRequest::Seed {
+                    run_id: run_id.to_string(),
+                    files: blobs,
+                },
+                self.wiring.timeouts.long,
+            )?;
         }
-        self.request(
-            RunnerRequest::Seed {
-                run_id: run_id.to_string(),
-                files: blobs,
-            },
-            self.wiring.timeouts.long,
-        )?;
+        // Shipped, or gone from the daemon's disk: nothing left to send.
+        if let Err(e) = injected_ledger::forget(&run_worktree, &injected) {
+            warn!("run {run_id}: injected artifacts not cleared from the ledger: {e:#}");
+        }
         Ok(())
     }
 

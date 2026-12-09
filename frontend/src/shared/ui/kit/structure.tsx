@@ -35,7 +35,8 @@ export interface TabItem<T extends string = string> {
 export interface TabsProps<T extends string = string> {
   items: TabItem<T>[];
   value: T;
-  onChange: (value: T) => void;
+  /** `click` is the click that picked it (absent for the arrow keys): `detail` tells a mouse from Enter / Space. */
+  onChange: (value: T, click?: React.MouseEvent<HTMLButtonElement>) => void;
   /** Accessible name of the strip. */
   label: string;
 }
@@ -78,7 +79,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: TabsPr
             className="d-tab"
             data-testid={t.testId}
             aria-label={t.iconOnly ? t.label : undefined}
-            {...greyedFor<HTMLButtonElement>(t.disabledReason, { onClick: () => onChange(t.value) })}
+            {...greyedFor<HTMLButtonElement>(t.disabledReason, { onClick: (e) => onChange(t.value, e) })}
           >
             {t.icon && <t.icon size={13} strokeWidth={1.5} aria-hidden />}
             {!t.iconOnly && <span>{t.label}</span>}

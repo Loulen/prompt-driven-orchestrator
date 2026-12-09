@@ -263,7 +263,7 @@ async fn each_gesture_on_a_run_names_who_made_it() {
         printed
             .lines()
             .filter(|line| line.split('\t').nth(1) == Some(kind))
-            .map(|line| line.rsplit('\t').next().unwrap().to_string())
+            .map(|line| line.split('\t').nth(4).unwrap_or_default().to_string())
             .collect()
     };
     assert_eq!(who("node_taken_over"), ["Bob"], "{printed}");

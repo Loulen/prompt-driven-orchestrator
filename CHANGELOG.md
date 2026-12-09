@@ -16,11 +16,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
-- Interactive node: the « The agent finished its turn and waits for you » wait lifts by itself
+- Interactive node: the "The agent finished its turn and waits for you" wait lifts by itself
   when the agent takes up a turn again on its own (woken by the end of a job it ran in the
   background). Within 30 s the node and its run are running again; the log's `node_resumed` says
   `source: agent_resumed`. A wait the agent declared (`pdo wait-user`, its native question) keeps
   its question until you answer.
+- `pdo run events <run>` adds the cause of a `node_awaiting_user` (`cause turn_ended`) and what
+  lifted a wait, `node_resumed` (`source agent_resumed`, `source reply`).
 
 ## 2.125.1
 

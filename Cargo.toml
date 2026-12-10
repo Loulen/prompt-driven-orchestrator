@@ -29,7 +29,7 @@ members = [
 
 [workspace.package]
 edition = "2021"
-version = "2.126.1"
+version = "2.126.0"
 license = "Apache-2.0"
 description = "Prompt-Driven Orchestrator — a local daemon that runs and supervises agentic coding pipelines"
 repository = "https://github.com/Loulen/prompt-driven-orchestrator"

@@ -22,6 +22,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   on the daemon: no node commit, Run branch or Point de reprise carries them. The Runner reads
   the skills a seed names (`RunnerRequest::Seed.skills`): update `pdo runner` with the daemon, or
   an older one leaves them untracked there.
+- An agent that stages everything (`git add -A`) no longer commits the prompt, settings and
+  artifacts PDO writes under `.pdo/` of its working directory: the launch leaves a
+  `.pdo/.gitignore` ignoring them (and itself) when `.pdo/` has none. The `.pdo/` paths the
+  repository versions stay as they are.
 - A reply, from the Mode Chat or the node panel, is typed into the agent's input instead of
   pasted: the agent receives exactly the text, line breaks included, with no `<pasted_content>`
   tag and nothing left from an earlier message. Each built-in harness (`claude`, `copilot`, `pi`,

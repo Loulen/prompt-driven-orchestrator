@@ -12,7 +12,7 @@ import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isAlive } from "../../readme-media/lib/demo-instance.mjs";
-import { resyncDemo, stageHarnessCredentials, startDemo, stopDemo } from "../lib/daemon.mjs";
+import { claudeLoginWarning, resyncDemo, stageHarnessCredentials, startDemo, stopDemo } from "../lib/daemon.mjs";
 import { demoPaths } from "../lib/env.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -139,6 +139,36 @@ describe("credentials staging", () => {
   });
 });
 
+// FP finding of CORE-507: on a host whose claude reads its login from neither
+// `~/.claude/.credentials.json` nor a filled variable, every agent node of the
+// demo reads « Not logged in »; the start says so instead of leaving it to the
+// first node.
+describe("claude login warning", () => {
+  const bare = () => {
+    const demoHome = fs.mkdtempSync(path.join(tmpRoot, "login-"));
+    return demoHome;
+  };
+
+  test("warns when neither a staged credentials file nor a filled variable gives claude a login", () => {
+    const warning = claudeLoginWarning({ demoHome: bare(), env: { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "" } });
+    assert.match(warning, /Not logged in/);
+    assert.match(warning, /\.claude\/\.credentials\.json/);
+  });
+
+  test("stays silent with a staged credentials file", () => {
+    const demoHome = bare();
+    fs.mkdirSync(path.join(demoHome, ".claude"));
+    fs.writeFileSync(path.join(demoHome, ".claude", ".credentials.json"), "{}");
+    assert.equal(claudeLoginWarning({ demoHome, env: {} }), null);
+  });
+
+  test("stays silent with a filled variable claude reads its login from", () => {
+    for (const key of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]) {
+      assert.equal(claudeLoginWarning({ demoHome: bare(), env: { [key]: "TEST-ONLY" } }), null, key);
+    }
+  });
+});
+
 // FP of CORE-227: the host refreshed its claude login during a long journey,
 // which retires the token the demo HOME held, and the nodes read « Login
 // expired ». The resync copies the host's auth again, into the running demo.
@@ -253,8 +283,10 @@ describe("a real demo daemon", { skip }, () => {
     const port = await freePort();
     const hostHome = fakeHostHome();
     const caller = { ...process.env, HOME: hostHome, PDO_PORT: "5272", PDO_TOKEN: "pdo_node_x", PDO_NODE_ID: "abc", TMUX: "/tmp/tmux-0/default,1,0" };
-    const demo = await startDemo({ port, repoRoot, tmpRoot, env: caller, log: quiet, build: false });
+    const logged = [];
+    const demo = await startDemo({ port, repoRoot, tmpRoot, env: caller, log: (line) => logged.push(line), build: false });
     try {
+      assert.ok(!logged.some((line) => /no claude login/.test(line)), "a staged login warns of nothing");
       assert.equal(demo.url, `http://127.0.0.1:${port}`);
       assert.equal(demo.pdo, binary);
       assert.equal(fs.realpathSync(path.join(demo.paths.bin, "pdo")), fs.realpathSync(binary));
@@ -269,5 +301,16 @@ describe("a real demo daemon", { skip }, () => {
     }
     assert.ok(!isAlive(demo.pid));
     assert.ok(!fs.existsSync(demo.paths.root));
+  });
+
+  test("warns at the start when its claude nodes will have no login", async () => {
+    const port = await freePort();
+    const hostHome = fs.mkdtempSync(path.join(tmpRoot, "loginless-host-"));
+    const caller = { ...process.env, HOME: hostHome, ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", CLAUDE_CODE_OAUTH_TOKEN: "" };
+    for (const key of Object.keys(caller)) if (key.startsWith("PDO_") || key.startsWith("TMUX")) delete caller[key];
+    const logged = [];
+    await startDemo({ port, repoRoot, tmpRoot, env: caller, log: (line) => logged.push(line), build: false });
+    stopDemo({ port, tmpRoot, log: quiet });
+    assert.ok(logged.some((line) => /no claude login/.test(line)), logged.join("\n"));
   });
 });

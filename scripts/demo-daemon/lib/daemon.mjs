@@ -31,6 +31,26 @@ export function stageHarnessCredentials({ hostHome, demoHome, derive = true }) {
   return stageCredentials({ harnesses: Object.keys(HARNESS_AUTH), hostHome, demoHome, trustedDirs: TRUSTED_DIRS, derive });
 }
 
+/** The variables claude reads a login from, when not from its credentials file. */
+const CLAUDE_LOGIN_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+
+/** What to tell the caller when claude has no login in the demo HOME (no
+ *  staged credentials file) nor in the daemon's `env` (no filled variable):
+ *  every agent node would read « Not logged in », unless claude keeps its
+ *  login outside HOME (the macOS Keychain). `null` when it has one. A
+ *  variable set but empty (a host that keeps the login from its agents'
+ *  commands) gives no login. */
+export function claudeLoginWarning({ demoHome, env }) {
+  if (fs.existsSync(path.join(demoHome, ".claude", ".credentials.json"))) return null;
+  if (CLAUDE_LOGIN_VARS.some((key) => (env[key] ?? "") !== "")) return null;
+  return (
+    "warning: no claude login for the demo nodes: no ~/.claude/.credentials.json on this host " +
+    `and none of ${CLAUDE_LOGIN_VARS.join(", ")} filled. Unless claude finds its login elsewhere (the macOS Keychain), ` +
+    "every claude node will read « Not logged in »: " +
+    "pass one through DEMO_ENV, or play the node's work by hand in its session"
+  );
+}
+
 /**
  * Start a demo daemon on `port`. `testExt`: the test extension's demo daemon
  * instead of the bare one. `extra`: variables set explicitly on the daemon.
@@ -63,6 +83,8 @@ export async function startDemo({ port, testExt = false, defaultSources = false,
   fs.writeFileSync(path.join(paths.root, STAGED_LIST), staged.map((file) => `${file}\n`).join(""));
 
   const daemonEnv = demoEnv({ env, paths, port, bind, defaultSources, extra: { ...extra, ...own } });
+  const loginWarning = claudeLoginWarning({ demoHome: paths.home, env: daemonEnv });
+  if (loginWarning) log(loginWarning);
   const logFile = fs.openSync(paths.log, "a");
   const child = spawn(command, args, { cwd: paths.cwd, env: daemonEnv, detached: true, stdio: ["ignore", logFile, logFile] });
   fs.closeSync(logFile);

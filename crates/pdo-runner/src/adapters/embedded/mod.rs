@@ -24,6 +24,7 @@ use crate::domain::contract::{
     negotiate, AttemptKey, EventSeq, Hello, LiveAttempt, ProtocolMismatch, RunnerEvent, Sequenced,
     Welcome, PROTOCOL_VERSION,
 };
+use crate::domain::end_of_run::RunTidy;
 use crate::domain::guarantees::{LaunchRegistry, Outbox};
 
 /// The name the embedded Runner goes by on the link.
@@ -206,6 +207,20 @@ impl Runner for EmbeddedRunner {
 
     fn forget_run(&self, run_id: &str) {
         self.launches().forget_run(run_id);
+    }
+
+    /// The same rule as a provided Runner's, on the daemon's machine: the
+    /// sessions of the Run on the daemon's socket, the processes whose
+    /// working directory is in its run directory.
+    fn end_of_run(&self, run_id: &str, run_dir: &std::path::Path, tidy: RunTidy) {
+        let tmux = self.tmux.clone();
+        let stopped = crate::adapters::processes::Tidier::new(tmux.as_ref()).tidy(
+            run_id,
+            &[run_dir.to_path_buf()],
+            tidy,
+            &|session| tmux.kill(session),
+        );
+        crate::adapters::processes::log_stopped(run_id, tidy, &stopped);
     }
 
     fn unacknowledged(&self) -> Vec<Sequenced> {

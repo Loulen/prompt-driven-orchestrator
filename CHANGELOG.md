@@ -30,6 +30,27 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Fix: the new Affectation of a relaunch is asked as the Run's creator (`AssignmentRequest.actor`),
   as a Reprise is, never without an actor: the Run keeps its creator's credentials on its new
   Runner. A provider reads `relaunch_of` to prefer the Runner the Run was on.
+- A Run no longer leaves processes running behind it. When a Run ends, its Runner stops its node
+  sessions and every process whose working directory is in its workspace (a server or watcher an
+  agent started detached), its Pipeline Manager aside; when it is archived, everything, then the
+  workspace goes. `SIGTERM`, then `SIGKILL` ten seconds later. The embedded Runner does it on the
+  daemon's machine; a provided Runner does it itself, told at each opening of its link and at each
+  end or archive the Runs it is still entrusted (runner contract revision 6, `EntrustedRuns`), so
+  what it missed while it was down, or what a previous process of it left, goes too. Update `pdo
+  runner` with the daemon: an older one is never told and keeps what it kept. A `pdo runner` that
+  stops ends every session and process left in its workspaces. The `Tmux` port gains
+  `pane_pids` and `server_pid` (default: none).
+- On a provided Runner, a node whose agent ended its turn on a background task still running (a
+  command, a monitor, a background subagent) no longer shows "Awaiting you": the Runner relays
+  the transcript before the turn end, so the daemon sees that work open. A wait declared anyway
+  on a late transcript lifts at the next sweep once the transcript shows the work open. Update
+  `pdo runner` with the daemon: with an older one, the wait waits for that sweep, and a set-aside
+  asked in the meantime may not see the work yet.
+- A Run whose waiting node still has background work open is no longer set aside (`POST
+  /runs/{id}/set-aside`, `Host::set_aside_run`): the refusal is `node_working`, its reason says
+  "background work still open". A delay waits for that work like for a node at work, then
+  refuses with `turn_not_ended` (its reason now ends "still at the end of the delay"). Its
+  session and its work are left running. At a Drain's deadline, such a node is cut.
 
 ## 2.129.0
 

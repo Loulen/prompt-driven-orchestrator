@@ -142,6 +142,10 @@ mod provided_runner_tentative;
 // earlier Tentatives are stopped (CORE-502).
 #[path = "provided_runner_reconnect.rs"]
 mod provided_runner_reconnect;
+// What a Run leaves on its Runner stops at its end and its archive
+// (ADR-0136, the Ménage de fin de Run).
+#[path = "provided_runner_end_of_run.rs"]
+mod provided_runner_end_of_run;
 
 // The transcript of a node there, read while it runs (CORE-439).
 #[path = "provided_runner_transcript.rs"]
@@ -185,6 +189,10 @@ mod provided_runner_relaunch;
 // never committed (CORE-507, ADR-0062).
 #[path = "provided_runner_set_aside.rs"]
 mod provided_runner_set_aside;
+// The background work of an agent on a provided Runner: read at its turn end,
+// it holds the wait and the Mise de côté back (CORE-532).
+#[path = "provided_runner_background_work.rs"]
+mod provided_runner_background_work;
 #[path = "provided_runner_skills.rs"]
 mod provided_runner_skills;
 // The Drain of a provided Runner, the sessions a previous process left, and

@@ -14,6 +14,18 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- On a provided Runner, a node whose session is slow to start is no longer interrupted as
+  `session_died` before its session exists: from its start until the Runner answers its launch,
+  the liveness sweep counts the session alive. A node stopped or restarted while its session
+  starts leaves no session of the replaced Tentative running on the Runner.
+- The `session_died` cause of a node on a provided Runner gives the memory available, the free
+  swap and the state of the tmux server of that Runner's machine, read there, instead of the
+  daemon's. A `pdo runner` of an earlier build sends none, and none are shown: update `pdo runner`
+  with the daemon. The runner contract moves to revision 6 (field `host` of `session_ended` and
+  `sessions_probe`); an older peer ignores it.
+
 ## 2.129.0
 
 - On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its

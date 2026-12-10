@@ -7,6 +7,7 @@ pub mod disk;
 pub mod folder_relay;
 pub mod guarantees;
 pub mod harness_missing;
+pub mod host_diagnostics;
 pub mod placement;
 pub mod push_failure;
 pub mod resume_point;

@@ -2,12 +2,22 @@
 //! probes the Runner sends, and how old they are. A death the Runner reports
 //! after a session's launch is kept, however soon it came. A Runner whose heartbeat is
 //! late is never read as one whose sessions died: its probes answer
-//! « unknown », and the liveness sweep finds no death there.
+//! « unknown », and the liveness sweep finds no death there. A session whose
+//! launch the Runner has not answered yet is *en lancement*: alive for the
+//! sweep until the answer, its failure or its timeout (CORE-506).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::domain::contract::SessionProbe;
+use crate::domain::contract::{HostDiagnostics, SessionProbe};
+
+/// A launch not answered yet.
+#[derive(Debug, Clone, Copy)]
+struct InLaunch {
+    /// Past it, the launch is taken as failed (its request timed out).
+    until: Instant,
+    stopped: bool,
+}
 
 /// The probes of one Runner's sessions.
 #[derive(Debug)]
@@ -19,6 +29,13 @@ pub struct ProbeCache {
     /// When the daemon launched each session (and the wall clock then): a
     /// report the Runner built before that launch says nothing of it.
     launched_at: HashMap<String, (Instant, u64)>,
+    /// The Tentatives (a session and its attempt) whose launch is reserved or
+    /// sent and not answered yet: until when at most, and whether the daemon
+    /// stopped them meanwhile. The Tentatives of one iteration share their
+    /// session's name: each is told apart by its attempt.
+    launching: HashMap<(String, u32), InLaunch>,
+    /// The diagnostics of the Runner's machine its last report carried.
+    host: Option<HostDiagnostics>,
 }
 
 impl ProbeCache {
@@ -28,6 +45,8 @@ impl ProbeCache {
             last_beat: None,
             sessions: HashMap::new(),
             launched_at: HashMap::new(),
+            launching: HashMap::new(),
+            host: None,
         }
     }
 
@@ -37,9 +56,17 @@ impl ProbeCache {
     }
 
     /// The Runner reported its sessions at `now`: the report replaces what
-    /// was known; a session it no longer lists is gone.
-    pub fn report(&mut self, probes: Vec<SessionProbe>, now: Instant) {
+    /// was known; a session it no longer lists is gone. `host`, the
+    /// diagnostics of its machine, replaces the last ones: a Runner that
+    /// sends none has none.
+    pub fn report(
+        &mut self,
+        probes: Vec<SessionProbe>,
+        host: Option<HostDiagnostics>,
+        now: Instant,
+    ) {
         self.beat(now);
+        self.host = host;
         // A session launched within the last timeout may postdate the report.
         let timeout = self.timeout;
         let recent: HashMap<String, u64> = self
@@ -73,6 +100,7 @@ impl ProbeCache {
         self.sessions.extend(reported);
         self.launched_at
             .retain(|_, (at, _)| now.saturating_duration_since(*at) <= timeout);
+        self.launching.retain(|_, launch| now < launch.until);
     }
 
     /// The daemon launched `session` on the Runner: alive until a report says
@@ -91,13 +119,72 @@ impl ProbeCache {
         );
     }
 
-    /// The daemon killed `session`.
+    /// The launch of Tentative `attempt` of `session` is reserved or sent:
+    /// alive for the sweep until the Runner answers
+    /// ([`Self::launch_answered`]) or `until` passes, whatever a report says
+    /// meanwhile. Marked again, it keeps whether it was stopped.
+    pub fn launching(&mut self, session: &str, attempt: u32, until: Instant) {
+        self.launching
+            .entry((session.to_string(), attempt))
+            .and_modify(|launch| launch.until = until)
+            .or_insert(InLaunch {
+                until,
+                stopped: false,
+            });
+    }
+
+    /// The Runner answered the launch of Tentative `attempt` of `session`:
+    /// `created` when it created the session. Whether the session lives on:
+    /// not when the launch failed, nor when the daemon stopped it while it
+    /// launched. Another Tentative still in launch stays so.
+    pub fn launch_answered(&mut self, session: &str, attempt: u32, created: bool) -> bool {
+        let stopped = self
+            .launching
+            .remove(&(session.to_string(), attempt))
+            .is_some_and(|launch| launch.stopped);
+        if created && !stopped {
+            self.launched(session);
+            return true;
+        }
+        if created {
+            self.dead(session);
+        }
+        false
+    }
+
+    /// The daemon killed `session`, whatever Tentative it runs: one in
+    /// launch is stopped too.
     pub fn killed(&mut self, session: &str) {
+        for ((name, _), launch) in self.launching.iter_mut() {
+            if name == session {
+                launch.stopped = true;
+            }
+        }
+        self.dead(session);
+    }
+
+    /// The daemon stopped `session` because it ran Tentative `attempt`: a
+    /// later Tentative in launch is not.
+    pub fn stopped_tentative(&mut self, session: &str, attempt: u32) {
+        if let Some(launch) = self.launching.get_mut(&(session.to_string(), attempt)) {
+            launch.stopped = true;
+        }
+        self.dead(session);
+    }
+
+    fn dead(&mut self, session: &str) {
         self.launched_at.remove(session);
         if let Some(probe) = self.sessions.get_mut(session) {
             probe.alive = false;
             probe.closed_ms.get_or_insert_with(epoch_ms_now);
         }
+    }
+
+    /// Whether a Tentative of `session` is in launch at `now`, not stopped.
+    fn in_launch(&self, session: &str, now: Instant) -> bool {
+        self.launching
+            .iter()
+            .any(|((name, _), launch)| name == session && !launch.stopped && now < launch.until)
     }
 
     /// Whether the Runner's heartbeat is recent at `now`.
@@ -112,7 +199,16 @@ impl ProbeCache {
         if !self.fresh(now) {
             return None;
         }
+        if self.in_launch(session, now) {
+            return Some(true);
+        }
         Some(self.sessions.get(session).is_some_and(|p| p.alive))
+    }
+
+    /// The diagnostics of the Runner's machine, as its last report said
+    /// them; `None` from a Runner that sends none.
+    pub fn host(&self) -> Option<&HostDiagnostics> {
+        self.host.as_ref()
     }
 
     /// When `session` last wrote to its terminal.
@@ -169,7 +265,7 @@ mod tests {
     fn without_a_heartbeat_past_the_timeout_a_session_is_unknown_never_dead() {
         let mut cache = ProbeCache::new(Duration::from_secs(10));
         let t0 = Instant::now();
-        cache.report(vec![probe("s", true)], t0);
+        cache.report(vec![probe("s", true)], None, t0);
         assert_eq!(cache.alive("s", t0 + Duration::from_secs(5)), Some(true));
         assert_eq!(cache.alive("s", t0 + Duration::from_secs(11)), None);
         assert_eq!(cache.alive("gone", t0 + Duration::from_secs(11)), None);
@@ -179,8 +275,8 @@ mod tests {
     fn a_session_missing_from_a_report_is_dead_with_its_closing_time() {
         let mut cache = ProbeCache::new(Duration::from_secs(10));
         let t0 = Instant::now();
-        cache.report(vec![probe("a", true), probe("b", true)], t0);
-        cache.report(vec![probe("a", true)], t0);
+        cache.report(vec![probe("a", true), probe("b", true)], None, t0);
+        cache.report(vec![probe("a", true)], None, t0);
         assert_eq!(cache.alive("b", t0), Some(false));
         assert!(cache.closed_at("b").is_some());
         assert!(cache.closed_at("a").is_none());
@@ -195,9 +291,9 @@ mod tests {
         // The death of the session of the same name before this launch.
         let mut before = probe("s", false);
         before.closed_ms = Some(epoch_ms_now() - 60_000);
-        cache.report(vec![before], now);
+        cache.report(vec![before], None, now);
         assert_eq!(cache.alive("s", now), Some(true));
-        cache.report(vec![], now);
+        cache.report(vec![], None, now);
         assert_eq!(cache.alive("s", now), Some(true));
     }
 
@@ -210,11 +306,11 @@ mod tests {
         // It died a second after its launch: the Runner reports it once.
         let mut dead = probe("s", false);
         dead.closed_ms = Some(epoch_ms_now() + 1_000);
-        cache.report(vec![dead], t0 + Duration::from_secs(5));
+        cache.report(vec![dead], None, t0 + Duration::from_secs(5));
         assert_eq!(cache.alive("s", t0 + Duration::from_secs(5)), Some(false));
         // Then it no longer lists it: still dead.
-        cache.report(vec![], t0 + Duration::from_secs(10));
-        cache.report(vec![], t0 + Duration::from_secs(40));
+        cache.report(vec![], None, t0 + Duration::from_secs(10));
+        cache.report(vec![], None, t0 + Duration::from_secs(40));
         assert_eq!(cache.alive("s", t0 + Duration::from_secs(40)), Some(false));
         assert!(cache.closed_at("s").is_some());
     }
@@ -224,7 +320,7 @@ mod tests {
         let mut cache = ProbeCache::new(Duration::from_secs(30));
         let t0 = Instant::now();
         cache.launched("s");
-        cache.report(vec![probe("s", false)], t0);
+        cache.report(vec![probe("s", false)], None, t0);
         assert_eq!(cache.alive("s", t0), Some(false));
     }
 
@@ -237,6 +333,95 @@ mod tests {
         assert_eq!(cache.alive("s", t0), Some(true));
         cache.killed("s");
         assert_eq!(cache.alive("s", t0), Some(false));
+    }
+
+    #[test]
+    fn a_session_in_launch_is_alive_whatever_the_reports_say_until_answered() {
+        let mut cache = ProbeCache::new(Duration::from_secs(10));
+        let t0 = Instant::now();
+        cache.beat(t0);
+        // The previous Tentative of the same iteration died.
+        cache.report(vec![probe("s", false)], None, t0);
+        cache.launching("s", 1, t0 + Duration::from_secs(60));
+        assert_eq!(cache.alive("s", t0), Some(true));
+        // Reports come while the Runner creates it: none lists it.
+        cache.report(vec![], None, t0 + Duration::from_secs(5));
+        cache.report(vec![], None, t0 + Duration::from_secs(25));
+        assert_eq!(cache.alive("s", t0 + Duration::from_secs(25)), Some(true));
+        // A late heartbeat is still unknown, never a death.
+        assert_eq!(cache.alive("s", t0 + Duration::from_secs(40)), None);
+        assert!(cache.launch_answered("s", 1, true));
+        assert_eq!(cache.alive("s", t0 + Duration::from_secs(25)), Some(true));
+    }
+
+    #[test]
+    fn a_launch_never_answered_ends_with_its_bound() {
+        let mut cache = ProbeCache::new(Duration::from_secs(30));
+        let t0 = Instant::now();
+        cache.beat(t0);
+        cache.launching("s", 1, t0 + Duration::from_secs(10));
+        assert_eq!(cache.alive("s", t0 + Duration::from_secs(9)), Some(true));
+        assert_eq!(cache.alive("s", t0 + Duration::from_secs(11)), Some(false));
+    }
+
+    #[test]
+    fn the_answer_of_a_replaced_tentative_leaves_the_next_one_in_launch() {
+        let mut cache = ProbeCache::new(Duration::from_secs(30));
+        let t0 = Instant::now();
+        let until = t0 + Duration::from_secs(60);
+        cache.beat(t0);
+        cache.launching("s", 1, until);
+        // A restart: the kill of Tentative 1, then the launch of Tentative 2.
+        cache.killed("s");
+        cache.launching("s", 2, until);
+        assert_eq!(cache.alive("s", t0), Some(true));
+        // Tentative 1 answers late, created: it does not live on, and is
+        // stopped on its own Tentative; Tentative 2 is still in launch.
+        assert!(!cache.launch_answered("s", 1, true));
+        cache.stopped_tentative("s", 1);
+        assert_eq!(cache.alive("s", t0), Some(true));
+        assert!(cache.launch_answered("s", 2, true));
+        assert_eq!(cache.alive("s", t0), Some(true));
+    }
+
+    #[test]
+    fn a_failed_launch_ends_the_launch() {
+        let mut cache = ProbeCache::new(Duration::from_secs(10));
+        let t0 = Instant::now();
+        cache.beat(t0);
+        cache.launching("s", 1, t0 + Duration::from_secs(60));
+        assert!(!cache.launch_answered("s", 1, false));
+        assert_eq!(cache.alive("s", t0), Some(false));
+    }
+
+    #[test]
+    fn a_session_stopped_while_it_launched_does_not_live_on_at_the_answer() {
+        let mut cache = ProbeCache::new(Duration::from_secs(10));
+        let t0 = Instant::now();
+        cache.beat(t0);
+        cache.launching("s", 1, t0 + Duration::from_secs(60));
+        cache.killed("s");
+        assert_eq!(cache.alive("s", t0), Some(false));
+        // Marked again by the send of its launch: still stopped.
+        cache.launching("s", 1, t0 + Duration::from_secs(60));
+        assert!(!cache.launch_answered("s", 1, true));
+        assert_eq!(cache.alive("s", t0), Some(false));
+    }
+
+    #[test]
+    fn the_diagnostics_of_the_machine_are_the_last_report_s() {
+        let mut cache = ProbeCache::new(Duration::from_secs(10));
+        let t0 = Instant::now();
+        let host = HostDiagnostics {
+            mem_available_kb: Some(2048),
+            swap_free_kb: Some(0),
+            tmux_server_alive: Some(true),
+        };
+        cache.report(vec![], Some(host.clone()), t0);
+        assert_eq!(cache.host(), Some(&host));
+        // A Runner that sends none has none: never the daemon's.
+        cache.report(vec![], None, t0);
+        assert_eq!(cache.host(), None);
     }
 
     #[test]

@@ -6,6 +6,8 @@
 use std::path::Path;
 use std::time::SystemTime;
 
+use crate::domain::contract::{AttemptKey, HostDiagnostics};
+
 /// What the decision side asks about and does to the sessions a Runner runs.
 pub trait Sessions: Send + Sync {
     /// Whether the session is alive.
@@ -20,6 +22,16 @@ pub trait Sessions: Send + Sync {
     /// Whether the Runner's session server is alive at all: `None` when the
     /// probe itself could not run, so absence is never read as a death.
     fn server_alive(&self) -> Option<bool>;
+
+    /// The diagnostics of the machine that hosts `session` (its memory, its
+    /// swap, its tmux server), read when the session is found dead. A Runner
+    /// that cannot tell them answers none: never another machine's.
+    fn host_diagnostics(&self, session: &str) -> HostDiagnostics;
+
+    /// Stop `session` only if it still runs Tentative `key` (and, for a
+    /// sandboxed Run, its process in the Run's container): the late launch of
+    /// a Tentative no longer current. Whether it was stopped.
+    fn stop_tentative(&self, key: &AttemptKey, session: &str, sandboxed: bool) -> bool;
 
     /// The visible terminal of the session (ANSI escapes kept), `None` when
     /// it is gone.

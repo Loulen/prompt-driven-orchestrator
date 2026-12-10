@@ -70,6 +70,12 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
     /// attempt.
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()>;
 
+    /// The launch of Tentative `key`, in session `session`, is about to be
+    /// reserved (its `NodeStarted`) then sent: the session is *en lancement*
+    /// from now, alive for the sweep until the launch answers or its request
+    /// times out. A Runner whose launch answers at once needs nothing.
+    fn expect_launch(&self, _key: &AttemptKey, _session: &str) {}
+
     /// `prompt` as the session of a Run reads it: a Runner that does not share
     /// the daemon's disk names its own paths there. What the journal records
     /// of a launch (its preview), so it shows what the agent received.

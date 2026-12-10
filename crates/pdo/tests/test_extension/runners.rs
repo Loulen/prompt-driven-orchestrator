@@ -66,6 +66,10 @@
 //!   `git` that, for a clone, waits then fails as [`Runners::clone_as`] (or
 //!   `PUT /ext/test/runners/clone {"delay_ms", "fail"}`) says, then runs the
 //!   real git.
+//! - **Slow launches** (CORE-506): the Runner's `PATH` starts with a `tmux`
+//!   that, for a `new-session`, first waits as [`Runners::launch_as`] (or
+//!   `PUT /ext/test/runners/launch {"delay_ms"}`) says, then runs the real
+//!   tmux: a session *en lancement* for that long.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -275,6 +279,17 @@ impl Runners {
                 let _ = std::fs::remove_file(dir.join("fail"));
             }
         }
+    }
+
+    /// How the Runner's next session creations go (CORE-506): each one first
+    /// waits `delay_ms` (0: at once). Applies to a Runner already started too.
+    pub fn launch_as(&self, delay_ms: u64) {
+        let Some(setup) = self.setup.lock().unwrap().clone() else {
+            return;
+        };
+        let dir = launch_control_dir(&setup);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("delay-ms"), delay_ms.to_string()).unwrap();
     }
 
     /// Every Affectation the core asked, in order.
@@ -498,6 +513,32 @@ impl Runners {
 /// daemon's. A server with a session elsewhere only loses those under
 /// `root`. Best-effort.
 fn stop_tmux_servers_under(root: &std::path::Path) {
+    for (path, sessions) in pdo_tmux_servers_under(root) {
+        if sessions.iter().all(|(_, ours)| *ours) {
+            run_tmux(&path, &["kill-server"]);
+            let _ = std::fs::remove_file(&path);
+        } else {
+            for (name, _) in sessions.iter().filter(|(_, ours)| *ours) {
+                run_tmux(&path, &["kill-session", "-t", name]);
+            }
+        }
+    }
+}
+
+/// The live sessions of the PDO tmux servers of the user that work under
+/// `root` (those of this provider's Runners).
+pub fn sessions_under(root: &std::path::Path) -> Vec<String> {
+    pdo_tmux_servers_under(root)
+        .into_iter()
+        .flat_map(|(_, sessions)| sessions)
+        .filter(|(_, ours)| *ours)
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// Every live PDO tmux server (`pdo-*`) of the user with a session under
+/// `root`, and each of its sessions with whether it works under `root`.
+fn pdo_tmux_servers_under(root: &std::path::Path) -> Vec<(PathBuf, Vec<(String, bool)>)> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     // `${TMUX_TMPDIR:-/tmp}/tmux-*`: this module is an example's too, where
     // the tests' `common` is not.
@@ -506,7 +547,7 @@ fn stop_tmux_servers_under(root: &std::path::Path) {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp"));
     let Ok(dirs) = std::fs::read_dir(&tmp) else {
-        return;
+        return Vec::new();
     };
     let sockets = dirs
         .flatten()
@@ -517,6 +558,7 @@ fn stop_tmux_servers_under(root: &std::path::Path) {
                 .flatten()
                 .flatten()
         });
+    let mut servers = Vec::new();
     for socket in sockets {
         let path = socket.path();
         // A socket left by a server gone refuses at once: no tmux to run.
@@ -525,39 +567,42 @@ fn stop_tmux_servers_under(root: &std::path::Path) {
         {
             continue;
         }
-        let tmux = |args: &[&str]| {
-            Command::new("tmux")
-                .env_remove("TMUX")
-                .arg("-u")
-                .arg("-S")
-                .arg(&path)
-                .args(args)
-                .output()
-                .ok()
-                .filter(|out| out.status.success())
-        };
-        let Some(listed) = tmux(&["list-sessions", "-F", "#{session_name}\t#{session_path}"])
-        else {
+        let Some(listed) = run_tmux(
+            &path,
+            &["list-sessions", "-F", "#{session_name}\t#{session_path}"],
+        ) else {
             continue;
         };
-        let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
-        let sessions: Vec<(&str, bool)> = listed
+        let sessions: Vec<(String, bool)> = listed
             .lines()
             .filter_map(|line| line.split_once('\t'))
-            .map(|(name, dir)| (name, std::path::Path::new(dir).starts_with(&root)))
+            .map(|(name, dir)| {
+                (
+                    name.to_string(),
+                    std::path::Path::new(dir).starts_with(&root),
+                )
+            })
             .collect();
-        if sessions.is_empty() || !sessions.iter().any(|(_, ours)| *ours) {
-            continue;
-        }
-        if sessions.iter().all(|(_, ours)| *ours) {
-            tmux(&["kill-server"]);
-            let _ = std::fs::remove_file(&path);
-        } else {
-            for (name, _) in sessions.iter().filter(|(_, ours)| *ours) {
-                tmux(&["kill-session", "-t", name]);
-            }
+        if sessions.iter().any(|(_, ours)| *ours) {
+            servers.push((path, sessions));
         }
     }
+    servers
+}
+
+/// `tmux args` on the server of socket `path`: its output, `None` when it
+/// failed.
+fn run_tmux(path: &std::path::Path, args: &[&str]) -> Option<String> {
+    Command::new("tmux")
+        .env_remove("TMUX")
+        .arg("-u")
+        .arg("-S")
+        .arg(path)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 impl Runners {
@@ -855,13 +900,37 @@ fn clone_control_dir(setup: &RunnerSetup) -> PathBuf {
     setup.home.join(".pdo-test-clone")
 }
 
+/// Where the Runner's tmux reads how its session creations go: under its
+/// `$HOME`.
+fn launch_control_dir(setup: &RunnerSetup) -> PathBuf {
+    setup.home.join(".pdo-test-launch")
+}
+
 /// A `git` first on the Runner's `PATH` that, for a clone, waits and fails as
-/// [`Runners::clone_as`] says, then runs the real git.
+/// [`Runners::clone_as`] says, then runs the real git; and a `tmux` that, for
+/// a `new-session`, waits as [`Runners::launch_as`] says, then runs the real
+/// tmux.
 fn install_clone_control(setup: &mut RunnerSetup) {
     let bin = setup.home.join(".pdo-test-bin");
-    let real = which_git();
+    let real = which("git");
     if std::fs::create_dir_all(&bin).is_err() || real.is_none() {
         return;
+    }
+    if let Some(tmux) = which("tmux") {
+        let script = format!(
+            "#!/usr/bin/env bash
+             for arg in \"$@\"; do
+               if [ \"$arg\" = new-session ]; then
+                 ctl=\"$HOME/.pdo-test-launch\"
+                 if [ -s \"$ctl/delay-ms\" ]; then sleep \"$(awk \"BEGIN {{ print $(cat \"$ctl/delay-ms\") / 1000 }}\")\"; fi
+                 break
+               fi
+             done
+             exec {} \"$@\"
+",
+            tmux.display()
+        );
+        install_shim(&bin.join("tmux"), &script);
     }
     let script = format!(
         "#!/usr/bin/env bash
@@ -877,14 +946,8 @@ fn install_clone_control(setup: &mut RunnerSetup) {
 ",
         real.unwrap().display()
     );
-    let git = bin.join("git");
-    if std::fs::write(&git, script).is_err() {
+    if !install_shim(&bin.join("git"), &script) {
         return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755));
     }
     let inherited = std::env::var("PATH").unwrap_or_default();
     match setup.env.iter_mut().find(|(key, _)| key == "PATH") {
@@ -895,20 +958,35 @@ fn install_clone_control(setup: &mut RunnerSetup) {
     }
 }
 
-/// The real `git` on the test's `PATH`.
-fn which_git() -> Option<PathBuf> {
+/// Write the executable `script` at `path`: whether it was.
+fn install_shim(path: &std::path::Path, script: &str) -> bool {
+    if std::fs::write(path, script).is_err() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
+    }
+    true
+}
+
+/// The real `binary` on the test's `PATH`.
+fn which(binary: &str) -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|paths| {
         std::env::split_paths(&paths)
-            .map(|dir| dir.join("git"))
-            .find(|git| git.is_file())
+            .map(|dir| dir.join(binary))
+            .find(|found| found.is_file())
     })
 }
 
 /// `PUT /ext/test/runners` sets what the provider answers; `POST
 /// /ext/test/runners/place-freed` signals a place; `PUT
 /// /ext/test/runners/clone {"delay_ms": n, "fail": "…"|null}` sets how the
-/// Runner's next clones go (CORE-441).
+/// Runner's next clones go (CORE-441); `PUT /ext/test/runners/launch
+/// {"delay_ms": n}` how long its next session creations wait (CORE-506).
 pub(super) fn routes(runners: Runners) -> Router {
+    let launches = runners.clone();
     let signal = runners.clone();
     let journal = runners.clone();
     let clones = runners.clone();
@@ -939,6 +1017,13 @@ pub(super) fn routes(runners: Runners) -> Router {
                     body["delay_ms"].as_u64().unwrap_or_default(),
                     body["fail"].as_str(),
                 );
+                async move { Json(body) }
+            }),
+        )
+        .route(
+            "/runners/launch",
+            put(move |Json(body): Json<serde_json::Value>| {
+                launches.launch_as(body["delay_ms"].as_u64().unwrap_or_default());
                 async move { Json(body) }
             }),
         )

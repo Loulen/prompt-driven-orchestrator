@@ -159,6 +159,12 @@ mod provided_runner_creation;
 #[path = "provided_runner_deaths.rs"]
 mod provided_runner_deaths;
 
+// A session en lancement on a provided Runner: alive for the sweep, stopped
+// when its node moved on, its death told with its machine's diagnostics
+// (CORE-506).
+#[path = "provided_runner_launch.rs"]
+mod provided_runner_launch;
+
 // A node there publishes its live artifacts to the daemon, and mounts a page
 // and hands a file to an extension's command line from the Runner's disk.
 #[path = "provided_runner_files.rs"]

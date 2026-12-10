@@ -12,6 +12,7 @@ use tracing::info;
 use super::RunnerSide;
 use crate::domain::contract::{
     AttemptKey, Iterations, NodeCommand, NodeTail, RunnerEvent, SessionProbe,
+    HOST_DIAGNOSTICS_REVISION,
 };
 use crate::domain::guarantees::to_epoch_ms;
 use crate::domain::session_end::session_end_reason;
@@ -42,6 +43,10 @@ impl RunnerSide {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
+        // The diagnostics of this machine, read once per beat, for a daemon
+        // that reads them (revision 6).
+        let host = (self.link.revision() >= HOST_DIAGNOSTICS_REVISION)
+            .then(|| crate::adapters::host_diagnostics::of_this_machine(self.tmux.server_alive()));
         let mut ended: Vec<(String, Option<PaneExit>, Option<String>)> = Vec::new();
         for session in &sessions {
             if let Some(exit) = self.pane_exit(session) {
@@ -83,13 +88,18 @@ impl RunnerSide {
                 let reason =
                     session_end_reason(&session, &self.options.name, exit, pane.as_deref());
                 info!("{key}: {reason}");
-                self.embedded
-                    .emit(RunnerEvent::SessionEnded { key, reason });
+                self.embedded.emit(RunnerEvent::SessionEnded {
+                    key,
+                    reason,
+                    host: host.clone(),
+                });
             }
         }
         self.embedded.emit(RunnerEvent::Heartbeat);
-        self.embedded
-            .emit(RunnerEvent::SessionsProbe { sessions: probes });
+        self.embedded.emit(RunnerEvent::SessionsProbe {
+            sessions: probes,
+            host,
+        });
         if let Some(disk) = self.disk_report() {
             self.embedded.emit(disk);
         }

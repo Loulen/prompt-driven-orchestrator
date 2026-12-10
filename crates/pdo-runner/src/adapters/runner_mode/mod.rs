@@ -19,6 +19,7 @@ mod conversation;
 mod deliver;
 mod disk;
 mod drain;
+mod gestures;
 mod handle;
 mod inherited;
 mod link;
@@ -122,6 +123,11 @@ pub(crate) struct RunnerSide {
             crate::domain::folder_relay::Reported,
         >,
     >,
+    /// The gestures on each session, one at a time.
+    pub gestures: gestures::SessionGestures,
+    /// The Runs the daemon forgot: a launch of theirs that ends after it
+    /// creates nothing that lives on.
+    pub forgotten: Mutex<HashSet<String>>,
     /// Held while a live report is read and sent, and while a completion
     /// collects and sends the iteration: a report never leaves after the
     /// completion of its Tentative, with older files.
@@ -163,31 +169,6 @@ impl RunnerSide {
         *text = text.replace(marker, &own);
         for (_, value) in env.iter_mut() {
             *value = value.replace(marker, &own);
-        }
-    }
-
-    /// End the sessions launched here (`run_id`'s only, or all).
-    pub(crate) fn end_sessions(&self, run_id: Option<&str>) {
-        let ended: Vec<String> = {
-            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-            let ended: Vec<String> = sessions
-                .iter()
-                .filter(|s| {
-                    run_id.is_none()
-                        || crate::application::registry::run_of_session(s).as_deref() == run_id
-                })
-                .cloned()
-                .collect();
-            for s in &ended {
-                sessions.remove(s);
-            }
-            ended
-        };
-        for session in &ended {
-            self.untrack(session);
-        }
-        for session in ended {
-            self.tmux.kill(&session);
         }
     }
 }
@@ -276,6 +257,8 @@ pub async fn serve_until(
         terminals: terminal::Terminals::default(),
         home,
         folders_reported: Mutex::default(),
+        gestures: gestures::SessionGestures::default(),
+        forgotten: Mutex::default(),
         live_gate: Mutex::default(),
         disk: Mutex::default(),
         transcripts: transcripts::TranscriptRelay::default(),

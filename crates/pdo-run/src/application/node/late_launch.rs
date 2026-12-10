@@ -1,0 +1,153 @@
+//! The answer to a launch that came once its Tentative had moved on
+//! (CORE-506): on a provided Runner, a launch takes its time, and meanwhile
+//! the node may be stopped or restarted. Whatever the launch created then is
+//! stopped as its answer arrives: no session outlives its Tentative with a
+//! revoked token.
+
+use pdo_runner::AttemptKey;
+use tracing::{info, warn};
+
+use crate::application::events::load_events;
+use crate::domain::attempt::superseded_in_log;
+use crate::domain::event::Event;
+use crate::domain::state::NodeStatus;
+use crate::domain::{projection, state};
+use crate::Runs;
+
+/// Whether the session Tentative `key` launched no longer has a node to run
+/// for: a later Tentative runs its iteration, or its iteration was stopped,
+/// interrupted or failed meanwhile. A Tentative its node completed is not
+/// one (the reap of its completion freezes its pane, then stops it), nor one
+/// whose node runs or waits for its user.
+pub(crate) fn moved_on(events: &[Event], run: &state::RunState, key: &AttemptKey) -> bool {
+    if superseded_in_log(events, key) {
+        return true;
+    }
+    matches!(
+        iteration_status(run, &key.node_id, key.iter),
+        Some(
+            NodeStatus::Failed | NodeStatus::Stopped | NodeStatus::Stale | NodeStatus::Interrupted
+        )
+    )
+}
+
+/// The status of iteration `iter` of `node_id`.
+fn iteration_status(run: &state::RunState, node_id: &str, iter: i64) -> Option<NodeStatus> {
+    let node = run.nodes.get(node_id)?;
+    if node.iter == iter {
+        return Some(node.status.clone());
+    }
+    node.iterations
+        .iter()
+        .find(|it| it.iter == iter)
+        .map(|it| it.status.clone())
+}
+
+/// The launch of Tentative `key` answered (`session` created): stop the
+/// session when its Tentative moved on meanwhile ([`moved_on`]), only if it
+/// still runs that Tentative. Whether it was stopped.
+pub async fn stop_if_moved_on(runs: &Runs, key: &AttemptKey, session: &str) -> bool {
+    let events = match load_events(runs, &key.run_id).await {
+        Ok(events) => events,
+        Err(e) => {
+            warn!("{key}: its launch answered, its Run's log unread: {e}");
+            return false;
+        }
+    };
+    let Some(run) = projection::project(&events) else {
+        return false;
+    };
+    if !moved_on(&events, &run, key) {
+        return false;
+    }
+    let stopped = runs
+        .runner()
+        .stop_tentative(key, session, !run.sandbox.is_off());
+    info!(
+        "{key}: its launch answered once its node had moved on — session {session} {}",
+        if stopped { "stopped" } else { "already gone" }
+    );
+    stopped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::event::EventKind;
+    use crate::domain::projection::project;
+
+    fn event(kind: EventKind, payload: Option<serde_json::Value>) -> Event {
+        let of_node = kind != EventKind::RunStarted;
+        Event {
+            id: None,
+            run_id: "r".into(),
+            ts: "2026-12-10T00:00:00Z".into(),
+            kind,
+            node_id: of_node.then(|| "n".into()),
+            iter: of_node.then_some(1),
+            payload,
+        }
+    }
+
+    fn log(after_start: &[Event]) -> Vec<Event> {
+        let mut log = vec![
+            event(
+                EventKind::RunStarted,
+                Some(serde_json::json!({ "pipeline_name": "p" })),
+            ),
+            event(
+                EventKind::NodeStarted,
+                Some(serde_json::json!({ "attempt": 1 })),
+            ),
+        ];
+        log.extend_from_slice(after_start);
+        log
+    }
+
+    fn moved(log: &[Event], attempt: u32) -> bool {
+        moved_on(
+            log,
+            &project(log).unwrap(),
+            &AttemptKey::new("r", "n", 1, attempt),
+        )
+    }
+
+    #[test]
+    fn a_launch_whose_node_still_runs_it_has_not_moved_on() {
+        assert!(!moved(&log(&[]), 1));
+    }
+
+    #[test]
+    fn a_launch_replaced_by_a_later_tentative_has_moved_on() {
+        let restarted = log(&[event(
+            EventKind::NodeStarted,
+            Some(serde_json::json!({ "attempt": 2 })),
+        )]);
+        assert!(moved(&restarted, 1));
+        assert!(!moved(&restarted, 2));
+    }
+
+    #[test]
+    fn a_launch_whose_node_was_interrupted_has_moved_on() {
+        let stopped = log(&[event(
+            EventKind::NodeInterrupted,
+            Some(serde_json::json!({ "reason": "stopped" })),
+        )]);
+        assert!(moved(&stopped, 1));
+    }
+
+    #[test]
+    fn a_launch_whose_node_waits_for_its_user_has_not_moved_on() {
+        let waiting = log(&[event(
+            EventKind::NodeAwaitingUser,
+            Some(serde_json::json!({ "cause": "dialog" })),
+        )]);
+        assert!(!moved(&waiting, 1));
+    }
+
+    #[test]
+    fn a_launch_whose_node_completed_is_left_to_the_reap_of_its_completion() {
+        let completed = log(&[event(EventKind::NodeCompleted, None)]);
+        assert!(!moved(&completed, 1));
+    }
+}

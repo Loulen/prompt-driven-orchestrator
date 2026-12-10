@@ -5,6 +5,7 @@
 pub mod declared_env;
 pub mod extension_launch;
 pub mod io;
+pub mod late_launch;
 pub mod launch;
 pub mod output_validation;
 pub mod outputs;

@@ -20,6 +20,10 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
     match message {
         ToRunner::Request { id, request } => {
             let side = side.clone();
+            // Its place among the gestures on its session, in the order they
+            // arrived (CORE-506).
+            let ticket =
+                super::gestures::gesture_on(&request).map(|session| side.gestures.take(session));
             tokio::spawn(async move {
                 let reply = match *request {
                     RunnerRequest::DeliverNode(deliver) => {
@@ -27,7 +31,7 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
                     }
                     request => {
                         let side2 = side.clone();
-                        tokio::task::spawn_blocking(move || handle(&side2, request))
+                        tokio::task::spawn_blocking(move || handle(&side2, request, ticket))
                             .await
                             .unwrap_or_else(|e| Reply::err(format!("the request panicked: {e}")))
                     }
@@ -56,7 +60,19 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
     }
 }
 
-fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
+/// `request`, in its turn among the gestures on its session (CORE-506).
+fn handle(
+    side: &Arc<RunnerSide>,
+    request: RunnerRequest,
+    ticket: Option<super::gestures::Ticket>,
+) -> Reply {
+    match ticket {
+        Some(ticket) => ticket.run(|| handle_now(side, request)),
+        None => handle_now(side, request),
+    }
+}
+
+fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
     if side.drain.draining() && super::drain::refuses_while_draining(&request) {
         return Reply::err(format!(
             "the Runner `{}` is draining: it takes no new launch",
@@ -92,7 +108,10 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::LaunchNode(command) => super::tentative::launch(side, command),
         RunnerRequest::LaunchInfra(mut command) => {
             side.own_daemon_url(&mut command.prompt, &mut command.session_env);
-            let launched = side.embedded.launch_infra_session(&command);
+            let launched = side
+                .embedded
+                .launch_infra_session(&command)
+                .and_then(|()| side.not_forgotten(&command.key.run_id, &command.session));
             if launched.is_ok() {
                 side.sessions
                     .lock()
@@ -205,6 +224,10 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             Reply::ok(())
         }
         RunnerRequest::ForgetRun { run_id } => {
+            side.forgotten
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(run_id.clone());
             side.embedded.forget_run(&run_id);
             side.transcripts.unfollow_run(&run_id);
             side.end_sessions(Some(&run_id));

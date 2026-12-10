@@ -68,20 +68,8 @@ pub fn attach_diagnostics(events: &mut [event::Event], diag: &SessionDeathDiagno
 }
 
 /// Parse the contents of `/proc/meminfo`, returning `(MemAvailable, SwapFree)`
-/// in KiB. Either is `None` when its line is absent or unparseable. Pure, so
-/// the impure sweep layer only performs the file read.
-pub fn parse_meminfo(contents: &str) -> (Option<u64>, Option<u64>) {
-    // Lines look like `MemAvailable:    1234 kB`; take the first numeric token
-    // after the `<key>:` prefix. The trailing `:` keeps `MemAvailable` from
-    // matching `MemFree`/`MemTotal` and `SwapFree` from matching `SwapTotal`.
-    let field = |key: &str| -> Option<u64> {
-        contents.lines().find_map(|line| {
-            let rest = line.strip_prefix(key)?;
-            rest.split_whitespace().next()?.parse().ok()
-        })
-    };
-    (field("MemAvailable:"), field("SwapFree:"))
-}
+/// in KiB: the Runner's reading, the one a provided Runner sends too.
+pub use pdo_runner::domain::host_diagnostics::parse_meminfo;
 
 /// Count how many of `running` (other than `self_node`) are session-dead,
 /// according to `is_dead`. Pure given the predicate so the counting logic is

@@ -266,7 +266,10 @@ async fn on_its_stop_signal_without_a_daemon_that_drains_it_the_runner_stops_at_
     )
     .await
     .unwrap();
-    assert!(started.elapsed() < Duration::from_secs(10));
+    // Well under its drain's bound (1.5 s + 20 s): it did not wait for one.
+    // Its start scans every tmux socket of the user for what a previous
+    // process left, which takes seconds on a machine many tests ran on.
+    assert!(started.elapsed() < Duration::from_secs(15));
 }
 
 #[tokio::test]

@@ -7,6 +7,7 @@ use tracing::info;
 
 use super::EmbeddedRunner;
 use crate::application::sessions::Sessions;
+use crate::domain::contract::{AttemptKey, HostDiagnostics};
 
 impl Sessions for EmbeddedRunner {
     fn session_alive(&self, session: &str) -> bool {
@@ -23,6 +24,19 @@ impl Sessions for EmbeddedRunner {
 
     fn server_alive(&self) -> Option<bool> {
         self.tmux.server_alive()
+    }
+
+    fn host_diagnostics(&self, _session: &str) -> HostDiagnostics {
+        crate::adapters::host_diagnostics::of_this_machine(self.tmux.server_alive())
+    }
+
+    fn stop_tentative(&self, key: &AttemptKey, session: &str, sandboxed: bool) -> bool {
+        if !self.runs_declared(session, Some(key.attempt)) {
+            return false;
+        }
+        self.kill_node_session(&key.run_id, session, sandboxed);
+        info!("{key}: its session {session} stopped, its Tentative no longer current");
+        true
     }
 
     fn capture(&self, session: &str) -> Option<String> {

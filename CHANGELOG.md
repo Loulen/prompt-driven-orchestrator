@@ -14,6 +14,12 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.129.1
+
+- On a provided Runner, after a Retry of a node whose Runner was presumed lost, the terminal of the
+  previous iteration stays readable: when the Runner comes back and the daemon stops that earlier
+  session, it freezes its pane first, as a reap does.
+
 ## 2.129.0
 
 - On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its

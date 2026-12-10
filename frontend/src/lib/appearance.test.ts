@@ -27,6 +27,7 @@ describe("the Apparence module", () => {
       theme: "acogni",
       mode: "dark",
       colourBlindStatus: false,
+      gearStatusIcons: false,
       compactNodes: false,
       elements: {},
     });
@@ -39,6 +40,7 @@ describe("the Apparence module", () => {
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
+      gearStatusIcons: true,
       compactNodes: true,
       elements: { "runs.list.cost": true },
     };
@@ -48,6 +50,7 @@ describe("the Apparence module", () => {
       theme: "classic",
       dark_mode: false,
       colour_blind_status: true,
+      gear_status_icons: true,
       compact_nodes: true,
       elements: { "runs.list.cost": true },
     });
@@ -142,20 +145,22 @@ describe("the Apparence module", () => {
     expect(toDocument(changed).elements).toEqual({ "runs.list.ext.gone:mark": false, "runs.list.cost": true });
   });
 
-  it("counts and resets Compact nodes and the elements, never the Theme, the mode nor the palette", () => {
+  it("counts and resets Compact nodes and the elements, never the Theme, the mode nor the status drawing", () => {
     const mine: Appearance = {
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
+      gearStatusIcons: true,
       compactNodes: true,
       elements: { "runs.list.cost": true },
     };
     expect(deviationCount(mine)).toBe(2);
-    expect(deviationCount({ ...DEFAULT_APPEARANCE, theme: "classic", colourBlindStatus: true })).toBe(0);
+    expect(deviationCount({ ...DEFAULT_APPEARANCE, theme: "classic", colourBlindStatus: true, gearStatusIcons: false })).toBe(0);
     expect(resetToDefaults(mine)).toEqual({
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
+      gearStatusIcons: true,
       compactNodes: false,
       elements: {},
     });
@@ -166,10 +171,12 @@ describe("the Apparence module", () => {
     localStorage.setItem("pdo.ui.mode", "light");
     localStorage.setItem("pdo.ui.compactNodes", "true");
     localStorage.setItem("pdo.ui.colourBlindStatus", "true");
+    localStorage.setItem("pdo.ui.gearStatusIcons", "true");
     expect(readLocalCopy()).toEqual({
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
+      gearStatusIcons: true,
       compactNodes: true,
       elements: {},
     });
@@ -184,6 +191,7 @@ describe("the Apparence module", () => {
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
+      gearStatusIcons: true,
       compactNodes: true,
       elements: { "runs.list.cost": true },
     });
@@ -191,11 +199,13 @@ describe("the Apparence module", () => {
     expect(localStorage.getItem("pdo.ui.mode")).toBe("light");
     expect(localStorage.getItem("pdo.ui.colourBlindStatus")).toBe("true");
     expect(localStorage.getItem("pdo.ui.compactNodes")).toBe("true");
+    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBe("true");
     expect(JSON.parse(localStorage.getItem(ELEMENTS_STORAGE_KEY)!)).toEqual({ "runs.list.cost": true });
     expect(readLocalCopy().elements).toEqual({ "runs.list.cost": true });
     writeLocalCopy(DEFAULT_APPEARANCE);
     expect(localStorage.getItem(ELEMENTS_STORAGE_KEY)).toBeNull();
     expect(localStorage.getItem("pdo.ui.colourBlindStatus")).toBeNull();
+    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBeNull();
     localStorage.setItem(ELEMENTS_STORAGE_KEY, "{not json");
     expect(readLocalCopy().elements).toEqual({});
   });

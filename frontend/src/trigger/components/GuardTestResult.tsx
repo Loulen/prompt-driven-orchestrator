@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { TestGuardResponse } from "../api/guard";
-import { ToneIcon } from "../../shared/ui/kit/tone";
+import { ToneSymbol } from "../../shared/ui/kit/tone";
 import GuardOutput from "./GuardOutput";
 
 /** Guard dry-run verdict → word + status (#350/#351): pass → would fire,
@@ -33,7 +33,7 @@ export default function GuardTestResult({
   return (
     <div className="tg-verdict" data-st={v.st} data-testid={testId}>
       <span className="tg-verdict__head">
-        <ToneIcon tone={v.st} />
+        <ToneSymbol tone={v.st} />
         <span data-testid="guard-test-verdict">{v.label}</span>
         {result.exit_code != null && <span className="tg-faint tg-mono">exit {result.exit_code}</span>}
       </span>

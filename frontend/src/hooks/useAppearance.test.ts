@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../settings/api/appearance", () => api);
 
+import { useGearStatusIcons } from "../shared/ui/kit/gearStatusIcons";
 import { initAppearance, resetAppearance, syncAppearance, updateAppearance, useAppearance } from "./useAppearance";
 
 const painted = () => [document.documentElement.getAttribute("data-theme"), document.documentElement.getAttribute("data-mode")];
@@ -60,6 +61,24 @@ describe("the Apparence store", () => {
     expect(document.documentElement.hasAttribute("data-status-palette")).toBe(false);
     expect(localStorage.getItem("pdo.ui.colourBlindStatus")).toBeNull();
     expect(api.saveAppearance).toHaveBeenLastCalledWith({ version: 1, elements: {} });
+  });
+
+  it("draws the Status icons as the Actor chose, gears or the glyphs of before, at the change (CORE-459)", async () => {
+    initAppearance();
+    const { result } = renderHook(() => useGearStatusIcons());
+    expect(result.current).toBe(false);
+    api.fetchAppearance.mockResolvedValue({ appearance: { version: 1, gear_status_icons: true, elements: {} } });
+    await act(() => syncAppearance());
+    expect(result.current).toBe(true);
+    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBe("true");
+    act(() => updateAppearance((appearance) => ({ ...appearance, gearStatusIcons: false })));
+    expect(result.current).toBe(false);
+    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBeNull();
+    expect(api.saveAppearance).toHaveBeenLastCalledWith({ version: 1, elements: {} });
+    // Another tab of this browser turns them on: this one follows.
+    localStorage.setItem("pdo.ui.gearStatusIcons", "true");
+    act(() => window.dispatchEvent(new StorageEvent("storage", { key: "pdo.ui.gearStatusIcons" })));
+    expect(result.current).toBe(true);
   });
 
   it("gives an Actor without an Apparence the values this browser held", async () => {

@@ -143,7 +143,7 @@ export function RunStatusMark({
           </span>
         ) : (
           <span data-testid="run-status-dot" data-status={status}>
-            <StatusIcon kind="run" status={status} title={reason} />
+            <StatusIcon kind="run" status={status} title={word} />
           </span>
         )
       }

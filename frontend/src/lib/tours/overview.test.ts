@@ -744,7 +744,7 @@ describe("gestures advance only on the observed state", () => {
     expect(step.title).toBe("The status icon");
     const body = stepBody(step, new FakeApp().obs());
     expect(body).toBe(
-      "Its shape tells you where the Run is: a check means finished, a turning circle means running, a question mark means it waits for you. Hover it for details.",
+      "Its shape tells you where the Run is: a check means finished, a turning icon means running, a question mark means it waits for you. Hover it for details.",
     );
     expect(body).not.toMatch(/green|orange|blue|red|colou?r|dot/i);
     expect(step.waitingFor).toBe("the status icon of your Run");
@@ -778,7 +778,7 @@ describe("gestures advance only on the observed state", () => {
     expect(illustration.kind).toBe("rows");
     expect(illustration.rows.map((r) => [r.status, r.label])).toEqual([
       ["completed", "a check: finished"],
-      ["running", "a turning circle: running"],
+      ["running", "a turning icon: running"],
       ["awaiting_user", "a question mark: waits for you"],
       ["failed", "a cross: failed"],
     ]);

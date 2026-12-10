@@ -1,7 +1,9 @@
 import ThemeSelect from "../../../shared/ui/ThemeSelect";
 import { useTheme } from "../../../hooks/useTheme";
 import { useStatusPalette } from "../../../hooks/useStatusPalette";
+import { useGearStatusIconsChoice } from "../../../hooks/useGearStatusIconsChoice";
 import { COLOUR_BLIND_STATUS_HELP, COLOUR_BLIND_STATUS_LABEL } from "../../../lib/statusPalette";
+import { GEAR_STATUS_ICONS_HELP, GEAR_STATUS_ICONS_LABEL } from "../../../lib/gearStatusIcons";
 import { Segmented, Switch } from "../../../shared/ui/kit";
 import { setUiScale, UI_SCALES, useUiScale, type UiScale } from "../../../lib/uiScale";
 import type { SettingsSection } from "../../model/settingsCategories";
@@ -12,7 +14,7 @@ const SCALE_ITEMS = UI_SCALES.map((scale) => ({ value: String(scale), label: `${
 
 /**
  * Settings › Appearance › Theme: what changes the whole interface. The Theme, the Dark
- * mode and the Palette daltonienne belong to the Actor's Apparence (`Your account`), the
+ * mode, the Palette daltonienne and « Gear status icons » belong to the Actor's Apparence (`Your account`), the
  * UI scale to this browser (`This device`). Each written at the change, out of the instance form; rendered even
  * when `GET /settings` failed.
  */
@@ -20,6 +22,7 @@ export default function ThemeSection({ section }: { section: SettingsSection }) 
   const uiScale = useUiScale();
   const { mode, setMode } = useTheme();
   const { colourBlindStatus, setColourBlindStatus } = useStatusPalette();
+  const { gearStatusIcons, setGearStatusIcons } = useGearStatusIconsChoice();
   return (
     <Section section={section}>
       <SettingRow label="Theme" keywords="colours colors" scope="account" testId="setting-row-theme">
@@ -36,6 +39,15 @@ export default function ThemeSection({ section }: { section: SettingsSection }) 
         testId="setting-row-colour-blind-status"
       >
         <Switch label={COLOUR_BLIND_STATUS_LABEL} checked={colourBlindStatus} onChange={setColourBlindStatus} />
+      </SettingRow>
+      <SettingRow
+        label={GEAR_STATUS_ICONS_LABEL}
+        help={GEAR_STATUS_ICONS_HELP}
+        keywords="cog gear spinner status icon running loader"
+        scope="account"
+        testId="setting-row-gear-status-icons"
+      >
+        <Switch label={GEAR_STATUS_ICONS_LABEL} checked={gearStatusIcons} onChange={setGearStatusIcons} />
       </SettingRow>
       <SettingRow
         label="UI scale"

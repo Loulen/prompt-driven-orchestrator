@@ -79,8 +79,8 @@ pub enum SettingsAction {
         #[arg(long)]
         json: bool,
     },
-    /// Your Appearance: Theme, Dark mode, Colour-blind friendly status colours, Compact nodes,
-    /// hidden elements.
+    /// Your Appearance: Theme, Dark mode, Colour-blind friendly status colours, Gear status
+    /// icons, Compact nodes, hidden elements.
     Appearance {
         /// Replace it with the document of this file (`-` for the standard
         /// input), shaped as `--json` prints it under `appearance`.

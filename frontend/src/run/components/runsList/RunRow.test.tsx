@@ -217,6 +217,16 @@ describe("a Run's row", () => {
     expect(row("r1")).toHaveAccessibleName("Add a product search, Failed");
   });
 
+  it("names its Status icon by the status's word, the reason staying in the mark's tooltip", () => {
+    mount([entry({ status: "failed", failure_reason: "session_died: tmux gone" })]);
+    const icon = within(row("r1")).getByTestId("run-status-dot").querySelector("svg")!;
+    expect(icon).toHaveAccessibleName("Failed");
+    expect(icon.querySelector("title")).toHaveTextContent(/^Failed$/);
+    expect(within(row("r1")).getByTestId("run-select-control").getAttribute("title")).toContain(
+      "Failed: session_died: tmux gone",
+    );
+  });
+
   it("keeps a 200-character name whole in its title, on one line", () => {
     const name = "x".repeat(200);
     mount([entry({ name })]);

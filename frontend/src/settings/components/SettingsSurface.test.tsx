@@ -1644,6 +1644,7 @@ describe("SettingsSurface — Settings › Appearance", () => {
     expect(await scope("theme")).toBe("account");
     expect(await scope("dark-mode")).toBe("account");
     expect(await scope("colour-blind-status")).toBe("account");
+    expect(await scope("gear-status-icons")).toBe("account");
     expect(await scope("ui-scale")).toBe("device");
     for (const id of ["tabs-disabled", "child-runs", "wiring-grid", "wiring-grid-size"]) expect(await scope(id)).toBe("device");
     // The Appearance section wears « Your account » on its title, not on each row.
@@ -1665,6 +1666,7 @@ describe("SettingsSurface — Settings › Appearance", () => {
       "setting-row-theme",
       "setting-row-dark-mode",
       "setting-row-colour-blind-status",
+      "setting-row-gear-status-icons",
       "setting-row-ui-scale",
     ]);
     expect(rows("interface")).toEqual([
@@ -1677,6 +1679,25 @@ describe("SettingsSurface — Settings › Appearance", () => {
     for (const id of ["theme", "dark-mode", "ui-scale", "compact-nodes", "tabs-disabled", "child-runs", "wiring-grid"]) {
       expect(within(general).queryByTestId(`setting-row-${id}`)).toBeNull();
     }
+  });
+
+  it("« Gear status icons », off by default, saved to the Actor and drawn at the change (CORE-459)", async () => {
+    fetchSettingsMock.mockResolvedValue(sample());
+    openAppearance();
+    const row = await screen.findByTestId("setting-row-gear-status-icons");
+    expect(row).toHaveTextContent("Gear status icons");
+    const toggle = within(row).getByRole("switch", { name: "Gear status icons" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBe("true");
+    expect(saveAppearanceMock).toHaveBeenCalledWith({ version: 1, gear_status_icons: true, elements: {} });
+    expect(updateSettingsMock).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBeNull();
+    // The write of « off » waits for the one of « on »: the latest wins.
+    await waitFor(() => expect(saveAppearanceMock).toHaveBeenLastCalledWith({ version: 1, elements: {} }));
   });
 
   it("« Colour-blind friendly status colours », off by default, saved to the Actor and painted at the change", async () => {

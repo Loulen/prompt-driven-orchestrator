@@ -44,6 +44,10 @@ pub struct AppearanceDocument {
     /// absent: the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour_blind_status: Option<bool>,
+    /// « Gear status icons »: the Status icon drawn as a gear (CORE-318),
+    /// or as the glyph of before when `false`; absent: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gear_status_icons: Option<bool>,
     /// The deviations of the Éléments masquables: `element id → visible`.
     /// An element absent here follows its default.
     #[serde(default)]
@@ -144,11 +148,13 @@ mod tests {
             "dark_mode": false,
             "compact_nodes": true,
             "colour_blind_status": true,
+            "gear_status_icons": false,
             "elements": { "runs.list.cost": true, "runs.list.ext.test:mark": false },
         });
         let document = parse(json.clone()).unwrap();
         assert_eq!(document.theme.as_deref(), Some("classic"));
         assert_eq!(document.colour_blind_status, Some(true));
+        assert_eq!(document.gear_status_icons, Some(false));
         assert_eq!(document.elements.len(), 2);
         assert_eq!(serde_json::to_value(&document).unwrap(), json);
     }
@@ -188,6 +194,7 @@ mod tests {
             serde_json::json!({ "version": "1" }),
             serde_json::json!({ "version": 1, "dark_mode": "yes" }),
             serde_json::json!({ "version": 1, "colour_blind_status": "on" }),
+            serde_json::json!({ "version": 1, "gear_status_icons": "off" }),
             serde_json::json!({ "version": 1, "theme": "" }),
             serde_json::json!({ "version": 1, "theme": "x".repeat(MAX_THEME + 1) }),
             serde_json::json!({ "version": 1, "elements": { "runs.list.cost": "hidden" } }),

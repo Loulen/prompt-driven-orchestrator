@@ -10,7 +10,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Bell, Lock, Rocket, Trash2 } from "lucide-react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import type ExtensionUiDeclared from "../../../../public/shared/pdo-extension-ui";
 import { extensionUiModule } from "../../extensions/uiModule";
 import { resetToasts } from "../toast";
@@ -42,6 +42,7 @@ import {
   toast,
   Tooltip,
 } from "./index";
+import { drawGearStatusIcons } from "./gearStatusIcons";
 
 const PUBLIC = join(import.meta.dirname, "..", "..", "..", "..", "public", "shared");
 
@@ -80,6 +81,11 @@ const PRIMITIVES = [
 const declared: Pick<typeof ExtensionUiDeclared, (typeof PRIMITIVES)[number]> = extensionUiModule;
 
 afterEach(() => resetToasts());
+
+
+// These tests draw the Status icons as gears, the « Gear status icons » option on (CORE-459: off by default).
+beforeEach(() => drawGearStatusIcons(true));
+afterEach(() => drawGearStatusIcons(false));
 
 describe("the shared module @pdo/extension-ui", () => {
   it("hands out every primitive of the design system", () => {
@@ -153,7 +159,7 @@ describe("rendering in both themes", () => {
 });
 
 describe("primitives", () => {
-  it("StatusIcon draws a tone's fixed shape in the tone's colour, never spinning (API 0.20)", () => {
+  it("StatusIcon draws a tone's fixed shape in the tone's colour, never turning (API 0.20)", () => {
     const shapes = ["todo", "doing", "review", "done"] as const;
     const { container } = render(
       <>
@@ -167,8 +173,12 @@ describe("primitives", () => {
     expect(icons.map((i) => i.getAttribute("aria-label"))).toEqual([...shapes, "Running"]);
     expect(new Set(icons.slice(0, 4).map((i) => i.getAttribute("class"))).size).toBe(4);
     expect(icons.every((i) => i.getAttribute("stroke") === "var(--color-st-running)")).toBe(true);
-    expect(icons.slice(0, 4).some((i) => i.classList.contains("d-spin"))).toBe(false);
-    expect(icons[4].classList.contains("d-spin")).toBe(true);
+    // A fixed shape keeps its circle; a tone without one wears the tone's gear (CORE-318).
+    expect(icons.slice(0, 4).some((i) => i.hasAttribute("data-status-glyph") || i.querySelector(".d-status-spin, .d-spin"))).toBe(
+      false,
+    );
+    expect(icons[4]).toHaveAttribute("data-status-glyph", "hub");
+    expect(icons[4].querySelector(".d-status-spin")).not.toBeNull();
   });
 
   it("Button and IconButton are named buttons; the icon one shows its name and shortcut", async () => {

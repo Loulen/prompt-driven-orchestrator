@@ -12,7 +12,7 @@ use pdo_extension_api::{
     NodeNotWritten, NodeRelaunch, NodeRelaunching, NodeWrite, NodeWriting, OpenSession,
     OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead,
     RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
-    RunSteeringRead, RunWorktree, RunsRead,
+    RunSteeringRead, RunWorktree, RunsRead, SessionCapRead,
 };
 
 use super::{ExtensionHost, Extensions, HostedSessions, Registry};
@@ -330,6 +330,17 @@ impl Host for ExtensionHostOf {
         match urls {
             Some(urls) => urls.resolve(),
             None => super::unplugged_public_url(),
+        }
+    }
+
+    fn session_cap(&self) -> SessionCapRead {
+        let caps = self
+            .registry
+            .upgrade()
+            .and_then(|registry| registry.session_cap.get().cloned());
+        match caps {
+            Some(caps) => caps.effective(),
+            None => Box::pin(std::future::ready(None)),
         }
     }
 

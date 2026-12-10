@@ -16,6 +16,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- New seam: an extension reads the instance's effective session cap, `Host::session_cap()`
+  (`SessionCapRead`): the stored setting, else `PDO_SESSION_CAP`, else the default, the value the
+  admission applies, read again at each call. `None` by default and with the `NeutralHost`.
 - A Run no longer leaves processes running behind it. When a Run ends, its Runner stops its node
   sessions and every process whose working directory is in its workspace (a server or watcher an
   agent started detached), its Pipeline Manager aside; when it is archived, everything, then the

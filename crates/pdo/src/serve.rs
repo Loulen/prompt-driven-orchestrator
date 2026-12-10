@@ -200,6 +200,10 @@ fn identify_layer(
         // the Affectation of the waiting Runs.
         let runs = crate::ports::Late::new();
         runs.set(&contexts.run);
+        // Its `Host::session_cap` reads the cap the admission applies.
+        started.serve_session_cap(Arc::new(crate::ports::session_cap::RunsSessionCap(
+            runs.clone(),
+        )));
         started.serve_runner_signals(Arc::new(crate::ports::runners::RunsRunnerSignals {
             runs,
             runtime: tokio::runtime::Handle::try_current().ok(),

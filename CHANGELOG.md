@@ -24,9 +24,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   conversation in the mirror, it restarts with the reason "conversation absent from the daemon".
 - Fix: "Relaunch" on a node whose Runner was lost (banner, node bar, canvas, Ctrl+K) is always its
   recover. Without a conversation in the mirror it restarts the same iteration from its Point de
-  reprise instead of starting the next one, resets no downstream node, and a toast says why.
-  `pdo run events` shows the mechanism and the reason of a recover, and an Affectation to the
-  embedded Runner; the restart a recover falls back to names who relaunched.
+  reprise instead of starting the next one, resets no downstream node, and a toast says why (its
+  cause, the whole reason in its tooltip). `pdo run events` shows the mechanism and the reason of
+  a recover, an Affectation to the embedded Runner, and the loss of a Runner ("<Runner> lost:
+  <why>") or its return ("<Runner> back") instead of repeating its clone; the restart a
+  recover falls back to names who relaunched.
 - Fix: the new Affectation of a relaunch is asked as the Run's creator (`AssignmentRequest.actor`),
   as a Reprise is, never without an actor: the Run keeps its creator's credentials on its new
   Runner. A provider reads `relaunch_of` to prefer the Runner the Run was on.

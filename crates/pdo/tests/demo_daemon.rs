@@ -56,6 +56,8 @@
 //!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
 //!   the embedded Runner, or to a second provided Runner `test-runner-b`
 //!   with `PDO_DEMO_RUNNERS=2` (same as `PDO_DEMO_RUNNER_RELAUNCH=test-runner-b`).
+//!   Its tmux servers listen under `<dir>/tmux` (its `TMUX_TMPDIR`), never
+//!   beside the user's.
 //!   Kill the child (`pgrep -f runner_child`) to lose it:
 //!   its tmux sessions go with it (its machine gone), unless
 //!   `PDO_DEMO_RUNNER_RELAUNCH=same` starts it again, which stops them.

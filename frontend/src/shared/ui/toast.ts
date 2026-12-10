@@ -23,6 +23,8 @@ export interface Toast {
   message: ReactNode;
   kind: ToastKind;
   title?: string;
+  /** The full text, in its tooltip, when `message` is its summary. */
+  detail?: string;
   action?: ToastAction;
 }
 

@@ -107,6 +107,11 @@ pub struct RunnerSetup {
     pub root: PathBuf,
     /// Its `$HOME` (where a harness writes its transcripts).
     pub home: PathBuf,
+    /// Its `$TMUX_TMPDIR`: its tmux servers listen under it, never beside
+    /// the user's (a live Runner's, a daemon's), so neither the sessions a
+    /// `pdo runner` inherits (ADR-0133) nor the servers the provider stops
+    /// can be another's. `TMUX_TMPDIR=<it> tmux -L pdo-<port>` reaches them.
+    pub tmux_tmpdir: PathBuf,
     /// The tail of its node sessions (`--tmux-cmd`), as the daemon's.
     pub tmux_cmd: Option<String>,
     /// Where a relaunch after a loss goes: `None` for the embedded Runner.
@@ -147,11 +152,27 @@ pub struct RunnerSetup {
     pub exit_stops_its_sessions: bool,
 }
 
+/// The Runners' `$TMUX_TMPDIR` for a setup under `dir`: `<dir>/tmux`, else,
+/// when its sockets (`<it>/tmux-<uid>/pdo-<port>`) would pass the 108 bytes of
+/// a Unix socket's path (a deep `TMPDIR`), `/tmp/pdo-tmux-<hash of dir>`.
+fn tmux_tmpdir_for(dir: &std::path::Path) -> PathBuf {
+    let beside = dir.join("tmux");
+    // `/tmux-<uid>/pdo-<port>`: at most 28 bytes more.
+    if beside.as_os_str().len() + 28 < 108 {
+        return beside;
+    }
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    dir.hash(&mut hasher);
+    PathBuf::from(format!("/tmp/pdo-tmux-{:016x}", hasher.finish()))
+}
+
 impl RunnerSetup {
     pub fn under(dir: &std::path::Path) -> Self {
         Self {
             root: dir.join("runner-root"),
             home: dir.join("runner-home"),
+            tmux_tmpdir: tmux_tmpdir_for(dir),
             tmux_cmd: None,
             relaunch_to: None,
             resume_to: None,
@@ -479,6 +500,12 @@ impl Runners {
         self.lifted.lock().unwrap().clone()
     }
 
+    /// The `$TMUX_TMPDIR` of its Runners (`RunnerSetup::tmux_tmpdir`), once
+    /// enabled.
+    pub fn tmux_tmpdir(&self) -> Option<PathBuf> {
+        Some(self.setup.lock().unwrap().clone()?.tmux_tmpdir)
+    }
+
     /// How many sessions of a previous process the Runner `runner` declared
     /// stopped at its last link's opening (`RunnerModeArgs::inherited_sessions_stopped`).
     pub fn declared_inherited(&self, runner: &str) -> Option<u32> {
@@ -500,25 +527,20 @@ impl Runners {
             let _ = child.wait();
         }
         if let Some(setup) = self.setup.lock().unwrap().clone() {
-            stop_tmux_servers_under(&setup.root);
+            stop_tmux_servers_under(&setup.tmux_tmpdir, &setup.root);
         }
     }
 }
 
-/// Stop every PDO tmux server (`pdo-*`) of the user whose sessions all work
-/// under `root`, as a `pdo runner` finds what a previous one left (ADR-0133):
-/// the servers of this provider's Runners, never another test's or a live
-/// daemon's. A server with a session elsewhere only loses those under
-/// `root`. Best-effort.
-fn stop_tmux_servers_under(root: &std::path::Path) {
+/// Stop every PDO tmux server (`pdo-*`) under `tmux_tmpdir` (the Runners'
+/// `$TMUX_TMPDIR`) whose sessions all work under `root`, as a `pdo runner`
+/// finds what a previous one left (ADR-0133): the servers of this provider's
+/// Runners only, never the user's (a live Runner's, a daemon's, another
+/// test's), which listen elsewhere. A server with a session elsewhere only
+/// loses those under `root`. Best-effort.
+fn stop_tmux_servers_under(tmux_tmpdir: &std::path::Path, root: &std::path::Path) {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    // `${TMUX_TMPDIR:-/tmp}/tmux-*`: this module is an example's too, where
-    // the tests' `common` is not.
-    let tmp = std::env::var_os("TMUX_TMPDIR")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-    let Ok(dirs) = std::fs::read_dir(&tmp) else {
+    let Ok(dirs) = std::fs::read_dir(tmux_tmpdir) else {
         return;
     };
     let sockets = dirs
@@ -742,6 +764,7 @@ impl RunnerProvider for Provider {
         }
         args.extend(setup.args.iter().cloned());
         std::fs::create_dir_all(&setup.home).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&setup.tmux_tmpdir).map_err(|e| e.to_string())?;
         // The Runner's machine has its git identity, as a developer's has: a
         // HOME that has one (the demo daemon's) keeps it.
         let gitconfig = setup.home.join(".gitconfig");
@@ -770,6 +793,7 @@ impl RunnerProvider for Provider {
         cmd.envs(setup.env.iter().cloned());
         cmd.env(ARGS_ENV, args.join("\x1f"))
             .env("HOME", &setup.home)
+            .env("TMUX_TMPDIR", &setup.tmux_tmpdir)
             .env("RUST_LOG", "info")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -788,7 +812,7 @@ impl RunnerProvider for Provider {
         let (drained, quiet) = (self.0.drained.clone(), setup.drained_exit_is_no_loss);
         let machine = setup
             .exit_stops_its_sessions
-            .then(|| setup.root.join(runner.as_str()));
+            .then(|| (setup.tmux_tmpdir.clone(), setup.root.join(runner.as_str())));
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(100));
             let exited = !matches!(watched.lock().unwrap().try_wait(), Ok(None));
@@ -798,8 +822,8 @@ impl RunnerProvider for Provider {
                 if emptied {
                     return;
                 }
-                if let Some(root) = &machine {
-                    stop_tmux_servers_under(root);
+                if let Some((tmux_tmpdir, root)) = &machine {
+                    stop_tmux_servers_under(tmux_tmpdir, root);
                 }
                 if let Some(host) = host.lock().unwrap().clone() {
                     host.runner_lost(&name, "its process exited");

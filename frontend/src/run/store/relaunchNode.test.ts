@@ -26,8 +26,21 @@ describe("relaunchNode", () => {
     });
     await relaunchNode("r1", "w");
     expect(retryNode).toHaveBeenCalledExactlyOnceWith("r1", "w");
+    // One line: its cause, the full reason in its tooltip (FP iteration 2:
+    // the reason, ~200 characters, was cut short).
     const [shown] = useToasts.getState().toasts;
-    expect(shown).toMatchObject({ title: "Conversation not resumed", message: ABSENT });
+    expect(shown).toMatchObject({
+      kind: "info",
+      title: "Conversation not resumed",
+      message: "conversation absent from the daemon",
+      detail: ABSENT,
+    });
+  });
+
+  it("shows a reason without a cause whole", async () => {
+    vi.mocked(retryNode).mockResolvedValue({ ok: true, iter: 1, invalidated: [], mechanism: "restart_with_artifacts", reason: "starts fresh" });
+    await relaunchNode("r1", "w");
+    expect(useToasts.getState().toasts[0]).toMatchObject({ message: "starts fresh", detail: "starts fresh" });
   });
 
   it("says nothing more of a resumed conversation or an ordinary retry", async () => {

@@ -100,13 +100,20 @@ fn command_detail(p: &Value) -> Option<String> {
 /// What a `run_assigned` says: `on <Runner>, cloned in 0.74 s, its reference
 /// repository fetched`, each part when the journal has it; `on the embedded
 /// Runner` for a relaunch there (`runner: null`), and the Runner it was
-/// relaunched from.
+/// relaunched from. The loss of its Runner (`lost`) and its return (`back`)
+/// say only that: the clone they repeat is the Affectation's.
 fn assignment_detail(p: &Value) -> Option<String> {
     let runner = match p["runner_name"].as_str().or(p["runner"].as_str()) {
         Some(runner) => runner,
         None if p["runner"].is_null() && p.get("runner").is_some() => "the embedded Runner",
         None => return None,
     };
+    if let Some(lost) = p["lost"].as_str() {
+        return Some(format!("{runner} lost: {lost}"));
+    }
+    if p["back"].as_bool() == Some(true) {
+        return Some(format!("{runner} back"));
+    }
     let mut detail = format!("on {runner}");
     if let Some(from) = p["relaunch_of"].as_str() {
         detail.push_str(&format!(", relaunched from {from}"));
@@ -439,6 +446,24 @@ mod tests {
              t1\trun_assigned\t\t\t\ton 8f1c\n\
              t2\trun_assigned\t\t\t\ton the embedded Runner, relaunched from 8f1c\n\
              t3\trun_assigned\t\t\t\ton B, relaunched from 8f1c\n"
+        );
+    }
+
+    #[test]
+    fn the_loss_of_a_runner_and_its_return_do_not_read_as_an_affectation() {
+        let events = json!([
+            { "ts": "t0", "kind": "run_assigned", "node_id": null, "iter": null,
+              "payload": { "runner": "8f1c", "runner_name": "Test Runner",
+                           "prepared_in_ms": 50, "reference": "created",
+                           "lost": "its process exited" } },
+            { "ts": "t1", "kind": "run_assigned", "node_id": null, "iter": null,
+              "payload": { "runner": "8f1c", "runner_name": "Test Runner",
+                           "prepared_in_ms": 50, "back": true } }
+        ]);
+        assert_eq!(
+            event_lines(&events, &ActorNames::new()),
+            "t0\trun_assigned\t\t\t\tTest Runner lost: its process exited\n\
+             t1\trun_assigned\t\t\t\tTest Runner back\n"
         );
     }
 

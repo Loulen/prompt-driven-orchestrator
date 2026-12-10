@@ -4,7 +4,8 @@
 //! only what is set. So: a null, an empty list or map, a flag at its default
 //! (`interactive: false`, `prompt_required: true`) and a port's default
 //! `port_type: markdown` are left out, and the keys come in the file's order
-//! (`id`, `name`, `type` first; `nodes`, `edges`, `loops`, `notes` last).
+//! (`id`, `name`, `type` first, then the editor's order; `nodes`, `edges`,
+//! `loops`, `notes` last).
 //!
 //! The text is written as the editor writes a file (`frontend/src/lib/
 //! yamlDump.ts`): double quotes, a list indented under its key, a short map of
@@ -19,6 +20,54 @@ use serde_json::Value;
 /// The keys a mapping starts with, in this order.
 const FIRST: [&str; 8] = [
     "id", "name", "type", "source", "target", "node", "port", "version",
+];
+/// The keys that come next, in the order the editor writes them
+/// (`frontend/src/lib/serializePipeline.ts`), each mapping's own merged into
+/// one list: a pipeline's, a node's, a loop's, a note's, a port's, an edge's.
+/// Then any other key, by name.
+const MIDDLE: [&str; 42] = [
+    "prompt_required",
+    "grid_size",
+    "wait_for_started_nodes",
+    "variables",
+    "interactive",
+    "isolated_worktree",
+    "orchestrator",
+    "on_demand",
+    "free_live_artifacts",
+    "live_artifacts",
+    "auto_fail",
+    "pin_harness",
+    "agent_choice",
+    "skills",
+    "harnesses",
+    "provisioning",
+    "env",
+    "kind",
+    "members",
+    "max_iter",
+    "max_cost_usd",
+    "over",
+    "content",
+    "required",
+    "port_type",
+    "frontmatter",
+    "when",
+    "else",
+    "repeated",
+    "mode",
+    "waypoints",
+    "target_side",
+    "source_anchor",
+    "target_anchor",
+    "show_output_labels",
+    "output_label_pos",
+    "condition_label_pos",
+    "below_nodes",
+    "instructions",
+    "inputs",
+    "outputs",
+    "view",
 ];
 /// The keys a mapping ends with, in this order: the long lists of a pipeline.
 const LAST: [&str; 4] = ["nodes", "edges", "loops", "notes"];
@@ -75,15 +124,16 @@ fn at_default(key: &str, value: &Value) -> bool {
     }
 }
 
-/// Where `key` goes: the first keys, then the rest by name, then the last.
+/// Where `key` goes: the first keys, the editor's next ones, the others by
+/// name, then the last.
 fn rank(key: &str) -> (u8, usize, String) {
-    if let Some(i) = FIRST.iter().position(|k| *k == key) {
-        return (0, i, String::new());
+    let at = |keys: &[&str]| keys.iter().position(|k| *k == key);
+    match (at(&FIRST), at(&MIDDLE), at(&LAST)) {
+        (Some(i), _, _) => (0, i, String::new()),
+        (_, Some(i), _) => (1, i, String::new()),
+        (_, _, Some(i)) => (3, i, String::new()),
+        _ => (2, 0, key.to_string()),
     }
-    if let Some(i) = LAST.iter().position(|k| *k == key) {
-        return (2, i, String::new());
-    }
-    (1, 0, key.to_string())
 }
 
 fn is_scalar(value: &Tidy) -> bool {
@@ -187,7 +237,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_draft_reads_as_a_file_its_keys_in_order_its_unset_fields_left_out() {
+    fn the_draft_reads_as_a_file_its_keys_in_the_editors_order_its_unset_fields_left_out() {
         let pipeline = json!({
             "edges": [{"target": {"port": "in", "node": "b"}, "source": {"port": "out", "node": "a"}, "when": null, "repeated": false}],
             "name": "flow",
@@ -218,13 +268,13 @@ nodes:
   - id: a
     name: A
     type: agent
-    auto_fail: false
     isolated_worktree: false
+    auto_fail: false
+    skills:
+      - { id: s1, name: "Review: strict" }
     outputs:
       - { name: out }
       - { name: data, port_type: json }
-    skills:
-      - { id: s1, name: "Review: strict" }
     view: { x: 10, y: 20 }
 edges:
   - source: { node: a, port: out }

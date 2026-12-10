@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.128.0
 
 - Interactive nodes under GitHub Copilot: when the agent ends its turn, the node and its run turn
   "Awaiting you" with "The agent finished its turn and waits for you" on the banner, as under

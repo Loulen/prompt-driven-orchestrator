@@ -104,7 +104,15 @@ fn stop_inherited_sessions_without(
     let mut failed = false;
     for entry in entries.flatten() {
         let socket = entry.file_name().to_string_lossy().to_string();
-        if !socket.starts_with(SOCKET_PREFIX) || !may_have_server(&entry.path()) {
+        if !socket.starts_with(SOCKET_PREFIX) {
+            continue;
+        }
+        // No server behind the socket: no tmux to run, only the file to
+        // remove.
+        if !may_have_server(&entry.path()) {
+            if remove_dead_socket(&entry.path(), dead_after) {
+                info!("removed the socket {socket}, no server listens on it");
+            }
             continue;
         }
         // Without a UTF-8 locale (a service started without `LANG`), tmux

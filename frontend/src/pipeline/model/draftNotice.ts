@@ -45,11 +45,34 @@ export function assistantOwner(notice: SignedNotice, me: Actor | null): string {
   return `${notice.display?.name ?? actorLabel(notice.actor)}'s`;
 }
 
+/** What a field is about: « edge a → b » for « edge a → b removed », « node a »
+ *  for « new node a ». */
+function subject(field: string): string {
+  return field.replace(/^new /, "").replace(/ removed$/, "");
+}
+
+/** Whether `later` says where `earlier` now stands: the same element added,
+ *  changed or removed since, or a field of a node removed since. */
+function supersedes(later: string, earlier: string): boolean {
+  if (later === earlier) return false;
+  if (subject(later) === subject(earlier)) return true;
+  const removedNode = /^node (.+) removed$/.exec(later);
+  return removedNode !== null && earlier.endsWith(` of ${removedNode[1]}`);
+}
+
+/** `earlier` then `later`, each field once, an element named at its latest:
+ *  « edge a → b » then « edge a → b removed » leaves the removal alone. */
+function mergeFields(earlier: string[], later: string[]): string[] {
+  const kept = earlier.filter((f) => !later.some((l) => supersedes(l, f)));
+  return [...kept, ...later.filter((f) => !kept.includes(f))];
+}
+
 /**
  * `notices` with `entry` heard. A notice signed by the same Actor, of the same
  * kind, as one already shown takes its place, its fields added: a run of writes
- * from one hand stays one line. A file written outside is a version each time,
- * so each stays its own line.
+ * from one hand stays one line. A field naming an element where an earlier one
+ * did replaces it, so the line never names an edge or a node as it no longer
+ * is. A file written outside is a version each time, so each stays its own line.
  */
 export function withNotice<E extends { id: number; notice: DraftNotice }>(notices: E[], entry: E): E[] {
   const { notice } = entry;
@@ -58,6 +81,6 @@ export function withNotice<E extends { id: number; notice: DraftNotice }>(notice
     (e) => e.notice.kind === notice.kind && sameActor((e.notice as SignedNotice).actor, notice.actor),
   );
   if (!same) return [...notices, entry];
-  const fields = [...same.notice.fields, ...notice.fields.filter((f) => !same.notice.fields.includes(f))];
+  const fields = mergeFields(same.notice.fields, notice.fields);
   return [...notices.filter((e) => e !== same), { ...entry, notice: { ...notice, fields } }];
 }

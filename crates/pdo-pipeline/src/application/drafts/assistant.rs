@@ -138,11 +138,11 @@ impl Pipelines {
             }
         };
         // In the shape of a file when it reads back as the plain writing does.
-        let as_file = file_yaml(&content.pipeline).ok().filter(|yaml| {
-            self.assistant_content(id, yaml, content.prompts.clone())
-                .is_ok_and(|read| read == base)
-        });
-        Ok((as_file.unwrap_or(plain), base))
+        let as_file = file_yaml(&content.pipeline);
+        let reads_back = self
+            .assistant_content(id, &as_file, content.prompts.clone())
+            .is_ok_and(|read| read == base);
+        Ok((if reads_back { as_file } else { plain }, base))
     }
 
     /// Save `yaml` and `prompts` (by node id; a node left out keeps its

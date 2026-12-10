@@ -54,6 +54,27 @@ describe("draftNotice", () => {
     expect(notices.map((e) => e.id)).toEqual([2, 3, 4, 5, 6]);
   });
 
+  it("names an element merged on one line as it now stands", () => {
+    const alice: Actor = { kind: "identified", namespace: "t", id: "alice" };
+    const write = (id: number, fields: string[]) => ({
+      id,
+      notice: { kind: "command_line" as const, actor: alice, display: null, fields },
+    });
+    let notices = withNotice([], write(1, ["name of r", "edge r → ghost"]));
+    notices = withNotice(notices, write(2, ["edge r → ghost removed", "prompt of r"]));
+    expect(notices[0].notice.fields).toEqual(["name of r", "edge r → ghost removed", "prompt of r"]);
+    notices = withNotice(notices, write(3, ["edge r → ghost"]));
+    expect(notices[0].notice.fields).toEqual(["name of r", "prompt of r", "edge r → ghost"]);
+    notices = withNotice(notices, write(4, ["new node x", "name of x"]));
+    notices = withNotice(notices, write(5, ["node x removed"]));
+    expect(notices[0].notice.fields).toEqual([
+      "name of r",
+      "prompt of r",
+      "edge r → ghost",
+      "node x removed",
+    ]);
+  });
+
   it("finds the Actor of this tab's connection", () => {
     const me = { kind: "local_operator" } as const;
     const participant = {

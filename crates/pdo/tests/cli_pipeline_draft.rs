@@ -53,6 +53,11 @@ async fn the_cli_reads_and_writes_the_shared_draft_live_without_a_version() {
     // In the shape of the file: its keys in order, nothing unset stated.
     assert!(text.starts_with("name: solo\n"), "{text}");
     assert!(!text.contains("null") && !text.contains("[]"), "{text}");
+    // Written as the editor writes the file: a list indented under its key,
+    // an edge's ends on one line, a flag at its default left out.
+    assert!(text.contains("\nnodes:\n  - id: "), "{text}");
+    assert!(text.contains("source: { node: "), "{text}");
+    assert!(!text.contains("interactive: false"), "{text}");
     // As it is, it saves back: nothing to change.
     let shown_file = write(files.path(), "shown.yaml", text);
     let back = pdo(&daemon, &["pipeline", "draft", "save", "solo", &shown_file]).await;

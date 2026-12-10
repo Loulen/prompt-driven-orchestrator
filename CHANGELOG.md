@@ -21,9 +21,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   <id> <file>` writes it live on every open canvas, signed by the calling Actor, without recording a
   version. A YAML that does not parse is refused with its reason, the draft unchanged; so is a
   prompt for a node the YAML does not define, and the YAML's warnings are printed. `show` prints
-  the YAML in the shape of the file, the prompts as comments, so its output saves back as it is.
-  The canvas says who wrote from the command line ("You wrote from the command line"), one line
-  for a run of writes.
+  the YAML as the editor writes the file, the prompts as comments, so its output saves back as it
+  is. The canvas says who wrote from the command line ("You wrote from the command line"), one line
+  for a run of writes, each edge or node named as it now stands.
 
 ## 2.129.0
 

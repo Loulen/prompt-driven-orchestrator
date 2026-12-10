@@ -21,7 +21,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - The core's tests no longer leave daemons, Runners or tmux sockets running: the update tests
   stop the daemon an update relaunched before removing its folder, and the test Runners run in a
   process group of their own, stopped on a panic too, or at the next test when a test was
-  killed outright.
+  killed outright. The socket of a test Runner's tmux server goes with it, even when that server
+  exited on its own just before the test ended.
 
 ## 2.129.0
 

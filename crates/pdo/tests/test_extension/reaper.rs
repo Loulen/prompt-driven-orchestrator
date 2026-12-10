@@ -171,6 +171,50 @@ pub fn kill_under(dir: &Path) {
     }
 }
 
+/// The TCP ports `pid` listens on: its socket descriptors
+/// (`/proc/<pid>/fd`) found listening in its network namespace's tables
+/// (`/proc/<pid>/net/tcp`, `tcp6`). Empty where there is no `/proc`.
+#[cfg(target_os = "linux")]
+pub fn listening_ports(pid: u32) -> Vec<u16> {
+    let inodes: Vec<String> = std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|fd| std::fs::read_link(fd.path()).ok())
+        .filter_map(|target| {
+            let target = target.to_string_lossy().into_owned();
+            Some(target.strip_prefix("socket:[")?.strip_suffix(']')?.to_string())
+        })
+        .collect();
+    let mut ports: Vec<u16> = ["tcp", "tcp6"]
+        .iter()
+        .filter_map(|table| std::fs::read_to_string(format!("/proc/{pid}/net/{table}")).ok())
+        .flat_map(|table| {
+            table
+                .lines()
+                .skip(1)
+                .filter_map(|line| {
+                    // `sl local rem st tx:rx tr:when retrnsmt uid timeout inode`;
+                    // `0A`: listening.
+                    let fields: Vec<&str> = line.split_whitespace().collect();
+                    let listens = fields.get(3) == Some(&"0A");
+                    let ours = fields.get(9).is_some_and(|inode| inodes.iter().any(|i| i == inode));
+                    let port = fields.get(1)?.rsplit_once(':')?.1;
+                    (listens && ours).then(|| u16::from_str_radix(port, 16).ok())?
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn listening_ports(_pid: u32) -> Vec<u16> {
+    Vec::new()
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
@@ -224,5 +268,14 @@ mod tests {
         kill_under(dir.path());
         assert!(owned.wait().unwrap().code().is_none(), "killed");
         assert!(processes_under(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn the_ports_a_process_listens_on_are_read() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(listening_ports(std::process::id()).contains(&port));
+        drop(listener);
+        assert!(!listening_ports(std::process::id()).contains(&port));
     }
 }

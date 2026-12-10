@@ -2,7 +2,9 @@
 //! that process' tmux server, the agents of its sessions and what they
 //! detached stop when the test ends, a test that panics too. Checked from
 //! `/proc`: no process whose executable or working directory lies under the
-//! test's folder survives, and the socket of its tmux server is gone.
+//! test's folder survives, and the socket of its tmux server is gone, a
+//! server that exited on its own before the test ended too (tmux leaves its
+//! socket then).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -37,6 +39,21 @@ fn sockets_with_sessions_under(root: &Path) -> Vec<PathBuf> {
                 })
         })
         .collect()
+}
+
+/// Whether no server listens on `socket` any more (or it is gone).
+fn no_server_on(socket: &Path) -> bool {
+    std::os::unix::net::UnixStream::connect(socket).is_err()
+}
+
+/// Set the modification time of `path` to now, a socket too (it opens for
+/// neither reading nor writing).
+fn touch(path: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: a valid C string; null times mean now.
+    let done = unsafe { libc::utimensat(libc::AT_FDCWD, path.as_ptr(), std::ptr::null(), 0) };
+    assert_eq!(done, 0, "{}", std::io::Error::last_os_error());
 }
 
 /// The folder of a test, and the sockets of its tmux servers.
@@ -91,6 +108,50 @@ fn a_provided_runner_test_that_panics_leaves_no_process_nor_socket() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+    for socket in sockets {
+        assert!(!socket.exists(), "the socket {} is left", socket.display());
+    }
+}
+
+#[tokio::test]
+async fn a_provided_runner_test_whose_server_ended_on_its_own_leaves_no_socket() {
+    if !cfg!(target_os = "linux") || Command::new("tmux").arg("-V").output().is_err() {
+        eprintln!("skipped: needs /proc and tmux");
+        return;
+    }
+    let f = agent_fixture(
+        "sleep 2; mkdir -p .pdo/artifacts/w/iter-1/out; \
+         echo done > .pdo/artifacts/w/iter-1/out/output.md; pdo complete; sleep 600",
+    )
+    .await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let root = f.daemon.repo_root().to_path_buf();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let sockets = loop {
+        let sockets = sockets_with_sessions_under(&root);
+        if !sockets.is_empty() {
+            break sockets;
+        }
+        assert!(Instant::now() < deadline, "no tmux server for the Runner");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    // Completed: the Runner reaps its session, and its server, left with
+    // none, exits on its own before the test ends.
+    wait_node(&f.daemon, &run_id, "w", "completed").await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sockets.iter().all(|socket| no_server_on(socket)) {
+        assert!(Instant::now() < deadline, "the server never exited");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // As a server started a moment before the test ended (a second session
+    // after the first one's reaping): its dead socket is a recent one.
+    for socket in &sockets {
+        touch(socket);
+    }
+
+    drop(f);
     for socket in sockets {
         assert!(!socket.exists(), "the socket {} is left", socket.display());
     }

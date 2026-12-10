@@ -236,6 +236,10 @@ pub struct Runners {
     lifted: Arc<Mutex<Vec<RunnerId>>>,
     held: Arc<Mutex<Vec<RunnerId>>>,
     opened: Arc<Mutex<Vec<RunnerId>>>,
+    /// The tmux sockets of the Runners this provider started (`pdo-<port>`,
+    /// their agent API relay's port): a server that exits once its last
+    /// session is reaped leaves its socket, and nothing else names it ours.
+    sockets: Arc<Mutex<Vec<String>>>,
 }
 
 impl Runners {
@@ -504,6 +508,8 @@ impl Runners {
             stop_tmux_servers_under(&setup.root);
             reaper::kill_under(&setup.root);
         }
+        let sockets = self.sockets.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        remove_sockets_once_dead(&sockets);
     }
 
     /// A guard that [stops](Runners::stop_all) every Runner of this provider
@@ -588,6 +594,30 @@ fn remove_dead_sockets() {
         if old && dead_socket(&socket) {
             let _ = std::fs::remove_file(&socket);
         }
+    }
+}
+
+/// Remove the sockets named `names` in every tmux socket folder once no
+/// server listens on them, however recent: the servers of a provider's
+/// Runners, stopped (or killed) a moment ago. A server still listening after
+/// two seconds keeps its socket.
+fn remove_sockets_once_dead(names: &[String]) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let mut left: Vec<PathBuf> = tmux_socket_dirs()
+        .iter()
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .collect();
+    loop {
+        left.retain(|socket| {
+            if dead_socket(socket) {
+                let _ = std::fs::remove_file(socket);
+            }
+            std::fs::symlink_metadata(socket).is_ok()
+        });
+        if left.is_empty() || std::time::Instant::now() > deadline {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -858,6 +888,14 @@ impl RunnerProvider for Provider {
         let listener = Arc::new(listener);
         let cut = Arc::new(AtomicBool::new(false));
         let link = accept_link(&listener, &child, &setup, inbound.clone(), cut.clone())?;
+        // Linked: it listens for its agents already, on the port that names
+        // its tmux server.
+        let pid = child.lock().unwrap().id();
+        self.0.sockets.lock().unwrap().extend(
+            reaper::listening_ports(pid)
+                .into_iter()
+                .map(pdo_session::domain::names::tmux_socket_name),
+        );
 
         // The process gone: the link closes, the Runner is declared lost
         // (but a drained one, by a provider a Drain empties).

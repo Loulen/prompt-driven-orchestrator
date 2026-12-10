@@ -13,6 +13,7 @@ pub mod naming;
 pub mod node_spec;
 pub mod pipeline;
 pub mod portable;
+pub mod template_fill;
 pub mod validation;
 pub mod version;
 pub mod workflow_import;

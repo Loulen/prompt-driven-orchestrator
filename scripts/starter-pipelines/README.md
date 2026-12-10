@@ -24,7 +24,7 @@ They follow the PDSF method when the repository has its skills, and work without
   up these accesses.
 - **PDSF, if you use it**, is installed in the repository first (`install.sh`, then
   `/build-factory`): the setup reads what `/build-factory` wrote.
-- `python3` and `zip` are installed.
+- `zip` is installed.
 
 ## Set up
 
@@ -47,6 +47,4 @@ created stay, and you change them on their canvas.
   structure and layout are fixed; their prompts hold blanks written `{{name}}`.
 - `skill/pdo-starter-pipelines/SKILL.md`: how the agent finds each blank's value and checks it with
   you.
-- `skill/pdo-starter-pipelines/fill.py`: writes the values into the templates, and refuses a
-  missing one.
 - `setup-starter-pipelines.yaml`: the one-node pipeline the script launches.

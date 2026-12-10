@@ -2,9 +2,11 @@
 //! versions (ADR-0088), their portable document (ADR-0059) and the node
 //! library, gesture for gesture with the editor, over `/pipelines*`,
 //! `/library*` and `/nodes/parse`. A thin client: parsing, naming, the
-//! versions and who may, all stay behind the route.
+//! versions and who may, all stay behind the route. One local command, `fill`,
+//! fills starter pipeline templates without the daemon.
 
 mod body;
+mod fill;
 mod library;
 mod render;
 
@@ -136,6 +138,31 @@ pub enum PipelineAction {
         #[arg(long)]
         json: bool,
     },
+    /// Fill starter pipeline templates, locally (no daemon): `--list` prints
+    /// each template's blanks (`{{name}}`); `--values <file.json> --out <dir>`
+    /// writes each template filled in `<dir>`, a multi-line value indented as
+    /// the line of its blank. A blank without a value, or a `{{` left, is
+    /// refused (exit 1) and nothing is written; an unused value is a warning.
+    Fill {
+        #[arg(required = true, value_name = "TEMPLATE")]
+        templates: Vec<String>,
+        /// Print the blanks of each template.
+        #[arg(long, conflicts_with_all = ["values", "out"])]
+        list: bool,
+        /// JSON object: blank name -> value (`-` for the standard input).
+        #[arg(
+            long,
+            value_name = "FILE",
+            required_unless_present = "list",
+            requires = "out"
+        )]
+        values: Option<String>,
+        /// The directory for the filled documents, created when absent.
+        #[arg(long, value_name = "DIR", requires = "values")]
+        out: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// The node library.
     Library {
         #[command(subcommand)]
@@ -144,7 +171,23 @@ pub enum PipelineAction {
 }
 
 pub fn run_pipeline(action: PipelineAction) -> Result<()> {
-    let daemon = Daemon::from_env();
+    match action {
+        // Local: no daemon is reached.
+        PipelineAction::Fill {
+            templates,
+            values: Some(values),
+            out: Some(out),
+            json,
+            ..
+        } => fill::fill(&templates, &values, &out, json),
+        PipelineAction::Fill {
+            templates, json, ..
+        } => fill::list(&templates, json),
+        action => run_on_daemon(&Daemon::from_env(), action),
+    }
+}
+
+fn run_on_daemon(daemon: &Daemon, action: PipelineAction) -> Result<()> {
     match action {
         PipelineAction::List { json } => {
             let pipelines = daemon.get("/pipelines")?.ok()?.json()?;
@@ -155,7 +198,7 @@ pub fn run_pipeline(action: PipelineAction) -> Result<()> {
             }
         }
         PipelineAction::Show { id, json } => {
-            let detail = read(&daemon, &id)?;
+            let detail = read(daemon, &id)?;
             if json {
                 print_json(&detail);
             } else {
@@ -177,7 +220,7 @@ pub fn run_pipeline(action: PipelineAction) -> Result<()> {
             json,
         } => {
             let body = save_body(read_text(&file)?, &prompts_of(&prompts)?);
-            let saved = save(&daemon, &id, &body)?;
+            let saved = save(daemon, &id, &body)?;
             if !json {
                 diagnose(&saved);
             }
@@ -246,7 +289,7 @@ pub fn run_pipeline(action: PipelineAction) -> Result<()> {
             }
         }
         PipelineAction::Version { id, number, json } => {
-            let version = version(&daemon, &id, number)?;
+            let version = version(daemon, &id, number)?;
             if json {
                 print_json(&version);
             } else {
@@ -265,7 +308,7 @@ pub fn run_pipeline(action: PipelineAction) -> Result<()> {
                 format!("v{number} restored: {}", saved_line(s, &id))
             });
         }
-        PipelineAction::Export { id, output, skills } => export(&daemon, &id, output, skills)?,
+        PipelineAction::Export { id, output, skills } => export(daemon, &id, output, skills)?,
         PipelineAction::Import { file, skills, json } => {
             let sidecar = skills
                 .map(|zip| std::fs::read(&zip).with_context(|| format!("cannot read {zip}")))
@@ -292,7 +335,8 @@ pub fn run_pipeline(action: PipelineAction) -> Result<()> {
                 print!("{}", render::node_yaml(&parsed));
             }
         }
-        PipelineAction::Library { action } => library::run_library(&daemon, action)?,
+        PipelineAction::Library { action } => library::run_library(daemon, action)?,
+        PipelineAction::Fill { .. } => unreachable!("`fill` never reaches the daemon"),
     }
     Ok(())
 }

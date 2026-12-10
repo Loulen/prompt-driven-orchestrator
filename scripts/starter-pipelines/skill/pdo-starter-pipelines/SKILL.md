@@ -7,7 +7,7 @@ description: Build a team's first PDO pipelines from this repository - read the 
 
 You build this team's first PDO pipelines. The templates in `templates/` are complete pipelines
 (nodes, wiring, layout, notes); only their prompts have blanks, written `{{name}}`, that depend on
-the project. You find the values in the repository, check them with the user, then `fill.py`
+the project. You find the values in the repository, check them with the user, then `pdo pipeline fill`
 writes them and `pdo pipeline import` creates the pipelines.
 
 The user is often new to PDO and to agentic pipelines. Before each step, say in one or two
@@ -34,7 +34,7 @@ pipelines they can open and change afterwards on the canvas. Then list the five 
 
 ## 2. Read the project
 
-Find a value for every blank. Run `python3 fill.py --list templates/*.yaml` to see which template
+Find a value for every blank. Run `pdo pipeline fill --list templates/*.yaml` to see which template
 uses which blank. Each value is either a sentence (the wiring blanks) or a noun phrase that ends a
 sentence such as "Implement with {{implement}}." (the method blanks).
 
@@ -92,10 +92,10 @@ of the same name, ask whether to create the new one beside it: the import then n
 1. Write the values to `values.json` in your temporary directory, one key per blank.
 2. Fill and import `implement-loop` first, when it is chosen, because `grill-orchestrate` launches
    it by name:
-   `python3 fill.py --values values.json --out <tmp>/filled templates/implement-loop.yaml`, then
+   `pdo pipeline fill --values values.json --out <tmp>/filled templates/implement-loop.yaml`, then
    `pdo pipeline import <tmp>/filled/implement-loop.yaml --json`. Read the name it got and set
    `implementation_pipeline` to it in `values.json`.
-3. Fill the other chosen templates the same way, then import each one. `fill.py` refuses a missing
+3. Fill the other chosen templates the same way, then import each one. `pdo pipeline fill` refuses a missing
    value and `pdo pipeline import` refuses an invalid document: fix the value in `values.json` and
    run them again, so that `values.json` stays the one record of what was filled.
 

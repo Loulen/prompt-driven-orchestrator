@@ -19,6 +19,47 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - New seam: an extension reads the instance's effective session cap, `Host::session_cap()`
   (`SessionCapRead`): the stored setting, else `PDO_SESSION_CAP`, else the default, the value the
   admission applies, read again at each call. `None` by default and with the `NeutralHost`.
+- On a provided Runner, a node whose session is slow to start is no longer interrupted as
+  `session_died` before its session exists: from its start until the Runner answers its launch,
+  the liveness sweep counts the session alive. A node stopped or restarted while its session
+  starts leaves no session of the replaced Tentative running on the Runner.
+- Stopping a node records it as `stopped` at once, before its session is stopped: on a provided
+  Runner whose session is still starting, the node no longer shows `session_died` until the
+  Runner answers the launch. Retry and Cancel record their stop first too.
+- On a provided Runner, the terminal of a node opened while its session starts stays open and
+  shows the session once it exists, instead of closing at once. Opening a terminal records its
+  `node_taken_over` once the terminal attaches, not before.
+- `pdo runner` starts in milliseconds again on a machine that kept hundreds of dead tmux sockets:
+  looking for the sessions a previous process left, it skips a socket no server listens on
+  instead of running `tmux` on each.
+- The `session_died` cause of a node on a provided Runner gives the memory available, the free
+  swap and the state of the tmux server of that Runner's machine, read there, instead of the
+  daemon's. A `pdo runner` of an earlier build sends none, and none are shown: update `pdo runner`
+  with the daemon. The runner contract moves to revision 6 (field `host` of `session_ended` and
+  `sessions_probe`); an older peer ignores it.
+- A `pdo runner` that stops the sessions a previous process left also removes the tmux sockets
+  no server listens on any more, instead of leaving them in the user's tmux folder.
+- The core's tests no longer leave daemons, Runners or tmux sockets running: the update tests
+  stop the daemon an update relaunched before removing its folder, and the test Runners run in a
+  process group of their own, stopped on a panic too, or at the next test when a test was
+  killed outright. The socket of a test Runner's tmux server goes with it, even when that server
+  exited on its own just before the test ended.
+- Fix: `node recover` (and Retry, Restart, a relaunch the Runner provider asks) after the loss of
+  a provided Runner looks for the node's conversation first, in the daemon's transcript mirror,
+  before the Run is assigned again. The node resumes that conversation and its Point de reprise on
+  whichever Runner the Run moves to, the embedded Runner included; it no longer restarts saying
+  "the session died before its agent wrote one" when a conversation exists elsewhere. Without a
+  conversation in the mirror, it restarts with the reason "conversation absent from the daemon".
+- Fix: "Relaunch" on a node whose Runner was lost (banner, node bar, canvas, Ctrl+K) is always its
+  recover. Without a conversation in the mirror it restarts the same iteration from its Point de
+  reprise instead of starting the next one, resets no downstream node, and a toast says why (its
+  cause, the whole reason in its tooltip). `pdo run events` shows the mechanism and the reason of
+  a recover, an Affectation to the embedded Runner, and the loss of a Runner ("<Runner> lost:
+  <why>") or its return ("<Runner> back") instead of repeating its clone; the restart a
+  recover falls back to names who relaunched.
+- Fix: the new Affectation of a relaunch is asked as the Run's creator (`AssignmentRequest.actor`),
+  as a Reprise is, never without an actor: the Run keeps its creator's credentials on its new
+  Runner. A provider reads `relaunch_of` to prefer the Runner the Run was on.
 - A Run no longer leaves processes running behind it. When a Run ends, its Runner stops its node
   sessions and every process whose working directory is in its workspace (a server or watcher an
   agent started detached), its Pipeline Manager aside; when it is archived, everything, then the

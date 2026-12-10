@@ -101,15 +101,24 @@ not lose it: only this route (the provider's verdict) does. Add `PDO_DEMO_RUNNER
 `DEMO_ENV` to send the relaunch (Retry, Restart, `pdo node recover`) back to `test-runner` instead of
 the embedded Runner (a killed child then leaves its sessions, which the `pdo runner` started again
 stops as inherited), or `PDO_DEMO_RUNNER_RELAUNCH=test-runner-b` to send it to a second Runner (its
-own `pdo runner` process, its own tmux socket, cloning under `runner-root/test-runner-b`). To play
+own `pdo runner` process, its own tmux socket, cloning under `runner-root/test-runner-b`).
+`PUT /ext/test/runners/relaunch` with `{"to": "test-runner-b"}` or `{"to": null}` (the embedded
+Runner) changes where the next relaunch goes while the demo runs (CORE-528), and
+`GET /ext/test/runners/requests` lists every Affectation asked, with its `relaunch_of` and `actor`. To play
 a Runner presumed lost that **comes back** (CORE-502), add `PDO_DEMO_RUNNER_RELINK=signal`: freeze
 the child (`kill -STOP`), `POST …/presume-lost`, then thaw it (`kill -CONT`); its process links
 again, the provider signals it (`runner_place_freed`) and the core gets it back with no gesture.
 Without it, `POST /ext/test/runners/place-freed` has the core reach the Runner again. With a
 second Runner, two `pdo runner` children run (`pgrep -f runner_child`): each one's `--name` is in
 its `PDO_TEST_RUNNER_ARGS` (`/proc/<pid>/environ`). The Runner's node sessions live on its own tmux
-socket, not the demo daemon's: `ls /tmp/tmux-$(id -u)/` lists the sockets, then `tmux -L <socket>
-ls`.
+socket, not the demo daemon's, under its own `TMUX_TMPDIR`, `/tmp/<dir>/tmux` (`/tmp/pdo-tmux-<hash>` for a
+`<dir>` too deep for a socket's path), never beside the user's servers: `ls /tmp/<dir>/tmux/tmux-$(id -u)/` lists the sockets, then
+`TMUX_TMPDIR=/tmp/<dir>/tmux tmux -L <socket> ls`. A `pdo runner` stops the sessions a previous one
+left under its root on every `pdo-*` socket of its `TMUX_TMPDIR` (ADR-0133), and the provider stops
+the servers of its Runners there: so neither ever reaches the user's live Runner or daemon. To be
+safer still, `export TMUX_TMPDIR=$(mktemp -d)` in the shell that starts the demo daemon also keeps
+its own socket `pdo-<port>` away from the user's: then reach it with `TMUX_TMPDIR=<that dir> tmux -L
+pdo-<port>`, and run `make demo-daemon-stop` with that same `TMUX_TMPDIR`.
 
 Drive it with the printed `PDO=` binary and `PDO_DAEMON_URL=`. Inside a PDO node, drop the node's
 own variables, every `PDO_*`, so the CLI does not act as the node of another daemon (the printed

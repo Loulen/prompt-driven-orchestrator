@@ -3,7 +3,7 @@
 
 use crate::domain::contract::wire::mark_daemon_url;
 use std::path::Path;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::anyhow;
 use pdo_session::application::ports::Tmux;
@@ -13,8 +13,8 @@ use super::{RemoteRunner, RemoteTmux};
 use crate::application::sessions::Sessions;
 use crate::application::{LaunchError, Runner};
 use crate::domain::contract::{
-    AttemptKey, EventSeq, Hello, LiveAttempt, NodeCommand, NodeTail, ProtocolMismatch,
-    ResumeCommand, RunnerRequest, Sequenced, SessionOp, ToRunner, Welcome,
+    AttemptKey, EventSeq, Hello, HostDiagnostics, LiveAttempt, NodeCommand, NodeTail,
+    ProtocolMismatch, ResumeCommand, RunnerRequest, Sequenced, SessionOp, ToRunner, Welcome,
 };
 use crate::domain::placement::{run_of_path, Placement};
 
@@ -75,6 +75,36 @@ impl RemoteRunner {
             runner: self.me.clone(),
             socket: format!("runner:{}", self.id),
         }
+    }
+
+    /// Send the launch of `session` (`send`): the session is *en lancement*
+    /// until the Runner answers, alive for the sweep (CORE-506). One the
+    /// daemon stopped meanwhile does not live on at the answer.
+    fn launching<T>(
+        &self,
+        (session, attempt): (&str, u32),
+        send: impl FnOnce() -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        self.mark_launching(session, attempt);
+        let answered = send();
+        let lives = self
+            .state()
+            .probes
+            .launch_answered(session, attempt, answered.is_ok());
+        if answered.is_ok() && !lives {
+            warn!(
+                "session {session} on Runner `{}`: stopped while it launched",
+                self.name
+            );
+        }
+        answered
+    }
+
+    /// Tentative `attempt` of `session` in launch, at most as long as its
+    /// request may take.
+    fn mark_launching(&self, session: &str, attempt: u32) {
+        let until = Instant::now() + self.wiring.timeouts.command + Duration::from_secs(5);
+        self.state().probes.launching(session, attempt, until);
     }
 
     pub(super) fn session_op(
@@ -158,6 +188,10 @@ impl Runner for RemoteRunner {
         }
     }
 
+    fn expect_launch(&self, key: &AttemptKey, session: &str) {
+        self.mark_launching(session, key.attempt);
+    }
+
     fn prompt_as_sent(&self, run_id: &str, prompt: &str) -> String {
         match self.placement(run_id) {
             Ok(p) => self.text_to_runner(&p, prompt),
@@ -166,7 +200,7 @@ impl Runner for RemoteRunner {
     }
 
     fn launch_node(&self, command: &NodeCommand) -> Result<Sequenced, LaunchError> {
-        let launched = (|| {
+        let launched = self.launching((&command.session, command.key.attempt), || {
             self.seed(&command.key.run_id, &command.working_dir)?;
             let translated = self.translate(command)?;
             let launched = self.request(
@@ -176,14 +210,10 @@ impl Runner for RemoteRunner {
             // Only a prompt a session read is kept.
             self.mirror_prompt(&translated);
             anyhow::Ok(launched)
-        })();
+        });
         match launched {
-            Ok(value) => {
-                let sequenced: Sequenced = serde_json::from_value(value)
-                    .map_err(|e| LaunchError::Failed(anyhow!("malformed launch reply: {e}")))?;
-                self.state().probes.launched(&command.session);
-                Ok(sequenced)
-            }
+            Ok(value) => serde_json::from_value(value)
+                .map_err(|e| LaunchError::Failed(anyhow!("malformed launch reply: {e}"))),
             Err(e) => {
                 let message = format!("{e:#}");
                 if let Some(reason) = message.strip_prefix(ALREADY_LAUNCHED) {
@@ -202,28 +232,30 @@ impl Runner for RemoteRunner {
     }
 
     fn launch_infra_session(&self, command: &NodeCommand) -> anyhow::Result<()> {
-        self.seed(&command.key.run_id, &command.working_dir)?;
-        let translated = self.translate(command)?;
-        self.request(
-            RunnerRequest::LaunchInfra(translated.clone()),
-            self.wiring.timeouts.command,
-        )?;
-        self.mirror_prompt(&translated);
-        self.state().probes.launched(&command.session);
-        Ok(())
+        self.launching((&command.session, command.key.attempt), || {
+            self.seed(&command.key.run_id, &command.working_dir)?;
+            let translated = self.translate(command)?;
+            self.request(
+                RunnerRequest::LaunchInfra(translated.clone()),
+                self.wiring.timeouts.command,
+            )?;
+            self.mirror_prompt(&translated);
+            Ok(())
+        })
     }
 
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()> {
         // The resumed session writes its transcript again: relayed anew.
         self.state().transcripts_ended.remove(&command.key);
-        self.seed(&command.key.run_id, &command.working_dir)?;
-        let translated = self.translate_resume(command)?;
-        self.request(
-            RunnerRequest::ResumeNode(translated),
-            self.wiring.timeouts.command,
-        )?;
-        self.state().probes.launched(&command.session);
-        Ok(())
+        self.launching((&command.session, command.key.attempt), || {
+            self.seed(&command.key.run_id, &command.working_dir)?;
+            let translated = self.translate_resume(command)?;
+            self.request(
+                RunnerRequest::ResumeNode(translated),
+                self.wiring.timeouts.command,
+            )?;
+            Ok(())
+        })
     }
 
     /// The daemon's `PATH` says nothing of the Runner's: the launch checks
@@ -276,6 +308,17 @@ impl Sessions for RemoteRunner {
 
     fn server_alive(&self) -> Option<bool> {
         self.state().probes.fresh(Instant::now()).then_some(true)
+    }
+
+    /// Those its Runner sent with its last probes: none from a Runner
+    /// before revision 6, never the daemon's.
+    fn host_diagnostics(&self, _session: &str) -> HostDiagnostics {
+        self.state().probes.host().cloned().unwrap_or_default()
+    }
+
+    /// Decided on the Runner, which reads the Tentative the session runs.
+    fn stop_tentative(&self, key: &AttemptKey, session: &str, _sandboxed: bool) -> bool {
+        self.remote_tmux().stop_declared(session, Some(key.attempt))
     }
 
     fn capture(&self, session: &str) -> Option<String> {

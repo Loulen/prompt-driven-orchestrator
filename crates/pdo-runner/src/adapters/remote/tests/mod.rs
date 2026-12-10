@@ -157,6 +157,7 @@ async fn a_runner_without_heartbeat_has_sessions_unknown_never_dead() {
                     last_output_ms: None,
                     closed_ms: Some(1),
                 }],
+                host: None,
             },
         }));
     })

@@ -84,8 +84,10 @@ impl RemoteRunner {
         }
         match &event.event {
             RunnerEvent::Heartbeat => self.state().probes.beat(Instant::now()),
-            RunnerEvent::SessionsProbe { sessions } => {
-                self.state().probes.report(sessions.clone(), Instant::now());
+            RunnerEvent::SessionsProbe { sessions, host } => {
+                self.state()
+                    .probes
+                    .report(sessions.clone(), host.clone(), Instant::now());
             }
             RunnerEvent::LiveArtifacts {
                 key,

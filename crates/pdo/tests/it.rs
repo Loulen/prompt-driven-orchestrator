@@ -163,6 +163,12 @@ mod provided_runner_creation;
 #[path = "provided_runner_deaths.rs"]
 mod provided_runner_deaths;
 
+// A session en lancement on a provided Runner: alive for the sweep, stopped
+// when its node moved on, its death told with its machine's diagnostics
+// (CORE-506).
+#[path = "provided_runner_launch.rs"]
+mod provided_runner_launch;
+
 // A node there publishes its live artifacts to the daemon, and mounts a page
 // and hands a file to an extension's command line from the Runner's disk.
 #[path = "provided_runner_files.rs"]
@@ -179,6 +185,11 @@ mod provided_runner_recover;
 mod provided_runner_resume_dialog;
 #[path = "provided_runner_resume_point.rs"]
 mod provided_runner_resume_point;
+// The relaunch after a loss looks for the conversation in the mirror first,
+// asks as the Run's creator, and resumes on the embedded Runner too
+// (CORE-528).
+#[path = "provided_runner_relaunch.rs"]
+mod provided_runner_relaunch;
 // The Mise de côté of a Run and its Reprise, here or elsewhere (ADR-0133).
 // The skills of a node on a provided Runner, in its sub-worktree there,
 // never committed (CORE-507, ADR-0062).
@@ -234,6 +245,11 @@ mod provided_runner_preparation;
 // stays up and the next node launches (CORE-504).
 #[path = "provided_runner_seed.rs"]
 mod provided_runner_seed;
+
+// A test of a provided Runner leaves no process nor tmux socket behind, one
+// that panics too.
+#[path = "provided_runner_leftovers.rs"]
+mod provided_runner_leftovers;
 
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).

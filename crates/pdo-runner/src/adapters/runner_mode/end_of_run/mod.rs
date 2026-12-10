@@ -75,31 +75,6 @@ impl Entrusting {
 }
 
 impl RunnerSide {
-    /// End the sessions launched here (`run_id`'s only, or all).
-    pub(crate) fn end_sessions(&self, run_id: Option<&str>) {
-        let ended: Vec<String> = {
-            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-            let ended: Vec<String> = sessions
-                .iter()
-                .filter(|s| {
-                    run_id.is_none()
-                        || crate::application::registry::run_of_session(s).as_deref() == run_id
-                })
-                .cloned()
-                .collect();
-            for s in &ended {
-                sessions.remove(s);
-            }
-            ended
-        };
-        for session in &ended {
-            self.untrack(session);
-        }
-        for session in ended {
-            self.tmux.kill(&session);
-        }
-    }
-
     /// The daemon told the Runs it entrusts: tidied off the loop, on a
     /// thread of their own (a process has ten seconds to end).
     pub(super) fn entrusted(self: &Arc<Self>, runs: Vec<EntrustedRun>) {

@@ -425,6 +425,8 @@ async fn a_restart_during_the_preparation_resumes_it() {
     let (machine_a, machine_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (first_runtime, daemon, first_runner) =
         daemon_on_its_own_runtime(root.path(), machine_a.path());
+    // Its Runner process stops when the test ends, passed or panicked.
+    let _first_runner = first_runner.runners.guard();
     // A clone that outlasts the first daemon; its Runner process stays, as
     // a machine the daemon no longer talks to.
     first_runner.runners.clone_as(60_000, None);
@@ -444,5 +446,4 @@ async fn a_restart_during_the_preparation_resumes_it() {
     assert_eq!(run["status"], "completed", "resumed, then ran: {run:#}");
     assert_eq!(run["runner"], RUNNER, "{run:#}");
     assert!(run["runner_workspace"].is_string(), "cloned there: {run:#}");
-    first_runner.runners.stop_all();
 }

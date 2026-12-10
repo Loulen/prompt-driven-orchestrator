@@ -9,8 +9,8 @@ use super::RunnerRegistry;
 use crate::application::sessions::Sessions;
 use crate::application::{LaunchError, Runner};
 use crate::domain::contract::{
-    AttemptKey, EventSeq, Hello, LiveAttempt, NodeCommand, ProtocolMismatch, ResumeCommand,
-    Sequenced, Welcome,
+    AttemptKey, EventSeq, Hello, HostDiagnostics, LiveAttempt, NodeCommand, ProtocolMismatch,
+    ResumeCommand, Sequenced, Welcome,
 };
 use crate::domain::end_of_run::RunTidy;
 
@@ -57,6 +57,10 @@ impl Runner for RunnerRegistry {
             .collect();
         live.sort_by_key(|l| order.get(&l.key).copied().unwrap_or(usize::MAX));
         live
+    }
+
+    fn expect_launch(&self, key: &AttemptKey, session: &str) {
+        self.of_run(&key.run_id).expect_launch(key, session);
     }
 
     fn launch_node(&self, command: &NodeCommand) -> Result<Sequenced, LaunchError> {
@@ -126,6 +130,15 @@ impl Sessions for RunnerRegistry {
 
     fn server_alive(&self) -> Option<bool> {
         self.embedded.server_alive()
+    }
+
+    fn host_diagnostics(&self, session: &str) -> HostDiagnostics {
+        self.of_session(session).host_diagnostics(session)
+    }
+
+    fn stop_tentative(&self, key: &AttemptKey, session: &str, sandboxed: bool) -> bool {
+        self.of_run(&key.run_id)
+            .stop_tentative(key, session, sandboxed)
     }
 
     fn capture(&self, session: &str) -> Option<String> {

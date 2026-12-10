@@ -20,6 +20,7 @@ mod deliver;
 mod disk;
 mod drain;
 mod end_of_run;
+mod gestures;
 mod handle;
 mod inherited;
 mod link;
@@ -123,6 +124,11 @@ pub(crate) struct RunnerSide {
             crate::domain::folder_relay::Reported,
         >,
     >,
+    /// The gestures on each session, one at a time.
+    pub gestures: gestures::SessionGestures,
+    /// The Runs the daemon forgot: a launch of theirs that ends after it
+    /// creates nothing that lives on.
+    pub forgotten: Mutex<HashSet<String>>,
     /// Held while a live report is read and sent, and while a completion
     /// collects and sends the iteration: a report never leaves after the
     /// completion of its Tentative, with older files.
@@ -256,6 +262,8 @@ pub async fn serve_until(
         terminals: terminal::Terminals::default(),
         home,
         folders_reported: Mutex::default(),
+        gestures: gestures::SessionGestures::default(),
+        forgotten: Mutex::default(),
         live_gate: Mutex::default(),
         disk: Mutex::default(),
         transcripts: transcripts::TranscriptRelay::default(),

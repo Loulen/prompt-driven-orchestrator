@@ -325,6 +325,12 @@ pub async fn force_spawn_node(
 
     let result = node_primitives::start_node(&params);
 
+    // CORE-506: en lancement from its reservation on.
+    if let Some(spawn) = &result.spawn {
+        state
+            .runner()
+            .expect_launch(spawn.key(), &spawn.session_name);
+    }
     for ev in &result.events {
         if let Err(e) = append_event(state, ev).await {
             error!("failed to append event: {e}");
@@ -341,9 +347,18 @@ pub async fn force_spawn_node(
             // `NodeLaunched` reply is applied as it arrives: acknowledged.
             Ok(launched) => {
                 state.runner_link().settled(&launched);
-                state
-                    .sessions()
-                    .started_named(&spawn.session_name, run_state.created_by.clone());
+                // CORE-506: answered once its node moved on, it is stopped.
+                let stopped = crate::application::node::late_launch::stop_if_moved_on(
+                    state,
+                    spawn.key(),
+                    &spawn.session_name,
+                )
+                .await;
+                if !stopped {
+                    state
+                        .sessions()
+                        .started_named(&spawn.session_name, run_state.created_by.clone());
+                }
             }
             Err(e) => error!("failed to spawn tmux session: {e}"),
         }

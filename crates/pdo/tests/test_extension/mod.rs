@@ -202,6 +202,7 @@ pub mod node_write;
 pub mod palette;
 pub mod projets;
 pub mod public_url;
+pub mod reaper;
 mod routes;
 pub mod run_view;
 pub mod runners;

@@ -6,6 +6,7 @@
 pub mod disk;
 pub mod embedded;
 pub mod files;
+pub mod host_diagnostics;
 pub mod in_memory_transport;
 pub mod processes;
 pub mod remote;

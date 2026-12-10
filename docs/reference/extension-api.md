@@ -1451,6 +1451,19 @@ What a Run on a provided Runner does differently:
   root and the footprint of each clone (measured every `--disk-measure-ms`, 5 minutes by
   default, and after a purge): `GET /disk/health` and `pdo disk` show it per Runner, and its
   level counts in the global one.
+- **A session takes the time it needs to start.** From the node's `node_started` until the
+  Runner answers its launch (or the launch fails or times out), the session is *en lancement*:
+  the liveness sweep counts it alive, however slow the Runner is to create it. A node stopped or
+  restarted meanwhile leaves nothing behind: the Runner handles the gestures on one session
+  (launch, resume, kill, stop, reap) one at a time, in the order they arrive, and the daemon
+  stops a session whose launch answers once its Tentative is no longer current. A session whose
+  Run is forgotten while it launches is stopped as soon as it exists.
+- **A session's death says its machine.** A Runner of protocol revision 6 sends the memory
+  available, the free swap and the state of its tmux server with its heartbeat and with the death
+  of a session (`session_ended`, `sessions_probe`, field `host`): the node's `session_died` cause
+  says them (« … (memory available 812 MiB, swap free 0 MiB, tmux server alive) ») and its
+  `node_interrupted` payload keeps them under `diagnostics`. A Runner of an earlier revision sends
+  none: they are left out, never replaced by the daemon's.
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 

@@ -24,7 +24,20 @@
 //!   as a WebSocket transport's (CORE-504).
 //! - When the child exits (killed by [`Runners::kill`], or on its own), the
 //!   link closes and the provider declares the Runner lost through its
-//!   `Host::runner_lost`.
+//!   `Host::runner_lost`; with [`RunnerSetup::exit_stops_its_sessions`], it
+//!   first stops the tmux sessions the process left, as its machine gone (a
+//!   drained Runner's exit, no loss, keeps them).
+//! - **Presumed lost** ([`Runners::presume_lost`]): declared lost through
+//!   `Host::runner_lost` while its process lives on; the daemon closes the
+//!   link, the process links again on the same listener, and the next
+//!   `open_link` of that Runner (a relaunch to it, or the core reaching it
+//!   again) accepts it there: the same process, its sessions and clones, on a
+//!   new link. With [`RunnerSetup::relink_signals`], the provider sees the
+//!   process link again and signals it as a real provider does, through
+//!   `Host::runner_place_freed` (CORE-502); a frozen process (`SIGSTOP`) links
+//!   again once thawed.
+//! - **An older Runner** ([`RunnerSetup::declares_nothing`]): the sessions
+//!   its `Welcome` declares (revision 5) are dropped on the way.
 //! - **`runner_name`**: [`RUNNER_NAME`] for [`RUNNER`], the id otherwise.
 //! - **`forget`**: recorded ([`Runners::forgotten`]).
 //! - **A Run set aside** (ADR-0133): [`Runners::set_aside`] (or `POST
@@ -117,6 +130,18 @@ pub struct RunnerSetup {
     /// Each `forget` signals a place freed, as a provider whose place the
     /// Run held is free again.
     pub forget_frees_a_place: bool,
+    /// A Runner presumed lost whose process links again is signalled to the
+    /// core (`Host::runner_place_freed`), as a real provider does.
+    pub relink_signals: bool,
+    /// The Runner plays one of before revision 5: it declares no session
+    /// when its link opens.
+    pub declares_nothing: bool,
+    /// A Runner whose process exits takes its machine with it: the provider
+    /// stops the tmux sessions it left (those under `<root>/<runner>`), but
+    /// for a drained exit that is no loss. Off, they run on until a `pdo
+    /// runner` started again on that root stops them as inherited
+    /// (ADR-0133), or the provider stops.
+    pub exit_stops_its_sessions: bool,
 }
 
 impl RunnerSetup {
@@ -134,6 +159,9 @@ impl RunnerSetup {
             args: Vec::new(),
             drained_exit_is_no_loss: false,
             forget_frees_a_place: false,
+            relink_signals: false,
+            declares_nothing: false,
+            exit_stops_its_sessions: false,
         }
     }
 }
@@ -180,6 +208,18 @@ pub const REFUSAL_CODE: &str = "test_no_runner";
 struct Spawned {
     child: Arc<Mutex<Child>>,
     cut: Arc<AtomicBool>,
+    /// Where the process links: kept, so that once the daemon closed its
+    /// link, the process links again there and is accepted by the next
+    /// `open_link` of a Runner presumed lost.
+    listener: Arc<TcpListener>,
+    /// Declared lost while its process lives ([`Runners::presume_lost`]):
+    /// the next `open_link` links that process again instead of starting
+    /// another.
+    presumed_lost: bool,
+    /// The connection the process opened again once presumed lost, seen by
+    /// the provider ([`RunnerSetup::relink_signals`]): the next `open_link`
+    /// takes it.
+    relinked: Arc<Mutex<Option<TcpStream>>>,
 }
 
 /// The provider's state, shared with the test.
@@ -257,6 +297,61 @@ impl Runners {
             }
             None => false,
         }
+    }
+
+    /// Declare the Runner lost while its process, its sessions and its
+    /// clones live on (`Host::runner_lost`), as a provider whose watchdog
+    /// misjudged it: the daemon closes its link, the process links again and
+    /// waits to be accepted by the next `open_link` of that Runner.
+    /// `false` when this provider never started that Runner.
+    pub fn presume_lost(&self, runner: &str) -> bool {
+        let watched = match self.spawned.lock().unwrap().get_mut(&RunnerId::new(runner)) {
+            Some(spawned) => {
+                spawned.presumed_lost = true;
+                (
+                    spawned.listener.clone(),
+                    spawned.child.clone(),
+                    spawned.relinked.clone(),
+                )
+            }
+            None => return false,
+        };
+        if let Some(host) = self.host.lock().unwrap().clone() {
+            host.runner_lost(&RunnerId::new(runner), "presumed lost by the test");
+        }
+        let signals = self
+            .setup
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|s| s.relink_signals);
+        if signals {
+            let (listener, child, relinked) = watched;
+            let host = self.host.clone();
+            std::thread::spawn(move || {
+                // Long enough for a thaw: the process links again once it
+                // runs again.
+                let Ok(Some(stream)) = accept_stream(&listener, &child, Duration::from_secs(3600))
+                else {
+                    return;
+                };
+                *relinked.lock().unwrap() = Some(stream);
+                if let Some(host) = host.lock().unwrap().clone() {
+                    host.runner_place_freed();
+                }
+            });
+        }
+        true
+    }
+
+    /// Whether the Runner is still presumed lost: its process has not been
+    /// linked again yet.
+    pub fn is_presumed_lost(&self, runner: &str) -> bool {
+        self.spawned
+            .lock()
+            .unwrap()
+            .get(&RunnerId::new(runner))
+            .is_some_and(|s| s.presumed_lost)
     }
 
     /// Kill the Runner's process, as a machine going away.
@@ -382,12 +477,174 @@ impl Runners {
             .ok()
     }
 
-    /// Kill every Runner this provider started.
+    /// Kill every Runner this provider started, then the tmux servers they
+    /// leave: a `pdo runner` killed runs its sessions on, in a server of its
+    /// own (`pdo-<port>`), that would outlive the test.
     pub fn stop_all(&self) {
         for spawned in self.spawned.lock().unwrap().values() {
-            let _ = spawned.child.lock().unwrap().kill();
+            let mut child = spawned.child.lock().unwrap();
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(setup) = self.setup.lock().unwrap().clone() {
+            stop_tmux_servers_under(&setup.root);
         }
     }
+}
+
+/// Stop every PDO tmux server (`pdo-*`) of the user whose sessions all work
+/// under `root`, as a `pdo runner` finds what a previous one left (ADR-0133):
+/// the servers of this provider's Runners, never another test's or a live
+/// daemon's. A server with a session elsewhere only loses those under
+/// `root`. Best-effort.
+fn stop_tmux_servers_under(root: &std::path::Path) {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    // `${TMUX_TMPDIR:-/tmp}/tmux-*`: this module is an example's too, where
+    // the tests' `common` is not.
+    let tmp = std::env::var_os("TMUX_TMPDIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    let Ok(dirs) = std::fs::read_dir(&tmp) else {
+        return;
+    };
+    let sockets = dirs
+        .flatten()
+        .filter(|dir| dir.file_name().to_string_lossy().starts_with("tmux-"))
+        .flat_map(|dir| {
+            std::fs::read_dir(dir.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+        });
+    for socket in sockets {
+        let path = socket.path();
+        // A socket left by a server gone refuses at once: no tmux to run.
+        if !socket.file_name().to_string_lossy().starts_with("pdo-")
+            || std::os::unix::net::UnixStream::connect(&path).is_err()
+        {
+            continue;
+        }
+        let tmux = |args: &[&str]| {
+            Command::new("tmux")
+                .env_remove("TMUX")
+                .arg("-u")
+                .arg("-S")
+                .arg(&path)
+                .args(args)
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+        };
+        let Some(listed) = tmux(&["list-sessions", "-F", "#{session_name}\t#{session_path}"])
+        else {
+            continue;
+        };
+        let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+        let sessions: Vec<(&str, bool)> = listed
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(name, dir)| (name, std::path::Path::new(dir).starts_with(&root)))
+            .collect();
+        if sessions.is_empty() || !sessions.iter().any(|(_, ours)| *ours) {
+            continue;
+        }
+        if sessions.iter().all(|(_, ours)| *ours) {
+            tmux(&["kill-server"]);
+            let _ = std::fs::remove_file(&path);
+        } else {
+            for (name, _) in sessions.iter().filter(|(_, ours)| *ours) {
+                tmux(&["kill-session", "-t", name]);
+            }
+        }
+    }
+}
+
+impl Runners {
+    /// The link of `runner` again, when it was presumed lost and its process
+    /// still runs: that process links again on its listener.
+    fn link_again(
+        &self,
+        runner: &RunnerId,
+        setup: &RunnerSetup,
+        inbound: Arc<dyn FrameSink>,
+    ) -> Result<Option<Box<dyn FrameLink>>, String> {
+        let mut spawned = self.spawned.lock().unwrap();
+        let Some(live) = spawned.get_mut(runner) else {
+            return Ok(None);
+        };
+        if !live.presumed_lost || !matches!(live.child.lock().unwrap().try_wait(), Ok(None)) {
+            return Ok(None);
+        }
+        // Seen linking again by the provider, or linking again now: a
+        // process that does not (frozen) is not reached, and lives on.
+        let stream = match live.relinked.lock().unwrap().take() {
+            Some(stream) => stream,
+            None => match accept_stream(&live.listener, &live.child, Duration::from_secs(5))? {
+                Some(stream) => stream,
+                None => return Err("the Runner presumed lost has not linked again".into()),
+            },
+        };
+        live.presumed_lost = false;
+        live.cut = Arc::new(AtomicBool::new(false));
+        link_over(stream, setup, inbound, live.cut.clone()).map(Some)
+    }
+}
+
+/// The connection the Runner's process opens on `listener` within `wait`;
+/// `None` when it does not, `Err` when the process exited.
+fn accept_stream(
+    listener: &TcpListener,
+    child: &Mutex<Child>,
+    wait: Duration,
+) -> Result<Option<TcpStream>, String> {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return Ok(Some(stream)),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() > deadline {
+                    return Ok(None);
+                }
+                if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
+                    return Err("the Runner process exited before connecting".into());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+/// The link over a connection the Runner's process opened.
+fn link_over(
+    stream: TcpStream,
+    setup: &RunnerSetup,
+    inbound: Arc<dyn FrameSink>,
+    cut: Arc<AtomicBool>,
+) -> Result<Box<dyn FrameLink>, String> {
+    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+    let link = TcpLink::over(stream, inbound, cut, setup.declares_nothing)?;
+    Ok(if setup.writer_task {
+        Box::new(TaskLink::over(link)?)
+    } else {
+        Box::new(link)
+    })
+}
+
+/// The link the Runner's process opens on `listener`, once accepted.
+fn accept_link(
+    listener: &TcpListener,
+    child: &Mutex<Child>,
+    setup: &RunnerSetup,
+    inbound: Arc<dyn FrameSink>,
+    cut: Arc<AtomicBool>,
+) -> Result<Box<dyn FrameLink>, String> {
+    let Some(stream) = accept_stream(listener, child, Duration::from_secs(60))? else {
+        let _ = child.lock().unwrap().kill();
+        return Err("the Runner process never connected".into());
+    };
+    link_over(stream, setup, inbound, cut)
 }
 
 struct Provider(Runners);
@@ -435,7 +692,11 @@ impl RunnerProvider for Provider {
         if self.0.held.lock().unwrap().contains(runner) {
             return Err(format!("Runner {runner} is not connected"));
         }
-        // A Runner whose process still runs is linked again; else started.
+        // A Runner presumed lost whose process still runs is linked again;
+        // else started.
+        if let Some(link) = self.0.link_again(runner, &setup, inbound.clone())? {
+            return Ok(link);
+        }
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
         let mut args = vec![
@@ -504,36 +765,17 @@ impl RunnerProvider for Provider {
         let child = Arc::new(Mutex::new(child));
 
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-        let deadline = std::time::Instant::now() + Duration::from_secs(60);
-        let stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if std::time::Instant::now() > deadline {
-                        let _ = child.lock().unwrap().kill();
-                        return Err("the Runner process never connected".into());
-                    }
-                    if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
-                        return Err("the Runner process exited before connecting".into());
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(e) => return Err(e.to_string()),
-            }
-        };
-        stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+        let listener = Arc::new(listener);
         let cut = Arc::new(AtomicBool::new(false));
-        let link = TcpLink::over(stream, inbound.clone(), cut.clone())?;
-        let link: Box<dyn FrameLink> = if setup.writer_task {
-            Box::new(TaskLink::over(link)?)
-        } else {
-            Box::new(link)
-        };
+        let link = accept_link(&listener, &child, &setup, inbound.clone(), cut.clone())?;
 
         // The process gone: the link closes, the Runner is declared lost
         // (but a drained one, by a provider a Drain empties).
         let (watched, host, name) = (child.clone(), self.0.host.clone(), runner.clone());
         let (drained, quiet) = (self.0.drained.clone(), setup.drained_exit_is_no_loss);
+        let machine = setup
+            .exit_stops_its_sessions
+            .then(|| setup.root.join(runner.as_str()));
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(100));
             let exited = !matches!(watched.lock().unwrap().try_wait(), Ok(None));
@@ -543,17 +785,25 @@ impl RunnerProvider for Provider {
                 if emptied {
                     return;
                 }
+                if let Some(root) = &machine {
+                    stop_tmux_servers_under(root);
+                }
                 if let Some(host) = host.lock().unwrap().clone() {
                     host.runner_lost(&name, "its process exited");
                 }
                 return;
             }
         });
-        self.0
-            .spawned
-            .lock()
-            .unwrap()
-            .insert(runner.clone(), Spawned { child, cut });
+        self.0.spawned.lock().unwrap().insert(
+            runner.clone(),
+            Spawned {
+                child,
+                cut,
+                listener,
+                presumed_lost: false,
+                relinked: Arc::default(),
+            },
+        );
         Ok(link)
     }
 
@@ -779,10 +1029,13 @@ struct TcpLink {
 }
 
 impl TcpLink {
+    /// `declares_nothing`: the sessions a `Welcome` declares are dropped
+    /// (an older Runner).
     fn over(
         stream: TcpStream,
         inbound: Arc<dyn FrameSink>,
         cut: Arc<AtomicBool>,
+        declares_nothing: bool,
     ) -> Result<Self, String> {
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
         let cut_in = cut.clone();
@@ -803,7 +1056,14 @@ impl TcpLink {
                 if cut_in.load(Ordering::SeqCst) {
                     continue;
                 }
-                if let Ok(frame) = serde_json::from_str::<RunnerFrame>(&line) {
+                if let Ok(mut frame) = serde_json::from_str::<RunnerFrame>(&line) {
+                    if declares_nothing {
+                        if let Some(welcome) = frame.body.pointer_mut("/reply/value") {
+                            if let Some(fields) = welcome.as_object_mut() {
+                                fields.remove("sessions");
+                            }
+                        }
+                    }
                     inbound.frame(frame);
                 }
             }
@@ -857,7 +1117,7 @@ pub(super) fn transport(
         );
     }
     let stream = TcpStream::connect(addr).ok()?;
-    TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)))
+    TcpLink::over(stream, inbound, Arc::new(AtomicBool::new(false)), false)
         .ok()
         .map(|link| Box::new(link) as Box<dyn FrameLink>)
 }

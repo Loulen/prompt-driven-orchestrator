@@ -3,7 +3,7 @@
 //! of a duplicate told apart from a genuine failure.
 
 use pdo_runner::application::LaunchError;
-use pdo_runner::domain::contract::{AttemptKey, NodeCommand, NodeTail, SandboxSpec};
+use pdo_runner::domain::contract::{AttemptKey, Iterations, NodeCommand, NodeTail, SandboxSpec};
 use pdo_session::domain::launch::SCRIPT_TIMEOUT_SECS;
 use pdo_session::domain::names::node_session_name;
 use tracing::warn;
@@ -15,6 +15,29 @@ use crate::application::settings::stored_autocomplete_turn_end;
 use pdo_pipeline::domain::pipeline;
 
 use super::Plan;
+
+/// How the iterations of `node_id` follow one another, for the launch of one
+/// of its Tentatives (ADR-0050 §2): side by side while the collection region
+/// it is a member of is open, spawned once per item with several laps live at
+/// once (#453); one after another everywhere else, at most one live — a
+/// member included once its barrier fired (a Retry then opens the next
+/// iteration, and the previous lap's session is an orphan to stop). The
+/// region is read by its id, which a Run's projection keys it by since its
+/// first version.
+pub(crate) fn iterations_of(
+    pipeline: &pipeline::PipelineDef,
+    run: Option<&crate::domain::state::RunState>,
+    node_id: &str,
+) -> Iterations {
+    let open = crate::domain::loop_region::collection_region_for_member(pipeline, node_id)
+        .and_then(|region| run?.collection_states.get(&region.id))
+        .is_some_and(|state| !state.done);
+    if open {
+        Iterations::SideBySide
+    } else {
+        Iterations::InSequence
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn launch(
@@ -116,6 +139,7 @@ pub(super) async fn launch(
         // CORE-497 / ADR-0113: an interactive node's turn end declares its wait.
         interactive: node.interactive && !is_script,
         session_env: crate::application::node::extension_launch::env_pairs(&plan.extension),
+        iterations: plan.iterations,
     };
     let launched = deps.runner.launch_node(&command);
     // The `NodeLaunched` reply is applied as it arrives: acknowledged.
@@ -193,4 +217,90 @@ pub(super) async fn launch(
     // #588 / ADR-0069: NO `NodeAwaitingUser` at spawn, interactive or not. A
     // fresh node has the colour of a working node; the wait is declared by its
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::state::{CollectionState, RunState};
+    use pdo_pipeline::domain::pipeline::{LoopKind, LoopRegion, PipelineDef};
+
+    fn region(id: &str, kind: LoopKind, members: &[&str]) -> LoopRegion {
+        LoopRegion {
+            id: id.into(),
+            kind,
+            members: members.iter().map(|m| m.to_string()).collect(),
+            max_iter: None,
+            max_cost_usd: None,
+            over: None,
+        }
+    }
+
+    fn pipeline() -> PipelineDef {
+        PipelineDef {
+            name: "p".into(),
+            version: None,
+            variables: Default::default(),
+            nodes: vec![],
+            edges: vec![],
+            loops: vec![
+                region("fanout", LoopKind::Collection, &["itemizer"]),
+                region("review", LoopKind::Bounded, &["coder", "reviewer"]),
+            ],
+            notes: Vec::new(),
+            prompt_required: true,
+            grid_size: None,
+            wait_for_started_nodes: false,
+        }
+    }
+
+    fn run(fanout_done: Option<bool>) -> RunState {
+        let mut run = RunState::new("r".into(), "p".into());
+        if let Some(done) = fanout_done {
+            run.collection_states.insert(
+                "fanout".into(),
+                CollectionState {
+                    region_id: "fanout".into(),
+                    total_items: 2,
+                    done,
+                    // A projection before #453 knows neither.
+                    entry: String::new(),
+                    members: vec![],
+                },
+            );
+        }
+        run
+    }
+
+    #[test]
+    fn the_laps_of_an_open_collection_run_side_by_side() {
+        let (pipeline, run) = (pipeline(), run(Some(false)));
+        assert_eq!(
+            iterations_of(&pipeline, Some(&run), "itemizer"),
+            Iterations::SideBySide
+        );
+        assert_eq!(
+            iterations_of(&pipeline, Some(&run), "coder"),
+            Iterations::InSequence
+        );
+        assert_eq!(
+            iterations_of(&pipeline, Some(&run), "summarizer"),
+            Iterations::InSequence
+        );
+    }
+
+    #[test]
+    fn a_collection_member_follows_in_sequence_once_its_barrier_fired_or_before_it_opens() {
+        let pipeline = pipeline();
+        for run in [run(Some(true)), run(None)] {
+            assert_eq!(
+                iterations_of(&pipeline, Some(&run), "itemizer"),
+                Iterations::InSequence
+            );
+        }
+        assert_eq!(
+            iterations_of(&pipeline, None, "itemizer"),
+            Iterations::InSequence
+        );
+    }
 }

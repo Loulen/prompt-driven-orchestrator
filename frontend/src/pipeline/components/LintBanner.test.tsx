@@ -31,6 +31,18 @@ describe("LintBanner", () => {
     expect(screen.getByText(/unknown node type 'merge'/)).toBeInTheDocument();
   });
 
+  it("sets the code a diagnostic quotes in backticks as code, without the backticks", () => {
+    render(
+      <LintBanner
+        items={[lint("edge 'c.out -> end.result' never fires: write its `when:` as a mapping")]}
+        onDismiss={noop}
+      />,
+    );
+    const code = screen.getByText("when:");
+    expect(code.tagName).toBe("CODE");
+    expect(screen.getByTestId("lint-banner").textContent).not.toContain("`");
+  });
+
   it("shows the count and the first diagnostic on one line, the others on Show", () => {
     render(
       <LintBanner items={[lint("first warning", 0), lint("second warning", 1)]} onDismiss={noop} />,
@@ -42,6 +54,28 @@ describe("LintBanner", () => {
     expect(screen.getByText("second warning")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Hide/ }));
     expect(screen.queryByText("second warning")).toBeNull();
+  });
+
+  it("offers Show for a single issue its line cuts, and unfolds it whole", () => {
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
+    const client = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+    try {
+      render(<LintBanner items={[lint("a long warning whose fix sits at its end")]} onDismiss={noop} />);
+      const msg = screen.getByText(/a long warning/);
+      expect(msg).not.toHaveClass("cv-line__msg--full");
+      fireEvent.click(screen.getByRole("button", { name: /Show/ }));
+      expect(msg).toHaveClass("cv-line__msg--full");
+      fireEvent.click(screen.getByRole("button", { name: /Hide/ }));
+      expect(msg).not.toHaveClass("cv-line__msg--full");
+    } finally {
+      scroll.mockRestore();
+      client.mockRestore();
+    }
+  });
+
+  it("offers no Show for a single issue that fits its line", () => {
+    render(<LintBanner items={[lint("short")]} onDismiss={noop} />);
+    expect(screen.queryByRole("button", { name: /Show/ })).toBeNull();
   });
 
   it("has the lint-banner testid", () => {

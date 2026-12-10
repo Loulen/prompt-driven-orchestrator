@@ -1,6 +1,7 @@
 //! The Tentative of an iteration (CORE-387): each `NodeStarted` of one
 //! `(node, iter)` opens the next attempt, recorded in its payload; a reattach
-//! re-appends the payload it resumes, so it keeps the attempt. A log written
+//! re-appends the payload it resumes, so it keeps the attempt, but a resume
+//! after the loss of its Runner records the next one (ADR-0050 §2). A log written
 //! before attempts were recorded reads attempt 1.
 
 use pdo_runner::AttemptKey;
@@ -72,6 +73,13 @@ pub fn settled_in_log(events: &[Event], node_id: &str, iter: i64) -> bool {
         })
 }
 
+/// Whether a later Tentative of `key`'s iteration started since `key`: what
+/// `key` still reports (a completion from a session left on a Runner presumed
+/// lost, after a Relaunch elsewhere) is never applied (ADR-0050 §2).
+pub fn superseded_in_log(events: &[Event], key: &AttemptKey) -> bool {
+    current_attempt(events, &key.node_id, key.iter) > key.attempt
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +115,19 @@ mod tests {
         log.push(started("n", 1, Some(restart)));
         assert_eq!(current_attempt(&log, "n", 1), 2);
         assert_eq!(next_attempt(&log, "n", 1), 3);
+    }
+
+    #[test]
+    fn a_tentative_is_superseded_once_a_later_attempt_of_its_iteration_started() {
+        let key = |attempt| AttemptKey::new("r", "n", 1, attempt);
+        let mut log = vec![started("n", 1, Some(serde_json::json!({"attempt": 1})))];
+        assert!(!superseded_in_log(&log, &key(1)));
+        // A Relaunch after a Runner loss: attempt 2, maybe on another Runner.
+        log.push(started("n", 1, Some(serde_json::json!({"attempt": 2}))));
+        assert!(superseded_in_log(&log, &key(1)));
+        assert!(!superseded_in_log(&log, &key(2)));
+        // Another iteration's attempts never count.
+        assert!(!superseded_in_log(&log, &AttemptKey::new("r", "n", 2, 1)));
     }
 
     #[test]

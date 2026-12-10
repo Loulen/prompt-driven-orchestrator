@@ -248,6 +248,19 @@ impl Tmux for AliveTmux {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn new_session_with_env(
+        &self,
+        name: &str,
+        working_dir: &Path,
+        script: &str,
+        what: Option<&str>,
+        _env: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
+        self.new_session(name, working_dir, script, what)
+    }
+    fn session_env(&self, _name: &str, _var: &str) -> Option<String> {
+        None
+    }
     fn kill(&self, _name: &str) {}
     fn session_exists(&self, _name: &str) -> bool {
         true

@@ -65,6 +65,22 @@ impl Tmux for RoutedTmux {
         self.of(name).new_session(name, working_dir, script, what)
     }
 
+    fn new_session_with_env(
+        &self,
+        name: &str,
+        working_dir: &Path,
+        script: &str,
+        what: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
+        self.of(name)
+            .new_session_with_env(name, working_dir, script, what, env)
+    }
+
+    fn session_env(&self, name: &str, var: &str) -> Option<String> {
+        self.of(name).session_env(name, var)
+    }
+
     fn kill(&self, name: &str) {
         self.of(name).kill(name);
     }

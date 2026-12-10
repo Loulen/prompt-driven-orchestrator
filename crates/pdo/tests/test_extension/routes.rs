@@ -34,6 +34,7 @@ pub(super) fn router(control: Control) -> Router {
     let gate_write = control.clone();
     let launch = control.launch.clone();
     let runners = control.runners.clone();
+    let lost = control.runners.clone();
     Router::new()
         .merge(launch_routes(launch, control.creation.clone()))
         .merge(super::creation::routes(control.creation.clone()))
@@ -172,6 +173,27 @@ pub(super) fn router(control: Control) -> Router {
                 async move {
                     if known {
                         (StatusCode::OK, Json(json!({ "runner": id, "cut": cut })))
+                    } else {
+                        (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({ "error": format!("no Runner `{id}` was started") })),
+                        )
+                    }
+                }
+            }),
+        )
+        // Declare a provided Runner lost while its process and its sessions
+        // live on, as a provider's watchdog misjudging it (CORE-501).
+        .route(
+            "/runners/{id}/presume-lost",
+            post(move |Path(id): Path<String>| {
+                let known = lost.presume_lost(&id);
+                async move {
+                    if known {
+                        (
+                            StatusCode::OK,
+                            Json(json!({ "runner": id, "presumed_lost": true })),
+                        )
                     } else {
                         (
                             StatusCode::NOT_FOUND,

@@ -6,14 +6,13 @@ use tracing::info;
 
 use super::{ClonedRun, RunnerSide};
 use crate::adapters::files;
-use crate::adapters::remote::{ALREADY_LAUNCHED, HARNESS_MISSING};
 use crate::application::sandboxes::Sandboxes;
 use crate::application::sessions::Sessions;
 use crate::application::workspaces::Workspaces;
-use crate::application::{LaunchError, Runner};
+use crate::application::Runner;
 use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
-    FromRunner, NodeTail, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
+    FromRunner, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
 };
 
 /// One message of the daemon: a request runs on a blocking thread and is
@@ -91,53 +90,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             side.run(&run_id)
                 .and_then(|run| files::write_all(&run.workspace_root, &blobs)),
         ),
-        RunnerRequest::LaunchNode(mut command) => {
-            if let Some(reason) = super::liveness::harness_missing(side, &command) {
-                return Reply::err(format!("{HARNESS_MISSING}{reason}"));
-            }
-            side.own_daemon_url(&mut command.prompt, &mut command.session_env);
-            if let crate::domain::contract::NodeTail::Script { env, .. } = &mut command.tail {
-                let mut none = String::new();
-                side.own_daemon_url(&mut none, env);
-            }
-            side.launched
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(
-                    (command.key.run_id.clone(), command.key.node_id.clone()),
-                    command.key.clone(),
-                );
-            match side.embedded.launch_node(&command) {
-                // Probed once it exists, never before: a session not yet
-                // created is no death. One that exits at once keeps its
-                // pane (`remain-on-exit`) until the next beat reads it.
-                Ok(launched) => {
-                    side.track(&command.session, &command.key);
-                    if let NodeTail::Agent {
-                        harness,
-                        session_id,
-                        ..
-                    } = &command.tail
-                    {
-                        side.transcripts.follow(
-                            &command.key,
-                            &harness.name,
-                            &command.working_dir,
-                            session_id.as_deref(),
-                        );
-                    }
-                    Reply::ok(launched)
-                }
-                Err(LaunchError::AlreadyLaunched { reason }) => {
-                    Reply::err(format!("{ALREADY_LAUNCHED}{reason}"))
-                }
-                Err(LaunchError::HarnessMissing { reason }) => {
-                    Reply::err(format!("{HARNESS_MISSING}{reason}"))
-                }
-                // Nothing runs: the failure is the reply.
-                Err(LaunchError::Failed(e)) => Reply::err(e),
-            }
-        }
+        RunnerRequest::LaunchNode(command) => super::tentative::launch(side, command),
         RunnerRequest::LaunchInfra(mut command) => {
             side.own_daemon_url(&mut command.prompt, &mut command.session_env);
             let launched = side.embedded.launch_infra_session(&command);
@@ -149,31 +102,7 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             }
             Reply::from_result(launched)
         }
-        RunnerRequest::ResumeNode(mut command) => {
-            let mut none = String::new();
-            side.own_daemon_url(&mut none, &mut command.session_env);
-            // This Runner carries the Tentative now, launched here or not (a
-            // node resumed from a lost Runner, ADR-0133): its completion
-            // goes with its outputs.
-            side.launched
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(
-                    (command.key.run_id.clone(), command.key.node_id.clone()),
-                    command.key.clone(),
-                );
-            let resumed = side.embedded.resume_node(&command);
-            if resumed.is_ok() {
-                side.track(&command.session, &command.key);
-                side.transcripts.follow(
-                    &command.key,
-                    &command.harness.name,
-                    &command.working_dir,
-                    command.session_id.as_deref(),
-                );
-            }
-            Reply::from_result(resumed)
-        }
+        RunnerRequest::ResumeNode(command) => super::tentative::resume(side, command),
         RunnerRequest::Conversation(query) => Reply::ok(super::conversation::conversation_at(
             &side.embedded.transcript_locations(&query.run_id, false),
             &query,
@@ -349,6 +278,14 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
             side.untrack(session);
             tmux.kill(session);
             Reply::ok(())
+        }
+        SessionOp::StopDeclared { attempt } => {
+            let stopped = side.embedded.runs_declared(session, attempt);
+            if stopped {
+                side.untrack(session);
+                tmux.kill(session);
+            }
+            Reply::ok(stopped)
         }
         SessionOp::SendKeys { text } => {
             tmux.send_keys(session, &text);

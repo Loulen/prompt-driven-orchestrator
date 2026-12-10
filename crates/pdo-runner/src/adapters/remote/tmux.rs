@@ -61,6 +61,20 @@ impl RemoteTmux {
     }
 }
 
+impl RemoteTmux {
+    /// Stop `session` only if it still runs the Tentative `attempt`, decided
+    /// on the Runner itself ([`SessionOp::StopDeclared`]): whether it was.
+    pub(super) fn stop_declared(&self, session: &str, attempt: Option<u32>) -> bool {
+        let stopped = self.flag(session, SessionOp::StopDeclared { attempt });
+        if stopped {
+            if let Some(runner) = self.runner.upgrade() {
+                runner.state().probes.killed(session);
+            }
+        }
+        stopped
+    }
+}
+
 impl Tmux for RemoteTmux {
     fn socket(&self) -> &str {
         &self.socket
@@ -78,6 +92,22 @@ impl Tmux for RemoteTmux {
         _what: Option<&str>,
     ) -> anyhow::Result<()> {
         bail!("session {name} belongs to a Run on another Runner: it is launched there")
+    }
+
+    fn new_session_with_env(
+        &self,
+        name: &str,
+        working_dir: &Path,
+        script: &str,
+        what: Option<&str>,
+        _env: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
+        self.new_session(name, working_dir, script, what)
+    }
+
+    /// Read on the Runner itself, by its launch: the daemon never asks.
+    fn session_env(&self, _name: &str, _var: &str) -> Option<String> {
+        None
     }
 
     fn kill(&self, name: &str) {

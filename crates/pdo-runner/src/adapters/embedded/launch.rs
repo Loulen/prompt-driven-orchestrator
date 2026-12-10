@@ -4,16 +4,24 @@
 
 use std::path::{Path, PathBuf};
 
-use pdo_session::domain::launch::{ContainerExec, SandboxWrap, SessionTail};
-use tracing::warn;
+use pdo_session::domain::launch::{ContainerExec, SandboxWrap, SessionTail, ATTEMPT_ENV};
+use pdo_session::domain::names::{node_session_iter, parse_session_name, ParsedSession};
+use tracing::{info, warn};
 
 use super::EmbeddedRunner;
+use crate::application::sessions::Sessions;
 use crate::application::LaunchError;
-use crate::domain::contract::{NodeCommand, NodeTail, ResumeCommand, RunnerEvent, Sequenced};
+use crate::domain::contract::{
+    AttemptKey, DeclaredSession, Iterations, NodeCommand, NodeTail, ResumeCommand, RunnerEvent,
+    Sequenced,
+};
 use crate::domain::guarantees::Claim;
 
 /// Launch one Tentative: claimed in the launch registry first, so a second
-/// launch of the same key launches nothing.
+/// launch of the same key launches nothing; then the sessions of the
+/// Tentatives it supersedes are stopped ([`stop_superseded`]) — a launch a
+/// later Tentative already supersedes is the benign loser — and only then is
+/// its own created, carrying its attempt.
 pub(super) fn launch_node(
     runner: &EmbeddedRunner,
     command: &NodeCommand,
@@ -26,15 +34,22 @@ pub(super) fn launch_node(
             ),
         });
     }
-    match spawn_session(runner, command) {
+    stop_superseded(
+        runner,
+        &command.key,
+        command.iterations,
+        command.sandbox.is_some(),
+    )?;
+    match spawn_session(runner, command, Some(command.key.attempt)) {
         Ok(()) => Ok(runner.record(RunnerEvent::NodeLaunched {
             key: command.key.clone(),
             base_sha: None,
         })),
         Err(e) => {
-            // `duplicate session` while the session of this very Tentative is
-            // alive means a WINNER already runs it (ADR-0050 §2): this launch
-            // is the benign loser. It keeps the claim — the winner holds it.
+            // `duplicate session` while a session of this name is alive, once
+            // every superseded one was stopped, means a WINNER already runs
+            // this Tentative, or a later one of its iteration (ADR-0050 §2):
+            // this launch is the benign loser. It keeps the claim.
             let msg = format!("{e:#}");
             if msg.contains("duplicate session") && runner.tmux.session_exists(&command.session) {
                 return Err(LaunchError::AlreadyLaunched {
@@ -52,9 +67,110 @@ pub(super) fn launch_node(
     }
 }
 
+/// A Tentative never adopts the session of another (ADR-0050 §2): stop every
+/// live session of the node that runs a Tentative `key` supersedes — at
+/// any iteration when the node's iterations follow one another, of its own
+/// iteration only when they run side by side (a collection's laps); one that
+/// carries no attempt counts as earlier — and give their launches back. A
+/// session of the same Tentative, of another node or of another Run is never
+/// touched. The session's name carries the iteration, its environment the
+/// attempt. A launch and a resume both go through it: a node resumed after
+/// the loss of its Runner is a new Tentative too (ADR-0133).
+///
+/// A live session of a **later** Tentative of the node makes this launch a
+/// late one: refused as the benign loser, nothing stopped, so an orphan of an
+/// earlier iteration is never born again.
+/// Idempotent: a second call finds nothing more to stop.
+pub(super) fn stop_superseded(
+    runner: &EmbeddedRunner,
+    key: &AttemptKey,
+    iterations: Iterations,
+    sandboxed: bool,
+) -> Result<(), LaunchError> {
+    let mut sessions: Vec<(i64, Option<u32>, String)> = runner
+        .tmux
+        .list_pdo_sessions()
+        .into_iter()
+        .filter_map(|s| {
+            let iter = node_session_iter(&s, &key.run_id, &key.node_id)?;
+            let attempt = runner
+                .tmux
+                .session_env(&s, ATTEMPT_ENV)
+                .and_then(|a| a.parse::<u32>().ok());
+            Some((iter, attempt, s))
+        })
+        .collect();
+    sessions.sort();
+    if let Some((iter, Some(attempt), session)) = sessions
+        .iter()
+        .find(|(iter, attempt, _)| key.superseded_by(*iter, *attempt, iterations))
+    {
+        return Err(LaunchError::AlreadyLaunched {
+            reason: format!(
+                "session {session} runs a later Tentative (iteration {iter}, attempt {attempt}) \
+                 of the node — this late launch of {key} is a benign no-op (ADR-0050 §2)"
+            ),
+        });
+    }
+    for (iter, attempt, session) in sessions {
+        if !key.supersedes(iter, attempt, iterations) {
+            continue;
+        }
+        runner.kill_node_session(&key.run_id, &session, sandboxed);
+        info!(
+            "{key}: stopped session {session} of an earlier Tentative (attempt {}) before \
+             launching its own",
+            attempt.map_or("unknown".to_string(), |a| a.to_string())
+        );
+    }
+    runner.launches().release_superseded(key, iterations);
+    Ok(())
+}
+
+/// The node sessions alive on this Runner's tmux, each with the attempt its
+/// environment carries (`None` when it carries none): what a Runner declares
+/// at the opening of a link (CORE-502). A dead pane kept for its exit status
+/// is no live session; the Pipeline Manager's, a shell's are no node's.
+pub(super) fn declare_sessions(runner: &EmbeddedRunner) -> Vec<DeclaredSession> {
+    let mut declared: Vec<DeclaredSession> = runner
+        .tmux
+        .list_pdo_sessions()
+        .into_iter()
+        .filter(|s| runner.tmux.pane_exit(s).is_none())
+        .filter_map(|session| {
+            let ParsedSession::NodeRun {
+                run_id,
+                node_id,
+                iter,
+            } = parse_session_name(&session)?
+            else {
+                return None;
+            };
+            let attempt = runner
+                .tmux
+                .session_env(&session, ATTEMPT_ENV)
+                .and_then(|a| a.parse::<u32>().ok());
+            Some(DeclaredSession {
+                session,
+                run_id,
+                node_id,
+                iter,
+                attempt,
+            })
+        })
+        .collect();
+    declared.sort_by(|a, b| a.session.cmp(&b.session));
+    declared
+}
+
 /// The tmux session of a command, without the launch guard (the Pipeline
-/// Manager's, or a Tentative's once claimed).
-pub(super) fn spawn_session(runner: &EmbeddedRunner, command: &NodeCommand) -> anyhow::Result<()> {
+/// Manager's, or a Tentative's once claimed: `attempt` posed in its
+/// environment at its creation).
+pub(super) fn spawn_session(
+    runner: &EmbeddedRunner,
+    command: &NodeCommand,
+    attempt: Option<u32>,
+) -> anyhow::Result<()> {
     let tail = match &command.tail {
         NodeTail::Agent {
             harness,
@@ -95,11 +211,22 @@ pub(super) fn spawn_session(runner: &EmbeddedRunner, command: &NodeCommand) -> a
         sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
         command.turn_end(),
         &command.session_env,
+        attempt,
     )
 }
 
-/// Re-enter a Tentative's session on its pinned conversation.
+/// Re-enter a Tentative's session on its pinned conversation: the sessions of
+/// the earlier Tentatives of its iteration stopped first ([`stop_superseded`]),
+/// so a node resumed as a new Tentative (after the loss of its Runner,
+/// ADR-0133) adopts none; one a later Tentative already supersedes is refused.
 pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> anyhow::Result<()> {
+    stop_superseded(
+        runner,
+        &command.key,
+        Iterations::SideBySide,
+        command.sandbox.is_some(),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
     let sandbox = command.sandbox.as_ref().map(|spec| {
         SandboxExec::new(
             runner.options.docker_cmd_override.as_deref(),
@@ -124,6 +251,7 @@ pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> a
         sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
         command.turn_end(),
         &command.session_env,
+        Some(command.key.attempt),
         command.message.as_deref(),
     );
     if let Err(e) = &result {

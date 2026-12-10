@@ -34,3 +34,30 @@ describe("deriveEditEdges — pinned condition pills", () => {
     expect(auto.data?.otherPinnedPills).toEqual([{ x: 399, y: 346, label: pinned.data?.label }]);
   });
 });
+
+describe("deriveEditEdges — a when that never fires", () => {
+  const pipeline = (when: unknown): EditorPipelineDef => ({
+    name: "p",
+    version: "1.0",
+    variables: {},
+    nodes: [node("c", ["out"]), node("end", [])],
+    edges: [
+      {
+        source: { node: "c", port: "out" },
+        target: { node: "end", port: "result" },
+        when: when as EditorPipelineDef["edges"][number]["when"],
+      },
+    ],
+  });
+
+  it("marks the pill of a `when:` written as text", () => {
+    const [edge] = deriveEditEdges(pipeline("iter >= max"));
+    expect(edge.data?.label).toBe("iter >= max");
+    expect(edge.data?.whenNeverFires).toBe(true);
+  });
+
+  it("leaves the pill of a mapping of predicates alone", () => {
+    const [edge] = deriveEditEdges(pipeline({ iter: { gte: 2 } }));
+    expect(edge.data?.whenNeverFires).toBe(false);
+  });
+});

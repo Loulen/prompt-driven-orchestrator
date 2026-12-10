@@ -1493,7 +1493,7 @@ describe("NodeDetailPanel", () => {
     // lost Runner, whose unpushed work is gone at the relaunch.
     it("names a lost Runner and says its unpushed work is lost", () => {
       const reason =
-        "runner_lost: the Runner test-runner was declared lost by its provider (its process exited); relaunch the node to resume it on another Runner from its last turn end";
+        "runner_lost: the Runner test-runner was declared lost by its provider (its process exited); relaunch the node to resume it from its last turn end, on the Runner its provider gives the Run";
       render(
         <>
           <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />

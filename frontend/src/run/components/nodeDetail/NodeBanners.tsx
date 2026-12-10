@@ -143,7 +143,7 @@ function interruptedBanner(node: NodeState): {
     return {
       title: "Runner lost",
       text: "work after the last turn end lost",
-      tip: "Runner lost · the work after the node's last turn end is lost · Relaunch resumes the node on another Runner from there",
+      tip: "Runner lost · the work after the node's last turn end is lost · Relaunch resumes the node from there, on the Runner its provider gives the Run",
       children: (
         <ul className="ri-banner__list" data-testid="interrupted-banner-reason">
           <li>{reason.slice(RUNNER_LOST_PREFIX.length)}</li>

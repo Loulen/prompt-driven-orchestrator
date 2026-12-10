@@ -43,9 +43,62 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   wait the agent already declared keeps its message.
 - Runner contract: a node's launch and resume commands carry an optional `interactive` field. A
   Runner that predates it reads the node as not interactive.
-- Extensions: an installed extension whose executable was just copied no longer fails its start
-  with "Text file busy" while another process starts at the same moment; PDO tries again for
-  about a second.
+
+## 2.127.0
+
+- A Retry, a Restart or a `pdo node recover` always starts the Tentative it promises, even when
+  the session of the previous one still runs on the same Runner (a Runner presumed lost, a Retry
+  at the next iteration): the launch first stops every live session of an earlier Tentative of
+  the node, at any iteration, and the node's terminal shows the new session. A second launch of
+  the same Tentative stays a no-op. The laps of an open collection region run side by side: a
+  lap's launch stops only the earlier attempts of its own lap, never a sibling lap. On a provided
+  Runner, a `pdo complete` is attributed to the session the launch created, never to one it found,
+  and each lap of a collection completes its own iteration: the Run no longer hangs when two laps
+  run there side by side. On the canvas, a collection member whose barrier is still open shows a
+  lap that failed, was interrupted or still runs instead of the last lap's completion.
+- Extensions: a node's session carries its Tentative from its creation, in its tmux environment
+  and exported to its agent as `PDO_ATTEMPT`, a name the core sets (never overwritten by an
+  extension's variable). A session launched before this version, which carries none, counts as
+  earlier: the next Tentative of its node stops it.
+- Installing or updating an extension no longer fails now and then with "Text file busy": its
+  freshly written executable is started again while another process of the daemon still holds it.
+- Runner contract: the node command gains `iterations` (`in_sequence` | `side_by_side`), which
+  live sessions of the node a launch stops; absent, `side_by_side` (only earlier attempts of the
+  same iteration). A compatible addition.
+- The `Tmux` port of the session context gains `new_session_with_env` and `session_env`; a
+  session created over a live one of the same name no longer erases that one's end markers.
+- "Relaunch node" of a node whose provided Runner was lost, when it resumes its conversation,
+  starts a new Tentative too. Resumed on the Runner only presumed lost, it stops the session of
+  the lost Tentative still alive there instead of failing, and never adopts it; resumed on
+  another Runner, a `pdo complete` from that session is never applied. A resume in place and
+  the Reprise of a Run set aside keep their Tentative.
+- Runner contract: a resume (`ResumeNode`) first stops the live sessions of the earlier attempts
+  of its iteration, as a launch does, and is refused as the benign loser when a later attempt
+  already runs.
+- A provided Runner presumed lost that comes back gets its nodes back by itself: when its
+  provider signals it (`Host::runner_place_freed`, the signal that places may have freed, to send
+  when a Runner links again), the daemon reaches it again and the node its loss interrupted runs on, on the
+  same Tentative and the same conversation, with no gesture and nothing relaunched. A session
+  there of an earlier Tentative (the node was relaunched elsewhere or on that Runner meanwhile),
+  of a node or Run that ended, is stopped, only if it still runs that Tentative. A node
+  interrupted for another cause stays interrupted; one the session cap leaves no room for too.
+- Runner contract, revision 5: at the opening of a link, `pdo runner` declares its live node
+  sessions with their Tentative (`sessions` in its answer to the opening, each `{session, run_id,
+  node_id, iter, attempt}`, `attempt` absent for a session that carries none). A compatible
+  addition: a Runner of an earlier revision declares nothing, and nothing happens.
+- A node a Runner back gets again keeps its chronometer: its time counts from its first start,
+  not from the reattach. "Relaunch node" refused while its Runner came back meanwhile says so,
+  and relaunches nothing.
+- The pipeline editor warns about a `when:` written as text (`when: "iter >= max"`): such a
+  clause never fires, a loop's exit included. A clause is a mapping of predicates, e.g.
+  `when: { iter: { gte: $max } }`. The warning leads with its fix, "Show" unfolds it whole when
+  the banner cuts it, the edge's pill is marked, and `pdo pipeline save` prints it too (the save
+  answer carries the file's `diagnostics`). The editor's banner sets the code a warning quotes
+  in backticks as code.
+- A Retry, a Restart or a Relaunch of a bounded loop's member after its first lap no longer
+  hangs the Run: the next member, reset by the retry, runs that same lap again instead of lap 1,
+  and the loop goes on to its exit.
+
 ## 2.126.2
 
 - Provided Runners: a node relaunched on another Runner after the loss of its own finds the outputs
@@ -155,6 +208,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   each start of `pdo runner`.
 - Extension API (minor, compatible): `RunnerProvider::runner_drain_lifted(runner)` tells the provider
   the Drain of a Runner on its stop signal is lifted (a new Instance linked); nothing by default.
+
 ## 2.125.3
 
 - Terminals: a mouse click that shows a terminal gives it the keyboard focus (the Manager tab of

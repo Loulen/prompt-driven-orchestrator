@@ -1,0 +1,147 @@
+//! A Runner presumed lost that comes back (CORE-502, ADR-0050 §2): its
+//! provider declared it lost while its process, its sessions and its clones
+//! lived on. When the core reaches it again (a place freed: a Runner that
+//! links again brings its places), it declares the sessions still alive
+//! there. The node its loss interrupted runs on, on the same Tentative,
+//! without a gesture and without a relaunch; the session of a Tentative
+//! relaunched elsewhere meanwhile is stopped; a Runner that declares nothing
+//! changes nothing.
+
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::provided_runner::{
+    create_run, events, fixture_of, run_state, wait_node, Fixture, AGENT_YAML,
+};
+use crate::provided_runner_tentative::{
+    completes, pid_of, post, presume_lost, runs, until_stopped, TAIL,
+};
+use crate::test_extension::runners::{RunnerSetup, RUNNER};
+
+/// A second Runner of the test extension, where a relaunch may go.
+const RUNNER_B: &str = "test-runner-b";
+
+async fn fixture(tweak: impl FnOnce(&mut RunnerSetup)) -> Fixture {
+    fixture_of(AGENT_YAML, vec![("w", "do it".to_string())], |setup| {
+        setup.tmux_cmd = Some(TAIL.to_string());
+        setup.completion_wait_ms = 1_500;
+        tweak(setup);
+    })
+    .await
+}
+
+/// The attempts `w`'s `NodeStarted` recorded, in order.
+async fn attempts_of_w(f: &Fixture, run_id: &str) -> Vec<Value> {
+    events(&f.daemon, run_id)
+        .await
+        .into_iter()
+        .filter(|e| e["kind"] == "node_started" && e["node_id"] == "w")
+        .map(|e| e["payload"]["attempt"].clone())
+        .collect()
+}
+
+/// Until the provider linked the Runner presumed lost again: the core
+/// reached it.
+async fn reached_again(f: &Fixture) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while f.control.runners.is_presumed_lost(RUNNER) {
+        assert!(Instant::now() < deadline, "the core never reached it again");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_runner_presumed_lost_that_links_again_gets_its_node_back_on_the_same_tentative() {
+    let f = fixture(|setup| setup.relink_signals = true).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1");
+    let started_at = run_state(&f.daemon, &run_id).await["nodes"]["w"]["started_at"].clone();
+
+    // Lost, then linked again at once: the provider signals it.
+    assert!(f.control.runners.presume_lost(RUNNER));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let log = events(&f.daemon, &run_id).await;
+        let interrupted = log.iter().position(|e| {
+            e["kind"] == "node_interrupted"
+                && e["node_id"] == "w"
+                && e["payload"]["reason_code"] == "runner_lost"
+        });
+        let back = interrupted.is_some_and(|at| {
+            log[at..]
+                .iter()
+                .any(|e| e["kind"] == "node_started" && e["node_id"] == "w")
+        });
+        if back && run_state(&f.daemon, &run_id).await["nodes"]["w"]["status"] == "running" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "w never ran again: {:#}",
+            run_state(&f.daemon, &run_id).await
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    // The same Tentative, its session never stopped, nothing relaunched.
+    assert!(runs(first), "the session of Tentative 1 lives on");
+    assert_eq!(attempts_of_w(&f, &run_id).await, vec![json!(1), json!(1)]);
+    let run = run_state(&f.daemon, &run_id).await;
+    assert_eq!(run["runner"], RUNNER, "{run:#}");
+    // Its clock runs on from its first start.
+    assert_eq!(run["nodes"]["w"]["started_at"], started_at, "{run:#}");
+    assert_eq!(
+        run["nodes"]["w"]["iterations"][0]["started_at"], started_at,
+        "{run:#}"
+    );
+    // It completes as if nothing happened.
+    completes(&f, &run_id, "1.1", 1).await;
+}
+
+#[tokio::test]
+async fn a_runner_back_after_its_node_was_relaunched_on_another_has_its_session_stopped() {
+    let f = fixture(|setup| setup.relaunch_to = Some(RUNNER_B.to_string())).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1");
+    presume_lost(&f, &run_id).await;
+
+    // During the loss, Retry relaunches the node on B.
+    let body = post(&f, &format!("/runs/{run_id}/nodes/w/retry"), json!({})).await;
+    assert_eq!(body["iter"], 2, "{body}");
+    let second = pid_of(&f, "2.1");
+    let run = run_state(&f.daemon, &run_id).await;
+    assert_eq!(run["runner"], RUNNER_B, "{run:#}");
+    assert!(runs(first), "A lives on, its session with it");
+
+    // A comes back: its session of the earlier Tentative is stopped there.
+    f.control.runners.place_freed();
+    reached_again(&f).await;
+    until_stopped(first, "the session of Tentative 1 on A").await;
+    assert!(runs(second), "the node runs on, on B");
+    assert_eq!(
+        run_state(&f.daemon, &run_id).await["nodes"]["w"]["status"],
+        "running"
+    );
+    completes(&f, &run_id, "2.1", 2).await;
+}
+
+#[tokio::test]
+async fn a_runner_that_declares_nothing_when_it_comes_back_changes_nothing() {
+    let f = fixture(|setup| setup.declares_nothing = true).await;
+    let run_id = create_run(&f.daemon).await;
+    wait_node(&f.daemon, &run_id, "w", "running").await;
+    let first = pid_of(&f, "1.1");
+    presume_lost(&f, &run_id).await;
+
+    f.control.runners.place_freed();
+    reached_again(&f).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    let run = run_state(&f.daemon, &run_id).await;
+    assert_eq!(run["nodes"]["w"]["status"], "interrupted", "{run:#}");
+    assert!(runs(first), "nothing stopped");
+    assert_eq!(attempts_of_w(&f, &run_id).await, vec![json!(1)]);
+}

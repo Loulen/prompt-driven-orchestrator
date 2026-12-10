@@ -356,9 +356,9 @@ pub(super) async fn recover_node(
             with_recovery(restarted, mechanism, reason).await
         }
         crate::domain::recovery::RecoveryMechanism::Reattach => {
-            // The optimal path: re-attach the SAME session in place, without
-            // re-driving the run. Re-open a parked/terminal Run first, or the
-            // resurrection `NodeStarted` append is refused.
+            // The optimal path: re-attach the session in place, without
+            // re-driving the run (as a new Tentative after a Runner loss). Re-open
+            // a parked/terminal Run first, or the `NodeStarted` append is refused.
             let run_state = match crate::application::reopen::embed_reopen_for_targeted_command(
                 &state, &run_id, run_state,
             )
@@ -380,8 +380,6 @@ pub(super) async fn recover_node(
                 }
             };
             let repo_root = effective_repo_root(&state, &run_state);
-            let session_name =
-                pdo_session::domain::names::node_session_name(&run_id, &node_id, iter);
             let outcome = crate::application::node::reattach::reattach_node_session(
                 &state,
                 &events,
@@ -390,8 +388,9 @@ pub(super) async fn recover_node(
                 &run_id,
                 &node_id,
                 iter,
-                &session_name,
+                &pdo_session::domain::names::node_session_name(&run_id, &node_id, iter),
                 first_message,
+                crate::application::node::reattach::Reentry::after_runner_loss(lost_runner),
             )
             .await;
             recover_response(mechanism, &run_id, &node_id, iter, outcome)

@@ -590,6 +590,43 @@ edges:
     }
 
     #[test]
+    fn a_when_clause_written_as_a_string_is_told_it_never_fires() {
+        let yaml = with_start_end(
+            r#"
+name: string-guard
+nodes:
+  - id: ab000001
+    name: worker
+    type: agent
+    isolated_worktree: false
+    outputs:
+      - name: out
+edges:
+  - source: { node: ab000001, port: out }
+    target: { node: end, port: result }
+    when: "iter >= max"
+  - source: { node: ab000001, port: out }
+    target: { node: end, port: result }
+    when: { iter: { gte: 2 } }
+"#,
+        );
+        let result = parse_pipeline(&yaml).unwrap();
+        let told: Vec<&str> = result
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains("never fires"))
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(told.len(), 1, "{:?}", result.diagnostics);
+        assert!(
+            told[0].contains("ab000001") && told[0].contains("iter >= max"),
+            "names the edge and its clause: {}",
+            told[0]
+        );
+        assert!(told[0].contains("{ iter: { gte: $max } }"), "{}", told[0]);
+    }
+
+    #[test]
     fn dangling_edge_references_names_the_edge_and_the_port() {
         // A source-port typo is a dangling reference; the message names both the
         // edge and the missing port so a launch refusal is actionable.

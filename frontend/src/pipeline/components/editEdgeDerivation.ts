@@ -172,6 +172,18 @@ function conditionLabel(e: EditorPipelineDef["edges"][number]): string | undefin
   return undefined;
 }
 
+/**
+ * A `when:` that is not the grammar's map (`when: "iter >= max"`) never fires:
+ * the daemon warns about it (`when_clauses_never_firing`, the rule's owner),
+ * and its pill carries the warning too. An empty one draws no pill and an
+ * `else` edge's pill reads `else`, so neither is marked here.
+ */
+export function whenNeverFires(when: unknown): boolean {
+  if (when == null) return false;
+  if (typeof when === "string") return when.trim() !== "";
+  return typeof when !== "object" || Array.isArray(when);
+}
+
 export function deriveEditEdges(pipeline: EditorPipelineDef): Edge<EditEdgeData>[] {
   const endNodeId = pipeline.nodes.find((n) => n.type === "end")?.id;
 
@@ -269,6 +281,7 @@ export function deriveEditEdges(pipeline: EditorPipelineDef): Edge<EditEdgeData>
         isConditional,
         isElse,
         label,
+        whenNeverFires: !isElse && whenNeverFires(e.when),
         strokeColor,
         dashed: isDashed,
         ports,

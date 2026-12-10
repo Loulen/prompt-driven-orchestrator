@@ -4016,6 +4016,28 @@ mod tests {
     }
 
     #[test]
+    fn node_invalidated_remembers_the_reset_node_only() {
+        let events = vec![
+            make_event_with_payload(
+                EventKind::RunStarted,
+                None,
+                serde_json::json!({ "pipeline_name": "invalidate-test" }),
+            ),
+            make_event(EventKind::NodeStarted, Some("worker"), Some(1)),
+            make_event(EventKind::NodeCompleted, Some("worker"), Some(1)),
+            make_event(EventKind::NodeInvalidated, Some("worker"), None),
+            // Never run: its invalidation resets nothing.
+            make_event(EventKind::NodeInvalidated, Some("fixer"), None),
+        ];
+
+        let state = project(&events).unwrap();
+        assert!(state.invalidated.contains("worker"));
+        assert!(!state.invalidated.contains("fixer"));
+        let wire = serde_json::to_value(&state).unwrap();
+        assert!(wire.get("invalidated").is_none(), "never on the wire");
+    }
+
+    #[test]
     fn node_invalidated_allows_re_start() {
         let events = vec![
             make_event_with_payload(

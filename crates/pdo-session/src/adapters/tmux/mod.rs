@@ -87,14 +87,30 @@ impl Tmux for TmuxCli {
         script: &str,
         what: Option<&str>,
     ) -> anyhow::Result<()> {
+        self.new_session_with_env(name, working_dir, script, what, &[])
+    }
+
+    fn new_session_with_env(
+        &self,
+        name: &str,
+        working_dir: &Path,
+        script: &str,
+        what: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
         lifecycle::new_session(
             &self.socket,
             name,
             working_dir,
             script,
             what,
+            env,
             self.dead_pane_grace,
         )
+    }
+
+    fn session_env(&self, name: &str, var: &str) -> Option<String> {
+        lifecycle::session_env(&self.socket, name, var)
     }
 
     fn kill(&self, name: &str) {

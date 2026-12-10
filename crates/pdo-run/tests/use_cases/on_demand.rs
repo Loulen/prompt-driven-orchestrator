@@ -57,7 +57,7 @@ edges:
     target: { node: review, port: work }
   - source: { node: worker, port: out }
     target: { node: branch, port: work }
-    when: "iter >= 5"
+    when: { iter: { gte: 5 } }
   - source: { node: worker, port: out }
     target: { node: end, port: result }
   - source: { node: branch, port: out }
@@ -200,7 +200,7 @@ edges:
     target: { node: worker, port: task }
   - source: { node: worker, port: out }
     target: { node: gated, port: work }
-    when: "iter >= 5"
+    when: { iter: { gte: 5 } }
   - source: { node: worker, port: out }
     target: { node: end, port: result }
 "#;

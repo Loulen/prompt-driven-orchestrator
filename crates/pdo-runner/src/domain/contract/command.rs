@@ -7,7 +7,7 @@ use pdo_harness::probes::TurnEndArming;
 use pdo_harness::registry::HarnessDescriptor;
 use serde::{Deserialize, Serialize};
 
-use super::AttemptKey;
+use super::{AttemptKey, Iterations};
 
 /// One Tentative to launch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +52,11 @@ pub struct NodeCommand {
     /// before its tail.
     #[serde(default)]
     pub session_env: Vec<(String, String)>,
+    /// How the node's iterations follow one another: which live sessions of
+    /// the node this Tentative's launch stops (ADR-0050 §2). Absent, side by
+    /// side: only earlier attempts of its own iteration.
+    #[serde(default)]
+    pub iterations: Iterations,
 }
 
 /// What runs in a node's session.
@@ -107,8 +112,10 @@ impl NodeTail {
 }
 
 /// The resume of a Tentative's session: the same harness re-entered on its
-/// pinned conversation, in the same working directory. A resume keeps the
-/// attempt.
+/// pinned conversation, in the same working directory. `key` names the
+/// Tentative it runs: the one it resumes, or the next one for a node resumed
+/// after the loss of its Runner (ADR-0050 §2); the sessions of the earlier
+/// attempts of its iteration are stopped first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResumeCommand {
     pub key: AttemptKey,
@@ -167,6 +174,7 @@ mod tests {
             turn_end_hook: false,
             interactive: true,
             session_env: vec![],
+            iterations: Iterations::InSequence,
         }
     }
 

@@ -10,10 +10,12 @@ use tracing::info;
 use crate::application::ports::Tmux;
 use crate::domain::launch::LIBASSIST_HOOK_SETTINGS_JSON;
 use crate::domain::launch::{
-    build_cache_env, build_resume_script_with, build_tmux_script, build_tmux_script_with,
-    SandboxWrap, SessionTail, RUSTC_WRAPPER, SCCACHE,
+    build_resume_script_with, build_tmux_script, build_tmux_script_with, SandboxWrap, SessionTail,
 };
+
+mod session_env;
 use crate::domain::libassist::LIBASSIST_ENV_ID;
+use session_env::{new_attempt_session, node_env};
 
 /// Spawn a detached tmux session for a NodeRun.
 ///
@@ -38,6 +40,7 @@ pub fn spawn(
     sandbox: Option<&SandboxWrap<'_>>,
     turn_end: TurnEndArming,
     extension_env: &[(String, String)],
+    attempt: Option<u32>,
 ) -> Result<()> {
     let prompt_dir = working_dir.join(".pdo").join("prompts");
     std::fs::create_dir_all(&prompt_dir)?;
@@ -85,7 +88,13 @@ pub fn spawn(
     // the pure builder — the goldens stay hermetic, the live session inherits the
     // very PATH the preflight resolved the harness on.
     let session_path = tmux.session_path();
-    let node_env = node_env(tmux, &session_path, sandbox.is_some(), extension_env);
+    let node_env = node_env(
+        tmux,
+        &session_path,
+        sandbox.is_some(),
+        extension_env,
+        attempt,
+    );
     let script = build_tmux_script_with(
         run_id,
         node_id,
@@ -99,42 +108,10 @@ pub fn spawn(
         settings_path.as_deref(),
         &node_env,
     );
-    tmux.new_session(session_name, working_dir, &script, None)?;
+    new_attempt_session(tmux, session_name, working_dir, &script, None, attempt)?;
 
     info!("Spawned tmux session: {session_name}");
     Ok(())
-}
-
-/// What a Node's session exports on top of the core's variables: the
-/// build-cache variables ([`build_cache_env`], an execution operation of the
-/// embedded Runner), then the extensions' (`extension_env`). Exported after,
-/// an extension's `RUSTC_WRAPPER` wins over the one the core would set.
-fn node_env(
-    tmux: &dyn Tmux,
-    session_path: &str,
-    sandboxed: bool,
-    extension_env: &[(String, String)],
-) -> Vec<(String, String)> {
-    let mut env = build_cache_env(
-        sandboxed,
-        tmux.inherits_var(RUSTC_WRAPPER),
-        sccache_on(session_path),
-    );
-    env.extend_from_slice(extension_env);
-    env
-}
-
-/// Whether sccache is on the `PATH` the session runs with: `session_path`, or
-/// when it is empty (the session then keeps the one tmux hands it) the
-/// daemon's own.
-fn sccache_on(session_path: &str) -> bool {
-    let inherited = std::env::var("PATH").unwrap_or_default();
-    let path = if session_path.is_empty() {
-        inherited.as_str()
-    } else {
-        session_path
-    };
-    !path.is_empty() && pdo_harness::adapters::binary_path::path_contains_binary(path, SCCACHE)
 }
 
 /// Write the `{settings}` file `harness` takes for `(node, iter)` beside its
@@ -298,6 +275,7 @@ pub fn resume(
     sandbox: Option<&SandboxWrap<'_>>,
     turn_end: TurnEndArming,
     extension_env: &[(String, String)],
+    attempt: Option<u32>,
     first_message: Option<&str>,
 ) -> Result<()> {
     // ADR-0133: what the resumed agent reads first (why it resumes on another
@@ -335,7 +313,13 @@ pub fn resume(
     // interactive PATH the preflight resolves on, so a resurrected node does not hit
     // the `command not found` a bare service PATH would produce.
     let session_path = tmux.session_path();
-    let node_env = node_env(tmux, &session_path, sandbox.is_some(), extension_env);
+    let node_env = node_env(
+        tmux,
+        &session_path,
+        sandbox.is_some(),
+        extension_env,
+        attempt,
+    );
     let script = build_resume_script_with(
         run_id,
         node_id,
@@ -351,7 +335,14 @@ pub fn resume(
         &node_env,
         first_message.as_deref(),
     );
-    tmux.new_session(session_name, working_dir, &script, Some("resume"))?;
+    new_attempt_session(
+        tmux,
+        session_name,
+        working_dir,
+        &script,
+        Some("resume"),
+        attempt,
+    )?;
 
     info!("Resumed tmux session: {session_name}");
     Ok(())
@@ -360,6 +351,7 @@ pub fn resume(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::launch::ATTEMPT_ENV;
     use std::collections::HashSet;
     use std::sync::Mutex;
 
@@ -371,6 +363,8 @@ mod tests {
     #[derive(Default)]
     struct Recorder {
         created: Mutex<Vec<(String, String)>>,
+        /// The environment each creation posed (`new-session -e`).
+        posed: Mutex<Vec<Vec<(String, String)>>>,
         path: Option<String>,
         inherited: HashSet<String>,
     }
@@ -397,6 +391,24 @@ mod tests {
                 .unwrap()
                 .push((name.to_string(), script.to_string()));
             Ok(())
+        }
+        fn new_session_with_env(
+            &self,
+            name: &str,
+            working_dir: &Path,
+            script: &str,
+            what: Option<&str>,
+            env: &[(&str, &str)],
+        ) -> anyhow::Result<()> {
+            self.posed.lock().unwrap().push(
+                env.iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+            );
+            self.new_session(name, working_dir, script, what)
+        }
+        fn session_env(&self, _name: &str, _var: &str) -> Option<String> {
+            None
         }
         fn kill(&self, _name: &str) {}
         fn session_exists(&self, _name: &str) -> bool {
@@ -472,11 +484,67 @@ mod tests {
             sandbox,
             TurnEndArming::default(),
             &[],
+            None,
         )
         .unwrap();
         let script = tmux.created.lock().unwrap()[0].1.clone();
         assert!(script.contains("export PDO_OUTPUT_OUT="), "{script}");
         script
+    }
+
+    /// Spawn a script node of Tentative `attempt`, with `extension_env`.
+    fn spawn_attempt(
+        tmux: &Recorder,
+        attempt: Option<u32>,
+        extension_env: &[(String, String)],
+    ) -> String {
+        let wd = tempfile::tempdir().unwrap();
+        spawn(
+            tmux,
+            &node_session_name("run-at", "s", 2),
+            "true",
+            wd.path(),
+            "run-at",
+            "s",
+            2,
+            6172,
+            None,
+            SessionTail::Script {
+                timeout_secs: 60,
+                env: &[],
+            },
+            None,
+            false,
+            extension_env,
+            attempt,
+        )
+        .unwrap();
+        tmux.created.lock().unwrap().last().unwrap().1.clone()
+    }
+
+    #[test]
+    fn a_tentative_session_carries_its_attempt_from_its_creation_and_exports_it() {
+        let tmux = Recorder::default();
+        // An extension's variable of that name never replaces the core's.
+        let extension = vec![(ATTEMPT_ENV.to_string(), "99".to_string())];
+
+        let script = spawn_attempt(&tmux, Some(3), &extension);
+
+        assert_eq!(
+            tmux.posed.lock().unwrap().as_slice(),
+            &[vec![(ATTEMPT_ENV.to_string(), "3".to_string())]],
+            "posed by the creation itself"
+        );
+        assert!(script.contains("export PDO_ATTEMPT='3'"), "{script}");
+        assert!(!script.contains("99"), "{script}");
+    }
+
+    #[test]
+    fn a_session_of_no_tentative_carries_no_attempt() {
+        let tmux = Recorder::default();
+        let script = spawn_attempt(&tmux, None, &[]);
+        assert!(tmux.posed.lock().unwrap().is_empty());
+        assert!(!script.contains(ATTEMPT_ENV), "{script}");
     }
 
     #[test]
@@ -714,6 +782,7 @@ mod tests {
             None,
             turn_end,
             &[],
+            None,
         )
         .unwrap();
         assert_eq!(tmux.created.lock().unwrap()[0].0, session);
@@ -751,6 +820,7 @@ mod tests {
                 interactive: false,
             },
             &[],
+            None,
         )
         .unwrap();
         let path = wd.path().join(".pdo/prompts/n-iter-1.settings.json");
@@ -812,6 +882,7 @@ mod tests {
             TurnEndArming::default(),
             &[],
             None,
+            None,
         )
         .unwrap();
         let body =
@@ -841,6 +912,7 @@ mod tests {
             None,
             false,
             &[],
+            None,
             Some("your machine was lost"),
         )
         .unwrap();

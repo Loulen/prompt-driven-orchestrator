@@ -4,8 +4,9 @@ use pdo_skill::application::Upload;
 use pdo_skill::domain::error::SkillError;
 use pdo_skill::domain::seed::{
     SeedOutcome, COMPONENTS_SKILL_ID, COMPONENTS_SKILL_MD, INTERACTIVE_SKILL_ID,
-    INTERACTIVE_SKILL_MD, SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME, SEEDED_SKILL_ID, SEEDED_SKILL_MD,
-    STARTER_PIPELINES_SKILL_ID, STARTER_PIPELINES_SKILL_MD, STARTER_TEMPLATES,
+    INTERACTIVE_SKILL_MD, PIPELINE_DOCTOR_FILES, PIPELINE_DOCTOR_SKILL_ID,
+    PIPELINE_DOCTOR_SKILL_MD, SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME, SEEDED_SKILL_ID,
+    SEEDED_SKILL_MD, STARTER_PIPELINES_SKILL_ID, STARTER_PIPELINES_SKILL_MD, STARTER_TEMPLATES,
 };
 
 use crate::fakes::{fixture, op, skill_md, Fixture};
@@ -49,6 +50,7 @@ async fn the_seed_carries_a_list_both_toggle_skills_land_in_the_pdo_folder() {
             (INTERACTIVE_SKILL_ID, SeedOutcome::Created),
             (COMPONENTS_SKILL_ID, SeedOutcome::Created),
             (STARTER_PIPELINES_SKILL_ID, SeedOutcome::Created),
+            (PIPELINE_DOCTOR_SKILL_ID, SeedOutcome::Created),
         ]
     );
     let components = f.index.one(COMPONENTS_SKILL_ID).unwrap();
@@ -302,4 +304,31 @@ async fn a_version_bump_of_the_starter_skill_rewrites_its_templates() {
             "{path}"
         );
     }
+}
+
+#[tokio::test]
+async fn pipeline_doctor_lands_locked_with_its_references() {
+    let f = fixture();
+    f.skills.seed().await.unwrap();
+    let doctor = f.index.one(PIPELINE_DOCTOR_SKILL_ID).unwrap();
+    assert_eq!(doctor.name, "pipeline-doctor");
+    assert_eq!(doctor.folder_id.as_deref(), Some(SEEDED_FOLDER_ID));
+    assert!(doctor.locked);
+    assert_eq!(
+        f.content
+            .text(PIPELINE_DOCTOR_SKILL_ID, "SKILL.md")
+            .unwrap(),
+        PIPELINE_DOCTOR_SKILL_MD
+    );
+    assert!(!PIPELINE_DOCTOR_FILES.is_empty());
+    for (path, content) in PIPELINE_DOCTOR_FILES {
+        assert!(path.starts_with("references/"), "{path}");
+        assert_eq!(
+            f.content.text(PIPELINE_DOCTOR_SKILL_ID, path).as_deref(),
+            Some(*content),
+            "{path}"
+        );
+    }
+    let again = f.skills.seed().await.unwrap();
+    assert!(again.contains(&(PIPELINE_DOCTOR_SKILL_ID, SeedOutcome::Unchanged)));
 }

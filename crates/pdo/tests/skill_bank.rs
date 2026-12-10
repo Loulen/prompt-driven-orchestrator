@@ -91,7 +91,8 @@ async fn fp_step_1_a_fresh_instance_has_only_the_seeded_skill() {
             "pdo-components",
             "pdo-interactive",
             "pdo-orchestrate",
-            "pdo-starter-pipelines"
+            "pdo-starter-pipelines",
+            "pipeline-doctor"
         ]
     );
     assert!(skills.iter().all(|s| s["locked"] == true), "{bank}");

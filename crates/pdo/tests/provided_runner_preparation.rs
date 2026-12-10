@@ -141,7 +141,8 @@ async fn a_run_whose_clone_lasts_ten_seconds_is_answered_at_once_then_starts_onc
 
     let (status, body, took) = post_run(&f.daemon).await;
     assert_eq!(status, 201, "{body}");
-    assert!(took < Duration::from_secs(1), "answered in {took:?}");
+    // Long before the clone ends; a second was too short on a loaded machine.
+    assert!(took < Duration::from_secs(3), "answered in {took:?}");
     assert_eq!(body["preparation"]["runner"], RUNNER, "{body}");
     assert_eq!(body["preparation"]["phase"], "cloning", "{body}");
     let run_id = body["run_id"].as_str().unwrap().to_string();

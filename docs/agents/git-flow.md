@@ -32,6 +32,25 @@ this file and the skill disagree, **this file wins**; the skill describes the fu
   A ticket merges into its `integration/*` on a green `make gate`, a green FP and no blocking
   finding. The E2E (`make e2e`) runs once per story, before `integration/*` -> `main`. HP is on
   request only.
+- **A test that fails in a gate outside the diff and passes alone** is not ignored, nor rerun
+  until green: `make stress FILTER='test(/<name>/)' RUNS=3` runs it on a loaded CPU and says in
+  how many runs it failed (whole output in `target/stress/`). A test that fails there has a cause
+  to fix, usually a wait counted from the wrong moment or a test that blocks its daemon. Two rules
+  keep them away:
+  - **A test never sleeps its thread while its daemon works.** `TestDaemon` runs on the test's
+    tokio runtime, single-threaded by default: `std::thread::sleep` freezes it.
+    `tokio::time::sleep(..).await` instead; a sleep that never runs on that runtime (a sync
+    `#[test]`, a thread of its own, the setup or the teardown), or blocks it on purpose, says so
+    with `// blocking: <why>`. `make fast` checks it in `crates/pdo/tests/`
+    (`crates/tidy/tests/test_runtime.rs`); other blocking waits (a channel's `recv`,
+    `Child::wait`) and the tests of the other crates are review's.
+  - **A wait is counted from the event it is about**: « within seconds » of the dialog on screen
+    (the agent of the test says when it shows it), not of the Run's creation, which includes a
+    Runner's start, its clone and the session's launch; « at once » of the stop signal, not of
+    the process' start.
+  - **A session's script says nothing after `pdo complete`**: the daemon stops the session of a
+    completed node as soon as it applies the completion. What must survive it runs out of the
+    session (`setsid`), its output in a file.
 - **A merge closes no Tâche by itself** (tickets live in `pm`, Backlog `CORE`, no `Closes #N`):
   the node that validates a ticket sets it to `Done` once its merge is **on the remote**; the story
   goes to `Done` at the `integration/*` → `main` merge. Branches are named after the story's ID

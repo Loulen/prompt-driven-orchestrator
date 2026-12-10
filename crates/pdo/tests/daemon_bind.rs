@@ -53,6 +53,7 @@ fn daemon_bind_uses_the_environment_and_the_flag_takes_precedence() {
         while std::time::Instant::now() < deadline
             && !output.lock().is_ok_and(|text| text.contains(&expected))
         {
+            // blocking: a sync #[test], no daemon in its process
             std::thread::sleep(Duration::from_millis(100));
         }
 

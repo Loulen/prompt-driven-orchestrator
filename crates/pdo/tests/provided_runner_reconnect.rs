@@ -56,7 +56,7 @@ async fn a_runner_presumed_lost_that_links_again_gets_its_node_back_on_the_same_
     let f = fixture(|setup| setup.relink_signals = true).await;
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "w", "running").await;
-    let first = pid_of(&f, "1.1");
+    let first = pid_of(&f, "1.1").await;
     let started_at = run_state(&f.daemon, &run_id).await["nodes"]["w"]["started_at"].clone();
 
     // Lost, then linked again at once: the provider signals it.
@@ -105,14 +105,14 @@ async fn a_runner_back_after_its_node_was_relaunched_on_another_has_its_session_
     let f = fixture(|setup| setup.relaunch_to = Some(RUNNER_B.to_string())).await;
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "w", "running").await;
-    let first = pid_of(&f, "1.1");
+    let first = pid_of(&f, "1.1").await;
     presume_lost(&f, &run_id).await;
 
     // During the loss, Relaunch restarts the node on B: no conversation in
     // the daemon's mirror, the same iteration as a new Tentative (CORE-528).
     let body = post(&f, &format!("/runs/{run_id}/nodes/w/retry"), json!({})).await;
     assert_eq!(body["iter"], 1, "{body}");
-    let second = pid_of(&f, "1.2");
+    let second = pid_of(&f, "1.2").await;
     let run = run_state(&f.daemon, &run_id).await;
     assert_eq!(run["runner"], RUNNER_B, "{run:#}");
     assert!(runs(first), "A lives on, its session with it");
@@ -134,7 +134,7 @@ async fn a_runner_that_declares_nothing_when_it_comes_back_changes_nothing() {
     let f = fixture(|setup| setup.declares_nothing = true).await;
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "w", "running").await;
-    let first = pid_of(&f, "1.1");
+    let first = pid_of(&f, "1.1").await;
     presume_lost(&f, &run_id).await;
 
     f.control.runners.place_freed();

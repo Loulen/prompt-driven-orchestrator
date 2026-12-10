@@ -50,7 +50,7 @@ sequential `/tdd → /code-review → /agentic-tests` run otherwise.
 
 Simplified vanilla git flow, relaxed for a solo repo: **`docs/agents/git-flow.md` overrides the
 skill** (no `develop`, `integration/*` → `main`, ticket gate = `make gate`; `make fast` and
-`make scoped` while you work).
+`make scoped` while you work; `make stress` for a test that fails only under load).
 
 ## Agent skills
 

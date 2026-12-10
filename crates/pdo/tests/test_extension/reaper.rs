@@ -102,6 +102,7 @@ pub fn stop_orphans() {
         for pid in left {
             kill(pid);
         }
+        // blocking: the setup or the teardown, before or after the daemon works
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -167,6 +168,7 @@ pub fn kill_under(dir: &Path) {
         for pid in left {
             kill(pid);
         }
+        // blocking: the setup or the teardown, before or after the daemon works
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -266,6 +268,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !orphans().contains(&orphan.id()) {
             assert!(Instant::now() < deadline, "the orphan is never seen");
+            // blocking: a sync #[test]
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!orphans().contains(&owned.id()));

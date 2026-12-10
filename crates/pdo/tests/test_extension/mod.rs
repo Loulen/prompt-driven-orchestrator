@@ -815,7 +815,7 @@ impl Extension for TestExtension {
         let behaviour = *self.control.on_event.lock().unwrap();
         match behaviour {
             OnEvent::Record => {}
-            OnEvent::Sleep(duration) => std::thread::sleep(duration),
+            OnEvent::Sleep(duration) => std::thread::sleep(duration), // blocking: slow on purpose, as a hook that hangs
             OnEvent::Panic => panic!("the test extension panics in on_event"),
         }
         self.control.record(event);

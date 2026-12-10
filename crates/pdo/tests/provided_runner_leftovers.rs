@@ -112,6 +112,7 @@ fn a_provided_runner_test_that_panics_leaves_no_process_nor_socket() {
             "processes left under {}: {left:?}",
             root.display()
         );
+        // blocking: a sync #[test], its daemon's runtime already gone
         std::thread::sleep(Duration::from_millis(100));
     }
     for socket in sockets {

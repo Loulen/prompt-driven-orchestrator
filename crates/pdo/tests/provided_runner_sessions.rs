@@ -85,12 +85,9 @@ async fn a_completion_asked_while_the_link_is_cut_is_applied_once_after() {
     f.control.runners.cut(RUNNER, true);
     std::fs::write(clone.join("GO"), "").unwrap();
     // The agent is told « accepted, applied when the link is back ».
-    let code = clone.join("complete.code");
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    while !code.exists() && std::time::Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert_eq!(std::fs::read_to_string(&code).unwrap().trim(), "0");
+    // Read once written: the file exists, empty, before `echo` writes it.
+    let code = crate::provided_runner_tentative::wait_file(&clone.join("complete.code")).await;
+    assert_eq!(code, "0");
     assert_eq!(
         run_state(&f.daemon, &run_id).await["nodes"]["w"]["status"],
         "running"

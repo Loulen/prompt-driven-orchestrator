@@ -91,7 +91,7 @@ async fn a_sweep_while_the_session_launches_does_not_interrupt_the_node() {
     // Swept again and again while the Runner creates the session.
     let swept = until_launching(&f, &run_id, true).await;
     assert!(swept >= 3, "only {swept} sweeps while the session launched");
-    let pid = pid_of(&f, "1.1");
+    let pid = pid_of(&f, "1.1").await;
     f.daemon.run_stale_detection_tick().await;
     let run = wait_node(&f.daemon, &run_id, "w", "running").await;
     assert_eq!(
@@ -237,7 +237,7 @@ async fn a_restart_while_the_session_launches_leaves_only_the_new_tentative() {
         json!({ "kind": "restart_node", "node_id": "w", "iter": 1 }),
     )
     .await;
-    let second = pid_of(&f, "1.2");
+    let second = pid_of(&f, "1.2").await;
     if let Ok(first) = std::fs::read_to_string(tentatives(&f).join("1.1.pid")) {
         until_stopped(first.trim().parse().unwrap(), "the replaced Tentative").await;
     }
@@ -251,7 +251,7 @@ async fn a_session_death_on_the_runner_says_the_memory_swap_and_tmux_of_its_mach
     let f = agent_fixture(TAIL).await;
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "w", "running").await;
-    let pid = pid_of(&f, "1.1");
+    let pid = pid_of(&f, "1.1").await;
     // Its process killed: the session dies on the Runner.
     let _ = std::process::Command::new("kill")
         .args(["-9", &pid.to_string()])

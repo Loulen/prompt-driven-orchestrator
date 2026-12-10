@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.129.0
 
 - On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its
   own, and `pdo-components`) in its sub-worktree on the Runner instead of being refused with

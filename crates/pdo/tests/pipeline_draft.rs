@@ -29,14 +29,14 @@ const UPDATE: u8 = 2;
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// A browser's side of the draft: its socket and its copy.
-struct Client {
+pub(crate) struct Client {
     socket: Socket,
-    doc: Box<dyn DraftDocument>,
+    pub(crate) doc: Box<dyn DraftDocument>,
     welcome: Value,
 }
 
 impl Client {
-    async fn join(daemon: &TestDaemon, pipeline: &str, actor: Option<&str>) -> Self {
+    pub(crate) async fn join(daemon: &TestDaemon, pipeline: &str, actor: Option<&str>) -> Self {
         let mut request = format!("ws://{}/pipelines/{pipeline}/draft", daemon.addr)
             .into_client_request()
             .unwrap();
@@ -72,7 +72,7 @@ impl Client {
     }
 
     /// Change the copy and send the change.
-    async fn edit(&mut self, edit: impl FnOnce(&mut DraftContent)) {
+    pub(crate) async fn edit(&mut self, edit: impl FnOnce(&mut DraftContent)) {
         let before = self.doc.content();
         let mut after = before.clone();
         edit(&mut after);
@@ -89,7 +89,7 @@ impl Client {
     }
 
     /// The next text message of type `kind`, skipping the others.
-    async fn text_of(&mut self, kind: &str) -> Value {
+    pub(crate) async fn text_of(&mut self, kind: &str) -> Value {
         loop {
             if let Message::Text(body) = self.next().await {
                 let message: Value = serde_json::from_str(&body).unwrap();
@@ -112,13 +112,13 @@ impl Client {
     }
 
     /// Apply the next update from another participant.
-    async fn hear_update(&mut self) {
+    pub(crate) async fn hear_update(&mut self) {
         let update = self.binary_of(UPDATE).await;
         self.doc.apply_update(&update).unwrap();
     }
 
     /// The participants, once their count is `count`.
-    async fn participants(&mut self, count: usize) -> Vec<Value> {
+    pub(crate) async fn participants(&mut self, count: usize) -> Vec<Value> {
         loop {
             let message = self.text_of("participants").await;
             let participants = message["participants"].as_array().unwrap().clone();
@@ -145,7 +145,7 @@ fn pipeline_path(daemon: &TestDaemon) -> std::path::PathBuf {
         .join("draft-target.yaml")
 }
 
-fn worker(content: &DraftContent) -> &Value {
+pub(crate) fn worker(content: &DraftContent) -> &Value {
     content.pipeline["nodes"]
         .as_array()
         .unwrap()
@@ -154,7 +154,7 @@ fn worker(content: &DraftContent) -> &Value {
         .unwrap()
 }
 
-fn worker_index(content: &DraftContent) -> usize {
+pub(crate) fn worker_index(content: &DraftContent) -> usize {
     content.pipeline["nodes"]
         .as_array()
         .unwrap()

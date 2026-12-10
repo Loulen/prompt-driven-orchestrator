@@ -215,6 +215,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - On a provided Runner, after a Retry of a node whose Runner was presumed lost, the terminal of the
   previous iteration stays readable: when the Runner comes back and the daemon stops that earlier
   session, it freezes its pane first, as a reap does.
+## Unreleased
+
+- `pdo pipeline draft show <id>` prints a pipeline's shared draft, the one the editor and every
+  open canvas show, unsaved changes included, with its nodes' prompts; `pdo pipeline draft save
+  <id> <file>` writes it live on every open canvas, signed by the calling Actor, without recording a
+  version. A YAML that does not parse is refused with its reason, the draft unchanged.
 
 ## 2.129.0
 

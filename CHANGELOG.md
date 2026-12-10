@@ -52,7 +52,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   there of an earlier Tentative (the node was relaunched elsewhere or on that Runner meanwhile),
   of a node or Run that ended, is stopped, only if it still runs that Tentative. A node
   interrupted for another cause stays interrupted; one the session cap leaves no room for too.
-- Runner contract, revision 4: at the opening of a link, `pdo runner` declares its live node
+- Runner contract, revision 5: at the opening of a link, `pdo runner` declares its live node
   sessions with their Tentative (`sessions` in its answer to the opening, each `{session, run_id,
   node_id, iter, attempt}`, `attempt` absent for a session that carries none). A compatible
   addition: a Runner of an earlier revision declares nothing, and nothing happens.
@@ -68,6 +68,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - A Retry, a Restart or a Relaunch of a bounded loop's member after its first lap no longer
   hangs the Run: the next member, reset by the retry, runs that same lap again instead of lap 1,
   and the loop goes on to its exit.
+
 ## 2.126.2
 
 - Provided Runners: a node relaunched on another Runner after the loss of its own finds the outputs

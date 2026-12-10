@@ -14,6 +14,19 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- A Run no longer leaves processes running behind it. When a Run ends, its Runner stops its node
+  sessions and every process whose working directory is in its workspace (a server or watcher an
+  agent started detached), its Pipeline Manager aside; when it is archived, everything, then the
+  workspace goes. `SIGTERM`, then `SIGKILL` ten seconds later. The embedded Runner does it on the
+  daemon's machine; a provided Runner does it itself, told at each opening of its link and at each
+  end or archive the Runs it is still entrusted (runner contract revision 6, `EntrustedRuns`), so
+  what it missed while it was down, or what a previous process of it left, goes too. Update `pdo
+  runner` with the daemon: an older one is never told and keeps what it kept. A `pdo runner` that
+  stops ends every session and process left in its workspaces. The `Tmux` port gains
+  `pane_pids` and `server_pid` (default: none).
+
 ## 2.129.0
 
 - On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its

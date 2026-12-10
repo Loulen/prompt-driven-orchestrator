@@ -3,6 +3,17 @@
 
 use serde::{Deserialize, Serialize};
 
+/// What a Commande de nœud says in place of the daemon's URL: the Runner
+/// writes its own relay of the daemon's API there.
+pub const DAEMON_URL: &str = "@@PDO_RUNNER_DAEMON_URL@@";
+
+/// `text` with the daemon's own URL (`http://localhost:<port>`,
+/// `http://127.0.0.1:<port>`) written as [`DAEMON_URL`].
+pub fn mark_daemon_url(text: &str, daemon_port: u16) -> String {
+    text.replace(&format!("http://localhost:{daemon_port}"), DAEMON_URL)
+        .replace(&format!("http://127.0.0.1:{daemon_port}"), DAEMON_URL)
+}
+
 /// Bytes as base64 on the wire: a JSON array of numbers is four times larger.
 pub mod b64 {
     use base64::Engine;

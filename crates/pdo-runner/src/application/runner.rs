@@ -4,6 +4,7 @@ use crate::domain::contract::{
     AttemptKey, EventSeq, Hello, LiveAttempt, NodeCommand, ProtocolMismatch, ResumeCommand,
     Sequenced, Welcome,
 };
+use crate::domain::end_of_run::RunTidy;
 
 use super::reads::Reads;
 use super::sandboxes::Sandboxes;
@@ -93,6 +94,14 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
 
     /// Forget a Run (archived or forgotten): its Tentatives never come back.
     fn forget_run(&self, run_id: &str);
+
+    /// The *Ménage de fin de Run* of `run_id` (ADR-0136), whose run
+    /// directory on the daemon's disk is `run_dir`: what the Runner stops of
+    /// a Run that ended ([`RunTidy::Ended`]) or is archived
+    /// ([`RunTidy::Gone`]). Blocking: a process has
+    /// [`TERM_GRACE`](crate::domain::end_of_run::TERM_GRACE) to end on
+    /// `SIGTERM`. Nothing by default.
+    fn end_of_run(&self, _run_id: &str, _run_dir: &std::path::Path, _tidy: RunTidy) {}
 
     /// The events not yet acknowledged, for a test or a diagnostic.
     fn unacknowledged(&self) -> Vec<Sequenced>;

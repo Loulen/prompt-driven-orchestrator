@@ -187,6 +187,10 @@ impl ProvidedRunner for RemoteRunner {
         self.link().map(|_| ())
     }
 
+    fn tell_entrusted(&self, runs: &[crate::domain::end_of_run::EntrustedRun]) {
+        self.send_entrusted(runs);
+    }
+
     fn stop_declared(&self, session: &DeclaredSession) -> bool {
         self.remote_tmux()
             .stop_declared(&session.session, session.attempt)

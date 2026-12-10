@@ -142,6 +142,10 @@ mod provided_runner_tentative;
 // earlier Tentatives are stopped (CORE-502).
 #[path = "provided_runner_reconnect.rs"]
 mod provided_runner_reconnect;
+// What a Run leaves on its Runner stops at its end and its archive
+// (ADR-0136, the Ménage de fin de Run).
+#[path = "provided_runner_end_of_run.rs"]
+mod provided_runner_end_of_run;
 
 // The transcript of a node there, read while it runs (CORE-439).
 #[path = "provided_runner_transcript.rs"]

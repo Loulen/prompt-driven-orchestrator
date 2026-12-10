@@ -192,6 +192,11 @@ impl Runs {
             .map(|node| (node.node_id.clone(), node.iter))
             .collect();
         self.stop_sessions(&run_state, &stopped).await;
+        // Its workspace stays on the Runner it left, for a Reprise there
+        // (ADR-0136: that Runner keeps it).
+        if let Some(runner) = &runner {
+            self.runners().set_aside_from(run_id, runner);
+        }
         // Its place given back: its provider told, the waiting Runs asked.
         let (runners, run) = (self.runners().clone(), run_id.to_string());
         if let Err(e) = tokio::task::spawn_blocking(move || runners.forget(&run)).await {

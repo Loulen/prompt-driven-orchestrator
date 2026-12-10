@@ -39,6 +39,9 @@ fn sockets_with_sessions_under(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The folder of a test, and the sockets of its tmux servers.
+type Seen = (PathBuf, Vec<PathBuf>);
+
 #[test]
 fn a_provided_runner_test_that_panics_leaves_no_process_nor_socket() {
     if !cfg!(target_os = "linux") || Command::new("tmux").arg("-V").output().is_err() {
@@ -46,7 +49,7 @@ fn a_provided_runner_test_that_panics_leaves_no_process_nor_socket() {
         return;
     }
     // What the test saw before it panicked: its folder, its server's socket.
-    let seen: Arc<Mutex<Option<(PathBuf, Vec<PathBuf>)>>> = Arc::default();
+    let seen: Arc<Mutex<Option<Seen>>> = Arc::default();
     let witness = seen.clone();
     let test = std::thread::spawn(move || {
         tokio::runtime::Builder::new_multi_thread()

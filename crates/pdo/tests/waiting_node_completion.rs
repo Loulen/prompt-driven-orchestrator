@@ -105,6 +105,29 @@ async fn wait_status(daemon: &TestDaemon, run_id: &str, want: &str) -> Value {
     panic!("solo of {run_id} never became {want}");
 }
 
+/// `pdo <command> --reason late` as the node's session would run it: its exit
+/// code and stderr.
+async fn pdo_cli(daemon: &TestDaemon, run_id: &str, command: &str) -> (Option<i32>, String) {
+    let (url, run_id, command) = (daemon.url(), run_id.to_string(), command.to_string());
+    let out = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(env!("CARGO_BIN_EXE_pdo"))
+            .args([command.as_str(), "--reason", "late"])
+            .env("PDO_RUN_ID", &run_id)
+            .env("PDO_NODE_ID", "solo")
+            .env("PDO_NODE_ITER", "1")
+            .env("PDO_DAEMON_URL", &url)
+            .env_remove("PDO_SESSION_ID")
+            .output()
+            .expect("spawn pdo")
+    })
+    .await
+    .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
 fn kill_session(daemon: &TestDaemon, run_id: &str) {
     let _ = std::process::Command::new("tmux")
         .args([
@@ -212,6 +235,23 @@ async fn a_node_waiting_before_its_first_start_is_marked_done() {
     .await;
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["error"], "node_waiting", "{body}");
+
+    // `pdo fail` and `pdo skip` from the CLI: refused with the `4` of « the
+    // runtime has ruled, do not `pdo fail` », never the `1` of a breakdown.
+    for command in ["fail", "skip"] {
+        let (code, stderr) = pdo_cli(&daemon, &run_id, command).await;
+        assert_eq!(code, Some(4), "pdo {command}: {stderr}");
+        assert!(
+            stderr.contains(&format!("pdo {command} REFUSED (node_waiting)")),
+            "pdo {command}: {stderr}"
+        );
+        assert!(stderr.contains("Do NOT run `pdo fail`"), "{stderr}");
+    }
+    let run = daemon.get_json(&format!("/runs/{run_id}")).await;
+    assert_eq!(
+        run["nodes"]["solo"]["status"], "waiting",
+        "nothing recorded"
+    );
 
     let (status, body) = post(
         &daemon,

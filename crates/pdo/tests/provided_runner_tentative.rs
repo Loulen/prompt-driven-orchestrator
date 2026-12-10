@@ -240,12 +240,18 @@ async fn a_retry_at_the_next_iteration_after_a_presumed_loss_stops_the_orphan() 
     until_stopped(first, "the session of iteration 1").await;
     assert!(runs(second));
     // Its terminal stays readable: its pane was frozen before it stopped.
+    // The Runner freezes then kills; the daemon writes the pane once its
+    // answer is back, so under load the file may land just after the stop.
     let frozen = f
         .daemon
         .repo_root()
         .join(".pdo/runs")
         .join(&run_id)
         .join("nodes/w/pane-iter-1.snapshot");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !frozen.is_file() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     assert!(frozen.is_file(), "{} frozen", frozen.display());
     on_the_same_runner(&f, &run_id).await;
     completes(&f, &run_id, "2.1", 2).await;

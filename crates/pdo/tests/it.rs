@@ -246,6 +246,11 @@ mod provided_runner_preparation;
 #[path = "provided_runner_seed.rs"]
 mod provided_runner_seed;
 
+// A test of a provided Runner leaves no process nor tmux socket behind, one
+// that panics too.
+#[path = "provided_runner_leftovers.rs"]
+mod provided_runner_leftovers;
+
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).
 #[path = "harness_dialog.rs"]

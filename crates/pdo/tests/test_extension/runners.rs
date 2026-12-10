@@ -88,7 +88,7 @@ use pdo::extension_api::{
     RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal, SetAsideRequest,
 };
 
-use super::{Refusal, TestExtension};
+use super::{reaper, Refusal, TestExtension};
 
 /// The id of the test extension's Runner.
 pub const RUNNER: &str = "test-runner";
@@ -265,6 +265,10 @@ pub struct Runners {
     lifted: Arc<Mutex<Vec<RunnerId>>>,
     held: Arc<Mutex<Vec<RunnerId>>>,
     opened: Arc<Mutex<Vec<RunnerId>>>,
+    /// The tmux sockets of the Runners this provider started (`pdo-<port>`,
+    /// their agent API relay's port): a server that exits once its last
+    /// session is reaped leaves its socket, and nothing else names it ours.
+    sockets: Arc<Mutex<Vec<String>>>,
 }
 
 impl Runners {
@@ -283,7 +287,12 @@ impl Runners {
 
     /// Assign every Run to [`RUNNER`], started as `setup` says. Its git
     /// clones as [`Runners::clone_as`] says (CORE-441).
+    ///
+    /// Stops first what the Runners of a test killed outright left
+    /// ([`reaper::stop_orphans`]), and the dead sockets of PDO's tmux servers.
     pub fn enable(&self, mut setup: RunnerSetup) {
+        reaper::stop_orphans();
+        remove_dead_sockets(&user_tmux_tmpdir());
         install_clone_control(&mut setup);
         *self.setup.lock().unwrap() = Some(setup);
     }
@@ -532,18 +541,160 @@ impl Runners {
             .ok()
     }
 
-    /// Kill every Runner this provider started, then the tmux servers they
-    /// leave: a `pdo runner` killed runs its sessions on, in a server of its
-    /// own (`pdo-<port>`), that would outlive the test.
+    /// Kill every Runner this provider started, with its process group,
+    /// then the tmux servers they leave: a `pdo runner` killed runs its
+    /// sessions on, in a server of its own (`pdo-<port>`), that would outlive
+    /// the test. Whatever still works under their root goes last. Called on
+    /// a panic too ([`Runners::guard`]): a lock a panic poisoned is taken
+    /// anyway.
     pub fn stop_all(&self) {
-        for spawned in self.spawned.lock().unwrap().values() {
-            let mut child = spawned.child.lock().unwrap();
-            let _ = child.kill();
+        for spawned in self
+            .spawned
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+        {
+            let mut child = spawned.child.lock().unwrap_or_else(|e| e.into_inner());
+            stop_child(&mut child);
             let _ = child.wait();
         }
-        if let Some(setup) = self.setup.lock().unwrap().clone() {
-            stop_tmux_servers_under(&setup.tmux_tmpdir, &setup.root);
+        let setup = self.setup.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(setup) = setup else {
+            return;
+        };
+        stop_tmux_servers_under(&setup.tmux_tmpdir, &setup.root);
+        reaper::kill_under(&setup.root);
+        let sockets = self
+            .sockets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        remove_sockets_once_dead(&setup.tmux_tmpdir, &sockets);
+    }
+
+    /// A guard that [stops](Runners::stop_all) every Runner of this provider
+    /// when it goes, on a panic as on a pass: for a test that holds its
+    /// Runners outside a fixture.
+    pub fn guard(&self) -> RunnersGuard {
+        RunnersGuard(self.clone())
+    }
+}
+
+/// Kill a Runner's process with its group, and reap it. Its group only
+/// while it runs: once reaped, its pid may name another group since.
+fn stop_child(child: &mut Child) {
+    if matches!(child.try_wait(), Ok(None)) {
+        reaper::kill_group(child.id());
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Stops the Runners of a provider when dropped ([`Runners::guard`]).
+pub struct RunnersGuard(Runners);
+
+impl Drop for RunnersGuard {
+    fn drop(&mut self) {
+        self.0.stop_all();
+    }
+}
+
+/// How old a dead socket is before it is removed: a server that just bound
+/// its socket listens a moment later.
+const DEAD_SOCKET_AGE: Duration = Duration::from_secs(2);
+
+/// The tmux socket folders (`tmux-*`) under `tmux_tmpdir`, a
+/// `$TMUX_TMPDIR`. This module is an example's too, where the tests'
+/// `common` is not.
+fn socket_dirs_under(tmux_tmpdir: &std::path::Path) -> Vec<PathBuf> {
+    std::fs::read_dir(tmux_tmpdir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|dir| dir.file_name().to_string_lossy().starts_with("tmux-"))
+        .map(|dir| dir.path())
+        .collect()
+}
+
+/// The user's `$TMUX_TMPDIR` (`${TMUX_TMPDIR:-/tmp}`), where the Runners of
+/// tests before their own `$TMUX_TMPDIR` left their sockets.
+fn user_tmux_tmpdir() -> PathBuf {
+    std::env::var_os("TMUX_TMPDIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+/// The sockets of PDO's tmux servers (`pdo-*`) under `tmux_tmpdir`.
+pub fn pdo_sockets_under(tmux_tmpdir: &std::path::Path) -> Vec<PathBuf> {
+    socket_dirs_under(tmux_tmpdir)
+        .into_iter()
+        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
+        .filter(|socket| socket.file_name().to_string_lossy().starts_with("pdo-"))
+        .map(|socket| socket.path())
+        .collect()
+}
+
+/// Whether no server listens on `socket` any more: a connection refused to
+/// a socket (a file that is no socket refuses too, and is not ours to judge).
+fn dead_socket(socket: &std::path::Path) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    let is_socket =
+        std::fs::symlink_metadata(socket).is_ok_and(|meta| meta.file_type().is_socket());
+    is_socket
+        && matches!(
+            std::os::unix::net::UnixStream::connect(socket),
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused
+        )
+}
+
+/// Remove the sockets of PDO's tmux servers under `tmux_tmpdir` no server
+/// listens on, left at least [`DEAD_SOCKET_AGE`] ago.
+fn remove_dead_sockets(tmux_tmpdir: &std::path::Path) {
+    for socket in pdo_sockets_under(tmux_tmpdir) {
+        let old = std::fs::symlink_metadata(&socket)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age >= DEAD_SOCKET_AGE);
+        if old && dead_socket(&socket) {
+            let _ = std::fs::remove_file(&socket);
         }
+    }
+}
+
+/// Remove the sockets named `names` in every tmux socket folder under
+/// `tmux_tmpdir` once no
+/// server listens on them, however recent: the servers of a provider's
+/// Runners, stopped (or killed) a moment ago. A server still listening after
+/// two seconds keeps its socket, and so does a socket bound since this call
+/// (another test's Runner on the same port, not listening yet).
+fn remove_sockets_once_dead(tmux_tmpdir: &std::path::Path, names: &[String]) {
+    let since = std::time::SystemTime::now();
+    let bound_before = |socket: &std::path::Path| {
+        std::fs::symlink_metadata(socket)
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|at| at <= since)
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let mut left: Vec<PathBuf> = socket_dirs_under(tmux_tmpdir)
+        .iter()
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .collect();
+    loop {
+        left.retain(|socket| {
+            if !bound_before(socket) {
+                return false;
+            }
+            if dead_socket(socket) {
+                let _ = std::fs::remove_file(socket);
+            }
+            std::fs::symlink_metadata(socket).is_ok()
+        });
+        if left.is_empty() || std::time::Instant::now() > deadline {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -552,7 +703,8 @@ impl Runners {
 /// finds what a previous one left (ADR-0133): the servers of this provider's
 /// Runners only, never the user's (a live Runner's, a daemon's, another
 /// test's), which listen elsewhere. A server with a session elsewhere only
-/// loses those under `root`. Best-effort.
+/// loses those under `root`. The dead sockets go too
+/// ([`remove_dead_sockets`]). Best-effort.
 fn stop_tmux_servers_under(tmux_tmpdir: &std::path::Path, root: &std::path::Path) {
     for (path, sessions) in pdo_tmux_servers_under(tmux_tmpdir, root) {
         if sessions.iter().all(|(_, ours)| *ours) {
@@ -564,6 +716,7 @@ fn stop_tmux_servers_under(tmux_tmpdir: &std::path::Path, root: &std::path::Path
             }
         }
     }
+    remove_dead_sockets(tmux_tmpdir);
 }
 
 /// The live sessions of the PDO tmux servers under `tmux_tmpdir` (the
@@ -585,25 +738,11 @@ fn pdo_tmux_servers_under(
     root: &std::path::Path,
 ) -> Vec<(PathBuf, Vec<(String, bool)>)> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let Ok(dirs) = std::fs::read_dir(tmux_tmpdir) else {
-        return Vec::new();
-    };
-    let sockets = dirs
-        .flatten()
-        .filter(|dir| dir.file_name().to_string_lossy().starts_with("tmux-"))
-        .flat_map(|dir| {
-            std::fs::read_dir(dir.path())
-                .into_iter()
-                .flatten()
-                .flatten()
-        });
     let mut servers = Vec::new();
-    for socket in sockets {
-        let path = socket.path();
-        // A socket left by a server gone refuses at once: no tmux to run.
-        if !socket.file_name().to_string_lossy().starts_with("pdo-")
-            || std::os::unix::net::UnixStream::connect(&path).is_err()
-        {
+    for path in pdo_sockets_under(tmux_tmpdir) {
+        // A socket left by a server gone refuses at once: no tmux to run,
+        // only a file [`stop_tmux_servers_under`] removes.
+        if std::os::unix::net::UnixStream::connect(&path).is_err() {
             continue;
         }
         let Some(listed) = run_tmux(
@@ -724,11 +863,16 @@ fn accept_link(
     inbound: Arc<dyn FrameSink>,
     cut: Arc<AtomicBool>,
 ) -> Result<Box<dyn FrameLink>, String> {
-    let Some(stream) = accept_stream(listener, child, Duration::from_secs(60))? else {
-        let _ = child.lock().unwrap().kill();
-        return Err("the Runner process never connected".into());
+    let linked = match accept_stream(listener, child, Duration::from_secs(60)) {
+        Ok(Some(stream)) => link_over(stream, setup, inbound, cut),
+        Ok(None) => Err("the Runner process never connected".into()),
+        Err(e) => Err(e),
     };
-    link_over(stream, setup, inbound, cut)
+    if linked.is_err() {
+        // Never linked, never kept: stopped here, with its group.
+        stop_child(&mut child.lock().unwrap());
+    }
+    linked
 }
 
 struct Provider(Runners);
@@ -840,7 +984,12 @@ impl RunnerProvider for Provider {
             cmd.env_remove(key);
         }
         cmd.envs(setup.env.iter().cloned());
+        // Its own process group, stopped whole; its owner named, so that
+        // the Runners of a test killed outright are found and stopped.
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         cmd.env(ARGS_ENV, args.join("\x1f"))
+            .env(reaper::OWNER_ENV, reaper::owner_tag())
+            .current_dir(&setup.home)
             .env("HOME", &setup.home)
             .env("TMUX_TMPDIR", &setup.tmux_tmpdir)
             .env("RUST_LOG", "info")
@@ -854,6 +1003,14 @@ impl RunnerProvider for Provider {
         let listener = Arc::new(listener);
         let cut = Arc::new(AtomicBool::new(false));
         let link = accept_link(&listener, &child, &setup, inbound.clone(), cut.clone())?;
+        // Linked: it listens for its agents already, on the port that names
+        // its tmux server.
+        let pid = child.lock().unwrap().id();
+        self.0.sockets.lock().unwrap().extend(
+            reaper::listening_ports(pid)
+                .into_iter()
+                .map(pdo_session::domain::names::tmux_socket_name),
+        );
 
         // The process gone: the link closes, the Runner is declared lost
         // (but a drained one, by a provider a Drain empties).

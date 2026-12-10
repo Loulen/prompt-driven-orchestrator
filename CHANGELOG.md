@@ -34,6 +34,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   daemon's. A `pdo runner` of an earlier build sends none, and none are shown: update `pdo runner`
   with the daemon. The runner contract moves to revision 6 (field `host` of `session_ended` and
   `sessions_probe`); an older peer ignores it.
+- A `pdo runner` that stops the sessions a previous process left also removes the tmux sockets
+  no server listens on any more, instead of leaving them in the user's tmux folder.
+- The core's tests no longer leave daemons, Runners or tmux sockets running: the update tests
+  stop the daemon an update relaunched before removing its folder, and the test Runners run in a
+  process group of their own, stopped on a panic too, or at the next test when a test was
+  killed outright. The socket of a test Runner's tmux server goes with it, even when that server
+  exited on its own just before the test ended.
 - Fix: `node recover` (and Retry, Restart, a relaunch the Runner provider asks) after the loss of
   a provided Runner looks for the node's conversation first, in the daemon's transcript mirror,
   before the Run is assigned again. The node resumes that conversation and its Point de reprise on

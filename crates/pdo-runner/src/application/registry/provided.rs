@@ -140,6 +140,20 @@ pub trait ProvidedRunner: Runner {
         Ok(None)
     }
 
+    /// Restore into `working_dir`, a path of the daemon's own (the Run went
+    /// back to the embedded Runner after this Runner was lost), the newest of
+    /// the hidden refs `refs` that carries its HEAD, fetched with the Run's
+    /// credentials on this Runner: the commit restored, `None` when none
+    /// applies or the Runner keeps no Point de reprise.
+    fn restore_resume_point_on_daemon(
+        &self,
+        _run_id: &str,
+        _working_dir: &Path,
+        _refs: &[String],
+    ) -> anyhow::Result<Option<String>> {
+        Ok(None)
+    }
+
     /// Send the conversation `query` names (its paths the daemon's) the
     /// daemon's mirror holds to where the Runner reads it: `false` when there
     /// is none to send, or the Runner takes none.

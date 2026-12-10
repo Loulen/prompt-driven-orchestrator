@@ -67,17 +67,15 @@ impl Runs {
         {
             return denied.into_response();
         }
-        self.retry_node_authorized(actor, command_of(run_id, node_id))
+        self.retry_node_authorized(command_of(run_id, node_id))
             .await
     }
 
     /// The retry of a node, once its caller is authorized (a person, or a
-    /// Runner provider that proved the loss of its Runner, ADR-0133).
-    pub(crate) async fn retry_node_authorized(
-        self: &Arc<Self>,
-        actor: &Actor,
-        command: RetryNode,
-    ) -> Response {
+    /// Runner provider that proved the loss of its Runner, ADR-0133). A new
+    /// Affectation it asks is asked as the Run's creator, whoever its caller
+    /// (CORE-528).
+    pub(crate) async fn retry_node_authorized(self: &Arc<Self>, command: RetryNode) -> Response {
         let RetryNode { run_id, node_id } = command;
         let state = self;
 
@@ -165,7 +163,7 @@ impl Runs {
 
         // CORE-388: a Run whose Runner was lost moves to the Runner of a new
         // Affectation before its retry starts anything.
-        if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id, Some(actor))).await {
+        if let Err(message) = Box::pin(state.relaunch_elsewhere(&run_id)).await {
             let refusal = retry_verdict::RetryRefusal::RetryRejected {
                 message,
                 session_killed: false,

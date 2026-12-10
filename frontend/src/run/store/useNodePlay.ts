@@ -3,9 +3,10 @@ import { askAuthorization } from "../../shared/authorization/api";
 import { toast } from "../../shared/ui/toast";
 import { errorAlreadyShown } from "../../shared/http/operations";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
-import { retryNode, startNode } from "../api/nodes";
+import { startNode } from "../api/nodes";
 import type { GestureConfirmation } from "../model/nodeGestureConfirmation";
 import { playKey, playQuestion, refusedPlays, type PlayKind } from "../model/nodePlay";
+import { relaunchNode } from "./relaunchNode";
 import { retryConfirmation } from "./retryConfirmation";
 
 export interface PlayCandidate {
@@ -88,7 +89,7 @@ export function useNodePlay(runId: string | null, candidates: PlayCandidate[]) {
           setRetryConfirm({ nodeId, nodeName, confirmation });
           return;
         }
-        await retryNode(runId, nodeId);
+        await relaunchNode(runId, nodeId);
       } catch (e) {
         refused(kind, e);
       }
@@ -101,7 +102,7 @@ export function useNodePlay(runId: string | null, candidates: PlayCandidate[]) {
     setRetryConfirm(null);
     if (!runId || !pending) return;
     try {
-      await retryNode(runId, pending.nodeId);
+      await relaunchNode(runId, pending.nodeId);
     } catch (e) {
       refused("retry", e);
     }

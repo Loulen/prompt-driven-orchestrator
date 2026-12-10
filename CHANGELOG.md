@@ -34,6 +34,22 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   daemon's. A `pdo runner` of an earlier build sends none, and none are shown: update `pdo runner`
   with the daemon. The runner contract moves to revision 6 (field `host` of `session_ended` and
   `sessions_probe`); an older peer ignores it.
+- Fix: `node recover` (and Retry, Restart, a relaunch the Runner provider asks) after the loss of
+  a provided Runner looks for the node's conversation first, in the daemon's transcript mirror,
+  before the Run is assigned again. The node resumes that conversation and its Point de reprise on
+  whichever Runner the Run moves to, the embedded Runner included; it no longer restarts saying
+  "the session died before its agent wrote one" when a conversation exists elsewhere. Without a
+  conversation in the mirror, it restarts with the reason "conversation absent from the daemon".
+- Fix: "Relaunch" on a node whose Runner was lost (banner, node bar, canvas, Ctrl+K) is always its
+  recover. Without a conversation in the mirror it restarts the same iteration from its Point de
+  reprise instead of starting the next one, resets no downstream node, and a toast says why (its
+  cause, the whole reason in its tooltip). `pdo run events` shows the mechanism and the reason of
+  a recover, an Affectation to the embedded Runner, and the loss of a Runner ("<Runner> lost:
+  <why>") or its return ("<Runner> back") instead of repeating its clone; the restart a
+  recover falls back to names who relaunched.
+- Fix: the new Affectation of a relaunch is asked as the Run's creator (`AssignmentRequest.actor`),
+  as a Reprise is, never without an actor: the Run keeps its creator's credentials on its new
+  Runner. A provider reads `relaunch_of` to prefer the Runner the Run was on.
 - A Run no longer leaves processes running behind it. When a Run ends, its Runner stops its node
   sessions and every process whose working directory is in its workspace (a server or watcher an
   agent started detached), its Pipeline Manager aside; when it is archived, everything, then the

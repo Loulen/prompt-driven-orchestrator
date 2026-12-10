@@ -108,10 +108,11 @@ async fn a_runner_back_after_its_node_was_relaunched_on_another_has_its_session_
     let first = pid_of(&f, "1.1");
     presume_lost(&f, &run_id).await;
 
-    // During the loss, Retry relaunches the node on B.
+    // During the loss, Relaunch restarts the node on B: no conversation in
+    // the daemon's mirror, the same iteration as a new Tentative (CORE-528).
     let body = post(&f, &format!("/runs/{run_id}/nodes/w/retry"), json!({})).await;
-    assert_eq!(body["iter"], 2, "{body}");
-    let second = pid_of(&f, "2.1");
+    assert_eq!(body["iter"], 1, "{body}");
+    let second = pid_of(&f, "1.2");
     let run = run_state(&f.daemon, &run_id).await;
     assert_eq!(run["runner"], RUNNER_B, "{run:#}");
     assert!(runs(first), "A lives on, its session with it");
@@ -125,7 +126,7 @@ async fn a_runner_back_after_its_node_was_relaunched_on_another_has_its_session_
         run_state(&f.daemon, &run_id).await["nodes"]["w"]["status"],
         "running"
     );
-    completes(&f, &run_id, "2.1", 2).await;
+    completes(&f, &run_id, "1.2", 1).await;
 }
 
 #[tokio::test]

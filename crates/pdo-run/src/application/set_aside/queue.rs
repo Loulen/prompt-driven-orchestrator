@@ -108,7 +108,11 @@ pub(super) async fn bring_back(
     iter: i64,
 ) -> Result<(), String> {
     crate::application::resume_point::restore_isolated_node(
-        state, events, run_state, node_id, iter,
+        state,
+        events,
+        run_state,
+        (node_id, iter),
+        None,
     )
     .await?;
     let session_id = find_launch_session_id(events, node_id, iter)

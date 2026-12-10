@@ -364,6 +364,15 @@ impl ProvidedRunner for RemoteRunner {
         self.restore_resume_point_of(run_id, working_dir, refs)
     }
 
+    fn restore_resume_point_on_daemon(
+        &self,
+        run_id: &str,
+        working_dir: &Path,
+        refs: &[String],
+    ) -> anyhow::Result<Option<String>> {
+        self.restore_resume_point_on_daemon_of(run_id, working_dir, refs)
+    }
+
     fn send_conversation(&self, query: &ConversationQuery) -> anyhow::Result<bool> {
         self.send_conversation_of(query)
     }

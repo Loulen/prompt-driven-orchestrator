@@ -45,7 +45,8 @@ fn interruptions(events: &[Value]) -> usize {
 
 /// The sessions of the Run on the Runner's tmux.
 fn runner_sessions(f: &Fixture, run_id: &str) -> Vec<String> {
-    sessions_under(&f.daemon.repo_root().join("runner-root"))
+    let tmux_tmpdir = f.control.runners.tmux_tmpdir().unwrap();
+    sessions_under(&tmux_tmpdir, &f.daemon.repo_root().join("runner-root"))
         .into_iter()
         .filter(|s| s.contains(run_id) && !s.starts_with("pdo-mgr"))
         .collect()

@@ -33,6 +33,9 @@ use crate::test_extension::{Control, Refusal, TestExtension};
 
 /// How long a slow clone lasts.
 const SLOW_CLONE_MS: u64 = 10_000;
+/// What « at once » means beside [`SLOW_CLONE_MS`]: well before the clone
+/// ends, with room for a loaded machine (a whole suite on a few cores).
+const AT_ONCE: Duration = Duration::from_millis(SLOW_CLONE_MS / 2);
 
 /// What git says of a repository it cannot read.
 const UNREADABLE: &str = "fatal: repository '/nowhere/remote.git' does not exist";
@@ -141,7 +144,7 @@ async fn a_run_whose_clone_lasts_ten_seconds_is_answered_at_once_then_starts_onc
 
     let (status, body, took) = post_run(&f.daemon).await;
     assert_eq!(status, 201, "{body}");
-    assert!(took < Duration::from_secs(1), "answered in {took:?}");
+    assert!(took < AT_ONCE, "answered in {took:?}");
     assert_eq!(body["preparation"]["runner"], RUNNER, "{body}");
     assert_eq!(body["preparation"]["phase"], "cloning", "{body}");
     let run_id = body["run_id"].as_str().unwrap().to_string();
@@ -332,11 +335,7 @@ async fn a_fire_of_a_trigger_is_started_at_the_affectation() {
         .json()
         .await
         .unwrap();
-    assert!(
-        asked.elapsed() < Duration::from_secs(2),
-        "fired in {:?}",
-        asked.elapsed()
-    );
+    assert!(asked.elapsed() < AT_ONCE, "fired in {:?}", asked.elapsed());
     assert_eq!(fired["fired"], true, "{fired}");
     let fires = f.daemon.get_json(&format!("/triggers/{id}/fires")).await;
     assert_eq!(

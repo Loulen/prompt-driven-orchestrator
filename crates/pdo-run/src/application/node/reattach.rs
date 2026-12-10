@@ -239,18 +239,23 @@ pub(crate) async fn enter_tentative(
     reentry: Reentry,
 ) -> Result<pdo_runner::AttemptKey, ReattachOutcome> {
     let _admission = state.admission_lock.lock().await;
-    let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
-    let live = count_global_live_sessions_excluding(
-        state,
-        Some(admission::SlotExclusion {
-            run_id,
-            node_id,
-            iter,
-        }),
-    )
-    .await;
-    if !admission::can_admit(live, cap) {
-        return Err(ReattachOutcome::CapReached { live, cap });
+    // CORE-527: the cap bounds the daemon's machine only.
+    let on_daemon_machine = crate::domain::projection::project(events)
+        .is_none_or(|run| admission::runs_on_daemon_machine(&run));
+    if on_daemon_machine {
+        let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
+        let live = count_global_live_sessions_excluding(
+            state,
+            Some(admission::SlotExclusion {
+                run_id,
+                node_id,
+                iter,
+            }),
+        )
+        .await;
+        if !admission::can_admit(live, cap) {
+            return Err(ReattachOutcome::CapReached { live, cap });
+        }
     }
     let mut payload = find_launch_node_started_payload(events, node_id, iter);
     let key = match reentry {

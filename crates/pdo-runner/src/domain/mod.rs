@@ -4,6 +4,7 @@
 pub mod build_cache;
 pub mod contract;
 pub mod disk;
+pub mod end_of_run;
 pub mod folder_relay;
 pub mod guarantees;
 pub mod harness_missing;

@@ -105,7 +105,8 @@ impl Runs {
 
     /// What a provided Runner declared at the opening of its link: each Run's
     /// sessions ruled on against its journal, under the Run's turn (a
-    /// relaunch never races it), stopped there or reattached.
+    /// relaunch never races it), stopped there or reattached; then the Runner
+    /// is told the Runs it is entrusted (ADR-0136).
     pub async fn rule_on_declaration(&self, declaration: Declaration) {
         let mut by_run: BTreeMap<String, Vec<DeclaredSession>> = BTreeMap::new();
         for session in declaration.sessions {
@@ -150,6 +151,13 @@ impl Runs {
                 self.reattach_declared(&runner, &on, &state, &events, reattach)
                     .await;
             }
+        }
+        // ADR-0136: the Runner is told the Runs it is still entrusted, and
+        // tidies the others (what a previous process of it left included).
+        let registry = self.runners().clone();
+        let told = tokio::task::spawn_blocking(move || registry.entrust_on(&runner, &on)).await;
+        if let Err(e) = told {
+            warn!("the Runs entrusted to a Runner back could not be told: {e}");
         }
     }
 

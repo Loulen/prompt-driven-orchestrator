@@ -62,13 +62,7 @@ fn stop_inherited_sessions_without(root: &Path, dropped: &[&str]) -> Option<u32>
     let mut failed = false;
     for entry in entries.flatten() {
         let socket = entry.file_name().to_string_lossy().to_string();
-        if !socket.starts_with(SOCKET_PREFIX) {
-            continue;
-        }
-        // A socket file no server listens on any more (a process gone, a
-        // test's) holds nothing: skipped without a tmux to spawn. A machine
-        // keeps hundreds of them, and a tmux each delayed the Runner's start.
-        if !server_listens(&entry.path()) {
+        if !socket.starts_with(SOCKET_PREFIX) || !may_have_server(&entry.path()) {
             continue;
         }
         // Without a UTF-8 locale (a service started without `LANG`), tmux
@@ -131,15 +125,22 @@ fn stop_inherited_sessions_without(root: &Path, dropped: &[&str]) -> Option<u32>
     (!failed).then_some(stopped)
 }
 
-/// Whether a server may listen on the socket at `path`: not when connecting
-/// to it is refused or it is gone. Any other answer is left to tmux.
-fn server_listens(path: &Path) -> bool {
-    match std::os::unix::net::UnixStream::connect(path) {
-        Ok(_) => true,
-        Err(e) => !matches!(
-            e.kind(),
-            std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
-        ),
+/// Whether a server may listen on `socket`: a stale socket file refuses the
+/// connection at once, without the cost of a `tmux` per socket (a machine
+/// keeps thousands). Any other answer is left to tmux.
+fn may_have_server(socket: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::io::ErrorKind;
+        !matches!(
+            std::os::unix::net::UnixStream::connect(socket),
+            Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::NotFound)
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = socket;
+        true
     }
 }
 
@@ -188,17 +189,17 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
-    fn a_socket_file_whose_server_is_gone_is_skipped() {
+    fn a_stale_socket_has_no_server_a_live_one_may() {
         let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pdo-stale");
+        drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+        assert!(!may_have_server(&path), "a socket file nobody listens on");
+        assert!(!may_have_server(&dir.path().join("pdo-none")));
         let live = dir.path().join("pdo-live");
         let _listener = std::os::unix::net::UnixListener::bind(&live).unwrap();
-        assert!(server_listens(&live));
-        let dead = dir.path().join("pdo-dead");
-        drop(std::os::unix::net::UnixListener::bind(&dead).unwrap());
-        assert!(dead.exists());
-        assert!(!server_listens(&dead));
-        assert!(!server_listens(&dir.path().join("pdo-none")));
+        assert!(may_have_server(&live));
     }
 
     #[test]

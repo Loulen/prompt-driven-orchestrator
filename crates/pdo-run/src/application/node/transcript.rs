@@ -247,15 +247,10 @@ pub async fn background_work_open(state: &Runs, run_id: &str, node_id: &str, ite
     let Ok(run) = RunTranscripts::load(state, run_id).await else {
         return false;
     };
-    let TranscriptSource::File { harness, path } = run.locate(node_id, iter) else {
-        return false;
-    };
-    tokio::task::spawn_blocking(move || {
-        crate::application::stale::detector::read_transcript_tail(&path)
-            .is_some_and(|tail| pdo_harness::probes::background_work_open(&harness, &tail.text))
-    })
-    .await
-    .unwrap_or(false)
+    let (node_id, iter) = (node_id.to_string(), iter);
+    tokio::task::spawn_blocking(move || run.background_work_open(&node_id, iter))
+        .await
+        .unwrap_or(false)
 }
 
 async fn source(
@@ -286,8 +281,18 @@ impl RunTranscripts {
     /// Load the Run `run_id`; the error is the response to answer.
     pub async fn load(state: &Runs, run_id: &str) -> Result<Self, Box<Response>> {
         let (events, run_state) = load_projected(state, run_id).await?;
+        Self::of(state, events, run_state).map_err(|e| Box::new(internal(e)))
+    }
+
+    /// The Run of `events` projected to `run_state`, read already; why its
+    /// store roots are unknown otherwise.
+    pub fn of(
+        state: &Runs,
+        events: Vec<event::Event>,
+        run_state: state::RunState,
+    ) -> Result<Self, String> {
         if let Err(e) = state.runner().home_roots() {
-            return Err(Box::new(internal(format!("{e:#}"))));
+            return Err(format!("{e:#}"));
         }
         let roots = crate::application::paths::transcript_locations(
             state.runner(),
@@ -301,6 +306,17 @@ impl RunTranscripts {
             run_dir,
             roots,
         })
+    }
+
+    /// Whether the agent of `(node_id, iter)` has background work still open
+    /// by the tail of its transcript ([`background_work_open`]). Reads the
+    /// disk: off the runtime's workers.
+    pub fn background_work_open(&self, node_id: &str, iter: i64) -> bool {
+        let TranscriptSource::File { harness, path } = self.locate(node_id, iter) else {
+            return false;
+        };
+        crate::application::stale::detector::read_transcript_tail(&path)
+            .is_some_and(|tail| pdo_harness::probes::background_work_open(&harness, &tail.text))
     }
 
     /// Where the transcript of `(node_id, iter)` is.

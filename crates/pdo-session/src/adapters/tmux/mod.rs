@@ -144,6 +144,14 @@ impl Tmux for TmuxCli {
         lifecycle::list_pdo_sessions(&self.socket)
     }
 
+    fn pane_pids(&self, name: &str) -> Vec<u32> {
+        lifecycle::pane_pids(&self.socket, name)
+    }
+
+    fn server_pid(&self) -> Option<u32> {
+        lifecycle::server_pid(&self.socket)
+    }
+
     fn is_attached(&self, name: &str) -> bool {
         lifecycle::is_attached(&self.socket, name)
     }

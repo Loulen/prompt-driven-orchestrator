@@ -310,7 +310,8 @@ pub async fn force_spawn_node(
     let _admission_guard = state.admission_lock.lock().await;
     let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
     let live = count_global_live_sessions(state).await;
-    if !admission::can_admit(live, cap) {
+    // CORE-527: the cap bounds the daemon's machine only.
+    if admission::runs_on_daemon_machine(&run_state) && !admission::can_admit(live, cap) {
         return (
             StatusCode::CONFLICT,
             Json(serde_json::json!({

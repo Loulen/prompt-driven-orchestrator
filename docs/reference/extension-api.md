@@ -1410,6 +1410,17 @@ What a Run on a provided Runner does differently:
   loss of its own gets its outputs back as last relayed, and is told so. The completion still
   carries the whole iteration and prunes from the mirror's outputs what it no longer holds. A Runner
   never sends the event to a daemon below revision 4.
+- **What it leaves running stops (ADR-0136).** At each opening of its link and whenever one of
+  its Runs ends or is archived, a Runner of protocol revision 6 is told the Runs it is still
+  entrusted, each live or ended (`EntrustedRuns`), and does the *Ménage de fin de Run* of every
+  other one, from its workspaces on disk (what a previous process of it left included): of a Run
+  ended, its node sessions and every process whose working directory is in its workspace, its
+  Pipeline Manager, its Run shell and what they launched aside, the workspace kept for a reopen;
+  of a Run archived or no longer assigned to it, everything, then its workspace. `SIGTERM`, then
+  `SIGKILL` ten seconds later; its log names what stopped, by Run. A Runner of an earlier revision
+  is never told, and keeps what it kept. The embedded Runner follows the same rule on the daemon's
+  machine. A `pdo runner` that stops ends every session on its socket and every process left in
+  its workspaces before it exits.
 - **The files a command names travel with it.** `pdo page mount` sends the page's folder and `pdo
   ext <id>` the files its arguments name (50 MB per command at most): the daemon mounts its own
   copy of the page, and runs the extension's command line in a copy of the caller's working

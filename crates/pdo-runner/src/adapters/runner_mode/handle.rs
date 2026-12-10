@@ -19,6 +19,17 @@ use crate::domain::contract::{
 pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
     match message {
         ToRunner::Request { id, request } => {
+            // In the order of the link: a list of entrusted Runs never tidies
+            // a Run whose launch came after it (ADR-0136).
+            side.entrusting.touch(&request);
+            if let RunnerRequest::EntrustedRuns { runs } = *request {
+                side.entrusted(runs);
+                side.send(&FromRunner::Reply {
+                    id,
+                    reply: Reply::ok(()),
+                });
+                return;
+            }
             let side = side.clone();
             // Its place among the gestures on its session, in the order they
             // arrived (CORE-506).
@@ -228,20 +239,13 @@ fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(run_id.clone());
-            side.embedded.forget_run(&run_id);
-            side.transcripts.unfollow_run(&run_id);
             side.end_sessions(Some(&run_id));
-            let removed = side
-                .runs
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&run_id);
-            if let Some(run) = removed {
-                let _ = std::fs::remove_dir_all(&run.workspace_root);
-                info!("run {run_id}: forgotten, its clone removed");
-            }
+            side.tidy_run(&run_id, crate::domain::end_of_run::RunTidy::Gone);
+            info!("run {run_id}: forgotten");
             Reply::ok(())
         }
+        // Answered in `dispatch`, in the order of the link: never here.
+        RunnerRequest::EntrustedRuns { .. } => Reply::err("the Runs entrusted are told, not asked"),
         RunnerRequest::PurgeCaches { run_id } => Reply::ok(side.purge_caches(&run_id)),
         RunnerRequest::ResendUnacknowledged => {
             side.embedded.resend_unacknowledged();

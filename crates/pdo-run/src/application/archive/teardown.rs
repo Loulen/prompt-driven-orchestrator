@@ -51,6 +51,10 @@ pub async fn archive_single_run(state: &Runs, run_state: &RunState) -> Result<()
     // Kill any ad-hoc run shell before the worktree is torn down.
     let shell_session = pdo_session::domain::names::shell_session_name(run_id);
     runner.kill_session(&shell_session);
+    // ADR-0136: what its agents left running (a detached server, a watcher)
+    // stops before its workspace goes; a provided Runner is told it is
+    // entrusted the Run no more.
+    crate::application::end_of_run::tidy_on_archive(state, run_id, run_dir(state, run_state)).await;
 
     // Merge the transcripts back, then destroy the container and purge its staging,
     // all BEFORE any `git worktree remove` below: the container bind-mounts the repo,

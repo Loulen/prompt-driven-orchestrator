@@ -15,7 +15,7 @@ use tracing::{debug, info};
 
 use crate::adapters::files;
 use crate::domain::contract::{
-    AttemptKey, Cursor, FileIdentity, FromRunner, TranscriptDelta, TranscriptLength,
+    AttemptKey, Chunk, Cursor, FileIdentity, FromRunner, TranscriptDelta, TranscriptLength,
     MAX_DELTA_BYTES,
 };
 
@@ -122,44 +122,93 @@ impl TranscriptRelay {
         }
         let mut followed = self.followed();
         for (key, f) in followed.iter_mut() {
-            let Some((path, file)) = resolve(home, f) else {
+            relay_one(home, key, f, send, Cursor::next);
+        }
+    }
+
+    /// Everything the transcript of `(run_id, node_id)`'s live Tentative
+    /// gained, sent now rather than at the next beat (CORE-532): called
+    /// before an agent's turn-end call is relayed, so that the daemon, which
+    /// applies a delta before the calls after it, reads that turn end (its
+    /// background work open or closed) in its mirror and not a beat late.
+    pub(crate) fn flush(
+        &self,
+        home: &Path,
+        (run_id, node_id): (&str, &str),
+        send: &dyn Fn(&FromRunner) -> bool,
+    ) {
+        if !self.enabled() {
+            return;
+        }
+        let mut followed = self.followed();
+        for (key, f) in followed.iter_mut() {
+            if key.run_id != run_id || key.node_id != node_id {
                 continue;
-            };
-            let (name, cursor) = match &mut f.file {
-                Some((name, cursor)) if *name == file => (name.clone(), cursor),
-                slot => {
-                    let (name, cursor) = slot.insert((file, Cursor::default()));
-                    (name.clone(), cursor)
+            }
+            // A file larger than one delta goes in several; bounded, a link
+            // that does not take them leaves the rest to the beats.
+            for _ in 0..FLUSH_MAX_DELTAS {
+                if !relay_one(home, key, f, send, Cursor::next_now) {
+                    break;
                 }
-            };
-            let Ok(meta) = std::fs::metadata(&path) else {
-                continue;
-            };
-            let Some(chunk) = cursor.next(meta.len(), identity(&meta), MAX_DELTA_BYTES) else {
-                continue;
-            };
-            let Ok(bytes) = read_range(&path, chunk.offset, chunk.end) else {
-                continue;
-            };
-            let delta = TranscriptDelta {
-                key: key.clone(),
-                harness: f.harness.clone(),
-                working_dir: f.working_dir.clone(),
-                file: name,
-                offset: chunk.offset,
-                restart: chunk.restart,
-                gzip: files::gzip(&bytes),
-            };
-            if send(&FromRunner::TranscriptDelta(delta)) {
-                cursor.sent(chunk);
-            } else {
-                debug!("{key}: transcript delta not sent, the link is down");
             }
         }
     }
 
     fn followed(&self) -> std::sync::MutexGuard<'_, HashMap<AttemptKey, Followed>> {
         self.followed.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// The most deltas a [`TranscriptRelay::flush`] sends for one Tentative.
+const FLUSH_MAX_DELTAS: usize = 8;
+
+/// How a [`Cursor`] tells what to send: at a beat, or out of the beats.
+type NextChunk = fn(&mut Cursor, u64, Option<FileIdentity>, u64) -> Option<Chunk>;
+
+/// At most one delta of `f`'s transcript through `send`, its chunk told by
+/// `next`: whether one went out.
+fn relay_one(
+    home: &Path,
+    key: &AttemptKey,
+    f: &mut Followed,
+    send: &dyn Fn(&FromRunner) -> bool,
+    next: NextChunk,
+) -> bool {
+    let Some((path, file)) = resolve(home, f) else {
+        return false;
+    };
+    let (name, cursor) = match &mut f.file {
+        Some((name, cursor)) if *name == file => (name.clone(), cursor),
+        slot => {
+            let (name, cursor) = slot.insert((file, Cursor::default()));
+            (name.clone(), cursor)
+        }
+    };
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return false;
+    };
+    let Some(chunk) = next(cursor, meta.len(), identity(&meta), MAX_DELTA_BYTES) else {
+        return false;
+    };
+    let Ok(bytes) = read_range(&path, chunk.offset, chunk.end) else {
+        return false;
+    };
+    let delta = TranscriptDelta {
+        key: key.clone(),
+        harness: f.harness.clone(),
+        working_dir: f.working_dir.clone(),
+        file: name,
+        offset: chunk.offset,
+        restart: chunk.restart,
+        gzip: files::gzip(&bytes),
+    };
+    if send(&FromRunner::TranscriptDelta(delta)) {
+        cursor.sent(chunk);
+        true
+    } else {
+        debug!("{key}: transcript delta not sent, the link is down");
+        false
     }
 }
 
@@ -271,6 +320,19 @@ mod tests {
             });
             self.sent.lock().unwrap()[before..].to_vec()
         }
+
+        /// One flush of `(run_id, node_id)`; what it sent.
+        fn flush(&self, run_id: &str, node_id: &str) -> Vec<TranscriptDelta> {
+            let before = self.sent.lock().unwrap().len();
+            self.relay
+                .flush(self.home.path(), (run_id, node_id), &|message| {
+                    if let FromRunner::TranscriptDelta(d) = message {
+                        self.sent.lock().unwrap().push(d.clone());
+                    }
+                    true
+                });
+            self.sent.lock().unwrap()[before..].to_vec()
+        }
     }
 
     fn text(delta: &TranscriptDelta) -> String {
@@ -293,6 +355,31 @@ mod tests {
         assert_eq!((sent[0].file.as_str(), sent[0].offset), ("sid.jsonl", 0));
         assert_eq!(text(&sent[0]), "a\n");
         assert_eq!(sent[0].working_dir, f.working_dir);
+    }
+
+    /// CORE-532: a turn end is relayed with all its transcript before it,
+    /// not a beat later, and only that node's.
+    #[test]
+    fn a_flush_sends_all_the_node_gained_and_nothing_of_another() {
+        let f = Fixture::new();
+        f.write("a\n");
+        f.beat();
+        let other = AttemptKey::new("r", "other", 1, 1);
+        f.relay
+            .follow(&other, "claude", &f.working_dir, Some("sid"));
+        let gained = "b".repeat(MAX_DELTA_BYTES as usize + 10);
+        f.write(&format!("a\n{gained}"));
+
+        let sent = f.flush("r", "n");
+        assert_eq!(sent.len(), 2, "more than one delta's worth");
+        assert!(sent.iter().all(|d| d.key == key()));
+        assert_eq!((sent[0].offset, sent[1].offset), (2, 2 + MAX_DELTA_BYTES));
+        assert_eq!(format!("{}{}", text(&sent[0]), text(&sent[1])), gained);
+        assert!(f.flush("r", "n").is_empty(), "nothing new");
+        assert!(f.flush("r", "nobody").is_empty());
+        f.relay.enable(false);
+        f.write("a\nc\n");
+        assert!(f.flush("r", "n").is_empty(), "no revision, no flush");
     }
 
     #[test]

@@ -21,7 +21,7 @@ pub(crate) struct Measured {
 
 /// Whether `run_id` can name a directory under the Runner's root: never a
 /// path of its own (`..`, a separator).
-fn plain_id(run_id: &str) -> bool {
+pub(super) fn plain_id(run_id: &str) -> bool {
     !run_id.is_empty()
         && run_id != "."
         && run_id != ".."
@@ -33,7 +33,7 @@ fn plain_id(run_id: &str) -> bool {
 impl RunnerSide {
     /// Where `run_id` is cloned: as the daemon prepared it, or under the
     /// root (a Runner restarted since keeps its clones there).
-    fn clone_of(&self, run_id: &str) -> Option<PathBuf> {
+    pub(super) fn clone_of(&self, run_id: &str) -> Option<PathBuf> {
         if let Ok(run) = self.run(run_id) {
             return Some(run.workspace_root);
         }

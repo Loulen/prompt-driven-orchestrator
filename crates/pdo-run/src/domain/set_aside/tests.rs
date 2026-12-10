@@ -13,7 +13,7 @@ fn node(id: &str, status: &str) -> NodeState {
     .unwrap()
 }
 
-fn run(status: RunStatus, nodes: &[(&str, &str)]) -> RunState {
+pub(super) fn run(status: RunStatus, nodes: &[(&str, &str)]) -> RunState {
     let mut run = RunState::new("r".into(), "p".into());
     run.status = status;
     for (id, st) in nodes {
@@ -23,7 +23,10 @@ fn run(status: RunStatus, nodes: &[(&str, &str)]) -> RunState {
 }
 
 fn live(run: &RunState, resumes: bool) -> Vec<LiveNode> {
-    live_nodes(run, |_, _| (false, resumes))
+    live_nodes(run, |_, _, _| SessionFacts {
+        resumes,
+        ..SessionFacts::default()
+    })
 }
 
 fn code(result: Result<Vec<(String, i64)>, SetAsideRefusal>) -> String {

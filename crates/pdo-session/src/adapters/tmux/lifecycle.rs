@@ -288,6 +288,40 @@ pub(super) fn server_alive(socket: &str) -> Option<bool> {
         .ok()
 }
 
+/// The pids of the processes the panes of a session run.
+pub(super) fn pane_pids(socket: &str, session_name: &str) -> Vec<u32> {
+    let Ok(output) = tmux(socket)
+        .args([
+            "list-panes",
+            "-s",
+            "-t",
+            &format!("={session_name}"),
+            "-F",
+            "#{pane_pid}",
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect()
+}
+
+/// The pid of the socket's server; `None` when none runs.
+pub(super) fn server_pid(socket: &str) -> Option<u32> {
+    let output = tmux(socket)
+        .args(["display-message", "-p", "#{pid}"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+}
+
 /// List all tmux sessions whose name starts with `pdo-`, on the given socket.
 /// Returns a set of session names.
 pub(super) fn list_pdo_sessions(socket: &str) -> HashSet<String> {

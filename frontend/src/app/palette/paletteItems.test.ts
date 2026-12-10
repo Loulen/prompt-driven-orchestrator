@@ -49,9 +49,15 @@ describe("the selection's gestures", () => {
 
   it("offers Approve exactly where the Inspector does: on what the daemon completes", () => {
     const marks = (status: string) => labels(node(status)).includes("Approve");
-    expect(["awaiting_user", "running", "failed"].filter(marks)).toEqual(["awaiting_user", "running", "failed"]);
+    // CORE-527: a node waiting for a session slot is marked done by a person.
+    expect(["awaiting_user", "running", "failed", "waiting"].filter(marks)).toEqual([
+      "awaiting_user",
+      "running",
+      "failed",
+      "waiting",
+    ]);
     // An interrupted node re-drives on Reopen, a stale one on Retry: the daemon refuses to complete them.
-    const never = ["interrupted", "stale", "stopped", "completed", "skipped", "pending", "waiting"];
+    const never = ["interrupted", "stale", "stopped", "completed", "skipped", "pending"];
     expect(never.filter(marks)).toEqual([]);
     // A settled Run is reopened to complete the node; a paused or archived one is not.
     const inRun = (status: string) => ({ ...node("failed"), run: { id: "r1", status } }) as PaletteSelection;

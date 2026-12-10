@@ -24,6 +24,19 @@ pub(super) fn validate_completion(state: &RunState, event: &Event) -> Verdict {
     if let Some(reason) = duplicate_completion(state, node_id, iter) {
         return Verdict::noop(reason);
     }
+    // CORE-527: a `waiting` node holds no session. Only a person or the
+    // Manager completes it — with or without the iteration row a throttled
+    // Restart left `running`.
+    if node_waiting(state, node_id, iter) {
+        return if operator_completion(event) {
+            Verdict::Allow
+        } else {
+            Verdict::reject(RejectReason::NodeWaiting {
+                node_id: node_id.to_string(),
+                iter,
+            })
+        };
+    }
     match iteration_status(state, node_id, iter) {
         Some(NodeStatus::Running) | Some(NodeStatus::AwaitingUser) | Some(NodeStatus::Failed) => {
             Verdict::Allow

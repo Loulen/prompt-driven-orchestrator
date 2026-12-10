@@ -9,6 +9,7 @@
 //! feeds ([`ProbeCache`]). The paths of the daemon are rewritten to the
 //! Runner's on the way out ([`Placement`]).
 
+mod entrusted;
 mod exchange;
 mod inbound;
 mod mirror;

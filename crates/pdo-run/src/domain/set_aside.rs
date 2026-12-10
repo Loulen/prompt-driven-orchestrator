@@ -19,22 +19,41 @@ pub struct LiveNode {
     /// Its frozen harness resumes a session by its identity, and the node
     /// has one.
     pub resumes: bool,
+    /// Its agent has background work still open (CORE-532, ADR-0113): it
+    /// waits on that work too, which a stopped session would kill.
+    pub background_open: bool,
+}
+
+/// What the caller reads of a node's session for [`live_nodes`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SessionFacts {
+    pub script: bool,
+    pub resumes: bool,
+    pub background_open: bool,
 }
 
 /// The nodes of `run` that hold a session, as [`LiveNode`]s once `facts`
-/// says whether each one resumes `(script, resumes)`.
-pub fn live_nodes(run: &RunState, facts: impl Fn(&str, i64) -> (bool, bool)) -> Vec<LiveNode> {
+/// says what their session is (`node_id`, `iter`, its status).
+pub fn live_nodes(
+    run: &RunState,
+    facts: impl Fn(&str, i64, &NodeStatus) -> SessionFacts,
+) -> Vec<LiveNode> {
     run.nodes
         .values()
         .filter(|node| node.status.holds_session())
         .map(|node| {
-            let (script, resumes) = facts(&node.node_id, node.iter);
+            let SessionFacts {
+                script,
+                resumes,
+                background_open,
+            } = facts(&node.node_id, node.iter, &node.status);
             LiveNode {
                 node_id: node.node_id.clone(),
                 iter: node.iter,
                 status: node.status.clone(),
                 script,
                 resumes,
+                background_open,
             }
         })
         .collect()
@@ -140,6 +159,18 @@ pub fn check_with(
         )
         .on_node(&working.node_id));
     }
+    // CORE-532: a node shown waiting whose agent still has background work
+    // open is at work too — its session stopped, that work would die.
+    if let Some(working) = live.iter().find(|node| !cutting && node.background_open) {
+        return Err(SetAsideRefusal::new(
+            SET_ASIDE_NODE_WORKING,
+            format!(
+                "the node {} has background work still open",
+                working.node_id
+            ),
+        )
+        .on_node(&working.node_id));
+    }
     if let Some(throttled) = run
         .nodes
         .values()
@@ -165,7 +196,8 @@ pub fn check_with(
         .map(|node| AsideNode {
             node_id: node.node_id.clone(),
             iter: node.iter,
-            cut: node.status != NodeStatus::AwaitingUser,
+            // Its background work dies with its session: cut too.
+            cut: node.status != NodeStatus::AwaitingUser || node.background_open,
         })
         .collect();
     nodes.sort();
@@ -226,5 +258,7 @@ pub fn cut_message(from: Option<&str>, to: &str) -> String {
 /// message of a resumed session: the Conversation shows them apart.
 pub const ANSWER_MARK: &str = "[pdo-answer]";
 
+#[cfg(test)]
+mod background_work_tests;
 #[cfg(test)]
 mod tests;

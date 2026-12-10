@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::provided_runner::{agent_fixture_with, create_run, runner_worktree, wait_for};
+use crate::provided_runner::{
+    agent_fixture_with, create_run, runner_worktree, wait_for, wait_started,
+};
 use crate::provided_runner_resume_point::{
     asks_with_its_resume_point, completes, holds_a_conversation, lose_the_runner, on_two_runners,
     post, RUNNER_B,
@@ -48,6 +50,7 @@ async fn a_node_resumed_on_another_runner_awaits_the_dialog_its_harness_shows_th
     })
     .await;
     let run_id = create_run(&f.daemon).await;
+    wait_started(&f.daemon, &run_id, "w").await;
     // On the first Runner, its dialog answered: the watch of its launch is done.
     wait_for(&f.daemon, &run_id, "w awaiting on A", WITHIN_SECONDS, |r| {
         r["nodes"]["w"]["awaiting"]["cause"] == "harness_dialog"
@@ -71,7 +74,19 @@ async fn a_node_resumed_on_another_runner_awaits_the_dialog_its_harness_shows_th
     .await;
     assert_eq!(body["mechanism"], "reattach", "{body}");
     // FP of CORE-492: the dialog on B's terminal said nothing, the node
-    // stayed « Running ».
+    // stayed « Running ». B starts first (its process, its clone).
+    wait_for(
+        &f.daemon,
+        &run_id,
+        "w started on B",
+        Duration::from_secs(60),
+        |r| {
+            r["runner"] == RUNNER_B
+                && (r["nodes"]["w"]["status"] == "running"
+                    || r["nodes"]["w"]["status"] == "awaiting_user")
+        },
+    )
+    .await;
     let run = wait_for(&f.daemon, &run_id, "w awaiting on B", WITHIN_SECONDS, |r| {
         r["nodes"]["w"]["awaiting"]["cause"] == "harness_dialog"
     })

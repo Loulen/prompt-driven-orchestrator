@@ -2,15 +2,17 @@ import type { NodeState } from "../../shared/generated/NodeState";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { RunStatus } from "../../shared/generated/RunStatus";
 import type { MarkVerdict } from "../store/useNodeRun";
+import { nodeIterationTimings } from "./iterationDuration";
 
 /**
  * The statuses Approve is offered on, in the Inspector as in the
  * command field: those the daemon completes (its transition guard takes a
- * `running`, `awaiting_user` or `failed` iteration). An `interrupted` node
+ * `running`, `awaiting_user` or `failed` iteration, and a node `waiting` for a
+ * session slot when a person marks it done, CORE-527). An `interrupted` node
  * re-drives on Reopen, a `stale` one (historical Runs) on Retry: the daemon
  * refuses to complete either.
  */
-const MARK_COMPLETABLE: ReadonlySet<NodeStatus> = new Set(["awaiting_user", "running", "failed"]);
+const MARK_COMPLETABLE: ReadonlySet<NodeStatus> = new Set(["awaiting_user", "running", "failed", "waiting"]);
 
 /**
  * Whether Approve is offered on a node of this status, in a Run of
@@ -196,6 +198,26 @@ export function nodeSessionEnded(status: NodeStatus, isArchived?: boolean): bool
     status === "stopped" ||
     status === "interrupted"
   );
+}
+
+/**
+ * The status of iteration `iter` of the node as the panel shows it: its row's,
+ * the current one of a `waiting` node reading `waiting` (CORE-527), the node's
+ * own when the row is missing.
+ */
+export function iterationStatusOnShow(node: NodeState, iter: number): NodeStatus {
+  return nodeIterationTimings(node).find((i) => i.iter === iter)?.status ?? node.status;
+}
+
+/**
+ * Whether the node's panel attaches a terminal to iteration `selectedIter`:
+ * not before the node starts, nor on the current iteration of a node `waiting`
+ * for a session slot, which holds no session (CORE-527: a throttled Restart
+ * killed it, or it never had one). An older iteration still reads its pane.
+ */
+export function terminalShown(node: Pick<NodeState, "status" | "iter">, selectedIter: number): boolean {
+  if (node.status === "pending") return false;
+  return !(node.status === "waiting" && selectedIter === node.iter);
 }
 
 export function terminalPlaceholder(node: NodeState): string {

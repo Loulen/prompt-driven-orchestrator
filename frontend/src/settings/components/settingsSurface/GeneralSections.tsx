@@ -44,7 +44,7 @@ export function SessionsSection({
       <NumberRow
         id="session-cap"
         label="Concurrent sessions"
-        help="Live node sessions, daemon-wide"
+        help="Live node sessions on the daemon's machine; nodes on a provided Runner are not counted"
         value={values.capStr}
         onChange={(v) => setField("capStr", v)}
         dirty={dirty.has("session-cap")}

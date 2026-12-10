@@ -169,12 +169,19 @@ pub trait ProvidedRunner: Runner {
     fn linked_instance(&self) -> Option<String> {
         None
     }
+
+    /// Tell the Runner the Runs the daemon entrusts to it (ADR-0136), on its
+    /// open link only: it tidies every other one. Nothing without a link, on
+    /// a link that does not carry it (revision 6), or once it is lost.
+    fn tell_entrusted(&self, _runs: &[crate::domain::end_of_run::EntrustedRun]) {}
 }
 
 /// The node sessions a provided Runner declared alive at the opening of a
 /// link (CORE-502), handed to the decision side: it reattaches the current
 /// Tentative of a node its loss interrupted and stops the others, on the
-/// Runner that declared them.
+/// Runner that declared them. From revision 6 it is handed at every opening,
+/// sessions or not: the decision side then tells the Runner the Runs it
+/// entrusts to it (ADR-0136).
 pub struct Declaration {
     pub runner: RunnerId,
     pub sessions: Vec<DeclaredSession>,

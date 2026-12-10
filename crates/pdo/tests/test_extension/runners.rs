@@ -120,6 +120,9 @@ pub struct RunnerSetup {
     pub resume_to: Option<String>,
     /// How long an agent's `pdo complete` waits for the daemon on the Runner.
     pub completion_wait_ms: u64,
+    /// How often its transcripts are relayed (`--transcript-ms`): long, the
+    /// daemon's mirror lags the Runner's transcript (CORE-532).
+    pub transcript_ms: u64,
     /// The daemon's end writes from a tokio task its `send` wakes.
     pub writer_task: bool,
     /// More environment of the Runner's process (its `PATH` of harnesses).
@@ -157,6 +160,7 @@ impl RunnerSetup {
             relaunch_to: None,
             resume_to: None,
             completion_wait_ms: 120_000,
+            transcript_ms: 200,
             writer_task: false,
             env: Vec::new(),
             env_remove: Vec::new(),
@@ -762,7 +766,7 @@ impl RunnerProvider for Provider {
             "--reconnect-ms".to_string(),
             "1000".to_string(),
             "--transcript-ms".to_string(),
-            "200".to_string(),
+            setup.transcript_ms.to_string(),
             "--completion-wait-ms".to_string(),
             setup.completion_wait_ms.to_string(),
             "--disk-measure-ms".to_string(),

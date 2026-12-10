@@ -4,6 +4,7 @@
 mod declared;
 mod disk;
 mod drain;
+mod entrusted;
 mod fake;
 mod frame_limit;
 mod outputs_relay;

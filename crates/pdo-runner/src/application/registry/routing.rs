@@ -12,6 +12,7 @@ use crate::domain::contract::{
     AttemptKey, EventSeq, Hello, HostDiagnostics, LiveAttempt, NodeCommand, ProtocolMismatch,
     ResumeCommand, Sequenced, Welcome,
 };
+use crate::domain::end_of_run::RunTidy;
 
 impl Runner for RunnerRegistry {
     fn hello(&self, hello: &Hello) -> Result<Welcome, ProtocolMismatch> {
@@ -63,15 +64,18 @@ impl Runner for RunnerRegistry {
     }
 
     fn launch_node(&self, command: &NodeCommand) -> Result<Sequenced, LaunchError> {
+        self.revived(&command.key.run_id);
         self.of_run(&command.key.run_id).launch_node(command)
     }
 
     fn launch_infra_session(&self, command: &NodeCommand) -> anyhow::Result<()> {
+        self.revived(&command.key.run_id);
         self.of_run(&command.key.run_id)
             .launch_infra_session(command)
     }
 
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()> {
+        self.revived(&command.key.run_id);
         self.of_run(&command.key.run_id).resume_node(command)
     }
 
@@ -92,8 +96,14 @@ impl Runner for RunnerRegistry {
     }
 
     fn forget_run(&self, run_id: &str) {
+        let runner = self.runner_of(run_id);
         self.of_run(run_id).forget_run(run_id);
         self.record(run_id, None);
+        self.run_gone(run_id, runner.as_ref());
+    }
+
+    fn end_of_run(&self, run_id: &str, run_dir: &Path, tidy: RunTidy) {
+        self.tidy_run(run_id, run_dir, tidy);
     }
 
     fn unacknowledged(&self) -> Vec<Sequenced> {

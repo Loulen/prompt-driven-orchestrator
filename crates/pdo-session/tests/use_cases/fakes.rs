@@ -329,6 +329,8 @@ pub struct Waits {
     /// The take-overs and turns of speech recorded on the nodes' terminals.
     pub gestures: Mutex<Vec<RecordedGesture>>,
     pub refuse_writes: Mutex<bool>,
+    /// What the transcript says of the agent's background work (CORE-496).
+    pub background_work: Mutex<bool>,
 }
 
 impl Waits {
@@ -380,6 +382,15 @@ impl NodeWaits for Waits {
                 .get(&(run_id.to_string(), node_id.to_string()))
                 .cloned())
         })
+    }
+
+    fn background_work_open<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _node_id: &'a str,
+        _iter: i64,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move { *self.background_work.lock().unwrap() })
     }
 
     fn record_awaiting<'a>(

@@ -121,6 +121,7 @@ impl Bench {
             },
             sandbox: None,
             turn_end_hook: false,
+            interactive: false,
             session_env: vec![],
             iterations,
         };
@@ -140,6 +141,7 @@ impl Bench {
             session_id: Some("sid".into()),
             sandbox: None,
             turn_end_hook: false,
+            interactive: false,
             session_env: vec![],
             message: None,
         };

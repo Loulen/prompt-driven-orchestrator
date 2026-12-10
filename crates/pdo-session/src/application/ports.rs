@@ -80,6 +80,16 @@ pub trait NodeWaits: Send + Sync {
         node_id: &'a str,
     ) -> BoxFuture<'a, Result<Option<WaitFacts>, String>>;
 
+    /// Whether the agent of `(run, node, iter)` has **background work** still
+    /// open, by its transcript (CORE-496, ADR-0113 §1): its turn end then
+    /// declares no wait. `false` when nothing can be read.
+    fn background_work_open<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+    ) -> BoxFuture<'a, bool>;
+
     /// Append `NodeAwaitingUser` with `payload` (`{cause, message?}`).
     fn record_awaiting<'a>(
         &'a self,

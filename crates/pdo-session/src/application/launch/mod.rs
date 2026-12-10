@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use anyhow::Result;
+use pdo_harness::probes::TurnEndArming;
 use tracing::info;
 
 use crate::application::ports::Tmux;
@@ -37,7 +38,7 @@ pub fn spawn(
     tmux_cmd_override: Option<&str>,
     tail: SessionTail<'_>,
     sandbox: Option<&SandboxWrap<'_>>,
-    inject_hook: bool,
+    turn_end: TurnEndArming,
     extension_env: &[(String, String)],
     attempt: Option<u32>,
 ) -> Result<()> {
@@ -67,8 +68,9 @@ pub fn spawn(
     // harness's declared end-of-turn substrate takes
     // (`pdo_harness::probes::turn_end_injection`): the `Stop`-hook JSON for `claude` (and
     // any data-declared harness), the `agent_settled` extension for `pi`, nothing for
-    // a harness without a substrate. One switch (`inject_hook`, i.e.
-    // `autocomplete_turn_end`) governs all of them.
+    // a harness without a substrate. One switch (`turn_end.autocomplete`, i.e.
+    // `autocomplete_turn_end`) governs all of them; CORE-497: an interactive `pi`
+    // node gets its extension without it, to declare its turn end's wait.
     //
     // CORE-349: the native question tool's hooks ride the same claude file, on
     // every node of a harness that declares the tool, whatever the setting
@@ -76,7 +78,7 @@ pub fn spawn(
     // the token (`--settings` / `-e`) drops at render.
     let settings_path = match &tail {
         SessionTail::Agent { harness, .. } if harness.has_settings_hole() => {
-            write_session_settings(&prompt_dir, node_id, iter, &harness.name, inject_hook)?
+            write_session_settings(&prompt_dir, node_id, iter, &harness.name, turn_end)?
         }
         _ => None,
     };
@@ -119,10 +121,9 @@ fn write_session_settings(
     node_id: &str,
     iter: i64,
     harness: &str,
-    autocomplete_turn_end: bool,
+    turn_end: TurnEndArming,
 ) -> Result<Option<std::path::PathBuf>> {
-    let Some(settings) = pdo_harness::probes::session_settings(harness, autocomplete_turn_end)
-    else {
+    let Some(settings) = pdo_harness::probes::session_settings(harness, turn_end) else {
         return Ok(None);
     };
     let p = prompt_dir.join(format!("{node_id}-iter-{iter}{}", settings.suffix));
@@ -272,7 +273,7 @@ pub fn resume(
     session_id: Option<&str>,
     tmux_cmd_override: Option<&str>,
     sandbox: Option<&SandboxWrap<'_>>,
-    inject_hook: bool,
+    turn_end: TurnEndArming,
     extension_env: &[(String, String)],
     attempt: Option<u32>,
     first_message: Option<&str>,
@@ -304,7 +305,7 @@ pub fn resume(
     let settings_path = if descriptor.has_settings_hole() {
         let prompt_dir = working_dir.join(".pdo").join("prompts");
         std::fs::create_dir_all(&prompt_dir)?;
-        write_session_settings(&prompt_dir, node_id, iter, &descriptor.name, inject_hook)?
+        write_session_settings(&prompt_dir, node_id, iter, &descriptor.name, turn_end)?
     } else {
         None
     };
@@ -481,7 +482,7 @@ mod tests {
                 env: &env,
             },
             sandbox,
-            false,
+            TurnEndArming::default(),
             &[],
             None,
         )
@@ -513,7 +514,10 @@ mod tests {
                 env: &[],
             },
             None,
-            false,
+            TurnEndArming {
+                autocomplete: false,
+                interactive: false,
+            },
             extension_env,
             attempt,
         )
@@ -623,13 +627,13 @@ mod tests {
         // extension) beside the prompt — and never the claude Stop-hook JSON, which
         // pi would try to load as an extension.
         assert_eq!(
-            spawn_turn_end_files(&pdo_harness::registry::pi(), true),
+            spawn_turn_end_files(&pdo_harness::registry::pi(), AUTOCOMPLETE),
             (false, true),
             "pi gets its extension and never the claude JSON"
         );
         // The control: claude gets its JSON and never pi's extension.
         assert_eq!(
-            spawn_turn_end_files(&pdo_harness::registry::claude(), true),
+            spawn_turn_end_files(&pdo_harness::registry::claude(), AUTOCOMPLETE),
             (true, false)
         );
     }
@@ -639,11 +643,73 @@ mod tests {
         // #707 AC: unchecked ⇒ no file at all, so the `-e` token drops from the argv
         // (the `harness_argv` golden pins the argv side).
         assert_eq!(
-            spawn_turn_end_files(&pdo_harness::registry::pi(), false),
+            spawn_turn_end_files(&pdo_harness::registry::pi(), TurnEndArming::default()),
             (false, false),
-            "setting off ⇒ nothing written"
+            "setting off, not interactive ⇒ nothing written"
         );
     }
+
+    #[test]
+    fn spawn_writes_the_pi_extension_for_an_interactive_node_whatever_the_setting() {
+        // CORE-497: an interactive pi node declares its turn end's wait, so its
+        // extension is written with the setting off too — the wait-only one.
+        for arming in [INTERACTIVE, BOTH] {
+            assert_eq!(
+                spawn_turn_end_files(&pdo_harness::registry::pi(), arming),
+                (false, true),
+                "{arming:?}"
+            );
+        }
+        let wd = tempfile::tempdir().unwrap();
+        spawn_in(wd.path(), &pdo_harness::registry::pi(), INTERACTIVE);
+        assert_eq!(
+            std::fs::read_to_string(wd.path().join(".pdo/prompts/n-iter-1.turn-end.ts")).unwrap(),
+            pdo_harness::pi_session::TURN_END_WAIT_EXTENSION_TS
+        );
+    }
+
+    #[test]
+    fn a_resumed_interactive_pi_node_re_arms_its_wait_extension() {
+        let wd = tempfile::tempdir().unwrap();
+        let tmux = Recorder::default();
+        resume(
+            &tmux,
+            &node_session_name("run-r", "n", 1),
+            wd.path(),
+            "run-r",
+            "n",
+            1,
+            6172,
+            &pdo_harness::registry::pi(),
+            None,
+            None,
+            None,
+            None,
+            INTERACTIVE,
+            &[],
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(wd.path().join(".pdo/prompts/n-iter-1.turn-end.ts")).unwrap(),
+            pdo_harness::pi_session::TURN_END_WAIT_EXTENSION_TS
+        );
+        assert!(tmux.created.lock().unwrap()[0].1.contains(" -e "));
+    }
+
+    const AUTOCOMPLETE: TurnEndArming = TurnEndArming {
+        autocomplete: true,
+        interactive: false,
+    };
+    const INTERACTIVE: TurnEndArming = TurnEndArming {
+        autocomplete: false,
+        interactive: true,
+    };
+    const BOTH: TurnEndArming = TurnEndArming {
+        autocomplete: true,
+        interactive: true,
+    };
 
     #[test]
     fn spawn_writes_no_settings_file_for_a_harness_without_a_settings_hole() {
@@ -660,25 +726,53 @@ mod tests {
     /// Drive `spawn` with a benign tail and report whether it dropped the claude
     /// turn-end settings file beside the prompt.
     fn spawn_and_check_settings_file(harness: &pdo_harness::registry::HarnessDescriptor) -> bool {
-        spawn_turn_end_files(harness, true).0
+        spawn_turn_end_files(harness, AUTOCOMPLETE).0
     }
 
-    /// The general form (#707): drive `spawn` with `inject_hook` and report which
+    /// The general form (#707): drive `spawn` with `turn_end` and report which
     /// turn-end file landed beside the prompt — `(claude settings JSON, pi
     /// extension)`. Exactly one may be true for an instrumented harness, none for a
-    /// harness without a hole or with the setting off.
+    /// harness without a hole or with nothing to arm.
     fn spawn_turn_end_files(
         harness: &pdo_harness::registry::HarnessDescriptor,
-        inject_hook: bool,
+        turn_end: TurnEndArming,
     ) -> (bool, bool) {
         let wd = tempfile::tempdir().unwrap();
+        spawn_in(wd.path(), harness, turn_end);
+        let prompts = wd.path().join(".pdo").join("prompts");
+        let settings_json = prompts.join("n-iter-1.settings.json");
+        let turn_end_ts = prompts.join("n-iter-1.turn-end.ts");
+        let found = (settings_json.is_file(), turn_end_ts.is_file());
+        let written = pdo_harness::probes::session_settings(&harness.name, turn_end);
+        if found.1 {
+            // The extension body is pi's, byte for byte.
+            assert_eq!(
+                std::fs::read_to_string(&turn_end_ts).unwrap(),
+                written.clone().unwrap().body
+            );
+        }
+        if found.0 {
+            assert_eq!(
+                std::fs::read_to_string(&settings_json).unwrap(),
+                written.unwrap().body
+            );
+        }
+        found
+    }
+
+    /// Drive `spawn` for node `n` iter 1 of `harness` in `wd`, a benign tail.
+    fn spawn_in(
+        wd: &Path,
+        harness: &pdo_harness::registry::HarnessDescriptor,
+        turn_end: TurnEndArming,
+    ) {
         let tmux = Recorder::default();
         let session = node_session_name("run-c8", "n", 1);
         spawn(
             &tmux,
             &session,
             "prompt body",
-            wd.path(),
+            wd,
             "run-c8",
             "n",
             1,
@@ -691,36 +785,16 @@ mod tests {
                 session_id: None,
             },
             None,
-            inject_hook,
+            turn_end,
             &[],
             None,
         )
         .unwrap();
         assert_eq!(tmux.created.lock().unwrap()[0].0, session);
-        let prompts = wd.path().join(".pdo").join("prompts");
         assert_eq!(
-            std::fs::read_to_string(prompts.join("n-iter-1.md")).unwrap(),
+            std::fs::read_to_string(wd.join(".pdo/prompts/n-iter-1.md")).unwrap(),
             "prompt body"
         );
-        let settings_json = prompts.join("n-iter-1.settings.json");
-        let turn_end_ts = prompts.join("n-iter-1.turn-end.ts");
-        let found = (settings_json.is_file(), turn_end_ts.is_file());
-        if found.1 {
-            // The extension body is pi's, byte for byte.
-            assert_eq!(
-                std::fs::read_to_string(&turn_end_ts).unwrap(),
-                pdo_harness::pi_session::TURN_END_EXTENSION_TS
-            );
-        }
-        if found.0 {
-            assert_eq!(
-                std::fs::read_to_string(&settings_json).unwrap(),
-                pdo_harness::probes::session_settings(&harness.name, inject_hook)
-                    .unwrap()
-                    .body
-            );
-        }
-        found
     }
 
     /// The hooks of the claude settings file `spawn` wrote for `harness`.
@@ -746,7 +820,10 @@ mod tests {
                 session_id: None,
             },
             None,
-            inject_hook,
+            TurnEndArming {
+                autocomplete: inject_hook,
+                interactive: false,
+            },
             &[],
             None,
         )
@@ -807,7 +884,7 @@ mod tests {
             None,
             None,
             None,
-            false,
+            TurnEndArming::default(),
             &[],
             None,
             None,
@@ -838,7 +915,10 @@ mod tests {
             Some("sid"),
             None,
             None,
-            false,
+            TurnEndArming {
+                autocomplete: false,
+                interactive: false,
+            },
             &[],
             None,
             Some("your machine was lost"),

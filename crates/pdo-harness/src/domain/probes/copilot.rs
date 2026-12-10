@@ -17,10 +17,11 @@ use super::*;
 /// event journal, never `claude`'s cwd-keyed JSONL store.
 ///
 /// `subagent_transcripts` is left at the trait's default (empty) — investigated,
-/// not assumed: `copilot`'s journal declares no delegate/subagent event kind
-/// ([`crate::domain::copilot_journal`]'s module doc lists all four it does carry), and its
-/// store is flat (`<store>/<session-id>/events.jsonl`, no directory nesting under
-/// a session to enumerate).
+/// not assumed: `copilot`'s journal writes a subagent's lifecycle into the
+/// session's own journal (`subagent.started` / `completed` / `failed`, read for
+/// background work, CORE-498), never a transcript of its own, and its store is
+/// flat (`<store>/<session-id>/events.jsonl`, no directory nesting under a
+/// session to enumerate).
 pub(super) struct CopilotProbes;
 
 impl HarnessProbes for CopilotProbes {
@@ -53,11 +54,20 @@ impl HarnessProbes for CopilotProbes {
     fn steering_source(&self) -> Option<SteeringSource> {
         Some(SteeringSource::CopilotJournalUserMessages)
     }
+    /// A background shell or agent launched and not yet ended (CORE-498).
+    fn background_work_source(&self) -> Option<BackgroundWorkSource> {
+        Some(BackgroundWorkSource::CopilotJournalNotifications)
+    }
 
     /// A journal trailing on a `session.error` (a hard failure the harness exits 0
     /// on) is **not** a finished turn, so an errored node is never auto-completed.
     fn classify_turn_ended(&self, tail: &str) -> bool {
         crate::domain::copilot_journal::turn_ended(tail)
+    }
+
+    /// A turn started again after the last one ended.
+    fn classify_turn_resumed(&self, tail: &str) -> bool {
+        crate::domain::copilot_journal::turn_resumed(tail)
     }
 
     fn context_peak(&self, text: &str) -> Option<u64> {

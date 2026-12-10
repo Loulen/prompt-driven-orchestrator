@@ -3,7 +3,7 @@ name = "pdo-extension-macros"
 # The `#[extension]` attribute of the kit (CORE-454): it reads which hooks an
 # `impl Extension` overrides and declares them to the daemon. Re-exported by
 # `pdo-extension-kit`; depend on the kit, not on this crate.
-version = "0.57.3"
+version = "0.57.4"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

@@ -278,17 +278,28 @@ pub fn plan_declaration(
 }
 
 /// What the turn end of `(node, iter)` declares (CORE-364): the
-/// `NodeAwaitingUser` payload of cause `turn_ended`, or `None` — the iteration
-/// is not interactive (an autonomous node ends its turns waiting on nobody), or
-/// the node already shows a wait, which is never replaced (its message and cause
-/// stay, `pdo wait-user`'s question first of all). No message: the banner has
-/// its own words for the cause.
-pub fn plan_turn_end(node: &NodeWaitFacts, iter: i64) -> Option<serde_json::Value> {
+/// `NodeAwaitingUser` payload of cause `turn_ended` and what it does, or `None`
+/// — the iteration is not interactive (an autonomous node ends its turns
+/// waiting on nobody), or the node already shows another wait, which is never
+/// replaced (its message and cause stay, `pdo wait-user`'s question first of
+/// all). A wait of the same cause is refreshed (CORE-495): the agent resumed on
+/// its own and ended a new turn before the sweep lifted the first wait, which
+/// must now date from this turn end, never be lifted on the turn it closes. No
+/// message: the banner has its own words for the cause.
+pub fn plan_turn_end(
+    node: &NodeWaitFacts,
+    iter: i64,
+) -> Option<(serde_json::Value, DeclareOutcome)> {
     let interactive = node
         .iterations
         .iter()
         .any(|attempt| attempt.iter == iter && attempt.interactive);
-    (interactive && !node.awaiting).then(|| serde_json::json!({ "cause": CAUSE_TURN_ENDED }))
+    let outcome = match (node.awaiting, node.marker.as_ref()) {
+        (false, _) => DeclareOutcome::Declared,
+        (true, Some(marker)) if marker.cause == CAUSE_TURN_ENDED => DeclareOutcome::Refreshed,
+        (true, _) => return None,
+    };
+    interactive.then(|| (serde_json::json!({ "cause": CAUSE_TURN_ENDED }), outcome))
 }
 
 /// Whether a keystroke may lift the wait `(node, iter)` shows: the node awaits
@@ -311,6 +322,25 @@ pub fn liftable(node: &NodeWaitFacts, iter: i64) -> bool {
 /// answered its native question tool (CORE-349). The keystroke writes
 /// `pty_enter`.
 pub const SOURCE_HARNESS_ANSWER: &str = "harness_answer";
+
+/// The `source` of the `NodeResumed` that lifts a `turn_ended` wait when the
+/// agent took up a turn again on its own, woken by the end of its background
+/// work (CORE-495, ADR-0113 §3): written by the liveness sweep, and by a turn
+/// end that finds background work open again (CORE-496).
+pub const SOURCE_AGENT_RESUMED: &str = "agent_resumed";
+
+/// Whether a turn end that finds background work open lifts the wait
+/// `(node, iter)` shows: only a `turn_ended` wait of that iteration, which the
+/// agent left behind when it went back to work (CORE-496). A wait the agent
+/// declared keeps its question.
+pub fn lifted_by_background_work(node: &NodeWaitFacts, iter: i64) -> bool {
+    node.iter == iter
+        && node.awaiting
+        && node
+            .marker
+            .as_ref()
+            .is_some_and(|marker| marker.cause == CAUSE_TURN_ENDED)
+}
 
 /// Whether the answer to a native question may lift the wait `(node, iter)`
 /// shows: the node awaits on its latest iteration with the cause `declared`
@@ -571,7 +601,31 @@ mod tests {
     fn the_turn_end_of_an_interactive_node_declares_the_wait() {
         assert_eq!(
             plan_turn_end(&interactive(started(1, None)), 1),
-            Some(serde_json::json!({ "cause": "turn_ended" }))
+            Some((
+                serde_json::json!({ "cause": "turn_ended" }),
+                DeclareOutcome::Declared
+            ))
+        );
+    }
+
+    /// CORE-495: the agent resumed on its own and ended a new turn before the
+    /// sweep lifted the first wait: the wait now dates from this turn end.
+    #[test]
+    fn a_new_turn_end_refreshes_a_turn_end_wait() {
+        let waiting = interactive(started(
+            1,
+            Some(AwaitingMarker {
+                cause: CAUSE_TURN_ENDED.into(),
+                message: None,
+                proposed: Default::default(),
+            }),
+        ));
+        assert_eq!(
+            plan_turn_end(&waiting, 1),
+            Some((
+                serde_json::json!({ "cause": "turn_ended" }),
+                DeclareOutcome::Refreshed
+            ))
         );
     }
 
@@ -590,7 +644,7 @@ mod tests {
         for cause in [
             CAUSE_DECLARED,
             CAUSE_COMPLETION_NOT_RELEASED,
-            CAUSE_TURN_ENDED,
+            CAUSE_HARNESS_DIALOG,
             "children_pending",
         ] {
             let waiting = interactive(started(

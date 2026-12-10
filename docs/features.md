@@ -210,10 +210,20 @@ proposes its answers: they show as buttons above the node panel's reply box, and
 choice as your reply. PDO never infers a wait from a silence. Under a harness with a native
 question tool (Claude Code's pick-list dialog), the dialog itself declares the wait, its first
 question on the banner, and your choice with the arrows and Enter lifts it; Esc keeps the wait.
-Under a harness that signals its turn end (Claude Code), an agent that ends its turn hands the node
-back to you as well: the node turns awaiting you with « The agent finished its turn and waits for
-you » on the banner, even when it asked in prose and forgot `pdo wait-user`. That turn end never
-replaces a wait already declared, and a node that is not interactive never waits on it. The node's
+Under a harness that signals its turn end (Claude Code, pi, GitHub Copilot), an agent that ends its
+turn hands the node back to you as well: the node turns awaiting you with « The agent finished its
+turn and waits for you » on the banner, even when it asked in prose and forgot `pdo wait-user`.
+Under GitHub Copilot, which reports its turn end to no hook, the wait comes from the liveness sweep,
+about a minute after the turn ended. That turn end never replaces a wait already declared, and a
+node that is not interactive never waits on it. Under Claude Code and GitHub Copilot, a turn the
+agent ends while **background work** it launched still runs (a command, a monitor, a subagent, a
+detached shell) hands nothing back: the node stays running, since the end of that work wakes the agent.
+The same holds for the turn-end auto-completion of any node, which would kill that work. Work with
+no end, such as a dev server, keeps the node running: the agent declares the wait with
+`pdo wait-user`. When the
+agent takes up a turn again on its own, woken by the end of a job it ran in the background, that
+wait lifts by itself: within 30 s the node and its run are running again, and the event log says
+`agent_resumed`. A wait the agent declared keeps its question until you answer. The node's
 completion is guarded until you release it (« Auto-approve when ready », in the menu of
 **Approve ▾**) or approve it (**Approve**, greyed while a declared output is missing).
 

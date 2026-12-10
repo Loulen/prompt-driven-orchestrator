@@ -14,22 +14,24 @@ use super::store::Origin;
 use super::supervisor::{Entry, ExtensionSupervisor, Launched, Target, RESERVED_IDS};
 use super::wire;
 
-/// Spawn the process, again while its executable is busy (`ETXTBSY`): the
-/// executable was just written (installed, swapped), and a fork of another
-/// thread of the daemon, at that instant, still holds its descriptor open for
-/// writing until it execs. The exec fails before the executable runs, so a new
-/// spawn repeats nothing; the descriptor closes within milliseconds.
-async fn spawn_past_busy_text(
-    mut spawn: impl FnMut() -> std::io::Result<Process>,
-) -> std::io::Result<Process> {
-    let mut attempts = 0;
+/// How many times a start refused with `ETXTBSY` is tried again.
+const BUSY_TEXT_RETRIES: u32 = 10;
+
+/// Run `spawn`, trying again while the executable is "Text file busy". An
+/// executable just copied (an install's staging folder) can still be open for
+/// writing in a child another thread forked meanwhile, until that child execs
+/// and closes it: a short wait clears it, never a real failure.
+async fn spawn_past_busy_text<T>(
+    mut spawn: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let mut tries = 0;
     loop {
         match spawn() {
-            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && attempts < 100 => {
-                attempts += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tries < BUSY_TEXT_RETRIES => {
+                tries += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(20 * u64::from(tries))).await;
             }
-            other => return other,
+            result => return result,
         }
     }
 }
@@ -51,14 +53,20 @@ impl ExtensionSupervisor {
             uuid::Uuid::new_v4().simple().to_string() + &uuid::Uuid::new_v4().simple().to_string();
         self.host.admit(&secret);
         let host_socket = sockets.socket("host");
-        let mut process = spawn_past_busy_text(|| {
+        let mut process = match spawn_past_busy_text(|| {
             Process::spawn(label, executable, cwd, &listener, &secret, &host_socket)
         })
         .await
-        .map_err(|e| {
-            self.host.forget(&secret);
-            Refusal::Handshake(format!("cannot start {}: {e}", executable.display()))
-        })?;
+        {
+            Ok(process) => process,
+            Err(e) => {
+                self.host.forget(&secret);
+                return Err(Refusal::Handshake(format!(
+                    "cannot start {}: {e}",
+                    executable.display()
+                )));
+            }
+        };
         // The process holds its own copy of the listening socket.
         drop(listener);
         let target = Target { socket, secret };
@@ -132,5 +140,53 @@ impl ExtensionSupervisor {
         launched.process.stop().await;
         self.host.forget(&launched.target.secret);
         let _ = std::fs::remove_file(&launched.target.socket);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn busy() -> std::io::Error {
+        std::io::Error::from_raw_os_error(libc::ETXTBSY)
+    }
+
+    #[tokio::test]
+    async fn a_busy_executable_is_started_once_it_frees() {
+        let mut calls = 0;
+        let started = spawn_past_busy_text(|| {
+            calls += 1;
+            if calls < 3 {
+                Err(busy())
+            } else {
+                Ok(calls)
+            }
+        })
+        .await;
+        assert_eq!(started.unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn another_error_is_not_tried_again() {
+        let mut calls = 0;
+        let started: std::io::Result<()> = spawn_past_busy_text(|| {
+            calls += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        })
+        .await;
+        assert!(started.is_err());
+        assert_eq!(calls, 1);
+    }
+
+    #[tokio::test]
+    async fn a_busy_executable_that_stays_busy_fails_in_the_end() {
+        let mut calls = 0;
+        let started: std::io::Result<()> = spawn_past_busy_text(|| {
+            calls += 1;
+            Err(busy())
+        })
+        .await;
+        assert_eq!(started.unwrap_err().raw_os_error(), Some(libc::ETXTBSY));
+        assert_eq!(calls, BUSY_TEXT_RETRIES + 1);
     }
 }

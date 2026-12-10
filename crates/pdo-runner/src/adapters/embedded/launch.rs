@@ -209,7 +209,7 @@ pub(super) fn spawn_session(
         runner.options.tmux_cmd_override.as_deref(),
         tail,
         sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
-        command.turn_end_hook,
+        command.turn_end(),
         &command.session_env,
         attempt,
     )
@@ -249,7 +249,7 @@ pub(super) fn resume_node(runner: &EmbeddedRunner, command: &ResumeCommand) -> a
         command.session_id.as_deref(),
         runner.options.tmux_cmd_override.as_deref(),
         sandbox.as_ref().map(SandboxExec::wrap).as_ref(),
-        command.turn_end_hook,
+        command.turn_end(),
         &command.session_env,
         Some(command.key.attempt),
         command.message.as_deref(),

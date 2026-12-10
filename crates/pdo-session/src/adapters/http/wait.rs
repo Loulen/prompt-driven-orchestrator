@@ -104,7 +104,8 @@ pub(super) async fn lift(
 
 /// `POST /runs/{run_id}/nodes/{node_id}/wait-user/turn-ended` — the harness's
 /// turn end (CORE-364): declares the `turn_ended` wait of an interactive node;
-/// `declared: false` on a node that is not interactive or already waits.
+/// `declared: false` on a node that is not interactive or already waits (a
+/// `turn_ended` wait is refreshed, CORE-495).
 pub(super) async fn turn_ended(
     State(session): State<Arc<Session>>,
     Extension(actor): Extension<Actor>,

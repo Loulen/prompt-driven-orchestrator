@@ -40,6 +40,11 @@ impl HarnessProbes for ClaudeProbes {
     fn steering_source(&self) -> Option<SteeringSource> {
         Some(SteeringSource::ClaudeTranscriptTurns)
     }
+    /// A background command, monitor or agent launched and not yet ended
+    /// (CORE-496).
+    fn background_work_source(&self) -> Option<BackgroundWorkSource> {
+        Some(BackgroundWorkSource::ClaudeTaskNotifications)
+    }
     /// `AskUserQuestion`, framed by `PreToolUse` / `PostToolUse` (CORE-349).
     fn question_tool(&self) -> Option<QuestionTool> {
         Some(CLAUDE_QUESTION_TOOL)
@@ -56,6 +61,11 @@ impl HarnessProbes for ClaudeProbes {
 
     fn classify_turn_ended(&self, tail: &str) -> bool {
         claude_transcript::parse_turn_state(tail) == TurnState::TurnEnded
+    }
+
+    /// A tool call in flight, or a reply owed (a `<task-notification>` woke it).
+    fn classify_turn_resumed(&self, tail: &str) -> bool {
+        claude_transcript::parse_turn_state(tail).at_work()
     }
 
     fn detect_usage_limit(&self, pane: &str) -> bool {

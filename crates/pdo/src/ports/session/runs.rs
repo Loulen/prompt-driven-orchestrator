@@ -43,6 +43,25 @@ impl NodeWaits for RunSide {
         })
     }
 
+    fn background_work_open<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            match self.runs.get() {
+                Ok(runs) => {
+                    pdo_run::application::node::transcript::background_work_open(
+                        &runs, run_id, node_id, iter,
+                    )
+                    .await
+                }
+                Err(_) => false,
+            }
+        })
+    }
+
     fn record_awaiting<'a>(
         &'a self,
         run_id: &'a str,

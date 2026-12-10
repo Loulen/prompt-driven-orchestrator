@@ -70,9 +70,10 @@ pub fn carries_disk(protocol: u32) -> bool {
 ///   and the first message of a [`ResumeCommand`].
 /// - 3: the Drain (ADR-0133): [`FromRunner::Draining`], [`ToRunner::Drained`],
 ///   [`Welcome::inherited_sessions_stopped`] and [`Welcome::instance`].
-/// - 4: the live sessions a Runner declares in its [`Welcome`]
-///   ([`DeclaredSession`], CORE-502).
-pub const PROTOCOL_REVISION: u32 = 4;
+/// - 4: the relay of a live Tentative's outputs ([`RunnerEvent::OutputsChanged`]).
+/// - 5: the live sessions a Runner declares in its [`Welcome`]
+///   ([`DeclaredSession`]).
+pub const PROTOCOL_REVISION: u32 = 5;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
@@ -86,9 +87,20 @@ pub const RESUME_POINT_REVISION: u32 = 2;
 /// and the daemon tells it once drained.
 pub const DRAIN_REVISION: u32 = 3;
 
+/// The revision from which a Runner relays the outputs (every port folder
+/// of the iteration) of a live Tentative ([`RunnerEvent::OutputsChanged`]):
+/// a daemon below it never receives the event.
+pub const OUTPUTS_RELAY_REVISION: u32 = 4;
+
+/// Whether a link settled on `revision` carries the outputs of a live
+/// Tentative.
+pub fn carries_outputs(revision: u32) -> bool {
+    revision >= OUTPUTS_RELAY_REVISION
+}
+
 /// The revision from which a Runner declares its live sessions at the opening
 /// of a link ([`Welcome::sessions`]).
-pub const SESSIONS_DECLARED_REVISION: u32 = 4;
+pub const SESSIONS_DECLARED_REVISION: u32 = 5;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,7 +146,7 @@ pub struct Welcome {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance: Option<String>,
     /// The node sessions alive on the Runner when the link opened, each with
-    /// its Tentative (revision 4): what a daemon that presumed the Runner lost
+    /// its Tentative (revision 5): what a daemon that presumed the Runner lost
     /// reattaches or stops. Empty from a Runner that declares nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sessions: Vec<DeclaredSession>,
@@ -314,5 +326,21 @@ mod tests {
             negotiate_revision(&newer, PROTOCOL_REVISION),
             PROTOCOL_REVISION
         );
+    }
+
+    #[test]
+    fn the_outputs_relay_only_on_a_link_at_revision_four() {
+        let older = Hello {
+            protocols: SPOKEN_PROTOCOLS.to_vec(),
+            revision: DRAIN_REVISION,
+        };
+        assert!(!carries_outputs(negotiate_revision(
+            &older,
+            PROTOCOL_REVISION
+        )));
+        assert!(carries_outputs(negotiate_revision(
+            &Hello::current(),
+            PROTOCOL_REVISION
+        )));
     }
 }

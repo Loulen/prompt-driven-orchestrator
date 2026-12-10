@@ -12,7 +12,9 @@ use std::path::PathBuf;
 use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, ScopedRules};
 use serde::{Deserialize, Serialize};
 
-pub use super::codec::{b64, from_frame, to_frame, to_frame_in};
+pub use super::codec::{
+    b64, check_frame, from_frame, to_frame, to_frame_in, FrameTooLarge, MAX_FRAME_BYTES,
+};
 pub use super::workspace::{
     ConversationQuery, PrepareRun, RunPrepared, WireDeliver, WireEnsured, WireSubWorktreeState,
 };

@@ -54,7 +54,9 @@
 //!   Run whose repository has an `origin` is assigned to it: `pdo runner` in
 //!   a child process, cloning under `<dir>/runner-root`, with the demo
 //!   daemon's `HOME` (its harness logins). A relaunch after a loss goes to
-//!   the embedded Runner. Kill the child (`pgrep -f runner_child`) to lose it:
+//!   the embedded Runner, or to a second provided Runner `test-runner-b`
+//!   with `PDO_DEMO_RUNNERS=2` (same as `PDO_DEMO_RUNNER_RELAUNCH=test-runner-b`).
+//!   Kill the child (`pgrep -f runner_child`) to lose it:
 //!   its tmux sessions go with it (its machine gone), unless
 //!   `PDO_DEMO_RUNNER_RELAUNCH=same` starts it again, which stops them.
 //!   `POST /ext/test/runners/test-runner/cut {"cut": true}` cuts its link
@@ -211,6 +213,9 @@ async fn demo_daemon() {
             Ok("same") => setup.relaunch_to = Some(RUNNER.to_string()),
             Ok("") | Ok("embedded") | Err(_) => {}
             Ok(other) => setup.relaunch_to = Some(other.to_string()),
+        }
+        if std::env::var("PDO_DEMO_RUNNERS").as_deref() == Ok("2") {
+            setup.relaunch_to = Some("test-runner-b".to_string());
         }
         // A Runner killed that no relaunch starts again takes its machine,
         // and so its sessions, with it; one a relaunch starts again stops

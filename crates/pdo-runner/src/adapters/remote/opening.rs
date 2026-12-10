@@ -90,7 +90,7 @@ impl RemoteRunner {
             state.probes.beat(Instant::now());
         }
         // What still runs there: the decision side reattaches or stops it.
-        // Only from a peer that negotiated it (revision 4).
+        // Only from a peer that negotiated it (revision 5).
         if welcome.revision >= crate::domain::contract::SESSIONS_DECLARED_REVISION {
             self.hand_declared(welcome.sessions);
         }

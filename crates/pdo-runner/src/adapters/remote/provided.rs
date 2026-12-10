@@ -106,6 +106,8 @@ impl ProvidedRunner for RemoteRunner {
                         &blobs,
                     ) {
                         warn!("{key}: the outputs of its completion were not mirrored: {e:#}");
+                    } else {
+                        self.prune_outputs(&p.daemon_root, &key, &blobs);
                     }
                 }
                 Err(e) => warn!("{key}: {e:#}"),

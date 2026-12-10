@@ -15,6 +15,7 @@ use crate::application::registry::Declaration;
 use crate::application::relay::{AgentApi, DaemonCredentials};
 use crate::application::transport::Discard;
 use crate::application::{BoxFuture, Runner, RunnerConnector, RunnerRegistry};
+use crate::domain::contract::wire::MAX_FRAME_BYTES;
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{
     AgentCall, AgentReply, AttemptKey, DeclaredSession, FromRunner, NodeCommand, NodeTail,
@@ -53,6 +54,13 @@ pub(super) struct FakeEnd {
     pub(super) refuse_seed: Mutex<bool>,
     /// The sessions the fake Runner declares in its `Welcome` (CORE-502).
     pub(super) declares: Mutex<Vec<DeclaredSession>>,
+    /// The fake Runner takes this many `Seed`s, then refuses the next ones.
+    pub(super) seeds_before_refusal: Mutex<Option<usize>>,
+    /// The largest frame the link carries: past it, the link breaks, as a
+    /// WebSocket transport's does (CORE-504).
+    pub(super) frame_limit: Mutex<Option<u64>>,
+    /// How many times a frame too large broke the link.
+    pub(super) broken: Mutex<u32>,
 }
 
 impl FakeEnd {
@@ -60,6 +68,7 @@ impl FakeEnd {
         let end = Arc::new(Self::default());
         *end.reachable.lock().unwrap() = true;
         *end.assign_to.lock().unwrap() = Some("r1".into());
+        *end.frame_limit.lock().unwrap() = Some(MAX_FRAME_BYTES);
         end
     }
 
@@ -76,6 +85,7 @@ impl FakeEnd {
             RunnerRequest::Seed { .. } if *self.refuse_seed.lock().unwrap() => {
                 Reply::err("disk full")
             }
+            RunnerRequest::Seed { .. } if self.seeds_taken_up() => Reply::err("disk full"),
             RunnerRequest::PurgeCaches { run_id } => Reply::ok(PurgeReport {
                 bytes_freed: 42,
                 purged: vec![PathBuf::from("/runner").join(run_id).join("target")],
@@ -105,10 +115,29 @@ impl FakeEnd {
         }
     }
 
+    /// Whether the fake Runner took all the `Seed`s it takes.
+    fn seeds_taken_up(&self) -> bool {
+        let Some(max) = *self.seeds_before_refusal.lock().unwrap() else {
+            return false;
+        };
+        let taken = self
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| matches!(r, RunnerRequest::Seed { .. }))
+            .count();
+        taken >= max
+    }
+
     /// The fake Runner goes away: the link closes.
     pub(super) fn close_link(&self) {
+        self.close_link_because("the fake Runner went away");
+    }
+
+    fn close_link_because(&self, detail: &str) {
         let inbound = self.inbound.lock().unwrap().clone().unwrap();
-        inbound.closed("the fake Runner went away");
+        inbound.closed(detail);
     }
 
     pub(super) fn send_from_runner(&self, message: FromRunner) {
@@ -122,6 +151,17 @@ pub(super) struct FakeLink(Arc<FakeEnd>);
 impl FrameLink for FakeLink {
     fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
         self.0.stamps.lock().unwrap().push(frame.protocol);
+        let limit = *self.0.frame_limit.lock().unwrap();
+        if let Some(limit) = limit {
+            let len = serde_json::to_vec(&frame).unwrap().len() as u64;
+            if len > limit {
+                // The frame is lost and the whole link goes down with it.
+                *self.0.broken.lock().unwrap() += 1;
+                self.0
+                    .close_link_because(&format!("Message too long: {len} > {limit}"));
+                return Ok(());
+            }
+        }
         match from_frame::<ToRunner>(frame) {
             Ok(ToRunner::Request { id, request }) => {
                 let reply = self.0.answer(&request);
@@ -213,6 +253,7 @@ pub(super) struct World {
     /// What the Runners declared at the opening of their links.
     pub(super) declared: tokio::sync::mpsc::UnboundedReceiver<Declaration>,
     pub(super) repo: tempfile::TempDir,
+    pub(super) wiring: RemoteWiring,
 }
 
 /// A registry over an embedded Runner and the fake provided one, and a
@@ -248,6 +289,7 @@ pub(super) fn world() -> World {
         events,
         declared,
         repo,
+        wiring,
     }
 }
 

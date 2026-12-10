@@ -85,7 +85,8 @@ A journey on a **provided Runner** (CORE-388) adds `DEMO_ENV='PDO_DEMO_RUNNER=/t
 extension then assigns every Run whose target repo has an `origin` (a local bare repo is enough) to
 its Runner `test-runner`, a `pdo runner` child process cloning under `/tmp/<dir>/runner-root` with
 the demo `HOME`. Kill that child (`pgrep -f runner_child`) to play a lost Runner, its machine gone:
-the provider stops the tmux sessions it left; the relaunch goes to the embedded Runner. To play a
+the provider stops the tmux sessions it left; the relaunch goes to the embedded Runner (or to a second provided Runner `test-runner-b` when `DEMO_ENV` also sets
+`PDO_DEMO_RUNNERS=2`). To play a
 cut link instead (frames dropped both ways, the link kept open, then back),
 `POST /ext/test/runners/test-runner/cut` with `{"cut": true}`, then `{"cut": false}`.
 To play a Runner **presumed lost** while it lives on (its `pdo runner` process, its tmux sessions

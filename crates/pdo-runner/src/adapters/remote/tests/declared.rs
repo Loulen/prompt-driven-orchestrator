@@ -75,7 +75,7 @@ async fn a_runner_that_declares_nothing_hands_nothing() {
     assert!(w.declared.try_recv().is_err());
 }
 
-/// Sessions a peer declares without having negotiated revision 4 are not
+/// Sessions a peer declares without having negotiated revision 5 are not
 /// ruled on: nothing of a later revision reaches a peer that says less.
 #[tokio::test(flavor = "multi_thread")]
 async fn sessions_declared_below_their_revision_hand_nothing() {

@@ -116,8 +116,13 @@ pub(crate) struct RunnerSide {
     pub terminals: terminal::Terminals,
     /// `$HOME` of the sessions: where `claude` writes its transcripts.
     pub home: PathBuf,
-    /// What was relayed of each live Tentative's `live/` folder.
-    pub live_reported: Mutex<HashMap<AttemptKey, crate::domain::live_relay::Reported>>,
+    /// What was relayed of each live Tentative's `live/` and `out/` folders.
+    pub folders_reported: Mutex<
+        HashMap<
+            (AttemptKey, crate::domain::folder_relay::RelayedFolder),
+            crate::domain::folder_relay::Reported,
+        >,
+    >,
     /// Held while a live report is read and sent, and while a completion
     /// collects and sends the iteration: a report never leaves after the
     /// completion of its Tentative, with older files.
@@ -271,7 +276,7 @@ pub async fn serve_until(
         next_call: std::sync::atomic::AtomicU64::new(1),
         terminals: terminal::Terminals::default(),
         home,
-        live_reported: Mutex::default(),
+        folders_reported: Mutex::default(),
         live_gate: Mutex::default(),
         disk: Mutex::default(),
         transcripts: transcripts::TranscriptRelay::default(),
@@ -305,7 +310,7 @@ pub async fn serve_until(
                         let side = side.clone();
                         let _ = tokio::task::spawn_blocking(move || {
                             side.beat();
-                            side.relay_live();
+                            side.relay_folders();
                         })
                         .await;
                     }

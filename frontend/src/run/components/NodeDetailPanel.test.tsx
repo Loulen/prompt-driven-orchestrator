@@ -1507,6 +1507,84 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
     });
 
+    // FP of CORE-504: a `script` node whose outputs did not validate is
+    // interrupted, not failed; its banner said « Session died » and hid why.
+    it("lists why a script node's outputs were refused instead of a dead session", () => {
+      render(
+        <>
+          <NodeDetailPanel
+            node={makeNode({
+              status: "interrupted",
+              failure_reason: "script_validation_failed: script node g failed output validation at iter 1",
+              frontmatter_violations: [
+                {
+                  port: "walk",
+                  field: "(files)",
+                  reason: "image port expects exactly 1 image file, found 2",
+                },
+              ],
+            })}
+            runId="run-1"
+          />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Outputs refused");
+      expect(screen.getByTestId("interrupted-banner-message")).toHaveTextContent("fix them, then Reopen");
+      expect(screen.getByTestId("frontmatter-violation-list")).toHaveTextContent(
+        "walk.(files): image port expects exactly 1 image file, found 2",
+      );
+      expect(screen.getByTestId("interrupted-banner")).not.toHaveTextContent(/session died/i);
+    });
+
+    it("lists the missing outputs of a script node interrupted on them", () => {
+      render(
+        <>
+          <NodeDetailPanel
+            node={makeNode({
+              status: "interrupted",
+              failure_reason: "script_validation_failed: script node g failed output validation at iter 1",
+              missing_outputs: ["shots"],
+            })}
+            runId="run-1"
+          />
+        </>,
+      );
+      expect(screen.getByTestId("missing-output-list")).toHaveTextContent("Missing outputs: shots");
+      expect(screen.queryByTestId("frontmatter-violation-list")).not.toBeInTheDocument();
+    });
+
+    it("falls back on the reason when the refused outputs carry no evidence", () => {
+      const reason = "script_validation_failed: script node g failed output validation at iter 1";
+      render(
+        <>
+          <NodeDetailPanel node={makeNode({ status: "interrupted", failure_reason: reason })} runId="run-1" />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Outputs refused");
+      expect(screen.getByTestId("interrupted-banner-reason")).toHaveTextContent(reason);
+    });
+
+    it("lists the violations of an agent node interrupted after its frontmatter retry", () => {
+      render(
+        <>
+          <NodeDetailPanel
+            node={makeNode({
+              status: "interrupted",
+              failure_reason: "frontmatter_retry_exhausted: node w failed output validation after retry at iter 1",
+              frontmatter_violations: [
+                { port: "out", field: "(frontmatter)", reason: "output.md is over the 8 MiB a provided Runner ships" },
+              ],
+            })}
+            runId="run-1"
+          />
+        </>,
+      );
+      expect(screen.getByTestId("interrupted-banner-title")).toHaveTextContent("Outputs refused");
+      expect(screen.getByTestId("frontmatter-violation-list")).toHaveTextContent(
+        "out.(frontmatter): output.md is over the 8 MiB",
+      );
+    });
+
     // FP of CORE-399: a harness absent from the Runner (or the sandbox image)
     // never started a session: « Session died » sent the reader looking for one.
     it("names a missing harness instead of a dead session", () => {

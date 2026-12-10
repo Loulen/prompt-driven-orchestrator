@@ -7,6 +7,7 @@ import { useDaemonSessions } from "../session/store/useDaemonSessions";
 import { useRightPaneRouter } from "../hooks/useRightPaneRouter";
 import UnifiedLeftPanel from "./UnifiedLeftPanel";
 import NewRunModal from "../run/components/NewRunModal";
+import StarterSetupHost from "../pipeline/components/starterSetup/StarterSetupHost";
 import { useUpdateStatus } from "../platform/store/useUpdateStatus";
 import { useUpdateFlow } from "../platform/store/useUpdateFlow";
 import TopBar from "./TopBar";
@@ -338,6 +339,7 @@ export default function App() {
         update={updateStatus}
         onOpenVersion={() => setChangelogOpen(true)}
       />
+      <StarterSetupHost onCreated={(runId) => { noteLaunchedRun(runId); handleRunCreated(runId); }} />
       <NewRunModal
         open={launch.newRunModalOpen}
         onClose={handleCloseNewRunModal}

@@ -16,6 +16,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Ctrl+K › "Set up starter pipelines…" (also under "New pipeline" in an empty Pipelines list) opens
+  a window that says what the setup agent does and lists the five starter pipelines. Pick the
+  Project (one alone is preselected) and the branch of its primary repository, shown read-only,
+  then "Set up" (Ctrl+Enter): the window closes on the "Set up starter pipelines" Run, its
+  interactive node in view. With no Project yet, "New project" opens the Project window; the
+  Project created is selected and the focus moves to "Set up". A refused setup stays in the window
+  with the route's message. When the pipeline list already holds starter pipelines (by their
+  template name, or a "(2)" copy of it), an "Already set up once" banner says a new setup imports
+  copies and leaves them unchanged.
 - `pdo starter-pipelines setup <project> [--source-branch <branch>]` and its route `POST
   /starter-pipelines/setup` start the "Set up starter pipelines" Run of a Project, on the branch
   given (the Project's default otherwise), and print its id and link. Its single interactive node

@@ -1,0 +1,39 @@
+/*
+ * The « Set up starter pipelines » window (CORE-522): its lead sentence, the
+ * five starters, then New Run's label-left rows. Tokens only; the kit's
+ * primitives draw the controls.
+ */
+
+.ss-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--g-4);
+  min-width: 0;
+}
+
+.ss-lead {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.ss-starters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--g-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ss-starters li {
+  display: flex;
+  align-items: center;
+  gap: var(--g-3);
+  min-width: 0;
+}
+
+/* Under « New pipeline » in the empty Pipelines list, centred like it. */
+.ss-door {
+  display: flex;
+  justify-content: center;
+}

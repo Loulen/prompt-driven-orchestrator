@@ -31,6 +31,7 @@ import LeftPaneBar from "../../shared/ui/LeftPaneBar";
 import { IconButton } from "../../shared/ui/kit";
 import { usePipelineRefusals } from "../store/usePipelineRefusals";
 import ListEmpty from "../../shared/ui/leftList/ListEmpty";
+import StarterSetupButton from "./starterSetup/StarterSetupButton";
 import {
   isAttributeFilterActive,
   matchesAttributes,
@@ -262,7 +263,7 @@ export default function PipelinesPane({
                 onAction={() => setShowNewModal(true)}
                 actionRefused={createRefused}
                 testId="pipelines-empty"
-              />
+              ><StarterSetupButton /></ListEmpty>
             ))}
           <div className="lp-rows">
           {pipelines.map((p) => (

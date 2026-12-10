@@ -10,6 +10,7 @@ import { usePaletteHost, type PaletteHost, type PaletteSelection } from "./palet
 import { whyNoRunAnywhere } from "../../run/model/runCreationRights";
 import { useRunCreationRightsStore } from "../../run/store/runCreationRightsStore";
 import { NO_PREFILL, openBugReport, useBugReport, type BugReportPrefill } from "../../platform/store/bugReport";
+import { openStarterSetup } from "../../pipeline/store/starterSetup";
 
 interface SelectionInput {
   selectedTrigger: Trigger | null;
@@ -144,6 +145,7 @@ export function usePaletteHostSync(shell: ShellGestures, selection: SelectionInp
       openAppearance,
       openStats,
       reportBug,
+      setupStarterPipelines: openStarterSetup,
     });
   }, [runs, triggers, selected, openRun, openTrigger, newRun, newRunRefused, newTrigger, openSettings, openAppearance, openStats, reportBug]);
 }

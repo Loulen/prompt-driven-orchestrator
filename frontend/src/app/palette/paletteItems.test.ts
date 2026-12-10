@@ -325,3 +325,47 @@ describe("the Report a bug entry", () => {
     expect(items().some((i) => i.id === "cmd:report-bug")).toBe(false);
   });
 });
+
+describe("the Set up starter pipelines entry (CORE-522)", () => {
+  const items = (setupStarterPipelines?: () => void) =>
+    coreItems({
+      host: { runs: [], triggers: [], selection: null, openRun: vi.fn(), openTrigger: vi.fn(), newRun: vi.fn(), setupStarterPipelines },
+      pipelines: [],
+      openPipeline: vi.fn(),
+      appearance: { theme: "acogni", mode: "dark" },
+      setTheme: vi.fn(),
+      toggleMode: vi.fn(),
+      compactNodes: false,
+      toggleCompactNodes: vi.fn(),
+    });
+
+  it("follows New run among the commands, found by starter, and opens the window", () => {
+    const open = vi.fn();
+    const ids = items(open).map((i) => i.id);
+    expect(ids.indexOf("cmd:setup-starter-pipelines")).toBe(ids.indexOf("cmd:new-run") + 1);
+    const entry = items(open).find((i) => i.id === "cmd:setup-starter-pipelines")!;
+    expect(entry).toMatchObject({ label: "Set up starter pipelines…", group: "commands", command: true });
+    expect(entry.meta).toContain("starter");
+    expect(entry.meta).toContain("onboarding");
+    entry.run();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("is absent without a shell that opens it", () => {
+    expect(items().some((i) => i.id === "cmd:setup-starter-pipelines")).toBe(false);
+  });
+
+  it("is greyed as New run is, its Run being created the same way", () => {
+    const entry = coreItems({
+      host: { runs: [], triggers: [], selection: null, openRun: vi.fn(), openTrigger: vi.fn(), newRun: vi.fn(), newRunRefused: "No project allows a Run", setupStarterPipelines: vi.fn() },
+      pipelines: [],
+      openPipeline: vi.fn(),
+      appearance: { theme: "acogni", mode: "dark" },
+      setTheme: vi.fn(),
+      toggleMode: vi.fn(),
+      compactNodes: false,
+      toggleCompactNodes: vi.fn(),
+    }).find((i) => i.id === "cmd:setup-starter-pipelines")!;
+    expect(entry.disabledReason).toBe("No project allows a Run");
+  });
+});

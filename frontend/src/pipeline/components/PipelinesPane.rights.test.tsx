@@ -3,7 +3,7 @@
  * gives way to its icon and the refusal's sentence (the extension's, else the core's),
  * with no New pipeline nor Import; a caller who may read them sees the list as before.
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, GENERIC_REFUSAL } from "../../shared/http/client";
 import type { PipelineListEntry } from "../../shared/generated/PipelineListEntry";
@@ -72,5 +72,19 @@ describe("Pipelines refused (CORE-248)", () => {
     render(<PipelinesPane />);
     expect(screen.queryByTestId("pipelines-refused")).not.toBeInTheDocument();
     expect(screen.getByTestId("pipelines-empty")).toBeInTheDocument();
+  });
+});
+
+describe("the empty Pipelines list (CORE-522)", () => {
+  it("offers Set up starter pipelines… under New pipeline, opening its window", async () => {
+    const { useStarterSetup } = await import("../store/starterSetup");
+    useStarterSetup.setState({ open: false });
+    vi.mocked(fetchPipelines).mockResolvedValue([]);
+    await useEditStore.getState().loadPipelines();
+    render(<PipelinesPane />);
+    const door = within(screen.getByTestId("pipelines-empty")).getByTestId("pipelines-empty-starter-setup");
+    expect(door).toHaveTextContent("Set up starter pipelines…");
+    fireEvent.click(door);
+    expect(useStarterSetup.getState().open).toBe(true);
   });
 });

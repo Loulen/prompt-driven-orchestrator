@@ -52,6 +52,8 @@ export interface PaletteHost {
   openStats?: () => void;
   /** The Bug report window, prefilled with the selection. */
   reportBug?: () => void;
+  /** The « Set up starter pipelines » window (CORE-522). */
+  setupStarterPipelines?: () => void;
 }
 
 const NONE: PaletteHost = {

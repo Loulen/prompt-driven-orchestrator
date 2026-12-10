@@ -15,5 +15,8 @@
       "reconnecting": "Daemon: disconnected, reconnecting…",
       "refusedHint": "Actions are refused until the daemon is back"
     }
+  },
+  "palette": {
+    "setupStarterPipelinesMeta": "starter templates onboarding init setup pipelines implement grill bugfix review"
   }
 }

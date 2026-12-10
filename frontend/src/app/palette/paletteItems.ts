@@ -1,5 +1,5 @@
 /**
- * The core's rows of the command field: its commands (New run, Stats,
+ * The core's rows of the command field: its commands (New run, Set up starter pipelines…, Stats,
  * Settings, Customize appearance, the Theme, the Dark mode and Compact nodes…), its Support
  * group (Report a bug…), its Runs, Pipelines and Triggers, and the gestures
  * on the selected item (a Run's Pause, Resume, Retry all; a node's Approve,
@@ -15,6 +15,7 @@ import {
   LockOpen,
   FoldVertical,
   History,
+  LayoutTemplate,
   MousePointerClick,
   Palette,
   Pause,
@@ -27,6 +28,7 @@ import {
   Workflow,
   Zap,
 } from "lucide-react";
+import { i18n } from "../../i18n";
 import { iconOf } from "../../shared/extensions/useActions";
 import { runCommand } from "../../shared/extensions/commands";
 import type { PaletteAction } from "../../shared/extensions/palette";
@@ -80,6 +82,13 @@ export function coreItems({ host, pipelines, openPipeline, appearance, setTheme,
   const command = (id: string, label: string, glyph: Icon, run: () => void, extra: Partial<PaletteItem> = {}) =>
     items.push({ id: `cmd:${id}`, group: "commands", label, lead: icon(glyph), run, command: true, ...extra });
   if (host.newRun) command("new-run", "New run", Plus, host.newRun, { disabledReason: host.newRunRefused });
+  if (host.setupStarterPipelines) {
+    // Its Run is created as New run's: greyed for the same reason.
+    command("setup-starter-pipelines", i18n.t("starterSetup.open", { ns: "pipeline" }), LayoutTemplate, host.setupStarterPipelines, {
+      meta: i18n.t("palette.setupStarterPipelinesMeta", { ns: "app" }),
+      disabledReason: host.newRunRefused,
+    });
+  }
   if (host.newTrigger) command("new-trigger", "New trigger", Zap, host.newTrigger);
   if (host.openStats) command("stats", "Stats", StatsIcon, host.openStats);
   if (host.openSettings) command("settings", "Settings", SettingsIcon, host.openSettings);

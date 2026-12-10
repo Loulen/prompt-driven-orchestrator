@@ -1,0 +1,47 @@
+{
+  "starterSetup": {
+    "already": {
+      "text_one": "{{count}} starter pipeline exists ({{names}}). A new setup imports copies \"(2)\"; the existing ones do not change.",
+      "text_other": "{{count}} starter pipelines exist ({{names}}). A new setup imports copies \"(2)\"; the existing ones do not change.",
+      "title": "Already set up once"
+    },
+    "cancel": "Cancel",
+    "field": {
+      "branch": "Branch",
+      "branchTitle": "The branch the Run starts from",
+      "project": "Project",
+      "repo": "Repo",
+      "repoTitle": "The repository the agent reads: the project's primary repository"
+    },
+    "hold": {
+      "createProjectFirst": "Create a project first: the agent reads its repository",
+      "noProjectOffered": "You may not launch a Run in any project",
+      "noRepository": "This project has no repository: add one in Settings › Projects",
+      "pickProject": "Pick a project",
+      "readingBranches": "Reading the branches…",
+      "readingProjects": "Reading the projects…"
+    },
+    "lead": "An agent reads your repository, proposes a value for each blank of five pipelines, and imports the ones you keep, validated for the project. You answer it in the node of the Run it opens.",
+    "locked": "Setting up: the Run is being created",
+    "newProject": "New project",
+    "newProjectShort": "New",
+    "noProjectYet": "No project yet",
+    "open": "Set up starter pipelines…",
+    "operation": "Setting up starter pipelines",
+    "pending": "Setting up…",
+    "primary": "primary",
+    "primaryTitle": "Primary repository of {{project}} (Settings › Projects)",
+    "projectsUnreadable": "The projects could not be read",
+    "refused": "Setup refused",
+    "role": {
+      "grill-orchestrate": "Grill a story, write its spec and tickets, implement them",
+      "implement-loop": "Implement a ticket: TDD, review, agentic tests",
+      "pr-review": "Review a pull request",
+      "simple-bugfix": "Fix a bug: reproduce, fix, test, merge",
+      "simple-conversation": "Talk with an agent in your repository"
+    },
+    "submit": "Set up",
+    "submitHint": "Ctrl+Enter to set up",
+    "title": "Set up starter pipelines"
+  }
+}

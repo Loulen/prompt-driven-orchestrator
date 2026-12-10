@@ -1110,6 +1110,11 @@
     flex: none;
     visibility: hidden;
   }
+  /* CORE-522: « Add a local folder… » under the list. */
+  .ln-mlist__add {
+    align-self: flex-start;
+    margin-top: var(--g-2);
+  }
   .ln-mlist__row:hover .ln-mlist__make,
   .ln-mlist__row:focus-within .ln-mlist__make {
     visibility: visible;

@@ -363,6 +363,7 @@ export default function WhereSection({ form, repoExplorerStartPath }: { form: Ne
           availableRepos={recentRepos}
           projects={projects ?? []}
           home={home}
+          browseRefused={rights.browseRefused}
           onClose={() => setCreating(false)}
           onSaved={(project?: Project) => {
             void loadPipelines().then(() => {

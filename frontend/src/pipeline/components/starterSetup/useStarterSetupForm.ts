@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchProjects } from "../../../workspace/api/projects";
+import { addProjectMember, fetchProjects } from "../../../workspace/api/projects";
 import type { Project } from "../../../workspace/model/project";
 import { memberBranchOf } from "../../../workspace/model/project";
 import { pickDefaultBranch } from "../../../workspace/model/branchSelect";
@@ -16,6 +16,9 @@ import { defaultPrimary, existingStarters, setUpHold } from "../../model/starter
  * (as New Run offers them, a single one preselected), the primary repository
  * of the one chosen and its branches (the default source preselected), why
  * « Set up » is held, the starter pipelines already imported, and the launch.
+ * A Projet without repository gets a local folder from here. The Projets are
+ * read again when the browser window comes back: a repository added elsewhere
+ * (`pdo project member add`) shows without reopening the window.
  */
 export function useStarterSetupForm(onCreated: (runId: string) => void) {
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -39,6 +42,23 @@ export function useStarterSetupForm(onCreated: (runId: string) => void) {
       return null;
     }
   }, []);
+  useEffect(() => {
+    // `focus` and `visibilitychange` come together on a tab switch: one read.
+    let reading = false;
+    const again = () => {
+      if (reading || document.visibilityState !== "visible") return;
+      reading = true;
+      void reload()
+        .then((list) => list && refreshRights(list))
+        .finally(() => (reading = false));
+    };
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [reload, refreshRights]);
   useEffect(() => {
     fetchProjects().then(
       (list) => {
@@ -86,17 +106,22 @@ export function useStarterSetupForm(onCreated: (runId: string) => void) {
 
   // A Projet created from the window is chosen, then the focus moves to « Set up ».
   const [focusSetUp, setFocusSetUp] = useState(false);
-  const created = useCallback(
-    async (made?: Project) => {
-      const list = await reload();
-      if (list) await refreshRights(list);
-      if (made) {
-        setProjectId(made.id);
-        setFocusSetUp(true);
-      }
-    },
-    [reload, refreshRights],
-  );
+  const created = async (made?: Project) => {
+    const list = await reload();
+    if (list) await refreshRights(list);
+    if (made) {
+      setProjectId(made.id);
+      setFocusSetUp(true);
+    }
+  };
+
+  // A local folder (validated by its button) becomes a member of a Projet without repository.
+  const [repositoryFailure, setRepositoryFailure] = useState<string | null>(null);
+  const addLocalFolder = async (path: string) => {
+    if (!project) return;
+    await addProjectMember(project.id, path);
+    await created(project);
+  };
 
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -126,6 +151,13 @@ export function useStarterSetupForm(onCreated: (runId: string) => void) {
     primary,
     // Why the caller may not create a Projet, else absent.
     createProjectRefused: projectRights.why.create,
+    // Why the caller may not read the disk, else absent.
+    browseRefused: projectRights.why.browse,
+    // Why the caller may not add a repository to the Projet chosen, else absent.
+    addRepositoryRefused: projectRights.why.browse ?? (project ? projectRights.why.update.get(project.id) : undefined),
+    addLocalFolder,
+    repositoryFailure,
+    setRepositoryFailure,
     created,
     branchList,
     sourceBranch,

@@ -24,7 +24,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   Project created is selected and the focus moves to "Set up". A refused setup stays in the window
   with the route's message. When the pipeline list already holds starter pipelines (by their
   template name, or a "(2)" copy of it), an "Already set up once" banner says a new setup imports
-  copies and leaves them unchanged.
+  copies and leaves them unchanged. A Project without repository gets one from the window's Repo
+  row ("Add a local folder…"), and the window reads the Projects again when the browser window
+  comes back, so a repository added from the CLI shows without reopening it.
+- The Project window (New project, its pencil in Settings › Projects) has "Add a local folder…"
+  under its repositories: the folder picked is validated as a git repository, then listed and
+  checked. On a blank instance, with no recent repository, it is the way to name the first one.
+- Ctrl+K: with a query, the Commands group comes first when its best match is as good as a Run's
+  or a Pipeline's, and the selection's group leads only when one of its Actions matches by its own
+  name; matched only through the selected Run's name, it ranks with the other groups by its match.
 - `pdo starter-pipelines setup <project> [--source-branch <branch>]` and its route `POST
   /starter-pipelines/setup` start the "Set up starter pipelines" Run of a Project, on the branch
   given (the Project's default otherwise), and print its id and link. Its single interactive node

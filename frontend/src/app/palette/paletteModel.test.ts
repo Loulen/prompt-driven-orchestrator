@@ -73,6 +73,25 @@ describe("the palette's groups", () => {
     expect(opened[1].rows.every((r) => r.kind === "item")).toBe(true);
   });
 
+  it("lists a command before a Run or a Pipeline whose name matches as well (CORE-522)", () => {
+    const items = [
+      item("commands", "Set up starter pipelines…", { command: true }),
+      item("runs", "Set up starter pipelines"),
+      item("pipelines", "setup-starter-pipelines"),
+    ];
+    expect(titles(input({ items, query: "starter" }))[0]).toBe("commands");
+  });
+
+  it("keeps the selection first when an Action matches by its own name, else ranks it by its match (CORE-522)", () => {
+    const run = { label: "Set up starter pipelines", lead: { kind: "icon" as const, icon: Play } };
+    const selection = [item("selection", "Copy run id", { command: true, entity: run })];
+    const items = [item("commands", "Set up starter pipelines…", { command: true })];
+    // Matched through the selected Run's name only: the command matching by its own name goes first.
+    expect(titles(input({ items, selection, query: "starter" }))).toEqual(["commands", "selection"]);
+    // Matched by the Action's own name: the selection stays first.
+    expect(titles(input({ items, selection, query: "copy" }))[0]).toBe("selection");
+  });
+
   it("keeps the commands under `>`, the extensions' Actions with them", () => {
     expect(parseQuery("> new")).toEqual({ text: "new", commands: true });
     const extensions = [

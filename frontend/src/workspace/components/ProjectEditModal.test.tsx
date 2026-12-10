@@ -57,6 +57,27 @@ vi.mock("../api/projects", async (importOriginal) => ({
   removeProjectMember: (id: string, path: string) => removeProjectMember(id, path),
 }));
 
+// CORE-522: a local folder is validated as a repository before it joins the candidates.
+const validateRepo = vi.fn();
+vi.mock("../api/repos", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/repos")>()),
+  validateRepo: (path: string) => validateRepo(path),
+}));
+// The explorer is a modal of its own (tested apart): here it picks at once.
+vi.mock("./FsExplorerModal", () => ({
+  default: ({ onPick, onClose }: { onPick: (path: string) => void; onClose: () => void }) => (
+    <button
+      data-testid="explorer-pick"
+      onClick={() => {
+        onPick("/home/me/code/picked");
+        onClose();
+      }}
+    >
+      pick
+    </button>
+  ),
+}));
+
 // Notion #7: the provisioning block (collapsed) loads and previews on open.
 vi.mock("../api/provisioning", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/provisioning")>()),
@@ -80,6 +101,7 @@ beforeEach(() => {
   fetchProjectEnv.mockReset().mockResolvedValue([]);
   saveProjectEnv.mockReset().mockImplementation((_id: string, vars: unknown) => Promise.resolve(vars));
   createProject.mockReset();
+  validateRepo.mockReset();
   updateProject.mockReset();
   addProjectMember.mockReset();
   removeProjectMember.mockReset();
@@ -357,6 +379,33 @@ describe("ProjectEditModal", () => {
     await userEvent.click(toggle);
     expect(screen.getByLabelText("Copy patterns")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save provisioning" })).toBeInTheDocument();
+  });
+
+  it("adds a local folder, once validated as a repository, as a checked member (CORE-522)", async () => {
+    createProject.mockResolvedValue({ id: "p9", name: "front", members: ["/home/me/code/picked"] });
+    validateRepo.mockResolvedValueOnce({ valid: false, error: "/home/me/code/picked is not a git repository" });
+    renderModal({ initialMemberPaths: [], availableRepos: [] });
+    expect(screen.getByText("No repository")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("project-add-local-folder"));
+    fireEvent.click(screen.getByTestId("explorer-pick"));
+    expect(await screen.findByTestId("project-edit-error")).toHaveTextContent("/home/me/code/picked is not a git repository");
+    expect(screen.queryAllByTestId("project-member-row")).toHaveLength(0);
+
+    validateRepo.mockResolvedValueOnce({ valid: true });
+    fireEvent.click(screen.getByTestId("project-add-local-folder"));
+    fireEvent.click(screen.getByTestId("explorer-pick"));
+    await waitFor(() => expect(memberRow("/home/me/code/picked")).toHaveAttribute("data-on", "true"));
+    expect(screen.queryByTestId("project-edit-error")).not.toBeInTheDocument();
+    expect(screen.getByTestId("project-edit-summary")).toHaveTextContent("1 repo");
+
+    fireEvent.click(screen.getByTestId("project-edit-save"));
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("front", ["/home/me/code/picked"]));
+  });
+
+  it("greys Add a local folder, with why, when the caller may not read the disk (CORE-522)", () => {
+    renderModal({ browseRefused: "You may not browse the disk" });
+    expect(screen.getByTestId("project-add-local-folder")).toHaveAttribute("aria-disabled", "true");
   });
 
   it("disables Save when the name is blank", () => {

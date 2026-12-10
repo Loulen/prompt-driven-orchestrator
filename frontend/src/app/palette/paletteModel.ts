@@ -1,6 +1,8 @@
 /**
  * What the command field lists for a query: its groups (the selection's
- * Actions, the recent picks, the core's groups by relevance, then one group
+ * Actions, the recent picks, the core's groups by relevance (the Commands
+ * first on a tie; the selection among them when it matches only through its
+ * entity's name), then one group
  * per extension, by rank then in registration order: its Actions, its
  * sources' results and their state), each capped with a « Show all n » row,
  * and the rows the arrows walk through.
@@ -127,6 +129,12 @@ const CORE_GROUPS = [
   { key: "triggers", title: "Triggers", cap: 4 },
 ] as const;
 
+/**
+ * What the Commands group gains when the groups are ordered: a few characters
+ * of length (0.01 each), never a letter matched worse (0.25 at least).
+ */
+const COMMAND_TIE_BREAK = 0.05;
+
 /** How many results of an extension show before « Show all n ». */
 export const RESULT_CAP = 5;
 
@@ -172,10 +180,15 @@ export function buildSections(input: BuildInput): Section[] {
       ? rows
       : [...rows.slice(0, cap), { kind: "more", key: `more:${key}`, section: key, count: rows.length }];
 
+  // The selection leads while one of its Actions matches by its own name; one
+  // matched only through the selected entity's name ranks among the core's groups.
   const selection = match(input.selection, text);
-  if (selection.length > 0) {
-    sections.push({ key: "selection", title: "Selection", lead: { kind: "icon", icon: icons.selection }, rows: selection.map(itemRow) });
-  }
+  const selectionSection: Section | null =
+    selection.length > 0
+      ? { key: "selection", title: "Selection", lead: { kind: "icon", icon: icons.selection }, rows: selection.map(itemRow) }
+      : null;
+  const selectionLeads = selectionSection !== null && (!text || selection.some((s) => s.hits.length > 0));
+  if (selectionSection && selectionLeads) sections.push(selectionSection);
 
   if (!text && !commands && input.recent.length > 0) {
     const rows = input.recent.map(
@@ -204,9 +217,11 @@ export function buildSections(input: BuildInput): Section[] {
         lead: { kind: "icon", icon: icons[group.key] },
         rows: capped(group.key, found.map(itemRow), commands ? Infinity : group.cap),
       },
-      best: found[0].score,
+      // A command matching as well as a Run's or a Pipeline's name is what was typed for (CORE-522).
+      best: found[0].score + (group.key === "commands" ? COMMAND_TIE_BREAK : 0),
     });
   }
+  if (selectionSection && !selectionLeads) core.push({ section: selectionSection, best: selection[0].score });
   if (text) core.sort((a, b) => b.best - a.best);
   sections.push(...core.map((c) => c.section));
 

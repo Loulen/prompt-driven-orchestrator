@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Briefcase, FolderPlus, LayoutTemplate } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Briefcase, FolderGit2, FolderPlus, LayoutTemplate } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Banner, Button, Modal } from "../../../shared/ui/kit";
 import FormRow from "../../../shared/ui/FormRow";
@@ -7,13 +7,26 @@ import MidPath from "../../../shared/ui/MidPath";
 import ProjectCombobox from "../../../run/components/newRun/ProjectCombobox";
 import SourceBranchField from "../../../workspace/components/SourceBranchField";
 import ProjectEditModal from "../../../workspace/components/ProjectEditModal";
+import AddLocalFolderButton from "../../../workspace/components/AddLocalFolderButton";
 import { useRecentReposStore } from "../../../stores/recentReposStore";
 import { STARTER_PIPELINES } from "../../model/starterPipelines";
 import { useStarterSetupForm, type StarterSetupForm } from "./useStarterSetupForm";
 import "./starterSetup.css";
 
 /** Project, Repo and Branch: New Run's pickers, on the Projet's primary repository. */
-function WhereRows({ form, onNewProject }: { form: StarterSetupForm; onNewProject: () => void }) {
+function WhereRows({
+  form,
+  onNewProject,
+  newProject,
+  addFolder,
+}: {
+  form: StarterSetupForm;
+  onNewProject: () => void;
+  /** « New project » of « No project yet », which takes the focus. */
+  newProject: RefObject<HTMLButtonElement | null>;
+  /** « Add a local folder… » of a Projet without repository. */
+  addFolder: RefObject<HTMLButtonElement | null>;
+}) {
   const { t } = useTranslation("pipeline");
   const { projects, offered, projectId, chooseProject, project, primary, createProjectRefused, branchList } = form;
   if (projects !== null && projects.length === 0) {
@@ -24,11 +37,11 @@ function WhereRows({ form, onNewProject }: { form: StarterSetupForm; onNewProjec
           {t("starterSetup.noProjectYet")}
         </span>
         <Button
+          ref={newProject}
           size="sm"
           icon={FolderPlus}
           onClick={onNewProject}
           disabledReason={createProjectRefused}
-          data-autofocus
           data-testid="starter-setup-new-project"
         >
           {t("starterSetup.newProject")}
@@ -46,6 +59,24 @@ function WhereRows({ form, onNewProject }: { form: StarterSetupForm; onNewProjec
           </Button>
         )}
       </FormRow>
+      {project && !primary && (
+        <FormRow label={t("starterSetup.field.repo")} title={t("starterSetup.field.repoTitle")}>
+          <span className="ln-faint ln-none">
+            <FolderGit2 size={13} strokeWidth={1.5} aria-hidden />
+            {t("starterSetup.noRepositoryYet")}
+          </span>
+          <AddLocalFolderButton
+            buttonRef={addFolder}
+            label={t("starterSetup.addLocalFolder")}
+            title={t("starterSetup.addLocalFolderTitle", { project: project.name })}
+            confirmLabel={t("starterSetup.addLocalFolderConfirm")}
+            refused={form.addRepositoryRefused}
+            onAdd={form.addLocalFolder}
+            onError={form.setRepositoryFailure}
+            testId="starter-setup-add-local-folder"
+          />
+        </FormRow>
+      )}
       {project && primary && (
         <FormRow label={t("starterSetup.field.repo")} title={t("starterSetup.field.repoTitle")}>
           <MidPath path={primary} testId="starter-setup-repo" />
@@ -84,8 +115,9 @@ function WhereRows({ form, onNewProject }: { form: StarterSetupForm; onNewProjec
  * Ctrl+K › « Set up starter pipelines… » (CORE-522): what the agent of the
  * Run d'initialisation will do, the five starter pipelines, then where it
  * works (New Run's Project and branch pickers, the primary repository
- * read-only). With no Projet, « New project » opens the Project modal; the
- * Projet created is chosen and the focus moves to « Set up ». « Set up »
+ * read-only). With no Projet, « New project » (focused) opens the Project
+ * modal; the Projet created is chosen and the focus moves to « Set up ». A
+ * Projet without repository gets a local folder from the Repo row. « Set up »
  * (Ctrl+Enter) calls the setup route: the window locks, then closes on the
  * Run created; a refusal stays in the window, in a Banner.
  */
@@ -96,11 +128,26 @@ export default function StarterSetupModal({ onClose, onCreated }: { onClose: () 
   const [creating, setCreating] = useState(false);
   const recentRepos = useRecentReposStore((s) => s.recentRepos);
   const setUp = useRef<HTMLButtonElement>(null);
+  // « No project yet » shows once the Projets are read: its « New project » takes the focus then.
+  const newProject = useRef<HTMLButtonElement>(null);
+  const noProject = form.projects !== null && form.projects.length === 0;
   useEffect(() => {
-    if (!focusSetUp || hold !== null || creating) return;
-    setUp.current?.focus();
+    if (noProject) newProject.current?.focus();
+  }, [noProject]);
+  // A Projet created without repository: the focus goes to « Add a local folder… » instead.
+  const addFolder = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusSetUp || creating || (hold !== null && hold !== "noRepository")) return;
+    (hold === "noRepository" ? addFolder : setUp).current?.focus();
     focusedSetUp();
   }, [focusSetUp, hold, creating, focusedSetUp]);
+
+  // Without repository, the hold names the gesture only when the caller may make it.
+  const holdText = !hold
+    ? undefined
+    : hold === "noRepository" && form.addRepositoryRefused
+      ? `${t("starterSetup.hold.noRepositoryRefused")}: ${form.addRepositoryRefused}`
+      : t(`starterSetup.hold.${hold}`);
 
   return (
     <Modal
@@ -122,7 +169,7 @@ export default function StarterSetupModal({ onClose, onCreated }: { onClose: () 
             ref={setUp}
             tone="primary"
             icon={LayoutTemplate}
-            disabledReason={hold ? t(`starterSetup.hold.${hold}`) : undefined}
+            disabledReason={holdText}
             pending={pending ? t("starterSetup.pending") : undefined}
             onClick={form.submit}
             data-testid="starter-setup-submit"
@@ -142,7 +189,7 @@ export default function StarterSetupModal({ onClose, onCreated }: { onClose: () 
             </li>
           ))}
         </ul>
-        <WhereRows form={form} onNewProject={() => setCreating(true)} />
+        <WhereRows form={form} onNewProject={() => setCreating(true)} newProject={newProject} addFolder={addFolder} />
         {existing.length > 0 && (
           <Banner
             tone="awaiting"
@@ -152,6 +199,9 @@ export default function StarterSetupModal({ onClose, onCreated }: { onClose: () 
           />
         )}
         {form.unreadable && <Banner tone="failed" wrap title={t("starterSetup.projectsUnreadable")} text={form.unreadable} />}
+        {form.repositoryFailure && (
+          <Banner tone="failed" wrap title={t("starterSetup.repositoryNotAdded")} text={form.repositoryFailure} />
+        )}
         {failure && <Banner tone="failed" wrap title={t("starterSetup.refused")} text={failure} />}
       </div>
       {creating && (
@@ -161,6 +211,7 @@ export default function StarterSetupModal({ onClose, onCreated }: { onClose: () 
           initialMemberPaths={[]}
           availableRepos={recentRepos}
           projects={form.projects ?? []}
+          browseRefused={form.browseRefused}
           onClose={() => setCreating(false)}
           onSaved={(project) => void form.created(project)}
         />

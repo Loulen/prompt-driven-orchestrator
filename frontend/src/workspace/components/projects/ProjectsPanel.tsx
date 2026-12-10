@@ -211,6 +211,7 @@ export default function ProjectsPanel({
           onClose={() => setEditing(null)}
           onSaved={() => onChanged()}
           home={home}
+          browseRefused={rights.why.browse}
         />
       )}
     </div>

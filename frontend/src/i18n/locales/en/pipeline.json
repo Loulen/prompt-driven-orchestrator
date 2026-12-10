@@ -1,5 +1,8 @@
 {
   "starterSetup": {
+    "addLocalFolder": "Add a local folder…",
+    "addLocalFolderConfirm": "Add this repository",
+    "addLocalFolderTitle": "Add a local repository to {{project}}",
     "already": {
       "text_one": "{{count}} starter pipeline exists ({{names}}). A new setup imports copies \"(2)\"; the existing ones do not change.",
       "text_other": "{{count}} starter pipelines exist ({{names}}). A new setup imports copies \"(2)\"; the existing ones do not change.",
@@ -16,7 +19,8 @@
     "hold": {
       "createProjectFirst": "Create a project first: the agent reads its repository",
       "noProjectOffered": "You may not launch a Run in any project",
-      "noRepository": "This project has no repository: add one in Settings › Projects",
+      "noRepository": "This project has no repository: add a local folder",
+      "noRepositoryRefused": "This project has no repository",
       "pickProject": "Pick a project",
       "readingBranches": "Reading the branches…",
       "readingProjects": "Reading the projects…"
@@ -26,6 +30,7 @@
     "newProject": "New project",
     "newProjectShort": "New",
     "noProjectYet": "No project yet",
+    "noRepositoryYet": "No repository yet",
     "open": "Set up starter pipelines…",
     "operation": "Setting up starter pipelines",
     "pending": "Setting up…",
@@ -33,6 +38,7 @@
     "primaryTitle": "Primary repository of {{project}} (Settings › Projects)",
     "projectsUnreadable": "The projects could not be read",
     "refused": "Setup refused",
+    "repositoryNotAdded": "The repository was not added",
     "role": {
       "grill-orchestrate": "Grill a story, write its spec and tickets, implement them",
       "implement-loop": "Implement a ticket: TDD, review, agentic tests",

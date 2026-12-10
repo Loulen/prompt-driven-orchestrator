@@ -35,6 +35,7 @@ import { sectionSaveError, useSectionForm } from "../../shared/extensions/sectio
  *
  * Membership is compared **verbatim** (ADR-0033): the candidate list is the exact
  * effective-repo paths the surrounding list groups by, never canonicalised.
+ * A local folder added (CORE-522) joins the candidates, checked.
  */
 
 export default function ProjectEditModal({
@@ -46,6 +47,7 @@ export default function ProjectEditModal({
   onClose,
   onSaved,
   home,
+  browseRefused,
 }: {
   /** The Projet being edited, or `null` when the pencil creates a fresh one. */
   initialProject: Project | null;
@@ -62,6 +64,8 @@ export default function ProjectEditModal({
   onSaved: (project?: Project) => void;
   /** The daemon's home, to read a path as `~/code/…`. */
   home?: string | null;
+  /** Why the caller may not read the disk (« Add a local folder… » greyed), else absent. */
+  browseRefused?: string;
 }) {
   const [name, setName] = useState(initialName);
   // The Projet this modal created, when a later step of the save failed: a retry
@@ -127,13 +131,21 @@ export default function ProjectEditModal({
     return map;
   }, [projects, editing]);
 
+  // The local folders added here (CORE-522).
+  const [added, setAdded] = useState<string[]>([]);
+  function addLocalFolder(path: string) {
+    setAdded((prev) => (prev.includes(path) ? prev : [...prev, path]));
+    setChecked((prev) => new Set(prev).add(path));
+  }
+
   // The candidate universe: the surrounding list's repos, plus any existing
   // members (so a member currently filtered out of the list can still be unchecked).
   const candidates = useMemo(() => {
     const set = new Set<string>(availableRepos);
     for (const m of initialMemberPaths) set.add(m);
+    for (const path of added) set.add(path);
     return [...set].sort();
-  }, [availableRepos, initialMemberPaths]);
+  }, [availableRepos, initialMemberPaths, added]);
 
   const effectivePrimary =
     primary !== null && checked.has(primary)
@@ -362,6 +374,7 @@ export default function ProjectEditModal({
             onToggle={toggle}
             onPrimary={setPrimary}
             home={home}
+            adding={{ refused: browseRefused, onAdd: addLocalFolder, onError: setError }}
           />
         </FormSection>
 

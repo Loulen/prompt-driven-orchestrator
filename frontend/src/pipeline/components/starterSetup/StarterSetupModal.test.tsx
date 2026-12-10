@@ -10,11 +10,14 @@ import type { Project } from "../../../workspace/model/project";
 import type { PipelineListEntry } from "../../../shared/generated/PipelineListEntry";
 
 const SHOP: Project = { id: "p-shop", name: "Acme shop", members: ["/code/acme-shop"], primary_repo: "/code/acme-shop" } as Project;
+const BARE: Project = { id: "p-bare", name: "Bare", members: [] as string[] } as Project;
+const BARE_FILLED: Project = { ...BARE, members: ["/home/me/code/picked"] } as Project;
 const BILLING: Project = { id: "p-bill", name: "Billing", members: ["/code/billing-api", "/code/billing-web"] } as Project;
 
 vi.mock("../../../workspace/api/projects", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchProjects: vi.fn(),
+  addProjectMember: vi.fn(),
 }));
 vi.mock("../../../workspace/api/repos", async (importOriginal) => {
   const list = {
@@ -27,20 +30,38 @@ vi.mock("../../../workspace/api/repos", async (importOriginal) => {
     ...(await importOriginal<object>()),
     listBranches: vi.fn(async () => list),
     fetchRemotes: vi.fn(async () => list),
+    validateRepo: vi.fn(),
   };
 });
+// The explorer is a modal of its own (tested apart): here it picks at once.
+vi.mock("../../../workspace/components/FsExplorerModal", () => ({
+  default: ({ onPick, onClose }: { onPick: (path: string) => void; onClose: () => void }) => (
+    <button
+      type="button"
+      data-testid="explorer-pick"
+      onClick={() => {
+        onPick("/home/me/code/picked");
+        onClose();
+      }}
+    >
+      pick
+    </button>
+  ),
+}));
 vi.mock("../../../shared/authorization/api", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   askAuthorization: vi.fn(),
 }));
 vi.mock("../../api/starterSetup", () => ({ setUpStarterPipelines: vi.fn() }));
+// The Projet the Project modal stub saves.
+let saved: Project = SHOP;
 vi.mock("../../../workspace/components/ProjectEditModal", () => ({
   default: ({ onSaved, onClose }: { onSaved: (p: Project) => void; onClose: () => void }) => (
     <button
       type="button"
       data-testid="project-modal-save"
       onClick={() => {
-        onSaved(SHOP);
+        onSaved(saved);
         onClose();
       }}
     >
@@ -49,8 +70,8 @@ vi.mock("../../../workspace/components/ProjectEditModal", () => ({
   ),
 }));
 
-const { fetchProjects } = await import("../../../workspace/api/projects");
-const { listBranches } = await import("../../../workspace/api/repos");
+const { fetchProjects, addProjectMember } = await import("../../../workspace/api/projects");
+const { listBranches, validateRepo } = await import("../../../workspace/api/repos");
 const { askAuthorization } = await import("../../../shared/authorization/api");
 const { setUpStarterPipelines } = await import("../../api/starterSetup");
 const { useEditStore } = await import("../../store/editStore");
@@ -85,8 +106,11 @@ async function holdOf(): Promise<string> {
 }
 
 beforeEach(() => {
+  saved = SHOP;
   vi.mocked(fetchProjects).mockReset();
   vi.mocked(setUpStarterPipelines).mockReset();
+  vi.mocked(addProjectMember).mockReset();
+  vi.mocked(validateRepo).mockReset();
   vi.mocked(listBranches).mockClear();
   rights();
   useRunCreationRightsStore.setState({ rights: UNKNOWN_RIGHTS, projects: [] });
@@ -142,6 +166,64 @@ describe("the Set up starter pipelines window", () => {
     expect(await screen.findByTestId("starter-setup-repo")).toHaveTextContent("acme-shop");
     await waitFor(() => expect(document.activeElement).toBe(submit()));
     expect(screen.getByTestId("project-combobox")).toHaveTextContent("Acme shop");
+  });
+
+  it("gives the focus to New project once no Project is listed", async () => {
+    vi.mocked(fetchProjects).mockResolvedValue([]);
+    render(<StarterSetupModal onClose={vi.fn()} onCreated={vi.fn()} />);
+    await screen.findByText("No project yet");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("starter-setup-new-project")));
+  });
+
+  it("adds a local folder to a Project without repository, then Set up takes the focus", async () => {
+    vi.mocked(fetchProjects).mockResolvedValueOnce([BARE]).mockResolvedValue([BARE_FILLED]);
+    vi.mocked(validateRepo).mockResolvedValue({ valid: true });
+    vi.mocked(addProjectMember).mockResolvedValue(BARE_FILLED);
+    render(<StarterSetupModal onClose={vi.fn()} onCreated={vi.fn()} />);
+    expect(await screen.findByText("No repository yet")).toBeInTheDocument();
+    expect(await holdOf()).toBe("This project has no repository: add a local folder");
+    fireEvent.click(screen.getByTestId("starter-setup-add-local-folder"));
+    fireEvent.click(screen.getByTestId("explorer-pick"));
+    await waitFor(() => expect(addProjectMember).toHaveBeenCalledWith("p-bare", "/home/me/code/picked"));
+    expect(validateRepo).toHaveBeenCalledWith("/home/me/code/picked");
+    expect(await screen.findByTestId("starter-setup-repo")).toHaveTextContent("picked");
+    await waitFor(() => expect(document.activeElement).toBe(submit()));
+  });
+
+  it("gives the focus to Add a local folder when the Projet created has no repository", async () => {
+    saved = BARE;
+    vi.mocked(fetchProjects).mockResolvedValueOnce([]).mockResolvedValue([BARE]);
+    render(<StarterSetupModal onClose={vi.fn()} onCreated={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId("starter-setup-new-project"));
+    fireEvent.click(screen.getByTestId("project-modal-save"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("starter-setup-add-local-folder")));
+  });
+
+  it("names no gesture the caller may not make for a Projet without repository", async () => {
+    rights(["repository:read"]);
+    vi.mocked(fetchProjects).mockResolvedValue([BARE]);
+    render(<StarterSetupModal onClose={vi.fn()} onCreated={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId("starter-setup-add-local-folder")).toHaveAttribute("aria-disabled", "true"));
+    expect(await holdOf()).toBe("This project has no repository: Ask an administrator to create projects");
+  });
+
+  it("says why a local folder was not added, and adds nothing", async () => {
+    vi.mocked(fetchProjects).mockResolvedValue([BARE]);
+    vi.mocked(validateRepo).mockResolvedValue({ valid: false, error: "/home/me/code/picked is not a git repository" });
+    render(<StarterSetupModal onClose={vi.fn()} onCreated={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId("starter-setup-add-local-folder"));
+    fireEvent.click(screen.getByTestId("explorer-pick"));
+    expect(await screen.findByText("The repository was not added")).toBeInTheDocument();
+    expect(screen.getByText("/home/me/code/picked is not a git repository")).toBeInTheDocument();
+    expect(addProjectMember).not.toHaveBeenCalled();
+  });
+
+  it("reads the projects again when the browser window comes back (a repository added elsewhere)", async () => {
+    vi.mocked(fetchProjects).mockResolvedValueOnce([BARE]).mockResolvedValue([BARE_FILLED]);
+    render(<StarterSetupModal onClose={vi.fn()} onCreated={vi.fn()} />);
+    await screen.findByText("No repository yet");
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByTestId("starter-setup-repo")).toHaveTextContent("picked");
   });
 
   it("greys New project, with why, when the caller may not create a Project", async () => {

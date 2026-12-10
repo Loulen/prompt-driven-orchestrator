@@ -362,8 +362,7 @@ pub trait Host: Send + Sync {
         crate::call::no_relay()
     }
 
-    /// The instance's effective session cap, read again at each call ([`crate::SessionCapRead`]);
-    /// `None` by default and with the [`NeutralHost`].
+    /// The instance's effective session cap ([`crate::SessionCapRead`]); `None` by default.
     fn session_cap(&self) -> crate::SessionCapRead {
         Box::pin(std::future::ready(None))
     }

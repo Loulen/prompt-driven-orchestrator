@@ -18,6 +18,7 @@ use tracing::{error, info, warn};
 
 mod cancel;
 mod completion;
+mod conversation;
 mod lifecycle;
 mod loops;
 mod nodes;
@@ -31,9 +32,9 @@ mod resume_elsewhere;
 mod routing;
 mod skip;
 
+pub(crate) use conversation::conversation_on_disk;
 pub use parse::RunCommandRequest;
 use parse::*;
-pub(crate) use recover::conversation_on_disk;
 use reeval::*;
 use reeval_pass::*;
 

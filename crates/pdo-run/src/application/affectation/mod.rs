@@ -218,7 +218,7 @@ impl Runs {
         if self.runners().runner_of(run_id).is_none() {
             return;
         }
-        if let Err(reason) = self.relaunch_elsewhere(run_id, None).await {
+        if let Err(reason) = self.relaunch_elsewhere(run_id).await {
             warn!("run {run_id}: its Runner was lost and it could not move: {reason}");
         }
     }

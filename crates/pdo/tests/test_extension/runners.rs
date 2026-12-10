@@ -259,6 +259,15 @@ impl Runners {
         *self.setup.lock().unwrap() = Some(setup);
     }
 
+    /// Where the next relaunch after a loss goes (CORE-528): `runner`, or
+    /// the embedded Runner for `None`, as a provider whose Runner left its
+    /// pool. Applies to a provider already started too.
+    pub fn relaunch_to(&self, runner: Option<&str>) {
+        if let Some(setup) = self.setup.lock().unwrap().as_mut() {
+            setup.relaunch_to = runner.map(String::from);
+        }
+    }
+
     /// How the Runner's next clones go (CORE-441): each one first waits
     /// `delay_ms`, then fails saying `fail` (git's words on its stderr) when
     /// there is one. Applies to a Runner already started too.
@@ -907,12 +916,15 @@ fn which_git() -> Option<PathBuf> {
 /// `PUT /ext/test/runners` sets what the provider answers; `POST
 /// /ext/test/runners/place-freed` signals a place; `PUT
 /// /ext/test/runners/clone {"delay_ms": n, "fail": "…"|null}` sets how the
-/// Runner's next clones go (CORE-441).
+/// Runner's next clones go (CORE-441); `PUT /ext/test/runners/relaunch
+/// {"to": "test-runner-b"|null}` where the next relaunch after a loss goes
+/// (CORE-528).
 pub(super) fn routes(runners: Runners) -> Router {
     let signal = runners.clone();
     let journal = runners.clone();
     let clones = runners.clone();
     let aside = runners.clone();
+    let relaunch = runners.clone();
     Router::new()
         .route(
             "/runners/set-aside",
@@ -959,6 +971,7 @@ pub(super) fn routes(runners: Runners) -> Router {
                             "sandboxed": r.sandboxed,
                             "relaunch_of": r.relaunch_of.map(|id| id.0),
                             "previous_runner": r.previous_runner.map(|id| id.0),
+                            "actor": r.actor,
                         })
                     })
                     .collect();
@@ -973,6 +986,13 @@ pub(super) fn routes(runners: Runners) -> Router {
                     body["reason"].as_str(),
                     body["remedy"].as_str(),
                 ));
+                async move { Json(body) }
+            }),
+        )
+        .route(
+            "/runners/relaunch",
+            put(move |Json(body): Json<serde_json::Value>| {
+                relaunch.relaunch_to(body["to"].as_str());
                 async move { Json(body) }
             }),
         )

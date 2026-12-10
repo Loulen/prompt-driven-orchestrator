@@ -97,6 +97,30 @@ impl RemoteRunner {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// Restore into `working_dir`, the daemon's own (the Run went back to
+    /// the embedded Runner), the newest of `refs` that carries its HEAD,
+    /// fetched from the Run's remote with its credentials here: the commit
+    /// restored.
+    pub(super) fn restore_resume_point_on_daemon_of(
+        &self,
+        run_id: &str,
+        working_dir: &Path,
+        refs: &[String],
+    ) -> anyhow::Result<Option<String>> {
+        let Some(url) = self.run_url(run_id) else {
+            return Ok(None);
+        };
+        let env = self.git_env(run_id, &url, false);
+        let restored = resume_point::restore(working_dir, &url, refs, &env)?;
+        if let Some(commit) = &restored {
+            info!(
+                "run {run_id}: Point de reprise {commit} restored on the daemon in {}",
+                working_dir.display()
+            );
+        }
+        Ok(restored)
+    }
+
     /// Send the Runner the conversation `query` names, as the mirror holds it
     /// for its working directory (the daemon's path), with its annex
     /// conversations, written where that harness reads it for the Runner's
@@ -112,15 +136,8 @@ impl RemoteRunner {
             return Ok(false);
         };
         let placement = self.placement(run_id)?;
-        let mirror = Self::mirror_transcripts(&placement.daemon_root, run_id);
-        let stores = pdo_sandbox::adapters::staging::stores::HarnessStores::from_home(&mirror);
-        let store = stores.root_for(harness, &mirror);
-        let found = pdo_harness::adapters::transcripts::conversation_files(
-            harness,
-            store,
-            working_dir,
-            session_id,
-        );
+        let found =
+            crate::application::sandboxes::mirrored_conversation(query, &placement.daemon_root);
         if found.is_empty() || !self.keeps_resume_points()? {
             return Ok(false);
         }

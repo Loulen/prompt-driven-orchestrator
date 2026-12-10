@@ -175,6 +175,11 @@ mod provided_runner_recover;
 mod provided_runner_resume_dialog;
 #[path = "provided_runner_resume_point.rs"]
 mod provided_runner_resume_point;
+// The relaunch after a loss looks for the conversation in the mirror first,
+// asks as the Run's creator, and resumes on the embedded Runner too
+// (CORE-528).
+#[path = "provided_runner_relaunch.rs"]
+mod provided_runner_relaunch;
 // The Mise de côté of a Run and its Reprise, here or elsewhere (ADR-0133).
 // The skills of a node on a provided Runner, in its sub-worktree there,
 // never committed (CORE-507, ADR-0062).

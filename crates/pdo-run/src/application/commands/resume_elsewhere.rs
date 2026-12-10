@@ -3,7 +3,7 @@
 //! its conversation sent from the daemon's mirror, and the retry of such a
 //! node (« Relaunch node ») answered by that resumption.
 
-use super::recover::conversation_on_disk;
+use super::conversation::conversation_in_mirror;
 use super::*;
 use crate::domain::recovery::{Conversation, RestoredFrom};
 
@@ -17,24 +17,57 @@ pub(super) fn relaunch_refused(message: &str) -> Response {
     )
 }
 
+/// Whether a node relaunched now must leave its Runner (CORE-528): its
+/// iteration was interrupted by that Runner's loss, or the Run's Runner was
+/// lost since its last Affectation (a node interrupted otherwise before).
+pub(super) fn must_move(events: &[event::Event], node_id: &str, iter: i64) -> bool {
+    crate::application::affectation::iteration_lost_its_runner(events, node_id, iter)
+        || crate::application::affectation::runner_lost_since_assignment(events).is_some()
+}
+
+/// What a recovered node resumes with: the conversation it finds, what its
+/// agent reads first, and, when it had to be known before, what its session
+/// is launched with.
+pub(super) struct Resumed {
+    pub conversation: Conversation,
+    pub first_message: Option<String>,
+    pub launch: Option<crate::application::node::reattach::ResumedLaunch>,
+}
+
+impl Resumed {
+    /// A node resumed where it ran, on `found`.
+    pub(super) fn in_place(found: Conversation) -> Self {
+        Self::restarts(found)
+    }
+
+    fn restarts(conversation: Conversation) -> Self {
+        Self {
+            conversation,
+            first_message: None,
+            launch: None,
+        }
+    }
+}
+
 /// A node whose Runner was lost, its Run moved (`moved`, or by an earlier
-/// relaunch) to the provided Runner it is on now (ADR-0133): its isolated
-/// sub-worktree made there again and its Point de reprise restored in it;
-/// then, when its harness resumes by identity and the daemon's mirror holds
-/// its conversation, that conversation sent there. `SentFromMirror` with the
-/// message the resumed agent reads first when it was sent; `OnLostRunner`
-/// when the node restarts (the Run went back to the embedded Runner, nothing
-/// to send). The refusal when the sub-worktree cannot be made again.
+/// relaunch) to the Runner it is on now (ADR-0133), a provided one or the
+/// embedded one (CORE-528): its isolated sub-worktree made there again and
+/// its Point de reprise restored in it; then, when its harness resumes by
+/// identity and the daemon's mirror holds its conversation (`found`, looked
+/// for before the Run was assigned again), that conversation put where its
+/// session reads it on that Runner. `SentFromMirror` with the message the
+/// resumed agent reads first and its launch when it was; `AbsentFromDaemon`
+/// or `NotSent` when the node restarts. The refusal when the sub-worktree
+/// cannot be made again.
 pub(super) async fn resume_elsewhere(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
     descriptor: &pdo_harness::registry::HarnessDescriptor,
-    node_id: &str,
-    iter: i64,
+    (node_id, iter): (&str, i64),
+    found: Conversation,
     moved: Option<crate::application::affectation::Moved>,
-) -> Result<(Conversation, Option<String>), Box<Response>> {
-    let restart = Ok((Conversation::OnLostRunner, None));
+) -> Result<Resumed, Box<Response>> {
     let run_id = &run_state.run_id;
     // The Runner may have come back while this relaunch waited for the Run's
     // turn (CORE-502): its node then runs on again there, and relaunching it
@@ -47,49 +80,77 @@ pub(super) async fn resume_elsewhere(
             "its Runner came back meanwhile and the node runs on again there: nothing relaunched",
         )));
     }
-    if state.runners().runner_of(run_id).is_none() {
-        return restart;
-    }
+    // The provided Runner the node left: on the embedded Runner, its Point de
+    // reprise is fetched with the Run's credentials there.
+    let lost = match &moved {
+        Some(m) => Some(m.lost.clone()),
+        None => crate::application::affectation::runner_lost_by(events, node_id, iter)
+            .map(pdo_extension_api::RunnerId::new),
+    };
     let isolated =
         crate::application::node::launch::node_run_isolation(events, run_state, node_id, iter);
     let restored = crate::application::resume_point::restore_isolated_node(
-        state, events, run_state, node_id, iter,
+        state,
+        events,
+        run_state,
+        (node_id, iter),
+        lost.as_ref(),
     )
     .await
     .map_err(|message| Box::new(relaunch_refused(&message)))?;
-    let Some(session_id) =
-        crate::application::node::launch::find_launch_session_id(events, node_id, iter)
-    else {
-        return restart;
+    let session_id =
+        crate::application::node::launch::find_launch_session_id(events, node_id, iter);
+    let session_id = match (session_id, found) {
+        (Some(id), Conversation::OnDisk) => id,
+        // PDO reads no conversation of this harness: none it can move.
+        (_, Conversation::Unknown) => return Ok(Resumed::restarts(Conversation::Unmovable)),
+        _ => return Ok(Resumed::restarts(Conversation::AbsentFromDaemon)),
     };
-    if !descriptor.can_resume()
-        || conversation_on_disk(state, events, run_state, node_id, iter) != Conversation::OnDisk
-    {
-        return restart;
+    if !descriptor.can_resume() {
+        return Ok(Resumed::restarts(Conversation::NotSent));
     }
     let working_dir =
         crate::application::paths::node_working_dir(state, run_state, node_id, iter, isolated);
-    let runners = state.runners().clone();
+    let repo = crate::application::paths::effective_repo_root(state, run_state);
+    // Where the resumed session reads it: under the `CLAUDE_CONFIG_DIR` its
+    // launch is given now, if any — asked once, handed to the resume.
+    let launch = crate::application::node::reattach::resumed_launch(
+        state,
+        run_state,
+        (node_id, iter),
+        (&working_dir, &repo),
+        (&descriptor.env, &[]),
+    )
+    .await;
     let query = pdo_runner::domain::contract::ConversationQuery {
         run_id: run_id.clone(),
         harness: descriptor.name.clone(),
         working_dir,
-        claude_root: crate::application::node::launch::find_launch_claude_root(
-            events, node_id, iter,
-        ),
+        claude_root: launch.claude_root(),
         session_id: Some(session_id),
     };
-    let sent = tokio::task::spawn_blocking(move || runners.send_conversation(&query)).await;
+    let runners = state.runners().clone();
+    let on_embedded = runners.runner_of(run_id).is_none();
+    let sent = tokio::task::spawn_blocking(move || {
+        if on_embedded {
+            runners.place_conversation_on_daemon(&query, &repo)
+        } else {
+            runners.send_conversation(&query)
+        }
+    })
+    .await;
     match sent {
         Ok(Ok(true)) => {}
-        Ok(Ok(false)) => return restart,
+        Ok(Ok(false)) => return Ok(Resumed::restarts(Conversation::NotSent)),
         Ok(Err(e)) => {
-            warn!("recover_node: {node_id} iter {iter}'s conversation not sent to its new Runner: {e:#}");
-            return restart;
+            warn!("recover_node: {node_id} iter {iter}'s conversation not put on its new Runner: {e:#}");
+            return Ok(Resumed::restarts(Conversation::NotSent));
         }
         Err(e) => {
-            warn!("recover_node: {node_id} iter {iter}'s conversation not sent to its new Runner: {e}");
-            return restart;
+            warn!(
+                "recover_node: {node_id} iter {iter}'s conversation not put on its new Runner: {e}"
+            );
+            return Ok(Resumed::restarts(Conversation::NotSent));
         }
     }
     let shared = moved.as_ref().map(|m| m.resume_point.clone());
@@ -102,12 +163,8 @@ pub(super) async fn resume_elsewhere(
     };
     let from = match moved {
         Some(m) => m.from,
-        None => crate::application::affectation::runner_lost_by(events, node_id, iter)
-            .map(|id| {
-                state
-                    .runners()
-                    .name_of(&pdo_extension_api::RunnerId::new(id))
-            })
+        None => lost
+            .map(|id| state.runners().name_of(&id))
             .unwrap_or_else(|| "unknown".to_string()),
     };
     let now_on = state
@@ -116,16 +173,17 @@ pub(super) async fn resume_elsewhere(
         .map(|id| state.runners().name_of(&id));
     let text =
         crate::domain::recovery::resumed_after_lost_runner(&from, now_on.as_deref(), from_point);
-    Ok((
-        Conversation::SentFromMirror,
-        Some(pdo_harness::steering::runtime_message(&text)),
-    ))
+    Ok(Resumed {
+        conversation: Conversation::SentFromMirror,
+        first_message: Some(pdo_harness::steering::runtime_message(&text)),
+        launch: Some(launch),
+    })
 }
 
 /// Whether a retry of `node_id` should resume it rather than start it again
-/// (ADR-0133): its iteration was interrupted by the loss of its provided
-/// Runner, its frozen harness resumes by identity, and the daemon's mirror
-/// holds its conversation.
+/// (ADR-0133): it must leave its lost provided Runner ([`must_move`]), its
+/// frozen harness resumes by identity, and the daemon's mirror holds its
+/// conversation.
 async fn resumes_after_its_runner_lost(
     state: &Runs,
     events: &[event::Event],
@@ -139,7 +197,7 @@ async fn resumes_after_its_runner_lost(
         .is_some_and(|ns| ns.status == state::NodeStatus::Interrupted && ns.iter == iter);
     if !interrupted
         || !state.runners().has_provider()
-        || !crate::application::affectation::iteration_lost_its_runner(events, node_id, iter)
+        || !must_move(events, node_id, iter)
         || crate::application::node::launch::find_launch_session_id(events, node_id, iter).is_none()
     {
         return false;
@@ -152,7 +210,8 @@ async fn resumes_after_its_runner_lost(
             .is_some_and(|d| d.can_resume()),
         None => true,
     };
-    resumes && conversation_on_disk(state, events, run_state, node_id, iter) == Conversation::OnDisk
+    resumes
+        && conversation_in_mirror(state, events, run_state, node_id, iter) == Conversation::OnDisk
 }
 
 /// The retry of a node whose Runner was lost (« Relaunch node »), when it

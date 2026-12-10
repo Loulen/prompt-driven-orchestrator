@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 
 use pdo_extension_api::{AssignmentRequest, RunnerId};
-use pdo_kernel::Actor;
 use pdo_runner::application::registry::Placed;
 use tracing::info;
 
@@ -17,6 +16,8 @@ use crate::Runs;
 /// Where a relaunch moved a Run whose Runner was lost.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {
+    /// The lost Runner.
+    pub lost: RunnerId,
     /// How people read the lost Runner.
     pub from: String,
     /// The Point de reprise its worktree was restored from there (ADR-0133).
@@ -26,16 +27,14 @@ pub struct Moved {
 impl Runs {
     /// Before a node of `run_id` is started again: when the Runner the Run is
     /// on was lost since its last Affectation, ask for a new one (with
-    /// `relaunch_of`), reset the mirror to the last commit the lost Runner
-    /// pushed, clone the Run on the new Runner (or keep the mirror as the
-    /// embedded Runner's worktree), restore there the Point de reprise of its
-    /// worktree when it is newer (ADR-0133), and record it. `Ok(None)` with
-    /// nothing done otherwise; `Err` says why the Run cannot be moved.
-    pub async fn relaunch_elsewhere(
-        &self,
-        run_id: &str,
-        actor: Option<&Actor>,
-    ) -> Result<Option<Moved>, String> {
+    /// `relaunch_of`) as the Run's creator, as a Reprise asks it (CORE-528:
+    /// never without an actor, whoever relaunches), reset the mirror to the
+    /// last commit the lost Runner pushed, clone the Run on the new Runner (or
+    /// keep the mirror as the embedded Runner's worktree), restore there the
+    /// Point de reprise of its worktree when it is newer (ADR-0133), and
+    /// record it. `Ok(None)` with nothing done otherwise; `Err` says why the
+    /// Run cannot be moved.
+    pub async fn relaunch_elsewhere(&self, run_id: &str) -> Result<Option<Moved>, String> {
         // The Run's turn, held to the end: what the lost Runner declares if it
         // comes back meanwhile is ruled on once the Run has moved (CORE-502).
         let _turn = self.rebinding.turn(run_id).await;
@@ -70,7 +69,13 @@ impl Runs {
             crate::application::agent_chain::run_harnesses_of(self, run_id, &state).await;
         let request = AssignmentRequest::new(run_id)
             .in_project(self.run_project(run_id))
-            .by(actor.cloned())
+            // A Run older than its creator's record: the instance's operator.
+            .by(Some(
+                state
+                    .created_by
+                    .clone()
+                    .unwrap_or(pdo_kernel::Actor::LocalOperator),
+            ))
             .sandboxed(!state.sandbox.is_off())
             .relaunching(Some(lost_id.clone()));
         let request = harnesses.asked_in(request);
@@ -122,13 +127,13 @@ impl Runs {
                 .map_err(|e| forget(format!("the Runner `{new}` could not take the Run: {e:#}")))?;
         }
         // ADR-0133: what the nodes of the Run's worktree left at their last
-        // turn end, when it is newer than the last commit delivered.
-        let resume_point = if affectation.runner.is_some() {
-            crate::application::resume_point::restore_run_worktree(self, &state).await
-        } else {
-            None
-        };
+        // turn end, when it is newer than the last commit delivered; on the
+        // embedded Runner too, fetched through the lost one (CORE-528).
+        let resume_point =
+            crate::application::resume_point::restore_run_worktree(self, &state, Some(&lost_id))
+                .await;
         let moved = Moved {
+            lost: lost_id.clone(),
             from: runners.name_of(&lost_id),
             resume_point,
         };

@@ -14,6 +14,18 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- Fix: `node recover` (and Retry, Restart, a relaunch the Runner provider asks) after the loss of
+  a provided Runner looks for the node's conversation first, in the daemon's transcript mirror,
+  before the Run is assigned again. The node resumes that conversation and its Point de reprise on
+  whichever Runner the Run moves to, the embedded Runner included; it no longer restarts saying
+  "the session died before its agent wrote one" when a conversation exists elsewhere. Without a
+  conversation in the mirror, it restarts with the reason "conversation absent from the daemon".
+- Fix: the new Affectation of a relaunch is asked as the Run's creator (`AssignmentRequest.actor`),
+  as a Reprise is, never without an actor: the Run keeps its creator's credentials on its new
+  Runner. A provider reads `relaunch_of` to prefer the Runner the Run was on.
+
 ## 2.129.0
 
 - On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its

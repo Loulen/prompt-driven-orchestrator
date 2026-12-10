@@ -101,7 +101,10 @@ not lose it: only this route (the provider's verdict) does. Add `PDO_DEMO_RUNNER
 `DEMO_ENV` to send the relaunch (Retry, Restart, `pdo node recover`) back to `test-runner` instead of
 the embedded Runner (a killed child then leaves its sessions, which the `pdo runner` started again
 stops as inherited), or `PDO_DEMO_RUNNER_RELAUNCH=test-runner-b` to send it to a second Runner (its
-own `pdo runner` process, its own tmux socket, cloning under `runner-root/test-runner-b`). To play
+own `pdo runner` process, its own tmux socket, cloning under `runner-root/test-runner-b`).
+`PUT /ext/test/runners/relaunch` with `{"to": "test-runner-b"}` or `{"to": null}` (the embedded
+Runner) changes where the next relaunch goes while the demo runs (CORE-528), and
+`GET /ext/test/runners/requests` lists every Affectation asked, with its `relaunch_of` and `actor`. To play
 a Runner presumed lost that **comes back** (CORE-502), add `PDO_DEMO_RUNNER_RELINK=signal`: freeze
 the child (`kill -STOP`), `POST …/presume-lost`, then thaw it (`kill -CONT`); its process links
 again, the provider signals it (`runner_place_freed`) and the core gets it back with no gesture.

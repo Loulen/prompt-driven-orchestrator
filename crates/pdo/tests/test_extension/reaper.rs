@@ -90,10 +90,19 @@ pub fn orphans() -> Vec<u32> {
 }
 
 /// Stop the processes of [`orphans`]: the Runners of a test killed
-/// outright, their tmux servers and sessions.
+/// outright, their tmux servers and sessions. Returns once they are gone
+/// (two seconds at most): a tmux server killed leaves its socket to remove.
 pub fn stop_orphans() {
-    for pid in orphans() {
-        kill(pid);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let left = orphans();
+        if left.is_empty() || Instant::now() > deadline {
+            return;
+        }
+        for pid in left {
+            kill(pid);
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 

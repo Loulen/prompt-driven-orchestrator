@@ -259,7 +259,7 @@ impl Runners {
     /// ([`reaper::stop_orphans`]), and the dead sockets of PDO's tmux servers.
     pub fn enable(&self, mut setup: RunnerSetup) {
         reaper::stop_orphans();
-        remove_dead_sockets(DEAD_SOCKET_AGE);
+        remove_dead_sockets();
         install_clone_control(&mut setup);
         *self.setup.lock().unwrap() = Some(setup);
     }
@@ -496,8 +496,7 @@ impl Runners {
             .values()
         {
             let mut child = spawned.child.lock().unwrap_or_else(|e| e.into_inner());
-            reaper::kill_group(child.id());
-            let _ = child.kill();
+            stop_child(&mut child);
             let _ = child.wait();
         }
         let setup = self.setup.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -513,6 +512,16 @@ impl Runners {
     pub fn guard(&self) -> RunnersGuard {
         RunnersGuard(self.clone())
     }
+}
+
+/// Kill a Runner's process with its group, and reap it. Its group only
+/// while it runs: once reaped, its pid may name another group since.
+fn stop_child(child: &mut Child) {
+    if matches!(child.try_wait(), Ok(None)) {
+        reaper::kill_group(child.id());
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Stops the Runners of a provider when dropped ([`Runners::guard`]).
@@ -545,7 +554,7 @@ fn tmux_socket_dirs() -> Vec<PathBuf> {
 }
 
 /// The sockets of PDO's tmux servers (`pdo-*`).
-fn pdo_sockets() -> Vec<PathBuf> {
+pub fn pdo_sockets() -> Vec<PathBuf> {
     tmux_socket_dirs()
         .into_iter()
         .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
@@ -568,14 +577,14 @@ fn dead_socket(socket: &std::path::Path) -> bool {
 }
 
 /// Remove the sockets of PDO's tmux servers no server listens on, left at
-/// least `older_than` ago ([`DEAD_SOCKET_AGE`] but in a test).
-pub fn remove_dead_sockets(older_than: Duration) {
+/// least [`DEAD_SOCKET_AGE`] ago.
+fn remove_dead_sockets() {
     for socket in pdo_sockets() {
         let old = std::fs::symlink_metadata(&socket)
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(|at| at.elapsed().ok())
-            .is_some_and(|age| age >= older_than);
+            .is_some_and(|age| age >= DEAD_SOCKET_AGE);
         if old && dead_socket(&socket) {
             let _ = std::fs::remove_file(&socket);
         }
@@ -628,7 +637,7 @@ pub fn stop_tmux_servers_under(root: &std::path::Path) {
             }
         }
     }
-    remove_dead_sockets(DEAD_SOCKET_AGE);
+    remove_dead_sockets();
 }
 
 impl Runners {
@@ -718,10 +727,7 @@ fn accept_link(
     };
     if linked.is_err() {
         // Never linked, never kept: stopped here, with its group.
-        let mut child = child.lock().unwrap();
-        reaper::kill_group(child.id());
-        let _ = child.kill();
-        let _ = child.wait();
+        stop_child(&mut child.lock().unwrap());
     }
     linked
 }

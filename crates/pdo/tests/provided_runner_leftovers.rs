@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::provided_runner::{agent_fixture, create_run, runner_worktree, wait_node};
 use crate::test_extension::reaper;
+use crate::test_extension::runners::pdo_sockets;
 
 /// An agent that detaches a process deaf to the hang-up of its tmux
 /// server, then waits.
@@ -19,24 +20,9 @@ const DETACHING_AGENT: &str = "nohup sleep 600 >/dev/null 2>&1 & sleep 600";
 /// The sockets of PDO's tmux servers (`pdo-*`) one of whose sessions works
 /// under `root`.
 fn sockets_with_sessions_under(root: &Path) -> Vec<PathBuf> {
-    let tmp = std::env::var_os("TMUX_TMPDIR")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    std::fs::read_dir(tmp)
+    pdo_sockets()
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|dir| dir.file_name().to_string_lossy().starts_with("tmux-"))
-        .flat_map(|dir| {
-            std::fs::read_dir(dir.path())
-                .into_iter()
-                .flatten()
-                .flatten()
-        })
-        .filter(|socket| socket.file_name().to_string_lossy().starts_with("pdo-"))
-        .map(|socket| socket.path())
         .filter(|socket| {
             Command::new("tmux")
                 .env_remove("TMUX")

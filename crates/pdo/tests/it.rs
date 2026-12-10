@@ -176,8 +176,12 @@ mod provided_runner_resume_dialog;
 #[path = "provided_runner_resume_point.rs"]
 mod provided_runner_resume_point;
 // The Mise de côté of a Run and its Reprise, here or elsewhere (ADR-0133).
+// The skills of a node on a provided Runner, in its sub-worktree there,
+// never committed (CORE-507, ADR-0062).
 #[path = "provided_runner_set_aside.rs"]
 mod provided_runner_set_aside;
+#[path = "provided_runner_skills.rs"]
+mod provided_runner_skills;
 // The Drain of a provided Runner, the sessions a previous process left, and
 // the relaunch a provider asks for a proven loss (ADR-0133).
 #[path = "provided_runner_drain.rs"]
@@ -534,6 +538,8 @@ mod node_done_detach;
 #[path = "node_import.rs"]
 mod node_import;
 
+#[path = "node_agent_input.rs"]
+mod node_agent_input;
 #[path = "node_reply.rs"]
 mod node_reply;
 

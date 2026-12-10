@@ -136,6 +136,18 @@ impl Workspaces for RemoteRunner {
             self.wiring.timeouts.long,
         )?;
         let ensured: WireEnsured = serde_json::from_value(value)?;
+        // The sub-worktree is the Runner's alone; the mirror keeps an empty
+        // folder in its place, where the daemon writes what the launch ships
+        // there (its skills, ADR-0062), afresh at every spawn.
+        if is_mirror_folder(&p, sub_worktree_dir) {
+            let _ = std::fs::remove_dir_all(sub_worktree_dir);
+            std::fs::create_dir_all(sub_worktree_dir).with_context(|| {
+                format!(
+                    "create the mirror's folder of {}",
+                    sub_worktree_dir.display()
+                )
+            })?;
+        }
         Ok(ensured.into())
     }
 
@@ -176,6 +188,9 @@ impl Workspaces for RemoteRunner {
         let Ok(p) = self.placement_of_path(sub_worktree_dir) else {
             return;
         };
+        if is_mirror_folder(&p, sub_worktree_dir) {
+            let _ = std::fs::remove_dir_all(sub_worktree_dir);
+        }
         if let Err(e) = self.request(
             RunnerRequest::ReapOrphanSubWorktree {
                 repo: p.to_runner(repo_root),
@@ -272,7 +287,7 @@ impl Workspaces for RemoteRunner {
                 files::collect_dereferenced(&p.daemon_root, &worktree.join(&e.relative_path))
             })
             .collect();
-        self.seed_files(&run_id, blobs)
+        self.seed_files(&run_id, blobs, None)
     }
 
     /// On the Runner, from its copy of the Run's worktree: the files the
@@ -349,4 +364,12 @@ impl Workspaces for RemoteRunner {
             );
         }
     }
+}
+
+/// Whether `dir`, a sub-worktree's place on the daemon's disk, is the
+/// mirror's own folder, the daemon's to empty: never a checkout (a `.git`
+/// in it), which a Runner rooted where the daemon is, or seeing its disk
+/// through a mount, works in.
+pub(super) fn is_mirror_folder(p: &Placement, dir: &Path) -> bool {
+    p.to_runner(dir) != dir && !dir.join(".git").exists()
 }

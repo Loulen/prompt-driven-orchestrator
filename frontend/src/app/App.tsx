@@ -16,11 +16,6 @@ import Toaster from "../shared/ui/Toaster";
 import ExtensionContextProvider from "../shared/extensions/ExtensionContextProvider";
 import { useEditStore } from "../pipeline/store/editStore";
 import TourHost from "./tour/TourHost";
-import {
-  ResizablePanelGroup,
-  ResizablePanel,
-  ResizableHandle,
-} from "../shared/ui/resizable";
 import { useProjects, useRuns } from "./useAppData";
 import { useSurfaces } from "./useSurfaces";
 import { useAppTour } from "./useAppTour";
@@ -36,7 +31,7 @@ import { useDaemonEvents } from "./useDaemonEvents";
 import { useInfoPanel } from "./useInfoPanel";
 import { useAssistantTarget } from "./useAssistantTarget";
 import CenterPane from "./CenterPane";
-import { useShellLayout } from "./useShellLayout";
+import Workbench from "./Workbench";
 import RightPane from "./RightPane";
 import PausedFireConfirm from "./PausedFireConfirm";
 import AppSurfaces from "./AppSurfaces";
@@ -46,6 +41,9 @@ import UpdateModals from "./UpdateModals";
 import EditorModals from "./EditorModals";
 import { usePaletteHostSync } from "./palette/usePaletteHostSync";
 import { useWaitingAlerts } from "../run/store/useWaitingAlerts";
+import { useChatShell } from "./useChatShell";
+import { useWorkbenchPanels } from "./useWorkbenchPanels";
+import RunsRail from "./RunsRail";
 
 /** The app shell: the Runs, Triggers and Projets on the left, the canvas in the
  *  center, the inspector on the right, the status bar, and every global modal. */
@@ -218,12 +216,54 @@ export default function App() {
   });
 
   useWaitingAlerts({ subscribe, runs, leaveSurfaces: surfaces.closeSurfaces });
-  const { layout, rightPane, frozen, left, center, right } = useShellLayout(rightPaneCollapsed);
+  const chat = useChatShell({
+    selected,
+    selectedRun,
+    pageShown: activePage != null,
+    surfaceOpen: surfaces.settingsOpen || surfaces.statsOpen,
+  });
+  // CORE-481: the Runs list and the detail panel collapse to a rail.
+  const selectedCanvasNode =
+    selection.kind === "node" && selection.id
+      ? editTab?.pipeline.nodes.find((n) => n.id === selection.id)
+      : undefined;
+  const panels = useWorkbenchPanels({
+    routerCollapsed: rightPaneCollapsed,
+    keysOn: !chat.shown && !surfaces.settingsOpen && !surfaces.statsOpen,
+    runs,
+    detailLabel: selectedCanvasNode?.name || selectedCanvasNode?.id || "Details",
+  });
 
   // CORE-112: what the command field lists and acts on.
   usePaletteHostSync(
     { runs, triggers, openRun: handleSelectRun, openTrigger: launch.handleSelectTrigger, openNewRunModal, openSettings, openStats, closeSurfaces: surfaces.closeSurfaces },
     { selectedTrigger, selectedRun, editTab, canvas: selection, pipelines },
+  );
+
+  const leftPanel = (
+    <UnifiedLeftPanel
+        runs={runs}
+        selectedRunId={selectedRunOf(selected)}
+        selectedRunArchived={isArchived && selectedRun?.run_id === selectedRunOf(selected)}
+        onSelectRun={handleSelectRun}
+        onNewRun={() => openNewRunModal({ kind: "run" })}
+        triggers={triggers}
+        selectedTriggerId={selectedTriggerOf(selected)}
+        selectedPipelineId={selectedPipelineOf(selected)}
+        onSelectTrigger={launch.handleSelectTrigger}
+        onNewTrigger={() => openNewRunModal({ kind: "new-trigger" })}
+        onTriggersChanged={refreshTriggers}
+        onRunNowTrigger={launch.handleRunNowTrigger}
+        onEditTrigger={(t) => openNewRunModal({ kind: "edit-trigger", trigger: t })}
+        triggersPaused={triggersPaused}
+        onTogglePause={handleTogglePause}
+        projects={projects}
+        deletedProjects={deletedProjects}
+        onOpenProjectSettings={(project) =>
+          openSettings({ category: "projects", section: "projects", project })
+        }
+        onCollapse={panels.collapseRuns}
+      />
   );
 
   return (
@@ -233,41 +273,11 @@ export default function App() {
     <div className="flex h-full flex-col bg-surface-0 text-text">
       <TopBar {...surfaces.topBar} marketplaceBadge={marketplaceBadge} onNewRun={() => openNewRunModal({ kind: "run" })} onHome={handleHome} />
       <main className="min-h-0 flex-1">
-        <ResizablePanelGroup
-          orientation="horizontal"
-          defaultLayout={layout.defaultLayout}
-          onLayoutChanged={layout.onLayoutChanged}
-          // #44: no resizing under an enlarged node terminal.
-          disabled={frozen}
-        >
-          <ResizablePanel {...left} id="left">
-            <UnifiedLeftPanel
-              runs={runs}
-              selectedRunId={selectedRunOf(selected)}
-              selectedRunArchived={isArchived && selectedRun?.run_id === selectedRunOf(selected)}
-              onSelectRun={handleSelectRun}
-              onNewRun={() => openNewRunModal({ kind: "run" })}
-              triggers={triggers}
-              selectedTriggerId={selectedTriggerOf(selected)}
-              selectedPipelineId={selectedPipelineOf(selected)}
-              onSelectTrigger={launch.handleSelectTrigger}
-              onNewTrigger={() => openNewRunModal({ kind: "new-trigger" })}
-              onTriggersChanged={refreshTriggers}
-              onRunNowTrigger={launch.handleRunNowTrigger}
-              onEditTrigger={(t) => openNewRunModal({ kind: "edit-trigger", trigger: t })}
-              triggersPaused={triggersPaused}
-              onTogglePause={handleTogglePause}
-              projects={projects}
-              deletedProjects={deletedProjects}
-              onOpenProjectSettings={(project) =>
-                openSettings({ category: "projects", section: "projects", project })
-              }
-            />
-          </ResizablePanel>
-
-          <ResizableHandle />
-
-          <ResizablePanel {...center} id="center">
+        {chat.shown ? chat.page(leftPanel, <RunsRail runs={runs} />) : (
+        <Workbench
+          panels={panels}
+          left={leftPanel}
+          center={
             <CenterPane
               hasEditTab={hasEditTab}
               orchestratorReturn={orchestratorReturn}
@@ -282,29 +292,13 @@ export default function App() {
               onOpenAssistant={info.handleToggleAssistant}
               selectedRun={selectedRun}
               onSelectRun={handleSelectRun}
-              rightPaneCollapsed={rightPaneCollapsed}
+              rightPaneCollapsed={panels.rightCollapsed}
               projects={projects}
               runs={runs}
               onNewRun={() => openNewRunModal({ kind: "run" })}
             />
-          </ResizablePanel>
-
-          {/* #949: no handle while collapsed — the pane cannot be dragged out.
-              `invisible`, not `hidden`: a display:none separator has an empty
-              rect, which breaks the library's hit regions for the OTHER handle. */}
-          <ResizableHandle
-            id="right-pane-handle"
-            disabled={rightPaneCollapsed}
-            className={rightPaneCollapsed ? "invisible" : undefined}
-          />
-
-          <ResizablePanel
-            {...right}
-            collapsible={rightPane.collapsible}
-            panelRef={rightPane.panelRef}
-            id="right"
-            data-collapsed={rightPaneCollapsed || undefined}
-          >
+          }
+          right={
             <RightPane
               paneOwner={paneOwner}
               selectedTrigger={selectedTrigger}
@@ -334,8 +328,9 @@ export default function App() {
               activePage={activePage}
               guideNavigation={guideNavigation}
             />
-          </ResizablePanel>
-        </ResizablePanelGroup>
+          }
+        />
+        )}
       </main>
       <StatusBar
         status={status}

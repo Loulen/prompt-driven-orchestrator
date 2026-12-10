@@ -41,11 +41,15 @@ pub const OTHER_MAX_CHARS: usize = 2000;
 
 const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-/// The keys an answer presses, by their tmux name.
-const KEYS: [&str; 11] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Down", "Enter"];
+/// The keys PDO presses in a session, by their tmux name: an answer's, and a
+/// Profil de saisie's (`registry::InputProfile`).
+const KEYS: [&str; 17] = [
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "Down", "Enter", "End", "BSpace", "C-j", "C-u",
+    "S-Enter", "M-Enter",
+];
 
 impl Keystroke {
-    /// The key named `name` when an answer may press it: how a keystroke
+    /// The key named `name` when PDO may press it: how a keystroke
     /// crosses a process boundary by name and comes back a [`Keystroke::Key`].
     pub fn named(name: &str) -> Option<Keystroke> {
         KEYS.iter().find(|k| **k == name).map(|k| Keystroke::Key(k))

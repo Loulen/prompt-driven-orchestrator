@@ -1,0 +1,236 @@
+/* Injected components (CORE-466). Tokens only (`public/shared/tokens.css`). */
+@layer components {
+  .inj-table {
+    margin: var(--g-2) 0;
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pop);
+    background: var(--surface-0);
+    overflow: hidden;
+  }
+  .inj-table__title {
+    padding: var(--g-2) var(--pad-x);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .inj-table__scroll { overflow-x: auto; }
+  .inj-table table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  .inj-table th, .inj-table td {
+    padding: var(--g-1) var(--pad-x);
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .inj-table tbody tr:last-child td { border-bottom: 0; }
+  .inj-table td[data-num] { text-align: right; font-variant-numeric: tabular-nums; }
+  .inj-table th button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--g-1);
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 600;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .inj-table th button:hover, .inj-table th[aria-sort]:not([aria-sort="none"]) button { color: var(--text); }
+
+  /* The injected form (CORE-468, Fo2 Inline row). */
+  .inj-form {
+    margin: var(--g-2) 0;
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pop);
+    background: var(--surface-0);
+  }
+  .inj-form__title {
+    padding: var(--g-2) var(--pad-x);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .inj-form__fields { display: grid; gap: var(--g-2); min-width: 0; margin: 0; padding: var(--g-2) var(--pad-x); border: 0; }
+  .inj-form__row { display: grid; grid-template-columns: minmax(80px, 30%) minmax(0, 1fr); gap: var(--g-2); align-items: center; }
+  .inj-form__label { font-size: var(--fs-sm); color: var(--text-3); overflow-wrap: anywhere; }
+  .inj-form__ctl { display: grid; gap: var(--g-1); min-width: 0; }
+  .inj-form__ctl select, .inj-form__ctl input:not([type="checkbox"]):not([type="radio"]), .inj-form__ctl textarea { width: 100%; }
+  .inj-form__chips { display: flex; flex-wrap: wrap; gap: var(--g-1); }
+  .inj-form__fielderr, .inj-form__err { font-size: var(--fs-xs); color: var(--color-st-fail, var(--text)); }
+  .inj-form__err { margin: 0; padding: 0 var(--pad-x) var(--g-2); }
+  .inj-form__row[data-invalid] select, .inj-form__row[data-invalid] input:not([type="checkbox"]):not([type="radio"]) { border-color: var(--color-st-fail, var(--line-strong)); }
+  .inj-form__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--g-2); padding: var(--g-2) var(--pad-x); border-top: 1px solid var(--line); }
+  /* Alone in the foot (the comment toggle gone), the sent mark or Submit keeps to the right. */
+  .inj-form__foot > :last-child { margin-left: auto; }
+  .inj-form__done { display: inline-flex; align-items: center; gap: var(--g-1); font-size: var(--fs-sm); color: var(--text-3); }
+  .inj-form[data-state="sent"] .inj-form__fields { opacity: 0.7; }
+  /* A bubble is sized by its content: one holding a form takes the width the cap allows. */
+  .ri-cv__msg:has(.inj-form) { width: 100%; }
+  @media (max-width: 768px) {
+    .inj-form { width: 100%; }
+    .inj-form__row { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+    /* Thumb targets: 44px high, large text (no zoom on focus). */
+    .inj-form__ctl select, .inj-form__ctl input:not([type="checkbox"]):not([type="radio"]), .inj-form__ctl textarea { min-height: 44px; font-size: var(--fs-xl); }
+    .inj-form__foot button { min-height: 44px; align-self: center; }
+    .inj-form__foot { align-items: center; flex-wrap: wrap; }
+  }
+}
+
+
+/* Injected chart (CORE-470): the plot is recharts, the legend and the values are HTML. */
+@layer components {
+  .inj-chart {
+    margin: var(--g-2) 0;
+    /* Fixed basis: the message bubble shrink-wraps its content, so a pure
+       100% would collapse the plot. It still yields to a narrower bubble. */
+    width: 560px;
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pop);
+    background: var(--surface-0);
+    overflow: hidden;
+  }
+  .inj-chart__bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--g-2);
+    padding: var(--g-1) var(--pad-x);
+    border-bottom: 1px solid var(--line);
+  }
+  .inj-chart__bar[hidden] { display: none; }
+  .inj-chart__title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .inj-chart__plot {
+    width: 100%;
+    height: 220px;
+    padding: var(--g-2) var(--g-1) 0;
+  }
+  .inj-chart__plot .recharts-cartesian-axis-tick text,
+  .inj-chart__plot .recharts-cartesian-axis-tick-value {
+    font-family: var(--font-code);
+    font-size: var(--fs-2xs);
+    fill: var(--text-2);
+  }
+  .inj-chart__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--g-1) var(--g-3);
+    margin: 0;
+    padding: var(--g-2) var(--pad-x);
+    list-style: none;
+    font-size: var(--fs-xs);
+    color: var(--text-2);
+  }
+  .inj-chart__legend li { display: inline-flex; align-items: center; gap: var(--g-1); }
+  .inj-chart__swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .inj-chart__values { overflow-x: auto; border-top: 1px solid var(--line); }
+  .inj-chart__values table { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
+  .inj-chart__values th, .inj-chart__values td {
+    padding: var(--g-1) var(--pad-x);
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .inj-chart__values th { font-weight: 600; color: var(--text-3); }
+  .inj-chart__values th:first-child, .inj-chart__values th[scope="row"] { text-align: left; }
+  .inj-chart__tip {
+    min-width: 120px;
+    padding: var(--g-2) var(--g-3);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    box-shadow: 0 6px 18px var(--shadow);
+    font-size: var(--fs-xs);
+    color: var(--text);
+  }
+  .inj-chart__tip-head { font-family: var(--font-code); color: var(--text-2); margin-bottom: var(--g-1); }
+  .inj-chart__tip-row { display: flex; align-items: center; gap: var(--g-2); line-height: 18px; }
+  .inj-chart__num { margin-left: auto; padding-left: var(--g-3); font-variant-numeric: tabular-nums; }
+}
+
+/* The « Architecture » diagram (CORE-469). */
+@layer components {
+  .inj-arch {
+    margin: var(--g-2) 0;
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pop);
+    background: var(--surface-0);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .inj-arch[data-full] { position: fixed; inset: 0; z-index: 60; margin: 0; border-radius: 0; }
+  .inj-arch__bar { display: flex; align-items: center; gap: var(--g-2); padding: var(--g-1) var(--pad-x); border-bottom: 1px solid var(--line); }
+  .inj-arch__title { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text); }
+  .inj-arch__tools { display: flex; gap: var(--g-1); margin-left: auto; }
+  /* In the thread, the wheel at the diagram's edge scrolls the thread on (CORE-489); enlarged, it stays in. */
+  .inj-arch__viewport { overflow: auto; flex: 1; min-height: 0; max-height: 28rem; overscroll-behavior: auto; }
+  .inj-arch[data-full] .inj-arch__viewport { max-height: none; overscroll-behavior: contain; }
+  .inj-arch__sizer { position: relative; }
+  .inj-arch[data-full] .inj-arch__viewport { display: flex; }
+  .inj-arch[data-full] .inj-arch__sizer { flex: none; margin: auto; }
+  .inj-arch__stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .inj-arch__edges { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+  .inj-arch__group {
+    position: absolute; box-sizing: border-box; padding: 0; text-align: left; cursor: pointer; display: flex; align-items: flex-start;
+    border: 1px dashed var(--line-strong); border-radius: var(--radius-pop); background: transparent;
+  }
+  .inj-arch__group[data-depth="1"] { background: color-mix(in srgb, var(--text) 3%, transparent); }
+  .inj-arch__group[data-depth="2"] { background: color-mix(in srgb, var(--text) 6%, transparent); }
+  .inj-arch__group[data-selected], .inj-arch__node[data-selected] { border-color: var(--primary-hi); box-shadow: 0 0 0 1px var(--primary-hi); }
+  .inj-arch__grouptitle { display: flex; gap: var(--g-1); align-items: center; padding: var(--g-1) var(--g-2); font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: var(--tracking-caps-ui); }
+  .inj-arch__count { padding: 0 var(--g-1); border: 1px solid var(--line); border-radius: var(--radius-ui); font-weight: 400; }
+  .inj-arch__node {
+    position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px;
+    padding: var(--g-2); text-align: left; cursor: pointer; overflow: hidden;
+    border: 1px solid var(--line-strong); border-left-width: 3px; border-radius: var(--radius-ui);
+    background: var(--surface-1); color: var(--text); font: inherit; font-size: var(--fs-xs);
+  }
+  .inj-arch__node[data-status="exists"] { border-left-color: var(--color-st-done); }
+  .inj-arch__node[data-status="new"] { border-left-color: var(--primary-hi); }
+  .inj-arch__node[data-status="adapt"] { border-left-color: var(--color-st-await); }
+  .inj-arch__node[data-status="event"] { border-left-color: var(--color-st-running); }
+  .inj-arch__node[data-status="external"] { border-left-color: var(--text-3); border-style: dashed; }
+  .inj-arch__nodetitle { font-size: var(--fs-sm); font-weight: 600; }
+  .inj-arch__nodedesc, .inj-arch__bullet { color: var(--text-2); }
+  .inj-arch__bullet::before { content: "• "; }
+  .inj-arch__badges { display: flex; flex-wrap: wrap; gap: var(--g-1); margin-top: auto; }
+  .inj-arch__badge { padding: 0 var(--g-1); border: 1px solid var(--line); border-radius: var(--radius-ui); color: var(--text-3); font-size: var(--fs-2xs); }
+  .inj-arch__badge[data-status="exists"] { color: var(--color-st-done); }
+  .inj-arch__badge[data-status="new"] { color: var(--primary-hi); }
+  .inj-arch__badge[data-status="adapt"] { color: var(--color-st-await); }
+  .inj-arch__badge[data-status="event"] { color: var(--color-st-running); }
+  .inj-arch__edge { fill: none; stroke: var(--text-2); stroke-width: 1.5; }
+  .inj-arch__edge--event { stroke: var(--color-st-running); stroke-dasharray: 6 3; }
+  .inj-arch__edge--return { stroke: var(--text-3); stroke-dasharray: 2 3; }
+  .inj-arch__edge--optional { stroke: var(--text-3); stroke-dasharray: 8 4; opacity: 0.8; }
+  .inj-arch__arrow { fill: var(--text-2); }
+  .inj-arch__arrow--event { fill: var(--color-st-running); }
+  .inj-arch__arrow--return, .inj-arch__arrow--optional { fill: var(--text-3); }
+  .inj-arch__edgelabel { font-size: var(--fs-xs); fill: var(--text-2); paint-order: stroke; stroke: var(--surface-0); stroke-width: 4px; stroke-linejoin: round; }
+  .inj-arch__legend { display: flex; flex-wrap: wrap; gap: var(--g-1) var(--g-3); margin: 0; padding: var(--g-1) var(--pad-x); border-top: 1px solid var(--line); list-style: none; font-size: var(--fs-xs); color: var(--text-3); }
+  .inj-arch__legend li { display: inline-flex; align-items: center; gap: var(--g-1); }
+  .inj-arch__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+  .inj-arch__dot[data-status="exists"] { background: var(--color-st-done); }
+  .inj-arch__dot[data-status="new"] { background: var(--primary-hi); }
+  .inj-arch__dot[data-status="adapt"] { background: var(--color-st-await); }
+  .inj-arch__dot[data-status="event"] { background: var(--color-st-running); }
+  .inj-arch__detail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--g-1); padding: var(--g-2) var(--pad-x); border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+  .inj-arch__detail h4 { margin: 0; font-weight: 600; }
+  .inj-arch__detail p { margin: 0; color: var(--text-2); }
+  .inj-arch__detail ul { margin: 0; padding-left: var(--g-4); list-style: disc; color: var(--text-2); }
+}

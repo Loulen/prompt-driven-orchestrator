@@ -29,7 +29,8 @@ pub struct HarnessDialog {
 }
 
 /// The dialogs `claude` may block on at start.
-pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[HarnessDialog {
+pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[
+    HarnessDialog {
     id: "managed_settings",
     title: "Claude Code is asking you",
     text: "Trust your organization's managed settings? Answer 1 (yes) or 2 (exit) in the terminal",
@@ -41,7 +42,29 @@ pub const CLAUDE_DIALOGS: &[HarnessDialog] = &[HarnessDialog {
         "managed settings",
     ],
     answers: &["1. yes, i trust these settings", "2. no, exit claude code"],
-}];
+    },
+    // Measured on claude 2.1.333 in a folder it never saw: « Quick safety check », its two
+    // choices unnumbered; earlier versions asked « Do you trust the files in this folder? »
+    // with numbered ones.
+    HarnessDialog {
+        id: "folder_trust",
+        title: "Claude Code is asking you",
+        text: "Trust the files in this folder? Answer « Yes, I trust this folder » or « No, exit » in the terminal",
+        hint: "The node resumes as soon as you answer. « No, exit » exits Claude Code: the node then fails.",
+        summary: "Claude Code asks whether you trust the Run's folder",
+        questions: &[
+            "quick safety check",
+            "do you trust the files in this folder",
+        ],
+        answers: &[
+            "yes, i trust this folder",
+            "1. yes, i trust this folder",
+            "1. yes, proceed",
+            "no, exit",
+            "2. no, exit",
+        ],
+    },
+];
 
 /// How many lines, from the bottom of a capture, a dialog is looked for: a
 /// harness draws it at the bottom of its screen, while a capture may carry
@@ -96,22 +119,36 @@ fn normalized(text: &str) -> String {
         .join(" ")
 }
 
-/// `text` without its CSI escape sequences (`ESC [ … final`), nor the
-/// character after a lone escape.
+/// `text` without its CSI escape sequences (`ESC [ … final`), its OSC ones
+/// (`ESC ] … ESC \` or `BEL`, a hyperlink), nor the character after a lone escape.
 fn strip_escapes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
+    let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '\u{1b}' {
             out.push(c);
             continue;
         }
-        if chars.next() == Some('[') {
-            for c in chars.by_ref() {
-                if ('@'..='~').contains(&c) {
-                    break;
+        match chars.next() {
+            Some('[') => {
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
                 }
             }
+            Some(']') => {
+                while let Some(c) = chars.next() {
+                    if c == '\u{7}' {
+                        break;
+                    }
+                    if c == '\u{1b}' && chars.peek() == Some(&'\\') {
+                        chars.next();
+                        break;
+                    }
+                }
+            }
+            _ => {}
         }
     }
     out
@@ -163,6 +200,52 @@ mod tests {
         let plain = "Only accept if you trust your organization's IT administration.\n\
                      1. Yes, I trust these settings\n2. No, exit Claude Code\n";
         assert!(shown_dialog(CLAUDE_DIALOGS, plain).is_some());
+    }
+
+    /// The folder trust dialog as `claude` 2.1.333 draws it in a fresh folder: unnumbered
+    /// choices, a hyperlink escape on « Security guide », its text wrapped narrow.
+    const FOLDER_TRUST: &str = "\
+ \u{1b}[1m\u{1b}[38;5;220mAccessing\u{1b}[0m \u{1b}[1m\u{1b}[38;5;220mworkspace:\u{1b}[0m
+ \u{1b}[1m/tmp/run-target\u{1b}[0m
+ Quick safety check: Is this a project you
+ created or one you trust? (Like your own
+ code, a well-known open source project, or
+ work from your team). If not, take a moment
+ to review what's in this folder first.
+ Claude Code'll be able to read, edit, and
+ execute files here.
+ \u{1b}]8;id=x;https://code.claude.com/docs/en/security\u{1b}\\Security guide\u{1b}]8;;\u{1b}\\
+ \u{1b}[38;5;153m❯\u{1b}[39m \u{1b}[38;5;153mNo,\u{1b}[39m \u{1b}[38;5;153mexit
+\u{1b}[39m   Yes, I trust this folder
+ Enter to confirm · Esc to cancel
+";
+
+    #[test]
+    fn the_folder_trust_dialog_is_recognized_on_its_screen() {
+        let shown = shown_dialog(CLAUDE_DIALOGS, FOLDER_TRUST).expect("recognized");
+        assert_eq!(shown.id, "folder_trust");
+        assert_eq!(shown.title, "Claude Code is asking you");
+        assert_eq!(
+            shown.summary,
+            "Claude Code asks whether you trust the Run's folder"
+        );
+    }
+
+    #[test]
+    fn the_folder_trust_dialog_with_numbered_choices_is_recognized_too() {
+        let numbered = "Do you trust the files in this folder?\n/tmp/run-target\n\
+                        ❯ 1. Yes, proceed\n  2. No, exit\n";
+        assert_eq!(
+            shown_dialog(CLAUDE_DIALOGS, numbered).map(|d| d.id),
+            Some("folder_trust")
+        );
+    }
+
+    #[test]
+    fn the_folder_trust_question_quoted_in_a_conversation_is_no_dialog() {
+        let quoted = "> it stopped on « Quick safety check: Is this a project you created » \
+                      then « Yes, I trust this folder »\n  ? for shortcuts";
+        assert!(shown_dialog(CLAUDE_DIALOGS, quoted).is_none());
     }
 
     #[test]

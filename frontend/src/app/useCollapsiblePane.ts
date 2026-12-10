@@ -2,8 +2,9 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { usePanelRef } from "react-resizable-panels";
 
 /**
- * #949 — the right pane collapses when it has nothing to show (the router's
- * `collapsed`) and reopens, instantly, at the last width the user chose. The
+ * #949 — a side pane collapses (the right one when it has nothing to show, or
+ * either when the person collapses it to its rail, CORE-481) and reopens,
+ * instantly, at the last width the user chose. The
  * panel is `collapsible` ONLY while it is (or is about to be) collapsed: a
  * collapsible panel also collapses when dragged under its min size, and there
  * is no manual collapse gesture. The library only reads a panel's new
@@ -14,7 +15,8 @@ import { usePanelRef } from "react-resizable-panels";
  * in-memory one, so it also holds after a reload; the persisted width itself
  * never records the collapse (`useResizableLayout`).
  */
-export function useCollapsibleRightPane(
+export function useCollapsiblePane(
+  panelId: string,
   collapsed: boolean,
   persistedSize: (panelId: string) => number | undefined,
   defaultSize: number,
@@ -34,7 +36,7 @@ export function useCollapsibleRightPane(
           settled = panel.isCollapsed();
         } else {
           if (panel.isCollapsed()) {
-            panel.resize(`${persistedSize("right") ?? defaultSize}%`);
+            panel.resize(`${persistedSize(panelId) ?? defaultSize}%`);
           }
           settled = true;
         }
@@ -43,7 +45,7 @@ export function useCollapsibleRightPane(
       }
       if (!settled && attempt < 5) queueMicrotask(() => sync(attempt + 1));
     },
-    [panelRef, persistedSize, defaultSize],
+    [panelRef, panelId, persistedSize, defaultSize],
   );
 
   useLayoutEffect(() => {

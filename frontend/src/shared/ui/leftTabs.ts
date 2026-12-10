@@ -14,6 +14,8 @@ interface LeftTabsValue {
   tabs: LeftTab[];
   active: string;
   onChange: (id: string) => void;
+  /** CORE-481: collapses the left panel to its rail; absent: no collapse button. */
+  onCollapse?: () => void;
 }
 
 export const LeftTabsContext = createContext<LeftTabsValue | null>(null);

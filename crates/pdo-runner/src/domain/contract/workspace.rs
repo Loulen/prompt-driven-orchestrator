@@ -131,3 +131,13 @@ pub enum WireSubWorktreeState {
         detail: String,
     },
 }
+
+/// The skills a seed delivers into one worktree (ADR-0062 on a provided
+/// Runner): the worktree, relative to the root like the files, and the
+/// paths it receives, relative to it (`.agents/skills/<name>`,
+/// `.claude/skills/<name>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeededSkills {
+    pub worktree: String,
+    pub paths: Vec<String>,
+}

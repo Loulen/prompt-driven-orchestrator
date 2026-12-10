@@ -107,6 +107,7 @@ async fn a_frame_over_the_limit_is_refused_unsent_and_the_link_stays_up() {
         super::super::RemoteRunner::new(pdo_extension_api::RunnerId::new("r1"), w.wiring.clone());
     let oversized = RunnerRequest::Seed {
         run_id: RUN.into(),
+        skills: None,
         files: vec![FileBlob {
             path: "huge.bin".into(),
             bytes: vec![1; 13 * MIB],

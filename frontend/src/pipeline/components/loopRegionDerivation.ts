@@ -7,6 +7,9 @@ import type { RunState } from "../../shared/generated/RunState";
 import type { EditorPipelineDef } from "../model/pipeline";
 import type { Box } from "../../lib/compactLayout";
 import { deriveRegionCost, parkedOn, regionCostText, type RegionCost } from "./loopRegionCost";
+import { regionCurrentIter, regionMaxIterText } from "../model/loopRegionLap";
+
+export { regionCurrentIter, regionLapText } from "../model/loopRegionLap";
 
 /**
  * Layout + label for a bounded loop region (ADR-0011 / #148) rendered on the
@@ -51,25 +54,6 @@ const REGION_PAD_TOP = 26;
 // 4 px off the bottom, canvas.css `.cv-region__block`) gets a band of its own
 // under the cards, so it never covers one.
 const REGION_BLOCK_BAND = 28;
-
-function regionMaxIterText(maxIter: LoopRegion["max_iter"]): string {
-  if (maxIter == null) return "∞";
-  // A `$var` reference (string) is shown verbatim; a number is shown as-is.
-  return String(maxIter);
-}
-
-/**
- * A region's lap on a Run: the max `iter` across its members (the daemon
- * stamps every member with the region's lap), `0` before any ran.
- */
-export function regionCurrentIter(region: Pick<LoopRegion, "members">, runState: RunState): number {
-  return region.members.reduce((max, id) => Math.max(max, runState.nodes[id]?.iter ?? 0), 0);
-}
-
-/** A bounded region's lap over its bound, `4/5`, as its corner reads it on a Run. */
-export function regionLapText(region: Pick<LoopRegion, "members" | "max_iter">, runState: RunState): string {
-  return `${regionCurrentIter(region, runState)}/${regionMaxIterText(region.max_iter)}`;
-}
 
 /**
  * Derives the on-canvas layout for every bounded loop region in the pipeline.

@@ -829,3 +829,48 @@ impl SessionAdmission for Cap {
         *self.released.lock().unwrap() += 1;
     }
 }
+
+/// The Profil de saisie every node's harness declares (CORE-488), `None` for
+/// a harness without one.
+pub struct Inputs(pub Option<pdo_harness::registry::InputProfile>);
+
+impl Inputs {
+    /// Claude Code's profile.
+    pub fn claude() -> Arc<Self> {
+        Arc::new(Self(Some(pdo_harness::registry::prompt_box())))
+    }
+
+    pub fn none() -> Arc<Self> {
+        Arc::new(Self(None))
+    }
+}
+
+impl NodeInputs for Inputs {
+    fn input_profile<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _node_id: &'a str,
+    ) -> BoxFuture<'a, Option<pdo_harness::registry::InputProfile>> {
+        let profile = self.0.clone();
+        Box::pin(async move { profile })
+    }
+}
+
+/// A Claude Code screen whose input box holds `lines`.
+pub fn claude_screen(lines: &[&str]) -> String {
+    let rule = "─".repeat(60);
+    let mut screen = vec!["● Done.".to_string(), rule.clone()];
+    for (i, line) in lines.iter().enumerate() {
+        screen.push(if i == 0 {
+            format!("❯\u{a0}{line}")
+        } else {
+            format!("  {line}")
+        });
+    }
+    if lines.is_empty() {
+        screen.push("❯\u{a0}".to_string());
+    }
+    screen.push(rule);
+    screen.push("  ⏵⏵ bypass permissions on".to_string());
+    screen.join("\n")
+}

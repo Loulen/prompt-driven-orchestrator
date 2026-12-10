@@ -28,6 +28,7 @@ pub use wire::{
     AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, PushedResumePoint,
     Reply, RunPrepared, RunnerRequest, SessionOp, SessionProbe, ToRunner, WireDeliver,
 };
+pub use workspace::SeededSkills;
 
 pub use super::build_cache::PurgeReport;
 pub use super::disk::DiskReport;

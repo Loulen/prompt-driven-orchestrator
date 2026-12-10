@@ -7,6 +7,8 @@ import type { DaemonStatus } from "../../platform/model/daemon";
 import type { NativeAnswerRequest } from "../../shared/generated/NativeAnswerRequest";
 import type { NativeAnswerResponse } from "../../shared/generated/NativeAnswerResponse";
 import type { ReplyResponse } from "../../shared/generated/ReplyResponse";
+import type { TakeInputResponse } from "../../shared/generated/TakeInputResponse";
+import type { WriteInputResponse } from "../../shared/generated/WriteInputResponse";
 import type { TerminalTextResponse } from "../../shared/generated/TerminalTextResponse";
 import type { TerminalZoomResponse } from "../../shared/generated/TerminalZoomResponse";
 import { request } from "../../shared/http/client";
@@ -116,6 +118,29 @@ export function replyToNode(runId: string, nodeId: string, iter: number, text: s
     "POST",
     `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/reply`,
     { body: { iter, text, poste: posteId() }, label: "Sending the reply", quietOn: [400, 403, 404, 409] },
+  );
+}
+
+/**
+ * Empty the agent's input of a node, then type `text` into it, without Enter
+ * (CORE-488): the Brouillon follows the person into the terminal. Refused by
+ * name when another poste drives the terminal (`not_pilot`), when the harness
+ * has no Profil de saisie (`input_not_supported`) or shows no input box.
+ */
+export function writeAgentInput(runId: string, nodeId: string, iter: number, text: string): Promise<WriteInputResponse> {
+  return request<WriteInputResponse>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/input`,
+    { body: { iter, text, poste: posteId() }, label: "Writing the draft into the terminal", silent: true },
+  );
+}
+
+/** Read what the agent's input of a node holds, then empty it (CORE-488): back to the Brouillon. */
+export function takeAgentInput(runId: string, nodeId: string, iter: number): Promise<TakeInputResponse> {
+  return request<TakeInputResponse>(
+    "POST",
+    `/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/input/take`,
+    { body: { iter, poste: posteId() }, label: "Reading the terminal's input", silent: true },
   );
 }
 

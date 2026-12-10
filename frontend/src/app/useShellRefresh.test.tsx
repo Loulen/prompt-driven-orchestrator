@@ -7,6 +7,7 @@ import type { RunState } from "../shared/generated/RunState";
 import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { useShellRefresh } from "./useShellRefresh";
+import { useLandedNode } from "../run/store/landedNode";
 
 const initial = useEditStore.getState();
 
@@ -67,11 +68,19 @@ describe("useShellRefresh: the snap to a live node", () => {
       selection: { kind: "none", id: null },
     });
   });
-  afterEach(() => useEditStore.setState(initial, true));
+  afterEach(() => {
+    useEditStore.setState(initial, true);
+    useLandedNode.getState().forget();
+  });
 
   it("selects the live Run's latest node when its tab is the one shown", () => {
     render(asking);
     expect(useEditStore.getState().selection).toEqual({ kind: "node", id: "waiter" });
+  });
+
+  it("marks the node it snaps to as chosen by the app, not a person (CORE-489)", () => {
+    render(asking);
+    expect(useLandedNode.getState().landed).toEqual({ ask: "waiter" });
   });
 
   it("leaves another Run's tab alone while that Run's state is still loading", () => {

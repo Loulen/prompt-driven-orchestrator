@@ -8,8 +8,8 @@ use pdo_kernel::extension_host::ExtensionHost;
 
 use crate::application::hosted::HostedPorts;
 use crate::application::ports::{
-    AssistantHarness, DaemonGauges, NodePanes, NodeQuestions, NodeWaits, RunProjects, RunShells,
-    SessionOwners, Templates, TerminalWindow, Tmux,
+    AssistantHarness, DaemonGauges, NodeInputs, NodePanes, NodeQuestions, NodeWaits, RunProjects,
+    RunShells, SessionOwners, Templates, TerminalWindow, Tmux,
 };
 use crate::application::support::{CoreRepository, SupportAgents, SupportSkills};
 
@@ -23,6 +23,9 @@ pub struct SessionPorts {
     /// The native questions of a node's transcript (implemented by the `run`
     /// side, CORE-366).
     pub questions: Arc<dyn NodeQuestions>,
+    /// The Profil de saisie of a node's harness (implemented by the `run`
+    /// side, CORE-488).
+    pub inputs: Arc<dyn NodeInputs>,
     /// The Runs a shell opens in (implemented by the `run` side).
     pub shells: Arc<dyn RunShells>,
     /// The owners of the live sessions (implemented by the `run` side).

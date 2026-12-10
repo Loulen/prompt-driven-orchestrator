@@ -7,6 +7,7 @@ use super::error::SkillError;
 
 pub const SEEDED_SKILL_ID: &str = "pdo-orchestrate";
 pub const INTERACTIVE_SKILL_ID: &str = "pdo-interactive";
+pub const COMPONENTS_SKILL_ID: &str = "pdo-components";
 pub const SEEDED_FOLDER_ID: &str = "skf-pdo";
 pub const SEEDED_FOLDER_NAME: &str = "PDO";
 
@@ -32,6 +33,21 @@ pub const SEEDED_SKILL_MD: &str = include_str!("seed/pdo-orchestrate.md");
 /// is still declared.
 pub const INTERACTIVE_SKILL_MD: &str = include_str!("seed/pdo-interactive.md");
 
+/// The seeded `pdo-components` `SKILL.md` (CORE-467, ADR draft « Les composants
+/// injectés sont décrits en OpenUI Lang »): the syntax of the injected
+/// components, written in a live artifact. Unlike the toggle skills it is
+/// delivered to **every agent node**, with no opt-in (see [`ALWAYS_DELIVERED`]).
+/// Bump `skill_version` when a component joins.
+///
+/// v3 (CORE-483): the live artifact is the only write — no block in the
+/// message, no double write; the whole catalogue (Table, Chart, Architecture,
+/// Form).
+pub const COMPONENTS_SKILL_MD: &str = include_str!("seed/pdo-components.md");
+
+/// The seeded skills every agent node receives without selecting them: the
+/// node's base preamble stays untouched, the skill is found by its description.
+pub const ALWAYS_DELIVERED: &[&str] = &[COMPONENTS_SKILL_ID];
+
 /// One skill PDO seeds at startup: its bank id (also its name) and the built-in
 /// `SKILL.md`. The seed carries a **list** (ADR-0069 §2): adding a toggle skill
 /// is one more entry here, nothing else.
@@ -48,6 +64,10 @@ pub const SEEDED_SKILLS: &[SeededSkill] = &[
     SeededSkill {
         id: INTERACTIVE_SKILL_ID,
         content: INTERACTIVE_SKILL_MD,
+    },
+    SeededSkill {
+        id: COMPONENTS_SKILL_ID,
+        content: COMPONENTS_SKILL_MD,
     },
 ];
 
@@ -141,6 +161,32 @@ mod tests {
         assert!(SEEDED_SKILL_MD.contains("background task"));
         assert!(SEEDED_SKILL_MD.contains("pdo run status <run-id>"));
         assert!(SEEDED_SKILL_MD.contains("skill_version: 4"));
+    }
+
+    #[test]
+    fn the_components_skill_teaches_the_live_artifact_as_the_only_write() {
+        let md = COMPONENTS_SKILL_MD;
+        // v3 (CORE-483): the live artifact is the only write.
+        assert!(md.contains("skill_version: 3"));
+        assert!(md.contains("```openui"));
+        assert!(md.contains("root = Table("));
+        assert!(md.contains("live/results.md"));
+        assert!(md.contains("The file is the only place you write it"));
+        assert!(md.contains("Do not repeat it in"));
+        assert!(md.contains("updates in place"));
+        // No more block in the message, no more double write.
+        assert!(!md.contains("In your message, add"));
+        assert!(!md.contains("Publish it as a live artifact too"));
+        // The whole catalogue.
+        for component in ["Table(", "Chart(", "Architecture(", "Form("] {
+            assert!(md.contains(component), "{component}");
+        }
+        // Guided, never required (ADR-0089).
+        assert!(md.contains("never a requirement"));
+        assert!(md.contains("no HTML and no JavaScript"));
+        assert!(md.len() < 2_500, "short by design: {} bytes", md.len());
+        assert_eq!(ALWAYS_DELIVERED, &[COMPONENTS_SKILL_ID]);
+        assert!(is_seeded(COMPONENTS_SKILL_ID));
     }
 
     #[test]

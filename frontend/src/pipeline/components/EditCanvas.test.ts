@@ -303,7 +303,9 @@ describe("formatWhenPill — condition pill text (ADR-0011)", () => {
   it("renders a single field/op as 'field op value'", () => {
     expect(formatWhenPill({ severity: { eq: "high" } })).toBe("severity = high");
     expect(formatWhenPill({ security: { eq: true } })).toBe("security = true");
-    expect(formatWhenPill({ score: { gte: 8 } })).toBe("score >= 8");
+    expect(formatWhenPill({ score: { gte: 8 } })).toBe("score ≥ 8");
+    expect(formatWhenPill({ score: { lte: 8 } })).toBe("score ≤ 8");
+    expect(formatWhenPill({ verdict: { neq: "FAIL" } })).toBe("verdict ≠ FAIL");
   });
 
   it("renders 'in' / 'not_in' with a bracketed list", () => {
@@ -320,7 +322,22 @@ describe("formatWhenPill — condition pill text (ADR-0011)", () => {
   it("joins multiple predicates with 'and'", () => {
     expect(
       formatWhenPill({ verdict: { eq: "PASS" }, score: { gte: 8 } }),
-    ).toBe("verdict = PASS and score >= 8");
+    ).toBe("verdict = PASS and score ≥ 8");
+  });
+
+  it("reads the disjunction `any` as « A or B », each member a simple condition (CORE-537)", () => {
+    expect(formatWhenPill({ any: [{ Verdict: { eq: "Pass" } }, { iter: { gte: 5 } }] })).toBe(
+      "Verdict = Pass or iter ≥ 5",
+    );
+  });
+
+  it("brackets an `any` that sits beside other predicates, and a member with several", () => {
+    expect(
+      formatWhenPill({ any: [{ a: { eq: 1 } }, { b: { eq: 2 } }], c: { eq: 3 } }),
+    ).toBe("(a = 1 or b = 2) and c = 3");
+    expect(
+      formatWhenPill({ any: [{ a: { eq: 1 }, b: { eq: 2 } }, { c: { eq: 3 } }] }),
+    ).toBe("a = 1 and b = 2 or c = 3");
   });
 });
 

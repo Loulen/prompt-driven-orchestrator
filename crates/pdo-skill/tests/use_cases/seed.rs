@@ -4,7 +4,9 @@ use pdo_skill::application::Upload;
 use pdo_skill::domain::error::SkillError;
 use pdo_skill::domain::seed::{
     SeedOutcome, COMPONENTS_SKILL_ID, COMPONENTS_SKILL_MD, INTERACTIVE_SKILL_ID,
-    INTERACTIVE_SKILL_MD, SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME, SEEDED_SKILL_ID, SEEDED_SKILL_MD,
+    INTERACTIVE_SKILL_MD, PIPELINE_DOCTOR_FILES, PIPELINE_DOCTOR_SKILL_ID,
+    PIPELINE_DOCTOR_SKILL_MD, SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME, SEEDED_SKILL_ID,
+    SEEDED_SKILL_MD,
 };
 
 use crate::fakes::{fixture, op, skill_md, Fixture};
@@ -47,6 +49,7 @@ async fn the_seed_carries_a_list_both_toggle_skills_land_in_the_pdo_folder() {
             (SEEDED_SKILL_ID, SeedOutcome::Created),
             (INTERACTIVE_SKILL_ID, SeedOutcome::Created),
             (COMPONENTS_SKILL_ID, SeedOutcome::Created),
+            (PIPELINE_DOCTOR_SKILL_ID, SeedOutcome::Created),
         ]
     );
     let components = f.index.one(COMPONENTS_SKILL_ID).unwrap();
@@ -94,6 +97,7 @@ async fn a_version_bump_rewrites_the_content_keeping_id_and_row() {
             SEEDED_FOLDER_ID,
             SEEDED_FOLDER_NAME,
             &bumped,
+            &[],
         )
         .await
         .unwrap();
@@ -192,4 +196,75 @@ async fn the_seeded_skill_is_locked_against_every_bank_write() {
     assert!(locked(f.skills.delete_file(&op(), id, "notes.md").await));
     // Still there after every refusal.
     assert!(f.index.one(id).is_some());
+}
+
+/// The outcome of one seed pass for `pipeline-doctor`.
+async fn seed_doctor(f: &Fixture) -> SeedOutcome {
+    f.skills
+        .seed()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|(id, _)| *id == PIPELINE_DOCTOR_SKILL_ID)
+        .map(|(_, outcome)| outcome)
+        .expect("pipeline-doctor is seeded")
+}
+
+#[tokio::test]
+async fn pipeline_doctor_lands_locked_with_its_references() {
+    let f = fixture();
+    assert_eq!(seed_doctor(&f).await, SeedOutcome::Created);
+    let doctor = f.index.one(PIPELINE_DOCTOR_SKILL_ID).unwrap();
+    assert_eq!(doctor.name, "pipeline-doctor");
+    assert_eq!(doctor.folder_id.as_deref(), Some(SEEDED_FOLDER_ID));
+    assert!(doctor.locked);
+    assert_eq!(
+        f.content
+            .text(PIPELINE_DOCTOR_SKILL_ID, "SKILL.md")
+            .unwrap(),
+        PIPELINE_DOCTOR_SKILL_MD
+    );
+    assert!(!PIPELINE_DOCTOR_FILES.is_empty());
+    for (path, content) in PIPELINE_DOCTOR_FILES {
+        assert!(path.starts_with("references/"), "{path}");
+        assert_eq!(
+            f.content.text(PIPELINE_DOCTOR_SKILL_ID, path).as_deref(),
+            Some(*content),
+            "{path}"
+        );
+    }
+    // Idempotent with its files too.
+    assert_eq!(seed_doctor(&f).await, SeedOutcome::Unchanged);
+}
+
+#[tokio::test]
+async fn a_missing_or_stray_reference_is_reseeded() {
+    let f = fixture();
+    f.skills.seed().await.unwrap();
+    let (path, content) = PIPELINE_DOCTOR_FILES[0];
+    f.content
+        .trees
+        .lock()
+        .unwrap()
+        .get_mut(PIPELINE_DOCTOR_SKILL_ID)
+        .unwrap()
+        .remove(path);
+    assert_eq!(seed_doctor(&f).await, SeedOutcome::Updated);
+    assert_eq!(
+        f.content.text(PIPELINE_DOCTOR_SKILL_ID, path).as_deref(),
+        Some(content)
+    );
+    // A file the built-in copy no longer ships is removed, not left behind.
+    f.content
+        .trees
+        .lock()
+        .unwrap()
+        .get_mut(PIPELINE_DOCTOR_SKILL_ID)
+        .unwrap()
+        .insert("references/retired.md".into(), b"old".to_vec());
+    assert_eq!(seed_doctor(&f).await, SeedOutcome::Updated);
+    assert!(f
+        .content
+        .text(PIPELINE_DOCTOR_SKILL_ID, "references/retired.md")
+        .is_none());
 }

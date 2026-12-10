@@ -102,6 +102,7 @@ async fn the_managed_skills_go_to_a_folder_outside_any_run_and_no_other() {
             "pdo-components",
             "pdo-interactive",
             "pdo-orchestrate",
+            "pipeline-doctor",
             "test-cli"
         ],
         "the core's and the extension's, never a skill of the person's"

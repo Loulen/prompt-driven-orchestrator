@@ -26,6 +26,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   for a run of writes, each edge or node named as it now stands. A write that only removes (an
   edge, a node) reaches the open canvases too, where it used to stay unseen until the next write.
 - `pdo pipeline save` of what the last version already holds records no new version.
+- PDO seeds a new managed skill, `pipeline-doctor`: best practices for designing a pipeline (start
+  from the human, size, layout on the canvas, node prompts, declared outputs), with references on
+  the pipeline YAML and on editing the shared draft. Like every skill PDO manages, it is locked in
+  the bank and delivered to the support agent. Seeded skills can now carry reference files.
+- A condition `when: {any: [A, B]}` reads "A or B" on its edge, in the editor and in the Run view
+  ("Verdict = Pass or iter ≥ 5"), instead of an unreadable dump of the list. Condition pills now
+  write their operators as symbols (`≥`, `≤`, `≠`), like the edge panel.
 
 ## 2.129.0
 

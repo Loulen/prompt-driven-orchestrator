@@ -9,44 +9,21 @@ import { anchorHandleId, landsByDrop, rimHandleId } from "../../lib/anchorSide";
 import { carriedPorts, declaredOutputs, missingCarriedPorts, primaryPort } from "../../lib/edgePorts";
 import { outputLabelSlots, resolveOutputLabels } from "../../lib/edgeLabels";
 import type { EditorPipelineDef } from "../model/pipeline";
-
-const OP_SYMBOLS: Record<string, string> = {
-  eq: "=",
-  neq: "!=",
-  lt: "<",
-  lte: "<=",
-  gt: ">",
-  gte: ">=",
-};
+import { clauseText } from "../../lib/conditionText";
 
 /**
  * Renders a `when:` clause (ADR-0002 grammar) as a compact, human-readable pill
- * string for the canvas. Multiple predicates are joined with "and"; `in` /
- * `not_in` show a bracketed list. The shape mirrors the mechanical predicate
- * grammar exactly — no LLM-eval, no free expression (ADR-0011).
+ * string for the canvas. Multiple predicates are joined with "and", the members
+ * of an `any` with "or"; `in` / `not_in` show a bracketed list. The shape
+ * mirrors the mechanical predicate grammar exactly — no LLM-eval, no free
+ * expression (ADR-0011).
  */
 export function formatWhenPill(when: unknown): string {
   // Not the grammar's map (a bare string, a list): shown as written, never
   // walked key by key — a string would read « 0 and 1 and 2 … ».
   if (typeof when === "string") return when;
   if (when == null || typeof when !== "object" || Array.isArray(when)) return JSON.stringify(when);
-  const parts: string[] = [];
-  for (const [field, predicate] of Object.entries(when)) {
-    if (predicate == null || typeof predicate !== "object") {
-      parts.push(field);
-      continue;
-    }
-    for (const [op, value] of Object.entries(predicate as Record<string, unknown>)) {
-      if (op === "in" || op === "not_in") {
-        const list = Array.isArray(value) ? value.join(", ") : String(value);
-        parts.push(`${field} ${op} [${list}]`);
-      } else {
-        const sym = OP_SYMBOLS[op] ?? op;
-        parts.push(`${field} ${sym} ${String(value)}`);
-      }
-    }
-  }
-  return parts.join(" and ");
+  return clauseText(when as Record<string, unknown>, (field) => field);
 }
 
 export type EditEdgeData = OrthogonalEdgeData;

@@ -8,7 +8,7 @@
 pub mod flow;
 
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use anyhow::Result;
@@ -39,7 +39,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: Some(isolated_home(tempdir.path())),
+                sandbox_home_override: Some(hermetic_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -141,7 +141,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: Some(isolated_home(tempdir.path())),
+                sandbox_home_override: Some(hermetic_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -192,6 +192,7 @@ impl TestDaemon {
         let mut config = DaemonConfig {
             tmux_cmd_override: Some("exec sleep 600".to_string()),
             router_layer: Some(pdo::composed_router_layer(None)),
+            sandbox_home_override: Some(hermetic_home(tempdir.path())),
             ..DaemonConfig::default()
         };
         configure(tempdir.path(), &mut config);
@@ -565,7 +566,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: Some(isolated_home(tempdir.path())),
+                sandbox_home_override: Some(hermetic_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -810,7 +811,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: Some(isolated_home(tempdir.path())),
+                sandbox_home_override: Some(hermetic_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -1241,11 +1242,10 @@ impl Drop for TestDaemon {
 /// A suite run from a node session inherits that instance's settings through
 /// the environment; the daemon under test must start from none of them. No
 /// test sets these variables (nextest runs one process per test).
-/// The home a test daemon reads instead of the real `$HOME`: the extensions
-/// installed on the machine running the tests (`~/.pdo/extension-bin`) would
-/// otherwise boot in every test daemon and refuse what a daemon without
-/// extension allows.
-fn isolated_home(tempdir: &Path) -> std::path::PathBuf {
+/// The home a test daemon reads instead of the real `$HOME`: under its
+/// tempdir, so what the host machine installed (its extensions in
+/// `~/.pdo/extension-bin`, its price table, its settings) never boots in a test.
+fn hermetic_home(tempdir: &Path) -> PathBuf {
     tempdir.join("home")
 }
 

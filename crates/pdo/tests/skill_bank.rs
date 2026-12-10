@@ -60,6 +60,7 @@ fn user_skills(bank: &serde_json::Value) -> Vec<&serde_json::Value> {
             s["id"] != "pdo-orchestrate"
                 && s["id"] != "pdo-interactive"
                 && s["id"] != "pdo-components"
+                && s["id"] != "pipeline-doctor"
         })
         .collect()
 }
@@ -73,6 +74,7 @@ fn user_skill_dirs(root: &Path) -> usize {
                     name != "pdo-orchestrate"
                         && name != "pdo-interactive"
                         && name != "pdo-components"
+                        && name != "pipeline-doctor"
                 })
                 .count()
         })
@@ -87,12 +89,17 @@ async fn fp_step_1_a_fresh_instance_has_only_the_seeded_skill() {
     // `pdo-interactive` in « PDO », flagged locked; the user-owned bank is empty.
     assert_eq!(user_skills(&bank), Vec::<&serde_json::Value>::new());
     let skills = bank["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 3, "{bank}");
+    assert_eq!(skills.len(), 4, "{bank}");
     let mut ids: Vec<&str> = skills.iter().map(|s| s["id"].as_str().unwrap()).collect();
     ids.sort();
     assert_eq!(
         ids,
-        ["pdo-components", "pdo-interactive", "pdo-orchestrate"]
+        [
+            "pdo-components",
+            "pdo-interactive",
+            "pdo-orchestrate",
+            "pipeline-doctor"
+        ]
     );
     assert!(skills.iter().all(|s| s["locked"] == true), "{bank}");
     let folders = bank["folders"].as_array().unwrap();

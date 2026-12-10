@@ -6,6 +6,7 @@ use pdo_kernel::clock::now_iso;
 
 use super::skills::Skills;
 use crate::domain::error::SkillError;
+use crate::domain::file_path::reference_file;
 use crate::domain::seed::{SeedOutcome, SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME, SEEDED_SKILLS};
 use crate::domain::skill::{Skill, SkillFolder};
 use crate::domain::skill_md::validate_skill_md;
@@ -22,6 +23,7 @@ impl Skills {
                     SEEDED_FOLDER_ID,
                     SEEDED_FOLDER_NAME,
                     skill.content,
+                    skill.files,
                 )
                 .await?;
             outcomes.push((skill.id, outcome));
@@ -30,28 +32,37 @@ impl Skills {
     }
 
     /// The one seed pass, parameterised for tests. Idempotent: `Created` once,
-    /// then `Unchanged` until the built-in content changes.
+    /// then `Unchanged` until the built-in content (`SKILL.md` or one of its
+    /// `files`) changes.
     pub async fn seed_with(
         &self,
         id: &str,
         folder_id: &str,
         folder_name: &str,
         content: &str,
+        files: &[(&str, &str)],
     ) -> Result<SeedOutcome, SkillError> {
         // Our own content passes the same gate a pasted SKILL.md would: the seed
         // never writes a skill the harness would ignore.
         let parsed = validate_skill_md(content)?;
+        let mut files: Vec<(String, &[u8])> = files
+            .iter()
+            .map(|(path, text)| Ok((reference_file(path, false)?, text.as_bytes())))
+            .collect::<Result<_, SkillError>>()?;
+        files.sort_by(|a, b| a.0.cmp(&b.0));
         let now = now_iso();
         let folder_pk = self.seed_folder(folder_id, folder_name, &now).await?;
         match self.skills.get(id).await? {
             Some(mut skill) => {
                 // Re-seed whenever the disk content is not exactly the built-in
-                // copy: a version bump, an erased file, a corrupted folder. The
-                // id and the references that select the skill stay put.
-                if self.content.read_skill_md(id).ok().as_deref() == Some(content) {
+                // copy: a version bump, an erased file, a corrupted folder, a
+                // file the copy no longer ships. The id and the references that
+                // select the skill stay put.
+                if self.holds(id, content, &files) {
                     return Ok(SeedOutcome::Unchanged);
                 }
-                self.content.write_skill_md(id, content)?;
+                self.content.remove(id)?;
+                self.write_seed(id, content, &files)?;
                 skill.description = parsed.description;
                 skill.folder_id = Some(folder_pk);
                 skill.updated_at = now;
@@ -84,12 +95,10 @@ impl Skills {
                     updated_at: now,
                 };
                 self.skills.insert(&skill).await?;
-                if let Err(error) = self.content.write_skill_md(id, content) {
+                if let Err(error) = self.write_seed(id, content, &files) {
                     let _ = self.skills.remove(id).await;
-                    return Err(SkillError::Storage(format!(
-                        "failed to write {}: {error}",
-                        self.content.dir(id).display()
-                    )));
+                    let _ = self.content.remove(id);
+                    return Err(error);
                 }
                 Ok(SeedOutcome::Created)
             }
@@ -122,5 +131,42 @@ impl Skills {
             })
             .await?;
         Ok(folder_id.to_string())
+    }
+
+    /// Whether the folder of `id` holds exactly `skill_md` and `files` (sorted
+    /// by path). Shared by PDO's seed and the extensions'.
+    pub(super) fn holds(&self, id: &str, skill_md: &str, files: &[(String, &[u8])]) -> bool {
+        if self.content.read_skill_md(id).ok().as_deref() != Some(skill_md) {
+            return false;
+        }
+        let on_disk = match self.content.list_files(id) {
+            Ok(on_disk) => on_disk,
+            Err(_) => return false,
+        };
+        on_disk.len() == files.len()
+            && on_disk.iter().zip(files).all(|(file, (rel, content))| {
+                file.path == *rel
+                    && self.content.read_file(id, rel).ok().flatten().as_deref() == Some(*content)
+            })
+    }
+
+    /// Write `skill_md` and `files` into the folder of `id`.
+    pub(super) fn write_seed(
+        &self,
+        id: &str,
+        skill_md: &str,
+        files: &[(String, &[u8])],
+    ) -> Result<(), SkillError> {
+        let failed = |error: SkillError| {
+            SkillError::Storage(format!(
+                "failed to write {}: {error}",
+                self.content.dir(id).display()
+            ))
+        };
+        self.content.write_skill_md(id, skill_md).map_err(failed)?;
+        for (rel, content) in files {
+            self.content.write_file(id, rel, content).map_err(failed)?;
+        }
+        Ok(())
     }
 }

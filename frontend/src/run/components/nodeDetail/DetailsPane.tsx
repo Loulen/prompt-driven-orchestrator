@@ -217,7 +217,7 @@ export default function DetailsPane({
  * (of the iteration on show, Dates relatives exact on hover) and cost.
  */
 function NodeProperties({ node, runId, selectedIter }: { node: NodeState; runId: string; selectedIter: number }) {
-  const iteration = node.iterations?.find((i) => i.iter === selectedIter);
+  const iteration = nodeIterationTimings(node).find((i) => i.iter === selectedIter);
   const status = iteration?.status ?? node.status;
   const current = selectedIter === node.iter;
   const startedAt = iteration?.started_at ?? (current ? node.started_at : null);
@@ -236,7 +236,8 @@ function NodeProperties({ node, runId, selectedIter }: { node: NodeState; runId:
   ];
   if (node.harness) rows.push({ k: "Agent", v: node.harness, mono: true });
   if (node.isolated_worktree != null) rows.push({ k: "Worktree", v: node.isolated_worktree ? "isolated" : "run", mono: true });
-  if (status !== "pending") rows.push({ k: "Session", v: `pdo-${runId}-${node.node_id}-iter-${selectedIter}`, mono: true });
+  // A node `pending` or `waiting` for a session slot holds no session.
+  if (status !== "pending" && status !== "waiting") rows.push({ k: "Session", v: `pdo-${runId}-${node.node_id}-iter-${selectedIter}`, mono: true });
   if (startedAt) {
     rows.push({
       k: "Started",

@@ -74,6 +74,10 @@ pub fn parse_cap(raw: &str) -> Option<usize> {
 ///
 /// Pipeline Manager sessions are not represented as nodes in the run state, so
 /// they are excluded by construction.
+///
+/// The cap bounds the **daemon's machine** (CORE-527): the nodes of a Run
+/// assigned to a provided Runner run elsewhere, bounded by their provider, and
+/// are not counted ([`runs_on_daemon_machine`]).
 pub fn count_live_node_sessions<'a>(runs: impl IntoIterator<Item = &'a RunState>) -> usize {
     count_live_node_sessions_excluding(runs, None)
 }
@@ -103,7 +107,7 @@ pub fn count_live_node_sessions_excluding<'a>(
 ) -> usize {
     let mut live = 0;
     for run in runs {
-        if !run.status.is_live() {
+        if !run.status.is_live() || !runs_on_daemon_machine(run) {
             continue;
         }
         for node in run.nodes.values() {
@@ -120,6 +124,14 @@ pub fn count_live_node_sessions_excluding<'a>(
         }
     }
     live
+}
+
+/// Whether the node sessions of `run` run on the daemon's machine, and so
+/// fall under the session cap (CORE-527): a Run on the embedded Runner (no
+/// Affectation to a provided Runner) does, a Run assigned to a provided Runner
+/// does not — its provider bounds that machine itself.
+pub fn runs_on_daemon_machine(run: &RunState) -> bool {
+    run.affectation.runner.is_none()
 }
 
 /// Whether a node in the given status is currently holding a NodeRun tmux
@@ -258,6 +270,21 @@ mod tests {
             &[("a", NodeStatus::Running), ("b", NodeStatus::Waiting)],
         );
         assert_eq!(count_live_node_sessions([&run]), 1);
+    }
+
+    /// CORE-527: the cap bounds the daemon's machine; the nodes of a Run on a
+    /// provided Runner run elsewhere and take no slot.
+    #[test]
+    fn a_run_on_a_provided_runner_takes_no_slot() {
+        let mut remote = run_with_nodes(
+            "remote",
+            &[("a", NodeStatus::Running), ("b", NodeStatus::AwaitingUser)],
+        );
+        remote.affectation.runner = Some("vm-1".into());
+        let embedded = run_with_nodes("embedded", &[("c", NodeStatus::Running)]);
+        assert!(!runs_on_daemon_machine(&remote));
+        assert!(runs_on_daemon_machine(&embedded));
+        assert_eq!(count_live_node_sessions([&remote, &embedded]), 1);
     }
 
     #[test]

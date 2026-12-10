@@ -117,6 +117,10 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
             );
         }
         if let Some(node) = state.nodes.get_mut(node_id) {
+            // CORE-527: a node marked done while `waiting` for a session slot
+            // may have no iteration row yet (it never started): the
+            // completion opens one, settled, so the iteration reads done.
+            let was_waiting = node.status == NodeStatus::Waiting;
             node.status = done_status.clone();
             node.completed_at = Some(event.ts.clone());
             if never_started_skip {
@@ -126,6 +130,17 @@ pub(super) fn node_completed(state: &mut RunState, event: &Event) {
             if let Some(it) = node.iterations.iter_mut().find(|i| i.iter == iter) {
                 it.status = done_status.clone();
                 it.completed_at = Some(event.ts.clone());
+            } else if was_waiting && iter == node.iter {
+                node.iterations.push(IterationInfo {
+                    iter,
+                    status: done_status.clone(),
+                    started_at: None,
+                    completed_at: Some(event.ts.clone()),
+                    interactive: false,
+                    completion_released: false,
+                    waited_ms: 0,
+                    open_wait_since: None,
+                });
             }
         }
     }

@@ -33,6 +33,14 @@ pub enum CompletionRefusal {
     /// An interactive node remains under human control until the user releases
     /// this exact session. No terminal event is written.
     CompletionNotReleased,
+    /// The node is `waiting` for a session slot (CORE-527): it holds no
+    /// session, so no agent completes it — the late `pdo complete` of a
+    /// session a throttled Restart replaced included. Nothing is recorded; a
+    /// person or the Pipeline Manager can still mark it done. Not recoverable:
+    /// the calling session is not the node's.
+    NodeWaiting {
+        message: String,
+    },
     /// A turn-end auto-completion (`pdo complete --auto`, the sweep) while the
     /// agent's background work is still open (CORE-496, ADR-0113 §2): the
     /// completion would kill it. Nothing is recorded, the node stays alive, and
@@ -109,6 +117,7 @@ impl CompletionRefusal {
             Self::Internal { .. } => "internal_error",
             Self::CompletionRejected { .. } => "completion_rejected",
             Self::CompletionNotReleased => "completion_not_released",
+            Self::NodeWaiting { .. } => "node_waiting",
             Self::BackgroundWorkOpen => "background_work_open",
             Self::DeliveryFailed { .. } => "delivery_failed",
             Self::MergeConflict { .. } => "merge_conflict",
@@ -153,7 +162,9 @@ impl CompletionRefusal {
             }
             Self::RunNotFound => serde_json::json!({ "message": "run not found" }),
             Self::Internal { error } => serde_json::json!({ "message": error }),
-            Self::CompletionRejected { message } => serde_json::json!({ "message": message }),
+            Self::CompletionRejected { message } | Self::NodeWaiting { message } => {
+                serde_json::json!({ "message": message })
+            }
             Self::CompletionNotReleased => serde_json::json!({
                 "message": "this interactive node has not been released; ask the user to choose \"Auto-approve when ready\" in the Approve menu (or to click \"Approve\"), then retry"
             }),
@@ -196,7 +207,7 @@ impl CompletionRefusal {
             Self::RunForgotten { run_id } => format!("run {run_id} has been forgotten"),
             Self::RunNotFound => "run not found".into(),
             Self::Internal { error } => error.clone(),
-            Self::CompletionRejected { message } => message.clone(),
+            Self::CompletionRejected { message } | Self::NodeWaiting { message } => message.clone(),
             Self::CompletionNotReleased => {
                 "interactive node completion has not been released by the user".into()
             }

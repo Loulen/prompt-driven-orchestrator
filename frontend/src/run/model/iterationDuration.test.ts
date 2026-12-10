@@ -4,6 +4,7 @@ import {
   iterationDurations,
   iterationIsLive,
   iterationTotalMs,
+  nodeIterationTimings,
 } from "./iterationDuration";
 
 const START = "2026-01-01T00:00:00Z";
@@ -133,5 +134,33 @@ describe("displayedDurations", () => {
       const d = displayedDurations({ total, active: total - waiting, waiting }, false);
       expect(d.waiting).toBe(136_000);
     }
+  });
+});
+
+describe("nodeIterationTimings", () => {
+  const row = { iter: 1, status: "running", started_at: START, completed_at: null };
+
+  // CORE-527: the row a throttled Restart leaves `running` stops counting.
+  it("reads the current iteration of a waiting node as waiting, no longer live", () => {
+    const [it0] = nodeIterationTimings({
+      status: "waiting",
+      iter: 1,
+      started_at: START,
+      completed_at: null,
+      iterations: [row],
+    } as never);
+    expect(it0.status).toBe("waiting");
+    expect(iterationIsLive(it0.status)).toBe(false);
+  });
+
+  it("keeps the row's status otherwise", () => {
+    const [it0] = nodeIterationTimings({
+      status: "running",
+      iter: 1,
+      started_at: START,
+      completed_at: null,
+      iterations: [row],
+    } as never);
+    expect(it0.status).toBe("running");
   });
 });

@@ -17,7 +17,8 @@ use serde_json::Value;
 
 use crate::common::{ensure_pdo_on_path, TestDaemon};
 use crate::provided_runner::{
-    agent_fixture, create_run, events, nested_agent_fixture, seed, wait_for, AGENT_YAML,
+    agent_fixture, create_run, events, nested_agent_fixture, seed, wait_for, wait_started,
+    AGENT_YAML,
 };
 
 /// Within seconds: under the liveness sweep's 30 s.
@@ -53,6 +54,7 @@ const PAST_THE_SWEEP: Duration = Duration::from_secs(50);
 
 async fn fails_once_the_answer_exits_the_harness(daemon: &TestDaemon, answer: &Path) {
     let run_id = create_run(daemon).await;
+    wait_started(daemon, &run_id, "w").await;
     wait_for(daemon, &run_id, "w awaiting", WITHIN_SECONDS, |r| {
         r["nodes"]["w"]["awaiting"]["cause"] == "harness_dialog"
     })
@@ -99,6 +101,7 @@ async fn fails_once_the_answer_exits_the_harness(daemon: &TestDaemon, answer: &P
 
 async fn awaits_on_the_dialog_then_resumes_once_answered(daemon: &TestDaemon, answer: &Path) {
     let run_id = create_run(daemon).await;
+    wait_started(daemon, &run_id, "w").await;
     let run = wait_for(daemon, &run_id, "w awaiting", WITHIN_SECONDS, |r| {
         r["nodes"]["w"]["status"] == "awaiting_user"
     })

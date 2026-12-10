@@ -164,6 +164,11 @@ pub(super) async fn guard(
 
 /// Take a session slot, or throttle the node into `waiting`. The guard handed
 /// back holds the admission lock until the reservation event is appended.
+///
+/// A node of a Run assigned to a provided Runner takes no slot (CORE-527,
+/// [`admission::runs_on_daemon_machine`], read under the lock): the lock is
+/// still taken, so its reservation stays ordered with every other spawn, but
+/// the cap is not asked.
 pub(super) async fn admit<'a>(
     deps: SpawnDeps<'a>,
     run_id: &str,
@@ -213,9 +218,10 @@ pub(super) async fn admit<'a>(
     // reservation event is appended: a dispatch that finds its iteration already
     // started is the benign loser. Only `restart_node` replaces a started
     // iteration; a `waiting` one is still promoted by its re-drive.
+    let reloaded = reload_run_state_with(deps.runs, run_id).await;
     if !deps.replaces_live_iteration {
-        if let Some((_, state)) = reload_run_state_with(deps.runs, run_id).await {
-            if transition_guard::started_iteration(&state, &node.id, iter) {
+        if let Some((_, state)) = &reloaded {
+            if transition_guard::started_iteration(state, &node.id, iter) {
                 let reason = format!(
                     "node {} iter {iter} is already started: duplicate spawn is a \
                      benign no-op (ADR-0050 §2)",
@@ -225,6 +231,14 @@ pub(super) async fn admit<'a>(
                 return Err(SpawnOutcome::Refused { reason });
             }
         }
+    }
+
+    // CORE-527: the cap bounds the daemon's machine only.
+    if reloaded
+        .as_ref()
+        .is_some_and(|(_, run)| !admission::runs_on_daemon_machine(run))
+    {
+        return Ok(admission_guard);
     }
 
     let cap = crate::adapters::env::configured_cap_with(stored_session_cap(deps.runs).await);

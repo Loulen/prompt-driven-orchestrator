@@ -39,16 +39,18 @@ export function iterationIsLive(status: NodeStatus): boolean {
 /**
  * The iterations of a node, each with what its durations are read from. The
  * current iteration's entry may lack its times (a projection racing the
- * node-level fields): the node carries them for it.
+ * node-level fields): the node carries them for it. The current iteration of
+ * a node `waiting` for a session slot reads `waiting`: a Restart throttled at
+ * the Cap leaves its row `running`, yet the node holds no session (CORE-527).
  */
 export function nodeIterationTimings(
-  node: Pick<NodeState, "iterations" | "iter" | "started_at" | "completed_at">,
+  node: Pick<NodeState, "iterations" | "iter" | "started_at" | "completed_at" | "status">,
 ): IterationInfo[] {
-  return (node.iterations ?? []).map((it) =>
-    it.iter === node.iter && !it.started_at
-      ? { ...it, started_at: node.started_at, completed_at: node.completed_at }
-      : it,
-  );
+  return (node.iterations ?? []).map((it) => {
+    if (it.iter !== node.iter) return it;
+    const timed = it.started_at ? it : { ...it, started_at: node.started_at, completed_at: node.completed_at };
+    return node.status === "waiting" ? { ...timed, status: node.status } : timed;
+  });
 }
 
 /**

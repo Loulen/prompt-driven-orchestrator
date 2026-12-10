@@ -7,6 +7,7 @@ use super::testing::{runner, FakeTmux, LossySink};
 use crate::application::{LaunchError, Runner, RunnerLink};
 use crate::domain::contract::{AttemptKey, Hello, NodeCommand, NodeTail, RunnerEvent, Sequenced};
 use crate::domain::guarantees::Admission;
+use pdo_session::application::ports::Tmux;
 
 fn command(dir: &std::path::Path, attempt: u32) -> NodeCommand {
     NodeCommand {
@@ -26,6 +27,7 @@ fn command(dir: &std::path::Path, attempt: u32) -> NodeCommand {
         sandbox: None,
         turn_end_hook: false,
         session_env: vec![],
+        iterations: crate::domain::contract::Iterations::InSequence,
     }
 }
 
@@ -41,15 +43,27 @@ fn a_second_launch_of_one_tentative_launches_nothing() {
 }
 
 #[test]
-fn a_new_attempt_whose_session_still_runs_is_the_benign_loser() {
+fn a_new_attempt_whose_earlier_session_still_runs_stops_it_and_runs_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let tmux = Arc::new(FakeTmux::default());
     let runner = runner(tmux.clone(), Arc::new(LossySink::default()));
     runner.launch_node(&command(dir.path(), 1)).unwrap();
-    // A concurrent dispatch numbered its attempt 2, but the winner's session
-    // holds the name (ADR-0050 §2).
-    let loser = runner.launch_node(&command(dir.path(), 2));
-    assert!(matches!(loser, Err(LaunchError::AlreadyLaunched { .. })));
+    // Attempt 1's session still runs (a presumed loss killed nothing): a
+    // Tentative never adopts it (ADR-0050 §2).
+    runner.launch_node(&command(dir.path(), 2)).unwrap();
+    assert_eq!(
+        tmux.created.lock().unwrap().len(),
+        2,
+        "a session of its own"
+    );
+    assert_eq!(
+        tmux.session_env("pdo-r-n-iter-1", "PDO_ATTEMPT").as_deref(),
+        Some("2")
+    );
+    // Attempt 1's launch was given back with its session.
+    let launches = runner.launches();
+    assert!(!launches.holds(&AttemptKey::new("r", "n", 1, 1)));
+    assert!(launches.holds(&AttemptKey::new("r", "n", 1, 2)));
 }
 
 #[test]

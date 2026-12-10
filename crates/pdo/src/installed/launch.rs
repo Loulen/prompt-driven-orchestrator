@@ -14,6 +14,26 @@ use super::store::Origin;
 use super::supervisor::{Entry, ExtensionSupervisor, Launched, Target, RESERVED_IDS};
 use super::wire;
 
+/// Spawn the process, again while its executable is busy (`ETXTBSY`): the
+/// executable was just written (installed, swapped), and a fork of another
+/// thread of the daemon, at that instant, still holds its descriptor open for
+/// writing until it execs. The exec fails before the executable runs, so a new
+/// spawn repeats nothing; the descriptor closes within milliseconds.
+async fn spawn_past_busy_text(
+    mut spawn: impl FnMut() -> std::io::Result<Process>,
+) -> std::io::Result<Process> {
+    let mut attempts = 0;
+    loop {
+        match spawn() {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && attempts < 100 => {
+                attempts += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            other => return other,
+        }
+    }
+}
+
 impl ExtensionSupervisor {
     /// Start `executable` and wait for its handshake.
     pub(super) async fn launch(
@@ -31,11 +51,14 @@ impl ExtensionSupervisor {
             uuid::Uuid::new_v4().simple().to_string() + &uuid::Uuid::new_v4().simple().to_string();
         self.host.admit(&secret);
         let host_socket = sockets.socket("host");
-        let mut process = Process::spawn(label, executable, cwd, &listener, &secret, &host_socket)
-            .map_err(|e| {
-                self.host.forget(&secret);
-                Refusal::Handshake(format!("cannot start {}: {e}", executable.display()))
-            })?;
+        let mut process = spawn_past_busy_text(|| {
+            Process::spawn(label, executable, cwd, &listener, &secret, &host_socket)
+        })
+        .await
+        .map_err(|e| {
+            self.host.forget(&secret);
+            Refusal::Handshake(format!("cannot start {}: {e}", executable.display()))
+        })?;
         // The process holds its own copy of the listening socket.
         drop(listener);
         let target = Target { socket, secret };

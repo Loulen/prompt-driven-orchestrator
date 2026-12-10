@@ -91,6 +91,37 @@ impl EmbeddedRunner {
         self.launches.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Stop the sessions of the Tentatives `key` supersedes, before its
+    /// launch or its resume (which do it too): `Err` when a later Tentative
+    /// already runs. The `pdo runner` mode calls it first, so that no call of
+    /// an earlier session is ever taken for the new Tentative's.
+    pub(crate) fn stop_superseded(
+        &self,
+        key: &crate::domain::contract::AttemptKey,
+        iterations: crate::domain::contract::Iterations,
+        sandboxed: bool,
+    ) -> Result<(), crate::application::LaunchError> {
+        launch::stop_superseded(self, key, iterations, sandboxed)
+    }
+
+    /// The node sessions alive here with their Tentative: what a Runner
+    /// declares at the opening of a link (CORE-502).
+    pub fn declare_sessions(&self) -> Vec<crate::domain::contract::DeclaredSession> {
+        launch::declare_sessions(self)
+    }
+
+    /// Whether `session` is alive here and still runs the Tentative
+    /// `attempt` (none: it carries none) — what it was declared with: a
+    /// declared session is stopped only then (CORE-502).
+    pub fn runs_declared(&self, session: &str, attempt: Option<u32>) -> bool {
+        self.tmux.session_exists(session)
+            && self
+                .tmux
+                .session_env(session, pdo_session::domain::launch::ATTEMPT_ENV)
+                .and_then(|a| a.parse::<u32>().ok())
+                == attempt
+    }
+
     /// Number `event`, keep it when reliable, and send it: an event no command
     /// answers with (the heartbeat).
     pub fn emit(&self, event: RunnerEvent) -> Sequenced {
@@ -117,6 +148,7 @@ impl Runner for EmbeddedRunner {
             revision: 0,
             inherited_sessions_stopped: None,
             instance: None,
+            sessions: Vec::new(),
         })
     }
 
@@ -152,7 +184,7 @@ impl Runner for EmbeddedRunner {
         &self,
         command: &crate::domain::contract::NodeCommand,
     ) -> anyhow::Result<()> {
-        launch::spawn_session(self, command)
+        launch::spawn_session(self, command, None)
     }
 
     fn resume_node(&self, command: &crate::domain::contract::ResumeCommand) -> anyhow::Result<()> {

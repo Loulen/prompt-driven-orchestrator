@@ -20,6 +20,8 @@ use crate::domain::contract::Sequenced;
 pub struct FakeTmux {
     pub sessions: Mutex<HashSet<String>>,
     pub created: Mutex<Vec<String>>,
+    /// The environment each live session was created with.
+    pub env: Mutex<std::collections::HashMap<String, Vec<(String, String)>>>,
 }
 
 impl Tmux for FakeTmux {
@@ -36,8 +38,35 @@ impl Tmux for FakeTmux {
         self.created.lock().unwrap().push(name.to_string());
         Ok(())
     }
+    fn new_session_with_env(
+        &self,
+        name: &str,
+        working_dir: &Path,
+        script: &str,
+        what: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
+        self.new_session(name, working_dir, script, what)?;
+        self.env.lock().unwrap().insert(
+            name.to_string(),
+            env.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        );
+        Ok(())
+    }
+    fn session_env(&self, name: &str, var: &str) -> Option<String> {
+        self.env
+            .lock()
+            .unwrap()
+            .get(name)?
+            .iter()
+            .find(|(k, _)| k == var)
+            .map(|(_, v)| v.clone())
+    }
     fn kill(&self, name: &str) {
         self.sessions.lock().unwrap().remove(name);
+        self.env.lock().unwrap().remove(name);
     }
     fn session_exists(&self, name: &str) -> bool {
         self.sessions.lock().unwrap().contains(name)

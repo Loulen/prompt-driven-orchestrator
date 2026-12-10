@@ -122,6 +122,15 @@ mod provided_runner;
 #[path = "provided_runner_sessions.rs"]
 mod provided_runner_sessions;
 
+// A Tentative relaunched on a Runner presumed lost stops the earlier one
+// (CORE-493).
+#[path = "provided_runner_tentative.rs"]
+mod provided_runner_tentative;
+// A Runner presumed lost that comes back: its node runs on, the sessions of
+// earlier Tentatives are stopped (CORE-502).
+#[path = "provided_runner_reconnect.rs"]
+mod provided_runner_reconnect;
+
 // The transcript of a node there, read while it runs (CORE-439).
 #[path = "provided_runner_transcript.rs"]
 mod provided_runner_transcript;

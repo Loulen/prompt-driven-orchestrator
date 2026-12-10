@@ -27,6 +27,9 @@ pub struct SaveOutcome {
     pub version: PipelineVersionRef,
     /// The pipeline the version saved until now was kept as.
     pub kept: Option<Created>,
+    /// The warnings of the saved file: saved anyway (ADR-0001), told to
+    /// whoever saved it.
+    pub diagnostics: Vec<String>,
 }
 
 impl Pipelines {
@@ -138,11 +141,15 @@ impl Pipelines {
         let version = self
             .record_version(Some(actor), &saved_id, number, title)
             .await;
+        let diagnostics = parse_pipeline(yaml)
+            .map(|parsed| parsed.diagnostics.into_iter().map(|d| d.message).collect())
+            .unwrap_or_default();
         Ok(SaveOutcome {
             id: saved_id,
             renamed,
             version,
             kept,
+            diagnostics,
         })
     }
 

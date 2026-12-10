@@ -291,3 +291,72 @@ fn the_close_of_a_dead_pane_spares_a_live_pane_of_a_new_server() {
         "the old pane's close spared the new live one"
     );
 }
+
+/// ADR-0050 §2: the environment a creation poses is the session's from its
+/// first instant, read back by name, and inherited by its process.
+#[test]
+fn a_session_created_with_an_environment_holds_it_and_its_process_inherits_it() {
+    let server = Server::new("env");
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    tmux.new_session_with_env(
+        "pdo-it-env",
+        dir.path(),
+        "echo \"$PDO_ATTEMPT\" > seen; sleep 30",
+        None,
+        &[("PDO_ATTEMPT", "3")],
+    )
+    .unwrap();
+    assert_eq!(
+        tmux.session_env("pdo-it-env", "PDO_ATTEMPT").as_deref(),
+        Some("3")
+    );
+    assert!(wait_until(|| std::fs::read_to_string(
+        dir.path().join("seen")
+    )
+    .is_ok_and(|s| s == "3\n")));
+
+    // A session created without it, or gone, holds nothing.
+    tmux.new_session("pdo-it-plain", dir.path(), "sleep 30", None)
+        .unwrap();
+    assert_eq!(tmux.session_env("pdo-it-plain", "PDO_ATTEMPT"), None);
+    assert_eq!(tmux.session_env("pdo-it-gone", "PDO_ATTEMPT"), None);
+}
+
+/// A creation refused on a live session of its name leaves what that
+/// session wrote down (its closing time) alone.
+#[test]
+fn a_creation_over_a_live_session_keeps_its_end_markers() {
+    let server = Server::new("markers");
+    let tmux = &server.0;
+    let dir = tempfile::tempdir().unwrap();
+    tmux.new_session("pdo-it-marked", dir.path(), "sleep 30", None)
+        .unwrap();
+    let set = std::process::Command::new("tmux")
+        .args([
+            "-L",
+            tmux.socket(),
+            "set-option",
+            "-g",
+            "@pdo-closed-pdo-it-marked",
+            "1700000000",
+        ])
+        .output()
+        .unwrap();
+    assert!(set.status.success());
+
+    assert!(tmux
+        .new_session("pdo-it-marked", dir.path(), "sleep 30", None)
+        .is_err());
+
+    assert_eq!(
+        tmux.session_closed_at("pdo-it-marked"),
+        Some(std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
+        "the live session's marker is kept"
+    );
+    // Once it is gone, a new session of that name starts afresh.
+    tmux.kill("pdo-it-marked");
+    tmux.new_session("pdo-it-marked", dir.path(), "sleep 30", None)
+        .unwrap();
+    assert_eq!(tmux.session_closed_at("pdo-it-marked"), None);
+}

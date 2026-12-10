@@ -106,8 +106,10 @@ impl NetworkGit for ExtensionGit {
 
 /// What a provider signals about its Runners, as the extensions' `Host` says
 /// it: a Runner lost (`runner_lost`), the Runs interrupt the nodes it held; a
-/// place freed (`runner_place_freed`), the waiting Runs are asked again; a
-/// Run to set aside (`set_aside_run`, ADR-0133), the Runs set it aside.
+/// place freed (`runner_place_freed`), the waiting Runs are asked again, and
+/// the Runners declared lost are reached again (a Runner that links again
+/// brings its places, CORE-502); a Run to set aside (`set_aside_run`,
+/// ADR-0133), the Runs set it aside.
 /// Called from whatever thread the extension signals on: the work runs on the
 /// daemon's runtime.
 pub(crate) struct RunsRunnerSignals {
@@ -143,7 +145,10 @@ impl RunnerSignals for RunsRunnerSignals {
         };
         match self.runtime() {
             Some(handle) => {
-                handle.spawn(async move { runs.walk_waiting_runs().await });
+                handle.spawn(async move {
+                    runs.walk_waiting_runs().await;
+                    runs.reach_lost_runners().await;
+                });
             }
             None => tracing::warn!("a Runner place freed outside the daemon's runtime"),
         }

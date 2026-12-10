@@ -8,7 +8,7 @@ import { copyBlockOf } from "../../lib/tour";
 import type { TourIllustration } from "../../lib/tourPanels";
 import { copyToClipboard } from "../../shared/lib/clipboard";
 import { cssViewport } from "../../shared/ui/zoom";
-import { withCode } from "./tourCardText";
+import { withCode } from "../../shared/ui/withCode";
 
 /**
  * The instruction card of a running tour (#823).

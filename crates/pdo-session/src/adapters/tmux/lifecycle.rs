@@ -27,6 +27,7 @@ pub(super) fn new_session(
     working_dir: &Path,
     script: &str,
     what: Option<&str>,
+    env: &[(&str, &str)],
     dead_pane_grace: Option<std::time::Duration>,
 ) -> Result<()> {
     let label = what.map(|w| format!(" ({w})")).unwrap_or_default();
@@ -34,18 +35,30 @@ pub(super) fn new_session(
         .with_context(|| format!("failed to write the launch file{label}"))?;
     // A session of the same name that closed before (a relaunched iteration)
     // left its closing time: this one has not closed. No server yet: no-op.
-    let _ = tmux(socket)
-        .args(["set-option", "-gu", &closed_option(name)])
-        .output();
-    if dead_pane_grace.is_some() {
-        forget_exit(socket, name);
+    // A session of that name still alive keeps its own: this creation fails
+    // on it (`duplicate session`) and is no reason to erase what it wrote.
+    let alive = tmux(socket)
+        .args(["has-session", "-t", &format!("={name}")])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !alive {
+        let _ = tmux(socket)
+            .args(["set-option", "-gu", &closed_option(name)])
+            .output();
+        if dead_pane_grace.is_some() {
+            forget_exit(socket, name);
+        }
     }
     let mut command = tmux(socket);
     if dead_pane_grace.is_some() {
         command.args(["set-option", "-g", "remain-on-exit", "on", ";"]);
     }
+    command.args(["new-session", "-d", "-s", name]);
+    for (var, value) in env {
+        command.arg("-e").arg(format!("{var}={value}"));
+    }
     let output = command
-        .args(["new-session", "-d", "-s", name, "-c"])
+        .arg("-c")
         .arg(working_dir)
         .arg(match dead_pane_grace {
             Some(grace) => launch.command_telling_its_exit(socket, &exit_option(name), grace),
@@ -228,6 +241,22 @@ pub(super) fn kill(socket: &str, session_name: &str) {
     let _ = tmux(socket)
         .args(["kill-session", "-t", session_name])
         .output();
+}
+
+/// `var` in the environment of `session_name`
+/// (`show-environment -t <session> <var>`): `None` when the session does not
+/// hold it (tmux answers `unknown variable`, or `-VAR` for one removed) or is
+/// gone.
+pub(super) fn session_env(socket: &str, session_name: &str, var: &str) -> Option<String> {
+    let output = tmux(socket)
+        .args(["show-environment", "-t", session_name, var])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .strip_prefix(&format!("{var}="))
+        .map(String::from)
 }
 
 /// Check whether a tmux session exists.

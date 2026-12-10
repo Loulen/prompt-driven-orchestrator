@@ -3,7 +3,7 @@ import type { TourDef } from "../../lib/tourDef";
 import type { TourPrepView } from "../../hooks/tour/tourView";
 import { Button } from "../../shared/ui/kit";
 import { CardShell } from "./TourCardShell";
-import { withCode } from "./tourCardText";
+import { withCode } from "../../shared/ui/withCode";
 
 /**
  * The card a tour opens on (#824): what it is about to do, the live state of its

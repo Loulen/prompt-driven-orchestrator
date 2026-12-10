@@ -58,7 +58,9 @@ const CODER: &str = "#!/usr/bin/env bash\nset -euo pipefail\n\
 const REVIEWER: &str = "#!/usr/bin/env bash\nset -euo pipefail\nsleep 2\n\
     if [ \"$PDO_NODE_ITER\" -ge 2 ]; then v=PASS; else v=FAIL; fi\n\
     printf -- '---\\nverdict: %s\\n---\\nreview %s\\n' \"$v\" \"$PDO_NODE_ITER\" > \"$PDO_OUTPUT_REVIEW\"\n";
-const ITEMIZER: &str = "#!/usr/bin/env bash\nset -euo pipefail\n\
+/// Slow enough that the two laps of the collection always run side by side:
+/// the launch of lap 2 never stops lap 1 (ADR-0050 §2, CORE-501).
+const ITEMIZER: &str = "#!/usr/bin/env bash\nset -euo pipefail\nsleep 1\n\
     printf 'note %s\\n' \"$PDO_ITEM\" > \"$PDO_OUTPUT_ITEM_NOTE\"\n";
 const FALLBACK: &str = "#!/usr/bin/env bash\nset -euo pipefail\n\
     printf 'fallback\\n' > \"$PDO_OUTPUT_NOTE\"\n";

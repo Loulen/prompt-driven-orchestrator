@@ -61,6 +61,7 @@ impl RunState {
             target_repo: None,
             place: RunPlace::default(),
             sandbox_raw_errors: SandboxRawErrors::default(),
+            invalidated: Default::default(),
             target_repos: Vec::new(),
             sandbox: SandboxMode::Off,
             sandbox_entries: None,

@@ -17,11 +17,11 @@ describe("conditionLabel", () => {
     expect(conditionLabel(when, false)).toBe(label);
   });
 
-  it("joins several predicates with AND", () => {
+  it("joins several predicates with and", () => {
     expect(conditionLabel({ verdict: { eq: "Pass" }, iter: { lt: 3 } }, false)).toBe(
-      "Verdict = Pass AND Iter < 3",
+      "Verdict = Pass and Iter < 3",
     );
-    expect(conditionLabel({ score: { gte: 1, lt: 5 } }, false)).toBe("Score ≥ 1 AND Score < 5");
+    expect(conditionLabel({ score: { gte: 1, lt: 5 } }, false)).toBe("Score ≥ 1 and Score < 5");
   });
 
   it("reads the fallback edge as else, and an unconditional one as always", () => {
@@ -34,10 +34,16 @@ describe("conditionLabel", () => {
     expect(conditionLabel("x > 1", false)).toBe("x > 1");
   });
 
-  it("reads the disjunction `any` with OR", () => {
+  it("reads the disjunction `any` as « A or B », each member a simple condition (CORE-537)", () => {
     expect(
       conditionLabel({ any: [{ verdict: { eq: "Pass" } }, { score: { gt: 1 } }] }, false),
-    ).toBe("Verdict = Pass OR Score > 1");
+    ).toBe("Verdict = Pass or Score > 1");
+  });
+
+  it("brackets an `any` that sits beside other predicates", () => {
+    expect(
+      conditionLabel({ any: [{ a: { eq: 1 } }, { b: { eq: 2 } }], c: { eq: 3 } }, false),
+    ).toBe("(A = 1 or B = 2) and C = 3");
   });
 });
 
@@ -46,6 +52,11 @@ describe("conditionPredicates", () => {
     expect(conditionPredicates({ verdict: { in: ["a", "b"] }, iter: { gte: 2 } })).toEqual([
       { field: "verdict", op: "in", value: "a, b" },
       { field: "iter", op: "gte", value: "2" },
+    ]);
+  });
+  it("reads an `any` as one row, « A or B », never as raw JSON (CORE-537)", () => {
+    expect(conditionPredicates({ any: [{ verdict: { eq: "Pass" } }, { iter: { gte: 5 } }] })).toEqual([
+      { field: "any", op: "", value: "Verdict = Pass or Iter ≥ 5" },
     ]);
   });
   it("is empty without a clause", () => {

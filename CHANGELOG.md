@@ -16,6 +16,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- Extensions: contract version 1.2. The Host gains the read of the instance's effective session
+  cap, `Host::session_cap()`. An extension written for 1.0 or 1.1 runs unchanged.
 - New seam: an extension reads the instance's effective session cap, `Host::session_cap()`
   (`SessionCapRead`): the stored setting, else `PDO_SESSION_CAP`, else the default, the value the
   admission applies, read again at each call. `None` by default and with the `NeutralHost`.

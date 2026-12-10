@@ -171,6 +171,7 @@ pub async fn spawn_manager_session(
         // The manager is an infra session, not a pipeline node — it never calls
         // `pdo complete`, so it gets no turn-end `Stop` hook.
         turn_end_hook: false,
+        interactive: false,
         // What the extensions give the session of whoever starts it (API 0.13).
         session_env: crate::application::node::extension_launch::env_pairs(&extension),
         // One session, never a lap of a collection.

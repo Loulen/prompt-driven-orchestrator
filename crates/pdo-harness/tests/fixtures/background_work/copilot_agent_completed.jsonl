@@ -1,0 +1,3 @@
+{"type":"system.notification","data":{"content":"<system_notification>Agent \"explore-0\" (explore) has completed successfully. Use read_agent with agent_id \"explore-0\" to retrieve unread results.</system_notification>","kind":{"type":"agent_completed","agentId":"explore-0","agentType":"explore","status":"completed","description":"Map the payment module"}},"id":"a8","timestamp":"2026-12-09T10:03:00.000Z","parentId":"a6"}
+{"type":"assistant.turn_start","data":{"turnId":"1"},"id":"a9","timestamp":"2026-12-09T10:03:00.100Z","parentId":"a8"}
+{"type":"assistant.turn_end","data":{"turnId":"1"},"id":"a10","timestamp":"2026-12-09T10:03:04.000Z","parentId":"a9"}

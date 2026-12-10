@@ -174,6 +174,7 @@ async fn a_resume_and_an_infra_session_also_ship_a_pending_injection() {
         session_id: None,
         sandbox: None,
         turn_end_hook: false,
+        interactive: false,
         session_env: vec![],
         message: None,
     };

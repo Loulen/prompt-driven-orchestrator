@@ -38,6 +38,8 @@ pub fn opens_declared_wait(cause: &str) -> bool {
         || cause == AWAITING_CAUSE_HARNESS_DIALOG
 }
 
+pub use pdo_session::domain::declared_wait::SOURCE_AGENT_RESUMED;
+
 fn wait_millis(opened_at: &str, closed_at: &str) -> Option<f64> {
     let start = chrono::DateTime::parse_from_rfc3339(opened_at).ok()?;
     let end = chrono::DateTime::parse_from_rfc3339(closed_at).ok()?;

@@ -1,0 +1,4 @@
+{"type":"system.notification","data":{"content":"<system_notification>Shell command \"Build the release\" (shellId: 3) has completed successfully. Use read_bash with shellId \"3\" to retrieve the output.</system_notification>","kind":{"type":"shell_completed","shellId":"3","exitCode":0,"description":"Build the release"}},"id":"c7","timestamp":"2026-12-09T10:04:00.000Z","parentId":"c6"}
+{"type":"assistant.turn_start","data":{"turnId":"1"},"id":"c8","timestamp":"2026-12-09T10:04:00.100Z","parentId":"c7"}
+{"type":"assistant.message","data":{"messageId":"m3","content":"The build passed. Shall I open the pull request?","toolRequests":[]},"id":"c9","timestamp":"2026-12-09T10:04:02.000Z","parentId":"c8"}
+{"type":"assistant.turn_end","data":{"turnId":"1"},"id":"c10","timestamp":"2026-12-09T10:04:02.100Z","parentId":"c9"}

@@ -947,10 +947,26 @@ mod tests {
         assert!(info.message.is_none(), "the banner has its own words");
         assert!(waiting.awaiting_reason_code.is_none(), "no incident");
 
-        // A second turn end finds the wait shown: nothing written.
+        // A second turn end refreshes the wait it finds (CORE-495): one more
+        // `NodeAwaitingUser` of the same cause, the node still waiting.
         let n = t.events(run_id).await.len();
-        assert!(!turn_end(&t, run_id, "griller").await);
-        assert_eq!(t.events(run_id).await.len(), n);
+        assert!(
+            !turn_end(&t, run_id, "griller").await,
+            "refreshed, not declared"
+        );
+        let events = t.events(run_id).await;
+        assert_eq!(events.len(), n + 1);
+        let refresh = events.last().expect("the refresh");
+        assert_eq!(refresh.kind, event_log::EventKind::NodeAwaitingUser);
+        assert_eq!(
+            refresh.payload.as_ref().expect("a payload")["cause"],
+            event_log::AWAITING_CAUSE_TURN_ENDED
+        );
+        let still = projected(&t, run_id).await;
+        assert_eq!(
+            still.nodes["griller"].status,
+            event_log::NodeStatus::AwaitingUser
+        );
 
         // The user's typed answer lifts it, as any declared wait.
         let session = pdo_session::domain::names::node_session_name(run_id, "griller", 1);

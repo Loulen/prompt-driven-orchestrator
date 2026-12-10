@@ -166,6 +166,22 @@ pub async fn complete_node_iteration(
         };
     }
 
+    // CORE-496 (ADR-0113 §2): a turn end is no completion while the agent's
+    // background work runs — the completion would kill it. Before the guard of
+    // an interactive node, which would declare a wait the agent is not in.
+    if matches!(
+        source,
+        CompletionSource::StopHook | CompletionSource::TurnEnded
+    ) && crate::application::node::transcript::background_work_open(
+        state, &run_id, &node_id, iter,
+    )
+    .await
+    {
+        return CompletionAttempt::refused(
+            completion_refusal::CompletionRefusal::BackgroundWorkOpen,
+        );
+    }
+
     if let Some(refusal) = interactive_completion_refusal(&pre_run_state, &node_id, iter) {
         // #588 / ADR-0069 §1: the agent is done and genuinely waits for the
         // click — the daemon declares the wait for it, so the run turns amber

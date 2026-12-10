@@ -136,6 +136,8 @@ pub(super) async fn launch(
             set_env: set_env.to_vec(),
         }),
         turn_end_hook: inject_hook,
+        // CORE-497 / ADR-0113: an interactive node's turn end declares its wait.
+        interactive: node.interactive && !is_script,
         session_env: crate::application::node::extension_launch::env_pairs(&plan.extension),
         iterations: plan.iterations,
     };

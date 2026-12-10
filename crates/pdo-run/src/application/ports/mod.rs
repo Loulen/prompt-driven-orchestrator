@@ -323,6 +323,15 @@ pub trait DeclaredWaits: Send + Sync {
         node_id: &'a str,
         iter: i64,
     ) -> BoxFuture<'a, ()>;
+    /// The liveness sweep saw the turn end of `(node, iter)` on a harness no
+    /// hook reports it for (CORE-498): an interactive node waits on its user,
+    /// cause `turn_ended`, unless background work is open. Best-effort.
+    fn on_swept_turn_end<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+    ) -> BoxFuture<'a, ()>;
 }
 
 /// The shared pipelines of the instance, as a Run's overwrite reaches them

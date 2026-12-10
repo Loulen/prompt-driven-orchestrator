@@ -289,6 +289,22 @@ pub async fn run_stale_detection(state: &Arc<Runs>) {
                 }
             }
 
+            // CORE-495 / CORE-498: the agent's turn, on a node left running by
+            // its assessment — a resumed turn lifts its `turn_ended` wait, a
+            // turn end no hook reports declares it.
+            if assessment.detection == stale_detector::Detection::Ok {
+                super::turn_end_wait::follow_turn(
+                    state,
+                    &probes,
+                    &events,
+                    &run_state,
+                    (node_id, *iter, *awaiting_user),
+                    &node_harness,
+                    now,
+                )
+                .await;
+            }
+
             match assessment.detection {
                 stale_detector::Detection::SessionDied => {
                     let diag = assessment.session_death_diagnostics.unwrap_or_default();

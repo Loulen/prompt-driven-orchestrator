@@ -17,6 +17,7 @@ fn status(r: &CompletionRefusal) -> StatusCode {
         | CompletionRefusal::AppendFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         CompletionRefusal::CompletionRejected { .. }
         | CompletionRefusal::CompletionNotReleased
+        | CompletionRefusal::BackgroundWorkOpen
         | CompletionRefusal::MergeConflict { .. }
         | CompletionRefusal::MissingOutputs { .. }
         | CompletionRefusal::ScriptValidationFailed { .. }
@@ -72,6 +73,7 @@ mod tests {
                 message: "resume the run first".into(),
             },
             CompletionRefusal::CompletionNotReleased,
+            CompletionRefusal::BackgroundWorkOpen,
             CompletionRefusal::DeliveryFailed {
                 node_id: "impl".into(),
                 error: "git add -A failed".into(),
@@ -115,6 +117,7 @@ mod tests {
                 CompletionRefusal::Internal { .. } => "Internal",
                 CompletionRefusal::CompletionRejected { .. } => "CompletionRejected",
                 CompletionRefusal::CompletionNotReleased => "CompletionNotReleased",
+                CompletionRefusal::BackgroundWorkOpen => "BackgroundWorkOpen",
                 CompletionRefusal::DeliveryFailed { .. } => "DeliveryFailed",
                 CompletionRefusal::MergeConflict { .. } => "MergeConflict",
                 CompletionRefusal::MissingOutputs { .. } => "MissingOutputs",
@@ -185,6 +188,8 @@ mod tests {
                 r,
                 CompletionRefusal::MissingOutputs { .. }
                     | CompletionRefusal::CompletionNotReleased
+                    // CORE-496: nothing recorded, a later turn end completes.
+                    | CompletionRefusal::BackgroundWorkOpen
                     | CompletionRefusal::FrontmatterRetryPending { .. }
                     // La liaison forte laisse la main à l'agent tant qu'aucun
                     // enfant n'a échoué (#724).

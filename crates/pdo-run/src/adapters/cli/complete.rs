@@ -159,6 +159,10 @@ fn complete_refusal_text(
              frames declares it for you (your preamble says which).\n\
              Do NOT run `pdo fail`."
         }
+        ("background_work_open", Some(true)) => {
+            "Nothing to fix: wait for that work to end. Do NOT force the completion with a plain \
+             `pdo complete`: it would kill the work. Do NOT run `pdo fail`."
+        }
         (_, Some(true)) => {
             "Fix what is listed above, then run `pdo complete` again.\nDo NOT run `pdo fail`."
         }
@@ -249,6 +253,11 @@ pub fn refusal_headline(slug: &str, body: &serde_json::Value) -> String {
         "completion_not_released" => {
             "the user has not released this interactive node for completion".into()
         }
+        "background_work_open" => {
+            "background work you launched is still running, so the turn-end completion waits \
+             for it to end"
+                .into()
+        }
         "run_forgotten" => "this run has been forgotten (archived); it accepts nothing".into(),
         // A refused Operation: the sentence a person reads, then the cause.
         pdo_kernel::authorization::OPERATION_REFUSED => {
@@ -335,6 +344,23 @@ mod tests {
         assert!(!pending.contains("was the ONE retry"), "{pending}");
         let exhausted = refusal_headline("frontmatter_retry_exhausted", &serde_json::json!({}));
         assert!(exhausted.contains("after the retry"), "{exhausted}");
+    }
+
+    /// CORE-496: nothing to fix on open background work, and never a forced
+    /// completion that would kill it.
+    #[test]
+    fn the_background_work_text_says_wait_and_never_force() {
+        let body = serde_json::json!({ "error": "background_work_open", "recoverable": true });
+        let text = complete_refusal_text(
+            "background_work_open",
+            Some(true),
+            reqwest::StatusCode::CONFLICT,
+            &body,
+        );
+        assert!(text.contains("still running"), "{text}");
+        assert!(text.contains("wait for that work to end"), "{text}");
+        assert!(text.contains("Do NOT force"), "{text}");
+        assert!(!text.contains("Fix what is listed above"), "{text}");
     }
 
     /// What `pdo complete` prints on a `children_pending` refusal is enough for

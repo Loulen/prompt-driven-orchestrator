@@ -33,6 +33,11 @@ pub enum CompletionRefusal {
     /// An interactive node remains under human control until the user releases
     /// this exact session. No terminal event is written.
     CompletionNotReleased,
+    /// A turn-end auto-completion (`pdo complete --auto`, the sweep) while the
+    /// agent's background work is still open (CORE-496, ADR-0113 §2): the
+    /// completion would kill it. Nothing is recorded, the node stays alive, and
+    /// a later turn end completes it once the work has ended.
+    BackgroundWorkOpen,
     /// La livraison (#654 / ADR-0060) a échoué — staging, commit ou merge. Panne,
     /// pas verdict, donc `500`. Un `NodeInterrupted` est déjà appendé et le Run
     /// est parqué `AwaitingUser` : le travail reste sur disque, intact.
@@ -104,6 +109,7 @@ impl CompletionRefusal {
             Self::Internal { .. } => "internal_error",
             Self::CompletionRejected { .. } => "completion_rejected",
             Self::CompletionNotReleased => "completion_not_released",
+            Self::BackgroundWorkOpen => "background_work_open",
             Self::DeliveryFailed { .. } => "delivery_failed",
             Self::MergeConflict { .. } => "merge_conflict",
             Self::MissingOutputs { .. } => "missing_outputs",
@@ -124,6 +130,9 @@ impl CompletionRefusal {
             self,
             Self::MissingOutputs { .. }
                 | Self::CompletionNotReleased
+                // Nothing is recorded: the next turn end, once the background
+                // work has ended, completes the node.
+                | Self::BackgroundWorkOpen
                 | Self::FrontmatterRetryPending { .. }
                 // Des enfants simplement en cours : l'agent garde la main — il
                 // attend qu'ils se terminent et re-complète. Avec un enfant
@@ -148,6 +157,7 @@ impl CompletionRefusal {
             Self::CompletionNotReleased => serde_json::json!({
                 "message": "this interactive node has not been released; ask the user to choose \"Auto-approve when ready\" in the Approve menu (or to click \"Approve\"), then retry"
             }),
+            Self::BackgroundWorkOpen => serde_json::json!({ "message": BACKGROUND_WORK_OPEN }),
             Self::AppendFailed { error } => serde_json::json!({ "message": error }),
             Self::DeliveryFailed { node_id, error } => serde_json::json!({
                 "message": format!("failed to deliver {node_id}'s work: {error}")
@@ -190,6 +200,7 @@ impl CompletionRefusal {
             Self::CompletionNotReleased => {
                 "interactive node completion has not been released by the user".into()
             }
+            Self::BackgroundWorkOpen => BACKGROUND_WORK_OPEN.into(),
             Self::DeliveryFailed { node_id, error } => {
                 format!("failed to deliver {node_id}'s work: {error}")
             }
@@ -218,6 +229,11 @@ impl CompletionRefusal {
         }
     }
 }
+
+/// Why a turn-end auto-completion waits (CORE-496).
+const BACKGROUND_WORK_OPEN: &str =
+    "background work the agent launched is still running; the node completes at a turn end \
+     once it has ended";
 
 /// Le message « avec compteur » du refus de liaison (#724) : l'agent (et la
 /// surface) voient COMBIEN d'enfants retiennent encore le nœud, et lesquels

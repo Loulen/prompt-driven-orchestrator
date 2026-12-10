@@ -86,6 +86,18 @@ mod cost_prices;
 #[path = "declared_wait.rs"]
 mod declared_wait;
 
+#[path = "turn_end_resume.rs"]
+mod turn_end_resume;
+
+#[path = "turn_end_background_work.rs"]
+mod turn_end_background_work;
+
+#[path = "pi_turn_end_wait.rs"]
+mod pi_turn_end_wait;
+
+#[path = "copilot_turn_end_wait.rs"]
+mod copilot_turn_end_wait;
+
 #[path = "wait_for_started_nodes.rs"]
 mod wait_for_started_nodes;
 

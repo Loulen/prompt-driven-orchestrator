@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use pdo_harness::probes::TurnEndArming;
 use pdo_harness::registry::HarnessDescriptor;
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +44,10 @@ pub struct NodeCommand {
     /// Whether the turn-end hook is armed (turn-end auto-completion).
     #[serde(default)]
     pub turn_end_hook: bool,
+    /// Whether the node is interactive: its turn end declares the `turn_ended`
+    /// wait (ADR-0113), so a harness that needs a file for it gets one.
+    #[serde(default)]
+    pub interactive: bool,
     /// The environment of the session (the extensions' variables), exported
     /// before its tail.
     #[serde(default)]
@@ -76,6 +81,26 @@ pub enum NodeTail {
     },
 }
 
+impl NodeCommand {
+    /// What the session's turn end is armed for.
+    pub fn turn_end(&self) -> TurnEndArming {
+        TurnEndArming {
+            autocomplete: self.turn_end_hook,
+            interactive: self.interactive,
+        }
+    }
+}
+
+impl ResumeCommand {
+    /// What the resumed session's turn end is armed for.
+    pub fn turn_end(&self) -> TurnEndArming {
+        TurnEndArming {
+            autocomplete: self.turn_end_hook,
+            interactive: self.interactive,
+        }
+    }
+}
+
 impl NodeTail {
     /// The harness name, `None` for a script.
     pub fn harness(&self) -> Option<&str> {
@@ -107,6 +132,8 @@ pub struct ResumeCommand {
     pub sandbox: Option<SandboxSpec>,
     #[serde(default)]
     pub turn_end_hook: bool,
+    #[serde(default)]
+    pub interactive: bool,
     #[serde(default)]
     pub session_env: Vec<(String, String)>,
     /// What the resumed agent reads first, as its harness's positional
@@ -145,6 +172,7 @@ mod tests {
             },
             sandbox: Some(SandboxSpec::default()),
             turn_end_hook: false,
+            interactive: true,
             session_env: vec![],
             iterations: Iterations::InSequence,
         }
@@ -172,5 +200,9 @@ mod tests {
         let cmd: NodeCommand = serde_json::from_value(json).unwrap();
         assert_eq!(cmd.tail.harness(), Some("claude"));
         assert!(cmd.sandbox.is_none());
+        assert!(
+            !cmd.interactive,
+            "a Runner predating it reads not interactive"
+        );
     }
 }

@@ -168,6 +168,35 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   The list of the Runs sits on the left and the thread of the current node in the centre, with its
   reply box. The top bar's Chat view and Classic view (canvas) icons switch between the two, on the
   same address; the choice is kept per device, and a narrow screen opens the Chat view by default.
+## 2.128.0
+
+- Interactive nodes under GitHub Copilot: when the agent ends its turn, the node and its run turn
+  "Awaiting you" with "The agent finished its turn and waits for you" on the banner, as under
+  Claude Code and pi. Copilot reports its turn end to no hook, so the liveness sweep declares the
+  wait, about a minute after the turn ended. A turn the agent ends while a background shell
+  (detached included) or a background subagent it launched still runs declares nothing, and no
+  longer auto-completes a node at its turn end; the harness support table's **Background work**
+  row is now present for `copilot`.
+- Claude Code nodes: a turn the agent ends while background work it launched still runs (a
+  background command, a monitor, a background subagent) no longer turns an interactive node
+  "Awaiting you", and no longer auto-completes a node at its turn end. The node stays running until
+  that work has ended. `pdo complete --auto` answers the new refusal `background_work_open` (409,
+  recoverable, nothing recorded). The seeded `pdo-interactive` skill (v7) tells the agent that work
+  with no end, such as a dev server, needs `pdo wait-user`.
+- The harness support table (`docs/reference/harnesses.md`) gains a **Background work** row:
+  present for `claude` and `pi` (whose turn end comes once nothing runs), absent for the others.
+- Interactive node: the "The agent finished its turn and waits for you" wait lifts by itself
+  when the agent takes up a turn again on its own (woken by the end of a job it ran in the
+  background). Within 30 s the node and its run are running again; the log's `node_resumed` says
+  `source: agent_resumed`. A wait the agent declared (`pdo wait-user`, its native question) keeps
+  its question until you answer.
+- `pdo run events <run>` adds the cause of a `node_awaiting_user` (`cause turn_ended`) and what
+  lifted a wait, `node_resumed` (`source agent_resumed`, `source reply`).
+- Interactive nodes under `pi`: when the agent ends its turn, the node and its run turn "Awaiting
+  you" with "The agent finished its turn and waits for you" on the banner, as under Claude Code. A
+  wait the agent already declared keeps its message.
+- Runner contract: a node's launch and resume commands carry an optional `interactive` field. A
+  Runner that predates it reads the node as not interactive.
 
 ## 2.127.0
 

@@ -191,7 +191,7 @@ fn tell_early_death(events: &mut [event::Event], lived: Lifetime) {
     }
 }
 
-fn informational_event(
+pub(super) fn informational_event(
     kind: EventKind,
     run_id: &str,
     node_id: &str,
@@ -332,11 +332,15 @@ pub fn assess_node(
     // harness without it is never auto-completed on an invented heuristic (its
     // store is not the claude JSONL `parse_turn_state` reads). ANDed BEFORE the
     // transcript read, so an un-instrumented harness pays no transcript I/O.
+    //
+    // CORE-496 (ADR-0113 §2): never while background work is open — the
+    // completion would kill it. Read off the same tail as the turn end.
     let turn_ended = autocomplete_turn_end
         && caps.turn_end
         && probes.transcript_tail().is_some_and(|tail| {
             quiet_long_enough(tail.mtime, now)
                 && pdo_harness::probes::turn_ended(harness, &tail.text)
+                && !pdo_harness::probes::background_work_open(harness, &tail.text)
         })
         && probes.outputs_valid();
 

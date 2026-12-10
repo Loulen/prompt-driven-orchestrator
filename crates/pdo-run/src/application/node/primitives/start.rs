@@ -330,6 +330,8 @@ pub fn start_node(params: &StartNodeParams<'_>) -> StartNodeResult {
             }),
             // Gated by `!is_script`: a script node runs bash, so it carries no hook.
             turn_end_hook: params.inject_hook && !is_script,
+            // CORE-497 / ADR-0113: an interactive node's turn end declares its wait.
+            interactive: node.interactive && !is_script,
             session_env: crate::application::node::extension_launch::env_pairs(&extension),
             iterations: crate::application::node::spawn::iterations_of(
                 params.pipeline,

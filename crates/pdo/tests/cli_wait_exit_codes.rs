@@ -186,8 +186,8 @@ async fn the_hooks_of_the_native_question_tool_declare_then_lift_the_wait() {
 }
 
 /// CORE-364: the `Stop` hook's turn end declares the `turn_ended` wait of the
-/// interactive node, never over a wait already shown; the typed answer path
-/// stays the lift.
+/// interactive node, and refreshes its own on a new turn end (CORE-495); the
+/// typed answer path stays the lift.
 #[tokio::test]
 async fn the_turn_end_hook_declares_the_wait_of_an_interactive_node_once() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();
@@ -201,7 +201,26 @@ async fn the_turn_end_hook_declares_the_wait_of_an_interactive_node_once() {
     assert_eq!(run["nodes"]["worker"]["status"], "awaiting_user");
     assert_eq!(run["nodes"]["worker"]["awaiting"]["cause"], "turn_ended");
 
-    // A second turn end: exit 0, nothing written.
+    // A second turn end (the agent resumed on its own and ended a new turn
+    // before the sweep saw it, CORE-495): exit 0, the same wait, dated anew.
+    let since = run["nodes"]["worker"]["awaiting"]["since"].clone();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let (code, _) = pdo_as_hook(&daemon, &run_id, &["wait-user", "--turn-ended"], "{}").await;
+    assert_eq!(code, Some(0));
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"]["worker"]["awaiting"]["cause"], "turn_ended");
+    assert_ne!(run["nodes"]["worker"]["awaiting"]["since"], since, "{run}");
+}
+
+/// A turn end never replaces a wait the agent declared: exit 0, nothing written.
+#[tokio::test]
+async fn the_turn_end_hook_writes_nothing_over_a_declared_wait() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(&daemon, PARENT, None).await;
+    wait_node_status(&daemon, &run_id, "worker", "running").await;
+    let (status, body) =
+        crate::declared_wait::wait_user(&daemon, &run_id, "worker", Some("A or B?")).await;
+    assert_eq!(status, 200, "{body}");
     let n = get_json(&daemon, &format!("/runs/{run_id}/events"))
         .await
         .as_array()

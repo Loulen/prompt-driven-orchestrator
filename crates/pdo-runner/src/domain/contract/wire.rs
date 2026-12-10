@@ -425,6 +425,7 @@ mod tests {
             },
             sandbox: None,
             turn_end_hook: false,
+            interactive: false,
             session_env: vec![],
             iterations: crate::domain::contract::Iterations::InSequence,
         };

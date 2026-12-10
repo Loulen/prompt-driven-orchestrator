@@ -1,0 +1,4 @@
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"d1","timestamp":"2026-12-09T10:00:00.000Z","parentId":null}
+{"type":"tool.execution_start","data":{"toolCallId":"call_e2e","toolName":"bash","arguments":{"command":"./scripts/e2e.sh","description":"End-to-end suite","mode":"async","detach":true}},"id":"d2","timestamp":"2026-12-09T10:00:01.000Z","parentId":"d1"}
+{"type":"tool.execution_complete","data":{"toolCallId":"call_e2e","success":true,"result":{"content":"<command started in detached background with shellId: e2e-1>"}},"id":"d3","timestamp":"2026-12-09T10:00:01.200Z","parentId":"d2"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"d4","timestamp":"2026-12-09T10:00:02.000Z","parentId":"d3"}

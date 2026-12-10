@@ -57,11 +57,17 @@ pub fn completion_head_gate(
     match head {
         run_advance::CompletionHead::Reject { reason } => {
             warn!("{caller} rejected for {node_id} iter {iter} in run {run_id}: {reason}");
-            Some(CompletionHeadStop::Refused {
-                refusal: completion_refusal::CompletionRefusal::CompletionRejected {
-                    message: reason,
+            let refusal = match reason {
+                transition_guard::RejectReason::NodeWaiting { .. } => {
+                    completion_refusal::CompletionRefusal::NodeWaiting {
+                        message: reason.to_string(),
+                    }
+                }
+                other => completion_refusal::CompletionRefusal::CompletionRejected {
+                    message: other.to_string(),
                 },
-            })
+            };
+            Some(CompletionHeadStop::Refused { refusal })
         }
         run_advance::CompletionHead::NoOp { reason } => {
             info!("{caller} no-op for {node_id} iter {iter} in run {run_id}: {reason}");

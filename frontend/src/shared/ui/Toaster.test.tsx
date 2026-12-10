@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Toaster from "./Toaster";
-import { resetToasts, toast } from "./toast";
+import { resetToasts, showToast, toast } from "./toast";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -31,5 +31,13 @@ describe("Toaster", () => {
     expect(screen.getByTestId("toast-error")).toBeTruthy();
     act(() => vi.advanceTimersByTime(1000));
     expect(screen.queryByTestId("toast-error")).toBeNull();
+  });
+
+  it("shows a summary, its full text in the tooltip", () => {
+    render(<Toaster />);
+    act(() => showToast({ kind: "info", title: "Not resumed", message: "cause", detail: "cause: and why, at length" }));
+    const text = screen.getByTestId("toast-info").querySelector(".d-toast__text");
+    expect(text?.textContent).toBe("Not resumed: cause");
+    expect(text?.getAttribute("title")).toBe("Not resumed: cause: and why, at length");
   });
 });

@@ -11,6 +11,7 @@
 
 mod disk;
 mod drain;
+mod end_of_run;
 mod placed;
 mod provided;
 mod queue;
@@ -21,7 +22,7 @@ mod routing_workspaces;
 mod sessions;
 
 pub use drain::{DrainLifted, DRAIN_WALK_PAUSE};
-pub use placed::{Affectation, Placed};
+pub use placed::{runner_name, Affectation, Placed};
 pub use provided::{
     refused_by_runner, Declaration, ProvidedRunner, RunnerConnector, RunnerRefusedRun,
 };
@@ -57,6 +58,8 @@ pub struct RunnerRegistry {
     /// The Runners being reached again ([`Self::reach_again`]): one attempt
     /// at a time each.
     reaching: Mutex<std::collections::HashSet<RunnerId>>,
+    /// The Runs ended on a provided Runner, told it (ADR-0136).
+    entrusting: end_of_run::Entrusting,
 }
 
 impl RunnerRegistry {
@@ -82,6 +85,7 @@ impl RunnerRegistry {
             walk_put_off: Default::default(),
             drain_lifted: Mutex::default(),
             reaching: Mutex::default(),
+            entrusting: Default::default(),
         })
     }
 
@@ -191,6 +195,7 @@ impl RunnerRegistry {
 
     /// Remember where a Run runs (`None`: embedded), as its journal says.
     pub fn record(&self, run_id: &str, runner: Option<RunnerId>) {
+        let _held = self.entrusting.hold();
         let mut assignments = self.assignments();
         match runner {
             Some(id) => {
@@ -386,14 +391,5 @@ impl RunnerRegistry {
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<RunnerId, Arc<dyn ProvidedRunner>>> {
         self.provided.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
-/// How `provider` names `id` to people; its id when it panics or names it
-/// with nothing.
-pub fn runner_name(provider: &dyn RunnerProvider, id: &RunnerId) -> String {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.runner_name(id))) {
-        Ok(name) if !name.trim().is_empty() => name,
-        _ => id.to_string(),
     }
 }

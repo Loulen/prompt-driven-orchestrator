@@ -82,65 +82,81 @@ pub const EXIT_REFUSED_RECOVERABLE: u8 = 3;
 /// tail (`pdo_session::domain::launch::build_script_tail`).
 pub const EXIT_REFUSED_TERMINAL: u8 = 4;
 
-pub fn run_fail(reason: String) -> Result<()> {
-    let url = cli_daemon_url();
-    let rid = cli_run_id()?;
-    let nid = cli_node_id()?;
-    let iter = cli_node_iter();
-
-    let endpoint = format!("{url}/runs/{rid}/nodes/{nid}/fail");
-    let client = reqwest::blocking::Client::builder()
-        .default_headers(pdo_kernel::env::cli_headers())
-        .build()
-        .unwrap_or_default();
-    let resp = client
-        .post(&endpoint)
-        .header(SESSION_RUN_HEADER, &rid)
-        .header(SESSION_NODE_HEADER, &nid)
-        .json(&serde_json::json!({ "reason": reason, "iter": iter }))
-        .send()
-        .context("failed to reach daemon")?;
-
-    if resp.status().is_success() {
-        eprintln!("Node {nid} marked failed.");
-    } else {
-        let status = resp.status();
-        let body = resp.text().unwrap_or_default();
-        anyhow::bail!("daemon returned {status}: {body}");
-    }
-    Ok(())
+/// `pdo fail` — the node's agent gives up on this iteration.
+///
+/// Exit codes: `0` recorded · `4` refused because the node is `waiting` for a
+/// session slot (CORE-527: nothing recorded, this session no longer holds
+/// it) · `1` any other refusal or breakdown.
+pub fn run_fail(reason: String) -> std::process::ExitCode {
+    post_agent_verdict(
+        "fail",
+        &reason,
+        |client, url, rid, nid| client.post(format!("{url}/runs/{rid}/nodes/{nid}/fail")),
+        |nid| format!("Node {nid} marked failed."),
+    )
 }
 
 /// Graceful no-op: mark the current node done-but-skipped and end the run as
 /// `skipped` rather than `failed`. Short-circuits downstream (the run reaches no
 /// `end` node) so a fired-into-an-empty-pool run stays out of the failure signal.
-pub fn run_skip(reason: String) -> Result<()> {
-    let url = cli_daemon_url();
-    let rid = cli_run_id()?;
-    let nid = cli_node_id()?;
-    let iter = cli_node_iter();
+///
+/// Exit codes as [`run_fail`].
+pub fn run_skip(reason: String) -> std::process::ExitCode {
+    post_agent_verdict(
+        "skip",
+        &reason,
+        |client, url, rid, nid| client.post(format!("{url}/runs/{rid}/nodes/{nid}/skip")),
+        |nid| format!("Node {nid} skipped (graceful no-op); run marked skipped."),
+    )
+}
 
-    let endpoint = format!("{url}/runs/{rid}/nodes/{nid}/skip");
+/// The `POST` of `pdo fail` or `pdo skip` (`command`), which `route` aims at
+/// its endpoint, sent with the session headers: prints the outcome and returns
+/// its exit code.
+fn post_agent_verdict(
+    command: &str,
+    reason: &str,
+    route: impl FnOnce(
+        &reqwest::blocking::Client,
+        &str,
+        &str,
+        &str,
+    ) -> reqwest::blocking::RequestBuilder,
+    granted: impl FnOnce(&str) -> String,
+) -> std::process::ExitCode {
+    let breakdown = |detail: String| {
+        eprintln!("Error: {detail}");
+        std::process::ExitCode::FAILURE
+    };
+    let (rid, nid) = match (cli_run_id(), cli_node_id()) {
+        (Ok(rid), Ok(nid)) => (rid, nid),
+        (Err(e), _) | (_, Err(e)) => return breakdown(format!("{e:#}")),
+    };
     let client = reqwest::blocking::Client::builder()
         .default_headers(pdo_kernel::env::cli_headers())
         .build()
         .unwrap_or_default();
-    let resp = client
-        .post(&endpoint)
+    let resp = match route(&client, &cli_daemon_url(), &rid, &nid)
         .header(SESSION_RUN_HEADER, &rid)
         .header(SESSION_NODE_HEADER, &nid)
-        .json(&serde_json::json!({ "reason": reason, "iter": iter }))
+        .json(&serde_json::json!({ "reason": reason, "iter": cli_node_iter() }))
         .send()
-        .context("failed to reach daemon")?;
-
-    if resp.status().is_success() {
-        eprintln!("Node {nid} skipped (graceful no-op); run marked skipped.");
-    } else {
-        let status = resp.status();
-        let body = resp.text().unwrap_or_default();
-        anyhow::bail!("daemon returned {status}: {body}");
+    {
+        Ok(r) => r,
+        Err(e) => return breakdown(format!("failed to reach daemon: {e}")),
+    };
+    let status = resp.status();
+    if status.is_success() {
+        eprintln!("{}", granted(&nid));
+        return std::process::ExitCode::SUCCESS;
     }
-    Ok(())
+    let raw = resp.text().unwrap_or_default();
+    let body: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
+    if let Some(text) = complete::agent_verdict_refusal_text(command, &body) {
+        eprintln!("{text}");
+        return std::process::ExitCode::from(EXIT_REFUSED_TERMINAL);
+    }
+    breakdown(format!("daemon returned {status}: {raw}"))
 }
 
 /// The Session hébergée this CLI process runs in (ADR-0092): a

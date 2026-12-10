@@ -8,6 +8,8 @@ import {
   PUSH_FAILED_CAUSE,
   retryVerb,
   terminalPlaceholder,
+  iterationStatusOnShow,
+  terminalShown,
   verdictHeadline,
 } from "./nodeStatus";
 
@@ -15,6 +17,40 @@ describe("terminalPlaceholder", () => {
   it("says in English that a pending node has not started yet", () => {
     const node = { node_id: "asker", status: "pending", iter: 1 } as NodeState;
     expect(terminalPlaceholder(node)).toBe("Not started yet");
+  });
+});
+
+describe("iterationStatusOnShow", () => {
+  const row = { iter: 1, status: "running", started_at: null, completed_at: null };
+
+  // CORE-527: a throttled Restart leaves the row `running` under a waiting node.
+  it("reads the current row of a waiting node as waiting", () => {
+    const node = { node_id: "w", status: "waiting", iter: 1, iterations: [row] } as unknown as NodeState;
+    expect(iterationStatusOnShow(node, 1)).toBe("waiting");
+  });
+
+  it("falls back on the node's status without a row", () => {
+    const node = { node_id: "w", status: "waiting", iter: 1, iterations: [] } as unknown as NodeState;
+    expect(iterationStatusOnShow(node, 1)).toBe("waiting");
+  });
+});
+
+describe("terminalShown", () => {
+  it("attaches no terminal before the node starts", () => {
+    expect(terminalShown({ status: "pending", iter: 1 }, 1)).toBe(false);
+  });
+
+  // CORE-527: a waiting node holds no session; keystrokes must reach nothing.
+  it("attaches no terminal to the current iteration of a waiting node", () => {
+    expect(terminalShown({ status: "waiting", iter: 2 }, 2)).toBe(false);
+  });
+
+  it("still reads an older iteration of a waiting node", () => {
+    expect(terminalShown({ status: "waiting", iter: 2 }, 1)).toBe(true);
+  });
+
+  it("attaches to a running node", () => {
+    expect(terminalShown({ status: "running", iter: 1 }, 1)).toBe(true);
   });
 });
 

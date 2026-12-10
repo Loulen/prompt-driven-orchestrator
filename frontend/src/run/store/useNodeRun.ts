@@ -3,12 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { killNode, restartNode } from "../api/commands";
 import { markNodeDone, releaseNodeCompletion } from "../api/completion";
 import type { MarkNodeDoneOutcome, ReleaseNodeCompletionOutcome } from "../api/completion";
-import { fetchNodeIO, fetchPrompt, retryNode, startNode, stopNode } from "../api/nodes";
+import { fetchNodeIO, fetchPrompt, startNode, stopNode } from "../api/nodes";
 import type { PortIO } from "../api/nodes";
 import type { NodeState } from "../../shared/generated/NodeState";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import type { WsMessage } from "../model/liveStream";
 import type { GestureConfirmation } from "../model/nodeGestureConfirmation";
+import { relaunchNode } from "./relaunchNode";
 import { retryConfirmation } from "./retryConfirmation";
 import { useLiveRefresh } from "./useLiveRefresh";
 import { useDaemonStreamStatus } from "./useDaemonSocket";
@@ -258,7 +259,7 @@ export function useNodeRun(
   const sendRetry = useCallback(async () => {
     setActionVerdict(null);
     try {
-      await retryNode(runId, node.node_id);
+      await relaunchNode(runId, node.node_id);
       // Session revives (status → running once refreshRun lands the NodeStarted
       // event); re-show the terminal beside the details rather than full-frame.
       onRetryStarted?.();

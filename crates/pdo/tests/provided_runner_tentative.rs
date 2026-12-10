@@ -2,8 +2,8 @@
 //! on a Runner an extension provides: a Runner presumed lost (declared lost
 //! while its process, its sessions and its clones live on) interrupts its
 //! node, whose session keeps running there. The node relaunched on that same
-//! Runner — Retry in a bounded loop (the same iteration), Retry outside one
-//! (the next iteration), Restart — stops the earlier session before starting
+//! Runner — Retry in a bounded loop (the same iteration), Relaunch without a
+//! conversation (the same iteration, restarted, CORE-528), Restart — stops the earlier session before starting
 //! its own, and its `pdo complete` is accepted. So does a node whose
 //! conversation resumes after the loss of its Runner (« Relaunch node »,
 //! ADR-0133): the resume is a new Tentative, and adopts no session.
@@ -226,29 +226,37 @@ async fn a_retry_in_a_bounded_loop_after_a_presumed_loss_stops_the_earlier_sessi
 }
 
 #[tokio::test]
-async fn a_retry_at_the_next_iteration_after_a_presumed_loss_stops_the_orphan() {
+async fn a_relaunch_without_a_conversation_after_a_presumed_loss_stops_the_orphan() {
     let f = fixture(AGENT_YAML).await;
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "w", "running").await;
     let first = pid_of(&f, "1.1");
     presume_lost(&f, &run_id).await;
 
+    // CORE-528: the daemon holds none of its conversation, so the Relaunch
+    // restarts the same iteration from its Point de reprise, and says why.
     let body = post(&f, &format!("/runs/{run_id}/nodes/w/retry"), json!({})).await;
-    assert_eq!(body["iter"], 2, "{body}");
+    assert_eq!(body["iter"], 1, "{body}");
+    assert_eq!(body["mechanism"], "restart_with_artifacts", "{body}");
+    assert_eq!(
+        body["reason"],
+        pdo_run::domain::recovery::CONVERSATION_ABSENT_FROM_DAEMON,
+        "{body}"
+    );
+    // The restart it falls back to is still the gesture's own: its events
+    // name who relaunched.
+    let restart = events(&f.daemon, &run_id)
+        .await
+        .into_iter()
+        .rfind(|e| e["kind"] == "command_issued" && e["payload"]["command"] == "restart_node")
+        .expect("the fallback's restart_node");
+    assert!(restart["payload"]["actor"].is_object(), "{restart:#}");
 
-    let second = pid_of(&f, "2.1");
-    until_stopped(first, "the session of iteration 1").await;
+    let second = pid_of(&f, "1.2");
+    until_stopped(first, "the session of Tentative 1").await;
     assert!(runs(second));
-    // Its terminal stays readable: its pane was frozen before it stopped.
-    let frozen = f
-        .daemon
-        .repo_root()
-        .join(".pdo/runs")
-        .join(&run_id)
-        .join("nodes/w/pane-iter-1.snapshot");
-    assert!(frozen.is_file(), "{} frozen", frozen.display());
     on_the_same_runner(&f, &run_id).await;
-    completes(&f, &run_id, "2.1", 2).await;
+    completes(&f, &run_id, "1.2", 1).await;
 }
 
 /// The attempt the last `NodeStarted` of `w` recorded.
@@ -330,12 +338,23 @@ async fn a_relaunch_elsewhere_after_a_proven_loss_leaves_no_session_on_the_lost_
     wait_node(&f.daemon, &run_id, "w", "interrupted").await;
     until_stopped(first, "the session of Tentative 1 on the lost Runner").await;
 
-    // Its conversation gone with the machine: the next iteration starts.
-    f.control.runners.relaunch(&run_id, "w").await.unwrap();
-    let second = pid_of(&f, "2.1");
+    // Its conversation gone with the machine: the same iteration starts
+    // again from its Point de reprise (CORE-528).
+    let mechanism = f.control.runners.relaunch(&run_id, "w").await.unwrap();
+    assert_eq!(mechanism, pdo_extension_api::RelaunchMechanism::Restarted);
+    // Asked by the provider, not by a person: the new Affectation is still
+    // asked as the Run's creator (CORE-528).
+    let asked = f.control.runners.requests();
+    let relaunch = asked
+        .iter()
+        .rfind(|r| r.relaunch_of.is_some())
+        .expect("the relaunch's Affectation");
+    assert!(relaunch.actor.is_some(), "{relaunch:?}");
+    assert_eq!(relaunch.actor, asked[0].actor);
+    let second = pid_of(&f, "1.2");
     assert!(runs(second));
     assert_eq!(run_state(&f.daemon, &run_id).await["runner"], RUNNER_B);
-    completes(&f, &run_id, "2.1", 2).await;
+    completes(&f, &run_id, "1.2", 1).await;
 }
 
 /// Restart replaces the live iteration and stops its session itself once the

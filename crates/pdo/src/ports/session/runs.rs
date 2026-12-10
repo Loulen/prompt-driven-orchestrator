@@ -264,6 +264,7 @@ impl NodePanes for RunSide {
                 session,
                 None,
                 pdo_run::application::node::reattach::Reentry::SameTentative,
+                None,
             )
             .await
         })

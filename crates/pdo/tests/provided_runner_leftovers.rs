@@ -13,17 +13,17 @@ use std::time::{Duration, Instant};
 
 use crate::provided_runner::{agent_fixture, create_run, runner_worktree, wait_node};
 use crate::test_extension::reaper;
-use crate::test_extension::runners::pdo_sockets;
+use crate::test_extension::runners::pdo_sockets_under;
 
 /// An agent that detaches a process deaf to the hang-up of its tmux
 /// server, then waits.
 const DETACHING_AGENT: &str = "nohup sleep 600 >/dev/null 2>&1 & sleep 600";
 
-/// The sockets of PDO's tmux servers (`pdo-*`) one of whose sessions works
-/// under `root`.
-fn sockets_with_sessions_under(root: &Path) -> Vec<PathBuf> {
+/// The sockets of PDO's tmux servers (`pdo-*`) under `tmux_tmpdir` (the
+/// Runners' `$TMUX_TMPDIR`) one of whose sessions works under `root`.
+fn sockets_with_sessions_under(tmux_tmpdir: &Path, root: &Path) -> Vec<PathBuf> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    pdo_sockets()
+    pdo_sockets_under(tmux_tmpdir)
         .into_iter()
         .filter(|socket| {
             Command::new("tmux")
@@ -84,13 +84,14 @@ fn a_provided_runner_test_that_panics_leaves_no_process_nor_socket() {
                 wait_node(&f.daemon, &run_id, "w", "running").await;
                 let clone = runner_worktree(&f.daemon, &run_id).await;
                 let root = f.daemon.repo_root().to_path_buf();
+                let tmux_tmpdir = f.control.runners.tmux_tmpdir().unwrap();
                 let deadline = Instant::now() + Duration::from_secs(30);
                 // The agent at work, and what it detached, in the clone.
                 while reaper::processes_under(&clone).len() < 2 {
                     assert!(Instant::now() < deadline, "the agent never ran");
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
-                let sockets = sockets_with_sessions_under(&root);
+                let sockets = sockets_with_sessions_under(&tmux_tmpdir, &root);
                 assert!(!sockets.is_empty(), "a tmux server for the Runner");
                 *witness.lock().unwrap() = Some((root, sockets));
                 panic!("a test that fails with its Runner at work");
@@ -132,9 +133,10 @@ async fn a_provided_runner_test_whose_server_ended_on_its_own_leaves_no_socket()
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "w", "running").await;
     let root = f.daemon.repo_root().to_path_buf();
+    let tmux_tmpdir = f.control.runners.tmux_tmpdir().unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     let sockets = loop {
-        let sockets = sockets_with_sessions_under(&root);
+        let sockets = sockets_with_sessions_under(&tmux_tmpdir, &root);
         if !sockets.is_empty() {
             break sockets;
         }

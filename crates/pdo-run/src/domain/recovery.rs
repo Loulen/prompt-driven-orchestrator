@@ -58,12 +58,24 @@ pub enum Conversation {
     /// PDO reads no transcript for this harness: it cannot tell.
     Unknown,
     /// The session ran on a Runner its provider declared lost (CORE-388), and
-    /// the daemon's mirror holds no conversation to send its new Runner (or
-    /// the Run went back to the embedded Runner): nothing can resume it.
-    OnLostRunner,
+    /// the daemon's Miroir des transcripts holds no conversation of it (its
+    /// agent never wrote one, or it never reached the daemon): nothing can
+    /// resume it, on any Runner (CORE-528).
+    AbsentFromDaemon,
+    /// The session ran on a Runner declared lost, the mirror holds its
+    /// conversation, and it could not be put where the Runner the Run moved
+    /// to reads it (that Runner keeps no Point de reprise, or the transfer
+    /// failed).
+    NotSent,
+    /// The session ran on a Runner declared lost, and PDO reads no
+    /// conversation of it (a script, a harness without a transcript reader):
+    /// there is none it can move, and the node restarts without a sentence of
+    /// its own.
+    Unmovable,
     /// The session ran on a Runner declared lost, and the daemon's mirror
-    /// held its conversation: it was sent to the provided Runner the Run
-    /// moved to, which resumes it there (ADR-0133).
+    /// held its conversation: it was put where the Runner the Run moved to
+    /// reads it, a provided Runner or the embedded one, which resumes it
+    /// there (ADR-0133, CORE-528).
     SentFromMirror,
     /// The session ran on a provided Runner still assigned that could not say
     /// where its conversation is (unreachable, or a build that does not know
@@ -77,10 +89,18 @@ pub const NO_CONVERSATION_TO_RESUME: &str =
     "no conversation to resume: the session died before its agent wrote one, so the node \
      starts fresh with its partial artifacts";
 
-/// Why a node whose Runner was lost is restarted rather than re-attached.
-pub const CONVERSATION_ON_LOST_RUNNER: &str =
-    "the conversation stayed on the Runner that was lost: the node starts again from the last \
-     commit that Runner pushed, with its partial artifacts";
+/// Why a node whose Runner was lost is restarted rather than re-attached:
+/// the daemon holds none of its conversation (CORE-528).
+pub const CONVERSATION_ABSENT_FROM_DAEMON: &str =
+    "conversation absent from the daemon: its Runner was lost and the transcript mirror holds \
+     none of its conversation, so the node starts again from its Point de reprise, with its \
+     partial artifacts";
+
+/// Why a node whose Runner was lost is restarted although the daemon holds
+/// its conversation.
+pub const CONVERSATION_NOT_SENT: &str =
+    "the conversation could not be put on the Runner the Run moved to: the node starts again \
+     from its Point de reprise, with its partial artifacts";
 
 /// Why a node whose Runner could not say where its conversation is is
 /// restarted rather than re-attached.
@@ -180,7 +200,10 @@ pub fn fallback_reason(
     conversation: Conversation,
 ) -> Option<&'static str> {
     match conversation {
-        Conversation::OnLostRunner => Some(CONVERSATION_ON_LOST_RUNNER),
+        Conversation::AbsentFromDaemon if harness_can_resume => {
+            Some(CONVERSATION_ABSENT_FROM_DAEMON)
+        }
+        Conversation::NotSent if harness_can_resume => Some(CONVERSATION_NOT_SENT),
         Conversation::UntoldByRunner if harness_can_resume => Some(CONVERSATION_UNTOLD_BY_RUNNER),
         Conversation::Missing if harness_can_resume => Some(NO_CONVERSATION_TO_RESUME),
         _ => None,
@@ -262,14 +285,38 @@ mod tests {
     }
 
     #[test]
-    fn a_node_whose_runner_was_lost_is_never_reattached() {
+    fn a_node_whose_conversation_the_daemon_never_got_restarts_and_says_so() {
         assert_eq!(
-            choose_recovery(true, Conversation::OnLostRunner),
+            choose_recovery(true, Conversation::AbsentFromDaemon),
+            RecoveryMechanism::RestartWithArtifacts
+        );
+        let reason = fallback_reason(true, Conversation::AbsentFromDaemon).unwrap();
+        assert!(
+            reason.starts_with("conversation absent from the daemon"),
+            "{reason}"
+        );
+        assert_ne!(reason, NO_CONVERSATION_TO_RESUME);
+        assert_eq!(fallback_reason(false, Conversation::AbsentFromDaemon), None);
+    }
+
+    #[test]
+    fn a_node_whose_conversation_pdo_cannot_read_restarts_after_a_loss() {
+        assert_eq!(
+            choose_recovery(true, Conversation::Unmovable),
+            RecoveryMechanism::RestartWithArtifacts
+        );
+        assert_eq!(fallback_reason(true, Conversation::Unmovable), None);
+    }
+
+    #[test]
+    fn a_conversation_that_could_not_be_sent_restarts_and_says_so() {
+        assert_eq!(
+            choose_recovery(true, Conversation::NotSent),
             RecoveryMechanism::RestartWithArtifacts
         );
         assert_eq!(
-            fallback_reason(false, Conversation::OnLostRunner),
-            Some(CONVERSATION_ON_LOST_RUNNER)
+            fallback_reason(true, Conversation::NotSent),
+            Some(CONVERSATION_NOT_SENT)
         );
     }
 

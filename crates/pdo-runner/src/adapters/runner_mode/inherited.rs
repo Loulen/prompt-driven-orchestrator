@@ -104,7 +104,7 @@ fn stop_inherited_sessions_without(
     let mut failed = false;
     for entry in entries.flatten() {
         let socket = entry.file_name().to_string_lossy().to_string();
-        if !socket.starts_with(SOCKET_PREFIX) {
+        if !socket.starts_with(SOCKET_PREFIX) || !may_have_server(&entry.path()) {
             continue;
         }
         // Without a UTF-8 locale (a service started without `LANG`), tmux
@@ -171,6 +171,25 @@ fn stop_inherited_sessions_without(
     (!failed).then_some(stopped)
 }
 
+/// Whether a server may listen on `socket`: a stale socket file refuses the
+/// connection at once, without the cost of a `tmux` per socket (a machine
+/// keeps thousands). Any other answer is left to tmux.
+fn may_have_server(socket: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::io::ErrorKind;
+        !matches!(
+            std::os::unix::net::UnixStream::connect(socket),
+            Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::NotFound)
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = socket;
+        true
+    }
+}
+
 /// Whether tmux's `error` says no server listens on the socket (a stale
 /// socket file, or none).
 fn no_server(error: &str) -> bool {
@@ -214,6 +233,19 @@ mod tests {
         assert!(!no_server(
             "need UTF-8 locale (LC_CTYPE) but have ANSI_X3.4-1968"
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stale_socket_has_no_server_a_live_one_may() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pdo-stale");
+        drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+        assert!(!may_have_server(&path), "a socket file nobody listens on");
+        assert!(!may_have_server(&dir.path().join("pdo-none")));
+        let live = dir.path().join("pdo-live");
+        let _listener = std::os::unix::net::UnixListener::bind(&live).unwrap();
+        assert!(may_have_server(&live));
     }
 
     #[test]

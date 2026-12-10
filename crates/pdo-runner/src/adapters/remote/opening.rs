@@ -90,9 +90,12 @@ impl RemoteRunner {
             state.probes.beat(Instant::now());
         }
         // What still runs there: the decision side reattaches or stops it.
-        // Only from a peer that negotiated it (revision 5).
+        // Only from a peer that negotiated it (revision 5). From revision 6,
+        // even empty: the decision side then tells it the Runs it entrusts
+        // (ADR-0136).
         if welcome.revision >= crate::domain::contract::SESSIONS_DECLARED_REVISION {
-            self.hand_declared(welcome.sessions);
+            let always = welcome.revision >= crate::domain::contract::ENTRUSTED_RUNS_REVISION;
+            self.hand_declared(welcome.sessions, always);
         }
         // What the Runner still holds unacknowledged comes again.
         self.notify(&link, RunnerRequest::ResendUnacknowledged);

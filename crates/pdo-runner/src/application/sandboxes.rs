@@ -56,6 +56,26 @@ pub fn mirror_transcripts_root(repo_root: &Path, run_id: &str) -> PathBuf {
     pdo_workspace::domain::worktree_layout::default_run_dir(repo_root, run_id).join("transcripts")
 }
 
+/// The files of the conversation `query` names (its paths the daemon's) in
+/// the mirror of the daemon's repository `daemon_root`, the transcript first,
+/// each with its path relative to its folder: none without a session id.
+pub fn mirrored_conversation(
+    query: &crate::domain::contract::ConversationQuery,
+    daemon_root: &Path,
+) -> Vec<(PathBuf, String)> {
+    let Some(session_id) = query.session_id.as_deref() else {
+        return Vec::new();
+    };
+    let mirror = mirror_transcripts_root(daemon_root, &query.run_id);
+    let stores = pdo_sandbox::adapters::staging::stores::HarnessStores::from_home(&mirror);
+    pdo_harness::adapters::transcripts::conversation_files(
+        &query.harness,
+        stores.root_for(&query.harness, &mirror),
+        &query.working_dir,
+        session_id,
+    )
+}
+
 /// Why a Run's container is not up, in two categories the decision side
 /// treats apart (ADR-0031 §7).
 #[derive(Debug)]

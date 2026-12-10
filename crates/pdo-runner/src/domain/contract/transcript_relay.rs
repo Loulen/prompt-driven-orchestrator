@@ -132,17 +132,7 @@ impl Cursor {
     /// What to send at this beat for a file of `len` bytes, at most `max`
     /// of them; `None` when nothing is new.
     pub fn next(&mut self, len: u64, identity: Option<FileIdentity>, max: u64) -> Option<Chunk> {
-        let replaced = self.identity.is_some() && identity.is_some() && identity != self.identity;
-        if identity.is_some() {
-            self.identity = identity;
-        }
-        if replaced || len < self.sent.max(self.confirmed) {
-            *self = Cursor {
-                restart: true,
-                identity: self.identity,
-                ..Cursor::default()
-            };
-        }
+        self.observe(len, identity);
         if self.sent > self.confirmed || self.restart_sent {
             self.waiting += 1;
             let patience = UNCONFIRMED_BEATS
@@ -155,6 +145,39 @@ impl Cursor {
                 self.unanswered += 1;
             }
         }
+        self.chunk(len, max)
+    }
+
+    /// [`Self::next`] out of the beats (CORE-532, a flush before a turn end
+    /// is relayed): no beat counts toward the patience of what is
+    /// unconfirmed.
+    pub fn next_now(
+        &mut self,
+        len: u64,
+        identity: Option<FileIdentity>,
+        max: u64,
+    ) -> Option<Chunk> {
+        self.observe(len, identity);
+        self.chunk(len, max)
+    }
+
+    /// The file is now `len` bytes, of `identity`: a replaced or shrunk one
+    /// is sent again from its start.
+    fn observe(&mut self, len: u64, identity: Option<FileIdentity>) {
+        let replaced = self.identity.is_some() && identity.is_some() && identity != self.identity;
+        if identity.is_some() {
+            self.identity = identity;
+        }
+        if replaced || len < self.sent.max(self.confirmed) {
+            *self = Cursor {
+                restart: true,
+                identity: self.identity,
+                ..Cursor::default()
+            };
+        }
+    }
+
+    fn chunk(&self, len: u64, max: u64) -> Option<Chunk> {
         // Nothing follows a restart before the daemon took it: appended to
         // the copy it replaces, it would be wrong.
         if self.restart_sent {
@@ -164,12 +187,11 @@ impl Cursor {
         if self.sent >= len && !restart {
             return None;
         }
-        let chunk = Chunk {
+        Some(Chunk {
             offset: self.sent,
             end: len.min(self.sent.saturating_add(max.max(1))),
             restart,
-        };
-        Some(chunk)
+        })
     }
 
     /// `chunk` went out on the link.
@@ -257,6 +279,25 @@ mod tests {
             accepted,
             restart,
         }
+    }
+
+    /// CORE-532: a flush out of the beats sends what is new and never
+    /// counts toward the patience of what is unconfirmed.
+    #[test]
+    fn a_send_out_of_the_beats_spends_no_patience() {
+        let mut cursor = Cursor::default();
+        let chunk = cursor.next_now(10, None, 100).unwrap();
+        assert_eq!((chunk.offset, chunk.end), (0, 10));
+        cursor.sent(chunk);
+        for _ in 0..(MAX_UNCONFIRMED_BEATS * 2) {
+            assert_eq!(cursor.next_now(10, None, 100), None);
+        }
+        let more = cursor.next_now(15, None, 100).unwrap();
+        assert_eq!((more.offset, more.end), (10, 15));
+        // The beats still resend what stays unconfirmed past their patience.
+        cursor.sent(more);
+        let resent = (0..=UNCONFIRMED_BEATS).find_map(|_| cursor.next(15, None, 100));
+        assert_eq!(resent.map(|c| c.offset), Some(0));
     }
 
     #[test]

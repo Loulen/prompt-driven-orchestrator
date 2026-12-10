@@ -23,8 +23,10 @@ use crate::Runs;
 /// native question), a refused completion or a harness's dialog keeps its
 /// question until a person answers. Only on a harness with a turn-end
 /// substrate, and only on a tail written **after** the wait was declared that
-/// its harness reads as a turn at work again: a tail older than the wait is the
-/// turn that ended, and an unreadable one says nothing.
+/// its harness reads as a turn at work again, or as background work still
+/// open (CORE-532: the turn end was read in a transcript copy a beat late,
+/// a Runner's mirror, before the launch of that work reached it): a tail older
+/// than the wait is the turn that ended, and an unreadable one says nothing.
 pub fn assess_turn_resume(
     probes: &impl NodeProbes,
     run_id: &str,
@@ -43,8 +45,9 @@ pub fn assess_turn_resume(
         .with_timezone(&chrono::Utc)
         .into();
     let tail = probes.transcript_tail()?;
-    let resumed =
-        tail.mtime > declared_at && pdo_harness::probes::turn_resumed(harness, &tail.text);
+    let resumed = tail.mtime > declared_at
+        && (pdo_harness::probes::turn_resumed(harness, &tail.text)
+            || pdo_harness::probes::background_work_open(harness, &tail.text));
     resumed.then(|| {
         informational_event(
             EventKind::NodeResumed,
@@ -173,6 +176,34 @@ mod tests {
             event.payload,
             Some(serde_json::json!({ "source": "agent_resumed" }))
         );
+    }
+
+    /// CORE-532: the wait was declared on a copy of the transcript a beat
+    /// late (a Runner's mirror); the copy caught up shows the background work
+    /// the agent launched before its turn end, still open.
+    #[test]
+    fn background_work_seen_open_after_the_wait_lifts_it() {
+        let launched = include_str!(
+            "../../../../pdo-harness/tests/fixtures/background_work/bash_launched.jsonl"
+        );
+        let completed = include_str!(
+            "../../../../pdo-harness/tests/fixtures/background_work/bash_completed.jsonl"
+        );
+        let open = format!("{launched}{TURN_ENDED}");
+        let (probes, wait) = tail(&open, Duration::from_secs(2));
+        let event = assess(&probes, &wait, CLAUDE).expect("lifted");
+        assert_eq!(
+            event.payload,
+            Some(serde_json::json!({ "source": "agent_resumed" }))
+        );
+        // Written before the wait: the turn end read it already.
+        let (probes, mut wait) = tail(&open, Duration::from_secs(2));
+        wait.since = chrono::Utc::now().to_rfc3339();
+        assert!(assess(&probes, &wait, CLAUDE).is_none());
+        // The work ended and the agent handed back: the wait stands.
+        let closed = format!("{launched}{completed}{TURN_ENDED}");
+        let (probes, wait) = tail(&closed, Duration::from_secs(2));
+        assert!(assess(&probes, &wait, CLAUDE).is_none());
     }
 
     #[test]

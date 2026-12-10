@@ -23,6 +23,56 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   process group of their own, stopped on a panic too, or at the next test when a test was
   killed outright. The socket of a test Runner's tmux server goes with it, even when that server
   exited on its own just before the test ended.
+- Fix: `node recover` (and Retry, Restart, a relaunch the Runner provider asks) after the loss of
+  a provided Runner looks for the node's conversation first, in the daemon's transcript mirror,
+  before the Run is assigned again. The node resumes that conversation and its Point de reprise on
+  whichever Runner the Run moves to, the embedded Runner included; it no longer restarts saying
+  "the session died before its agent wrote one" when a conversation exists elsewhere. Without a
+  conversation in the mirror, it restarts with the reason "conversation absent from the daemon".
+- Fix: "Relaunch" on a node whose Runner was lost (banner, node bar, canvas, Ctrl+K) is always its
+  recover. Without a conversation in the mirror it restarts the same iteration from its Point de
+  reprise instead of starting the next one, resets no downstream node, and a toast says why (its
+  cause, the whole reason in its tooltip). `pdo run events` shows the mechanism and the reason of
+  a recover, an Affectation to the embedded Runner, and the loss of a Runner ("<Runner> lost:
+  <why>") or its return ("<Runner> back") instead of repeating its clone; the restart a
+  recover falls back to names who relaunched.
+- Fix: the new Affectation of a relaunch is asked as the Run's creator (`AssignmentRequest.actor`),
+  as a Reprise is, never without an actor: the Run keeps its creator's credentials on its new
+  Runner. A provider reads `relaunch_of` to prefer the Runner the Run was on.
+- A Run no longer leaves processes running behind it. When a Run ends, its Runner stops its node
+  sessions and every process whose working directory is in its workspace (a server or watcher an
+  agent started detached), its Pipeline Manager aside; when it is archived, everything, then the
+  workspace goes. `SIGTERM`, then `SIGKILL` ten seconds later. The embedded Runner does it on the
+  daemon's machine; a provided Runner does it itself, told at each opening of its link and at each
+  end or archive the Runs it is still entrusted (runner contract revision 6, `EntrustedRuns`), so
+  what it missed while it was down, or what a previous process of it left, goes too. Update `pdo
+  runner` with the daemon: an older one is never told and keeps what it kept. A `pdo runner` that
+  stops ends every session and process left in its workspaces. The `Tmux` port gains
+  `pane_pids` and `server_pid` (default: none).
+- On a provided Runner, a node whose agent ended its turn on a background task still running (a
+  command, a monitor, a background subagent) no longer shows "Awaiting you": the Runner relays
+  the transcript before the turn end, so the daemon sees that work open. A wait declared anyway
+  on a late transcript lifts at the next sweep once the transcript shows the work open. Update
+  `pdo runner` with the daemon: with an older one, the wait waits for that sweep, and a set-aside
+  asked in the meantime may not see the work yet.
+- A Run whose waiting node still has background work open is no longer set aside (`POST
+  /runs/{id}/set-aside`, `Host::set_aside_run`): the refusal is `node_working`, its reason says
+  "background work still open". A delay waits for that work like for a node at work, then
+  refuses with `turn_not_ended` (its reason now ends "still at the end of the delay"). Its
+  session and its work are left running. At a Drain's deadline, such a node is cut.
+- The session cap bounds the daemon's machine only: the nodes of a Run assigned to a provided
+  Runner no longer count against it, nor wait for it. Node sessions of the embedded Runner and
+  hosted sessions still count, and the status bar gauge shows that count. An instance whose Runs
+  ran on provided Runners now starts more embedded nodes at the same cap.
+- Fix: a node `waiting` for a session slot refuses an agent's completion. A Restart throttled at
+  the cap left its iteration `running`, and a late `pdo complete` of the session it replaced was
+  accepted. `pdo complete`, the turn-end auto-completion and a completion relayed by a Runner are
+  now refused with `node_waiting` (exit 4, nothing recorded), and so are its `pdo fail` and
+  `pdo skip` (exit 4 too, with the same guided text). A person (Approve, now offered on a
+  `waiting` node) or the Pipeline Manager still marks the node done, even one that never started:
+  nothing is delivered for it, and its declared outputs must be there. The node panel reads such a
+  node `Waiting` (no longer `Running` with a ticking duration), attaches no terminal to it, and a
+  keystroke on it no longer records a take-over.
 
 ## 2.129.0
 

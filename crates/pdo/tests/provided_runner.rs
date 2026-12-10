@@ -285,6 +285,24 @@ pub(crate) async fn runner_worktree(daemon: &TestDaemon, run_id: &str) -> PathBu
         .join("worktree")
 }
 
+/// Until node `node` has started (`running`, or already `awaiting_user`),
+/// within a minute: the start of a provided Runner (this test binary run
+/// again, slow to load on a busy machine) and the clone come first. A test
+/// that measures what happens « within seconds » of the start counts from
+/// here, not from the Run's creation.
+pub(crate) async fn wait_started(daemon: &TestDaemon, run_id: &str, node: &str) -> Value {
+    wait_for(
+        daemon,
+        run_id,
+        &format!("{node} started"),
+        Duration::from_secs(60),
+        |r| {
+            r["nodes"][node]["status"] == "running" || r["nodes"][node]["status"] == "awaiting_user"
+        },
+    )
+    .await
+}
+
 /// Until node `node` is `status`.
 pub(crate) async fn wait_node(
     daemon: &TestDaemon,
@@ -448,13 +466,8 @@ async fn a_runner_lost_mid_node_interrupts_it_and_its_relaunch_restarts_from_the
     let body: Value = resp.json().await.unwrap_or(Value::Null);
     assert!(status.is_success(), "{status}: {body}");
     assert_eq!(body["mechanism"], "restart_with_artifacts", "{body}");
-    // Its conversation stayed on the lost Runner: said, never resumed.
-    assert!(
-        body["reason"]
-            .as_str()
-            .is_some_and(|r| r.starts_with("the conversation stayed on the Runner that was lost")),
-        "{body}"
-    );
+    // A script has no conversation to resume: none is said missing.
+    assert!(body.get("reason").is_none(), "{body}");
 
     let run = wait_for(
         &f.daemon,

@@ -37,6 +37,20 @@ pub async fn retry_preview(state: &Runs, run_id: String, node_id: String) -> Res
         return refusal;
     }
 
+    // The Relaunch of a node whose Runner was lost is its recover: it
+    // invalidates nothing (CORE-528).
+    if crate::application::commands::retry_is_recover(state, &events, &run_state, &node_id) {
+        return (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "downstream": [],
+                "affected_count": 0,
+                "with_artifacts": [],
+            })),
+        )
+            .into_response();
+    }
+
     let repo_root = effective_repo_root(state, &run_state);
     let pipeline_path = {
         let run_scoped =

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { Actor } from "../../shared/generated/Actor";
 import type { DraftNotice } from "../../shared/generated/DraftNotice";
-import { assistantOwner, fieldsLabel, myActor } from "./draftNotice";
+import type { DraftNoticeEntry } from "../store/editState";
+import { assistantOwner, fieldsLabel, myActor, withNotice, writerName } from "./draftNotice";
 
 describe("draftNotice", () => {
   it("names a few fields and counts the others", () => {
@@ -20,6 +22,36 @@ describe("draftNotice", () => {
     expect(assistantOwner(notice, { kind: "identified", namespace: "t", id: "alice" })).toBe("Your");
     expect(assistantOwner(notice, { kind: "local_operator" })).toBe("Alice Martin's");
     expect(assistantOwner({ ...notice, display: null }, null)).toBe("alice (t)'s");
+  });
+
+  it("says who wrote from the command line", () => {
+    const alice: Actor = { kind: "identified", namespace: "t", id: "alice" };
+    const notice: DraftNotice = { kind: "command_line", actor: alice, display: null, fields: [] };
+    expect(writerName(notice, alice)).toBe("You");
+    expect(writerName(notice, null)).toBe("alice (t)");
+  });
+
+  it("keeps a run of writes from one hand on one line, its fields added", () => {
+    const alice: Actor = { kind: "identified", namespace: "t", id: "alice" };
+    const bob: Actor = { kind: "identified", namespace: "t", id: "bob" };
+    type Kind = "command_line" | "assistant";
+    const write = (id: number, actor: Actor, fields: string[], kind: Kind = "command_line"): DraftNoticeEntry => ({
+      id,
+      notice: { kind, actor, display: null, fields },
+    });
+    const file = (id: number): DraftNoticeEntry => ({
+      id,
+      notice: { kind: "external_edit", file: "f.yaml", version: { number: id, title: "" }, fields: [] },
+    });
+    let notices = withNotice([], write(1, alice, ["name of a"]));
+    notices = withNotice(notices, write(2, bob, ["name of b"]));
+    notices = withNotice(notices, write(3, alice, ["name of a", "prompt of a"]));
+    expect(notices.map((e) => e.id)).toEqual([2, 3]);
+    expect(notices[1].notice.fields).toEqual(["name of a", "prompt of a"]);
+    // A library assistant's save is another line; each file written outside too.
+    notices = withNotice(notices, write(4, alice, [], "assistant"));
+    notices = withNotice(withNotice(notices, file(5)), file(6));
+    expect(notices.map((e) => e.id)).toEqual([2, 3, 4, 5, 6]);
   });
 
   it("finds the Actor of this tab's connection", () => {

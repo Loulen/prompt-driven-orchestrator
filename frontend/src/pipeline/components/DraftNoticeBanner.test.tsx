@@ -44,8 +44,31 @@ describe("DraftNoticeBanner", () => {
     render(
       <DraftNoticeBanner notices={[assistant]} me={{ kind: "local_operator" }} onSeeVersion={vi.fn()} onDismiss={vi.fn()} />,
     );
-    expect(screen.getByTestId("draft-notice")).toHaveTextContent("Your assistant · name of fixer");
+    expect(screen.getByTestId("draft-notice")).toHaveTextContent("Your library assistant · name of fixer");
     expect(screen.queryByTestId("draft-notice-see-version")).toBeNull();
+  });
+});
+
+describe("a write from the command line", () => {
+  const written: DraftNoticeEntry = {
+    id: 3,
+    notice: {
+      kind: "command_line",
+      actor: { kind: "identified", namespace: "t", id: "alice" },
+      display: { name: "Alice Martin", avatar_url: null },
+      fields: ["name of reviewer"],
+    },
+  };
+
+  it("says who wrote it, « You » for this tab's Actor, and no assistant", () => {
+    const alice = { kind: "identified", namespace: "t", id: "alice" } as const;
+    const { rerender } = render(
+      <DraftNoticeBanner notices={[written]} me={{ kind: "local_operator" }} onSeeVersion={vi.fn()} onDismiss={vi.fn()} />,
+    );
+    expect(screen.getByTestId("draft-notice")).toHaveTextContent("Alice Martin wrote from the command line · name of reviewer");
+    rerender(<DraftNoticeBanner notices={[written]} me={alice} onSeeVersion={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.getByTestId("draft-notice")).toHaveTextContent("You wrote from the command line · name of reviewer");
+    expect(screen.getByTestId("draft-notice")).not.toHaveTextContent("assistant");
   });
 });
 

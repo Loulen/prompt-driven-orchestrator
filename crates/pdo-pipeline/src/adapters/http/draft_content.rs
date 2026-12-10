@@ -41,8 +41,8 @@ pub(super) async fn read(
     }
 }
 
-/// `{ok, id, fields}`: the fields the write changed, empty when the draft
-/// held all of it already.
+/// `{ok, id, fields, diagnostics}`: the fields the write changed, empty when
+/// the draft held all of it already, and the warnings of the YAML written.
 pub(super) async fn write(
     State(pipelines): State<Arc<Pipelines>>,
     Extension(actor): Extension<Actor>,
@@ -53,10 +53,11 @@ pub(super) async fn write(
         .write_draft(&actor, &pipeline_id, &req.yaml, &req.prompts)
         .await
     {
-        Ok(fields) => Json(serde_json::json!({
+        Ok(written) => Json(serde_json::json!({
             "ok": true,
             "id": pipeline_id,
-            "fields": fields,
+            "fields": written.fields,
+            "diagnostics": written.diagnostics,
         }))
         .into_response(),
         Err(e) => refusal(e),
@@ -66,6 +67,7 @@ pub(super) async fn write(
 fn refusal(e: PipelineError) -> Response {
     match e {
         PipelineError::Invalid(e) => structured_parse_error("invalid YAML", &e),
+        PipelineError::BadRequest(e) => error(StatusCode::BAD_REQUEST, e),
         PipelineError::NoDraft => {
             let message = "the pipeline's file does not parse, so it has no draft: \
                            save a version that parses with `pdo pipeline save`"

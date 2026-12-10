@@ -47,9 +47,16 @@ async fn the_cli_reads_and_writes_the_shared_draft_live_without_a_version() {
     let text = shown.ok();
     assert!(text.contains("name: Drafted"), "{text}");
     assert!(
-        text.contains("==> prompt worker <==\nDo the work.\n"),
+        text.contains("# ==> prompt worker <==\n# Do the work.\n"),
         "{text}"
     );
+    // In the shape of the file: its keys in order, nothing unset stated.
+    assert!(text.starts_with("name: solo\n"), "{text}");
+    assert!(!text.contains("null") && !text.contains("[]"), "{text}");
+    // As it is, it saves back: nothing to change.
+    let shown_file = write(files.path(), "shown.yaml", text);
+    let back = pdo(&daemon, &["pipeline", "draft", "save", "solo", &shown_file]).await;
+    assert_eq!(back.ok(), "draft of solo unchanged\n");
     let read = pdo(&daemon, &["pipeline", "draft", "show", "solo", "--json"])
         .await
         .json();
@@ -85,7 +92,7 @@ async fn the_cli_reads_and_writes_the_shared_draft_live_without_a_version() {
     assert_eq!(worker(&canvas.doc.content())["name"], "Renamed");
     assert_eq!(canvas.doc.content().prompts["worker"], "Rename it.\n");
     let notice = canvas.text_of("notice").await;
-    assert_eq!(notice["notice"]["kind"], "assistant");
+    assert_eq!(notice["notice"]["kind"], "command_line");
     assert_eq!(notice["notice"]["actor"]["kind"], "local_operator");
 
     // No version, no file written.
@@ -121,6 +128,64 @@ async fn the_cli_reads_and_writes_the_shared_draft_live_without_a_version() {
     // Unknown pipeline: 4.
     let unknown = pdo(&daemon, &["pipeline", "draft", "show", "nope"]).await;
     assert_eq!(unknown.code, Some(4), "{}", unknown.stderr);
+}
+
+/// What `save` would let slip: a prompt for a node the YAML does not define
+/// is refused, the draft unchanged; an edge to such a node is written (the
+/// draft holds what a canvas could) and warned of.
+#[tokio::test]
+async fn a_save_refuses_a_prompt_for_no_node_and_warns_of_an_edge_to_none() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let yaml = flow::solo_pipeline_yaml("solo", false);
+    let file = write(files.path(), "solo.yaml", &yaml);
+    let prompt = write(files.path(), "ghost.md", "Haunt.\n");
+    let refused = pdo(
+        &daemon,
+        &[
+            "pipeline",
+            "draft",
+            "save",
+            "solo",
+            &file,
+            "--prompt",
+            &format!("ghost={prompt}"),
+        ],
+    )
+    .await;
+    assert_eq!(refused.code, Some(1), "{}", refused.stderr);
+    assert!(
+        refused.stderr.contains("no node ghost"),
+        "{}",
+        refused.stderr
+    );
+
+    let dangling = yaml.replace(
+        "edges:\n",
+        "edges:\n  - source: { node: worker, port: out }\n    target: { node: ghost, port: in }\n",
+    );
+    let file = write(files.path(), "dangling.yaml", &dangling);
+    let warned = pdo(&daemon, &["pipeline", "draft", "save", "solo", &file]).await;
+    assert!(
+        warned.ok().starts_with("draft of solo saved: "),
+        "{}",
+        warned.stdout
+    );
+    assert!(
+        warned.stderr.contains("warning: ") && warned.stderr.contains("ghost"),
+        "{}",
+        warned.stderr
+    );
+    let answered = pdo(
+        &daemon,
+        &["pipeline", "draft", "save", "solo", &file, "--json"],
+    )
+    .await
+    .json();
+    assert!(
+        answered["diagnostics"].to_string().contains("ghost"),
+        "{answered}"
+    );
 }
 
 /// Same rights as the editor: an Acteur who may not update the pipeline

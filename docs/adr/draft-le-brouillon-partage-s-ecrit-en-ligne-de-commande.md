@@ -17,10 +17,17 @@ travaille sur un Pipeline hors de cette session (l'agent support, un nœud de Ru
 2. **Même mécanisme que l'assistant** : l'écriture entre dans le brouillon comme un participant
    signé de l'Acteur appelant, fusionnée au grain du champ depuis ce que cet Acteur a lu en
    dernier, en direct sur chaque canevas ; le participant quitte le brouillon une fois l'écriture
-   faite. Le canevas l'affiche comme « assistant » de l'Acteur.
+   faite. Le canevas le dit à ses participants comme une écriture en ligne de commande de
+   l'Acteur (« Alice a écrit en ligne de commande »), distincte de son assistant de bibliothèque ;
+   les écritures successives d'un même Acteur tiennent sur une seule ligne.
 3. **Jamais de version** : un YAML qui ne se lit pas est refusé avant tout changement ; un fichier
    qui ne se lit pas n'a pas de brouillon, l'écriture est refusée (409) et renvoie à
    `pdo pipeline save`. Un humain enregistre la version.
+4. **Ce qu'on écrit se relit** : `show` donne le YAML dans la forme du fichier (clés dans l'ordre
+   du fichier, champs non posés omis) et les prompts en commentaires, si bien que sa sortie se
+   réécrit telle quelle. Un prompt pour un nœud que le YAML ne définit pas est refusé ; les
+   avertissements du YAML (une arête vers un nœud absent…) sont rendus à l'appelant, le brouillon
+   gardant ce qu'un canevas pourrait tenir.
 
 ## Conséquences
 

@@ -27,6 +27,7 @@ use tracing::warn;
 pub use assistant::{AssistantDraft, AssistantSaved};
 use room::RoomState;
 pub use room::{DraftMessage, Room};
+pub use shared::DraftWritten;
 
 use super::editor_json::editor_json;
 use super::error::PipelineError;

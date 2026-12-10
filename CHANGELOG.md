@@ -19,8 +19,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - `pdo pipeline fill` fills starter pipeline templates without Python and without the daemon:
   `--list` prints the blanks (`{{name}}`) of each template, `--values <file.json> --out <dir>`
   writes them filled, a multi-line value indented as the line of its blank. A blank left without
-  a value, or a `{{` left after the fill, is refused (exit 1) and nothing is written; an unused
-  value is a warning. The beta kit of the starter pipelines uses it instead of its `fill.py`.
+  a value, or a `{{` left after the fill (named with its line), is refused (exit 1) and nothing
+  is written; an unused value is a warning, and `--list` warns of a `{{` that is no blank. The beta kit of the starter pipelines uses it instead of its `fill.py`.
 
 ## 2.127.0
 

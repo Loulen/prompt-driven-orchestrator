@@ -22,9 +22,23 @@ pub struct Template {
 pub enum Refusal {
     /// Blanks the values do not define, sorted.
     Missing(Vec<String>),
-    /// A `{{` is left after the fill (a value brought one, or a blank is
-    /// misspelt: `{{Name}}`, `{{ name }}`).
-    LeftOver,
+    /// `{{` left after the fill (a value brought one, or a blank is
+    /// misspelt: `{{Name}}`, `{{ name }}`), where each sits.
+    LeftOver(Vec<LeftOver>),
+}
+
+/// A `{{` the fill leaves: the template line it comes from (1-based) and the
+/// text from it, up to its `}}` when that closes nearby.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOver {
+    pub line: usize,
+    pub fragment: String,
+}
+
+impl std::fmt::Display for LeftOver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: `{}`", self.line, self.fragment)
+    }
 }
 
 /// A template refused, and why.
@@ -40,7 +54,15 @@ impl std::fmt::Display for TemplateRefusal {
             Refusal::Missing(blanks) => {
                 write!(f, "{}: no value for {}", self.template, blanks.join(", "))
             }
-            Refusal::LeftOver => write!(f, "{}: a `{{{{` is left after filling", self.template),
+            Refusal::LeftOver(left) => {
+                let at: Vec<String> = left.iter().map(ToString::to_string).collect();
+                write!(
+                    f,
+                    "{}: a `{{{{` is left after filling, {}",
+                    self.template,
+                    at.join(", ")
+                )
+            }
         }
     }
 }
@@ -108,14 +130,50 @@ pub fn fill(text: &str, values: &BTreeMap<String, String>) -> Result<String, Ref
     if !missing.is_empty() {
         return Err(Refusal::Missing(missing));
     }
-    let filled: String = text
+    let lines: Vec<String> = text
         .split_inclusive('\n')
         .map(|line| fill_line(line, values))
         .collect();
-    if filled.contains("{{") {
-        return Err(Refusal::LeftOver);
+    let left: Vec<LeftOver> = lines
+        .iter()
+        .enumerate()
+        .flat_map(|(index, line)| left_overs(index + 1, line))
+        .collect();
+    if !left.is_empty() {
+        return Err(Refusal::LeftOver(left));
     }
-    Ok(filled)
+    Ok(lines.concat())
+}
+
+/// Each `{{` of a text that is no blank (`{{Name}}`, `{{ name }}`): the fill
+/// would leave it, whatever the values.
+pub fn not_blanks(text: &str) -> Vec<LeftOver> {
+    let empty = blanks(text)
+        .into_iter()
+        .map(|n| (n, String::new()))
+        .collect();
+    text.split_inclusive('\n')
+        .enumerate()
+        .flat_map(|(index, line)| left_overs(index + 1, &fill_line(line, &empty)))
+        .collect()
+}
+
+/// The `{{` of a filled line, each with the text from it: up to its `}}`
+/// when that closes within 40 characters, its first 20 characters otherwise.
+fn left_overs(line: usize, filled: &str) -> Vec<LeftOver> {
+    let filled = filled.trim_end_matches(['\n', '\r']);
+    let mut found = Vec::new();
+    let mut rest = filled;
+    while let Some(start) = rest.find("{{") {
+        let from = &rest[start..];
+        let fragment: String = match from[2..].find("}}") {
+            Some(end) if from[..end + 4].chars().count() <= 40 => from[..end + 4].to_string(),
+            _ => from.chars().take(20).collect(),
+        };
+        rest = &from[fragment.len()..];
+        found.push(LeftOver { line, fragment });
+    }
+    found
 }
 
 /// A line with its blanks replaced; a value's continuation lines take the
@@ -230,13 +288,50 @@ mod tests {
         assert_eq!(refused, Err(Refusal::Missing(vec!["a".into(), "c".into()])));
     }
 
+    fn left(line: usize, fragment: &str) -> LeftOver {
+        LeftOver {
+            line,
+            fragment: fragment.into(),
+        }
+    }
+
     #[test]
-    fn a_double_brace_left_after_the_fill_is_refused() {
-        assert_eq!(fill("{{Name}}", &values(&[])), Err(Refusal::LeftOver));
+    fn a_double_brace_left_after_the_fill_is_refused_where_it_sits() {
         assert_eq!(
-            fill("{{a}}", &values(&[("a", "{{b}}")])),
-            Err(Refusal::LeftOver)
+            fill("ok\n{{Name}}\n", &values(&[])),
+            Err(Refusal::LeftOver(vec![left(2, "{{Name}}")]))
         );
+        assert_eq!(
+            fill("x\ny\n  {{a}} and {{ b }}", &values(&[("a", "{{b}}")])),
+            Err(Refusal::LeftOver(vec![
+                left(3, "{{b}}"),
+                left(3, "{{ b }}")
+            ]))
+        );
+        let long = format!("{{{{ {} }}}}", "x".repeat(50));
+        assert_eq!(
+            fill(&long, &values(&[])),
+            Err(Refusal::LeftOver(vec![left(1, &long[..20])]))
+        );
+    }
+
+    #[test]
+    fn a_left_over_refusal_names_the_template_line_and_fragment() {
+        let refused = fill_all(&[template("t.yaml", "a\n{{ Bad }}")], &values(&[])).unwrap_err();
+        assert_eq!(
+            refused[0].to_string(),
+            "t.yaml: a `{{` is left after filling, line 2: `{{ Bad }}`"
+        );
+    }
+
+    #[test]
+    fn the_double_braces_that_are_no_blank_are_named() {
+        let text = "{{a}}\n{{{b}}}\n\n x {{ Bad }} {{Name}}\n";
+        assert_eq!(
+            not_blanks(text),
+            [left(4, "{{ Bad }}"), left(4, "{{Name}}")]
+        );
+        assert!(not_blanks("{{a}} {{b}}").is_empty());
     }
 
     #[test]

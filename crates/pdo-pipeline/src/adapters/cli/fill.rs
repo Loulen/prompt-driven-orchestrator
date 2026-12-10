@@ -10,21 +10,41 @@ use anyhow::{bail, Context, Result};
 use pdo_platform::adapters::cli::daemon::{print_json, read_json_file, read_text};
 use serde_json::{json, Value};
 
-use crate::domain::template_fill::{blanks, fill_all, Template};
+use crate::domain::template_fill::{blanks, fill_all, not_blanks, Template};
 
-/// `--list`: each template's blanks, one line per template.
+/// `--list`: each template's blanks, one line per template; a `{{` that is
+/// no blank, which the fill would refuse, is a warning naming its line.
 pub(super) fn list(paths: &[String], json: bool) -> Result<()> {
     let templates = read_templates(paths)?;
     if json {
         let listed: Vec<Value> = templates
             .iter()
             .zip(paths)
-            .map(|(t, path)| json!({ "template": t.name, "path": path, "blanks": blanks(&t.text) }))
+            .map(|(t, path)| {
+                let not_blanks: Vec<Value> = not_blanks(&t.text)
+                    .into_iter()
+                    .map(|left| json!({ "line": left.line, "fragment": left.fragment }))
+                    .collect();
+                json!({
+                    "template": t.name,
+                    "path": path,
+                    "blanks": blanks(&t.text),
+                    "not_blanks": not_blanks,
+                })
+            })
             .collect();
         print_json(&Value::Array(listed));
     } else {
         for template in &templates {
             println!("{}: {}", template.name, blanks(&template.text).join(", "));
+        }
+        for template in &templates {
+            for left in not_blanks(&template.text) {
+                eprintln!(
+                    "warning: {}: {left} is no blank, the fill will refuse it",
+                    template.name
+                );
+            }
         }
     }
     Ok(())
@@ -213,6 +233,7 @@ mod tests {
         for entry in entries {
             let path = entry.unwrap().path();
             let text = std::fs::read_to_string(&path).unwrap();
+            assert!(not_blanks(&text).is_empty(), "{}", path.display());
             let sample: BTreeMap<String, String> = blanks(&text)
                 .into_iter()
                 .map(|n| (n.clone(), format!("sample {n}\nsecond line of {n}")))

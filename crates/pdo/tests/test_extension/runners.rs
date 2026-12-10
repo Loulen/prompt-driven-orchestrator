@@ -508,7 +508,11 @@ impl Runners {
             stop_tmux_servers_under(&setup.root);
             reaper::kill_under(&setup.root);
         }
-        let sockets = self.sockets.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let sockets = self
+            .sockets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         remove_sockets_once_dead(&sockets);
     }
 

@@ -183,7 +183,12 @@ pub fn listening_ports(pid: u32) -> Vec<u16> {
         .filter_map(|fd| std::fs::read_link(fd.path()).ok())
         .filter_map(|target| {
             let target = target.to_string_lossy().into_owned();
-            Some(target.strip_prefix("socket:[")?.strip_suffix(']')?.to_string())
+            Some(
+                target
+                    .strip_prefix("socket:[")?
+                    .strip_suffix(']')?
+                    .to_string(),
+            )
         })
         .collect();
     let mut ports: Vec<u16> = ["tcp", "tcp6"]
@@ -198,9 +203,14 @@ pub fn listening_ports(pid: u32) -> Vec<u16> {
                     // `0A`: listening.
                     let fields: Vec<&str> = line.split_whitespace().collect();
                     let listens = fields.get(3) == Some(&"0A");
-                    let ours = fields.get(9).is_some_and(|inode| inodes.iter().any(|i| i == inode));
+                    let ours = fields
+                        .get(9)
+                        .is_some_and(|inode| inodes.iter().any(|i| i == inode));
+                    if !(listens && ours) {
+                        return None;
+                    }
                     let port = fields.get(1)?.rsplit_once(':')?.1;
-                    (listens && ours).then(|| u16::from_str_radix(port, 16).ok())?
+                    u16::from_str_radix(port, 16).ok()
                 })
                 .collect::<Vec<_>>()
         })

@@ -53,6 +53,19 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   "background work still open". A delay waits for that work like for a node at work, then
   refuses with `turn_not_ended` (its reason now ends "still at the end of the delay"). Its
   session and its work are left running. At a Drain's deadline, such a node is cut.
+- The session cap bounds the daemon's machine only: the nodes of a Run assigned to a provided
+  Runner no longer count against it, nor wait for it. Node sessions of the embedded Runner and
+  hosted sessions still count, and the status bar gauge shows that count. An instance whose Runs
+  ran on provided Runners now starts more embedded nodes at the same cap.
+- Fix: a node `waiting` for a session slot refuses an agent's completion. A Restart throttled at
+  the cap left its iteration `running`, and a late `pdo complete` of the session it replaced was
+  accepted. `pdo complete`, the turn-end auto-completion and a completion relayed by a Runner are
+  now refused with `node_waiting` (exit 4, nothing recorded), and so are its `pdo fail` and
+  `pdo skip` (exit 4 too, with the same guided text). A person (Approve, now offered on a
+  `waiting` node) or the Pipeline Manager still marks the node done, even one that never started:
+  nothing is delivered for it, and its declared outputs must be there. The node panel reads such a
+  node `Waiting` (no longer `Running` with a ticking duration), attaches no terminal to it, and a
+  keystroke on it no longer records a take-over.
 
 ## 2.129.0
 

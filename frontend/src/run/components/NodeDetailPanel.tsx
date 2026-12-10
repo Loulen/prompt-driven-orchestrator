@@ -24,7 +24,7 @@ import { useConfirmedGestures } from "../store/useConfirmedGestures";
 import ApproveButton from "./nodeDetail/ApproveButton";
 import { approveShown } from "../model/approve";
 import { useShowApprove } from "./nodeDetail/useShowApprove";
-import { isMarkCompletable, nodeSessionEnded } from "../model/nodeStatus";
+import { isMarkCompletable, iterationStatusOnShow, nodeSessionEnded, terminalShown } from "../model/nodeStatus";
 import { nodeShowsSetAside } from "../model/setAside";
 import type { ModalState, NodeDetailPanelProps as Props, TerminalView } from "./nodeDetail/types";
 import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
@@ -160,14 +160,13 @@ function NodeDetailPanelOfRun({
 
   const sessionName = `pdo-${runId}-${node.node_id}-iter-${selectedIter}`;
   const hasMultipleIters = (node.iterations?.length ?? 0) > 1;
-  const showTerminal = node.status !== "pending";
+  const showTerminal = terminalShown(node, selectedIter);
 
   // The status of the iteration **on screen**, not the node's rollup (#617). They
   // agree on the latest iteration; they part when the IterSelector sits on an older
   // one, whose session was reaped long ago even though the node is running again.
   // The terminal reads this to decide whether to attach or to read the frozen pane.
-  const selectedIterStatus =
-    node.iterations?.find((i) => i.iter === selectedIter)?.status ?? node.status;
+  const selectedIterStatus = iterationStatusOnShow(node, selectedIter);
   const selectedIteration = node.iterations?.find((i) => i.iter === selectedIter);
   const completionReleased = selectedIteration?.completion_released === true;
   // The latest iteration awaits whenever the node rollup says so and carries

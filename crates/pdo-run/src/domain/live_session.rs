@@ -34,10 +34,55 @@ pub fn wait_facts(run: &RunState, node_id: &str) -> WaitFacts {
                 .iter()
                 .map(|a| IterationFacts {
                     iter: a.iter,
-                    holds_session: a.status.holds_session(),
+                    // A node `waiting` for a session slot holds none, though a
+                    // Restart throttled at the Cap leaves its row `running`
+                    // (CORE-527): nobody takes the hand on it.
+                    holds_session: node.status != NodeStatus::Waiting && a.status.holds_session(),
                     interactive: a.interactive,
                 })
                 .collect(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::event::{Event, EventKind};
+
+    fn ev(kind: EventKind, node_id: Option<&str>) -> Event {
+        Event {
+            id: None,
+            run_id: "run-1".into(),
+            ts: "2026-01-01T00:00:00.000Z".into(),
+            kind,
+            node_id: node_id.map(String::from),
+            iter: node_id.map(|_| 1),
+            payload: None,
+        }
+    }
+
+    fn holds(events: &[Event]) -> bool {
+        let run = crate::domain::projection::project(events).expect("projected");
+        let facts = wait_facts(&run, "worker");
+        facts.node.expect("started").iterations[0].holds_session
+    }
+
+    #[test]
+    fn a_running_iteration_holds_its_session() {
+        assert!(holds(&[
+            ev(EventKind::RunStarted, None),
+            ev(EventKind::NodeStarted, Some("worker")),
+        ]));
+    }
+
+    /// CORE-527: the row a throttled Restart leaves `running` holds nothing.
+    #[test]
+    fn a_waiting_node_holds_no_session_though_its_row_reads_running() {
+        assert!(!holds(&[
+            ev(EventKind::RunStarted, None),
+            ev(EventKind::NodeStarted, Some("worker")),
+            ev(EventKind::NodeWaiting, Some("worker")),
+        ]));
     }
 }

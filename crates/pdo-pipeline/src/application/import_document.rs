@@ -34,7 +34,22 @@ impl Pipelines {
         document: &str,
         sidecar: &[SidecarSkill],
     ) -> Result<ImportedDocument, PipelineError> {
-        self.authorize(actor, Operation::new(ResourceKind::Pipeline, Verb::Create))?;
+        self.import_document_in(actor, document, sidecar, &[]).await
+    }
+
+    /// [`Self::import_document`], its `pipeline` × `create` asked in the
+    /// Projets `projects`: the setup of the starter pipelines imports the
+    /// setup pipeline for the Projet its Run is launched in (CORE-521).
+    pub async fn import_document_in(
+        &self,
+        actor: &Actor,
+        document: &str,
+        sidecar: &[SidecarSkill],
+        projects: &[String],
+    ) -> Result<ImportedDocument, PipelineError> {
+        let operation = Operation::new(ResourceKind::Pipeline, Verb::Create)
+            .in_projects(projects.iter().cloned());
+        self.authorize(actor, operation)?;
         let interpreted = portable::interpret(document).map_err(PipelineError::BadRequest)?;
         self.import_interpreted(actor, interpreted, sidecar).await
     }

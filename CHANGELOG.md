@@ -16,6 +16,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- `pdo starter-pipelines setup <project> [--source-branch <branch>]` and its route `POST
+  /starter-pipelines/setup` start the "Set up starter pipelines" Run of a Project, on the branch
+  given (the Project's default otherwise), and print its id and link. Its single interactive node
+  has the `pdo-starter-pipelines` skill. The setup pipeline `setup-starter-pipelines` ships with
+  PDO and is imported, as a test pipeline, only when the registry has none: an edited one is kept
+  and used. The route asks `run` x `create`, and `pipeline` x `create` when it imports, in the
+  Project; a refusal is a `403 operation_refused` and creates nothing.
 - The skill bank's "PDO" folder holds a new built-in skill, `pdo-starter-pipelines`: how an agent
   builds a team's first pipelines from its repository, with the five starter pipeline templates
   (`simple-conversation`, `pr-review`, `simple-bugfix`, `implement-loop`, `grill-orchestrate`) as

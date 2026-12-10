@@ -97,6 +97,7 @@ pub mod settings;
 pub mod skip_node;
 pub mod stale;
 pub mod start_node;
+pub mod starter_setup;
 pub mod stop_node;
 pub mod supervision;
 pub mod transcript_search;

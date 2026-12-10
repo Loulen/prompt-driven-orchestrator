@@ -21,7 +21,7 @@ use pdo_platform::adapters::cli::{
     AuditArgs, BugReportAction, PageAction, ServiceAction, UpdateAction,
 };
 use pdo_review::adapters::cli::ReviewAction;
-use pdo_run::adapters::cli::{NodeAction, RunAction};
+use pdo_run::adapters::cli::{NodeAction, RunAction, StarterPipelinesAction};
 use pdo_session::adapters::cli::support::SupportAction;
 use pdo_session::adapters::cli::SessionAction;
 use pdo_settings::adapters::cli::SettingsAction;
@@ -304,6 +304,12 @@ pub enum Commands {
     BugReport {
         #[command(subcommand)]
         action: BugReportAction,
+    },
+    /// The starter pipelines: `setup` starts the Run d'initialisation of a
+    /// Project, whose agent fills them from its repository with you.
+    StarterPipelines {
+        #[command(subcommand)]
+        action: StarterPipelinesAction,
     },
     /// The Actor the daemon names you: the local operator, the agent of your
     /// node session, or the one your `PDO_TOKEN` establishes.

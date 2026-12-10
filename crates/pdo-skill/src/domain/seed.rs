@@ -86,6 +86,10 @@ pub const STARTER_TEMPLATES: &[(&str, &str)] = &[
 /// never seeded into the registry.
 pub const STARTER_SETUP_PIPELINE: &str = include_str!("seed/setup-starter-pipelines.yaml");
 
+/// The id the setup pipeline is imported under, the one the setup gesture
+/// looks for in the registry before importing it (CORE-521).
+pub const STARTER_SETUP_PIPELINE_ID: &str = "setup-starter-pipelines";
+
 /// The seeded skills every agent node receives without selecting them: the
 /// node's base preamble stays untouched, the skill is found by its description.
 pub const ALWAYS_DELIVERED: &[&str] = &[COMPONENTS_SKILL_ID];
@@ -175,6 +179,14 @@ pub enum SeedOutcome {
 mod tests {
     use super::*;
     use crate::domain::skill_md::validate_skill_md;
+
+    /// The import takes its id from the document's name: the id the setup
+    /// gesture looks for is that name (CORE-521).
+    #[test]
+    fn the_setup_pipeline_is_named_as_its_id() {
+        let name_line = format!("\n  name: {STARTER_SETUP_PIPELINE_ID}\n");
+        assert!(STARTER_SETUP_PIPELINE.contains(&name_line));
+    }
 
     #[test]
     fn both_seeded_skills_pass_the_gate_and_carry_their_guidance() {

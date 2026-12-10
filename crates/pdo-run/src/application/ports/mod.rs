@@ -7,14 +7,15 @@ use std::path::Path;
 use std::pin::Pin;
 
 use pdo_harness::agent_choice::{AgentChoice, ResolvedCombo};
-use pdo_kernel::authorization::Denied;
 use pdo_kernel::Actor;
 use pdo_skill::domain::delivery::SkippedSkill;
 use pdo_skill::domain::selection::{ActiveSkill, SkillRef};
 
 mod projects;
+mod source_pipelines;
 
 pub use projects::Projects;
+pub use source_pipelines::{ImportRefusal, OverwriteRefusal, SourcePipelines};
 
 use crate::domain::build_cache::PurgeReport;
 use crate::domain::event::Event;
@@ -332,43 +333,6 @@ pub trait DeclaredWaits: Send + Sync {
         node_id: &'a str,
         iter: i64,
     ) -> BoxFuture<'a, ()>;
-}
-
-/// The shared pipelines of the instance, as a Run's overwrite reaches them
-/// (the pipeline context's registry, ADR-0085): the run context never writes
-/// the shared pipeline's files itself.
-pub trait SourcePipelines: Send + Sync {
-    /// Whether the shared pipeline `id` still exists.
-    fn exists(&self, id: &str) -> bool;
-    /// The fingerprint of `id` as it is now (its YAML and its prompts); `None`
-    /// when it cannot be read.
-    fn fingerprint(&self, id: &str) -> Option<String>;
-    /// Replace `id` by `yaml` and `prompts`, the orphan prompts removed, and
-    /// announce `pipeline_changed`. Asks `pipeline` × `update` for `actor`.
-    fn overwrite<'a>(
-        &'a self,
-        actor: &'a Actor,
-        id: &'a str,
-        yaml: &'a str,
-        prompts: &'a HashMap<String, String>,
-    ) -> BoxFuture<'a, Result<(), OverwriteRefusal>>;
-    /// The last version of `id` (ADR-0088): the file a new Run reads, and
-    /// the version it retains. `None` when the registry does not hold `id`.
-    fn last_version<'a>(
-        &'a self,
-        id: &'a str,
-    ) -> BoxFuture<'a, Option<pdo_pipeline::domain::version::PipelineVersionRef>>;
-}
-
-/// Why the shared pipeline was not overwritten.
-#[derive(Debug, Clone)]
-pub enum OverwriteRefusal {
-    /// An extension refused `pipeline` × `update`.
-    Denied(Denied),
-    /// The shared pipeline no longer exists (renamed or deleted).
-    NotFound,
-    /// The snapshot does not parse, or the write failed, in those words.
-    Failed(String),
 }
 
 /// A Trigger that fires a pipeline, as the overwrite warning names it.

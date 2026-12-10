@@ -165,7 +165,7 @@ impl Runs {
     /// prechecks. A Projet without a repository is refused, named. Called
     /// once the creation is allowed in the Projet, so a refusal names it to
     /// who may create there only; a Run from a node session takes none.
-    pub(super) async fn apply_launch_defaults(
+    pub(crate) async fn apply_launch_defaults(
         &self,
         req: &mut CreateRunRequest,
         from_session: bool,

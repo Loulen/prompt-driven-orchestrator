@@ -4,7 +4,8 @@
 //! Agent (`Actor::Agent`). `pdo run create` creates a Run (a child of the
 //! node's Run when called from a session, ADR-0064), `pdo run status` reads one
 //! Run in a line, `pdo reap` reclaims the disk of old terminal Runs, `pdo disk`
-//! reads the Santé du disque. The
+//! reads the Santé du disque, `pdo starter-pipelines setup` starts the Run
+//! d'initialisation. The
 //! operator's gestures on a Run (`pdo run cancel|retry|reopen|archive|…`,
 //! [`RunGesture`]) and on a node (`pdo node`, [`NodeAction`]) are thin clients
 //! of the shared one (`pdo_platform::adapters::cli::daemon`).
@@ -26,6 +27,7 @@ mod run_read;
 mod run_render;
 mod run_repos;
 mod run_status;
+mod starter_pipelines;
 mod upload;
 mod wait;
 
@@ -43,6 +45,7 @@ pub use run_gesture::{run_run_gesture, RunGesture};
 pub use run_list::run_run_list;
 pub use run_read::{run_run_read, RunRead};
 pub use run_status::{run_run_status, RunStatusLine, EXIT_RUN_NOT_FOUND};
+pub use starter_pipelines::{run_starter_pipelines, StarterPipelinesAction};
 pub use wait::{
     hook_banner_from_stdin, run_run_wait, run_wait_user, run_wait_user_lift,
     run_wait_user_turn_ended, EXIT_WAIT_TIMEOUT,

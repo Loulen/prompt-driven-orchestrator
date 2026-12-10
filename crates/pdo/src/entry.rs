@@ -19,8 +19,8 @@ use pdo_review::adapters::cli::run_review;
 use pdo_run::adapters::cli::{
     hook_banner_from_stdin, refused_in_hosted_session, run_complete, run_create_exit, run_disk,
     run_fail, run_node, run_reap, run_run_create, run_run_gesture, run_run_list, run_run_read,
-    run_run_status, run_run_wait, run_skip, run_wait_user, run_wait_user_lift,
-    run_wait_user_turn_ended, RunAction,
+    run_run_status, run_run_wait, run_skip, run_starter_pipelines, run_wait_user,
+    run_wait_user_lift, run_wait_user_turn_ended, RunAction,
 };
 
 use pdo_session::adapters::cli::run_session;
@@ -216,6 +216,7 @@ where
         Commands::Audit(args) => exit_code(run_audit(args)),
         // `bug-report send` shares the `4` of `run status`: no such destination.
         Commands::BugReport { action } => exit_code(run_bug_report(action)),
+        Commands::StarterPipelines { action } => exit_code(run_starter_pipelines(action)),
         Commands::Whoami { json } => exit_code(run_whoami(json)),
     }
 }

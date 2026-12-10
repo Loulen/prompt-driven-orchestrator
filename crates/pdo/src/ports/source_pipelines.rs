@@ -8,7 +8,7 @@ use pdo_kernel::Actor;
 use pdo_pipeline::application::PipelineError;
 use pdo_pipeline::domain::version::PipelineVersionRef;
 use pdo_pipeline::Pipelines;
-use pdo_run::application::ports::{BoxFuture, OverwriteRefusal, SourcePipelines};
+use pdo_run::application::ports::{BoxFuture, ImportRefusal, OverwriteRefusal, SourcePipelines};
 
 use super::Late;
 
@@ -21,6 +21,14 @@ impl SourcePipelines for RegistryPipelines {
             .get()
             .map(|pipelines| pipelines.fingerprint(id).is_some())
             .unwrap_or(false)
+    }
+
+    fn named(&self, name: &str) -> Option<String> {
+        let pipelines = self.0.get().ok()?.list().ok()?;
+        pipelines
+            .into_iter()
+            .find(|pipeline| pipeline.name == name)
+            .map(|pipeline| pipeline.id)
     }
 
     fn fingerprint(&self, id: &str) -> Option<String> {
@@ -53,5 +61,30 @@ impl SourcePipelines for RegistryPipelines {
 
     fn last_version<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<PipelineVersionRef>> {
         Box::pin(async move { self.0.get().ok()?.last_version(id).await })
+    }
+
+    fn import<'a>(
+        &'a self,
+        actor: &'a Actor,
+        document: &'a str,
+        projects: &'a [String],
+    ) -> BoxFuture<'a, Result<String, ImportRefusal>> {
+        Box::pin(async move {
+            let pipelines = self.0.get().map_err(ImportRefusal::Failed)?;
+            let imported = pipelines
+                .import_document_in(actor, document, &[], projects)
+                .await
+                .map_err(|error| match error {
+                    PipelineError::Denied(denied) => ImportRefusal::Denied(denied),
+                    PipelineError::Storage(e) | PipelineError::BadRequest(e) => {
+                        ImportRefusal::Failed(e)
+                    }
+                    other => ImportRefusal::Failed(format!("{other:?}")),
+                })?;
+            // Born a test pipeline, stamped by the extensions, as `POST
+            // /pipelines/import` settles it.
+            pipelines.settle_created(actor, &imported.id).await;
+            Ok(imported.id)
+        })
     }
 }

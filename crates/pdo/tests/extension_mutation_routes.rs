@@ -288,6 +288,13 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
             "/runs".into(),
             Some(json!({ "pipeline": "fixture-pipe", "input": "go", "target_repo": repo })),
         ),
+        // CORE-521: the Run d'initialisation, asked before its import.
+        call(
+            "POST",
+            "/starter-pipelines/setup",
+            "/starter-pipelines/setup".into(),
+            Some(json!({ "project_id": project })),
+        ),
         call("DELETE", "/runs/{run_id}", format!("/runs/{RUN}"), None),
         call(
             "PATCH",

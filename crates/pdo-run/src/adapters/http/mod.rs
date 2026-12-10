@@ -4,9 +4,9 @@
 //! `/ws` stream, the node routes (the agent's `done` / `fail` / `skip`, the
 //! canvas buttons, what a node reads), the Pipeline Manager's
 //! `/runs/{id}/commands`, the Presences on the Runs, the liveness sweep's
-//! heartbeat and the Santé du disque. The legacy router
-//! merges [`router`] while it still assembles the daemon, behind the
-//! `identify` middleware of the composition root.
+//! heartbeat, the Santé du disque and the setup of the starter pipelines.
+//! The legacy router merges [`router`] while it still assembles the daemon,
+//! behind the `identify` middleware of the composition root.
 //!
 //! ROUTER TRAP: a NEW top-level path prefix also needs its entry in the vite dev
 //! proxy whitelist (`frontend/vite.config.ts`).
@@ -20,6 +20,7 @@ mod run_detail;
 pub mod runs;
 mod set_aside;
 mod stale;
+mod starter_setup;
 pub mod verdicts;
 mod ws;
 mod ws_visibility;
@@ -142,5 +143,8 @@ pub fn router(runs: Arc<Runs>) -> Router {
         // The Santé du disque (read-only): statvfs per request, the footprints
         // of the last background measurement.
         .route("/disk/health", get(disk::health))
+        // CORE-521: the Run d'initialisation, its setup pipeline imported
+        // when the registry has none.
+        .route("/starter-pipelines/setup", post(starter_setup::setup))
         .with_state(runs)
 }

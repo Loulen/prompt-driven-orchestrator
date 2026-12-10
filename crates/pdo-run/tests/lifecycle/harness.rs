@@ -122,6 +122,9 @@ impl SourcePipelines for NoSourcePipelines {
     fn exists(&self, _id: &str) -> bool {
         false
     }
+    fn named(&self, _name: &str) -> Option<String> {
+        None
+    }
     fn fingerprint(&self, _id: &str) -> Option<String> {
         None
     }
@@ -142,6 +145,21 @@ impl SourcePipelines for NoSourcePipelines {
         Option<pdo_pipeline::domain::version::PipelineVersionRef>,
     > {
         Box::pin(async { None })
+    }
+    fn import<'a>(
+        &'a self,
+        _actor: &'a pdo_kernel::Actor,
+        _document: &'a str,
+        _projects: &'a [String],
+    ) -> pdo_run::application::ports::BoxFuture<
+        'a,
+        Result<String, pdo_run::application::ports::ImportRefusal>,
+    > {
+        Box::pin(async {
+            Err(pdo_run::application::ports::ImportRefusal::Failed(
+                "no registry".into(),
+            ))
+        })
     }
 }
 

@@ -660,6 +660,9 @@ impl SourcePipelines for Shared {
     fn exists(&self, id: &str) -> bool {
         self.0.lock().unwrap().contains_key(id)
     }
+    fn named(&self, _name: &str) -> Option<String> {
+        None
+    }
     fn fingerprint(&self, id: &str) -> Option<String> {
         let shared = self.0.lock().unwrap();
         let (yaml, prompts) = shared.get(id)?;
@@ -692,6 +695,24 @@ impl SourcePipelines for Shared {
                 title: "v1".into(),
             })
         })
+    }
+    fn import<'a>(
+        &'a self,
+        _actor: &'a Actor,
+        document: &'a str,
+        _projects: &'a [String],
+    ) -> BoxFuture<'a, Result<String, ImportRefusal>> {
+        let id = pdo_pipeline::domain::portable::interpret(document)
+            .map(|interpreted| interpreted.pipeline.name)
+            .map_err(ImportRefusal::Failed);
+        if let Ok(id) = &id {
+            let yaml = document.to_string();
+            self.0
+                .lock()
+                .unwrap()
+                .insert(id.clone(), (yaml, HashMap::new()));
+        }
+        Box::pin(async move { id })
     }
 }
 

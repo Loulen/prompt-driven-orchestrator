@@ -18,7 +18,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 - New seam: a Runner provider says why a Run waits for a place, `RunnerProvider::wait_reason`
   (`WaitReason { reason, remedy, link }`), `None` by default. `POST /runs` answers it as `waiting`
-  beside `queue_rank`, and `pdo run create` prints it under « waiting for a Runner »: the reason,
+  beside `queue_rank`, and `pdo run create` prints it under "waiting for a Runner": the reason,
   what to do so that the Run waits less, and the link where to do it.
 - New seam: an extension reads the instance's effective session cap, `Host::session_cap()`
   (`SessionCapRead`): the stored setting, else `PDO_SESSION_CAP`, else the default, the value the

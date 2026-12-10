@@ -252,6 +252,9 @@ struct Spawned {
     relinked: Arc<Mutex<Option<TcpStream>>>,
 }
 
+/// A Run `wait_reason` was asked about, and for whom.
+pub type WaitReader = (String, Option<Actor>);
+
 /// The provider's state, shared with the test.
 #[derive(Clone, Default)]
 pub struct Runners {
@@ -263,7 +266,7 @@ pub struct Runners {
     answer: Arc<Mutex<Answer>>,
     /// Why a waiting Run waits, and to whom it was said.
     wait_reason: Arc<Mutex<Option<WaitReason>>>,
-    wait_readers: Arc<Mutex<Vec<(String, Option<Actor>)>>>,
+    wait_readers: Arc<Mutex<Vec<WaitReader>>>,
     drains: Arc<Mutex<Vec<(RunnerId, RunnerDrain)>>>,
     drained: Arc<Mutex<Vec<(RunnerId, DrainReport)>>>,
     lifted: Arc<Mutex<Vec<RunnerId>>>,
@@ -288,7 +291,7 @@ impl Runners {
     }
 
     /// The Runs `wait_reason` was asked about, and for whom.
-    pub fn wait_readers(&self) -> Vec<(String, Option<Actor>)> {
+    pub fn wait_readers(&self) -> Vec<WaitReader> {
         self.wait_readers.lock().unwrap().clone()
     }
 

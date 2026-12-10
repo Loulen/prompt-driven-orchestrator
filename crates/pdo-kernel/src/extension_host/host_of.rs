@@ -323,25 +323,11 @@ impl Host for ExtensionHostOf {
     }
 
     fn public_url(&self) -> PublicUrlRead {
-        let urls = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.public_url.get().cloned());
-        match urls {
-            Some(urls) => urls.resolve(),
-            None => super::unplugged_public_url(),
-        }
+        self.read_public_url()
     }
 
     fn session_cap(&self) -> SessionCapRead {
-        let caps = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.session_cap.get().cloned());
-        match caps {
-            Some(caps) => caps.effective(),
-            None => Box::pin(std::future::ready(None)),
-        }
+        self.read_session_cap()
     }
 
     fn call_extension(

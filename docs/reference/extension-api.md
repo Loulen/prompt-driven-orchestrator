@@ -550,10 +550,10 @@ core's mechanisms (amendment #34):
   sessions of the daemon's machine that its admission applies: the stored setting (`session_cap`,
   Settings or `pdo settings set`), else `PDO_SESSION_CAP`, else the core's default. Read again at
   each call: a changed setting is answered at the next one, without a restart, so do not keep it.
-  Read-only: the settings API (`PUT /settings`) writes it. Await it from a route or a task; from
-  `run_cli`, drive it with `tokio::runtime::Handle::block_on`. `None` by default, with the
-  `NeutralHost`, and from a daemon that has not wired its settings yet. The core's test extension
-  answers it at `GET /ext/test/session-cap`.
+  Read-only: the settings API (`PUT /settings`) writes it. The daemon reads it on its own runtime:
+  await it from a route, a task, or a runtime of the extension's own (a thread that polls it).
+  `None` by default, with the `NeutralHost`, and from a daemon that has not wired its settings yet.
+  The core's test extension answers it at `GET /ext/test/session-cap`.
 - `runs(actor, RunPeriod)`, `run_events(actor, run_id)`, `run_steering(actor, run_id)` (0.45):
   the history of the Runs, derived at each read from the event log and the transcripts, for an
   extension that builds a historical view without accumulating `on_event`

@@ -27,6 +27,20 @@ impl Extensions {
     }
 }
 
+impl super::host_of::ExtensionHostOf {
+    /// `Host::session_cap`: what the daemon plugged, else `None`.
+    pub(super) fn read_session_cap(&self) -> SessionCapRead {
+        match self
+            .registry
+            .upgrade()
+            .and_then(|r| r.session_cap.get().cloned())
+        {
+            Some(caps) => caps.effective(),
+            None => Box::pin(std::future::ready(None)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;

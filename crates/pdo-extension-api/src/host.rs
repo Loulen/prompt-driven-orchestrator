@@ -362,12 +362,8 @@ pub trait Host: Send + Sync {
         crate::call::no_relay()
     }
 
-    /// The instance's effective session cap: the bound on the live sessions of the daemon's
-    /// machine that its admission applies (the stored setting `session_cap`, Settings or `pdo
-    /// settings set`, else `PDO_SESSION_CAP`, else the core's default). Read again at each call: a
-    /// changed setting is answered at the next one, so do not keep it. Read-only: the settings API
-    /// writes it. Await it from a route or a task. `None` by default and with the [`NeutralHost`],
-    /// and from a daemon that has not wired its settings yet.
+    /// The instance's effective session cap, read again at each call ([`crate::SessionCapRead`]);
+    /// `None` by default and with the [`NeutralHost`].
     fn session_cap(&self) -> crate::SessionCapRead {
         Box::pin(std::future::ready(None))
     }

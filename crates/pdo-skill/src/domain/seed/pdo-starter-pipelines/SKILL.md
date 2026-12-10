@@ -1,11 +1,14 @@
 ---
 name: pdo-starter-pipelines
 description: Build a team's first PDO pipelines from this repository - read the project, fill the blanks of the starter pipeline templates with the user, import them into PDO and make them available. Use when a team sets up PDO on a repository, or wants its starter pipelines rebuilt after the project changed.
+skill_version: 1
 ---
 
 # Starter pipelines
 
-You build this team's first PDO pipelines. The templates in `templates/` are complete pipelines
+You build this team's first PDO pipelines. The templates in the `templates/` folder beside this
+`SKILL.md`, `.agents/skills/pdo-starter-pipelines/templates/` from your working directory, are
+complete pipelines
 (nodes, wiring, layout, notes); only their prompts have blanks, written `{{name}}`, that depend on
 the project. You find the values in the repository, check them with the user, then `pdo pipeline fill`
 writes them and `pdo pipeline import` creates the pipelines.
@@ -32,9 +35,23 @@ pipelines they can open and change afterwards on the canvas. Then list the five 
 | `implement-loop` | Implements a ticket, tests it as a user would, loops until it passes, ships | A ticket |
 | `grill-orchestrate` | Grills a user story into tickets, designs the UI, launches one `implement-loop` per ticket, lets the user validate the story | A user story |
 
-## 2. Read the project
+## 2. Check the prerequisites
 
-Find a value for every blank. Run `pdo pipeline fill --list templates/*.yaml` to see which template
+Check each one and tell the user what is missing, with the gesture that sets it up. You never set
+them up yourself: they are the person's accesses, and the pipelines need them.
+
+- **The git identity** of the machine that runs the agents (`git config user.name`,
+  `git config user.email`): the pipelines commit.
+- **The code host's CLI is logged in** (`glab auth status`, `gh auth status`) and git can push to
+  the repository: the pipelines open merge requests and read tickets with it.
+- **The harness trusts the repository's folder.** The first time a node opens a folder, Claude
+  Code asks « Quick safety check: trust this folder? »: the node then shows « Awaiting you », and
+  the person answers « Yes, I trust this folder » in the node's terminal. To stop seeing it, they
+  open the harness once at the root of the repository (`claude` there) and approve the folder.
+
+## 3. Read the project
+
+Find a value for every blank. Run `pdo pipeline fill --list .agents/skills/pdo-starter-pipelines/templates/*.yaml` to see which template
 uses which blank. Each value is either a sentence (the wiring blanks) or a noun phrase that ends a
 sentence such as "Implement with {{implement}}." (the method blanks).
 
@@ -69,48 +86,56 @@ would conflict on the same line and bump it several times for one story. When th
 no rule, propose this one: no bump on a ticket that merges into an integration branch, one bump at
 the merge into the release branch.
 
-`implementation_pipeline` is not read from the project: step 5 fills it with the name
-`implement-loop` gets at import.
+`implementation_pipeline` is not read from the project: step 6 fills it with the **id**
+`implement-loop` gets at import (`pdo run create` finds a pipeline by its id).
 
 If a command named in a value needs a login that is missing (`glab`, `gh`, a backlog CLI), say so:
 the pipelines need it, and PDO does not set it up.
 
-## 3. Check the values with the user
+## 4. Check the values with the user
 
 Show one table: blank, proposed value, where you found it. Then ask about each value you inferred
 rather than found written down, one at a time, with your proposal as the first option. Move on
 when the user approves the table.
 
-## 4. Choose the pipelines
+## 5. Choose the pipelines
 
 Ask which pipelines to create, all five proposed. If `pdo pipeline list` already holds a pipeline
-of the same name, ask whether to create the new one beside it: the import then names it with a
-`(2)`.
+of the same name (a previous setup Run, for instance), say so: running this setup again never
+changes an existing pipeline, the import creates a copy beside it, named with a `(2)`. Ask whether
+to create it anyway.
 
-## 5. Fill and import
+## 6. Fill and import
 
 1. Write the values to `values.json` in your temporary directory, one key per blank.
 2. Fill and import `implement-loop` first, when it is chosen, because `grill-orchestrate` launches
-   it by name:
-   `pdo pipeline fill --values values.json --out <tmp>/filled templates/implement-loop.yaml`, then
-   `pdo pipeline import <tmp>/filled/implement-loop.yaml --json`. Read the name it got and set
-   `implementation_pipeline` to it in `values.json`.
-3. Fill the other chosen templates the same way, then import each one. `pdo pipeline fill` refuses a missing
-   value and `pdo pipeline import` refuses an invalid document: fix the value in `values.json` and
-   run them again, so that `values.json` stays the one record of what was filled.
+   it by its id:
 
-## 6. Make them available
+   ```bash
+   pdo pipeline fill --values <tmp>/values.json --out <tmp>/filled \
+     .agents/skills/pdo-starter-pipelines/templates/implement-loop.yaml
+   pdo pipeline import <tmp>/filled/implement-loop.yaml --json
+   ```
+
+   Read the `id` the import prints and set `implementation_pipeline` to that id in `values.json`. When `implement-loop` is not chosen, ask
+   for the id of the pipeline `grill-orchestrate` should launch instead (`pdo pipeline list`).
+3. Fill the other chosen templates the same way, then import each one. `pdo pipeline fill`
+   refuses a missing value and `pdo pipeline import` refuses an invalid document: fix the value
+   in `values.json` and run them again, so that `values.json` stays the one record of what was filled.
+
+## 7. Make them available
 
 An imported pipeline is a test pipeline: the launch forms hide it behind « Show test pipelines ».
 Explain this, then ask whether to offer the new pipelines to every Project
 (`pdo pipeline validate <id>`) or to this Project only (`pdo pipeline validate <id> --project <id>`).
 
-## 7. Report
+## 8. Report
 
 Write the `report` output: one row per pipeline created, with its link (`#/pipelines/<name>`), what
 it is for and when to use it. Then the order to try them in: `simple-conversation`, `pr-review`,
 `simple-bugfix`, `implement-loop` on a small ticket, `grill-orchestrate` on a real story. Add one
-line on changing a pipeline later: on its canvas, or by running this pipeline again.
+line on changing a pipeline later: on its canvas. Running this setup again creates new copies,
+named with a `(2)`, and leaves the existing pipelines as they are.
 
 You are done when the chosen pipelines are imported and available and the report is written;
 complete the node as the `pdo-interactive` skill says.

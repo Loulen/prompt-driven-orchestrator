@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use crate::common::TestDaemon;
+use pdo_skill::domain::seed::is_seeded;
 use reqwest::StatusCode;
 
 const VALID: &str = "---\nname: tdd\ndescription: Test-driven development. Red-green-refactor at pre-agreed seams.\nallowed-tools: Bash(npm:*) Bash(cargo:*)\n---\n\n# Test-driven development\n\nRed, green, refactor.\n";
@@ -56,11 +57,7 @@ fn user_skills(bank: &serde_json::Value) -> Vec<&serde_json::Value> {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|s| {
-            s["id"] != "pdo-orchestrate"
-                && s["id"] != "pdo-interactive"
-                && s["id"] != "pdo-components"
-        })
+        .filter(|s| !is_seeded(s["id"].as_str().unwrap_or_default()))
         .collect()
 }
 
@@ -70,9 +67,7 @@ fn user_skill_dirs(root: &Path) -> usize {
             entries
                 .filter(|e| {
                     let name = e.as_ref().unwrap().file_name();
-                    name != "pdo-orchestrate"
-                        && name != "pdo-interactive"
-                        && name != "pdo-components"
+                    !is_seeded(&name.to_string_lossy())
                 })
                 .count()
         })
@@ -87,12 +82,17 @@ async fn fp_step_1_a_fresh_instance_has_only_the_seeded_skill() {
     // `pdo-interactive` in « PDO », flagged locked; the user-owned bank is empty.
     assert_eq!(user_skills(&bank), Vec::<&serde_json::Value>::new());
     let skills = bank["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 3, "{bank}");
+    assert_eq!(skills.len(), 4, "{bank}");
     let mut ids: Vec<&str> = skills.iter().map(|s| s["id"].as_str().unwrap()).collect();
     ids.sort();
     assert_eq!(
         ids,
-        ["pdo-components", "pdo-interactive", "pdo-orchestrate"]
+        [
+            "pdo-components",
+            "pdo-interactive",
+            "pdo-orchestrate",
+            "pdo-starter-pipelines"
+        ]
     );
     assert!(skills.iter().all(|s| s["locked"] == true), "{bank}");
     let folders = bank["folders"].as_array().unwrap();

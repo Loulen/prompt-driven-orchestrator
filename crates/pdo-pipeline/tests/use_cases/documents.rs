@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use pdo_pipeline::application::PipelineError;
 use pdo_pipeline::domain::pipeline::parse_pipeline;
+use pdo_pipeline::domain::template_fill::{blanks, fill, not_blanks};
+use pdo_skill::domain::seed::{STARTER_SETUP_PIPELINE, STARTER_TEMPLATES};
 use pdo_skill::domain::selection::SkillRef;
 use pdo_skill::domain::sidecar::{SidecarImportReport, SidecarSkill};
 
@@ -128,4 +130,71 @@ fn the_sidecar_carries_the_referenced_skills_the_bank_holds() {
         .document_skills("without")
         .unwrap()
         .is_none());
+}
+
+/// The gate of the starter pipelines (CORE-520): each template the seeded
+/// `pdo-starter-pipelines` skill carries, filled with sample multi-line
+/// values, passes the parse and the validation of `pdo pipeline import`, and
+/// lands with no `{{` in any prompt; the setup pipeline imports as it is.
+#[tokio::test]
+async fn every_starter_template_filled_with_sample_values_imports() {
+    let world = World::new();
+    let mut documents: Vec<(&str, String, Vec<String>)> = Vec::new();
+    for (path, template) in STARTER_TEMPLATES {
+        assert!(not_blanks(template).is_empty(), "{path}");
+        let sample: BTreeMap<String, String> = blanks(template)
+            .into_iter()
+            .map(|n| (n.clone(), format!("sample {n}\nsecond line of {n}")))
+            .collect();
+        let filled = fill(template, &sample).unwrap();
+        documents.push((path, filled, sample.into_keys().collect()));
+    }
+    let setup = STARTER_SETUP_PIPELINE.to_string();
+    documents.push(("setup-starter-pipelines.yaml", setup, Vec::new()));
+
+    for (path, document, names) in &documents {
+        let imported = world
+            .pipelines
+            .import_document(&operator(), document, &[])
+            .await
+            .unwrap_or_else(|e| panic!("{path}: {e:?}"));
+        let entry = world.registry.get(&imported.id).unwrap();
+        let mut texts: Vec<String> = Vec::new();
+        for (node, prompt) in &entry.prompts {
+            assert!(!prompt.contains("{{"), "{path}: {node}");
+            let lines: Vec<&str> = prompt.lines().map(str::trim_start).collect();
+            texts.push(lines.join("\n"));
+        }
+        // Every value lands, and a multi-line one stays whole: its second
+        // line kept the indentation of its blank's line, inside the block
+        // scalar. A blank in a note only is not in a prompt.
+        let yaml = &entry.yaml;
+        for name in names {
+            let whole = format!("sample {name}\nsecond line of {name}");
+            let in_prompts = texts.iter().any(|t| t.contains(&format!("sample {name}")));
+            assert!(
+                in_prompts || yaml.contains(&format!("sample {name}")),
+                "{path}: {name} not filled"
+            );
+            for text in texts
+                .iter()
+                .filter(|t| t.contains(&format!("sample {name}")))
+            {
+                assert!(text.contains(&whole), "{path}: {name}");
+            }
+        }
+    }
+    let mut ids = world.registry.ids();
+    ids.sort();
+    assert_eq!(
+        ids,
+        [
+            "grill-orchestrate",
+            "implement-loop",
+            "pr-review",
+            "setup-starter-pipelines",
+            "simple-bugfix",
+            "simple-conversation",
+        ]
+    );
 }

@@ -1,6 +1,8 @@
 //! The seeded skills (#722, spec #719, ADR-0064; #588, ADR-0069). One per node
 //! toggle: `orchestrator` seeds `pdo-orchestrate`, `interactive` seeds
-//! `pdo-interactive`. They land at every daemon start, into one « PDO »
+//! `pdo-interactive`; `pdo-components` reaches every agent node, and
+//! `pdo-starter-pipelines` carries the starter pipeline templates as reference
+//! files (CORE-518). They land at every daemon start, into one « PDO »
 //! folder, and are locked against every bank write.
 
 use super::error::SkillError;
@@ -8,6 +10,7 @@ use super::error::SkillError;
 pub const SEEDED_SKILL_ID: &str = "pdo-orchestrate";
 pub const INTERACTIVE_SKILL_ID: &str = "pdo-interactive";
 pub const COMPONENTS_SKILL_ID: &str = "pdo-components";
+pub const STARTER_PIPELINES_SKILL_ID: &str = "pdo-starter-pipelines";
 pub const SEEDED_FOLDER_ID: &str = "skf-pdo";
 pub const SEEDED_FOLDER_NAME: &str = "PDO";
 
@@ -44,36 +47,101 @@ pub const INTERACTIVE_SKILL_MD: &str = include_str!("seed/pdo-interactive.md");
 /// Form).
 pub const COMPONENTS_SKILL_MD: &str = include_str!("seed/pdo-components.md");
 
+/// The seeded `pdo-starter-pipelines` `SKILL.md` (CORE-520, ADR draft « Les
+/// pipelines de démarrage sont des modèles remplis par un agent »): how an
+/// agent reads the repository, fills the blanks of [`STARTER_TEMPLATES`] with
+/// the user through `pdo pipeline fill`, then imports and validates them. Bump
+/// `skill_version` when it or a template changes: every bank gets both.
+pub const STARTER_PIPELINES_SKILL_MD: &str = include_str!("seed/pdo-starter-pipelines/SKILL.md");
+
+/// The five starter pipeline templates, as the reference files of
+/// `pdo-starter-pipelines`: `(path in the skill folder, content)`. Portable
+/// pipeline documents whose prompts hold blanks written `{{name}}`.
+pub const STARTER_TEMPLATES: &[(&str, &str)] = &[
+    (
+        "templates/simple-conversation.yaml",
+        include_str!("seed/pdo-starter-pipelines/templates/simple-conversation.yaml"),
+    ),
+    (
+        "templates/pr-review.yaml",
+        include_str!("seed/pdo-starter-pipelines/templates/pr-review.yaml"),
+    ),
+    (
+        "templates/simple-bugfix.yaml",
+        include_str!("seed/pdo-starter-pipelines/templates/simple-bugfix.yaml"),
+    ),
+    (
+        "templates/implement-loop.yaml",
+        include_str!("seed/pdo-starter-pipelines/templates/implement-loop.yaml"),
+    ),
+    (
+        "templates/grill-orchestrate.yaml",
+        include_str!("seed/pdo-starter-pipelines/templates/grill-orchestrate.yaml"),
+    ),
+];
+
+/// The setup pipeline (`setup-starter-pipelines`, the Run d'initialisation's):
+/// one interactive node with the `pdo-starter-pipelines` skill. A portable
+/// document with no blank, imported on demand by the setup gesture (CORE-521),
+/// never seeded into the registry.
+pub const STARTER_SETUP_PIPELINE: &str = include_str!("seed/setup-starter-pipelines.yaml");
+
 /// The seeded skills every agent node receives without selecting them: the
 /// node's base preamble stays untouched, the skill is found by its description.
 pub const ALWAYS_DELIVERED: &[&str] = &[COMPONENTS_SKILL_ID];
 
-/// One skill PDO seeds at startup: its bank id (also its name) and the built-in
-/// `SKILL.md`. The seed carries a **list** (ADR-0069 §2): adding a toggle skill
-/// is one more entry here, nothing else.
+/// One skill PDO seeds at startup: its bank id (also its name), the built-in
+/// `SKILL.md` and its reference files (`(relative path, content)`, as an
+/// extension's skill carries them). The seed carries a **list** (ADR-0069 §2):
+/// adding a seeded skill is one more entry here, nothing else.
 pub struct SeededSkill {
     pub id: &'static str,
     pub content: &'static str,
+    pub files: &'static [(&'static str, &'static str)],
+    /// Whether the Agent de support's folder receives it: not a skill whose
+    /// files would weigh on its context without helping it answer.
+    pub for_support: bool,
 }
 
 pub const SEEDED_SKILLS: &[SeededSkill] = &[
     SeededSkill {
         id: SEEDED_SKILL_ID,
         content: SEEDED_SKILL_MD,
+        files: &[],
+        for_support: true,
     },
     SeededSkill {
         id: INTERACTIVE_SKILL_ID,
         content: INTERACTIVE_SKILL_MD,
+        files: &[],
+        for_support: true,
     },
     SeededSkill {
         id: COMPONENTS_SKILL_ID,
         content: COMPONENTS_SKILL_MD,
+        files: &[],
+        for_support: true,
+    },
+    SeededSkill {
+        id: STARTER_PIPELINES_SKILL_ID,
+        content: STARTER_PIPELINES_SKILL_MD,
+        files: STARTER_TEMPLATES,
+        for_support: false,
     },
 ];
 
 /// Is `id` one of the seeded skills? The one question the lock and the UI ask.
 pub fn is_seeded(id: &str) -> bool {
     SEEDED_SKILLS.iter().any(|skill| skill.id == id)
+}
+
+/// Does the Agent de support's folder receive the skill `id`? Every skill
+/// but the seeded ones kept from it.
+pub fn reaches_support(id: &str) -> bool {
+    SEEDED_SKILLS
+        .iter()
+        .find(|skill| skill.id == id)
+        .is_none_or(|skill| skill.for_support)
 }
 
 /// The seed lock (#722): every write verb on a seeded skill is refused with
@@ -187,6 +255,50 @@ mod tests {
         assert!(md.len() < 2_500, "short by design: {} bytes", md.len());
         assert_eq!(ALWAYS_DELIVERED, &[COMPONENTS_SKILL_ID]);
         assert!(is_seeded(COMPONENTS_SKILL_ID));
+    }
+
+    #[test]
+    fn the_starter_pipelines_skill_carries_the_five_templates_and_fills_through_pdo() {
+        let md = STARTER_PIPELINES_SKILL_MD;
+        assert!(md.contains("skill_version: 1"));
+        assert!(md.contains("pdo pipeline fill"));
+        assert!(!md.contains("fill.py"));
+        // `pdo run create` resolves a pipeline by id: the import's id fills
+        // `implementation_pipeline`.
+        assert!(md.contains("Read the `id` the import prints"));
+        assert!(md.contains("`(2)`"));
+        // CORE-529: the harness's approved folder, signalled, never set up.
+        assert!(md.contains("Yes, I trust this folder"));
+        let paths: Vec<&str> = STARTER_TEMPLATES.iter().map(|(path, _)| *path).collect();
+        assert_eq!(
+            paths,
+            [
+                "templates/simple-conversation.yaml",
+                "templates/pr-review.yaml",
+                "templates/simple-bugfix.yaml",
+                "templates/implement-loop.yaml",
+                "templates/grill-orchestrate.yaml",
+            ]
+        );
+        for (path, content) in STARTER_TEMPLATES {
+            assert!(content.starts_with("pdo_pipeline: 1\n"), "{path}");
+        }
+        assert!(STARTER_SETUP_PIPELINE.contains("id: pdo-starter-pipelines"));
+        assert!(!STARTER_SETUP_PIPELINE.contains("{{"));
+        assert!(is_seeded(STARTER_PIPELINES_SKILL_ID));
+    }
+
+    #[test]
+    fn the_support_agent_receives_every_skill_but_the_starter_pipelines() {
+        assert!(!reaches_support(STARTER_PIPELINES_SKILL_ID));
+        for id in [
+            SEEDED_SKILL_ID,
+            INTERACTIVE_SKILL_ID,
+            COMPONENTS_SKILL_ID,
+            "test-cli",
+        ] {
+            assert!(reaches_support(id), "{id}");
+        }
     }
 
     #[test]

@@ -41,7 +41,7 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
 
     // #588 / ADR-0069: two seeded skills, one per node toggle, both locked.
     let skills = bank["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 3, "{bank}");
+    assert_eq!(skills.len(), 4, "{bank}");
     let orchestrate = skills
         .iter()
         .find(|s| s["id"] == SEEDED_ID)
@@ -76,6 +76,39 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
     let interactive_content = interactive_detail["content"].as_str().unwrap();
     assert!(interactive_content.contains("pdo wait-user"));
     assert!(interactive_content.contains("The banner is a notification, not the message"));
+
+    // CORE-520: the starter pipelines skill, locked, its five templates as
+    // reference files.
+    let starter = skills
+        .iter()
+        .find(|s| s["id"] == "pdo-starter-pipelines")
+        .expect("pdo-starter-pipelines");
+    assert_eq!(starter["folder_id"], "skf-pdo");
+    assert_eq!(starter["locked"], true);
+    let starter_detail = get_json(&daemon, "/settings/skills/pdo-starter-pipelines").await;
+    assert_eq!(starter_detail["frontmatter"]["skill_version"], 1);
+    let mut files: Vec<&str> = starter_detail["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "templates/grill-orchestrate.yaml",
+            "templates/implement-loop.yaml",
+            "templates/pr-review.yaml",
+            "templates/simple-bugfix.yaml",
+            "templates/simple-conversation.yaml",
+        ],
+        "{starter_detail}"
+    );
+    let template = daemon
+        .repo_root()
+        .join(".pdo/skills/pdo-starter-pipelines/templates/implement-loop.yaml");
+    assert!(template.is_file(), "{template:?}");
 
     // The detail answers like any skill: content, frontmatter with its
     // `skill_version`, the body the harness will read.

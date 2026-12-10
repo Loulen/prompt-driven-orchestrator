@@ -8,6 +8,7 @@ use std::path::Path;
 
 use super::skills::Skills;
 use crate::domain::delivery::{snapshot_root, DeliveryReport, SkippedSkill};
+use crate::domain::seed::reaches_support;
 use crate::domain::selection::ActiveSkill;
 
 /// What a delivery could not write, skill by skill. Never a failure: the node
@@ -40,7 +41,7 @@ impl Skills {
     }
 
     /// Deliver the skills PDO manages, its own and its extensions' (the
-    /// locked ones of the bank), into `folder`, a folder PDO owns outside any
+    /// locked ones of the bank, except `pdo-starter-pipelines`), into `folder`, a folder PDO owns outside any
     /// repository: an agent working outside any Run (the Agent de support)
     /// learns PDO and the extensions from them. What an earlier delivery left
     /// there is replaced. An I/O failure is an error.
@@ -51,7 +52,7 @@ impl Skills {
             .await
             .map_err(|e| anyhow::anyhow!("{e}"))?
             .into_iter()
-            .filter(|skill| skill.locked)
+            .filter(|skill| skill.locked && reaches_support(&skill.id))
             .map(|skill| ActiveSkill {
                 id: skill.id,
                 name: skill.name,

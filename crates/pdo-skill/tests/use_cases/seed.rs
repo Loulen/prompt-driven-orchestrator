@@ -5,6 +5,7 @@ use pdo_skill::domain::error::SkillError;
 use pdo_skill::domain::seed::{
     SeedOutcome, COMPONENTS_SKILL_ID, COMPONENTS_SKILL_MD, INTERACTIVE_SKILL_ID,
     INTERACTIVE_SKILL_MD, SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME, SEEDED_SKILL_ID, SEEDED_SKILL_MD,
+    STARTER_PIPELINES_SKILL_ID, STARTER_PIPELINES_SKILL_MD, STARTER_TEMPLATES,
 };
 
 use crate::fakes::{fixture, op, skill_md, Fixture};
@@ -47,6 +48,7 @@ async fn the_seed_carries_a_list_both_toggle_skills_land_in_the_pdo_folder() {
             (SEEDED_SKILL_ID, SeedOutcome::Created),
             (INTERACTIVE_SKILL_ID, SeedOutcome::Created),
             (COMPONENTS_SKILL_ID, SeedOutcome::Created),
+            (STARTER_PIPELINES_SKILL_ID, SeedOutcome::Created),
         ]
     );
     let components = f.index.one(COMPONENTS_SKILL_ID).unwrap();
@@ -94,6 +96,7 @@ async fn a_version_bump_rewrites_the_content_keeping_id_and_row() {
             SEEDED_FOLDER_ID,
             SEEDED_FOLDER_NAME,
             &bumped,
+            &[],
         )
         .await
         .unwrap();
@@ -192,4 +195,111 @@ async fn the_seeded_skill_is_locked_against_every_bank_write() {
     assert!(locked(f.skills.delete_file(&op(), id, "notes.md").await));
     // Still there after every refusal.
     assert!(f.index.one(id).is_some());
+}
+
+/// One seed pass of a test skill `x` carrying `files`, into « PDO ».
+async fn seed_x(f: &Fixture, skill: &str, files: &[(&str, &str)]) -> SeedOutcome {
+    f.skills
+        .seed_with("x", SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME, skill, files)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_starter_pipelines_skill_lands_locked_with_its_five_templates() {
+    let f = fixture();
+    f.skills.seed().await.unwrap();
+    let skill = f.index.one(STARTER_PIPELINES_SKILL_ID).unwrap();
+    assert_eq!(skill.name, "pdo-starter-pipelines");
+    assert_eq!(skill.folder_id.as_deref(), Some(SEEDED_FOLDER_ID));
+    assert!(skill.locked);
+    assert_eq!(
+        f.content
+            .text(STARTER_PIPELINES_SKILL_ID, "SKILL.md")
+            .unwrap(),
+        STARTER_PIPELINES_SKILL_MD
+    );
+    assert_eq!(STARTER_TEMPLATES.len(), 5);
+    for (path, content) in STARTER_TEMPLATES {
+        assert_eq!(
+            f.content.text(STARTER_PIPELINES_SKILL_ID, path).as_deref(),
+            Some(*content),
+            "{path}"
+        );
+    }
+    // Locked like the toggle skills: its templates are not editable.
+    let refused = f
+        .skills
+        .save_file(
+            &op(),
+            STARTER_PIPELINES_SKILL_ID,
+            STARTER_TEMPLATES[0].0,
+            "x",
+        )
+        .await;
+    assert!(matches!(refused, Err(SkillError::Locked { .. })));
+}
+
+#[tokio::test]
+async fn a_seeded_skill_with_files_is_unchanged_until_one_of_them_changes() {
+    let f = fixture();
+    let md = skill_md("x");
+    let files = [("templates/a.yaml", "a: 1\n"), ("b.md", "b")];
+    assert_eq!(seed_x(&f, &md, &files).await, SeedOutcome::Created);
+    assert_eq!(f.content.text("x", "templates/a.yaml").unwrap(), "a: 1\n");
+    assert_eq!(f.content.text("x", "b.md").unwrap(), "b");
+    assert_eq!(seed_x(&f, &md, &files).await, SeedOutcome::Unchanged);
+
+    // A file of the built-in copy changed: rewritten, the others kept.
+    let changed = [("templates/a.yaml", "a: 2\n"), ("b.md", "b")];
+    assert_eq!(seed_x(&f, &md, &changed).await, SeedOutcome::Updated);
+    assert_eq!(f.content.text("x", "templates/a.yaml").unwrap(), "a: 2\n");
+    assert_eq!(f.content.text("x", "b.md").unwrap(), "b");
+
+    // A file erased or added on disk: the folder is rewritten as the copy.
+    f.content
+        .trees
+        .lock()
+        .unwrap()
+        .get_mut("x")
+        .unwrap()
+        .remove("b.md");
+    assert_eq!(seed_x(&f, &md, &changed).await, SeedOutcome::Updated);
+    assert_eq!(f.content.text("x", "b.md").unwrap(), "b");
+
+    // A file the new version drops goes with the rewrite.
+    let fewer = [("templates/a.yaml", "a: 2\n")];
+    assert_eq!(seed_x(&f, &md, &fewer).await, SeedOutcome::Updated);
+    assert!(f.content.text("x", "b.md").is_none());
+}
+
+#[tokio::test]
+async fn a_version_bump_of_the_starter_skill_rewrites_its_templates() {
+    let f = fixture();
+    f.skills.seed().await.unwrap();
+    // An older copy on disk: an earlier SKILL.md and a stale template.
+    let older = STARTER_PIPELINES_SKILL_MD.replace("skill_version: 1", "skill_version: 0");
+    let stale: Vec<(&str, &str)> = STARTER_TEMPLATES
+        .iter()
+        .map(|(path, _)| (*path, "pdo_pipeline: 1\n"))
+        .collect();
+    f.skills
+        .seed_with(
+            STARTER_PIPELINES_SKILL_ID,
+            SEEDED_FOLDER_ID,
+            SEEDED_FOLDER_NAME,
+            &older,
+            &stale,
+        )
+        .await
+        .unwrap();
+    let outcomes = f.skills.seed().await.unwrap();
+    assert!(outcomes.contains(&(STARTER_PIPELINES_SKILL_ID, SeedOutcome::Updated)));
+    for (path, content) in STARTER_TEMPLATES {
+        assert_eq!(
+            f.content.text(STARTER_PIPELINES_SKILL_ID, path).as_deref(),
+            Some(*content),
+            "{path}"
+        );
+    }
 }

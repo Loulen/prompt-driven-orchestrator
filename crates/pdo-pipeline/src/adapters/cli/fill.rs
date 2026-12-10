@@ -144,8 +144,6 @@ fn values_of(file: &Value) -> Result<BTreeMap<String, String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::portable::interpret;
-    use crate::domain::template_fill::fill as fill_text;
 
     #[test]
     fn values_are_texts_numbers_or_booleans() {
@@ -218,48 +216,5 @@ mod tests {
         assert!(fill(&[a, b], &values, &out.display().to_string(), false).is_err());
         assert!(!out.join("a.yaml").exists());
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    /// The beta kit's templates, mirroring what `fill.py` did on them: filled
-    /// with sample multi-line values, each reads as a portable document whose
-    /// prompts carry no `{{`.
-    #[test]
-    fn the_beta_templates_fill_into_documents_the_import_reads() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scripts/starter-pipelines/skill/pdo-starter-pipelines/templates");
-        // The kit moving (CORE-520) moves this path with it.
-        let entries = std::fs::read_dir(&dir).expect("the beta kit's templates");
-        let mut seen = 0;
-        for entry in entries {
-            let path = entry.unwrap().path();
-            let text = std::fs::read_to_string(&path).unwrap();
-            assert!(not_blanks(&text).is_empty(), "{}", path.display());
-            let sample: BTreeMap<String, String> = blanks(&text)
-                .into_iter()
-                .map(|n| (n.clone(), format!("sample {n}\nsecond line of {n}")))
-                .collect();
-            let filled = fill_text(&text, &sample).unwrap();
-            let document = interpret(&filled).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            for (node, prompt) in &document.prompts {
-                assert!(!prompt.contains("{{"), "{}: {node}", path.display());
-            }
-            // A multi-line value stays whole inside its prompt: its second
-            // line kept the indentation of its blank's line, inside the block
-            // scalar (deeper when the blank sits in an indented list item).
-            for name in sample.keys() {
-                for prompt in document.prompts.values() {
-                    if prompt.contains(&format!("sample {name}")) {
-                        let lines: Vec<&str> = prompt.lines().map(str::trim_start).collect();
-                        assert!(
-                            lines.join("\n").contains(&sample[name]),
-                            "{}: {name}",
-                            path.display()
-                        );
-                    }
-                }
-            }
-            seen += 1;
-        }
-        assert_eq!(seen, 5);
     }
 }

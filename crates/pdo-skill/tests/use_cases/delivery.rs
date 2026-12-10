@@ -104,7 +104,7 @@ async fn the_managed_skills_go_to_a_folder_outside_any_run_and_no_other() {
             "pdo-orchestrate",
             "test-cli"
         ],
-        "the core's and the extension's, never a skill of the person's"
+        "the core's and the extension's, never `pdo-starter-pipelines` nor a skill of the person's"
     );
     let folders = f.delivery.folder_deliveries.lock().unwrap().clone();
     assert_eq!(folders.len(), 1);

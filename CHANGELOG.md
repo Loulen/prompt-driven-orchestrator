@@ -16,11 +16,18 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- The skill bank's "PDO" folder holds a new built-in skill, `pdo-starter-pipelines`: how an agent
+  builds a team's first pipelines from its repository, with the five starter pipeline templates
+  (`simple-conversation`, `pr-review`, `simple-bugfix`, `implement-loop`, `grill-orchestrate`) as
+  its reference files. Locked like the other built-in skills, it is rewritten with its templates
+  when a new version of PDO changes them. The Support agent does not receive it. A built-in skill
+  can now carry reference files. The beta kit `scripts/starter-pipelines/` is removed.
 - `pdo pipeline fill` fills starter pipeline templates without Python and without the daemon:
   `--list` prints the blanks (`{{name}}`) of each template, `--values <file.json> --out <dir>`
   writes them filled, a multi-line value indented as the line of its blank. A blank left without
   a value, or a `{{` left after the fill (named with its line), is refused (exit 1) and nothing
-  is written; an unused value is a warning, and `--list` warns of a `{{` that is no blank. The beta kit of the starter pipelines uses it instead of its `fill.py`.
+  is written; an unused value is a warning, and `--list` warns of a `{{` that is no blank.
+
 ## 2.129.1
 
 - On a provided Runner, after a Retry of a node whose Runner was presumed lost, the terminal of the

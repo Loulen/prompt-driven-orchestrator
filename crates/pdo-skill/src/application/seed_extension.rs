@@ -117,7 +117,7 @@ impl Skills {
     }
 
     /// Whether the folder of `id` holds exactly `skill_md` and `files`.
-    fn holds(&self, id: &str, skill_md: &str, files: &[(String, &[u8])]) -> bool {
+    pub(super) fn holds(&self, id: &str, skill_md: &str, files: &[(String, &[u8])]) -> bool {
         if self.content.read_skill_md(id).ok().as_deref() != Some(skill_md) {
             return false;
         }
@@ -132,7 +132,7 @@ impl Skills {
             })
     }
 
-    fn write_seed(
+    pub(super) fn write_seed(
         &self,
         id: &str,
         skill_md: &str,

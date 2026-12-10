@@ -103,8 +103,15 @@ async fn the_agent_receives_the_extensions_skill_and_the_core_code_at_its_tag() 
     assert!(dir
         .join(".agents/skills/pdo-orchestrate/SKILL.md")
         .is_file());
+    // Its templates would weigh on its context without helping it answer.
+    assert!(!dir.join(".agents/skills/pdo-starter-pipelines").exists());
+    assert!(!dir.join(".claude/skills/pdo-starter-pipelines").exists());
     // The instructions name them and say how to read the core's code.
     let instructions = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+    assert!(
+        !instructions.contains("pdo-starter-pipelines"),
+        "{instructions}"
+    );
     assert!(
         instructions.contains(&format!("`{SKILL_NAME}`")),
         "{instructions}"

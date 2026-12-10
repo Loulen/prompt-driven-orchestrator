@@ -1,11 +1,13 @@
 //! The seed at startup (#722, ADR-0064): every seeded skill lands, created if
-//! absent, its content rewritten when the built-in copy differs. A transition
+//! absent, its content rewritten when the built-in copy differs — its
+//! `SKILL.md` or one of its reference files (CORE-520). A transition
 //! of the daemon itself, not an actor's gesture: no Autorisation d'opération.
 
 use pdo_kernel::clock::now_iso;
 
 use super::skills::Skills;
 use crate::domain::error::SkillError;
+use crate::domain::file_path::reference_file;
 use crate::domain::seed::{SeedOutcome, SEEDED_FOLDER_ID, SEEDED_FOLDER_NAME, SEEDED_SKILLS};
 use crate::domain::skill::{Skill, SkillFolder};
 use crate::domain::skill_md::validate_skill_md;
@@ -22,6 +24,7 @@ impl Skills {
                     SEEDED_FOLDER_ID,
                     SEEDED_FOLDER_NAME,
                     skill.content,
+                    skill.files,
                 )
                 .await?;
             outcomes.push((skill.id, outcome));
@@ -30,28 +33,41 @@ impl Skills {
     }
 
     /// The one seed pass, parameterised for tests. Idempotent: `Created` once,
-    /// then `Unchanged` until the built-in content changes.
+    /// then `Unchanged` until the built-in content or files change.
     pub async fn seed_with(
         &self,
         id: &str,
         folder_id: &str,
         folder_name: &str,
         content: &str,
+        files: &[(&str, &str)],
     ) -> Result<SeedOutcome, SkillError> {
         // Our own content passes the same gate a pasted SKILL.md would: the seed
         // never writes a skill the harness would ignore.
         let parsed = validate_skill_md(content)?;
+        let mut files = files
+            .iter()
+            .map(|(path, data)| Ok((reference_file(path, false)?, data.as_bytes())))
+            .collect::<Result<Vec<(String, &[u8])>, SkillError>>()?;
+        files.sort_by(|a, b| a.0.cmp(&b.0));
         let now = now_iso();
         let folder_pk = self.seed_folder(folder_id, folder_name, &now).await?;
         match self.skills.get(id).await? {
             Some(mut skill) => {
                 // Re-seed whenever the disk content is not exactly the built-in
-                // copy: a version bump, an erased file, a corrupted folder. The
-                // id and the references that select the skill stay put.
-                if self.content.read_skill_md(id).ok().as_deref() == Some(content) {
+                // copy: a version bump, an erased file, a corrupted folder. Every
+                // file is overwritten in place (a failed write never leaves the
+                // folder empty), then a file the copy dropped goes. The id and
+                // the references that select the skill stay put.
+                if self.holds(id, content, &files) {
                     return Ok(SeedOutcome::Unchanged);
                 }
-                self.content.write_skill_md(id, content)?;
+                self.write_seed(id, content, &files)?;
+                for stale in self.content.list_files(id)? {
+                    if !files.iter().any(|(rel, _)| *rel == stale.path) {
+                        self.content.delete_file(id, &stale.path)?;
+                    }
+                }
                 skill.description = parsed.description;
                 skill.folder_id = Some(folder_pk);
                 skill.updated_at = now;
@@ -84,12 +100,10 @@ impl Skills {
                     updated_at: now,
                 };
                 self.skills.insert(&skill).await?;
-                if let Err(error) = self.content.write_skill_md(id, content) {
+                if let Err(error) = self.write_seed(id, content, &files) {
                     let _ = self.skills.remove(id).await;
-                    return Err(SkillError::Storage(format!(
-                        "failed to write {}: {error}",
-                        self.content.dir(id).display()
-                    )));
+                    let _ = self.content.remove(id);
+                    return Err(error);
                 }
                 Ok(SeedOutcome::Created)
             }

@@ -10,8 +10,6 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 
-use pdo_harness::registry::HarnessDescriptor;
-
 use crate::domain::declared_wait::WaitFacts;
 use crate::domain::launch::ContainerExec;
 use crate::domain::pane::{PaneTarget, ReattachOutcome};
@@ -21,10 +19,8 @@ use crate::domain::set_aside::SetAsideResume;
 /// A future a port returns: boxed, so the ports stay object-safe behind an
 /// `Arc<dyn …>` (ADR-0079, D23).
 mod inputs;
-mod templates;
 mod tmux;
 pub use inputs::{NoInputProfiles, NodeInputs};
-pub use templates::{TemplateDraft, TemplateSaveError, TemplateSaved, Templates};
 pub use tmux::{PaneExit, Tmux};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -222,12 +218,6 @@ pub trait DaemonGauges: Send + Sync {
     fn service_health(&self) -> serde_json::Value;
 }
 
-/// What the library assistant launches on: the instance's default harness,
-/// resolved against the descriptor file (infra harness, no Run to follow).
-pub trait AssistantHarness: Send + Sync {
-    fn resolve(&self) -> BoxFuture<'_, HarnessDescriptor>;
-}
-
 /// The Projets of a Run (CORE-3): an Operation on a Run's node, session or
 /// shell is in them. Implemented by the `run` side.
 pub trait RunProjects: Send + Sync {
@@ -276,7 +266,7 @@ impl RunProjects for NoRunProjects {
 
 /// The Projets of the session `session`: those of the Run it belongs to (a
 /// node's, a manager's, a run shell's), the one a Session hébergée is
-/// recorded in; none for the library assistant or a name PDO does not give.
+/// recorded in; none for an Agent de support or a name PDO does not give.
 pub async fn projects_of_session(projects: &dyn RunProjects, session: &str) -> Vec<String> {
     use crate::domain::names::{parse_session_name, ParsedSession};
     match parse_session_name(session) {

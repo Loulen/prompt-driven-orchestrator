@@ -314,7 +314,10 @@ async fn the_support_idle_timeout_is_its_own_knob_with_a_default_of_30_min() {
     assert_eq!(view["support_idle_timeout_secs"]["stored"], 60);
     assert_eq!(view["support_idle_timeout_secs"]["source"], "stored");
     assert_eq!(view["support_idle_timeout_secs"]["effective"], 60);
-    assert!(view["libassist_idle_ttl_secs"]["stored"].is_null());
+    assert!(
+        view.get("libassist_idle_ttl_secs").is_none(),
+        "CORE-536: the library assistant and its idle TTL are gone: {view}"
+    );
     let (refused, _) = put_settings_resp(&state, r#"{"support_idle_timeout_secs": 0}"#).await;
     assert_eq!(refused, StatusCode::BAD_REQUEST);
 }

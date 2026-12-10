@@ -239,16 +239,16 @@ test("a file written outside PDO lands in the draft beside its changes, with no 
   await expect(node(page, "beta")).toBeVisible();
 });
 
-test("the library assistant saves into the draft, live in two browsers, signed", async ({ page, browser }) => {
+test("an agent writes the draft from the command line, live in two browsers, signed (CORE-536)", async ({ page, browser }) => {
   test.setTimeout(60_000);
   await open(page);
   const other = await second(browser);
   await open(other);
   await expect(page.getByTestId("draft-presence").getByTestId("draft-participant")).toHaveCount(1);
 
-  const focus = await page.request.put("/sessions/libassist/focus", { data: { pipeline_id: PIPELINE_NAME } });
-  expect(focus.ok()).toBe(true);
-  const saved = await page.request.post("/sessions/libassist/save", {
+  // What `pdo pipeline draft save` sends, the route the support agent's
+  // pipeline-doctor skill writes through.
+  const saved = await page.request.put(`/pipelines/${PIPELINE_NAME}/draft/content`, {
     data: {
       yaml: yaml(PIPELINE_NAME).replace("name: gamma", "name: reviewer"),
       prompts: { gamma: "Review the code." },
@@ -258,24 +258,14 @@ test("the library assistant saves into the draft, live in two browsers, signed",
 
   for (const browserPage of [page, other]) {
     await expect(node(browserPage, "reviewer")).toBeVisible();
-    await expect(
-      browserPage.getByTestId("draft-presence").locator('[data-testid="draft-participant"][data-assistant="true"]'),
-    ).toHaveCount(1);
-    await expect(node(browserPage, "reviewer").getByTestId("selected-by")).toHaveText("Library");
-    await expect(browserPage.getByTestId("draft-notice").last()).toContainText(
-      "library assistant · name of gamma and prompt of gamma",
-    );
+    await expect(browserPage.getByTestId("draft-notice").last()).toContainText("wrote from the command line");
     await expectDirty(browserPage, true);
   }
-  expect(await promptOf(other, "reviewer")).toBeTruthy();
   await expect(await promptOf(other, "reviewer")).toHaveValue("Review the code.");
   // No file is written: the file is still the last version.
   expect(await fs.readFile(PIPELINE_PATH, "utf8")).toBe(yaml(PIPELINE_NAME));
 
-  // The assistant leaves with the focus.
-  await page.request.put("/sessions/libassist/focus", { data: { pipeline_id: null } });
-  await expect(
-    page.getByTestId("draft-presence").locator('[data-testid="draft-participant"][data-assistant="true"]'),
-  ).toHaveCount(0);
+  // The library assistant is gone.
+  expect((await page.request.get("/sessions/libassist/focus")).status()).toBe(404);
   await other.context().close();
 });

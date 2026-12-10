@@ -42,7 +42,7 @@ impl SessionOwners for RunSide {
         })
     }
 
-    /// Both sweep TTLs at their `stored → env → default` precedence (ADR-0015),
+    /// The sweep TTLs at their `stored → env → default` precedence (ADR-0015),
     /// the single point every sweep pass goes through. A failed read degrades to
     /// the env/default tiers rather than aborting the pass: a sweep that does not
     /// run reaps nothing at all.
@@ -55,11 +55,6 @@ impl SessionOwners for RunSide {
                 node_run: pdo_session::adapters::env::reaper_ttl_with(
                     cfg.as_ref()
                         .and_then(|c| c.reaper_ttl_secs)
-                        .map(|n| n as u64),
-                ),
-                libassist_idle: pdo_session::adapters::env::libassist_idle_ttl_with(
-                    cfg.as_ref()
-                        .and_then(|c| c.libassist_idle_ttl_secs)
                         .map(|n| n as u64),
                 ),
             }

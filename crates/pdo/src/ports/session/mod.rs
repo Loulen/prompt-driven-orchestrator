@@ -1,8 +1,6 @@
 //! The session context's Run-side ports (the declared wait's facts, a node's
-//! pane, the run shell, the sweep's owners, the status bar's gauges, the
-//! templates the library assistant writes, the harness it launches on),
-//! implemented over the run context, the platform's service health and the
-//! pipeline registry on disk.
+//! pane, the run shell, the sweep's owners, the status bar's gauges),
+//! implemented over the run context and the platform's service health.
 
 mod daemon;
 mod hosted;
@@ -13,18 +11,16 @@ mod support;
 pub(crate) use hosted::HostedSide;
 pub(crate) use support::{GitCoreRepository, ManagedSkills, SupportSide, CORE_REPOSITORY_URL};
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use pdo_pipeline::Pipelines;
 use pdo_platform::Platform;
 use pdo_run::domain::event::{Event, EventKind};
 use pdo_run::domain::projection::project;
 use pdo_run::domain::state::RunState;
 use pdo_run::Runs;
 use pdo_session::application::ports::{
-    AssistantHarness, DaemonGauges, NodeInputs, NodePanes, NodeQuestions, NodeWaits, RunLookup,
-    RunProjects, RunShells, SessionOwners, Templates,
+    DaemonGauges, NodeInputs, NodePanes, NodeQuestions, NodeWaits, RunLookup, RunProjects,
+    RunShells, SessionOwners,
 };
 
 use super::Late;
@@ -35,11 +31,6 @@ pub(crate) struct RunSide {
     pub(crate) runs: Late<Runs>,
     pub(crate) platform: Late<Platform>,
     pub(crate) db: sqlx::SqlitePool,
-    /// The pipeline context, whose drafts the library assistant reads and
-    /// saves into (ADR-0088).
-    pub(crate) pipelines: Late<Pipelines>,
-    /// The daemon's repo root, where the templates live.
-    pub(crate) repo_root: PathBuf,
     /// The `docker` binary a sandboxed run shell execs into.
     pub(crate) docker_cmd_override: Option<String>,
 }
@@ -54,8 +45,6 @@ pub struct SessionRunPorts {
     pub shells: Arc<dyn RunShells>,
     pub owners: Arc<dyn SessionOwners>,
     pub gauges: Arc<dyn DaemonGauges>,
-    pub templates: Arc<dyn Templates>,
-    pub assistant_harness: Arc<dyn AssistantHarness>,
     pub projects: Arc<dyn RunProjects>,
 }
 
@@ -70,9 +59,7 @@ impl SessionRunPorts {
             shells: ports.clone(),
             owners: ports.clone(),
             gauges: ports.clone(),
-            templates: ports.clone(),
-            projects: ports.clone(),
-            assistant_harness: ports,
+            projects: ports,
         }
     }
 }
@@ -210,9 +197,6 @@ mod tests {
         fn list_pdo_sessions(&self) -> std::collections::HashSet<String> {
             Default::default()
         }
-        fn is_attached(&self, _name: &str) -> bool {
-            false
-        }
         fn capture(&self, _name: &str) -> Option<String> {
             None
         }
@@ -273,7 +257,6 @@ mod tests {
             .sweep()
             .run_with(pdo_session::domain::reaper::SweepTtls {
                 node_run: std::time::Duration::ZERO,
-                libassist_idle: std::time::Duration::ZERO,
             })
             .await
             .unwrap();

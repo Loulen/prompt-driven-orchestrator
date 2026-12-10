@@ -49,7 +49,8 @@ export interface RightPaneProps {
   selectedNodeId: string | null;
   isArchived: boolean;
   isActiveRunArchived: boolean;
-  assistantId: string | null;
+  /** The registry pipeline the active tab edits, `null` on a Run or a version. */
+  templateId: string | null;
   infoPanelTab: TabId;
   onInfoPanelTabChange: (tab: TabId) => void;
   infoPanelScrollToLine: number | undefined;
@@ -85,7 +86,7 @@ export default function RightPane({
   selectedNodeId,
   isArchived,
   isActiveRunArchived,
-  assistantId,
+  templateId,
   infoPanelTab,
   onInfoPanelTabChange,
   infoPanelScrollToLine,
@@ -248,7 +249,7 @@ export default function RightPane({
             tab={infoPanelTab}
             onTabChange={onInfoPanelTabChange}
             scrollToLine={infoPanelScrollToLine}
-            assistantId={assistantId}
+            templateId={templateId}
             onRefreshRun={refreshRun}
             onOpenSettings={() => openSettings({ category: "agents", section: "pipeline-manager" })}
           />

@@ -82,7 +82,7 @@ export interface DraftTabState {
   redoLabel: string | null;
   /**
    * What changed the draft from outside the canvas (a file written outside
-   * PDO, the library assistant), oldest first, until dismissed.
+   * PDO, a write from the command line), oldest first, until dismissed.
    */
   notices: DraftNoticeEntry[];
 }

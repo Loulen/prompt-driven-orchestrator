@@ -109,7 +109,7 @@ pub trait ExtensionHost: Send + Sync {
     }
 
     /// What the extensions add to the launch of a session (API 0.13): a
-    /// Node, the Pipeline Manager, the library assistant. Their environment
+    /// Node, the Pipeline Manager, an Agent de support. Their environment
     /// variables and their preamble ([`NodeContribution`]). Nothing by
     /// default.
     fn session_launch(&self, _launch: &SessionLaunch) -> NodeContribution {

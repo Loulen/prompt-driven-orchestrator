@@ -23,8 +23,10 @@ pub enum SessionKind {
     Node,
     /// The Pipeline Manager of a Run, an agent.
     Manager,
-    /// The library assistant, an agent outside any Run: one session per
-    /// Actor.
+    /// The library assistant, an agent outside any Run that was one session
+    /// per Actor. The core starts none since the pipeline-doctor skill of the
+    /// Agent de support replaced it (CORE-536): kept so that an extension
+    /// naming it still compiles and an old event still reads back.
     LibraryAssistant,
     /// The shell of a Run, opened by hand: no agent.
     Shell,
@@ -44,7 +46,7 @@ pub struct SessionRef {
     /// The session's name.
     pub id: String,
     pub kind: SessionKind,
-    /// The Run it belongs to; `None` for the library assistant.
+    /// The Run it belongs to; `None` for a session outside any Run.
     pub run_id: Option<String>,
     /// The Node it runs, for a [`SessionKind::Node`].
     pub node_id: Option<String>,
@@ -108,19 +110,19 @@ pub struct SessionLaunch {
     /// (the Actor of the Run's `run` × `create`); for the Pipeline Manager,
     /// the creator of the Run when it starts with the Run, otherwise the
     /// Actor whose gesture starts it (its Start, the sending of review
-    /// comments); for the library assistant and a Session hébergée, the
+    /// comments); for an Agent de support and a Session hébergée, the
     /// Actor who opens it. `None`
     /// for a Run created before the core recorded its creator.
     pub started_by: Option<Actor>,
     /// The Projets of the Run, or the Projet of a Session hébergée (empty: in
-    /// none, and for the library assistant).
+    /// none, and for an Agent de support).
     pub projects: Vec<String>,
     /// For a Node, its launch as [`Extension::node_env`](crate::Extension::node_env)
     /// sees it; `None` for any other session.
     pub node: Option<NodeLaunch>,
     /// The absolute path of the folder the session runs in, for a session
-    /// outside any Run: the Agent de support, the library assistant and a
-    /// Session hébergée (the folder it is opened or relaunched in). `None`
+    /// outside any Run: the Agent de support and a Session hébergée (the
+    /// folder it is opened or relaunched in). `None`
     /// for a Node (read [`NodeLaunch::repository`]) and the Pipeline Manager.
     /// API 0.34; absent before.
     pub working_dir: Option<String>,
@@ -268,12 +270,12 @@ mod tests {
         let event = SessionEvent::new(
             SessionChange::Ended,
             None,
-            SessionRef::new("pdo-libassist-shared", SessionKind::LibraryAssistant),
+            SessionRef::new("pdo-support-operator", SessionKind::SupportAgent),
         );
         let json = event.to_event();
         assert_eq!(json["type"], SESSION_ENDED);
         assert_eq!(json["actor"], serde_json::Value::Null);
-        assert_eq!(json["session"]["kind"], "library_assistant");
+        assert_eq!(json["session"]["kind"], "support_agent");
         assert_eq!(SessionEvent::from_event(&json), Some(event));
         assert_eq!(
             serde_json::to_value(SessionChange::Started).unwrap(),

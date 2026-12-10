@@ -261,8 +261,8 @@ mod extension_git_env;
 #[path = "extension_guard_env.rs"]
 mod extension_guard_env;
 
-// CORE-61, API 0.13: the launch of every agent session with who starts it, one
-// library assistant per Actor, the session events.
+// CORE-61, API 0.13: the launch of every agent session with who starts it, the
+// session events.
 #[path = "extension_sessions.rs"]
 mod extension_sessions;
 
@@ -414,6 +414,9 @@ mod routes_review;
 #[path = "routes_run.rs"]
 mod routes_run;
 
+#[path = "routes_session.rs"]
+mod routes_session;
+
 #[path = "routes_settings.rs"]
 mod routes_settings;
 
@@ -504,9 +507,6 @@ mod pipeline_versions;
 
 #[path = "hot_reload_conflict.rs"]
 mod hot_reload_conflict;
-
-#[path = "libassist.rs"]
-mod libassist;
 
 #[path = "library_node_ports.rs"]
 mod library_node_ports;

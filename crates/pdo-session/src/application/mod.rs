@@ -5,7 +5,6 @@
 
 pub mod agent_input;
 pub mod answer_question;
-pub mod assistant;
 pub mod attach;
 pub mod declared_wait;
 pub mod hosted;

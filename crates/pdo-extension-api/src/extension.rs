@@ -254,7 +254,7 @@ pub trait Extension: Send + Sync + 'static {
 
     /// The environment variables to add to any session being launched that
     /// makes an agent act, or runs a script Node (API 0.13): a Node, the
-    /// Pipeline Manager of a Run, the library assistant. The core asks this
+    /// Pipeline Manager of a Run, an Agent de support. The core asks this
     /// hook, never [`Self::node_env`] directly: by default it answers
     /// [`Self::node_env`] for a Node and nothing for the other sessions, so an
     /// extension that only knows `node_env` behaves as before.
@@ -276,8 +276,8 @@ pub trait Extension: Send + Sync + 'static {
 
     /// A text the core places at the very top of the prompt of an agent
     /// session being launched (API 0.13): before `# PDO Runtime Preamble` for
-    /// a Node, before the runtime preamble of the Pipeline Manager and of the
-    /// library assistant. Never asked for a script Node. By default,
+    /// a Node, before the runtime preamble of the Pipeline Manager and of an
+    /// Agent de support. Never asked for a script Node. By default,
     /// [`Self::node_preamble`] for a Node and nothing for the other sessions.
     ///
     /// Two extensions' texts follow each other in registration order. Called

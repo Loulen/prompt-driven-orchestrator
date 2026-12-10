@@ -10,20 +10,9 @@ pub const DEFAULT_REAPER_TTL: Duration = Duration::from_secs(3600);
 /// Default sweep interval for the reaper background task.
 pub const DEFAULT_REAPER_INTERVAL: Duration = Duration::from_secs(60);
 
-/// How long the shared library assistant survives with no edit view open and no
-/// terminal attached, before the orphan sweep reaps it (#594, ADR-0051).
-///
-/// Short on purpose, and unrelated to [`DEFAULT_REAPER_TTL`]: that one bounds a
-/// *completed node's* session, which an operator may want to read hours later.
-/// This one bounds a session nobody is looking at and nobody is editing against
-/// — the state a browser reload leaves behind, which before #594 was unbounded.
-/// The UI re-declares its focus every 20 s, so 120 s tolerates a background tab
-/// whose timers Chrome has throttled to ~1/min.
-pub const DEFAULT_LIBASSIST_IDLE_TTL: Duration = Duration::from_secs(120);
-
 /// How long an Agent de support goes without input from its person before it
 /// asks « Still there? ». Its own knob, unrelated to
-/// [`DEFAULT_LIBASSIST_IDLE_TTL`]: a person reads an answer, thinks, and comes
+/// [`DEFAULT_REAPER_TTL`]: a person reads an answer, thinks, and comes
 /// back to the same conversation.
 pub const DEFAULT_SUPPORT_IDLE_TIMEOUT: Duration = Duration::from_secs(1800);
 

@@ -77,9 +77,6 @@ impl Tmux for FakeTmux {
     fn list_pdo_sessions(&self) -> HashSet<String> {
         self.sessions.lock().unwrap().clone()
     }
-    fn is_attached(&self, _: &str) -> bool {
-        false
-    }
     fn capture(&self, name: &str) -> Option<String> {
         self.session_exists(name).then(|| format!("pane of {name}"))
     }

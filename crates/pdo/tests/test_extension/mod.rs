@@ -115,8 +115,8 @@
 //! - **`guard_ended`** (`launch.rs`): each guard end recorded (`GET
 //!   /ext/test/git-env`, `guard_ends`).
 //! - **`session_env`** / **`session_preamble`** (API 0.13, `launch.rs`): for a
-//!   Node, its `node_env` / `node_preamble`; for the Pipeline Manager and the
-//!   library assistant, the same variables plus `TEST_STARTED_BY` (the id of
+//!   Node, its `node_env` / `node_preamble`; for the Pipeline Manager and an
+//!   Agent de support, the same variables plus `TEST_STARTED_BY` (the id of
 //!   who starts the session, else its kind of Actor), and the same preamble.
 //!   The session events (`session_started`, `session_taken_over`,
 //!   `session_ended`) reach `on_event` like every other event.

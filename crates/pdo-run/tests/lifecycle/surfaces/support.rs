@@ -271,9 +271,6 @@ impl Tmux for AliveTmux {
     fn list_pdo_sessions(&self) -> std::collections::HashSet<String> {
         Default::default()
     }
-    fn is_attached(&self, _name: &str) -> bool {
-        false
-    }
     fn capture(&self, _name: &str) -> Option<String> {
         None
     }

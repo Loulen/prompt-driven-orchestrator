@@ -1,6 +1,8 @@
 # Le brouillon partagé d'un Pipeline s'écrit en ligne de commande, sans version
 
 > Statut : accepted (Spec « Pipeline Doctor », décision 2, CORE-535). Amende ADR-0088 § 4.
+> Depuis CORE-536, l'assistant de bibliothèque est retiré : la ligne de commande est le seul
+> écrivain du brouillon hors canevas (ADR « L'assistant de Pipeline est l'agent de support »).
 
 ## Contexte
 

@@ -12,7 +12,7 @@
 //!   /ext/test/trigger-asks`).
 //!
 //! - **`session_env`** / **`session_preamble`** (API 0.13), for a session
-//!   that is no Node (the Pipeline Manager, the library assistant): the same
+//!   that is no Node (the Pipeline Manager, an Agent de support): the same
 //!   variables plus `TEST_STARTED_BY`, the id of who starts the session (else
 //!   its kind of Actor, `nobody` when unknown), and the same preamble; a
 //!   Session hébergée also gets the `PDO_TOKEN` of who started it

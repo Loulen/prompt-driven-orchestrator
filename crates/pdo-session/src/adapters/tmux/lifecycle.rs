@@ -303,42 +303,6 @@ pub(super) fn list_pdo_sessions(socket: &str) -> HashSet<String> {
         .collect()
 }
 
-/// Whether `session` currently has at least one attached tmux client (#594,
-/// ADR-0051 §4).
-///
-/// The daemon's PTY bridge runs a **real `tmux attach`** per open terminal and
-/// kills that client when the WebSocket closes, so `#{session_attached}` is an
-/// honest server-side answer to "is a human looking at this right now?" — and it
-/// falls back to `0` within ~250 ms of a reload, a crash, or a tab close, which
-/// no client-side signal manages. It is the sweep's first `Keep` verdict for the
-/// library assistant: never yank a terminal out from under someone.
-///
-/// A separate call rather than a new column on `list_pdo_sessions`: that
-/// function's `#{session_name}`-only format has other callers, and only one
-/// session in the inventory needs this fact. Any failure (no such session, tmux
-/// gone, unparseable output) answers `false` — the conservative direction here,
-/// since the two later verdicts still get their say.
-pub(super) fn is_attached(socket: &str, session: &str) -> bool {
-    let output = match tmux(socket)
-        .args([
-            "display-message",
-            "-p",
-            "-t",
-            session,
-            "#{session_attached}",
-        ])
-        .output()
-    {
-        Ok(o) if o.status.success() => o,
-        _ => return false,
-    };
-    String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .parse::<i64>()
-        .map(|n| n > 0)
-        .unwrap_or(false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

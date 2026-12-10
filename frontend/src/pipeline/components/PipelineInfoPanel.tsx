@@ -1,13 +1,12 @@
 /**
- * The info panel beside the canvas: the pipeline's or the Run's Info, Versions, Diff, Repositories, Manager, YAML and Assistant tabs.
+ * The info panel beside the canvas: the pipeline's or the Run's Info, Versions, Diff, Repositories, Manager and YAML tabs.
  */
 
 import { useState, useCallback, useMemo } from "react";
-import { Bot, FileCode, FolderGit2, GitCompare, History, Info, Puzzle, Sparkles, X } from "lucide-react";
+import { Bot, FileCode, FolderGit2, GitCompare, History, Info, Puzzle, X } from "lucide-react";
 import { EmptyState, IconButton } from "../../shared/ui/kit";
 import InfoTabs, { type InfoTabItem } from "./InfoTabs";
 import "./inspect.css";
-import AssistantPanel from "../../session/components/AssistantPanel";
 import DiffTab from "../../review/components/DiffTab";
 import RepositoriesSection from "../../run/components/RepositoriesSection";
 import { deliverySignature } from "../../review/model/diffTab";
@@ -45,14 +44,10 @@ interface Props {
   /** Called when the user picks a core tab (both modes). */
   onTabChange?: (tab: TabId) => void;
   scrollToLine?: number;
-  /** Library pipeline id of the active edit tab (#302 / ADR-0048). Present only
-   *  for a library template tab (not a live Run); `null`/absent hides the
-   *  Assistant tab. `EditorPipelineDef` has no id, so it is threaded from the edit tab.
-   *
-   *  Since #594 it is a **visibility predicate only** — the panel no longer tells
-   *  the assistant which template to work on (the daemon's focus does), and no
-   *  longer owns its lifecycle (`useLibassistLifecycle`, mounted in `App`). */
-  assistantId?: string | null;
+  /** The registry pipeline the active edit tab shows (its draft), `null`/absent
+   *  for a Run or a version shown read only: the Info and YAML tabs read it.
+   *  `EditorPipelineDef` has no id, so it is threaded from the edit tab. */
+  templateId?: string | null;
   /** Manager on demand: refetch the Run state after a start/stop, so
    *  `has_manager` flips and the tab swaps its empty state for the terminal
    *  (the WS push usually lands first; this is the belt to its braces). */
@@ -71,7 +66,7 @@ export default function PipelineInfoPanel({
   tab,
   onTabChange,
   scrollToLine,
-  assistantId,
+  templateId,
   onRefreshRun,
   onOpenSettings,
 }: Props) {
@@ -82,12 +77,7 @@ export default function PipelineInfoPanel({
   // state with a Start button when no session exists (the new default
   // posture), the terminal when one does. It also stays for a
   // completed/archived Run whose session survives until cleanup (post-mortem
-  // interrogation). Only a template (no Run at all) hides it — the Assistant
-  // tab covers templates instead (#302).
-  // #302: the Assistant is the mirror of the Manager — it exists only for a
-  // library *template* (no live Run) with a resolvable pipeline id. Manager and
-  // Assistant are therefore never both shown.
-  const hasAssistant = !run && !!assistantId;
+  // interrogation). Only a template (no Run at all) hides it.
   // ADR-0088: the history of the registry pipeline the active tab shows (its
   // draft, or one of its versions read only).
   const versionsId = useEditStore((s) => {
@@ -99,7 +89,7 @@ export default function PipelineInfoPanel({
   const [ownTab, setOwnTab] = useState<TabId>(initialTab ?? "info");
   // CORE-383: a Run without repository has no diff: no Diff tab.
   const hasDiff = runHasDiff(run);
-  const resolvedTab = resolveInfoTab(tab ?? ownTab, { hasRun: run != null, hasAssistant, hasVersions, noDiff: run != null && !hasDiff });
+  const resolvedTab = resolveInfoTab(tab ?? ownTab, { hasRun: run != null, hasVersions, noDiff: run != null && !hasDiff });
 
   // #748: the Diff tab's expand/collapse state, keyed by file path, lives here so
   // it survives `Info ↔ Diff` and a "Diff changed · Reload". Reset per Run.
@@ -174,7 +164,6 @@ export default function PipelineInfoPanel({
       dot: nudgeManager ? "var(--color-st-await)" : undefined,
       dotTestId: "manager-tab-dot",
     },
-    { key: "assistant", label: "Assistant", icon: Sparkles, show: hasAssistant },
     { key: "yaml", label: "YAML", icon: FileCode, show: true },
   ];
   // ADR-0081: the tabs extensions add to a Run's detail, after the core's.
@@ -215,8 +204,7 @@ export default function PipelineInfoPanel({
           run={run}
           pipeline={pipeline}
           pipelineName={pipelineName}
-          pipelineId={run ? null : (assistantId ?? null)}
-          hasAssistant={hasAssistant}
+          pipelineId={run ? null : (templateId ?? null)}
           onOpenDiff={hasDiff ? () => selectTab("diff") : undefined}
           onClose={onClose}
         />
@@ -257,17 +245,10 @@ export default function PipelineInfoPanel({
         />
       )}
 
-      {shownTab === "assistant" && hasAssistant && assistantId && (
-        // #594: NOT keyed on the pipeline. One shared assistant means switching
-        // template must keep the same session and the same conversation — a
-        // remount per pipeline is the exact opposite of sharing.
-        <AssistantPanel />
-      )}
-
       {shownTab === "yaml" && (
         <YamlTab
           pipeline={pipeline}
-          pipelineId={assistantId ?? null}
+          pipelineId={templateId ?? null}
           runId={run?.run_id ?? null}
           scrollToLine={scrollToLine}
         />
@@ -287,8 +268,8 @@ export default function PipelineInfoPanel({
  *   manager would do and what it costs, a Start button, and a link to flip the
  *   per-Run default in Settings;
  * - **starting** — the POST round-trip plus the gap until the next run-state
- *   fetch flips `has_manager` (the same beat the Assistant tab has);
- * - **error** — a failed spawn, with a Retry, mirroring `AssistantPanel`;
+ *   fetch flips `has_manager`;
+ * - **error** — a failed spawn, with a Retry;
  * - **live** — today's terminal, unchanged, plus a Stop control with a
  *   confirmation: cost control is the point of the feature, so the session
  *   must be killable from the panel, not only by the orphan sweep.

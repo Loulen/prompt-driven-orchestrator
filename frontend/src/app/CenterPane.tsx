@@ -29,10 +29,8 @@ export default function CenterPane({
   libraryRefused = null,
   refreshLibrary,
   infoPanelOpen,
-  assistantActive,
   onToggleInfo: handleToggleInfo,
   onCloseInfo: handleCloseInfo,
-  onOpenAssistant: handleOpenAssistant,
   selectedRun,
   onSelectRun: handleSelectRun,
   rightPaneCollapsed,
@@ -48,10 +46,8 @@ export default function CenterPane({
   libraryRefused?: string | null;
   refreshLibrary: () => void;
   infoPanelOpen: boolean;
-  assistantActive: boolean;
   onToggleInfo: () => void;
   onCloseInfo: () => void;
-  onOpenAssistant: () => void;
   selectedRun: RunState | null;
   onSelectRun: (runId: string) => void;
   /** #949: whether the right pane is folded — the canvas re-frames on its toggle. */
@@ -115,8 +111,6 @@ export default function CenterPane({
             infoOpen={infoPanelOpen}
             onToggleInfo={handleToggleInfo}
             onCloseInfo={handleCloseInfo}
-            assistantActive={assistantActive}
-            onOpenAssistant={handleOpenAssistant}
             runState={selectedRun}
             onSelectRun={handleSelectRun}
             rightPaneCollapsed={rightPaneCollapsed}

@@ -29,7 +29,6 @@ import { useLaunchActions } from "./useLaunchActions";
 import { useShellRefresh } from "./useShellRefresh";
 import { useDaemonEvents } from "./useDaemonEvents";
 import { useInfoPanel } from "./useInfoPanel";
-import { useAssistantTarget } from "./useAssistantTarget";
 import CenterPane from "./CenterPane";
 import Workbench from "./Workbench";
 import RightPane from "./RightPane";
@@ -104,7 +103,9 @@ export default function App() {
   const isEditingRun = editTab?.scope === "run";
   const hasEditTab = editTab != null;
 
-  const assistantId = useAssistantTarget();
+  // The registry pipeline the active tab edits (its draft, not a version shown
+  // read only, not a Run): what the info panel's Info tab describes.
+  const templateId = editTab && editTab.scope !== "run" && !editTab.version ? editTab.id : null;
 
   // #315: an archived run is read-only — its worktree (and `pipeline.yaml`) is
   // gone, so any save would PUT into a 404. `isArchived` tracks the *selected*
@@ -116,9 +117,7 @@ export default function App() {
   const isActiveRunArchived =
     isEditingRun && editTab?.runId === selectedRun?.run_id && isArchived;
   const saveErrorTab = openTabs.find((t) => t.saveError != null);
-  // What the info panel offers (#938): a Run's tabs, or a template's Assistant.
-  const infoHasRun = isEditingRun && selectedRun != null;
-  const info = useInfoPanel(saveErrorTab, { hasRun: infoHasRun, hasAssistant: !infoHasRun && !!assistantId });
+  const info = useInfoPanel(saveErrorTab);
   const { infoPanelOpen, setInfoPanelOpen, handleCloseInfo } = info;
 
   // The Trigger backing the right-panel detail view (#162), the pane-owner
@@ -285,11 +284,9 @@ export default function App() {
               libraryEntries={libraryEntries}
               libraryRefused={libraryRefused}
               refreshLibrary={refreshLibrary}
-              infoPanelOpen={info.infoActive}
-              assistantActive={info.assistantActive}
+              infoPanelOpen={info.infoPanelOpen}
               onToggleInfo={info.handleToggleInfo}
               onCloseInfo={handleCloseInfo}
-              onOpenAssistant={info.handleToggleAssistant}
               selectedRun={selectedRun}
               onSelectRun={handleSelectRun}
               rightPaneCollapsed={panels.rightCollapsed}
@@ -313,7 +310,7 @@ export default function App() {
               selectedNodeId={selectedNodeId}
               isArchived={isArchived}
               isActiveRunArchived={isActiveRunArchived}
-              assistantId={assistantId}
+              templateId={templateId}
               infoPanelTab={info.infoPanelTab}
               onInfoPanelTabChange={info.setInfoPanelTab}
               infoPanelScrollToLine={info.infoPanelScrollToLine}

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use pdo_extension_api::{SessionKind, SessionRef};
 use pdo_kernel::Actor;
 use pdo_session::application::session_ledger::SessionLedger;
-use pdo_session::domain::names::{manager_session_name, LIBASSIST_SESSION_NAME};
+use pdo_session::domain::names::{manager_session_name, support_session_name_of};
 
 use crate::fakes::{FakeTmux, Host};
 
@@ -68,11 +68,12 @@ fn a_session_started_again_under_its_name_ended_first() {
 
 #[test]
 fn the_end_of_a_session_outside_any_run_reaches_only_the_extensions() {
-    let tmux = FakeTmux::with_sessions(&[LIBASSIST_SESSION_NAME]);
+    let support = support_session_name_of(&Actor::LocalOperator);
+    let tmux = FakeTmux::with_sessions(&[support.as_str()]);
     let host = Host::allowing();
     let ledger = SessionLedger::new(tmux.clone(), host.clone());
     ledger.started(
-        SessionRef::new(LIBASSIST_SESSION_NAME, SessionKind::LibraryAssistant),
+        SessionRef::new(&support, SessionKind::SupportAgent),
         Some(Actor::LocalOperator),
     );
     tmux.sessions.lock().unwrap().clear();

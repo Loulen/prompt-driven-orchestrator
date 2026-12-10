@@ -36,10 +36,6 @@ pub fn check_ranges(edit: &UpdateInstanceConfig) -> Result<(), String> {
         (edit.session_cap, "session_cap must be >= 1"),
         (edit.reaper_ttl_secs, "reaper_ttl_secs must be >= 1"),
         (
-            edit.libassist_idle_ttl_secs,
-            "libassist_idle_ttl_secs must be >= 1",
-        ),
-        (
             edit.support_idle_timeout_secs,
             "support_idle_timeout_secs must be >= 1",
         ),
@@ -188,7 +184,6 @@ mod tests {
         for body in [
             json!({ "session_cap": 0 }),
             json!({ "reaper_ttl_secs": 0 }),
-            json!({ "libassist_idle_ttl_secs": 0 }),
             json!({ "support_idle_timeout_secs": 0 }),
             json!({ "guard_timeout_secs": 0 }),
             json!({ "guard_timeout_secs": 601 }),

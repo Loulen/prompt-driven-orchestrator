@@ -1,5 +1,5 @@
 //! The `session` bounded context (ADR-0079): the tmux sessions PDO runs agents,
-//! shells and the library assistant in, and everything a human does with them.
+//! and shells in, and everything a human does with them.
 //!
 //! - **Lifecycle**: session names, the script a session runs, its launch, the
 //!   orphan sweep (reaper).
@@ -13,8 +13,6 @@
 //!   agent's session, spectator included, taking no control (CORE-365).
 //! - **Write to a Node**: a text an extension has typed and submitted into a
 //!   Node that waits for a person, on behalf of an Actor (API 0.23).
-//! - **Library assistant**: one authoring session per Actor, told which
-//!   template its Actor has open through its focus.
 //! - **Session ledger**: who started each session, who takes control of its
 //!   terminal, when it ends, as the extensions are told (CORE-61).
 //! - **Sessions hébergées**: an agent or a shell an extension has the core
@@ -42,9 +40,6 @@ use std::time::Duration;
 
 use application::agent_input::AgentInput;
 use application::answer_question::AnswerQuestion;
-use application::assistant::{
-    AssistantLaunch, CloseAssistant, DeclareFocus, FocusCell, OpenAssistant, SaveFocused,
-};
 use application::attach::AttachTerminal;
 use application::declared_wait::{DeclareWait, LiftWait, TypedInput};
 use application::hosted::{Hosted, WithHosted};
@@ -68,7 +63,6 @@ pub use wiring::{SessionOptions, SessionPorts};
 /// The context, assembled: its use cases over its ports.
 pub struct Session {
     tmux: Arc<dyn Tmux>,
-    focus: Arc<FocusCell>,
     ledger: Arc<SessionLedger>,
     options: SessionOptions,
     declare_wait: DeclareWait,
@@ -84,10 +78,6 @@ pub struct Session {
     read_pane: ReadPane,
     open_shell: OpenShell,
     attach: AttachTerminal,
-    open_assistant: OpenAssistant,
-    close_assistant: CloseAssistant,
-    declare_focus: DeclareFocus,
-    save_focused: SaveFocused,
     hosted: Arc<Hosted>,
     support: Support,
     /// How often the PTY bridge beats a terminal socket, in ms: the
@@ -107,8 +97,6 @@ impl Session {
             shells,
             owners,
             gauges,
-            templates,
-            assistant_harness,
             terminal_window,
             extensions,
             projects,
@@ -121,7 +109,6 @@ impl Session {
         let typed = Arc::new(TypedInput::default());
         let typing = Arc::new(application::agent_input::TypingLocks::default());
         let shared_terminals = Arc::new(SharedTerminalRegistry::default());
-        let focus = Arc::new(FocusCell::default());
         let reaper = Arc::new(ReaperGauge::default());
         let ledger = Arc::new(SessionLedger::new(tmux.clone(), extensions.clone()));
         let hosted = Arc::new(
@@ -140,11 +127,6 @@ impl Session {
             runs: projects,
             hosted: hosted.registry().clone(),
         });
-        let launch = AssistantLaunch {
-            repo_root: options.repo_root.clone(),
-            daemon_port: options.daemon_port,
-            tmux_cmd_override: options.tmux_cmd_override.clone(),
-        };
         Arc::new(Self {
             declare_wait: DeclareWait::new(
                 waits.clone(),
@@ -208,7 +190,7 @@ impl Session {
             .with_projects(projects.clone())
             .with_ledger(ledger.clone())
             .with_registry(shared_terminals),
-            sweep: SweepOrphans::new(tmux.clone(), owners, focus.clone(), reaper.clone())
+            sweep: SweepOrphans::new(tmux.clone(), owners, reaper.clone())
                 .with_hosted(hosted.registry().clone()),
             read_status: ReadStatus::new(gauges, reaper),
             read_pane: ReadPane::new(panes, tmux.clone(), extensions.clone())
@@ -223,21 +205,6 @@ impl Session {
             .with_ledger(ledger.clone()),
             attach: AttachTerminal::new(tmux.clone(), terminal_window, extensions.clone())
                 .with_projects(projects),
-            open_assistant: OpenAssistant::new(
-                tmux.clone(),
-                assistant_harness,
-                extensions.clone(),
-                launch,
-            )
-            .with_ledger(ledger.clone()),
-            close_assistant: CloseAssistant::new(
-                tmux.clone(),
-                focus.clone(),
-                templates.clone(),
-                extensions.clone(),
-            ),
-            declare_focus: DeclareFocus::new(focus.clone(), templates.clone(), extensions.clone()),
-            save_focused: SaveFocused::new(focus.clone(), templates, extensions.clone()),
             support: Support::new(
                 tmux.clone(),
                 support,
@@ -258,7 +225,6 @@ impl Session {
             ))),
             hosted,
             tmux,
-            focus,
             ledger,
             options,
             terminal_beat_ms: AtomicU64::new(
@@ -333,11 +299,6 @@ impl Session {
         &self.sweep
     }
 
-    /// The focus of each library assistant.
-    pub fn focus(&self) -> &FocusCell {
-        &self.focus
-    }
-
     /// The live sessions, as the extensions are told about them: who started
     /// each, who takes control, when it ends (CORE-61).
     pub fn ledger(&self) -> &Arc<SessionLedger> {
@@ -363,22 +324,6 @@ impl Session {
 
     pub fn attach(&self) -> &AttachTerminal {
         &self.attach
-    }
-
-    pub fn open_assistant(&self) -> &OpenAssistant {
-        &self.open_assistant
-    }
-
-    pub fn close_assistant(&self) -> &CloseAssistant {
-        &self.close_assistant
-    }
-
-    pub fn declare_focus(&self) -> &DeclareFocus {
-        &self.declare_focus
-    }
-
-    pub fn save_focused(&self) -> &SaveFocused {
-        &self.save_focused
     }
 
     /// The Sessions hébergées of the extensions (ADR-0092).

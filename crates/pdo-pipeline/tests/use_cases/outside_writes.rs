@@ -1,7 +1,7 @@
 //! What changes a shared draft from outside the canvas (ADR-0088): a file
 //! written outside PDO, kept as a version « external edit » and merged in,
-//! and the library assistant, which saves into the draft as a participant of
-//! its Actor and never writes the file.
+//! and a write from the command line (`pdo pipeline draft save`), which
+//! lands in the draft as a participant of its Actor and never writes the file.
 
 use std::collections::HashMap;
 
@@ -145,7 +145,7 @@ async fn a_pipeline_with_no_version_yet_becomes_v1_as_written() {
 }
 
 #[tokio::test]
-async fn the_assistant_saves_into_the_draft_never_the_file() {
+async fn a_command_line_write_lands_in_the_draft_never_the_file() {
     let world = world_with_worker();
     let mut alice = join(&world).await;
     // Alice renamed the end node meanwhile, unsaved.
@@ -159,7 +159,7 @@ async fn the_assistant_saves_into_the_draft_never_the_file() {
     let prompts = HashMap::from([("worker".to_string(), "Build it.".to_string())]);
     let fields = world
         .pipelines
-        .assistant_save(&operator(), "flow", &yaml, &prompts)
+        .write_draft(&operator(), "flow", &yaml, &prompts)
         .await
         .unwrap()
         .fields;
@@ -178,21 +178,19 @@ async fn the_assistant_saves_into_the_draft_never_the_file() {
         draft.pipeline["nodes"][2]["name"], "Finish",
         "Alice's change stays"
     );
-    // The assistant sits in the draft, as a participant of its Actor, on the
-    // node it changed.
-    let participants = alice.room.summary().participants;
-    let assistant = participants.iter().find(|p| p.assistant).unwrap();
-    assert_eq!(assistant.actor, operator());
-    assert_eq!(assistant.presence.selection.as_ref().unwrap().id, "worker");
+    // It sat in the draft as an assistant of its Actor for its write, then
+    // left: Alice is alone again.
+    assert_eq!(alice.room.summary().participants.len(), 1);
     let heard = notices(&mut alice);
     assert!(matches!(
         heard.last(),
-        Some(DraftNotice::Assistant { fields, .. }) if fields.len() == 2
+        Some(DraftNotice::CommandLine { actor, fields, .. })
+            if *actor == operator() && fields.len() == 2
     ));
 }
 
 #[tokio::test]
-async fn the_assistant_reads_the_draft_and_its_next_save_keeps_its_last() {
+async fn a_command_line_reads_the_draft_and_its_next_write_keeps_its_last() {
     let world = world_with_worker();
     let alice = join(&world).await;
     edit(&world, &alice, |c| {
@@ -201,7 +199,7 @@ async fn the_assistant_reads_the_draft_and_its_next_save_keeps_its_last() {
     .await;
     let read = world
         .pipelines
-        .assistant_read(&operator(), "flow")
+        .read_draft(&operator(), "flow")
         .await
         .unwrap();
     assert!(
@@ -211,11 +209,11 @@ async fn the_assistant_reads_the_draft_and_its_next_save_keeps_its_last() {
     );
     assert_eq!(read.prompts["worker"], "Do the work.");
 
-    // First save: the worker renamed.
+    // First write: the worker renamed.
     let first = read.yaml.replace("Worker", "Builder");
     world
         .pipelines
-        .assistant_save(&operator(), "flow", &first, &HashMap::new())
+        .write_draft(&operator(), "flow", &first, &HashMap::new())
         .await
         .unwrap();
     // Alice changes the start node meanwhile.
@@ -223,11 +221,11 @@ async fn the_assistant_reads_the_draft_and_its_next_save_keeps_its_last() {
         c.pipeline["nodes"][0]["name"] = json!("Begin");
     })
     .await;
-    // Second save, from its own last one: a prompt only.
+    // Second write, from its own last one: a prompt only.
     let prompts = HashMap::from([("worker".to_string(), "Build it.".to_string())]);
     let fields = world
         .pipelines
-        .assistant_save(&operator(), "flow", &first, &prompts)
+        .write_draft(&operator(), "flow", &first, &prompts)
         .await
         .unwrap()
         .fields;
@@ -241,33 +239,16 @@ async fn the_assistant_reads_the_draft_and_its_next_save_keeps_its_last() {
 }
 
 #[tokio::test]
-async fn the_assistant_leaves_with_its_focus_and_does_not_hold_a_draft_open() {
+async fn a_command_line_write_does_not_hold_a_draft_open() {
     let world = world_with_worker();
     let alice = join(&world).await;
     let yaml = pipeline_with_worker("flow").replace("name: Worker", "name: Builder");
     world
         .pipelines
-        .assistant_save(&operator(), "flow", &yaml, &HashMap::new())
+        .write_draft(&operator(), "flow", &yaml, &HashMap::new())
         .await
         .unwrap();
-    assert_eq!(alice.room.summary().participants.len(), 2);
-
-    // Leaving another pipeline keeps its seat here.
-    world.pipelines.assistant_left(&operator(), "other").await;
-    assert_eq!(alice.room.summary().participants.len(), 2);
-    world.pipelines.assistant_left(&operator(), "flow").await;
     assert_eq!(alice.room.summary().participants.len(), 1);
-
-    world
-        .pipelines
-        .assistant_save(
-            &operator(),
-            "flow",
-            &yaml.replace("Builder", "Maker"),
-            &HashMap::new(),
-        )
-        .await
-        .unwrap();
     world
         .pipelines
         .leave_draft(&alice.room, alice.connection)
@@ -278,12 +259,12 @@ async fn the_assistant_leaves_with_its_focus_and_does_not_hold_a_draft_open() {
 }
 
 #[tokio::test]
-async fn an_assistant_save_that_does_not_parse_changes_nothing() {
+async fn a_command_line_write_that_does_not_parse_changes_nothing() {
     let world = world_with_worker();
     let alice = join(&world).await;
     let refused = world
         .pipelines
-        .assistant_save(&operator(), "flow", "nodes: [unclosed", &HashMap::new())
+        .write_draft(&operator(), "flow", "nodes: [unclosed", &HashMap::new())
         .await;
     assert!(refused.is_err());
     assert_eq!(alice.room.changes(), 0);
@@ -291,34 +272,35 @@ async fn an_assistant_save_that_does_not_parse_changes_nothing() {
 }
 
 #[tokio::test]
-async fn a_file_that_does_not_read_has_no_draft_and_the_assistant_saves_a_version() {
+async fn a_file_that_does_not_read_has_no_draft_to_write_into() {
     let world = World::new();
     world.registry.put("flow", "name: flow\nnodes: []\n");
     let read = world
         .pipelines
-        .assistant_read(&operator(), "flow")
+        .read_draft(&operator(), "flow")
         .await
         .unwrap();
     assert_eq!(read.yaml, "name: flow\nnodes: []\n", "the file itself");
 
-    let saved = world
+    let refused = world
         .pipelines
-        .assistant_save(
+        .write_draft(
             &operator(),
             "flow",
             &pipeline_with_worker("flow"),
             &HashMap::new(),
         )
-        .await
-        .unwrap();
-    assert!(saved.fields.is_empty());
-    assert_eq!(saved.version.unwrap().number, 2);
+        .await;
+    assert!(matches!(
+        refused,
+        Err(pdo_pipeline::application::PipelineError::NoDraft)
+    ));
     assert_eq!(
         world.registry.get("flow").unwrap().yaml,
-        pipeline_with_worker("flow")
+        "name: flow\nnodes: []\n",
+        "nothing written"
     );
-    let kept = world.versions.of("flow", 2).unwrap();
-    assert_eq!(kept.meta.author, Some(operator()));
+    assert!(world.versions.of("flow", 2).is_none(), "no version");
 }
 
 #[tokio::test]
@@ -335,12 +317,12 @@ async fn an_outside_write_that_does_not_read_is_no_version() {
 }
 
 #[tokio::test]
-async fn a_draft_only_the_assistant_sat_in_closes_with_nobody_listed() {
+async fn a_draft_only_a_command_line_wrote_into_closes_with_nobody_listed() {
     let world = world_with_worker();
     let yaml = pipeline_with_worker("flow").replace("name: Worker", "name: Builder");
     world
         .pipelines
-        .assistant_save(&operator(), "flow", &yaml, &HashMap::new())
+        .write_draft(&operator(), "flow", &yaml, &HashMap::new())
         .await
         .unwrap();
     let announced = world.events.last_draft("flow").unwrap();

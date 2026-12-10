@@ -1408,7 +1408,7 @@ pub fn lock_guard_timeout_ms(value: impl AsRef<str>) -> EnvVarGuard {
 /// PATH the preflight resolved the harness on, ADR-0055), and `cargo test` runs all
 /// the integration modules as threads of ONE process. A test that pointed the
 /// variable at a bare tempdir of fakes — then dropped that tempdir — left every
-/// later-spawned session (libassist, script nodes, shells…) with a PATH holding
+/// later-spawned session (agents, script nodes, shells…) with a PATH holding
 /// neither `bash`, `tmux` nor `pdo`: they died at once, and dozens of unrelated
 /// tests failed whenever the catalogue tests ran in the same process. The fakes
 /// still win (their dir comes first), the sessions still boot (the real tools come

@@ -8,13 +8,11 @@ use pdo_harness::probes::TurnEndArming;
 use tracing::info;
 
 use crate::application::ports::Tmux;
-use crate::domain::launch::LIBASSIST_HOOK_SETTINGS_JSON;
 use crate::domain::launch::{
     build_resume_script_with, build_tmux_script, build_tmux_script_with, SandboxWrap, SessionTail,
 };
 
 mod session_env;
-use crate::domain::libassist::LIBASSIST_ENV_ID;
 use session_env::{new_attempt_session, node_env};
 
 /// The `.pdo/.gitignore` a launch leaves in a working directory whose `.pdo/`
@@ -195,83 +193,6 @@ pub fn spawn_shell(
     Ok(())
 }
 
-/// Spawn a detached tmux session running the library pipeline authoring assistant
-/// (#302 / ADR-0048, reshaped by #594 / ADR-0051) — a `claude` REPL whose cwd is
-/// the repo's pipelines directory.
-///
-/// Mirror of [`spawn`]'s agent launch, but owning no Run. `claude` does **not**
-/// exit on EOF (unlike `bash -i`), so the session survives a PTY-bridge/tab close
-/// — which is why it needs the sweep as a backstop (`decide_one`'s `LibAssist`
-/// arm) on top of the explicit `DELETE`.
-///
-/// One session serves every template; the open one arrives per message via the
-/// `UserPromptSubmit` hook this function arms ([`LIBASSIST_HOOK_SETTINGS_JSON`],
-/// written as a sibling `settings.json` of `prompt_path`). The primer is written
-/// to `prompt_path`, kept **out** of `working_dir` so the user-facing pipelines
-/// directory stays clean. Never sandboxed: authoring is design-time work on the
-/// host. `extension_env` is what the extensions add to its launch (CORE-61):
-/// exported like a Node's, never over a variable the core sets.
-// Every argument is an irreducible input to the spawn (identity, working context,
-// primer path, launch selector); a struct would only move the list — same
-// rationale as `spawn` / `spawn_shell` / `build_tmux_script`.
-#[allow(clippy::too_many_arguments)]
-pub fn spawn_libassist(
-    tmux: &dyn Tmux,
-    session_name: &str,
-    prompt: &str,
-    working_dir: &Path,
-    prompt_path: &Path,
-    daemon_port: u16,
-    harness: &pdo_harness::registry::HarnessDescriptor,
-    tmux_cmd_override: Option<&str>,
-    extension_env: &[(String, String)],
-) -> Result<()> {
-    if let Some(parent) = prompt_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(prompt_path, prompt)?;
-
-    // The per-message focus hook, beside the primer and with the same lifecycle.
-    // Not the `Stop` hook of #433: the assistant never calls `pdo complete`.
-    //
-    // #705: written only for a harness whose `{settings}` hole takes the claude-format
-    // file. `pi` has the hole but fills it with `-e <extension>`; this JSON would be
-    // loaded as an extension and break the launch. `None` ⇒ the `{settings}` token
-    // drops at render and the primer's fetch-the-focus instruction is the mechanism
-    // (the caller has already said so once, ADR-0051 §3).
-    let settings_path = pdo_harness::probes::settings_hole_takes_claude_file(&harness.name)
-        .then(|| prompt_path.with_file_name("settings.json"));
-    if let Some(p) = &settings_path {
-        std::fs::write(p, LIBASSIST_HOOK_SETTINGS_JSON)?;
-    }
-
-    // #661/ADR-0055: the assistant is a `claude` REPL, so it needs the same
-    // interactive PATH the preflight resolves the binary on.
-    let session_path = tmux.session_path();
-    let script = build_tmux_script_with(
-        LIBASSIST_ENV_ID,
-        LIBASSIST_ENV_ID,
-        0,
-        daemon_port,
-        &session_path,
-        prompt_path,
-        tmux_cmd_override,
-        SessionTail::Agent {
-            harness,
-            model: None,
-            effort: None,
-            session_id: None,
-        },
-        None, // never sandboxed
-        settings_path.as_deref(),
-        extension_env,
-    );
-    tmux.new_session(session_name, working_dir, &script, Some("libassist"))?;
-
-    info!("Spawned library assistant tmux session: {session_name}");
-    Ok(())
-}
-
 /// Resume a dead session in the original working_dir.
 ///
 /// `effort` is the level the node was **launched** with, read back from its
@@ -442,9 +363,6 @@ mod tests {
         }
         fn list_pdo_sessions(&self) -> HashSet<String> {
             HashSet::new()
-        }
-        fn is_attached(&self, _name: &str) -> bool {
-            false
         }
         fn capture(&self, _name: &str) -> Option<String> {
             None
@@ -957,36 +875,6 @@ mod tests {
             script.contains(&format!("$(cat '{}')", file.display())),
             "{script}"
         );
-    }
-
-    #[test]
-    fn the_library_assistant_gets_its_primer_and_focus_hook_beside_each_other() {
-        let dir = tempfile::tempdir().unwrap();
-        let tmux = Recorder::default();
-        let primer = dir.path().join(".libassist").join("assistant.md");
-        spawn_libassist(
-            &tmux,
-            "pdo-libassist-shared",
-            "primer",
-            dir.path(),
-            &primer,
-            6172,
-            &pdo_harness::registry::claude(),
-            Some("true"),
-            &[("FIXTURE_HELLO".to_string(), "monde".to_string())],
-        )
-        .unwrap();
-        assert_eq!(std::fs::read_to_string(&primer).unwrap(), "primer");
-        assert_eq!(
-            std::fs::read_to_string(primer.with_file_name("settings.json")).unwrap(),
-            LIBASSIST_HOOK_SETTINGS_JSON
-        );
-        let (_, script) = tmux.created.lock().unwrap()[0].clone();
-        assert!(
-            script.contains("export PDO_RUN_ID='__libassist__'"),
-            "{script}"
-        );
-        assert!(script.contains("FIXTURE_HELLO"), "{script}");
     }
 
     #[test]

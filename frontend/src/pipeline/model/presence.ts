@@ -9,8 +9,8 @@ import { actorLabel } from "../../shared/lib/actor";
 import { personColor, personStyle } from "../../shared/ui/kit";
 
 /**
- * The participant's colour: its avatar's hue, the same on every surface. A
- * library assistant takes its Actor's.
+ * The participant's colour: its avatar's hue, the same on every surface. An
+ * agent writing from the command line takes its Actor's.
  */
 export function presenceColor(participant: Pick<DraftParticipant, "actor">): string {
   return personColor({ actor: participant.actor });
@@ -27,15 +27,15 @@ export function presenceStyle(participant: Pick<DraftParticipant, "actor">): CSS
  */
 export function participantName(participant: DraftParticipant): string {
   const name = participant.display?.name ?? actorLabel(participant.actor);
-  return participant.assistant ? `${name}'s assistant` : name;
+  return participant.assistant ? `${name}'s agent` : name;
 }
 
 /**
- * Its first name, as the canvas labels it (« Alice is typing »); « Library »
- * for a library assistant.
+ * Its first name, as the canvas labels it (« Alice is typing »); « Agent »
+ * for an agent writing from the command line (`pdo pipeline draft save`).
  */
 export function firstName(participant: DraftParticipant): string {
-  if (participant.assistant) return "Library";
+  if (participant.assistant) return "Agent";
   const name = participantName(participant).trim();
   return name.split(/\s+/)[0] || name;
 }

@@ -1,11 +1,10 @@
 //! The `session` context: tmux on the daemon's private socket (or the one a
 //! test hands in), the OS terminal window, and its Run-side ports over the
-//! Runs, the platform's service health and the pipeline registry.
+//! Runs and the platform's service health.
 
 use std::sync::Arc;
 
 use pdo_kernel::extension_host::ExtensionHost;
-use pdo_pipeline::Pipelines;
 use pdo_platform::Platform;
 use pdo_run::Runs;
 use pdo_session::adapters::hosted_store::FsHostedStore;
@@ -26,7 +25,6 @@ pub(super) fn session(
     tmux: Arc<dyn Tmux>,
     runs: &Late<Runs>,
     platform: &Late<Platform>,
-    pipelines: &Late<Pipelines>,
     skills: &Arc<pdo_skill::Skills>,
     host: Arc<dyn ExtensionHost>,
 ) -> Arc<Session> {
@@ -34,8 +32,6 @@ pub(super) fn session(
         runs: runs.clone(),
         platform: platform.clone(),
         db: r.db.clone(),
-        repo_root: r.repo_root.clone(),
-        pipelines: pipelines.clone(),
         docker_cmd_override: r.docker_cmd_override.clone(),
     });
     // ADR-0092: the records and state of the Sessions hébergées live under the
@@ -56,8 +52,6 @@ pub(super) fn session(
             shells: run.shells,
             owners: run.owners,
             gauges: run.gauges,
-            templates: run.templates,
-            assistant_harness: run.assistant_harness,
             terminal_window: Arc::new(OsTerminalWindow),
             extensions: host,
             projects: run.projects,
@@ -86,7 +80,6 @@ pub(super) fn session(
         },
         SessionOptions {
             daemon_port: r.port,
-            repo_root: r.repo_root.clone(),
             tmux_cmd_override: r.tmux_cmd_override.clone(),
             allowed_ws_origins: r.allowed_ws_origins.clone(),
             // One folder per Actor, under the daemon's `~/.pdo/`, like the

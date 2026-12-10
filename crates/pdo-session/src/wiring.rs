@@ -8,8 +8,8 @@ use pdo_kernel::extension_host::ExtensionHost;
 
 use crate::application::hosted::HostedPorts;
 use crate::application::ports::{
-    AssistantHarness, DaemonGauges, NodeInputs, NodePanes, NodeQuestions, NodeWaits, RunProjects,
-    RunShells, SessionOwners, Templates, TerminalWindow, Tmux,
+    DaemonGauges, NodeInputs, NodePanes, NodeQuestions, NodeWaits, RunProjects, RunShells,
+    SessionOwners, TerminalWindow, Tmux,
 };
 use crate::application::support::{CoreRepository, SupportAgents, SupportSkills};
 
@@ -32,9 +32,6 @@ pub struct SessionPorts {
     pub owners: Arc<dyn SessionOwners>,
     /// The status bar's daemon-wide gauges.
     pub gauges: Arc<dyn DaemonGauges>,
-    /// The templates the assistant works on (implemented by the `pipeline` side).
-    pub templates: Arc<dyn Templates>,
-    pub assistant_harness: Arc<dyn AssistantHarness>,
     pub terminal_window: Arc<dyn TerminalWindow>,
     pub extensions: Arc<dyn ExtensionHost>,
     /// The Projets of a Run, its sessions' Operations are in (CORE-3).
@@ -58,7 +55,6 @@ pub struct SessionPorts {
 #[derive(Debug, Clone)]
 pub struct SessionOptions {
     pub daemon_port: u16,
-    pub repo_root: PathBuf,
     /// Replaces the harness tail of a session (the per-daemon test seam).
     pub tmux_cmd_override: Option<String>,
     /// Extra WebSocket origins (`PDO_ALLOWED_WS_ORIGINS`), parsed at boot.

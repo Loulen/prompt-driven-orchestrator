@@ -89,6 +89,17 @@ describe("the support agent's window", () => {
     expect(screen.queryByTestId("support-agent-dialog")).toBeNull();
   });
 
+  it("opens with the question focused, the caret at its end (CORE-536)", async () => {
+    api.fetchSupportAgent.mockResolvedValue(closed);
+    render(<SupportAgent />);
+    const question = "/pipeline-doctor source pipeline : Demo question : ";
+    act(() => useSupportAgent.getState().showDialog(question));
+    const field = (await screen.findByTestId("support-agent-question")) as HTMLTextAreaElement;
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field.selectionStart).toBe(question.length);
+    expect(field.selectionEnd).toBe(question.length);
+  });
+
   it("puts each label above its field", async () => {
     api.fetchSupportAgent.mockResolvedValue(closed);
     render(<SupportAgent />);

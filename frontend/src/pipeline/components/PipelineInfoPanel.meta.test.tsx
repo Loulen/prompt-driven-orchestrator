@@ -99,9 +99,9 @@ function patchPipeline(patch: Record<string, unknown>) {
 }
 
 /** Mirrors App: the panel is fed the active edit tab's pipeline. */
-function StorePanel({ run = null, assistantId }: { run?: RunState | null; assistantId?: string }) {
+function StorePanel({ run = null, templateId }: { run?: RunState | null; templateId?: string }) {
   const pipeline = useEditStore((s) => s.openTabs.find((t) => t.id === s.activeTabId)?.pipeline ?? null);
-  return <PipelineInfoPanel run={run} pipeline={pipeline} onClose={() => {}} assistantId={assistantId} />;
+  return <PipelineInfoPanel run={run} pipeline={pipeline} onClose={() => {}} templateId={templateId} />;
 }
 
 function makeRun(overrides: Partial<RunState> = {}): RunState {
@@ -445,7 +445,7 @@ describe("Pipeline info — Info tab on a version is read-only (ADR-0088)", () =
       })),
       activeTabId: "__version__p1@1",
     }));
-    render(<StorePanel assistantId="p1" />);
+    render(<StorePanel templateId="p1" />);
 
     const meta = screen.getByTestId("pipeline-meta");
     expect(meta).toHaveAttribute("data-readonly", "true");
@@ -455,7 +455,7 @@ describe("Pipeline info — Info tab on a version is read-only (ADR-0088)", () =
   });
 
   it("has no Version row on a template: the version line under the head says it", () => {
-    render(<StorePanel assistantId="p1" />);
+    render(<StorePanel templateId="p1" />);
     expect(screen.queryByTestId("pipeline-meta-version")).not.toBeInTheDocument();
   });
 });
@@ -463,7 +463,7 @@ describe("Pipeline info — Info tab on a version is read-only (ADR-0088)", () =
 describe("Pipeline info — YAML tab reflects an unsaved edit (#948)", () => {
   it("shows the edit buffer while the tab is dirty, and the saved document once it is clean", async () => {
     vi.mocked(fetchPipelineDocument).mockResolvedValue("pdo_pipeline: 1\npipeline:\n  name: My Pipeline\n");
-    render(<StorePanel assistantId="p1" />);
+    render(<StorePanel templateId="p1" />);
 
     fireEvent.click(screen.getByTestId("prompt-required-checkbox"));
     fireEvent.click(screen.getByTestId("info-tab-yaml"));
@@ -484,7 +484,7 @@ describe("Pipeline info — YAML tab reflects an unsaved edit (#948)", () => {
     vi.mocked(fetchPipelineDocument).mockClear();
     vi.mocked(saveBlob).mockClear();
     vi.mocked(copyToClipboard).mockClear();
-    render(<StorePanel assistantId="p1" />);
+    render(<StorePanel templateId="p1" />);
 
     // The draft differs from the last version before the YAML tab mounts.
     fireEvent.click(screen.getByTestId("prompt-required-checkbox"));
@@ -542,7 +542,7 @@ describe("Pipeline info — `pipeline/config` extension sections (#948)", () => 
 
   it("renders after the Stats of a template, for its pipeline", async () => {
     serveSection();
-    render(<StorePanel assistantId="p1" />);
+    render(<StorePanel templateId="p1" />);
     const section = await screen.findByText("config of p1 My Pipeline");
     expect(
       screen.getByTestId("info-stats").compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,

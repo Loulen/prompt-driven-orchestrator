@@ -146,10 +146,6 @@ impl Tmux for RemoteTmux {
         HashSet::new()
     }
 
-    fn is_attached(&self, _name: &str) -> bool {
-        false
-    }
-
     fn capture(&self, name: &str) -> Option<String> {
         self.op(name, SessionOp::Capture)
             .and_then(|v| v.as_str().map(String::from))

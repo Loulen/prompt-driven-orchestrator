@@ -556,31 +556,6 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
         ),
         call(
             "POST",
-            "/sessions/libassist",
-            "/sessions/libassist".into(),
-            None,
-        ),
-        call(
-            "DELETE",
-            "/sessions/libassist",
-            "/sessions/libassist".into(),
-            None,
-        ),
-        call(
-            "PUT",
-            "/sessions/libassist/focus",
-            "/sessions/libassist/focus".into(),
-            Some(json!({ "pipeline_id": "other" })),
-        ),
-        // Saves the focused template: `seed` declared the focus.
-        call(
-            "POST",
-            "/sessions/libassist/save",
-            "/sessions/libassist/save".into(),
-            Some(json!({ "yaml": "name: review\n" })),
-        ),
-        call(
-            "POST",
             "/sessions/support",
             "/sessions/support".into(),
             Some(json!({ "choice": { "mode": "custom", "harness": "claude" } })),
@@ -804,8 +779,7 @@ struct Fixtures {
     host_file: String,
 }
 
-/// A Projet with the daemon's repo as member, a mounted page, the assistant's
-/// focus on a template, and a skill with a reference file in a bank folder.
+/// A Projet with the daemon's repo as member, a mounted page, and a skill with a reference file in a bank folder.
 async fn seed(daemon: &TestDaemon, scratch: &Path) -> Fixtures {
     let client = reqwest::Client::new();
     let url = daemon.url();
@@ -840,14 +814,6 @@ async fn seed(daemon: &TestDaemon, scratch: &Path) -> Fixtures {
         .await
         .unwrap();
     assert_eq!(mount.status(), 201);
-    let focus = client
-        .put(format!("{url}/sessions/libassist/focus"))
-        .json(&json!({ "pipeline_id": "review" }))
-        .send()
-        .await
-        .unwrap();
-    assert!(focus.status().is_success(), "{}", focus.status());
-
     let folder: Value = client
         .post(format!("{url}/settings/skill-folders"))
         .json(&json!({ "name": "fixture" }))
@@ -972,8 +938,6 @@ async fn an_extension_refusing_everything_refuses_every_mutation_route() {
         .get_json(&format!("/projects/{}", fixtures.project))
         .await;
     assert_eq!(project["name"], "fixture");
-    let focus = daemon.get_json("/sessions/libassist/focus").await;
-    assert_eq!(focus["pipeline_id"], "review", "{focus}");
     let absorptions = daemon.get_json("/stats/absorptions").await;
     assert_eq!(
         absorptions["absorptions"],

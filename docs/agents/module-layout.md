@@ -100,7 +100,7 @@ and unit tests beside the code.
 - `session` (`crates/pdo-session`, `frontend/src/session/`): tmux behind the one `Tmux` port
   (`application/ports.rs`, adapter `adapters/tmux/`) — every tmux call of the daemon goes through
   it, never through `Command::new("tmux")` —, the PTY bridge, the shared terminal, the declared
-  wait, the reaper, the library assistant, the Sessions hébergées (ADR-0092: `application/hosted/`,
+  wait, the reaper, the support agent, the Sessions hébergées (ADR-0092: `application/hosted/`,
   their records under `~/.pdo/hosted/` by `adapters/hosted_store.rs`, reached by the extensions'
   Host through `adapters/extension_hosted.rs`; their folder, harness and Cap are ports the
   composition root implements, `crates/pdo/src/ports/session/hosted.rs`). What it reads of the Runs (the declared wait's facts, a
@@ -132,8 +132,8 @@ and unit tests beside the code.
   replicated document over `yrs` `adapters/draft_doc.rs` (behind `DraftDocuments`), the store
   `adapters/sqlite_drafts.rs`, the socket `adapters/http/draft.rs`, and the follower of the
   written files `adapters/draft_follow.rs` (a write the watcher marks `outside` is a version
-  « external edit » first). The library assistant's reads and saves into a draft are
-  `application/drafts/assistant.rs`; the notice its participants get, `domain/draft/notice.rs`. The frontend's side is `pipeline/store/draftSession.ts`
+  « external edit » first). The command line's reads and writes of a draft (`pdo pipeline draft`) are
+  `application/drafts/outside_writer.rs`; the notice its participants get, `domain/draft/notice.rs`. The frontend's side is `pipeline/store/draftSession.ts`
   over `yjs`.
   The versions a Save freezes (ADR-0088): their rules (numbering, titles, the name of a kept
   version) are `domain/version.rs`, the use cases `application/versions.rs` and

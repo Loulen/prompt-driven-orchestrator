@@ -9,8 +9,7 @@
 //! [`RECONCILE_INTERVAL`].
 //!
 //! A session of a Run is announced on the bus (hence `/ws`, to the connections
-//! that may read the Run, and every extension) once an extension is loaded;
-//! the library assistant's, which belongs to no Run, only to the extensions.
+//! that may read the Run, and every extension) once an extension is loaded.
 //! Without an extension, nothing is announced anywhere, and the ledger keeps
 //! nothing: it never lists tmux.
 

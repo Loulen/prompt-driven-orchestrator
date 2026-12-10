@@ -153,7 +153,6 @@ pub(crate) fn wire_over(
         routed_tmux.clone(),
         &late_runs,
         &late_platform,
-        &late_pipelines,
         &skills,
         host.clone(),
     );

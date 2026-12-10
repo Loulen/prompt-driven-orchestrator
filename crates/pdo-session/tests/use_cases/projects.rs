@@ -1,6 +1,6 @@
 //! The Projets of the session context's Operations (CORE-3): an Operation on
-//! a Run's session, shell or node is in the Projets of that Run; the library
-//! assistant's in none.
+//! a Run's session, shell or node is in the Projets of that Run; an Agent de
+//! support's in none.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -12,7 +12,7 @@ use pdo_session::application::open_shell::OpenShell;
 use pdo_session::application::ports::projects_of_session;
 use pdo_session::application::terminal::Terminals;
 use pdo_session::domain::names::{
-    manager_session_name, node_session_name, shell_session_name, LIBASSIST_SESSION_NAME,
+    manager_session_name, node_session_name, shell_session_name, support_session_name_of,
 };
 
 use crate::fakes::{FakeTmux, Host, InP1, Shells, Waits, Window};
@@ -41,9 +41,11 @@ async fn a_session_is_in_the_projets_of_its_run() {
     assert!(projects_of_session(&InP1, &manager_session_name(OTHER))
         .await
         .is_empty());
-    assert!(projects_of_session(&InP1, LIBASSIST_SESSION_NAME)
-        .await
-        .is_empty());
+    assert!(
+        projects_of_session(&InP1, &support_session_name_of(&Actor::LocalOperator))
+            .await
+            .is_empty()
+    );
     assert!(projects_of_session(&InP1, "not-pdo").await.is_empty());
 }
 
@@ -61,7 +63,10 @@ async fn attaching_a_window_or_a_terminal_and_taking_control_are_in_the_runs_pro
         .await;
     let _ = attach.manager(&Actor::LocalOperator, RUN).await;
     let _ = attach
-        .session(&Actor::LocalOperator, LIBASSIST_SESSION_NAME)
+        .session(
+            &Actor::LocalOperator,
+            &support_session_name_of(&Actor::LocalOperator),
+        )
         .await;
 
     let terminals = Terminals::new(

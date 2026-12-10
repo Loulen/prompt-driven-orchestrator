@@ -16,8 +16,8 @@ use super::*;
 pub const STOP_HOOK_SETTINGS_JSON: &str = r#"{"hooks":{"Stop":[{"matcher":"","hooks":[{"type":"command","command":"pdo complete --auto; exit 0"}]}]}}"#;
 
 /// Whether `harness`'s `{settings}` hole takes PDO's **claude-format settings
-/// file** — the library assistant's focus-hook JSON (#705) and, for the turn-end
-/// hook, the claude half of [`turn_end_injection`].
+/// file** (#705) — for the turn-end hook, the claude half of
+/// [`turn_end_injection`].
 ///
 /// The hole means "an injected settings file" (ADR-0043), but the *format* of what
 /// PDO writes is claude's. `pi` has the hole too and fills it with `-e <extension>`

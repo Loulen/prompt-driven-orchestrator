@@ -177,8 +177,8 @@ fn core_entry(
         ),
         ResourceKind::Pipeline => (
             "Pipelines",
-            "See, create, edit, validate and delete the pipeline templates; open the library assistant",
-            &[READ, CREATE, UPDATE, DELETE, "validate", "open_assistant"],
+            "See, create, edit, validate and delete the pipeline templates",
+            &[READ, CREATE, UPDATE, DELETE, "validate"],
         ),
         ResourceKind::LibraryEntry => (
             "Library entries",

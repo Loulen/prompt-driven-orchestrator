@@ -66,10 +66,6 @@ pub const REAPER_TTL_SECS_ENV: &str = "PDO_REAPER_TTL_SECS";
 /// Overrides the reaper sweep interval (seconds). Default: 60.
 pub const REAPER_INTERVAL_SECS_ENV: &str = "PDO_REAPER_INTERVAL_SECS";
 
-/// Overrides the library assistant's idle TTL (seconds). Default: 120 (#594,
-/// ADR-0051).
-pub const LIBASSIST_IDLE_TTL_SECS_ENV: &str = "PDO_LIBASSIST_IDLE_TTL_SECS";
-
 /// Overrides the Agent de support's idle timeout (seconds). Default: 1800
 /// (30 min).
 pub const SUPPORT_IDLE_TIMEOUT_SECS_ENV: &str = "PDO_SUPPORT_IDLE_TIMEOUT_SECS";

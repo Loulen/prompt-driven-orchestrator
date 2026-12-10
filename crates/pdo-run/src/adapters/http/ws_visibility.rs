@@ -128,7 +128,7 @@ fn run_of_message(message: &Value) -> Option<(&str, bool)> {
         "event" => Some((message["event"]["run_id"].as_str()?, false)),
         "run_forgotten" => Some((message["run_id"].as_str()?, true)),
         PRESENCE_ARRIVED | PRESENCE_LEFT => Some((message["run_id"].as_str()?, false)),
-        // CORE-61: a session of a Run (the library assistant's has none).
+        // CORE-61: a session of a Run (an Agent de support's has none).
         "session_started" | "session_taken_over" | "session_ended" => {
             Some((message["session"]["run_id"].as_str()?, false))
         }
@@ -263,7 +263,7 @@ mod tests {
             run_of_message(&json!({
                 "type": "session_ended",
                 "actor": null,
-                "session": { "id": "pdo-libassist-shared", "kind": "library_assistant", "run_id": null },
+                "session": { "id": "pdo-support-operator", "kind": "support_agent", "run_id": null },
             })),
             None
         );

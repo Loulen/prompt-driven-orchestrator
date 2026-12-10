@@ -13,6 +13,7 @@ import {
   initialChoice,
   installedCatalog,
   isRunnable,
+  pipelineDoctorQuestion,
   runnableProfiles,
 } from "./supportAgent";
 
@@ -110,5 +111,13 @@ describe("the support agent's idleness and answers", () => {
     const agent = { choice: { mode: "custom" as const, harness: "claude" }, label: "Custom", harness: "claude", model: null, effort: null, opened_at: "T1" };
     expect(answerSeenKey({ session: "pdo-support-operator", alive: true, agent })).toBe("pdo-support-operator@T1");
     expect(answerSeenKey({ session: "pdo-support-operator", alive: false, agent: null })).toBeNull();
+  });
+});
+
+describe("pipelineDoctorQuestion", () => {
+  it("invokes pipeline-doctor on the pipeline, the question left to type", () => {
+    expect(pipelineDoctorQuestion("Feature with review")).toBe(
+      "/pipeline-doctor source pipeline : Feature with review question : ",
+    );
   });
 });

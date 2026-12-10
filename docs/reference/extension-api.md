@@ -36,7 +36,7 @@ default, and with no extension the daemon behaves as if none existed.
 | `skills()` | once, before `start` (the daemon only) | none |
 | `node_env(launch)` (0.8) | at every launch of a Node, agent or script, and at an agent's resume; the first registered wins a name | none |
 | `node_preamble(launch)` (0.8) | at every launch of an agent; texts follow in registration order | none |
-| `session_env(launch)` (0.13) | at every launch of a session that makes an agent act or runs a script Node: a Node (the core asks this hook, never `node_env` directly), the Pipeline Manager, the library assistant; the first registered wins a name | `node_env` for a Node, none otherwise |
+| `session_env(launch)` (0.13) | at every launch of a session that makes an agent act or runs a script Node: a Node (the core asks this hook, never `node_env` directly), the Pipeline Manager, the support agent, a Session hébergée of kind agent; the first registered wins a name | `node_env` for a Node, none otherwise |
 | `session_preamble(launch)` (0.13) | at every launch of an agent session; texts follow in registration order | `node_preamble` for a Node, none otherwise |
 | `trigger_suspension(trigger)` (0.8) | at every read of a Trigger and every due tick; the first `Some` wins, a panic suspends nothing | not suspended |
 | `git_env(operation)` | at every network git operation the daemon runs for an Actor: the clone of a repository added by its URL, the fetch of New Run, the clone of a Source de skills, the fetch before a Trigger fires; and before a Trigger's guard runs (its dry-run included); the first registered wins a name; since 0.47 the first `hint` given ends the message of a refusal, variables or not | none: the daemon's credentials, a guard as before |
@@ -257,7 +257,7 @@ The core fills `projects` for its own Operations:
 | Resource | Projets |
 | --- | --- |
 | `run`, `node` | the Projet recorded on the Run at its launch (ADR-0087); a creation: the Projet it names (`project_id`), else the parent Run's for a Run created from a node session, else none |
-| `session` | the Projets of the session's Run (node, manager, run shell); the library assistant is in none |
+| `session` | the Projets of the session's Run (node, manager, run shell); a session outside any Run is in none |
 | `review_comment` | the Projets of the Run in its target |
 | `project` (targeted) | that Projet |
 | `repository` (`fetch`, `fast_forward`) | every Projet the repository is a member of |
@@ -714,9 +714,6 @@ rights can be set on, without knowing the other extensions.
 in no Projet: a Pipeline belongs to the instance. An extension of rights that maps the Pipeline
 verbs maps this one too, or the Validate button is refused.
 
-`pipeline` × `open_assistant` (0.13) opens the caller's library assistant (`POST
-/sessions/libassist`), untargeted, in no Projet; see *The launch of every session*.
-
 Since 0.26, the shared configuration is read too: `pipeline`, `library_entry`, `agent_profile`,
 `skill`, `skill_folder` and `instance_settings` list `read`, and the Ressource `audit` (the audit
 journal of the instance) has the one verb `read`. Each read is untargeted, in no Projet (*The
@@ -737,7 +734,7 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
   user's private folder (`$XDG_RUNTIME_DIR`, else the temporary folder), deleted before the
   harness starts and whatever the launch's outcome; only its path goes to `tmux`. The same holds
   for every session the core launches (a Node, its Retry and its resume, a Session hébergée, the
-  Pipeline Manager, the library assistant). The values do stay in the harness's environment
+  Pipeline Manager, the support agent). The values do stay in the harness's environment
   (`/proc/<pid>/environ`, readable by the same user only). In a sandbox they are also in the
   environment of the host's `docker` client, so a `DOCKER_*` name steers it. A name the core sets is **never
   overwritten**: dropped with a warning (`PATH`, `HOME`, `PDO_RUN_ID`, `PDO_NODE_ID`,
@@ -769,8 +766,8 @@ creation and at each `PATCH`. All three are the Actor's JSON, absent when unknow
 
 ## The launch of every session (0.13)
 
-A Node is not the only session that makes an agent act: the Pipeline Manager of a Run and the
-library assistant do too. `session_env` and `session_preamble` receive a `SessionLaunch` for each:
+A Node is not the only session that makes an agent act: the Pipeline Manager of a Run, the
+support agent and a Session hébergée of kind agent do too. `session_env` and `session_preamble` receive a `SessionLaunch` for each:
 
 ```json
 { "session": { "id": "pdo-mgr-<run>", "kind": "manager", "run_id": "<run>",
@@ -781,7 +778,8 @@ library assistant do too. `session_env` and `session_preamble` receive a `Sessio
   "working_dir": null }
 ```
 
-- `session.kind`: `node`, `manager`, `library_assistant`, `hosted` (0.19, a Session hébergée:
+- `session.kind`: `node`, `manager`, `library_assistant` (no longer started since the library
+  assistant was removed, CORE-536; kept so an extension that names it still builds), `hosted` (0.19, a Session hébergée:
   `session.extension` and `session.key` name it, absent for the other kinds), `support_agent`
   (0.30, the Agent de support), or `shell`, in the
   events only: a run shell runs no agent and asks no hook. `session.id` is the tmux session's name, the one the
@@ -789,15 +787,15 @@ library assistant do too. `session_env` and `session_preamble` receive a `Sessio
 - `started_by`: who starts the session. A Node: the creator of its Run. The Pipeline Manager:
   the creator of the Run when it starts with the Run (`manager_enabled`), otherwise the Actor
   whose gesture starts it (its Start, `POST /runs/<id>/manager/start`; the sending of review
-  comments, `POST /runs/<id>/review/comments/send`, which starts it on demand). The library
-  assistant: the Actor who opens it. `null` for a Run created before the core recorded its
+  comments, `POST /runs/<id>/review/comments/send`, which starts it on demand). The support
+  agent: the Actor who opens it. `null` for a Run created before the core recorded its
   creator.
 - `projects`: the Projet recorded on the Run (ADR-0087), or the Projet of a Session hébergée;
-  none for a Run in no Projet and for the library assistant.
+  none for a Run in no Projet and for the support agent.
 - `node`: for a Node, its `NodeLaunch` (above); `null` otherwise.
 - `working_dir` (0.34): the absolute path of the folder a session outside any Run runs in, the
   folder its tmux session starts in. The Agent de support: its own folder,
-  `<home>/.pdo/support/<session>`. The library assistant: `<repository>/.pdo/pipelines`. A
+  `<home>/.pdo/support/<session>`. A
   Session hébergée: the folder it is opened in, resolved again at each relaunch (a relaunch
   publishes the folder of that launch). `null` for a Node (read `node.repository`) and for the
   Pipeline Manager. An extension that sets a `CLAUDE_CONFIG_DIR` reads it to trust that folder
@@ -807,21 +805,12 @@ By default `session_env` answers `node_env(launch.node)` for a Node and nothing 
 session, and `session_preamble` the same with `node_preamble`: an extension that only knows the
 0.8 hooks behaves as before. The rules of `node_env` hold for every session (a core variable is
 never overwritten, the first registered extension wins a name, a panic adds nothing). The
-manager's preamble goes before its runtime preamble, the assistant's before
-`# Pipeline Assistant Runtime Preamble`.
+manager's preamble goes before its runtime preamble.
 
-**One library assistant per Actor.** `POST /sessions/libassist` opens the caller's own
-assistant, create-if-absent (`pdo-libassist-shared` for the local operator, so a daemon without
-an extension that identifies its callers has the one it always had). Opening it is the Operation
-`pipeline` × `open_assistant`, untargeted, in no Projet: an extension of rights maps it to the
-right to write the Pipelines. Its focus (`PUT`/`GET /sessions/libassist/focus`), its read of
-the focused pipeline's shared draft (`GET /sessions/libassist/draft`, `pipeline` × `read`), its
-save into that draft (`POST /sessions/libassist/save`, `pipeline` × `update`, ADR-0088: a
-participant of its Actor, never the file) and its close (`DELETE /sessions/libassist`) are the
-caller's own: the assistant calls back with the identity of its Actor. Its runtime preamble has it send
-`PDO_TOKEN` on every call, as the hook that injects the focus does: an extension that identifies
-callers by a token hands one to the assistant through `session_env`, or the assistant's calls
-read as the local operator's.
+The library assistant and its routes (`/sessions/libassist*`, the Operation `pipeline` ×
+`open_assistant`) are gone (CORE-536): the Pipeline assistant button opens the support agent,
+which edits the shared draft with `pdo pipeline draft`, through `GET | PUT
+/pipelines/{id}/draft/content` (`pipeline` × `read`, `update`).
 
 ## Session events (0.13)
 
@@ -835,7 +824,7 @@ The core publishes three events about its sessions, `SessionEvent` in the crate:
 ```
 
 - `session_started`: a session came up (a Node, a resumed Node, the Pipeline Manager, the
-  library assistant, a run shell). `actor` is who started it, as in `SessionLaunch`.
+  support agent, a run shell). `actor` is who started it, as in `SessionLaunch`.
 - `session_taken_over`: an Actor took control of the session's terminal. Either it attached
   and drives the terminal (the first poste on it), or, a spectator, it took the hand from the
   pilot (ADR-0075). A spectator who only watches publishes nothing, nor does a take-over that is
@@ -846,7 +835,7 @@ The core publishes three events about its sessions, `SessionEvent` in the crate:
   a restart). Revoke there what `session_env` handed over.
 
 A session of a Run goes to every extension's `on_event` and on `/ws`, to the connections whose
-Actor may read the Run; the library assistant's, which belongs to no Run, only to the extensions.
+Actor may read the Run; a session outside any Run, only to the extensions.
 Without an extension, nothing is published. `SessionEvent::from_event` reads one back in
 `on_event`; it answers `None` for a `kind` of session added by a later version of the API, so
 read the JSON yourself if you must see every session.
@@ -1435,7 +1424,7 @@ What a Run on a provided Runner does differently:
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 
-Sessions outside a Run (a Session hébergée, the library assistant, the support agent) always run
+Sessions outside a Run (a Session hébergée, the support agent) always run
 in the daemon.
 
 ### A Run that waits, a Run refused (0.46)

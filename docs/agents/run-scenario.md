@@ -175,10 +175,10 @@ The point of this layer is that the UI alone doesn't tell the full story — ver
     repo's `.pdo/pipelines/` is not listed. Seed one with `pdo pipeline create <name>` then
     `pdo pipeline save <id> <file> --prompt <node>=<file>`, or author it in the UI
   - Run artifacts: `.pdo/runs/<run_id>/worktree/.pdo/artifacts/...`
-- **Library assistant focus**: while a pipeline tab is open the UI sends one
-  `PUT /sessions/libassist/focus` when the edited pipeline changes, then repeats it every 20 s as a
-  heartbeat (ADR-0051: the daemon reaps an idle assistant after 120 s). A steady 20 s rhythm with
-  the same body is expected; several identical PUTs within a second are the finding.
+- **Pipeline assistant**: the toolbar's agent glyph on a pipeline canvas opens the support agent's
+  window pre-filled with `/pipeline-doctor source pipeline : <name> question : `; the agent edits
+  the shared draft with `pdo pipeline draft show|save` (no version). There is no library assistant
+  session and no `/sessions/libassist/*` route any more (404).
 - **Daemon state**: `curl http://127.0.0.1:<port>/runs/<run_id>` for the projected run state (incl.
   `sessions_spawned`, `started_at`/`completed_at`, `loc`), and `/runs/<run_id>/events` for the full
   event log.

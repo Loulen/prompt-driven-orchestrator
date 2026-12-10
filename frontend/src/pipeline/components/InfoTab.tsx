@@ -181,8 +181,6 @@ export function InfoTab({
   pipelineName: string;
   /** The template's id (its edit tab), for the `pipeline/config` sections; null on a Run. */
   pipelineId: string | null;
-  /** Kept for the hosts that still pass it: the Assistant is a tab of its own. */
-  hasAssistant?: boolean;
   /** #748: the Changes stat is the link to what it counts — the Diff tab. Absent when the
    *  Run has none (CORE-383, a Run without repository): the count is not a link. */
   onOpenDiff?: () => void;

@@ -49,7 +49,6 @@ fn a_session_lives_is_listed_captured_and_killed_on_its_own_socket() {
     assert!(tmux.session_exists("pdo-it-one"));
     assert_eq!(tmux.server_alive(), Some(true));
     assert!(tmux.list_pdo_sessions().contains("pdo-it-one"));
-    assert!(!tmux.is_attached("pdo-it-one"), "nobody attached");
     assert!(tmux.capture("pdo-it-one").is_some());
 
     let err = tmux

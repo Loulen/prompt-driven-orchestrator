@@ -1,7 +1,7 @@
-import { Bot, FileDiff, SquareTerminal, X } from "lucide-react";
+import { FileDiff, SquareTerminal, X } from "lucide-react";
 import type { DraftNotice } from "../../shared/generated/DraftNotice";
 import type { Actor } from "../../shared/generated/Actor";
-import { assistantOwner, fieldsLabel, myActor, writerName } from "../model/draftNotice";
+import { fieldsLabel, myActor, writerName } from "../model/draftNotice";
 import { dismissDraftNotice } from "../store/draftSessions";
 import { versionLabel } from "../model/versions";
 import { Button, IconButton } from "../../shared/ui/kit";
@@ -16,22 +16,19 @@ function noticeText(notice: DraftNotice, me: Actor | null): string {
     const kept = `kept as ${versionLabel(notice.version)}`;
     return [`${notice.file} changed outside`, kept, fields && `merged: ${fields}`].filter(Boolean).join(" · ");
   }
-  if (notice.kind === "command_line") {
-    return [`${writerName(notice, me)} wrote from the command line`, fields].filter(Boolean).join(" · ");
-  }
-  return [`${assistantOwner(notice, me)} library assistant`, fields].filter(Boolean).join(" · ");
+  return [`${writerName(notice, me)} wrote from the command line`, fields].filter(Boolean).join(" · ");
 }
 
 function NoticeIcon({ kind }: { kind: DraftNotice["kind"] }) {
-  const Icon = kind === "external_edit" ? FileDiff : kind === "command_line" ? SquareTerminal : Bot;
+  const Icon = kind === "external_edit" ? FileDiff : SquareTerminal;
   return <Icon size={13} strokeWidth={1.5} aria-hidden />;
 }
 
 /**
  * Under the tab bar (ADR-0088), one line each in the shape of the lint: what
  * changed the shared draft from outside the canvas. A file written outside
- * was kept as a version (« See vN » opens it) and merged in; the library
- * assistant saved into it; an Actor wrote it from the command line. A run of
+ * was kept as a version (« See vN » opens it) and merged in; an Actor wrote
+ * it from the command line. A run of
  * writes from one hand is one line. No conflict to resolve: × only dismisses.
  */
 export default function DraftNoticeBanner({

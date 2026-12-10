@@ -89,19 +89,6 @@ pub const EXCLUDED: &[Excluded] = &[
         routes: &[("POST", "/authorize")],
     },
     Excluded {
-        reason: "the companion of the pipeline editor open in a browser: the editor \
-                 opens it, sends its focus as a heartbeat and closes it; the assistant \
-                 reads the draft and saves it from its own session",
-        routes: &[
-            ("POST", "/sessions/libassist"),
-            ("DELETE", "/sessions/libassist"),
-            ("GET", "/sessions/libassist/focus"),
-            ("PUT", "/sessions/libassist/focus"),
-            ("POST", "/sessions/libassist/save"),
-            ("GET", "/sessions/libassist/draft"),
-        ],
-    },
-    Excluded {
         reason: "the Prometheus exposition, read by a scraper",
         routes: &[("GET", "/metrics")],
     },

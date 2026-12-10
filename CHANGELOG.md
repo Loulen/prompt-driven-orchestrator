@@ -33,6 +33,17 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - A condition `when: {any: [A, B]}` reads "A or B" on its edge, in the editor and in the Run view
   ("Verdict = Pass or iter ≥ 5"), instead of an unreadable dump of the list. Condition pills now
   write their operators as symbols (`≥`, `≤`, `≠`), like the edge panel.
+- The Pipeline assistant button (the agent glyph left of `(i)` on a pipeline's canvas) opens the
+  support agent's window, the question ready to finish: `/pipeline-doctor source pipeline : <name>
+  question : `. The agent works on the shared draft with `pdo pipeline draft`, live on the canvas,
+  without recording a version. **Breaking**: the library assistant is gone: its Assistant tab in
+  the Pipeline info panel, its `/sessions/libassist`, `/sessions/libassist/focus`,
+  `/sessions/libassist/save` and `/sessions/libassist/draft` routes (now 404, as is any other
+  unknown address under the daemon's API paths but `/runs/`, where the page used to answer), its idle-timeout
+  instance setting (`libassist_idle_ttl_secs`, ignored if still sent), the draft notice of kind
+  `assistant` and, for extensions of rights, the Operation `pipeline` × `open_assistant`. An agent
+  writing the draft shows among its participants as "Agent". A `pdo-libassist-*` session left
+  running by an older daemon is reaped.
 
 ## 2.129.0
 

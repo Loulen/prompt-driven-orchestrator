@@ -57,6 +57,8 @@ import RunPresenceStack from "../../run/components/RunPresenceStack";
 import { EmptyState } from "../../shared/ui/kit";
 import { Workflow } from "lucide-react";
 import { armTerminalFocus } from "../../session/model/terminalFocusIntent";
+import { pipelineDoctorQuestion } from "../../session/model/supportAgent";
+import { useSupportAgent } from "../../session/store/supportAgentStore";
 
 const nodeTypes = { edit: EditNode, loopRegion: LoopRegionNode, note: NoteNode };
 const edgeTypes = { orthogonal: OrthogonalEdge };
@@ -72,10 +74,6 @@ interface EditCanvasProps {
   infoOpen?: boolean;
   onToggleInfo?: () => void;
   onCloseInfo?: () => void;
-  // #302 / ADR-0048: open the info panel on the Assistant tab, and whether it is
-  // the panel's current view (Bot pressed state). Wired only for template canvases.
-  assistantActive?: boolean;
-  onOpenAssistant?: () => void;
   runState?: RunState | null;
   // #598 / ADR-0049: navigate to another run (used after Retry-all forks a fresh
   // run). Threaded from App so the canvas toolbar's Retry-all lands on the new run.
@@ -84,7 +82,7 @@ interface EditCanvasProps {
   rightPaneCollapsed?: boolean;
 }
 
-function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelete, infoOpen, onToggleInfo, onCloseInfo, assistantActive, onOpenAssistant, runState, onSelectRun, rightPaneCollapsed = false }: EditCanvasProps) {
+function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelete, infoOpen, onToggleInfo, onCloseInfo, runState, onSelectRun, rightPaneCollapsed = false }: EditCanvasProps) {
   const openTabs = useEditStore((s) => s.openTabs);
   const activeTabId = useEditStore((s) => s.activeTabId);
   const setSelection = useEditStore((s) => s.setSelection);
@@ -222,6 +220,10 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
     );
   }
 
+  // CORE-536: the Pipeline assistant asks the support agent's pipeline-doctor skill.
+  const openPipelineDoctor = () =>
+    useSupportAgent.getState().showDialog(pipelineDoctorQuestion(pipeline.name || tab.id));
+
   // #345: resolve the export-modal target live, so a delete/undo that removes it
   // mid-modal drops back to null (closes the modal) rather than showing a stale node.
   const exportNode = exportNodeId
@@ -244,12 +246,10 @@ function EditCanvasInner({ libraryEntries, libraryRefused = null, onLibraryDelet
           getDropPosition={computeDropPosition}
           infoOpen={infoOpen}
           onToggleInfo={onToggleInfo}
-          // #302 / ADR-0048: the Assistant is a template-only affordance — a
-          // library template tab has no `runId`. On a run canvas the Bot is absent;
-          // the Manager tab is reached via `(i)` there.
-          assistantAvailable={tab != null && tab.runId == null && tab.version == null}
-          assistantActive={assistantActive}
-          onOpenAssistant={onOpenAssistant}
+          // CORE-536: the Pipeline assistant is a pipeline-only affordance — a
+          // pipeline's tab has no `runId`. On a run canvas the Bot is absent; the
+          // Manager tab is reached via `(i)` there.
+          onOpenAssistant={tab.runId == null ? openPipelineDoctor : undefined}
           reviewHref={reviewHref}
           reviewPending={reviewPending}
           reviewTone={reviewTone}

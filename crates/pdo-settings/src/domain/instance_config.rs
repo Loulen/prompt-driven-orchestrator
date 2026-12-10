@@ -23,19 +23,10 @@ pub struct InstanceConfig {
     pub session_cap: Option<i64>,
     /// Stored tmux reaper TTL in seconds, or `None` when unset.
     pub reaper_ttl_secs: Option<i64>,
-    /// Stored idle TTL of the shared library assistant in seconds, or `None` when
-    /// unset (#594, ADR-0051). Its own knob, not a reuse of
-    /// [`Self::reaper_ttl_secs`]: that one bounds a *completed node's* session
-    /// (default 1 h, an operator may want to read it later), this one bounds an
-    /// assistant nobody is attached to and nobody is editing against (default
-    /// 120 s). The resolver
-    /// ([`pdo_session::adapters::env::libassist_idle_ttl_with`]) owns the
-    /// precedence.
-    pub libassist_idle_ttl_secs: Option<i64>,
     /// Stored idle timeout of the Agents de support in seconds, or `None` when
     /// unset: how long one goes without input from its person before it asks
     /// « Still there? » (default 1800 s). Its own knob, distinct from
-    /// [`Self::libassist_idle_ttl_secs`]. The resolver
+    /// [`Self::reaper_ttl_secs`]. The resolver
     /// ([`pdo_session::adapters::env::support_idle_timeout_with`]) owns the
     /// precedence.
     pub support_idle_timeout_secs: Option<i64>,
@@ -223,9 +214,6 @@ pub struct InstanceConfig {
 pub struct UpdateInstanceConfig {
     pub session_cap: Option<i64>,
     pub reaper_ttl_secs: Option<i64>,
-    /// Set the shared library assistant's idle TTL in seconds (#594). Set-only,
-    /// like the other numeric knobs.
-    pub libassist_idle_ttl_secs: Option<i64>,
     /// Set the Agents de support's idle timeout in seconds. Set-only, like the
     /// other numeric knobs.
     pub support_idle_timeout_secs: Option<i64>,
@@ -333,7 +321,6 @@ impl UpdateInstanceConfig {
     pub fn is_empty(&self) -> bool {
         self.session_cap.is_none()
             && self.reaper_ttl_secs.is_none()
-            && self.libassist_idle_ttl_secs.is_none()
             && self.support_idle_timeout_secs.is_none()
             && self.guard_timeout_secs.is_none()
             && self.default_model.is_none()

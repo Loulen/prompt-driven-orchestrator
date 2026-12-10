@@ -4,6 +4,9 @@ Every pipeline has a **shared draft**: what the people editing it see on their
 canvas, live. The file on disk holds only the last saved version. You work on
 the draft, never on the file.
 
+- **Find its id.** The Pipeline assistant button names the pipeline in the
+  question (`source pipeline : <name>`); `pdo pipeline list` gives the id of
+  each name. Ask the user when two pipelines share it.
 - **Read** the draft with `pdo pipeline draft show <pipeline>`: its YAML and
   the prompt of each node. Read it again before every change: someone may have
   moved a card since.

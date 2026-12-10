@@ -1,16 +1,13 @@
 //! The orphan sweep (reaper, ADR-0038): kill the `pdo-*` sessions whose owner
-//! is archived, absent, completed past its TTL, or — for the library assistant —
-//! that nobody uses any more. Runs at boot and every reaper interval; an
+//! is archived, absent or completed past its TTL. Runs at boot and every reaper interval; an
 //! internal transition, never authorized.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use tracing::{info, warn};
 
-use crate::application::assistant::FocusCell;
 use crate::application::hosted::HostedRegistry;
 use crate::application::ports::{SessionOwners, Tmux};
 use crate::domain::names::{parse_session_name, ParsedSession};
@@ -80,7 +77,6 @@ impl ReaperGauge {
 pub struct SweepOrphans {
     tmux: Arc<dyn Tmux>,
     owners: Arc<dyn SessionOwners>,
-    focus: Arc<FocusCell>,
     gauge: Arc<ReaperGauge>,
     hosted: Option<Arc<HostedRegistry>>,
 }
@@ -89,13 +85,11 @@ impl SweepOrphans {
     pub fn new(
         tmux: Arc<dyn Tmux>,
         owners: Arc<dyn SessionOwners>,
-        focus: Arc<FocusCell>,
         gauge: Arc<ReaperGauge>,
     ) -> Self {
         Self {
             tmux,
             owners,
-            focus,
             gauge,
             hosted: None,
         }
@@ -125,8 +119,7 @@ impl SweepOrphans {
 
         // (2) ONE clock for the whole pass, taken right after the inventory and
         //     before any read, so the TTLs are not "a bit more aggressive because
-        //     the reads took 4 s". The assistant's presence facts are read against
-        //     the same `now`.
+        //     the reads took 4 s".
         let now = chrono::Utc::now();
 
         // (3) EDGE SECOND — the owners of the sessions that actually exist, read
@@ -138,8 +131,6 @@ impl SweepOrphans {
         let mut owner_of: HashMap<usize, usize> = HashMap::new();
         for (index, session_name) in names.into_iter().enumerate() {
             let parsed = parse_session_name(&session_name);
-            let mut attached = false;
-            let mut focus_age = None;
             let mut recorded = false;
             match &parsed {
                 None | Some(ParsedSession::Support) => {}
@@ -149,16 +140,6 @@ impl SweepOrphans {
                         .hosted
                         .as_ref()
                         .is_some_and(|hosted| hosted.holds_live(&session_name));
-                }
-                // A library assistant owns no Run: it is judged on the presence
-                // of its Actor (its own focus).
-                Some(ParsedSession::LibAssist) => {
-                    attached = self.tmux.is_attached(&session_name);
-                    focus_age = self.focus.get(&session_name).map(|f| f.at).map(|at| {
-                        now.signed_duration_since(at)
-                            .to_std()
-                            .unwrap_or(Duration::ZERO)
-                    });
                 }
                 Some(ParsedSession::Manager { run_id }) => {
                     owner_of.insert(index, owners.len());
@@ -179,8 +160,6 @@ impl SweepOrphans {
                 session_name,
                 parsed,
                 info: None,
-                attached,
-                focus_age,
                 recorded,
             });
         }

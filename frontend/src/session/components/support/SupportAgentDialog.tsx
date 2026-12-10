@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CircleHelp, TriangleAlert } from "lucide-react";
 import type { AgentChoice } from "../../../shared/generated/AgentChoice";
 import { Banner, Button, TextArea } from "../../../shared/ui/kit";
@@ -42,6 +42,9 @@ export default function SupportAgentDialog({ question: initialQuestion }: { ques
   const [picked, setPicked] = useState<AgentChoice | null>(null);
   const choice = picked ?? (loaded ? initialChoice(status?.last_choice, allProfiles, fullCatalog, myDefault) : null);
   const [question, setQuestion] = useState(initialQuestion);
+  // A question the window opens with is typed on from its end (CORE-536: the
+  // Pipeline assistant leaves the question to finish); once, so a click keeps its caret.
+  const caretPlaced = useRef(false);
   const asking = question.trim().length > 0;
   const openAgent = status?.alive ? status.agent : null;
   const openName = openAgent?.harness ?? "the agent";
@@ -126,6 +129,12 @@ export default function SupportAgentDialog({ question: initialQuestion }: { ques
             value={question}
             placeholder="Optional: ask it now, or open it and ask later"
             onChange={(e) => setQuestion(e.target.value)}
+            onFocus={(e) => {
+              if (caretPlaced.current) return;
+              caretPlaced.current = true;
+              const end = e.currentTarget.value.length;
+              e.currentTarget.setSelectionRange(end, end);
+            }}
             onKeyDown={(e) => {
               // Enter opens; Shift+Enter starts a new line.
               // Ctrl+Enter is the window's own (it submits once, from the Modal).

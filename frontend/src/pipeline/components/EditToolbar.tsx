@@ -46,16 +46,12 @@ interface Props {
   libraryRefused?: string | null;
   onLibraryDelete: (name: string) => void;
   getDropPosition?: () => { x: number; y: number };
-  // Lights `(i)` (and its `aria-pressed`). #938: on a template canvas the host
-  // passes "open on a tab other than Assistant", never with `assistantActive`.
+  // Lights `(i)` (and its `aria-pressed`).
   infoOpen?: boolean;
   onToggleInfo?: () => void;
-  // #302 / ADR-0048: the "agent" glyph beside `(i)`. Toggles the Pipeline info
-  // panel on the Assistant tab (the library authoring copilot). Only
-  // wired for a library *template* canvas (`assistantAvailable`) — on a run
-  // canvas the same access path leads to the Manager tab instead.
-  assistantAvailable?: boolean;
-  assistantActive?: boolean;
+  // CORE-536: the Pipeline assistant, the "agent" glyph beside `(i)`: opens the
+  // support agent's window on the pipeline-doctor skill. Passed only on a
+  // pipeline's canvas — on a Run the Manager tab is reached via `(i)`.
   onOpenAssistant?: () => void;
   // #752 (CONTEXT.md « Accès rapide Review »): the Review quick access, in the
   // slot the "Run repositories" toggle used to hold (Repositories is a tab of the
@@ -98,7 +94,7 @@ interface Props {
   view?: { fit: () => void; zoomIn: () => void; zoomOut: () => void };
 }
 
-export default function EditToolbar({ onAddNode, onAddNote, onAddNodeFromYaml, libraryEntries, libraryRefused = null, onLibraryDelete, getDropPosition, infoOpen, onToggleInfo, assistantAvailable = false, assistantActive = false, onOpenAssistant, reviewHref, reviewPending = 0, reviewTone = "pending", reviewTitle = "Review", readOnly = false, finishedRun = false, onReopen, onRetryAll, reopenRefused, retryAllRefused, onOpenShell, run = null, runEdit, view }: Props) {
+export default function EditToolbar({ onAddNode, onAddNote, onAddNodeFromYaml, libraryEntries, libraryRefused = null, onLibraryDelete, getDropPosition, infoOpen, onToggleInfo, onOpenAssistant, reviewHref, reviewPending = 0, reviewTone = "pending", reviewTitle = "Review", readOnly = false, finishedRun = false, onReopen, onRetryAll, reopenRefused, retryAllRefused, onOpenShell, run = null, runEdit, view }: Props) {
   // Read undo/redo straight from the store (ADR-0014 / #226): they have no
   // component-local dependency, unlike the prop-drilled add callbacks, so
   // the point-of-use selector idiom is the right fit. `canUndo`/`canRedo` are
@@ -240,7 +236,7 @@ export default function EditToolbar({ onAddNode, onAddNote, onAddNodeFromYaml, l
         </>
       )}
 
-      {(reviewHref || run || onToggleInfo || (assistantAvailable && onOpenAssistant)) && sep}
+      {(reviewHref || run || onToggleInfo || onOpenAssistant) && sep}
 
       {/* The extensions' `run/toolbar` actions open the Review group, with no
           separator of their own (IIP-2). */}
@@ -276,15 +272,13 @@ export default function EditToolbar({ onAddNode, onAddNote, onAddNodeFromYaml, l
       {/* The loupe: the search over the Run's transcripts. */}
       {run && <RunSearchToggle runId={run.run_id} />}
 
-      {/* #302 / ADR-0048: the "agent" glyph, immediately left of `(i)`, both
-          driving the same Pipeline info panel — the Bot toggles the Assistant
-          tab. #938: the host lights at most one of the two. */}
-      {assistantAvailable && onOpenAssistant && (
+      {/* CORE-536: the Pipeline assistant, immediately left of `(i)`: a window
+          (the support agent's), not a panel tab — so it is never pressed. */}
+      {onOpenAssistant && (
         <IconButton
           icon={Bot}
           label="Pipeline assistant"
           data-testid="toolbar-assistant"
-          pressed={assistantActive}
           onClick={onOpenAssistant}
         />
       )}

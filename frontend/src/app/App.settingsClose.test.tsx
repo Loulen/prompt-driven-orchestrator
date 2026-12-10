@@ -367,12 +367,21 @@ vi.mock("../session/api/sessions", () => ({
   fetchSessions: vi.fn().mockResolvedValue({ live: 0, cap: 20, version: "9.9.9-test" }),
 }));
 
-vi.mock("../session/api/assistant", () => ({
-  closeLibraryAssistant: vi.fn().mockResolvedValue(undefined),
-  // #938: the Assistant tab spawns its session on mount — kept pending, the
-  // tests only look at which tab is shown.
-  openLibraryAssistant: vi.fn().mockReturnValue(new Promise(() => {})),
-  putLibassistFocus: vi.fn().mockResolvedValue(undefined),
+// CORE-536: the Pipeline assistant opens the support agent's window; no agent lives.
+vi.mock("../session/api/support", () => ({
+  fetchSupportAgent: vi.fn().mockResolvedValue({
+    session: "pdo-support-operator",
+    alive: false,
+    agent: null,
+    last_choice: null,
+    last_input_at: null,
+    last_output_at: null,
+    still_there: null,
+  }),
+  openSupportAgent: vi.fn(),
+  askSupportAgent: vi.fn(),
+  closeSupportAgent: vi.fn(),
+  keepSupportAgent: vi.fn(),
 }));
 
 vi.mock("../workspace/api/projects", async (importOriginal) => ({
@@ -467,6 +476,7 @@ vi.mock("../pipeline/api/document", async (importOriginal) => ({
 
 import App from "./App";
 import { useEditStore } from "../pipeline/store/editStore";
+import { useSupportAgent } from "../session/store/supportAgentStore";
 import { fetchUpdateStatus } from "../platform/api/update";
 import { updateSettings } from "../settings/api/settings";
 
@@ -852,14 +862,14 @@ describe("App — the welcome modal (#823)", () => {
 // real App mount on a library template canvas.
 // ---------------------------------------------------------------------------
 
-describe("App — Assistant and Info toolbar buttons are exclusive (#938)", () => {
+describe("App — the Pipeline assistant and Info toolbar buttons (CORE-536)", () => {
   function seedTemplate(saveError?: { message: string; line?: number }) {
     useEditStore.setState({
       openTabs: [
         {
           id: "tpl",
           scope: "repo",
-          pipeline: { name: "tpl", version: "1.0", variables: {}, nodes: [], edges: [] },
+          pipeline: { name: "Feature with review", version: "1.0", variables: {}, nodes: [], edges: [] },
           prompts: {},
           diagnostics: [],
           dirty: saveError != null,
@@ -878,94 +888,47 @@ describe("App — Assistant and Info toolbar buttons are exclusive (#938)", () =
 
   afterEach(() => {
     useEditStore.setState({ openTabs: [], activeTabId: null });
+    useSupportAgent.setState({ dialog: null });
   });
 
-  function buttons() {
-    return {
-      bot: screen.getByTestId("toolbar-assistant"),
-      info: screen.getByTestId("toolbar-info"),
-    };
-  }
-
-  /** The lit button(s) and the tab the panel shows (`null` = panel closed). */
+  /** `(i)`'s pressed state and the tab the panel shows (`null` = panel closed). */
   function view() {
-    const { bot, info } = buttons();
     const panel = screen.queryByTestId("pipeline-info-panel");
     const shown = panel
-      ? (["assistant", "info", "yaml"] as const).find((t) =>
+      ? (["info", "yaml"] as const).find((t) =>
           screen.getByTestId(`info-tab-${t}`).getAttribute("aria-selected") === "true",
         )
       : null;
-    return {
-      bot: bot.getAttribute("aria-pressed"),
-      info: info.getAttribute("aria-pressed"),
-      shown,
-    };
+    return { info: screen.getByTestId("toolbar-info").getAttribute("aria-pressed"), shown };
   }
 
-  async function mount() {
+  it("opens the support agent's window on pipeline-doctor and the open pipeline", async () => {
     const user = userEvent.setup();
     seedTemplate();
     render(<App />);
-    await screen.findByTestId("toolbar-assistant");
-    return user;
-  }
+    await user.click(await screen.findByTestId("toolbar-assistant"));
 
-  it("follows the transition table from a closed panel", async () => {
-    const user = await mount();
-    expect(view()).toEqual({ bot: "false", info: "false", shown: null });
-
-    // closed → glyph: opens on Assistant.
-    await user.click(buttons().bot);
-    expect(view()).toEqual({ bot: "true", info: "false", shown: "assistant" });
-    expect(screen.getByTestId("assistant-tab")).toBeInTheDocument();
-
-    // on Assistant → glyph: closes.
-    await user.click(buttons().bot);
-    expect(view()).toEqual({ bot: "false", info: "false", shown: null });
-
-    // closed → (i): opens on Info.
-    await user.click(buttons().info);
-    expect(view()).toEqual({ bot: "false", info: "true", shown: "info" });
-
-    // on another tab → (i): closes.
-    await user.click(buttons().info);
-    expect(view()).toEqual({ bot: "false", info: "false", shown: null });
+    const field = (await screen.findByTestId("support-agent-question")) as HTMLTextAreaElement;
+    const question = "/pipeline-doctor source pipeline : Feature with review question : ";
+    expect(field).toHaveValue(question);
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field.selectionStart).toBe(question.length);
+    // A window, not a panel tab: the info panel stays as it was, and offers no Assistant.
+    expect(view()).toEqual({ info: "false", shown: null });
+    expect(screen.queryByTestId("info-tab-assistant")).toBeNull();
   }, 20_000);
 
-  it("switches between Assistant and Info without closing the panel", async () => {
-    const user = await mount();
-
-    await user.click(buttons().bot);
-    // on Assistant → (i): switches to Info, stays open.
-    await user.click(buttons().info);
-    expect(view()).toEqual({ bot: "false", info: "true", shown: "info" });
-
-    // on another tab → glyph: switches to Assistant.
-    await user.click(buttons().bot);
-    expect(view()).toEqual({ bot: "true", info: "false", shown: "assistant" });
-  }, 20_000);
-
-  it("keeps the toolbar in sync with the panel's own tabs", async () => {
-    const user = await mount();
-
-    await user.click(buttons().info);
-    await user.click(screen.getByTestId("info-tab-assistant"));
-    expect(view()).toEqual({ bot: "true", info: "false", shown: "assistant" });
-
+  it("(i) opens the panel on Info and closes it", async () => {
+    const user = userEvent.setup();
+    seedTemplate();
+    render(<App />);
+    await user.click(await screen.findByTestId("toolbar-info"));
+    expect(view()).toEqual({ info: "true", shown: "info" });
+    expect(screen.queryByTestId("info-tab-assistant")).toBeNull();
     await user.click(screen.getByTestId("info-tab-yaml"));
-    expect(view()).toEqual({ bot: "false", info: "true", shown: "yaml" });
-
-    // YAML is "another tab": the glyph jumps to the Assistant...
-    await user.click(buttons().bot);
-    expect(view()).toEqual({ bot: "true", info: "false", shown: "assistant" });
-
-    await user.click(screen.getByTestId("info-tab-info"));
-    expect(view()).toEqual({ bot: "false", info: "true", shown: "info" });
-
-    // ...and a click on the lit (i) closes the panel.
-    await user.click(buttons().info);
-    expect(view()).toEqual({ bot: "false", info: "false", shown: null });
+    expect(view()).toEqual({ info: "true", shown: "yaml" });
+    await user.click(screen.getByTestId("toolbar-info"));
+    expect(view()).toEqual({ info: "false", shown: null });
   }, 20_000);
 
   it("« View YAML » opens the panel on YAML at the error line, (i) lit", async () => {
@@ -974,7 +937,7 @@ describe("App — Assistant and Info toolbar buttons are exclusive (#938)", () =
     render(<App />);
 
     await user.click(await screen.findByTestId("save-error-view-yaml"));
-    expect(view()).toEqual({ bot: "false", info: "true", shown: "yaml" });
+    expect(view()).toEqual({ info: "true", shown: "yaml" });
     await waitFor(() =>
       expect(document.querySelector('[data-line="3"]')).toHaveClass("bg-st-failed/20"),
     );

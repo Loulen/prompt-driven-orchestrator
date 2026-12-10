@@ -358,19 +358,16 @@ mod tests {
         assert_eq!(manager.env["STARTED_BY"], "local_operator");
         assert_eq!(manager.preamble.as_deref(), Some("Session pdo-mgr-r1"));
 
-        let assistant = host.session_launch(
-            &SessionLaunch::new(SessionRef::new(
-                "pdo-libassist-x",
-                SessionKind::LibraryAssistant,
-            ))
-            .started_by(Actor::Identified {
-                namespace: "test".into(),
-                id: "bob".into(),
-            }),
+        let support = host.session_launch(
+            &SessionLaunch::new(SessionRef::new("pdo-support-x", SessionKind::SupportAgent))
+                .started_by(Actor::Identified {
+                    namespace: "test".into(),
+                    id: "bob".into(),
+                }),
         );
-        assert_eq!(assistant.env["SESSION_KIND"], "library_assistant");
-        assert_eq!(assistant.env["STARTED_BY"], "bob");
-        assert!(assistant.preamble.is_some());
+        assert_eq!(support.env["SESSION_KIND"], "support_agent");
+        assert_eq!(support.env["STARTED_BY"], "bob");
+        assert!(support.preamble.is_some());
 
         let script = host.session_launch(&launch(NodeKind::Script));
         assert_eq!(script.env["SESSION_KIND"], "node");

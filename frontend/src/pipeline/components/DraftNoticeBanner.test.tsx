@@ -15,11 +15,6 @@ const external: DraftNoticeEntry = {
   },
 };
 
-const assistant: DraftNoticeEntry = {
-  id: 2,
-  notice: { kind: "assistant", actor: { kind: "local_operator" }, display: null, fields: ["name of fixer"] },
-};
-
 describe("DraftNoticeBanner", () => {
   it("renders nothing without a notice", () => {
     const { container } = render(<DraftNoticeBanner notices={[]} me={null} onSeeVersion={vi.fn()} onDismiss={vi.fn()} />);
@@ -38,14 +33,6 @@ describe("DraftNoticeBanner", () => {
     expect(onSeeVersion).toHaveBeenCalledWith(8);
     fireEvent.click(screen.getByTestId("draft-notice-dismiss"));
     expect(onDismiss).toHaveBeenCalledWith(1);
-  });
-
-  it("names whose assistant changed the draft, with no version to see", () => {
-    render(
-      <DraftNoticeBanner notices={[assistant]} me={{ kind: "local_operator" }} onSeeVersion={vi.fn()} onDismiss={vi.fn()} />,
-    );
-    expect(screen.getByTestId("draft-notice")).toHaveTextContent("Your library assistant · name of fixer");
-    expect(screen.queryByTestId("draft-notice-see-version")).toBeNull();
   });
 });
 
@@ -69,10 +56,11 @@ describe("a write from the command line", () => {
     rerender(<DraftNoticeBanner notices={[written]} me={alice} onSeeVersion={vi.fn()} onDismiss={vi.fn()} />);
     expect(screen.getByTestId("draft-notice")).toHaveTextContent("You wrote from the command line · name of reviewer");
     expect(screen.getByTestId("draft-notice")).not.toHaveTextContent("assistant");
+    expect(screen.queryByTestId("draft-notice-see-version")).toBeNull();
   });
 });
 
-describe("a library assistant among the participants", () => {
+describe("an agent writing from the command line, among the participants", () => {
   const participant: DraftParticipant = {
     connection: "9",
     actor: { kind: "local_operator" },
@@ -83,12 +71,12 @@ describe("a library assistant among the participants", () => {
     typing: null,
   };
 
-  it("shows as a robot named after its Actor, labelled « Library » on the canvas", () => {
+  it("shows as a robot named after its Actor, labelled « Agent » on the canvas", () => {
     render(<ParticipantAvatar participant={participant} />);
     const avatar = screen.getByTestId("draft-participant");
     expect(avatar).toHaveAttribute("data-assistant", "true");
-    expect(avatar).toHaveAttribute("title", "Alice Martin's assistant");
+    expect(avatar).toHaveAttribute("title", "Alice Martin's agent");
     render(<SelectedByLabel participant={participant} />);
-    expect(screen.getByTestId("selected-by")).toHaveTextContent("Library");
+    expect(screen.getByTestId("selected-by")).toHaveTextContent("Agent");
   });
 });

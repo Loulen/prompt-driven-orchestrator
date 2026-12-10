@@ -3,7 +3,10 @@
 //! `actor_appearances`, one Apparence per Actor, and `actor_agent_defaults`,
 //! one Défaut per Actor.
 //! Idempotent: safe on every boot. Future knobs are added by an idempotent,
-//! PRAGMA-guarded `ALTER TABLE … ADD COLUMN`, never a migration runner.
+//! PRAGMA-guarded `ALTER TABLE … ADD COLUMN`, never a migration runner. A
+//! retired knob's column is never dropped: a fresh table does not have it, an
+//! older one keeps it, inert and unread (`image_source` and `dockerfile_path`,
+//! #471; `libassist_idle_ttl_secs`, CORE-536).
 
 use pdo_harness::registry::CLAUDE;
 use sqlx::SqlitePool;
@@ -30,8 +33,6 @@ const ADDED_COLUMNS: &[(&str, &str)] = &[
     ("default_harness_model", "TEXT"),
     // ADR-0049.
     ("auto_fail", "INTEGER"),
-    // #594: the shared, idle-reaped library assistant.
-    ("libassist_idle_ttl_secs", "INTEGER"),
     // #563: NULL falls through to the legacy `default_harness`/`default_harness_model`.
     ("agent_choice", "TEXT"),
     // #669: the Instance tier's skills selection; NULL selects nothing.
@@ -114,7 +115,6 @@ async fn init_instance_config(db: &SqlitePool) -> Result<(), sqlx::Error> {
             default_harness    TEXT,
             default_harness_model TEXT,
             auto_fail          INTEGER,
-            libassist_idle_ttl_secs INTEGER,
             agent_choice       TEXT,
             update_check       INTEGER,
             review_agent_can_resolve INTEGER,

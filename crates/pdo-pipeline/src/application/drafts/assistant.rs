@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
 
+use pdo_extension_api::ActorDisplay;
 use pdo_kernel::Actor;
 use serde_json::Value;
 use tracing::warn;
@@ -24,6 +25,7 @@ use crate::domain::draft::notice::DraftNotice;
 use crate::domain::draft::presence::{
     DraftParticipant, PresenceSelection, PresenceState, SelectionKind,
 };
+use crate::domain::draft::yaml::file_yaml;
 use crate::domain::draft::DraftContent;
 use crate::domain::pipeline::parse_pipeline;
 use crate::domain::version::PipelineVersionRef;
@@ -48,6 +50,41 @@ pub struct AssistantSaved {
 
 /// Where an assistant sits: the draft, and its connection there.
 pub(super) type AssistantSeat = (Weak<Room>, u64);
+
+/// Who writes into the draft through the assistant's seat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DraftWriter {
+    /// The library assistant: a file that does not read has no draft, so its
+    /// save is then a version, as the editor's is.
+    Assistant,
+    /// An Actor from the command line (`pdo pipeline draft save`): a file
+    /// that does not read has no draft, and the write is refused
+    /// ([`PipelineError::NoDraft`]).
+    CommandLine,
+}
+
+impl DraftWriter {
+    fn notice(
+        self,
+        actor: &Actor,
+        display: Option<ActorDisplay>,
+        fields: Vec<String>,
+    ) -> DraftNotice {
+        let actor = actor.clone();
+        match self {
+            Self::Assistant => DraftNotice::Assistant {
+                actor,
+                display,
+                fields,
+            },
+            Self::CommandLine => DraftNotice::CommandLine {
+                actor,
+                display,
+                fields,
+            },
+        }
+    }
+}
 
 impl Pipelines {
     /// The draft of `id` as `actor`'s library assistant reads it: the file
@@ -89,18 +126,23 @@ impl Pipelines {
             return Ok((yaml, room.baseline()));
         }
         let content = room.content();
-        let yaml = serde_yaml::to_string(&content.pipeline)
+        let plain = serde_yaml::to_string(&content.pipeline)
             .map_err(|e| PipelineError::BadRequest(e.to_string()))?;
         // What it reads back the same way: its save then differs from it by
         // its own changes only.
-        let base = match self.assistant_content(id, &yaml, content.prompts.clone()) {
+        let base = match self.assistant_content(id, &plain, content.prompts.clone()) {
             Ok(base) => base,
             Err(e) => {
                 warn!("draft of pipeline {id}: does not read back for the assistant: {e:?}");
-                content
+                return Ok((plain, content));
             }
         };
-        Ok((yaml, base))
+        // In the shape of a file when it reads back as the plain writing does.
+        let as_file = file_yaml(&content.pipeline).ok().filter(|yaml| {
+            self.assistant_content(id, yaml, content.prompts.clone())
+                .is_ok_and(|read| read == base)
+        });
+        Ok((as_file.unwrap_or(plain), base))
     }
 
     /// Save `yaml` and `prompts` (by node id; a node left out keeps its
@@ -117,24 +159,24 @@ impl Pipelines {
         yaml: &str,
         prompts: &HashMap<String, String>,
     ) -> Result<AssistantSaved, PipelineError> {
-        self.save_into_draft(actor, id, yaml, prompts, true).await
+        self.save_into_draft(actor, id, yaml, prompts, DraftWriter::Assistant)
+            .await
     }
 
-    /// [`Self::assistant_save`], with `version_without_draft` false a file
-    /// that does not read is refused ([`PipelineError::NoDraft`]) rather than
-    /// saved as a version.
+    /// [`Self::assistant_save`] by `writer`, who also names the notice the
+    /// participants are told.
     pub(super) async fn save_into_draft(
         &self,
         actor: &Actor,
         id: &str,
         yaml: &str,
         prompts: &HashMap<String, String>,
-        version_without_draft: bool,
+        writer: DraftWriter,
     ) -> Result<AssistantSaved, PipelineError> {
         let seating = self.drafts.seating.lock().await;
         let room = match self.open_draft(id).await {
             Ok(room) => room,
-            Err(PipelineError::Invalid(_)) if !version_without_draft => {
+            Err(PipelineError::Invalid(_)) if writer == DraftWriter::CommandLine => {
                 return Err(PipelineError::NoDraft)
             }
             Err(PipelineError::Invalid(_)) => {
@@ -149,7 +191,7 @@ impl Pipelines {
             Err(e) => return Err(e),
         };
         let saved = self
-            .save_as_assistant(actor, id, &room, yaml, prompts)
+            .save_as_assistant(actor, id, &room, (yaml, prompts), writer)
             .await;
         self.close_if_empty(&room);
         Ok(AssistantSaved {
@@ -163,8 +205,8 @@ impl Pipelines {
         actor: &Actor,
         id: &str,
         room: &Arc<Room>,
-        yaml: &str,
-        prompts: &HashMap<String, String>,
+        (yaml, prompts): (&str, &HashMap<String, String>),
+        writer: DraftWriter,
     ) -> Result<Vec<String>, PipelineError> {
         let key = (actor.clone(), id.to_string());
         let base = match self.assistant_bases().get(&key) {
@@ -199,11 +241,7 @@ impl Pipelines {
         if room.change_as(connection, &base, &target) {
             self.drafts.persist(room).await;
             self.announce(room);
-            room.notify(DraftNotice::Assistant {
-                actor: actor.clone(),
-                display: self.host().display_name(actor),
-                fields: fields.clone(),
-            });
+            room.notify(writer.notice(actor, self.host().display_name(actor), fields.clone()));
         }
         Ok(fields)
     }

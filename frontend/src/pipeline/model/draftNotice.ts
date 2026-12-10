@@ -30,8 +30,34 @@ export function myActor(participants: DraftParticipant[], connection: string | n
   return participants.find((p) => p.connection === connection)?.actor ?? null;
 }
 
+/** A notice signed by an Actor: its library assistant's, or a write from the command line. */
+type SignedNotice = Exclude<DraftNotice, { kind: "external_edit" }>;
+
+/** Who wrote: « You », or the Actor's name. */
+export function writerName(notice: SignedNotice, me: Actor | null): string {
+  if (me && sameActor(notice.actor, me)) return "You";
+  return notice.display?.name ?? actorLabel(notice.actor);
+}
+
 /** Whose library assistant changed the draft: « Your » or « Alice's ». */
-export function assistantOwner(notice: Extract<DraftNotice, { kind: "assistant" }>, me: Actor | null): string {
+export function assistantOwner(notice: SignedNotice, me: Actor | null): string {
   if (me && sameActor(notice.actor, me)) return "Your";
   return `${notice.display?.name ?? actorLabel(notice.actor)}'s`;
+}
+
+/**
+ * `notices` with `entry` heard. A notice signed by the same Actor, of the same
+ * kind, as one already shown takes its place, its fields added: a run of writes
+ * from one hand stays one line. A file written outside is a version each time,
+ * so each stays its own line.
+ */
+export function withNotice<E extends { id: number; notice: DraftNotice }>(notices: E[], entry: E): E[] {
+  const { notice } = entry;
+  if (notice.kind === "external_edit") return [...notices, entry];
+  const same = notices.find(
+    (e) => e.notice.kind === notice.kind && sameActor((e.notice as SignedNotice).actor, notice.actor),
+  );
+  if (!same) return [...notices, entry];
+  const fields = [...same.notice.fields, ...notice.fields.filter((f) => !same.notice.fields.includes(f))];
+  return [...notices.filter((e) => e !== same), { ...entry, notice: { ...notice, fields } }];
 }

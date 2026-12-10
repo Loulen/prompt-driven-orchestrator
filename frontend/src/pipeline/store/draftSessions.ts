@@ -11,6 +11,7 @@ import type { SelectionKind } from "../../shared/generated/SelectionKind";
 import { DraftSession, INITIAL_DRAFT_STATE, type DraftHost } from "./draftSession";
 import type { DraftTabState, EditState, OpenPipeline, Selection } from "./editState";
 import { rekeyTab } from "./tabHistory";
+import { withNotice } from "../model/draftNotice";
 
 const sessions = new Map<string, DraftSession>();
 /** The notices a tab shows at once: an older one gives way. */
@@ -79,7 +80,7 @@ function hostOf(store: StoreApi<EditState>): DraftHost {
     notify: (tabId, notice) =>
       patchTab(store, tabId, (t) => {
         if (!t.draft) return {};
-        const notices = [...t.draft.notices, { id: nextNotice++, notice }].slice(-NOTICES_SHOWN);
+        const notices = withNotice(t.draft.notices, { id: nextNotice++, notice }).slice(-NOTICES_SHOWN);
         return { draft: { ...t.draft, notices } };
       }),
     moved: (tabId, to) => {

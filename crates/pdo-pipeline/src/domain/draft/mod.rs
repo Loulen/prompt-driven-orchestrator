@@ -11,6 +11,7 @@ pub mod changes;
 pub mod delta;
 pub mod notice;
 pub mod presence;
+pub mod yaml;
 
 use std::collections::BTreeMap;
 

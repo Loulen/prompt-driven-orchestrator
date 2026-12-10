@@ -1,6 +1,7 @@
 //! What the participants of a draft are told when someone outside the canvas
 //! changed it (ADR-0088): a file written outside PDO, kept as a version and
-//! merged in, or the library assistant's save.
+//! merged in, the library assistant's save, or a write from the command
+//! line.
 
 use pdo_extension_api::ActorDisplay;
 use pdo_kernel::Actor;
@@ -24,6 +25,13 @@ pub enum DraftNotice {
     /// The library assistant of `actor` saved into the draft, where `fields`
     /// changed.
     Assistant {
+        actor: Actor,
+        display: Option<ActorDisplay>,
+        fields: Vec<String>,
+    },
+    /// `actor` wrote into the draft from the command line (`pdo pipeline
+    /// draft save`), where `fields` changed.
+    CommandLine {
         actor: Actor,
         display: Option<ActorDisplay>,
         fields: Vec<String>,

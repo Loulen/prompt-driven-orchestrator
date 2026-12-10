@@ -12,8 +12,8 @@ use super::RemoteRunner;
 use crate::adapters::{files, transcript_files};
 use crate::application::workspaces::DeliverRequest;
 use crate::domain::contract::{
-    AttemptKey, FileBlob, MirrorVerdict, NodeCommand, NodeEnded, RunnerRequest, TranscriptDelta,
-    TranscriptLength, MAX_DELTA_BYTES,
+    AttemptKey, FileBlob, MirrorVerdict, NodeCommand, NodeEnded, RunnerRequest, SeededSkills,
+    TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
 };
 
 impl RemoteRunner {
@@ -38,14 +38,26 @@ impl RemoteRunner {
                     || injected_ledger::normalize(rel).is_some_and(|r| injected.contains_key(&r))
             },
         );
-        for skills in [".agents/skills", ".claude/skills"] {
-            blobs.extend(files::collect(root, &working_dir.join(skills), &|_| false));
+        let mut skills = Vec::new();
+        for dir in [".agents/skills", ".claude/skills"] {
+            blobs.extend(files::collect(root, &working_dir.join(dir), &|_| false));
+            skills.extend(delivered_in(working_dir, dir));
         }
+        let skills = (!skills.is_empty())
+            .then(|| {
+                let worktree = working_dir.strip_prefix(root).ok()?;
+                Some(SeededSkills {
+                    worktree: worktree.to_string_lossy().into_owned(),
+                    paths: skills,
+                })
+            })
+            .flatten();
         if !blobs.is_empty() {
             self.request(
                 RunnerRequest::Seed {
                     run_id: run_id.to_string(),
                     files: blobs,
+                    skills,
                 },
                 self.wiring.timeouts.long,
             )?;
@@ -289,6 +301,30 @@ impl RemoteRunner {
             );
         }
     }
+}
+
+/// The skills delivered under `dir` of `working_dir` (one entry each,
+/// relative to `working_dir`): the Runner excludes them from git there, the
+/// versioned ones aside. In a checkout (the mirror of the Run's worktree),
+/// those its manifest records as delivered; in the mirror's plain folder of
+/// a sub-worktree, everything there, which only the daemon wrote.
+fn delivered_in(working_dir: &Path, dir: &str) -> Vec<String> {
+    let recorded = working_dir.join(".git").exists().then(|| {
+        pdo_workspace::adapters::git::manifest::materialized_paths(working_dir)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|path| String::from_utf8_lossy(&path).into_owned())
+            .collect::<std::collections::BTreeSet<String>>()
+    });
+    let mut names: Vec<String> = std::fs::read_dir(working_dir.join(dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| format!("{dir}/{}", entry.file_name().to_string_lossy()))
+        .filter(|path| recorded.as_ref().is_none_or(|r| r.contains(path)))
+        .collect();
+    names.sort();
+    names
 }
 
 /// The `live/` folder of Tentative `key` in the daemon's repository.

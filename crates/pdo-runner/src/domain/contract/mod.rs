@@ -26,7 +26,8 @@ pub use transcript_relay::{
 };
 pub use wire::{
     AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, PushedResumePoint,
-    Reply, RunPrepared, RunnerRequest, SessionOp, SessionProbe, ToRunner, WireDeliver,
+    Reply, RunPrepared, RunnerRequest, SeededSkills, SessionOp, SessionProbe, ToRunner,
+    WireDeliver,
 };
 
 pub use super::build_cache::PurgeReport;

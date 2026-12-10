@@ -16,6 +16,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its
+  own, and `pdo-components`) in its sub-worktree on the Runner instead of being refused with
+  `skill delivery failed`. On a provided Runner, delivered skills are excluded from git there as
+  on the daemon: no node commit, Run branch or Point de reprise carries them. The Runner reads
+  the skills a seed names (`RunnerRequest::Seed.skills`): update `pdo runner` with the daemon, or
+  an older one leaves them untracked there.
 - A reply, from the Mode Chat or the node panel, is typed into the agent's input instead of
   pasted: the agent receives exactly the text, line breaks included, with no `<pasted_content>`
   tag and nothing left from an earlier message. Each built-in harness (`claude`, `copilot`, `pi`,

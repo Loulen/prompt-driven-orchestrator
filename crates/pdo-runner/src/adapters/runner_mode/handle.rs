@@ -5,7 +5,6 @@ use std::sync::Arc;
 use tracing::info;
 
 use super::{ClonedRun, RunnerSide};
-use crate::adapters::files;
 use crate::adapters::remote::{ALREADY_LAUNCHED, HARNESS_MISSING};
 use crate::application::sandboxes::Sandboxes;
 use crate::application::sessions::Sessions;
@@ -87,10 +86,10 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::Seed {
             run_id,
             files: blobs,
-        } => Reply::from_result(
-            side.run(&run_id)
-                .and_then(|run| files::write_all(&run.workspace_root, &blobs)),
-        ),
+            skills,
+        } => Reply::from_result(side.run(&run_id).and_then(|run| {
+            super::seed::seed(&run.workspace_root, &run_id, &blobs, skills.as_ref())
+        })),
         RunnerRequest::LaunchNode(mut command) => {
             if let Some(reason) = super::liveness::harness_missing(side, &command) {
                 return Reply::err(format!("{HARNESS_MISSING}{reason}"));

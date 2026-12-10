@@ -29,6 +29,7 @@ mod options;
 mod reference;
 mod relay;
 mod resume_point;
+mod seed;
 mod sent;
 mod terminal;
 mod transcripts;

@@ -41,9 +41,14 @@ fn sockets_with_sessions_under(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether no server listens on `socket` any more (or it is gone).
+/// Whether no server listens on `socket` any more (refused, as the
+/// fixture judges it), or it is gone.
 fn no_server_on(socket: &Path) -> bool {
-    std::os::unix::net::UnixStream::connect(socket).is_err()
+    use std::io::ErrorKind::{ConnectionRefused, NotFound};
+    matches!(
+        std::os::unix::net::UnixStream::connect(socket),
+        Err(e) if matches!(e.kind(), ConnectionRefused | NotFound)
+    )
 }
 
 /// Set the modification time of `path` to now, a socket too (it opens for
@@ -147,7 +152,7 @@ async fn a_provided_runner_test_whose_server_ended_on_its_own_leaves_no_socket()
 
     // As a server started a moment before the test ended (a second session
     // after the first one's reaping): its dead socket is a recent one.
-    for socket in &sockets {
+    for socket in sockets.iter().filter(|socket| socket.exists()) {
         touch(socket);
     }
 

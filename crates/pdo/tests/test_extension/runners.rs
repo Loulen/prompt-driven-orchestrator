@@ -604,8 +604,15 @@ fn remove_dead_sockets() {
 /// Remove the sockets named `names` in every tmux socket folder once no
 /// server listens on them, however recent: the servers of a provider's
 /// Runners, stopped (or killed) a moment ago. A server still listening after
-/// two seconds keeps its socket.
+/// two seconds keeps its socket, and so does a socket bound since this call
+/// (another test's Runner on the same port, not listening yet).
 fn remove_sockets_once_dead(names: &[String]) {
+    let since = std::time::SystemTime::now();
+    let bound_before = |socket: &std::path::Path| {
+        std::fs::symlink_metadata(socket)
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|at| at <= since)
+    };
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     let mut left: Vec<PathBuf> = tmux_socket_dirs()
         .iter()
@@ -613,6 +620,9 @@ fn remove_sockets_once_dead(names: &[String]) {
         .collect();
     loop {
         left.retain(|socket| {
+            if !bound_before(socket) {
+                return false;
+            }
             if dead_socket(socket) {
                 let _ = std::fs::remove_file(socket);
             }

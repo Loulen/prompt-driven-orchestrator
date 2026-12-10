@@ -90,7 +90,7 @@ pub enum DraftServerMessage {
         message: String,
     },
     /// Someone outside the canvas changed the draft: a file written outside
-    /// PDO, the library assistant.
+    /// PDO, a write from the command line.
     Notice {
         notice: DraftNotice,
     },

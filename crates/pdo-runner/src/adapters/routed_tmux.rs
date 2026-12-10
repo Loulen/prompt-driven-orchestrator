@@ -115,10 +115,6 @@ impl Tmux for RoutedTmux {
         self.local.server_pid()
     }
 
-    fn is_attached(&self, name: &str) -> bool {
-        self.of(name).is_attached(name)
-    }
-
     fn capture(&self, name: &str) -> Option<String> {
         self.of(name).capture(name)
     }

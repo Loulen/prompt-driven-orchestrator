@@ -3,7 +3,7 @@
 //! every open canvas show. Same rights as the editor: reading needs to read
 //! the pipeline, writing to update it.
 //!
-//! It goes through the library assistant's seat in the draft: the write is
+//! It goes through the assistant's seat in the draft: the write is
 //! signed by the Acteur, told the participants as a write from the command
 //! line, merged field by field from what it last read, live
 //! on every canvas. It never freezes a version: a human saves the draft.
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use pdo_kernel::{Actor, Operation, ResourceKind, Verb};
 
-use super::assistant::{AssistantDraft, DraftWriter};
+use super::outside_writer::OutsideDraft;
 use crate::application::error::PipelineError;
 use crate::application::pipelines::Pipelines;
 use crate::domain::pipeline::parse_pipeline;
@@ -29,16 +29,12 @@ pub struct DraftWritten {
 impl Pipelines {
     /// The shared draft of `id` as `actor` reads it: its YAML (the file's
     /// while the draft has no change) and the prompts of its nodes.
-    pub async fn read_draft(
-        &self,
-        actor: &Actor,
-        id: &str,
-    ) -> Result<AssistantDraft, PipelineError> {
+    pub async fn read_draft(&self, actor: &Actor, id: &str) -> Result<OutsideDraft, PipelineError> {
         self.authorize(
             actor,
             Operation::new(ResourceKind::Pipeline, Verb::Read).on(id),
         )?;
-        self.assistant_read(actor, id).await
+        self.outside_read(actor, id).await
     }
 
     /// Write `yaml` and `prompts` (a node left out keeps its prompt) into the
@@ -74,12 +70,10 @@ impl Pipelines {
                 strangers.join(", ")
             )));
         }
-        let saved = self
-            .save_into_draft(actor, id, yaml, prompts, DraftWriter::CommandLine)
-            .await;
-        self.assistant_left(actor, id).await;
+        let saved = self.save_into_draft(actor, id, yaml, prompts).await;
+        self.outside_left(actor, id).await;
         Ok(DraftWritten {
-            fields: saved?.fields,
+            fields: saved?,
             diagnostics: parsed.diagnostics.into_iter().map(|d| d.message).collect(),
         })
     }

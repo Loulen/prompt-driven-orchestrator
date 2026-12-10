@@ -1,9 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  infoPanelButtons,
   resolveInfoTab,
   shouldCloseInfoOnTabChange,
-  toggleAssistantTab,
   toggleInfoTab,
 } from "./infoPanelReconcile";
 import type { InfoPanelReconcileInputs } from "./infoPanelReconcile";
@@ -63,57 +61,32 @@ describe("shouldCloseInfoOnTabChange (#385)", () => {
   });
 });
 
-// #938 (story PDO-3): the "agent" glyph and `(i)` are mutually exclusive and
-// follow the tab the panel SHOWS.
-describe("toolbar panel buttons (#938)", () => {
-  const template = { hasRun: false, hasAssistant: true };
-  const run = { hasRun: true, hasAssistant: false };
+describe("the panel's tabs and its (i) toggle", () => {
+  const template = { hasRun: false };
+  const run = { hasRun: true };
 
   it("resolves a tab the context lacks to Info", () => {
-    expect(resolveInfoTab("assistant", run)).toBe("info");
     expect(resolveInfoTab("manager", template)).toBe("info");
     expect(resolveInfoTab("diff", template)).toBe("info");
     expect(resolveInfoTab("repositories", template)).toBe("info");
+    expect(resolveInfoTab("versions", template)).toBe("info");
+    expect(resolveInfoTab("versions", { hasRun: false, hasVersions: true })).toBe("versions");
     expect(resolveInfoTab("yaml", template)).toBe("yaml");
-    expect(resolveInfoTab("assistant", template)).toBe("assistant");
     expect(resolveInfoTab("manager", run)).toBe("manager");
   });
 
-  it.each([
-    ["closed", { open: false, tab: "assistant" as const }, false, false],
-    ["on Assistant", { open: true, tab: "assistant" as const }, true, false],
-    ["on Info", { open: true, tab: "info" as const }, false, true],
-    ["on YAML", { open: true, tab: "yaml" as const }, false, true],
-  ])("lights at most one button (%s)", (_label, state, assistantActive, infoActive) => {
-    expect(infoPanelButtons(state, template)).toEqual({ assistantActive, infoActive });
-  });
-
-  it.each([
-    // [panel state, glyph click, (i) click]
-    [{ open: false, tab: "info" as const }, { open: true, tab: "assistant" }, { open: true, tab: "info" }],
-    [{ open: true, tab: "assistant" as const }, { open: false, tab: "assistant" }, { open: true, tab: "info" }],
-    [{ open: true, tab: "info" as const }, { open: true, tab: "assistant" }, { open: false, tab: "info" }],
-    [{ open: true, tab: "yaml" as const }, { open: true, tab: "assistant" }, { open: false, tab: "yaml" }],
-  ])("follows the transition table from %o", (state, afterGlyph, afterInfo) => {
-    expect(toggleAssistantTab(state, template)).toEqual(afterGlyph);
-    expect(toggleInfoTab(state, template)).toEqual(afterInfo);
-  });
-
-  it("keeps (i) a plain open/close toggle on a Run", () => {
-    const closed = { open: false, tab: "info" as const };
-    const opened = toggleInfoTab(closed, run);
-    expect(opened).toEqual({ open: true, tab: "info" });
-    expect(infoPanelButtons(opened, run)).toEqual({ assistantActive: false, infoActive: true });
-    expect(toggleInfoTab({ open: true, tab: "manager" }, run)).toEqual({ open: false, tab: "manager" });
+  it("opens on Info when closed, closes when open", () => {
+    expect(toggleInfoTab({ open: false, tab: "yaml" })).toEqual({ open: true, tab: "info" });
+    expect(toggleInfoTab({ open: true, tab: "manager" })).toEqual({ open: false, tab: "manager" });
   });
 });
 
 describe("resolveInfoTab on a Run without repository (CORE-383)", () => {
   it("falls back to Info for Diff, keeps the other Run tabs", () => {
-    const ctx = { hasRun: true, hasAssistant: false, noDiff: true };
+    const ctx = { hasRun: true, noDiff: true };
     expect(resolveInfoTab("diff", ctx)).toBe("info");
     expect(resolveInfoTab("repositories", ctx)).toBe("repositories");
     expect(resolveInfoTab("manager", ctx)).toBe("manager");
-    expect(resolveInfoTab("diff", { hasRun: true, hasAssistant: false })).toBe("diff");
+    expect(resolveInfoTab("diff", { hasRun: true })).toBe("diff");
   });
 });

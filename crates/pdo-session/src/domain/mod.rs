@@ -4,7 +4,6 @@ pub mod declared_wait;
 pub mod hosted;
 pub mod input_signal;
 pub mod launch;
-pub mod libassist;
 pub mod names;
 pub mod pane;
 pub mod proposed_answers;

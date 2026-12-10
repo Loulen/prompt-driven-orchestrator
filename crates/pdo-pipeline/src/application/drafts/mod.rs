@@ -7,10 +7,10 @@
 //! read, and its updates are refused. A file written (a save from elsewhere,
 //! an overwrite, a rename, an edit outside PDO) lands in the draft field by
 //! field; one written outside PDO is kept as a version first, and the
-//! participants are told. The library assistant saves into the draft as a
-//! participant of its Actor.
+//! participants are told. A write from the command line lands in the draft
+//! as a participant of its Actor, seated as an assistant.
 
-mod assistant;
+mod outside_writer;
 mod room;
 mod shared;
 
@@ -24,7 +24,7 @@ use crate::domain::draft::notice::DraftNotice;
 use tokio::sync::broadcast;
 use tracing::warn;
 
-pub use assistant::{AssistantDraft, AssistantSaved};
+pub use outside_writer::OutsideDraft;
 use room::RoomState;
 pub use room::{DraftMessage, Room};
 pub use shared::DraftWritten;
@@ -46,12 +46,13 @@ pub struct Drafts {
     /// newcomer never sits in a draft that is closing.
     seating: tokio::sync::Mutex<()>,
     next_connection: AtomicU64,
-    /// Per Actor and pipeline, what the draft held when its library
-    /// assistant last read it (or saved into it): what its next save there
+    /// Per Actor and pipeline, what the draft held when it last read it (or
+    /// wrote into it) from outside the canvas: what its next write there
     /// changes from.
     assistant_bases: Mutex<HashMap<(Actor, String), DraftContent>>,
-    /// Per Actor, the draft its library assistant sits in, and its connection.
-    assistant_seats: Mutex<HashMap<Actor, assistant::AssistantSeat>>,
+    /// Per Actor, the draft its writer outside the canvas sits in, and its
+    /// connection.
+    outside_seats: Mutex<HashMap<Actor, outside_writer::OutsideSeat>>,
 }
 
 impl Drafts {
@@ -63,7 +64,7 @@ impl Drafts {
             seating: tokio::sync::Mutex::new(()),
             next_connection: AtomicU64::new(room::DAEMON + 1),
             assistant_bases: Mutex::new(HashMap::new()),
-            assistant_seats: Mutex::new(HashMap::new()),
+            outside_seats: Mutex::new(HashMap::new()),
         }
     }
 

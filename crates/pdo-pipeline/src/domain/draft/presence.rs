@@ -21,7 +21,8 @@ pub struct DraftParticipant {
     pub display: Option<ActorDisplay>,
     /// Whether it may change the draft; otherwise it only reads.
     pub can_write: bool,
-    /// The library assistant of `actor`, seated by its saves.
+    /// The writer outside the canvas of `actor` (`pdo pipeline draft save`),
+    /// seated by its writes, shown as an assistant.
     pub assistant: bool,
     #[serde(flatten)]
     pub presence: PresenceState,

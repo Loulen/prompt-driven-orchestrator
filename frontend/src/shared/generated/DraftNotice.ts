@@ -6,4 +6,4 @@ import type { PipelineVersionRef } from "./PipelineVersionRef";
 /**
  * A change of the draft no participant made on the canvas.
  */
-export type DraftNotice = { "kind": "external_edit", file: string, version: PipelineVersionRef, fields: Array<string>, } | { "kind": "assistant", actor: Actor, display: ActorDisplay | null, fields: Array<string>, } | { "kind": "command_line", actor: Actor, display: ActorDisplay | null, fields: Array<string>, };
+export type DraftNotice = { "kind": "external_edit", file: string, version: PipelineVersionRef, fields: Array<string>, } | { "kind": "command_line", actor: Actor, display: ActorDisplay | null, fields: Array<string>, };

@@ -59,20 +59,15 @@ async fn a_refusing_extension_turns_every_session_gesture_into_a_named_403() {
     });
 
     let open = client
-        .post(format!("{base}/sessions/libassist"))
+        .post(format!("{base}/sessions/support"))
+        .json(&serde_json::json!({
+            "choice": { "mode": "custom", "harness": "claude" },
+        }))
         .send()
         .await
         .unwrap();
     assert_eq!(open.status(), 403);
     assert_eq!(open.json::<serde_json::Value>().await.unwrap(), refused);
-
-    let focus = client
-        .put(format!("{base}/sessions/libassist/focus"))
-        .json(&serde_json::json!({ "pipeline_id": "review" }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(focus.status(), 403);
 
     let shell = client
         .post(format!("{base}/sessions/20260101-000000-abcdef0/shell"))
@@ -93,7 +88,7 @@ async fn a_refusing_extension_turns_every_session_gesture_into_a_named_403() {
     assert_eq!(wait.status(), 403);
 
     let close = client
-        .delete(format!("{base}/sessions/libassist"))
+        .delete(format!("{base}/sessions/support"))
         .send()
         .await
         .unwrap();
@@ -102,16 +97,16 @@ async fn a_refusing_extension_turns_every_session_gesture_into_a_named_403() {
     // The reads are not Operations: they stay open.
     let status = client.get(format!("{base}/sessions")).send().await.unwrap();
     assert_eq!(status.status(), 200);
-    let read_focus = client
-        .get(format!("{base}/sessions/libassist/focus"))
+    let support = client
+        .get(format!("{base}/sessions/support"))
         .send()
         .await
         .unwrap();
-    assert_eq!(read_focus.status(), 200);
+    assert_eq!(support.status(), 200);
     assert_eq!(
-        read_focus.json::<serde_json::Value>().await.unwrap()["pipeline_id"],
-        serde_json::Value::Null,
-        "the refused focus was never declared"
+        support.json::<serde_json::Value>().await.unwrap()["alive"],
+        false,
+        "the refused agent was never opened"
     );
 
     let asked = seen.lock().unwrap().clone();

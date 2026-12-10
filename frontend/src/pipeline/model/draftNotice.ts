@@ -30,19 +30,13 @@ export function myActor(participants: DraftParticipant[], connection: string | n
   return participants.find((p) => p.connection === connection)?.actor ?? null;
 }
 
-/** A notice signed by an Actor: its library assistant's, or a write from the command line. */
+/** A notice signed by an Actor: a write from the command line. */
 type SignedNotice = Exclude<DraftNotice, { kind: "external_edit" }>;
 
 /** Who wrote: « You », or the Actor's name. */
 export function writerName(notice: SignedNotice, me: Actor | null): string {
   if (me && sameActor(notice.actor, me)) return "You";
   return notice.display?.name ?? actorLabel(notice.actor);
-}
-
-/** Whose library assistant changed the draft: « Your » or « Alice's ». */
-export function assistantOwner(notice: SignedNotice, me: Actor | null): string {
-  if (me && sameActor(notice.actor, me)) return "Your";
-  return `${notice.display?.name ?? actorLabel(notice.actor)}'s`;
 }
 
 /** What a field is about: « edge a → b » for « edge a → b removed », « node a »

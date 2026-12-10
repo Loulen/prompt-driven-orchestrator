@@ -17,7 +17,7 @@ pub use script::{
     build_resume_script, build_resume_script_with, build_tmux_script, build_tmux_script_with,
 };
 pub use support::{build_support_script, SupportTail};
-pub use tails::{build_script_tail, forced_ccr_env, LIBASSIST_HOOK_SETTINGS_JSON};
+pub use tails::{build_script_tail, forced_ccr_env};
 pub use wrap::{host_daemon_url, ATTEMPT_ENV, CORE_ENV_NAMES};
 
 /// Default wall-clock bound for a `script` node's bash body (#248 / ADR-0017).

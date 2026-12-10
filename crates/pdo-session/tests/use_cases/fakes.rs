@@ -100,7 +100,6 @@ impl ExtensionHost for Host {
 #[derive(Default)]
 pub struct FakeTmux {
     pub sessions: Mutex<BTreeMap<String, String>>,
-    pub attached: Mutex<HashSet<String>>,
     pub created: Mutex<Vec<(String, PathBuf, String)>>,
     pub killed: Mutex<Vec<String>>,
     pub typed: Mutex<Vec<(String, String)>>,
@@ -246,10 +245,6 @@ impl Tmux for FakeTmux {
             hook();
         }
         listed
-    }
-
-    fn is_attached(&self, name: &str) -> bool {
-        self.attached.lock().unwrap().contains(name)
     }
 
     fn capture(&self, name: &str) -> Option<String> {
@@ -578,75 +573,6 @@ impl DaemonGauges for Gauges {
 
     fn service_health(&self) -> serde_json::Value {
         serde_json::json!({ "supervisor": "systemd", "persistent": false })
-    }
-}
-
-/// A save the assistant asked for: the template id, its YAML, its prompts.
-pub type Save = (String, String, HashMap<String, String>);
-
-/// The templates the assistant reads and saves into.
-pub struct Templates {
-    pub root: PathBuf,
-    pub saved: Mutex<Vec<Save>>,
-    pub invalid: Option<TemplateSaveError>,
-    /// The Actors whose assistant left a draft, and which.
-    pub left: Mutex<Vec<(Actor, String)>>,
-}
-
-impl pdo_session::application::ports::Templates for Templates {
-    fn path_of(&self, pipeline_id: &str) -> PathBuf {
-        self.root.join(format!("{pipeline_id}.yaml"))
-    }
-
-    fn read<'a>(
-        &'a self,
-        _actor: &'a Actor,
-        pipeline_id: &'a str,
-    ) -> BoxFuture<'a, Result<TemplateDraft, TemplateSaveError>> {
-        let draft = TemplateDraft {
-            yaml: format!("name: {pipeline_id}\n"),
-            prompts: Default::default(),
-        };
-        Box::pin(async move { Ok(draft) })
-    }
-
-    fn save<'a>(
-        &'a self,
-        _actor: &'a Actor,
-        pipeline_id: &'a str,
-        yaml: &'a str,
-        prompts: &'a HashMap<String, String>,
-    ) -> BoxFuture<'a, Result<TemplateSaved, TemplateSaveError>> {
-        let saved = match &self.invalid {
-            Some(e) => Err(e.clone()),
-            None => {
-                self.saved
-                    .lock()
-                    .unwrap()
-                    .push((pipeline_id.into(), yaml.into(), prompts.clone()));
-                Ok(TemplateSaved {
-                    fields: vec!["name".to_string()],
-                    version: None,
-                })
-            }
-        };
-        Box::pin(async move { saved })
-    }
-
-    fn left(&self, actor: &Actor, pipeline_id: &str) {
-        self.left
-            .lock()
-            .unwrap()
-            .push((actor.clone(), pipeline_id.to_string()));
-    }
-}
-
-/// The assistant's harness.
-pub struct Harness(pub pdo_harness::registry::HarnessDescriptor);
-
-impl AssistantHarness for Harness {
-    fn resolve(&self) -> BoxFuture<'_, pdo_harness::registry::HarnessDescriptor> {
-        Box::pin(async move { self.0.clone() })
     }
 }
 

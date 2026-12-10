@@ -21,7 +21,8 @@ display: ActorDisplay | null,
  */
 can_write: boolean, 
 /**
- * The library assistant of `actor`, seated by its saves.
+ * The writer outside the canvas of `actor` (`pdo pipeline draft save`),
+ * seated by its writes, shown as an assistant.
  */
 assistant: boolean, 
 /**

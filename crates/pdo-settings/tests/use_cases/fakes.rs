@@ -37,7 +37,6 @@ impl Default for InMemoryConfig {
             row: Mutex::new(InstanceConfig {
                 session_cap: None,
                 reaper_ttl_secs: None,
-                libassist_idle_ttl_secs: None,
                 support_idle_timeout_secs: None,
                 guard_timeout_secs: None,
                 default_model: None,
@@ -94,7 +93,6 @@ impl InstanceConfigStore for InMemoryConfig {
             set!(
                 session_cap,
                 reaper_ttl_secs,
-                libassist_idle_ttl_secs,
                 support_idle_timeout_secs,
                 guard_timeout_secs,
                 max_attachments_mb

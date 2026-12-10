@@ -14,8 +14,8 @@ import { VersionLine } from "./VersionBanner";
  * changes; a Run that waits for a Runner (API 0.46), that its Runner
  * prepares (CORE-442), set aside (ADR-0133), or at End for its
  * started nodes; then what changed
- * the shared draft from outside the canvas (a file written outside, the
- * library assistant), then the lint. #225: lint is an edit-mode affordance —
+ * the shared draft from outside the canvas (a file written outside, a
+ * write from the command line), then the lint. #225: lint is an edit-mode affordance —
  * suppressed on run tabs.
  */
 export default function CanvasLines({

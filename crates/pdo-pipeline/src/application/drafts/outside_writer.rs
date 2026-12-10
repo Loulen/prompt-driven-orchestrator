@@ -1,16 +1,18 @@
-//! The library assistant in a shared draft (ADR-0088, amends ADR-0051): it
-//! reads the draft of the template its Actor has open and saves into it, as a
-//! participant of that Actor, live for everyone. It never writes the file: a
-//! human saves the draft as a version.
+//! The outside writer's seat in a shared draft (ADR-0088): a writer outside
+//! the canvas (`pdo pipeline draft save`, an agent's command line) reads the
+//! draft and saves into it as a participant of its Actor, seated with the
+//! participant flag `assistant` (an agent, on the canvas), live for everyone. It never writes the file: a human saves
+//! the draft as a version. The library assistant that first sat here is gone
+//! (CORE-536); the support agent's pipeline-doctor skill writes through the
+//! command line.
 //!
-//! The assistant sends the whole template. What lands in the draft is what it
+//! The writer sends the whole template. What lands in the draft is what it
 //! changed since it last read (or saved) the draft, field by field: what a
 //! participant changed meanwhile, elsewhere, stays.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
 
-use pdo_extension_api::ActorDisplay;
 use pdo_kernel::Actor;
 use serde_json::Value;
 use tracing::warn;
@@ -28,72 +30,27 @@ use crate::domain::draft::presence::{
 use crate::domain::draft::yaml::file_yaml;
 use crate::domain::draft::DraftContent;
 use crate::domain::pipeline::parse_pipeline;
-use crate::domain::version::PipelineVersionRef;
 
-/// The draft as the library assistant reads it: the template's YAML and the
-/// prompts of its nodes.
+/// The draft as a writer outside the canvas reads it: the template's YAML
+/// and the prompts of its nodes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AssistantDraft {
+pub struct OutsideDraft {
     pub yaml: String,
     pub prompts: BTreeMap<String, String>,
 }
 
-/// Where an assistant's save landed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AssistantSaved {
-    /// What changed in the draft.
-    pub fields: Vec<String>,
-    /// The file does not read, so it has no draft: the save was a version,
-    /// as the editor's is on such a file.
-    pub version: Option<PipelineVersionRef>,
-}
-
 /// Where an assistant sits: the draft, and its connection there.
-pub(super) type AssistantSeat = (Weak<Room>, u64);
-
-/// Who writes into the draft through the assistant's seat.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum DraftWriter {
-    /// The library assistant: a file that does not read has no draft, so its
-    /// save is then a version, as the editor's is.
-    Assistant,
-    /// An Actor from the command line (`pdo pipeline draft save`): a file
-    /// that does not read has no draft, and the write is refused
-    /// ([`PipelineError::NoDraft`]).
-    CommandLine,
-}
-
-impl DraftWriter {
-    fn notice(
-        self,
-        actor: &Actor,
-        display: Option<ActorDisplay>,
-        fields: Vec<String>,
-    ) -> DraftNotice {
-        let actor = actor.clone();
-        match self {
-            Self::Assistant => DraftNotice::Assistant {
-                actor,
-                display,
-                fields,
-            },
-            Self::CommandLine => DraftNotice::CommandLine {
-                actor,
-                display,
-                fields,
-            },
-        }
-    }
-}
+pub(super) type OutsideSeat = (Weak<Room>, u64);
 
 impl Pipelines {
-    /// The draft of `id` as `actor`'s library assistant reads it: the file
-    /// itself while the draft has no change, else the draft written as YAML.
-    pub async fn assistant_read(
+    /// The draft of `id` as `actor`'s writer outside the canvas reads it:
+    /// the file itself while the draft has no change, else the draft written
+    /// as YAML.
+    pub async fn outside_read(
         &self,
         actor: &Actor,
         id: &str,
-    ) -> Result<AssistantDraft, PipelineError> {
+    ) -> Result<OutsideDraft, PipelineError> {
         let _seating = self.drafts.seating.lock().await;
         let room = match self.open_draft(id).await {
             Ok(room) => room,
@@ -103,7 +60,7 @@ impl Pipelines {
                 let prompts = self.registry.prompts(id).into_iter().collect();
                 self.assistant_bases()
                     .remove(&(actor.clone(), id.to_string()));
-                return Ok(AssistantDraft { yaml, prompts });
+                return Ok(OutsideDraft { yaml, prompts });
             }
             Err(e) => return Err(e),
         };
@@ -113,7 +70,7 @@ impl Pipelines {
         let prompts = base.prompts.clone();
         self.assistant_bases()
             .insert((actor.clone(), id.to_string()), base);
-        Ok(AssistantDraft { yaml, prompts })
+        Ok(OutsideDraft { yaml, prompts })
     }
 
     fn read_for_assistant(
@@ -146,58 +103,29 @@ impl Pipelines {
     }
 
     /// Save `yaml` and `prompts` (by node id; a node left out keeps its
-    /// prompt) into the draft of `id`, as `actor`'s library assistant, whom
-    /// the caller asked the Autorisation d'opération about. The fields that
-    /// changed, which the participants are told.
-    ///
-    /// A file that does not read has no draft (the editor edits it without
-    /// one): the save is then a version of `actor`, as the editor's would be.
-    pub async fn assistant_save(
-        &self,
-        actor: &Actor,
-        id: &str,
-        yaml: &str,
-        prompts: &HashMap<String, String>,
-    ) -> Result<AssistantSaved, PipelineError> {
-        self.save_into_draft(actor, id, yaml, prompts, DraftWriter::Assistant)
-            .await
-    }
-
-    /// [`Self::assistant_save`] by `writer`, who also names the notice the
-    /// participants are told.
+    /// prompt) into the draft of `id`, as `actor`, whom the caller asked the
+    /// Autorisation d'opération about: the fields that changed, which the
+    /// participants are told as a write from the command line. A file that
+    /// does not read has no draft: the write is refused
+    /// ([`PipelineError::NoDraft`]).
     pub(super) async fn save_into_draft(
         &self,
         actor: &Actor,
         id: &str,
         yaml: &str,
         prompts: &HashMap<String, String>,
-        writer: DraftWriter,
-    ) -> Result<AssistantSaved, PipelineError> {
-        let seating = self.drafts.seating.lock().await;
+    ) -> Result<Vec<String>, PipelineError> {
+        let _seating = self.drafts.seating.lock().await;
         let room = match self.open_draft(id).await {
             Ok(room) => room,
-            Err(PipelineError::Invalid(_)) if writer == DraftWriter::CommandLine => {
-                return Err(PipelineError::NoDraft)
-            }
-            Err(PipelineError::Invalid(_)) => {
-                drop(seating);
-                parse_pipeline(yaml)?;
-                let saved = self.save(actor, id, yaml, prompts).await?;
-                return Ok(AssistantSaved {
-                    fields: Vec::new(),
-                    version: Some(saved.version),
-                });
-            }
+            Err(PipelineError::Invalid(_)) => return Err(PipelineError::NoDraft),
             Err(e) => return Err(e),
         };
         let saved = self
-            .save_as_assistant(actor, id, &room, (yaml, prompts), writer)
+            .save_as_assistant(actor, id, &room, (yaml, prompts))
             .await;
         self.close_if_empty(&room);
-        Ok(AssistantSaved {
-            fields: saved?,
-            version: None,
-        })
+        saved
     }
 
     async fn save_as_assistant(
@@ -206,7 +134,6 @@ impl Pipelines {
         id: &str,
         room: &Arc<Room>,
         (yaml, prompts): (&str, &HashMap<String, String>),
-        writer: DraftWriter,
     ) -> Result<Vec<String>, PipelineError> {
         let key = (actor.clone(), id.to_string());
         let base = match self.assistant_bases().get(&key) {
@@ -241,18 +168,22 @@ impl Pipelines {
         if room.change_as(connection, &base, &target) {
             self.drafts.persist(room).await;
             self.announce(room);
-            room.notify(writer.notice(actor, self.host().display_name(actor), fields.clone()));
+            room.notify(DraftNotice::CommandLine {
+                actor: actor.clone(),
+                display: self.host().display_name(actor),
+                fields: fields.clone(),
+            });
         }
         Ok(fields)
     }
 
-    /// `actor`'s library assistant left the pipeline `id` (its focus moved,
-    /// it closed): it leaves the draft of `id` if it sits there. What it read
-    /// is kept for when it comes back.
-    pub async fn assistant_left(&self, actor: &Actor, id: &str) {
+    /// `actor`'s writer outside the canvas is done with the pipeline `id`: it
+    /// leaves the draft of `id` if it sits there. What it read is kept for
+    /// its next write.
+    pub async fn outside_left(&self, actor: &Actor, id: &str) {
         let _seating = self.drafts.seating.lock().await;
         let seat = {
-            let mut seats = self.assistant_seats();
+            let mut seats = self.outside_seats();
             let there = seats
                 .get(actor)
                 .and_then(|(room, _)| room.upgrade())
@@ -273,7 +204,7 @@ impl Pipelines {
     /// The connection `actor`'s assistant has in `room`, seated there (and
     /// out of any other draft) the first time. The caller holds `seating`.
     fn seat_assistant(&self, actor: &Actor, room: &Arc<Room>) -> u64 {
-        let seated = self.assistant_seats().get(actor).cloned();
+        let seated = self.outside_seats().get(actor).cloned();
         if let Some((previous, connection)) = seated {
             match previous.upgrade() {
                 Some(previous) if Arc::ptr_eq(&previous, room) && room.is_seated(connection) => {
@@ -298,7 +229,7 @@ impl Pipelines {
                 presence: PresenceState::default(),
             },
         );
-        self.assistant_seats()
+        self.outside_seats()
             .insert(actor.clone(), (Arc::downgrade(room), connection));
         self.announce(room);
         connection
@@ -343,9 +274,9 @@ impl Pipelines {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn assistant_seats(&self) -> std::sync::MutexGuard<'_, HashMap<Actor, AssistantSeat>> {
+    fn outside_seats(&self) -> std::sync::MutexGuard<'_, HashMap<Actor, OutsideSeat>> {
         self.drafts
-            .assistant_seats
+            .outside_seats
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }

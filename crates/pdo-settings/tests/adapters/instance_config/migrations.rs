@@ -401,3 +401,67 @@ async fn init_migrates_pre_triggers_paused_schema() {
         "the migrated column is writable"
     );
 }
+
+/// CORE-536 retired the library assistant's idle TTL. A database that still
+/// stores one keeps opening, reading and writing: the column stays, inert and
+/// unread. A table created today never grows it.
+#[tokio::test]
+async fn a_stored_libassist_idle_ttl_is_inert_and_a_fresh_table_lacks_it() {
+    let db = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE TABLE instance_config (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            session_cap INTEGER,
+            reaper_ttl_secs INTEGER,
+            guard_timeout_secs INTEGER,
+            libassist_idle_ttl_secs INTEGER,
+            updated_at TEXT NOT NULL
+        )",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO instance_config (id, session_cap, libassist_idle_ttl_secs, updated_at) \
+         VALUES (1, 4, 300, 'seed')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    init(&db).await.unwrap();
+    init(&db).await.unwrap();
+
+    assert_eq!(get(&db).await.unwrap().session_cap, Some(4));
+    update(
+        &db,
+        UpdateInstanceConfig {
+            reaper_ttl_secs: Some(90),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(get(&db).await.unwrap().reaper_ttl_secs, Some(90));
+    let kept: Option<i64> =
+        sqlx::query_scalar("SELECT libassist_idle_ttl_secs FROM instance_config WHERE id = 1")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(kept, Some(300), "never dropped, never rewritten");
+
+    let fresh = test_db().await;
+    let cols: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM pragma_table_info('instance_config')")
+            .fetch_all(&fresh)
+            .await
+            .unwrap();
+    assert!(
+        !cols.contains(&"libassist_idle_ttl_secs".to_string()),
+        "{cols:?}"
+    );
+}

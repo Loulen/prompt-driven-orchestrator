@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Actor } from "../../shared/generated/Actor";
 import type { DraftNotice } from "../../shared/generated/DraftNotice";
 import type { DraftNoticeEntry } from "../store/editState";
-import { assistantOwner, fieldsLabel, myActor, withNotice, writerName } from "./draftNotice";
+import { fieldsLabel, myActor, withNotice, writerName } from "./draftNotice";
 
 describe("draftNotice", () => {
   it("names a few fields and counts the others", () => {
@@ -10,18 +10,6 @@ describe("draftNotice", () => {
     expect(fieldsLabel(["prompt of reviewer"])).toBe("prompt of reviewer");
     expect(fieldsLabel(["a", "b"])).toBe("a and b");
     expect(fieldsLabel(["a", "b", "c", "d", "e", "f"])).toBe("a, b, c, d and 2 more");
-  });
-
-  it("says whose assistant changed the draft", () => {
-    const notice: Extract<DraftNotice, { kind: "assistant" }> = {
-      kind: "assistant",
-      actor: { kind: "identified", namespace: "t", id: "alice" },
-      display: { name: "Alice Martin", avatar_url: null },
-      fields: [],
-    };
-    expect(assistantOwner(notice, { kind: "identified", namespace: "t", id: "alice" })).toBe("Your");
-    expect(assistantOwner(notice, { kind: "local_operator" })).toBe("Alice Martin's");
-    expect(assistantOwner({ ...notice, display: null }, null)).toBe("alice (t)'s");
   });
 
   it("says who wrote from the command line", () => {
@@ -34,10 +22,9 @@ describe("draftNotice", () => {
   it("keeps a run of writes from one hand on one line, its fields added", () => {
     const alice: Actor = { kind: "identified", namespace: "t", id: "alice" };
     const bob: Actor = { kind: "identified", namespace: "t", id: "bob" };
-    type Kind = "command_line" | "assistant";
-    const write = (id: number, actor: Actor, fields: string[], kind: Kind = "command_line"): DraftNoticeEntry => ({
+    const write = (id: number, actor: Actor, fields: string[]): DraftNoticeEntry => ({
       id,
-      notice: { kind, actor, display: null, fields },
+      notice: { kind: "command_line", actor, display: null, fields },
     });
     const file = (id: number): DraftNoticeEntry => ({
       id,
@@ -48,10 +35,9 @@ describe("draftNotice", () => {
     notices = withNotice(notices, write(3, alice, ["name of a", "prompt of a"]));
     expect(notices.map((e) => e.id)).toEqual([2, 3]);
     expect(notices[1].notice.fields).toEqual(["name of a", "prompt of a"]);
-    // A library assistant's save is another line; each file written outside too.
-    notices = withNotice(notices, write(4, alice, [], "assistant"));
+    // Each file written outside is a line of its own.
     notices = withNotice(withNotice(notices, file(5)), file(6));
-    expect(notices.map((e) => e.id)).toEqual([2, 3, 4, 5, 6]);
+    expect(notices.map((e) => e.id)).toEqual([2, 3, 5, 6]);
   });
 
   it("names an element merged on one line as it now stands", () => {

@@ -193,3 +193,32 @@ describe("#/pipelines/<name>, beside the Sélection's address", () => {
     expect(window.location.hash).toBe("#/runs/r1");
   });
 });
+
+// CORE-482: a node picked in the Mode Chat names itself in the address.
+describe("writeNodeAddress", () => {
+  it("pushes the node's link, the entry left naming the node it showed", async () => {
+    const { writeNodeAddress } = await import("./useSelectionAddress");
+    window.history.replaceState(null, "", "#/runs/r1");
+    writeNodeAddress("r1", "planner", "check");
+    expect(window.location.hash).toBe("#/runs/r1/nodes/check");
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#/runs/r1/nodes/planner"));
+  });
+
+  it("makes the entry left name the node shown, even when it named another", async () => {
+    const { writeNodeAddress } = await import("./useSelectionAddress");
+    window.history.replaceState(null, "", "#/runs/r1/nodes/old");
+    writeNodeAddress("r1", "planner", "check");
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe("#/runs/r1/nodes/planner"));
+  });
+
+  it("writes nothing when the node stays", async () => {
+    const { writeNodeAddress } = await import("./useSelectionAddress");
+    window.history.replaceState(null, "", "#/runs/r1/nodes/planner");
+    const before = window.history.length;
+    writeNodeAddress("r1", "planner", "planner");
+    expect(window.location.hash).toBe("#/runs/r1/nodes/planner");
+    expect(window.history.length).toBe(before);
+  });
+});

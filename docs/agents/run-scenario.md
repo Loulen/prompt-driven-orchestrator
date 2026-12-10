@@ -59,7 +59,12 @@ user's ports (5172, 5272, 6160, 6172…) and the caller's own daemon are refused
   The copies are taken once: when your own `claude` refreshes its login during a long journey, the
   demo's token is retired and its nodes read « Login expired » (in a sandbox, the node stays
   `running` and silent). Run `make demo-daemon-resync PORT=<port>` to copy your current logins in
-  again, then relaunch the node; that is an environment step, not a product finding;
+  again, then relaunch the node; that is an environment step, not a product finding.
+  The variables `claude` reads a login from (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+  `CLAUDE_CODE_OAUTH_TOKEN`) pass through as they are; a host that sets them **empty** in its
+  agents' commands gives the demo no login. With neither a credentials file nor a filled variable,
+  the start prints a warning: every `claude` node will read « Not logged in », a precondition
+  again;
 - writes the pidfile `/tmp/pdo-demo-<port>/daemon.pid`, waits for the daemon to answer, then prints
   `PDO_DAEMON_URL=…`, `PDO=…` (the branch's `pdo`, not the one on your `PATH`) and a ready command.
 

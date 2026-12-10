@@ -5,6 +5,7 @@
 //! ROUTER TRAP: a NEW top-level path prefix also needs its entry in the vite dev
 //! proxy whitelist (`frontend/vite.config.ts`).
 
+mod agent_input;
 mod assistant;
 mod hosted;
 mod native_question;
@@ -29,6 +30,7 @@ use axum::{Json, Router};
 use crate::application::ports::RunLookup;
 use crate::Session;
 
+pub use agent_input::{TakeInputResponse, WriteInputResponse};
 pub use assistant::LibassistResponse;
 pub use native_question::{NativeAnswer, NativeAnswerRequest, NativeAnswerResponse};
 pub use pane::PaneResponse;
@@ -70,6 +72,15 @@ pub fn router(session: Arc<Session>) -> Router {
         )
         // CORE-365: the Réponse from a node's panel, pasted and submitted.
         .route("/runs/{run_id}/nodes/{node_id}/reply", post(reply::send))
+        // CORE-488: the Brouillon of the Mode Chat into and out of the agent's input.
+        .route(
+            "/runs/{run_id}/nodes/{node_id}/input",
+            post(agent_input::write),
+        )
+        .route(
+            "/runs/{run_id}/nodes/{node_id}/input/take",
+            post(agent_input::take),
+        )
         .route("/runs/{run_id}/nodes/{node_id}/pane", get(pane::read))
         .route("/sessions/{session_id}/pty", get(terminal::pty))
         .route("/sessions/{session_id}/attach", post(sessions::attach))

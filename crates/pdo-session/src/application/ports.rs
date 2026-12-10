@@ -20,8 +20,10 @@ use crate::domain::set_aside::SetAsideResume;
 
 /// A future a port returns: boxed, so the ports stay object-safe behind an
 /// `Arc<dyn …>` (ADR-0079, D23).
+mod inputs;
 mod templates;
 mod tmux;
+pub use inputs::{NoInputProfiles, NodeInputs};
 pub use templates::{TemplateDraft, TemplateSaveError, TemplateSaved, Templates};
 pub use tmux::{PaneExit, Tmux};
 

@@ -13,8 +13,8 @@ use super::RemoteRunner;
 use crate::adapters::{files, transcript_files};
 use crate::application::workspaces::DeliverRequest;
 use crate::domain::contract::{
-    AttemptKey, FileBlob, MirrorVerdict, NodeCommand, NodeEnded, RunnerRequest, TranscriptDelta,
-    TranscriptLength, MAX_DELTA_BYTES,
+    AttemptKey, FileBlob, MirrorVerdict, NodeCommand, NodeEnded, RunnerRequest, SeededSkills,
+    TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
 };
 use crate::domain::folder_relay::RelayedFolder;
 use crate::domain::seed_batches;
@@ -41,10 +41,8 @@ impl RemoteRunner {
                     || injected_ledger::normalize(rel).is_some_and(|r| injected.contains_key(&r))
             },
         );
-        for skills in [".agents/skills", ".claude/skills"] {
-            blobs.extend(files::collect(root, &working_dir.join(skills), &|_| false));
-        }
-        self.seed_files(run_id, blobs)?;
+        let skills = super::seeded_skills::collect(root, working_dir, &mut blobs);
+        self.seed_files(run_id, blobs, skills)?;
         // Shipped, or gone from the daemon's disk: nothing left to send.
         if let Err(e) = injected_ledger::forget(&run_worktree, &injected) {
             warn!("run {run_id}: injected artifacts not cleared from the ledger: {e:#}");
@@ -55,7 +53,14 @@ impl RemoteRunner {
     /// `blobs` to the Runner in as many `Seed`s as it takes for each frame to
     /// stay under what a link carries (ADR-0114 §29), one after the other:
     /// `Ok` once the Runner took every one, the first refusal otherwise.
-    pub(super) fn seed_files(&self, run_id: &str, blobs: Vec<FileBlob>) -> anyhow::Result<()> {
+    /// `skills`, the skills among `blobs` the Runner excludes from git
+    /// (CORE-507), go with the last batch: every file is written by then.
+    pub(super) fn seed_files(
+        &self,
+        run_id: &str,
+        blobs: Vec<FileBlob>,
+        mut skills: Option<SeededSkills>,
+    ) -> anyhow::Result<()> {
         let batches = seed_batches::split(blobs, seed_batches::SEED_BATCH_BUDGET_BYTES);
         let count = batches.len();
         if count > 1 {
@@ -66,6 +71,7 @@ impl RemoteRunner {
                 RunnerRequest::Seed {
                     run_id: run_id.to_string(),
                     files,
+                    skills: if i + 1 == count { skills.take() } else { None },
                 },
                 self.wiring.timeouts.long,
             )

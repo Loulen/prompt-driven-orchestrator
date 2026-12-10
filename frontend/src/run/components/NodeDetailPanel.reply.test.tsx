@@ -1,10 +1,10 @@
 /**
  * CORE-365: the Réponse from a node's panel. Under the Conversation (never
  * under the Terminal, where one types in the terminal itself), on the current
- * iteration while it lives: Ctrl/⌘+Enter (or
- * Send) pastes and submits the message into the agent's session; the box
- * turns to « Answer » while the agent waits; a spectator's reply says the
- * terminal stays with its pilot; a refusal reads in the daemon's words.
+ * iteration while it lives: Enter, Ctrl/⌘+Enter or Send types and submits the
+ * message into the agent's session, silently (CORE-488: its bubble is the
+ * receipt); the box turns to « Answer » while the agent waits; a refusal reads
+ * in the daemon's words and keeps the text.
  */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -109,10 +109,9 @@ afterEach(() => {
 });
 
 const input = () => screen.getByTestId("reply-input") as HTMLTextAreaElement;
-const status = () => screen.getByTestId("reply-status");
 
 describe("the Réponse from a node's panel (CORE-365)", () => {
-  it("sends with Ctrl+Enter into the node's current iteration, then says the agent will read it", async () => {
+  it("sends with Enter into the node's current iteration, silently (CORE-488)", async () => {
     render(<NodeDetailPanel node={node()} runId="r1" />);
     expect(input()).toHaveAttribute("placeholder", "Message the agent…");
     expect(screen.getByTestId("reply-box")).not.toHaveAttribute("data-awaiting");
@@ -122,22 +121,24 @@ describe("the Réponse from a node's panel (CORE-365)", () => {
     expect(screen.getByTestId("reply-send")).toHaveAttribute("aria-disabled", "true");
 
     fireEvent.change(input(), { target: { value: "Also check the logs" } });
-    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(input(), { key: "Enter" });
 
     await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "worker", 1, "Also check the logs"));
-    await waitFor(() =>
-      expect(status()).toHaveTextContent("Sent — the agent reads it as soon as it finishes what it is doing."),
-    );
-    expect(input().value).toBe("");
+    await waitFor(() => expect(input().value).toBe(""));
+    expect(screen.queryByTestId("reply-status")).toBeNull();
+    expect(screen.queryByText(/^Sent/)).toBeNull();
   });
 
-  it("keeps Enter for a line break, and ⌘+Enter sends as well", async () => {
+  it("keeps Shift+Enter for a line break, and Ctrl/⌘+Enter sends as well", async () => {
     render(<NodeDetailPanel node={node()} runId="r1" />);
     fireEvent.change(input(), { target: { value: "first line" } });
-    fireEvent.keyDown(input(), { key: "Enter" });
+    fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
     expect(replyToNode).not.toHaveBeenCalled();
     fireEvent.keyDown(input(), { key: "Enter", metaKey: true });
     await waitFor(() => expect(replyToNode).toHaveBeenCalledTimes(1));
+    fireEvent.change(input(), { target: { value: "second" } });
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledTimes(2));
   });
 
   it("asks for an answer while the agent waits on a question or at the end of its turn", () => {
@@ -153,14 +154,14 @@ describe("the Réponse from a node's panel (CORE-365)", () => {
     expect(input()).toHaveAttribute("placeholder", "Message the agent…");
   });
 
-  it("tells a spectator the terminal stays with whoever has control", async () => {
+  it("sends a spectator's Réponse silently too", async () => {
     replyToNode.mockResolvedValue({ ok: true, iter: 1, resumed: true, pilot_elsewhere: true });
     render(<NodeDetailPanel node={waiting("declared")} runId="r1" />);
     fireEvent.change(input(), { target: { value: "30 days" } });
     fireEvent.click(screen.getByTestId("reply-send"));
-    await waitFor(() =>
-      expect(status()).toHaveTextContent("Sent as you — the terminal stays with whoever has control."),
-    );
+    await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "worker", 1, "30 days"));
+    await waitFor(() => expect(input().value).toBe(""));
+    expect(screen.queryByTestId("reply-status")).toBeNull();
   });
 
   it("is not shown under the Terminal tab, and comes back with the Conversation", () => {
@@ -187,7 +188,7 @@ describe("the Réponse from a node's panel (CORE-365)", () => {
     fireEvent.change(input(), { target: { value: "hello" } });
     fireEvent.click(screen.getByTestId("reply-send"));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("node worker iter 1 has no live session; nothing sent");
+    expect(alert).toHaveTextContent("Not sent: node worker iter 1 has no live session; nothing sent. Your text is kept.");
     expect(input().value).toBe("hello");
   });
 
@@ -239,9 +240,7 @@ describe("the answers a wait proposes (CORE-367)", () => {
     fireEvent.click(screen.getByTestId("reply-option-1"));
 
     await waitFor(() => expect(replyToNode).toHaveBeenCalledWith("r1", "worker", 1, "Iterate"));
-    await waitFor(() =>
-      expect(status()).toHaveTextContent("Sent — the agent reads it as soon as it finishes what it is doing."),
-    );
+    expect(screen.queryByTestId("reply-status")).toBeNull();
     expect(input().value).toBe("my draft");
   });
 

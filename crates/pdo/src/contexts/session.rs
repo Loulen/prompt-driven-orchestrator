@@ -52,6 +52,7 @@ pub(super) fn session(
             waits: run.waits,
             panes: run.panes,
             questions: run.questions,
+            inputs: run.inputs,
             shells: run.shells,
             owners: run.owners,
             gauges: run.gauges,

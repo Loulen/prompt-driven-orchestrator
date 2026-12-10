@@ -10,10 +10,9 @@
 //! launches know as `PDO_DAEMON_URL`; a `pdo complete` is also kept in its
 //! outbox and sent again until the daemon applied it. A terminal opened in
 //! the browser is attached here and piped through the link ([`terminal`]).
-//! The transcript of every live Tentative is relayed to the daemon while it
-//! runs ([`transcripts`]). Each repository a Run clones goes through its
-//! Dépôt de référence under the root, unless `--reference off`
-//! ([`reference`]).
+//! The transcript of every live Tentative is relayed to the daemon while it runs
+//! ([`transcripts`]). Each repository a Run clones goes through its Dépôt de
+//! référence under the root, unless `--reference off` ([`reference`]).
 
 mod clone;
 mod conversation;
@@ -29,6 +28,7 @@ mod options;
 mod reference;
 mod relay;
 mod resume_point;
+mod seed;
 mod sent;
 mod tentative;
 mod terminal;

@@ -432,3 +432,57 @@ fn a_link_in_place_of_the_skills_folder_is_removed_never_followed() {
         .is_symlink());
     assert!(folder.join(".agents/skills/pdo-guide/SKILL.md").is_file());
 }
+
+/// CORE-507: the mirror's folder of a sub-worktree that only exists on a
+/// provided Runner, inside the daemon's repository: a plain folder, the
+/// skills copied and linked, nothing read from or written to the
+/// repository that holds it.
+#[test]
+fn a_plain_folder_inside_a_repository_gets_the_skills_and_leaves_that_repository_alone() {
+    let (tmp, wt) = repo_and_worktree("r7");
+    let repo = repo_of(&wt);
+    // The repository versions a homonym: the plain folder is no checkout of it.
+    std::fs::create_dir_all(repo.join(".agents/skills/tdd")).unwrap();
+    std::fs::write(repo.join(".agents/skills/tdd/SKILL.md"), "repo's\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "versioned tdd"]);
+    let bank = bank_with(tmp.path(), "s1", "tdd");
+    let skills = [eff("s1", "tdd")];
+    let run_dir = default_run_dir(&repo, "r7");
+    snapshot_skills(&bank, &run_dir, &skills).unwrap();
+    let folder = run_dir.join("nodes/w/iter-1");
+    std::fs::create_dir_all(&folder).unwrap();
+
+    let report = deliver(&folder, &snapshot_root(&run_dir), "r7", &skills).unwrap();
+
+    assert_eq!(report.delivered, vec!["tdd".to_string()]);
+    assert!(report.skipped.is_empty());
+    assert!(folder.join(".claude/skills/tdd/SKILL.md").is_file());
+    assert!(exclusions_of(&repo, "r7").is_empty());
+    assert!(materialized_paths(&repo).unwrap().is_empty());
+}
+
+/// CORE-507: a sub-worktree on a provided Runner is cut from the Run's
+/// worktree: a skill that worktree versions is skipped in the mirror's
+/// plain folder, loudly, as in a checkout.
+#[test]
+fn a_plain_folder_of_a_run_skips_a_homonym_the_runs_worktree_versions() {
+    let (tmp, wt) = repo_and_worktree("r8");
+    let repo = repo_of(&wt);
+    std::fs::create_dir_all(wt.join(".agents/skills/tdd")).unwrap();
+    std::fs::write(wt.join(".agents/skills/tdd/SKILL.md"), "the Run's\n").unwrap();
+    git(&wt, &["add", "-A"]);
+    git(&wt, &["commit", "-q", "-m", "versioned tdd"]);
+    let bank = bank_with(tmp.path(), "s1", "tdd");
+    let skills = [eff("s1", "tdd")];
+    let run_dir = default_run_dir(&repo, "r8");
+    snapshot_skills(&bank, &run_dir, &skills).unwrap();
+    let folder = run_dir.join("nodes/w/iter-1");
+    std::fs::create_dir_all(&folder).unwrap();
+
+    let report = deliver(&folder, &snapshot_root(&run_dir), "r8", &skills).unwrap();
+
+    assert!(report.delivered.is_empty());
+    assert_eq!(report.skipped.len(), 1);
+    assert!(!folder.join(".agents/skills/tdd").exists());
+}

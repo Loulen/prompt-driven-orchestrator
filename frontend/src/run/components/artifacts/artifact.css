@@ -398,4 +398,20 @@
     border-bottom: 1px solid var(--line-soft);
     background: var(--surface-1);
   }
+
+  /* Phone (CORE-465): the enlarged panel takes the whole screen, in the app's
+     zoomed pixels (a bare 100vw would be the screen times the UI scale). */
+  @media (max-width: 768px) {
+    .art-scrim {
+      display: block;
+    }
+    .art {
+      width: calc(100vw / var(--app-zoom, 1));
+      max-width: none;
+      height: calc(100dvh / var(--app-zoom, 1));
+      max-height: none;
+      border: 0;
+      border-radius: 0;
+    }
+  }
 }

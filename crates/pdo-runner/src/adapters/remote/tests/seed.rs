@@ -201,3 +201,69 @@ async fn a_resume_and_an_infra_session_also_ship_a_pending_injection() {
     );
     assert!(injected_ledger::pending(&worktree(&w)).is_empty());
 }
+
+/// CORE-507: the skills delivered into an isolated node's folder of the
+/// mirror are shipped and named, relative to the root, so the Runner
+/// excludes them from git in its sub-worktree.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_skills_delivered_into_the_working_directory_are_named_in_the_seed() {
+    let w = world();
+    assigned(&w, RUN);
+    let sub = w
+        .repo
+        .path()
+        .join(".pdo/runs")
+        .join(RUN)
+        .join("nodes/n/iter-1");
+    put(&sub.join(".agents/skills/tdd/SKILL.md"), "tdd");
+    std::fs::create_dir_all(sub.join(".claude/skills")).unwrap();
+    std::os::unix::fs::symlink("../../.agents/skills/tdd", sub.join(".claude/skills/tdd")).unwrap();
+
+    let registry = w.registry.clone();
+    let cmd = command(RUN, sub, String::new());
+    tokio::task::spawn_blocking(move || registry.launch_node(&cmd).map(|_| ()))
+        .await
+        .unwrap()
+        .unwrap();
+
+    let skills = w
+        .end
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|r| match r {
+            RunnerRequest::Seed { skills, .. } => skills.clone(),
+            _ => None,
+        })
+        .expect("a seed naming the skills");
+    assert_eq!(skills.worktree, format!(".pdo/runs/{RUN}/nodes/n/iter-1"));
+    assert_eq!(skills.paths, [".agents/skills/tdd", ".claude/skills/tdd"]);
+}
+
+/// CORE-507: the mirror empties its own folder of a sub-worktree, never a
+/// checkout a Runner works in (rooted where the daemon is, or seeing its
+/// disk through a mount).
+#[test]
+fn only_the_mirrors_own_folder_of_a_sub_worktree_is_emptied() {
+    use super::super::workspaces::is_mirror_folder;
+    use crate::domain::placement::Placement;
+    let daemon = tempfile::tempdir().unwrap();
+    let dir = daemon
+        .path()
+        .join(".pdo/runs")
+        .join(RUN)
+        .join("nodes/n/iter-1");
+    std::fs::create_dir_all(&dir).unwrap();
+    let elsewhere = Placement::new(daemon.path(), "/runner");
+    assert!(is_mirror_folder(&elsewhere, &dir));
+    assert!(!is_mirror_folder(
+        &Placement::new(daemon.path(), daemon.path()),
+        &dir
+    ));
+    std::fs::write(dir.join(".git"), "gitdir: /somewhere\n").unwrap();
+    assert!(
+        !is_mirror_folder(&elsewhere, &dir),
+        "a checkout is the Runner's"
+    );
+}

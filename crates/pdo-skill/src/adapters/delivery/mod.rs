@@ -4,6 +4,7 @@
 //! through the workspace's adapter: the index (`ls-files`), the repository's
 //! `info/exclude`, and the worktree's provisioning manifest.
 
+mod shipped;
 mod tree;
 
 use std::collections::BTreeSet;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use pdo_workspace::adapters::git::manifest::{materialized_paths, record_materialized_paths};
 use pdo_workspace::adapters::git::repository::{info_exclude_path, is_tracked};
+use pdo_workspace::domain::worktree_layout::worktree_in;
 
 use crate::adapters::fs::skill_dir;
 use crate::application::ports::SkillDelivery;
@@ -22,6 +24,7 @@ use crate::domain::delivery::{
 };
 use crate::domain::selection::ActiveSkill;
 use crate::domain::skill::SKILL_MD;
+pub use shipped::exclude_delivered;
 use tree::{copy_dir, symlink_dir};
 
 /// The delivery from the bank of the daemon whose repo root is `bank_root`.
@@ -183,7 +186,24 @@ pub fn deliver(
     if skills.is_empty() {
         return Ok(report);
     }
-    let manifest: BTreeSet<Vec<u8>> = materialized_paths(worktree)?.into_iter().collect();
+    // A plain folder (a Run sans dépôt's, the mirror of a sub-worktree that
+    // only exists on a provided Runner) has no git of its own: nothing to read
+    // there, whatever repository holds it on the disk. The sub-worktree is
+    // cut from the Run's: a versioned homonym is judged on that checkout.
+    let in_git = worktree.join(".git").exists();
+    let versions = if in_git {
+        Some(worktree.to_path_buf())
+    } else {
+        snapshot_root
+            .parent()
+            .map(worktree_in)
+            .filter(|run_worktree| run_worktree.join(".git").exists())
+    };
+    let manifest: BTreeSet<Vec<u8>> = if in_git {
+        materialized_paths(worktree)?.into_iter().collect()
+    } else {
+        BTreeSet::new()
+    };
     let mut exclusions: Vec<String> = Vec::new();
     let mut recorded: Vec<String> = Vec::new();
 
@@ -208,7 +228,11 @@ pub fn deliver(
         }
         // A versioned homonym (any tracked path under either location) is never
         // touched: the repo's own skill stays tracked, PDO's is skipped, loudly.
-        if is_tracked(worktree, &agents_rel)? || is_tracked(worktree, &claude_rel)? {
+        let versioned = match &versions {
+            Some(tree) => is_tracked(tree, &agents_rel)? || is_tracked(tree, &claude_rel)?,
+            None => false,
+        };
+        if versioned {
             report.skipped.push(SkippedSkill::new(
                 skill,
                 name,
@@ -283,7 +307,7 @@ pub fn deliver(
 
     // A Run sans dépôt works in a plain folder, no git checkout (no `.git`):
     // nothing to exclude from a repository it does not have.
-    if !exclusions.is_empty() && worktree.join(".git").exists() {
+    if !exclusions.is_empty() && in_git {
         add_exclusions(worktree, run_id, &exclusions)?;
         record_materialized_paths(worktree, &recorded)?;
     }

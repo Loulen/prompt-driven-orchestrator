@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { isDrawable, toRows, type ChartSpec } from "./chartData";
+
+const line: ChartSpec = { kind: "line", labels: ["Mon", "Tue"], series: [{ name: "A", values: [1, 2] }, { name: "B", values: [3, 4] }] };
+
+describe("isDrawable", () => {
+  it("accepts a line with two series", () => expect(isDrawable(line)).toBe(true));
+  it.each([
+    ["no label", { ...line, labels: [], series: [{ name: "A", values: [] }] }],
+    ["no series", { ...line, series: [] }],
+    ["a short series", { ...line, series: [{ name: "A", values: [1] }] }],
+    ["a NaN", { ...line, series: [{ name: "A", values: [1, NaN] }] }],
+    ["too many series", { ...line, series: Array.from({ length: 7 }, (_, i) => ({ name: `s${i}`, values: [1, 2] })) }],
+    ["a negative pie", { ...line, kind: "pie", series: [{ name: "A", values: [-1, 2] }] }],
+    ["an all-zero pie", { ...line, kind: "pie", series: [{ name: "A", values: [0, 0] }] }],
+    ["a scatter with text x", { ...line, kind: "scatter" }],
+  ] as [string, ChartSpec][])("refuses %s", (_n, spec) => expect(isDrawable(spec)).toBe(false));
+  it("accepts a scatter with numeric x", () =>
+    expect(isDrawable({ kind: "scatter", labels: ["1", "2.5"], series: [{ name: "A", values: [3, 4] }] })).toBe(true));
+});
+
+describe("toRows", () => {
+  it("keys series by position so names never collide with recharts keys", () => {
+    expect(toRows(line)[1]).toEqual({ label: "Tue", s0: 2, s1: 4 });
+  });
+  it("adds a numeric x for a scatter", () => {
+    expect(toRows({ kind: "scatter", labels: ["2"], series: [{ name: "A", values: [5] }] })[0]).toEqual({ label: "2", s0: 5, x: 2 });
+  });
+});

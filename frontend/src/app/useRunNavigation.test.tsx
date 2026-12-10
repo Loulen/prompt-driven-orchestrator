@@ -7,6 +7,7 @@ import type { RunState } from "../shared/generated/RunState";
 import type { OpenPipeline } from "../pipeline/store/editState";
 import { useEditStore } from "../pipeline/store/editStore";
 import { useRunNavigation } from "./useRunNavigation";
+import { useLandedNode } from "../run/store/landedNode";
 
 const initial = useEditStore.getState();
 
@@ -77,6 +78,7 @@ beforeEach(() => {
 
 afterEach(() => {
   useEditStore.setState(initial, true);
+  useLandedNode.getState().forget();
 });
 
 describe("the Nœud d'atterrissage", () => {
@@ -122,6 +124,16 @@ describe("the Nœud d'atterrissage", () => {
     act(() => useEditStore.getState().setSelection({ kind: "none", id: null }));
     rerender({ selectedRun: run("r1", { a: "awaiting_user", b: "failed" }) });
     expect(selected()).toEqual({ kind: "none", id: null });
+  });
+
+  it("is remembered as landed, not chosen, until a gesture names the node (CORE-489)", async () => {
+    const { result, rerender } = setup();
+    await act(() => result.current.handleSelectRun("r1"));
+    rerender({ selectedRun: run("r1", { a: "running", b: "pending" }) });
+    expect(useLandedNode.getState().landed).toEqual({ r1: "a" });
+
+    await act(() => result.current.handleSelectRun("r1", { land: false }));
+    expect(useLandedNode.getState().landed).toEqual({});
   });
 
   it("gives way to a gesture that names its node (a link toward a node)", async () => {

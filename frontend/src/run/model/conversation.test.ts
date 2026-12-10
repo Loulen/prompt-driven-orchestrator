@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 import type { TranscriptEntry } from "../../shared/generated/TranscriptEntry";
 import {
   activityLead,
+  formAnswer,
+  liveFormAnswer,
   harnessNotice,
   activityState,
   conversationRefusal,
   needsTerminal,
   shownMode,
   threadItems,
+  activityCount,
+  activityDigest,
+  type ThreadItem,
   type ToolEntry,
 } from "./conversation";
 
@@ -128,5 +133,66 @@ describe("Open the terminal", () => {
     expect(needsTerminal(awaiting({ cause: "completion_not_released" }), 2, tool(9, "pending"))).toBe(false);
     expect(needsTerminal(awaiting({ cause: "declared" }), 1, undefined)).toBe(false);
     expect(needsTerminal({ status: "running", iter: 2 }, 2, tool(9, "pending"))).toBe(false);
+  });
+});
+
+describe("formAnswer", () => {
+  const msg = (from: "agent" | "human", text: string, i: number): ThreadItem => ({ kind: "message", key: `m${i}`, index: i, from, text });
+  const act: ThreadItem = { kind: "activity", key: "a", index: 9, tools: [] };
+  it("is the form reply that follows, tool rows aside", () => {
+    const items = [msg("agent", "form", 0), act, msg("human", "Form reply: env: prod", 1)];
+    expect(formAnswer(items, 0)).toBe("Form reply: env: prod");
+  });
+  it("is null before any reply, or when the agent speaks again first", () => {
+    expect(formAnswer([msg("agent", "form", 0)], 0)).toBeNull();
+    expect(formAnswer([msg("agent", "form", 0), msg("agent", "more", 1), msg("human", "Form reply: x", 2)], 0)).toBeNull();
+  });
+  it("ignores a person's other message", () => {
+    expect(formAnswer([msg("agent", "form", 0), msg("human", "hello", 1)], 0)).toBeNull();
+  });
+});
+
+describe("liveFormAnswer (CORE-482)", () => {
+  const at = (from: "agent" | "human", text: string, i: number, time: string): ThreadItem => ({ kind: "message", key: `m${i}`, index: i, from, text, at: time });
+  it("is the latest form reply sent since the artifact's write", () => {
+    const items = [
+      at("human", "Form reply: env: staging", 1, "2026-12-07T12:00:00Z"),
+      at("human", "Form reply: env: prod", 2, "2026-12-07T12:05:00Z"),
+    ];
+    expect(liveFormAnswer(items, "2026-12-07T11:59:00Z")).toBe("Form reply: env: prod");
+  });
+  it("is null once the artifact is written again, or without a readable time", () => {
+    const items = [at("human", "Form reply: env: prod", 1, "2026-12-07T12:00:00Z")];
+    expect(liveFormAnswer(items, "2026-12-07T12:01:00Z")).toBeNull();
+    expect(liveFormAnswer(items, null)).toBeNull();
+  });
+});
+
+describe("an activity row in the Mode Chat (CORE-482)", () => {
+  const call = (index: number, name: string, summary: string) =>
+    ({ kind: "tool", index, name, summary, status: "ok" }) as Parameters<typeof activityDigest>[0][number];
+  it("counts the calls and names each with its detail", () => {
+    expect(activityCount(1)).toBe("1 action");
+    expect(activityCount(3)).toBe("3 actions");
+    expect(activityDigest([call(1, "Bash", "ls"), call(2, "Read", "README.md"), call(3, "TodoWrite", "")])).toBe(
+      "Bash ls, Read README.md, TodoWrite",
+    );
+  });
+  it("shortens an absolute path to what a reader recognises, the tooltip keeps it whole", () => {
+    const calls = [
+      call(1, "Write", "/tmp/shop/.pdo/runs/2026/worktree/.pdo/artifacts/planner/iter-1/live/architecture.md"),
+      call(2, "Read", "/home/me/repo/src/app.ts"),
+      call(3, "Bash", "cat /etc/hosts"),
+      call(4, "Glob", "/home/me/repo/src"),
+    ];
+    expect(activityDigest(calls)).toBe("Write live/architecture.md, Read app.ts, Bash cat /etc/hosts, Glob /home/me/repo/src");
+    expect(activityDigest(calls, true)).toContain("Read /home/me/repo/src/app.ts");
+  });
+  it("stamps a row with the time its entry was written", () => {
+    const items = threadItems(
+      [{ kind: "message", index: 4, speaker: "agent", text: "hi", at: "2026-12-07T12:00:00Z" }],
+      false,
+    );
+    expect(items[0].at).toBe("2026-12-07T12:00:00Z");
   });
 });

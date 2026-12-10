@@ -1,5 +1,7 @@
 //! A harness descriptor: how PDO launches, resumes and attaches it (ADR-0045).
 
+use super::InputProfile;
+
 /// A harness, as PDO launches / resumes / attaches it (ADR-0045).
 ///
 /// The two templates are rendered by [`crate::domain::argv`]; the caller fills
@@ -36,6 +38,13 @@ pub struct HarnessDescriptor {
     pub resume_blind: String,
     /// Env exported before an agent tail (`K=V`). Rendered by the wrapper.
     pub env: Vec<(String, String)>,
+    /// The harness's **Profil de saisie**: how PDO types into its input box
+    /// and reads it back. `None` ⇒ a Réponse is pasted, and the input is never
+    /// read (ADR draft « la Réponse est tapée dans la saisie de l'agent »).
+    /// Boxed: a descriptor travels by value through the deep futures of a
+    /// spawn, which all run on one stack in a test daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<Box<InputProfile>>,
 }
 
 impl HarnessDescriptor {

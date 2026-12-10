@@ -747,4 +747,65 @@
     justify-content: center;
     height: 100%;
   }
+
+  /* CORE-481: a collapsed side panel leaves a rail (reopen, its name, a status). */
+  .sh-rail {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--g-1);
+    width: 36px;
+    height: 100%;
+    box-sizing: border-box;
+    padding-top: var(--g-1);
+    background: var(--surface-1);
+  }
+  .sh-rail[data-side="left"] {
+    border-right: 1px solid var(--line);
+  }
+  .sh-rail[data-side="right"] {
+    border-left: 1px solid var(--line);
+  }
+  .sh-rail__label {
+    margin-top: var(--g-2);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-3);
+    font: inherit;
+    font-size: var(--fs-xs);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    cursor: pointer;
+    user-select: none;
+  }
+  .sh-rail__label:hover {
+    color: var(--text);
+  }
+  .sh-rail__status {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin-top: var(--g-2);
+  }
+  .sh-workbench {
+    display: flex;
+    height: 100%;
+    min-width: 0;
+  }
+  .sh-workbench > [data-group] {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  /* On a phone the drawers stand in for the collapse: no collapse button. */
+  @media (max-width: 768px) {
+    .sh-collapse {
+      display: none !important;
+    }
+  }
 }

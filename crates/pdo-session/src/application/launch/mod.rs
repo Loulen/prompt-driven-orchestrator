@@ -1,7 +1,7 @@
 //! Launching a session: write what it reads (prompt, turn-end hook, primer),
 //! build its script, and create it through the [`Tmux`] port.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use pdo_harness::probes::TurnEndArming;
@@ -16,6 +16,31 @@ use crate::domain::launch::{
 mod session_env;
 use crate::domain::libassist::LIBASSIST_ENV_ID;
 use session_env::{new_attempt_session, node_env};
+
+/// The `.pdo/.gitignore` a launch leaves in a working directory whose `.pdo/`
+/// has none: the files PDO writes there for a NodeRun (its prompts, settings,
+/// artifacts, and this file) stay out of the agent's own `git add -A` in a
+/// repository that does not ignore `.pdo/`. Every other `.pdo/` path the
+/// repository versions (its pipelines) stays as it is. The two folders are
+/// `SESSION_PROMPTS_RELATIVE` and `RUN_ARTIFACTS_RELATIVE` of
+/// `pdo_workspace::domain::worktree_layout`, which the delivery excludes too.
+const PDO_DIR_GITIGNORE: &str = "# Written by PDO: its per-run files never go in a commit.\n\
+/.gitignore\n\
+/prompts/\n\
+/artifacts/\n";
+
+/// `.pdo/prompts` of `working_dir`, created, with the `.pdo/.gitignore` that
+/// keeps PDO's files out of the agent's commits unless `.pdo/` has its own.
+fn prompt_dir(working_dir: &Path) -> Result<PathBuf> {
+    let pdo = working_dir.join(".pdo");
+    let prompts = pdo.join("prompts");
+    std::fs::create_dir_all(&prompts)?;
+    let ignore = pdo.join(".gitignore");
+    if std::fs::symlink_metadata(&ignore).is_err() {
+        std::fs::write(&ignore, PDO_DIR_GITIGNORE)?;
+    }
+    Ok(prompts)
+}
 
 /// Spawn a detached tmux session for a NodeRun.
 ///
@@ -42,8 +67,7 @@ pub fn spawn(
     extension_env: &[(String, String)],
     attempt: Option<u32>,
 ) -> Result<()> {
-    let prompt_dir = working_dir.join(".pdo").join("prompts");
-    std::fs::create_dir_all(&prompt_dir)?;
+    let prompt_dir = prompt_dir(working_dir)?;
     let prompt_path = prompt_dir.join(crate::domain::names::prompt_file_name(node_id, iter));
     std::fs::write(&prompt_path, prompt)?;
 
@@ -278,13 +302,14 @@ pub fn resume(
     attempt: Option<u32>,
     first_message: Option<&str>,
 ) -> Result<()> {
+    // A resume on a fresh clone (ADR-0133) gets its `.pdo/.gitignore` too,
+    // whatever it writes beside the prompt.
+    let prompts = prompt_dir(working_dir)?;
     // ADR-0133: what the resumed agent reads first (why it resumes on another
     // Runner), beside its prompt, read by the `{prompt}` hole of the resume.
     let first_message = match first_message.filter(|m| !m.trim().is_empty()) {
         Some(text) => {
-            let prompt_dir = working_dir.join(".pdo").join("prompts");
-            std::fs::create_dir_all(&prompt_dir)?;
-            let path = prompt_dir.join(format!("{node_id}-iter-{iter}.resume.md"));
+            let path = prompts.join(format!("{node_id}-iter-{iter}.resume.md"));
             std::fs::write(&path, text)?;
             Some(path)
         }
@@ -303,9 +328,7 @@ pub fn resume(
     // primary substrate must survive a resume), never the claude JSON.
     // CORE-349: the question hooks are re-armed too, whatever the setting.
     let settings_path = if descriptor.has_settings_hole() {
-        let prompt_dir = working_dir.join(".pdo").join("prompts");
-        std::fs::create_dir_all(&prompt_dir)?;
-        write_session_settings(&prompt_dir, node_id, iter, &descriptor.name, turn_end)?
+        write_session_settings(&prompts, node_id, iter, &descriptor.name, turn_end)?
     } else {
         None
     };
@@ -964,5 +987,65 @@ mod tests {
             "{script}"
         );
         assert!(script.contains("FIXTURE_HELLO"), "{script}");
+    }
+
+    #[test]
+    fn an_agent_staging_everything_never_commits_the_files_pdo_writes_beside_it() {
+        // CORE-507 FP finding: the prompt and settings files a spawn writes into
+        // the working directory, and the artifacts beside them, stay out of the
+        // agent's own `git add -A` in a repository that does not ignore `.pdo/`.
+        let wd = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(wd.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        git(&["init", "-q"]);
+        std::fs::write(wd.path().join("work.txt"), "work").unwrap();
+        spawn(
+            &Recorder::default(),
+            &node_session_name("run-g", "n", 1),
+            "prompt body",
+            wd.path(),
+            "run-g",
+            "n",
+            1,
+            6172,
+            Some("true"),
+            SessionTail::Agent {
+                harness: &pdo_harness::registry::claude(),
+                model: None,
+                effort: None,
+                session_id: None,
+            },
+            None,
+            TurnEndArming {
+                autocomplete: true,
+                interactive: false,
+            },
+            &[],
+            None,
+        )
+        .unwrap();
+        let artifact = wd.path().join(".pdo/artifacts/n/iter-1/out");
+        std::fs::create_dir_all(&artifact).unwrap();
+        std::fs::write(artifact.join("output.md"), "out").unwrap();
+
+        git(&["add", "-A"]);
+        assert_eq!(git(&["diff", "--cached", "--name-only"]), "work.txt\n");
+    }
+
+    #[test]
+    fn a_pdo_folder_the_repository_owns_keeps_its_own_ignore_file() {
+        let wd = tempfile::tempdir().unwrap();
+        let own = wd.path().join(".pdo/.gitignore");
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "/cache/\n").unwrap();
+        prompt_dir(wd.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), "/cache/\n");
     }
 }

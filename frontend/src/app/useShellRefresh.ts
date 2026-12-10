@@ -1,3 +1,4 @@
+import { useLandedNode } from "../run/store/landedNode";
 import { useEffect, useRef } from "react";
 import type { ConnectionStatus } from "../run/store/useDaemonSocket";
 import type { RunState } from "../shared/generated/RunState";
@@ -76,5 +77,7 @@ export function useShellRefresh({
     const nodeId = pickLatestLiveNode(selectedRun);
     if (!nodeId) return;
     setSelection({ kind: "node", id: nodeId });
+    // Chosen by the app, not a person: the Mode Chat keeps following the live node (CORE-489).
+    useLandedNode.getState().land(selectedRun.run_id, nodeId);
   }, [selectedRun, shownRunId, selection.kind, selection.id, setSelection]);
 }

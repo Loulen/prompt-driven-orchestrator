@@ -374,6 +374,7 @@ fn created_lines(
     };
     let mut lines = format!("Run {run_id} {state}{origin}.");
     if rank.is_some() {
+        lines.push_str(&wait_reason_lines(&created["waiting"]));
         lines.push_str(
             "\nNothing has started yet: it starts by itself, in order of creation, when a Runner that can carry it has a free place.",
         );
@@ -381,6 +382,22 @@ fn created_lines(
         lines.push_str(
             "\nIts first node starts once its Runner has cloned it; a failed clone fails the Run with its cause (`pdo run status`).",
         );
+    }
+    lines
+}
+
+/// Why a created Run waits, when its Runner provider said it: the reason,
+/// then the remedy and its link, each on a line of its own.
+fn wait_reason_lines(waiting: &serde_json::Value) -> String {
+    let Some(reason) = waiting["reason"].as_str() else {
+        return String::new();
+    };
+    let mut lines = format!("\nWhy: {}.", reason.trim_end_matches('.'));
+    if let Some(remedy) = waiting["remedy"].as_str() {
+        lines.push_str(&format!("\nTo wait less: {remedy}"));
+    }
+    if let Some(link) = waiting["link"].as_str() {
+        lines.push_str(&format!("\nOpen: {link}"));
     }
     lines
 }
@@ -429,6 +446,26 @@ mod tests {
             .lines()
             .next(),
             Some("Run r created, waiting for a Runner · 1st in line — child of run p (node n).")
+        );
+        assert_eq!(
+            created_lines(
+                "r",
+                None,
+                &serde_json::json!({"run_id": "r", "queue_rank": 1, "waiting": {
+                    "reason": "Only one Runner carries it.",
+                    "remedy": "Save a token in your Profile.",
+                    "link": "https://pdo/#/profile"
+                }})
+            )
+            .lines()
+            .skip(1)
+            .take(3)
+            .collect::<Vec<_>>(),
+            [
+                "Why: Only one Runner carries it.",
+                "To wait less: Save a token in your Profile.",
+                "Open: https://pdo/#/profile"
+            ]
         );
         assert_eq!(
             created_lines("r", None, &serde_json::json!({"run_id": "r"})),

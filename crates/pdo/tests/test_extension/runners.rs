@@ -83,9 +83,10 @@ use std::time::Duration;
 use pdo::extension_api::axum::routing::{get, post, put};
 use pdo::extension_api::axum::{Json, Router};
 use pdo::extension_api::{
-    Assignment, AssignmentRefusal, AssignmentRequest, DrainRefusal, DrainReport, DrainRequest,
-    FrameLink, FrameSink, Host, LinkDown, NodeRelaunch, RelaunchMechanism, RunnerDrain,
-    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal, SetAsideRequest,
+    Actor, Assignment, AssignmentRefusal, AssignmentRequest, DrainRefusal, DrainReport,
+    DrainRequest, FrameLink, FrameSink, Host, LinkDown, NodeRelaunch, RelaunchMechanism,
+    RunnerDrain, RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal,
+    SetAsideRequest, WaitReason,
 };
 
 use super::{reaper, Refusal, TestExtension};
@@ -260,6 +261,9 @@ pub struct Runners {
     spawned: Arc<Mutex<HashMap<RunnerId, Spawned>>>,
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
     answer: Arc<Mutex<Answer>>,
+    /// Why a waiting Run waits, and to whom it was said.
+    wait_reason: Arc<Mutex<Option<WaitReason>>>,
+    wait_readers: Arc<Mutex<Vec<(String, Option<Actor>)>>>,
     drains: Arc<Mutex<Vec<(RunnerId, RunnerDrain)>>>,
     drained: Arc<Mutex<Vec<(RunnerId, DrainReport)>>>,
     lifted: Arc<Mutex<Vec<RunnerId>>>,
@@ -276,6 +280,16 @@ impl Runners {
     /// waiting Run asked again.
     pub fn answer(&self, answer: Answer) {
         *self.answer.lock().unwrap() = answer;
+    }
+
+    /// What `wait_reason` says of every waiting Run from now on.
+    pub fn say_why_it_waits(&self, reason: Option<WaitReason>) {
+        *self.wait_reason.lock().unwrap() = reason;
+    }
+
+    /// The Runs `wait_reason` was asked about, and for whom.
+    pub fn wait_readers(&self) -> Vec<(String, Option<Actor>)> {
+        self.wait_readers.lock().unwrap().clone()
     }
 
     /// Signal that a place may have freed (`Host::runner_place_freed`).
@@ -1056,6 +1070,15 @@ impl RunnerProvider for Provider {
         } else {
             runner.to_string()
         }
+    }
+
+    fn wait_reason(&self, run_id: &str, reader: Option<&Actor>) -> Option<WaitReason> {
+        self.0
+            .wait_readers
+            .lock()
+            .unwrap()
+            .push((run_id.to_string(), reader.cloned()));
+        self.0.wait_reason.lock().unwrap().clone()
     }
 
     fn forget(&self, run_id: &str) {

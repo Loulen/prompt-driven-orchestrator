@@ -41,3 +41,24 @@ impl RunnerRegistry {
         self.record(run_id, Some(runner.clone()));
     }
 }
+
+impl RunnerRegistry {
+    /// Why the waiting Run `run_id` waits, as its provider tells `reader`
+    /// ([`RunnerProvider::wait_reason`](pdo_extension_api::RunnerProvider::wait_reason)).
+    /// `None` without a provider, when it has nothing to say, or when it
+    /// panics (with a warning).
+    pub fn wait_reason(
+        &self,
+        run_id: &str,
+        reader: Option<&pdo_extension_api::Actor>,
+    ) -> Option<pdo_extension_api::WaitReason> {
+        let provider = self.provider.as_ref()?;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            provider.wait_reason(run_id, reader)
+        }))
+        .unwrap_or_else(|_| {
+            tracing::warn!("the Runner provider panicked saying why run {run_id} waits");
+            None
+        })
+    }
+}

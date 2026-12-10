@@ -1307,6 +1307,15 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
     [set aside](#a-run-set-aside-adr-0133). Free what you reserved for the Run (its place on the
     Runner). Never called after an `Embedded` answer, at most once per Affectation; a provider that does not
     implement it compiles and works as before.
+  - `wait_reason(run_id, reader: Option<&Actor>) -> Option<WaitReason>` (unversioned yet;
+    default: `None`): why `run_id`, which you had wait (`Assignment::Wait`), waits, as `reader`
+    (who asked for its creation, `None` when nobody is known) reads it:
+    `WaitReason { reason, remedy?, link? }`, the remedy being what to do so that it waits less
+    and the link where to do it (a URL, or a link of the interface, `#/…`, which the core puts
+    under the Public URL). Asked once a created Run waits; `POST /runs` answers it as
+    `waiting` beside `queue_rank`, and `pdo run create` prints it under « waiting for a Runner »
+    (`Why:`, `To wait less:`, `Open:`). Keep it quick: it is on the creation's path. `None`
+    says nothing more than « every Runner that can carry it is full »; a panic is `None`.
 - **`Extension::runner_transport(&RunnerModeArgs, inbound)`**, in the `pdo runner` process only:
   the outbound link to the daemon. The binary of a distribution run as `pdo runner <args…>` asks
   its extensions; with none answering, it refuses to start. Only `manifest` is called there

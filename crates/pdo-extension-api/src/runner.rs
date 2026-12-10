@@ -355,6 +355,16 @@ pub trait RunnerProvider: Send + Sync {
     /// Nothing by default.
     fn forget(&self, _run_id: &str) {}
 
+    /// Why `run_id`, which waits for a place ([`Assignment::Wait`]), waits,
+    /// as `reader` reads it (`None`: nobody known): the core shows it where
+    /// the Run was created (`POST /runs`, `pdo run create`), under its place
+    /// in line. Asked once the Run is created and waits. Keep it quick: it is
+    /// on the creation's path. `None` by default: the Run waits for a place,
+    /// nothing more to say.
+    fn wait_reason(&self, _run_id: &str, _reader: Option<&Actor>) -> Option<crate::WaitReason> {
+        None
+    }
+
     /// `runner` drains (ADR-0133): on its own stop signal, or because the
     /// provider asked ([`Host::drain_runner`](crate::Host::drain_runner)).
     /// Its Runs are being set aside; a node at work is cut at

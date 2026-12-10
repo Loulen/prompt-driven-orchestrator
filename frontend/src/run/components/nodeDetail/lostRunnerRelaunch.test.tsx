@@ -5,7 +5,7 @@ import NodeBanners from "./NodeBanners";
 import NodeControls from "./NodeControls";
 
 const LOST =
-  "runner_lost: the Runner test-runner was declared lost by its provider (its process exited); relaunch the node to resume it on another Runner from its last turn end";
+  "runner_lost: the Runner test-runner was declared lost by its provider (its process exited); relaunch the node to resume it from its last turn end, on the Runner its provider gives the Run";
 
 const interrupted = (failure_reason: string) =>
   ({ node_id: "w", status: "interrupted", iter: 1, failure_reason, iterations: [] }) as unknown as NodeState;
@@ -43,7 +43,7 @@ describe("the node of a lost Runner", () => {
     const message = screen.getByTestId("interrupted-banner-message");
     expect(message).not.toHaveTextContent(/reopen|retry/i);
     expect(message.textContent!.length).toBeLessThanOrEqual(34);
-    expect(message).toHaveAttribute("title", expect.stringMatching(/Relaunch resumes the node on another Runner/));
+    expect(message).toHaveAttribute("title", expect.stringMatching(/Relaunch resumes the node from there, on the Runner its provider gives the Run/));
   });
 
   it("leaves Reopen and Retry to an interruption that is not a lost Runner", () => {

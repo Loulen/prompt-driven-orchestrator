@@ -111,7 +111,7 @@ pub(super) async fn reconnect(
         if let Some(link) = transport(Arc::new(Inbound(tx.clone()))) {
             current.set(Some(Arc::from(link)));
             info!("pdo runner `{}`: linked again", side.options.name);
-            side.forget_live_reports();
+            side.forget_folder_reports();
             side.embedded.resend_unacknowledged();
             return true;
         }
@@ -127,8 +127,8 @@ pub(super) async fn reconnect(
 /// it stopped (ADR-0133). The link settles on them.
 pub(super) fn welcome(side: &RunnerSide, hello: &crate::domain::contract::Hello) -> Reply {
     use crate::domain::contract::{
-        negotiate, negotiate_revision, Welcome, PROTOCOL_REVISION, SPOKEN_PROTOCOLS,
-        TRANSCRIPT_RELAY_REVISION,
+        negotiate, negotiate_revision, Welcome, PROTOCOL_REVISION, SESSIONS_DECLARED_REVISION,
+        SPOKEN_PROTOCOLS, TRANSCRIPT_RELAY_REVISION,
     };
     match negotiate(hello, SPOKEN_PROTOCOLS) {
         Ok(protocol) => {
@@ -137,12 +137,20 @@ pub(super) fn welcome(side: &RunnerSide, hello: &crate::domain::contract::Hello)
             side.link.settle(protocol, revision);
             side.transcripts
                 .enable(revision >= TRANSCRIPT_RELAY_REVISION);
+            // What still runs here, for a daemon that presumed this Runner
+            // lost: it reattaches or stops each one (CORE-502).
+            let sessions = if revision >= SESSIONS_DECLARED_REVISION {
+                side.embedded.declare_sessions()
+            } else {
+                Vec::new()
+            };
             Reply::ok(Welcome {
                 protocol,
                 runner: side.options.name.clone(),
                 revision,
                 inherited_sessions_stopped: side.inherited_sessions_stopped,
                 instance: Some(side.instance.clone()),
+                sessions,
             })
         }
         Err(mismatch) => Reply::err(mismatch),

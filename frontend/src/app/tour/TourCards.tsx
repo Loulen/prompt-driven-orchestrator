@@ -4,7 +4,7 @@ import type { TourAppState, TourDef } from "../../lib/tourDef";
 import { TOUR_CATALOG } from "../../lib/tours";
 import { Button } from "../../shared/ui/kit";
 import { CardShell } from "./TourCardShell";
-import { withCode } from "./tourCardText";
+import { withCode } from "../../shared/ui/withCode";
 import TourTidyUpFailure from "./TourTidyUpFailure";
 
 /**

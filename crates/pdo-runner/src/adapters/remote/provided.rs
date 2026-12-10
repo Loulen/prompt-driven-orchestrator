@@ -16,8 +16,8 @@ use crate::adapters::files;
 use crate::application::registry::ProvidedRunner;
 use crate::application::{BoxFuture, ProvidedDisk, RunnerPurge};
 use crate::domain::contract::{
-    carries_disk, AgentReply, ConversationQuery, PrepareRun, PurgeReport, RunPrepared, RunnerEvent,
-    RunnerRequest, Sequenced, ToRunner,
+    carries_disk, AgentReply, ConversationQuery, DeclaredSession, PrepareRun, PurgeReport,
+    RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner,
 };
 use crate::domain::placement::Placement;
 
@@ -106,6 +106,8 @@ impl ProvidedRunner for RemoteRunner {
                         &blobs,
                     ) {
                         warn!("{key}: the outputs of its completion were not mirrored: {e:#}");
+                    } else {
+                        self.prune_outputs(&p.daemon_root, &key, &blobs);
                     }
                 }
                 Err(e) => warn!("{key}: {e:#}"),
@@ -179,6 +181,15 @@ impl ProvidedRunner for RemoteRunner {
         let state = self.state();
         state.link.as_ref()?;
         state.instance.clone()
+    }
+
+    fn reach(&self) -> anyhow::Result<()> {
+        self.link().map(|_| ())
+    }
+
+    fn stop_declared(&self, session: &DeclaredSession) -> bool {
+        self.remote_tmux()
+            .stop_declared(&session.session, session.attempt)
     }
 
     fn take_over(

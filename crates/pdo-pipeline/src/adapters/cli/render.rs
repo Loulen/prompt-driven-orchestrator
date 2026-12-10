@@ -27,6 +27,13 @@ pub(super) fn warn(answer: &Value) {
     }
 }
 
+/// The warnings of a pipeline file (`diagnostics`), on the error output.
+pub(super) fn diagnose(answer: &Value) {
+    for diagnostic in items(&answer["diagnostics"]) {
+        eprintln!("warning: {}", diagnostic.as_str().unwrap_or_default());
+    }
+}
+
 /// `all`, `all (first: p1,p2)`, `none` or `projects: p1,p2`.
 pub(super) fn validation(validation: &Value) -> String {
     let ids = items(&validation["project_ids"])

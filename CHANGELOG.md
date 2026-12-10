@@ -192,6 +192,87 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   The list of the Runs sits on the left and the thread of the current node in the centre, with its
   reply box. The top bar's Chat view and Classic view (canvas) icons switch between the two, on the
   same address; the choice is kept per device, and a narrow screen opens the Chat view by default.
+## 2.127.0
+
+- A Retry, a Restart or a `pdo node recover` always starts the Tentative it promises, even when
+  the session of the previous one still runs on the same Runner (a Runner presumed lost, a Retry
+  at the next iteration): the launch first stops every live session of an earlier Tentative of
+  the node, at any iteration, and the node's terminal shows the new session. A second launch of
+  the same Tentative stays a no-op. The laps of an open collection region run side by side: a
+  lap's launch stops only the earlier attempts of its own lap, never a sibling lap. On a provided
+  Runner, a `pdo complete` is attributed to the session the launch created, never to one it found,
+  and each lap of a collection completes its own iteration: the Run no longer hangs when two laps
+  run there side by side. On the canvas, a collection member whose barrier is still open shows a
+  lap that failed, was interrupted or still runs instead of the last lap's completion.
+- Extensions: a node's session carries its Tentative from its creation, in its tmux environment
+  and exported to its agent as `PDO_ATTEMPT`, a name the core sets (never overwritten by an
+  extension's variable). A session launched before this version, which carries none, counts as
+  earlier: the next Tentative of its node stops it.
+- Installing or updating an extension no longer fails now and then with "Text file busy": its
+  freshly written executable is started again while another process of the daemon still holds it.
+- Runner contract: the node command gains `iterations` (`in_sequence` | `side_by_side`), which
+  live sessions of the node a launch stops; absent, `side_by_side` (only earlier attempts of the
+  same iteration). A compatible addition.
+- The `Tmux` port of the session context gains `new_session_with_env` and `session_env`; a
+  session created over a live one of the same name no longer erases that one's end markers.
+- "Relaunch node" of a node whose provided Runner was lost, when it resumes its conversation,
+  starts a new Tentative too. Resumed on the Runner only presumed lost, it stops the session of
+  the lost Tentative still alive there instead of failing, and never adopts it; resumed on
+  another Runner, a `pdo complete` from that session is never applied. A resume in place and
+  the Reprise of a Run set aside keep their Tentative.
+- Runner contract: a resume (`ResumeNode`) first stops the live sessions of the earlier attempts
+  of its iteration, as a launch does, and is refused as the benign loser when a later attempt
+  already runs.
+- A provided Runner presumed lost that comes back gets its nodes back by itself: when its
+  provider signals it (`Host::runner_place_freed`, the signal that places may have freed, to send
+  when a Runner links again), the daemon reaches it again and the node its loss interrupted runs on, on the
+  same Tentative and the same conversation, with no gesture and nothing relaunched. A session
+  there of an earlier Tentative (the node was relaunched elsewhere or on that Runner meanwhile),
+  of a node or Run that ended, is stopped, only if it still runs that Tentative. A node
+  interrupted for another cause stays interrupted; one the session cap leaves no room for too.
+- Runner contract, revision 5: at the opening of a link, `pdo runner` declares its live node
+  sessions with their Tentative (`sessions` in its answer to the opening, each `{session, run_id,
+  node_id, iter, attempt}`, `attempt` absent for a session that carries none). A compatible
+  addition: a Runner of an earlier revision declares nothing, and nothing happens.
+- A node a Runner back gets again keeps its chronometer: its time counts from its first start,
+  not from the reattach. "Relaunch node" refused while its Runner came back meanwhile says so,
+  and relaunches nothing.
+- The pipeline editor warns about a `when:` written as text (`when: "iter >= max"`): such a
+  clause never fires, a loop's exit included. A clause is a mapping of predicates, e.g.
+  `when: { iter: { gte: $max } }`. The warning leads with its fix, "Show" unfolds it whole when
+  the banner cuts it, the edge's pill is marked, and `pdo pipeline save` prints it too (the save
+  answer carries the file's `diagnostics`). The editor's banner sets the code a warning quotes
+  in backticks as code.
+- A Retry, a Restart or a Relaunch of a bounded loop's member after its first lap no longer
+  hangs the Run: the next member, reset by the retry, runs that same lap again instead of lap 1,
+  and the loop goes on to its exit.
+
+## 2.126.2
+
+- Provided Runners: a node relaunched on another Runner after the loss of its own finds the outputs
+  it had written, in `out/` and in every other output folder (an image port's folder, for one). The
+  Runner relays them to the daemon while the node runs (at each beat
+  and each turn end, up to 4 MiB per report, files of 8 MiB at most), and the relaunch restores
+  them; they were lost, although the relaunch message said the files were restored. The message now
+  says what comes back: the files git tracks from the Point de reprise, and the outputs as the
+  Runner last relayed them. While the node runs, the Run page shows its outputs on a provided Runner
+  as on the embedded one.
+- Runner contract: protocol revision 4 adds the best-effort event `outputs_changed`. A Runner
+  sends it only to a daemon of revision 4 or later; an older Runner relays no outputs.
+
+## 2.126.1
+
+- Provided Runners: a node starts when the Run's artifacts pass 16 MiB. The daemon sends them to the
+  Runner in batches under the link's frame limit (they went in one frame, which broke the Runner's
+  link for every Run on it and interrupted the node at each retry). No frame over 16 MiB leaves the
+  daemon: one that would is refused before the link.
+- Provided Runners: a file over 8 MiB is not shipped to or from the Runner (the limit was 64 MiB). It
+  stays where it is and leaves a `<file>.not-shipped.md` note naming its size and the limit; a
+  declared output kept on the Runner completes its node through its note, which the I/O panel shows
+  as "Stayed on the Runner".
+- A node interrupted because its outputs were refused says why in its banner ("Outputs refused")
+  with the violation, and a markdown artifact is served as UTF-8.
+
 ## 2.126.0
 
 - Extensions: contract version 1.1. The Host can set a Run aside, drain a provided Runner and
@@ -275,6 +356,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   each start of `pdo runner`.
 - Extension API (minor, compatible): `RunnerProvider::runner_drain_lifted(runner)` tells the provider
   the Drain of a Runner on its stop signal is lifted (a new Instance linked); nothing by default.
+
 ## 2.125.3
 
 - Terminals: a mouse click that shows a terminal gives it the keyboard focus (the Manager tab of

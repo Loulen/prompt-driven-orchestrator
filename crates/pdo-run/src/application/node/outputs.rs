@@ -3,10 +3,29 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::domain::blackboard;
 use pdo_pipeline::domain::pipeline::{self, FrontmatterFieldDecl, PipelineDef, Port, PortType};
 
+/// The images of `dir`, an image kept on the Runner counted by its note.
 fn count_image_files(dir: &Path) -> usize {
-    count_files(dir, pipeline::is_image_file)
+    count_files(dir, image_or_its_note)
+}
+
+/// Whether `file` is written: on this disk, or kept on the provided Runner
+/// that wrote it, too large to cross its link, with the note that says so
+/// here in its place (CORE-504, ADR-0114 §29).
+pub(crate) fn written(file: &Path) -> bool {
+    file.exists() || blackboard::note_path_of(file).is_file()
+}
+
+/// Whether `path` is an image, or the note of an image kept on the Runner:
+/// what an `image` / `image_list` port holds. A note beside its own file is
+/// stale (a later, smaller write of it) and counts for nothing.
+pub(crate) fn image_or_its_note(path: &Path) -> bool {
+    match blackboard::noted_file(path) {
+        Some(file) => !file.exists() && pipeline::is_image_file(&file),
+        None => pipeline::is_image_file(path),
+    }
 }
 
 /// The regular files of `dir` that `keep` accepts; a missing folder has none.
@@ -24,7 +43,10 @@ fn count_files(dir: &Path, keep: impl Fn(&Path) -> bool) -> usize {
 /// blackboard: the one rule of a missing output, shared by the completion guard
 /// ([`validate`]) and the node's I/O read (`missing` on each output port).
 /// markdown and html: the file; image, image_list and files: at least one file
-/// of the port folder. A file that predates the iteration counts as present.
+/// of the port folder. A file that predates the iteration counts as present,
+/// and so does one that stayed on the provided Runner that wrote it, too large
+/// to cross its link: its note stands in its place (CORE-504, ADR-0114 §29),
+/// and the Run's next nodes, on the same Runner, read the file itself.
 /// The frontmatter is not part of it.
 pub fn output_missing(port: &Port, node_id: &str, iter: i64, artifacts_dir: &Path) -> bool {
     match port.port_type {
@@ -39,16 +61,20 @@ pub fn output_missing(port: &Port, node_id: &str, iter: i64, artifacts_dir: &Pat
                 crate::domain::blackboard::port_dir(artifacts_dir, node_id, iter, &port.name);
             count_files(&port_dir, |_| true) == 0
         }
-        PortType::Markdown => {
-            !crate::domain::blackboard::artifact_path(artifacts_dir, node_id, iter, &port.name)
-                .exists()
-        }
+        PortType::Markdown => !written(&crate::domain::blackboard::artifact_path(
+            artifacts_dir,
+            node_id,
+            iter,
+            &port.name,
+        )),
         // Existence of `output.html` only: an empty/broken page is the human
         // reviewer's call, not ours.
-        PortType::Html => {
-            !crate::domain::blackboard::artifact_path_html(artifacts_dir, node_id, iter, &port.name)
-                .exists()
-        }
+        PortType::Html => !written(&crate::domain::blackboard::artifact_path_html(
+            artifacts_dir,
+            node_id,
+            iter,
+            &port.name,
+        )),
     }
 }
 
@@ -63,6 +89,21 @@ pub struct FieldViolation {
 pub enum ValidationError {
     MissingOutputs(Vec<String>),
     FrontmatterMismatch(Vec<FieldViolation>),
+}
+
+/// Why an `image` port holding `count` images is refused, naming the notes
+/// among them: an image kept on the Runner counts, through its note.
+fn image_count_reason(port_dir: &Path, count: usize) -> String {
+    let notes = count_files(port_dir, |p| {
+        blackboard::noted_file(p).is_some() && image_or_its_note(p)
+    });
+    let mut reason = format!("image port expects exactly 1 image file, found {count}");
+    if notes > 0 {
+        reason.push_str(&format!(
+            " ({notes} of them too large to ship, kept on the Runner: see its `.not-shipped.md` note)"
+        ));
+    }
+    reason
 }
 
 pub fn validate(
@@ -99,7 +140,7 @@ pub fn validate(
                 violations.push(FieldViolation {
                     port: port.name.clone(),
                     field: "(image)".into(),
-                    reason: format!("image port expects exactly 1 image file, found {count}"),
+                    reason: image_count_reason(&port_dir, count),
                 });
             }
         }
@@ -140,6 +181,18 @@ fn validate_frontmatter_schemas(
 
         let path =
             crate::domain::blackboard::artifact_path(artifacts_dir, node_id, iter, &port.name);
+        // Kept on the Runner (its note stands here): the frontmatter the
+        // routing reads is not on this disk, so the port does not validate.
+        if !path.exists() {
+            violations.push(FieldViolation {
+                port: port.name.clone(),
+                field: "(frontmatter)".into(),
+                reason: "output.md is over the 8 MiB a provided Runner ships and stayed there: \
+                         its frontmatter cannot be read, write it under 8 MiB"
+                    .into(),
+            });
+            continue;
+        }
 
         let fields =
             match pdo_pipeline::adapters::frontmatter_file::parse_frontmatter_from_file(&path) {
@@ -451,7 +504,9 @@ nodes:
       - name: result
 edges: []
 "#;
-        let pipeline = pipeline::parse_pipeline(yaml).unwrap().pipeline;
+        let pipeline = pdo_pipeline::domain::pipeline::parse_pipeline(yaml)
+            .unwrap()
+            .pipeline;
         let tmp = TempDir::new().unwrap();
         let artifacts = tmp.path();
         write_artifact(artifacts, "impl", 1, "patches", "patch 1");
@@ -843,6 +898,126 @@ edges: []
         let pipeline = make_pipeline(vec![make_node("node", vec![image_list_port("gallery")])]);
         let result = validate(&pipeline, "node", 1, artifacts);
         assert!(matches!(result, Err(ValidationError::MissingOutputs(ref m)) if m == &["gallery"]));
+    }
+
+    #[test]
+    fn a_file_kept_on_the_runner_is_written_through_its_note() {
+        let tmp = TempDir::new().unwrap();
+        let gif = tmp.path().join("walkthrough.gif");
+        assert!(!written(&gif));
+        std::fs::write(blackboard::note_path_of(&gif), "stayed").unwrap();
+        assert!(written(&gif));
+    }
+
+    #[test]
+    fn the_note_of_an_image_stands_for_an_image_until_the_image_is_back() {
+        let tmp = TempDir::new().unwrap();
+        let gif = tmp.path().join("walkthrough.gif");
+        let note = blackboard::note_path_of(&gif);
+        std::fs::write(&note, "stayed").unwrap();
+        assert!(image_or_its_note(&note));
+        assert!(!image_or_its_note(&blackboard::note_path_of(
+            &tmp.path().join("output.md")
+        )));
+        std::fs::write(&gif, b"gif").unwrap();
+        assert!(!image_or_its_note(&note), "a note beside its file is stale");
+        assert!(image_or_its_note(&gif));
+    }
+
+    /// CORE-504: what a provided Runner ships in place of an output over the
+    /// link's 8 MiB file limit.
+    fn write_note(dir: &Path, node_id: &str, iter: i64, port_name: &str, file: &str) {
+        let d = dir
+            .join(node_id)
+            .join(format!("iter-{iter}"))
+            .join(port_name);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join(format!("{file}.not-shipped.md")),
+            "stayed on the Runner",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_image_kept_on_the_runner_fills_its_port_through_its_note() {
+        let tmp = TempDir::new().unwrap();
+        let artifacts = tmp.path();
+        write_note(artifacts, "g", 1, "walk", "walkthrough.gif");
+        write_image(artifacts, "g", 1, "shots", "01-small.png");
+        write_note(artifacts, "g", 1, "shots", "02-huge.png");
+        let pipeline = make_pipeline(vec![make_node(
+            "g",
+            vec![image_port("walk"), image_list_port("shots")],
+        )]);
+        assert_eq!(validate(&pipeline, "g", 1, artifacts), Ok(()));
+    }
+
+    #[test]
+    fn the_note_of_a_second_image_still_makes_two_images() {
+        let tmp = TempDir::new().unwrap();
+        let artifacts = tmp.path();
+        write_image(artifacts, "g", 1, "walk", "a.png");
+        write_note(artifacts, "g", 1, "walk", "b.gif");
+        let pipeline = make_pipeline(vec![make_node("g", vec![image_port("walk")])]);
+        match validate(&pipeline, "g", 1, artifacts) {
+            Err(ValidationError::FrontmatterMismatch(v)) => {
+                assert!(v[0].reason.contains("found 2"), "{}", v[0].reason);
+                assert!(
+                    v[0].reason.contains("1 of them too large to ship"),
+                    "{}",
+                    v[0].reason
+                );
+            }
+            other => panic!("expected FrontmatterMismatch, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_markdown_output_kept_on_the_runner_is_present_without_a_schema() {
+        let tmp = TempDir::new().unwrap();
+        let artifacts = tmp.path();
+        write_note(artifacts, "reviewer", 1, "review", "output.md");
+        let pipeline = make_pipeline(vec![make_node("reviewer", vec![port("review")])]);
+        assert_eq!(validate(&pipeline, "reviewer", 1, artifacts), Ok(()));
+    }
+
+    /// Its frontmatter, which the routing reads, is not on the daemon's disk:
+    /// the port is refused naming the limit, never routed on nothing.
+    #[test]
+    fn a_markdown_output_kept_on_the_runner_with_a_schema_is_refused_naming_the_limit() {
+        let tmp = TempDir::new().unwrap();
+        let artifacts = tmp.path();
+        write_note(artifacts, "reviewer", 1, "review", "output.md");
+        let schema: HashMap<String, FrontmatterFieldDecl> = [(
+            "verdict".to_string(),
+            field_decl("enum", Some(vec!["PASS"])),
+        )]
+        .into_iter()
+        .collect();
+        let pipeline = make_pipeline(vec![make_node(
+            "reviewer",
+            vec![typed_port("review", schema)],
+        )]);
+        match validate(&pipeline, "reviewer", 1, artifacts) {
+            Err(ValidationError::FrontmatterMismatch(v)) => {
+                assert_eq!(v.len(), 1);
+                assert!(v[0].reason.contains("8 MiB"), "{}", v[0].reason);
+            }
+            other => panic!("expected FrontmatterMismatch, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_note_of_a_non_image_leaves_an_image_port_missing() {
+        let tmp = TempDir::new().unwrap();
+        let artifacts = tmp.path();
+        write_note(artifacts, "g", 1, "walk", "capture.bin");
+        let pipeline = make_pipeline(vec![make_node("g", vec![image_port("walk")])]);
+        assert!(matches!(
+            validate(&pipeline, "g", 1, artifacts),
+            Err(ValidationError::MissingOutputs(_))
+        ));
     }
 
     fn files_port(name: &str) -> Port {

@@ -5,6 +5,9 @@
 > valait que sur la réponse HTTP ; il vaut désormais sur la couche **scheduler/event**, où il n'y a
 > pas de réponse à dire vrai. **Fondation d'ADR-0049** : un `Interrupted` visible suppose un spawn
 > qui appende son propre échec.
+> **Amendé (CORE-493)** : le perdant bénin ne vaut que pour la même Tentative ; un lancement arrête
+> les sessions des Tentatives antérieures ; la reconnexion d'un Runner cru perdu réattache la courante ;
+> une reprise après la perte de son Runner ouvre une nouvelle Tentative.
 
 ## Contexte
 
@@ -35,7 +38,53 @@ réponse HTTP à laquelle mentir.
   qui clôt la collision de #498.
 - **Garde « une seule itération vivante » partagée** entre le handler de `resume` et le balayage
   d'admission — l'invariant #212 cesse d'avoir un chemin qui le contourne.
-- **`duplicate session` est un perdant bénin** : un `no-op`, jamais un `node_failed`.
+- **`duplicate session` est un perdant bénin quand la session vivante est celle de la même
+  Tentative** : un `no-op`, jamais un `node_failed`.
+- **Une Tentative n'adopte jamais la session d'une autre.** La session porte sa Tentative, inscrite
+  à sa création. Avant de créer la sienne, le lancement d'une Tentative arrête, sur le Runner, toute
+  session vivante d'une Tentative antérieure du même nœud, quelle que soit son itération ; une
+  session sans Tentative inscrite compte comme antérieure. La garde est au lancement, là où vit la
+  session, et non dans chaque geste de relance : elle ne dépend pas de ce que le daemon croit du
+  Runner (une perte présumée laisse la session tourner). Mesuré (CORE-493) : après une perte
+  présumée, un Retry sur le même Runner a adopté la session de la Tentative précédente ; deux
+  personnes y ont travaillé pendant que la nouvelle Tentative n'existait pas, et sa complétion
+  était refusée. **Exception : les tours d'une région collection**, lancés côte à côte (un par
+  item, plusieurs vivants à la fois, #453). Tant que sa région est ouverte, le lancement d'un
+  membre de collection n'arrête que les Tentatives antérieures de sa propre itération : il ne
+  touche ni n'est refusé par un autre tour. Une fois le barrage franchi, le membre redevient un
+  nœud ordinaire (un Retry ouvre l'itération suivante et arrête l'orpheline du tour précédent). La Commande de nœud le dit au Runner (`iterations`, `in_sequence` ou
+  `side_by_side`) ; absent (daemon antérieur), côte à côte, le sens sûr. Sur un Runner fourni,
+  un `pdo complete` relayé complète la Tentative de **l'itération qu'il nomme** (`PDO_NODE_ITER`),
+  jamais le tour lancé en dernier.
+- **Un Runner fourni cru perdu qui se reconnecte** : la session vivante de la Tentative courante
+  d'un nœud interrompu par cette perte est réattachée (même Tentative, rien n'est relancé :
+  ADR-0049 tient) ; une session d'une Tentative antérieure est arrêtée. Mise en œuvre (CORE-502) :
+  au signal `Host::runner_place_freed` du fournisseur (un Runner qui se relie apporte ses places),
+  le daemon rejoint chaque Runner déclaré perdu ; à l'ouverture du lien, le Runner déclare ses
+  sessions de nœud vivantes avec leur Tentative (révision 4 du contrat). Le daemon tranche sur le
+  journal du Run : réattachée si c'est la Tentative courante d'une itération interrompue par la
+  perte de ce Runner, sous le plafond de sessions ; arrêtée si elle est antérieure, sans marqueur
+  alors que son nœud ne tient aucune session, si le nœud ou le Run est terminé, ou si le Run
+  tourne ailleurs ; laissée sinon (nœud interrompu pour une autre cause, déjà rattaché, Run
+  inconnu de ce daemon). Une relance du Run et ce verdict ne se croisent jamais : chacun lit le
+  journal et y écrit sous le tour du Run. L'arrêt est conditionnel, sur le Runner : la session
+  n'est arrêtée que si elle porte encore la Tentative déclarée, car une Tentative lancée depuis
+  sous le même nom ne doit pas l'être. Si aucun nœud ne repart, le Run est de nouveau inscrit
+  perdu. Un Runner qui ne déclare rien ne déclenche rien. Le signal existant a été préféré à une
+  nouvelle méthode du Host : le fournisseur l'émet quand un Runner se relie (vérifié sur
+  l'extension de test), et le contrat d'extension ne change pas de version.
+- **Une reprise après la perte de son Runner est une nouvelle Tentative** (« Relaunch node »,
+  ADR-0133, qu'une personne la demande ou qu'un fournisseur la demande après une perte prouvée).
+  Le nœud reprend sa conversation, mais sous la tentative suivante de son itération, inscrite dans
+  son `NodeStarted` et dans sa session ; la reprise passe par la même garde que le lancement : le
+  Runner qui reprend arrête d'abord les sessions des Tentatives antérieures de l'itération, et
+  une reprise qu'une Tentative plus récente dépasse est refusée. Reprise sur un autre Runner, la
+  session laissée sur le Runner cru perdu y vit jusqu'à sa reconnexion, qui l'arrête ; d'ici là,
+  sa complétion n'est jamais appliquée (une Tentative remplacée ne complète pas son nœud). Mesuré (fusion de CORE-492 et CORE-493) :
+  la reprise gardait la Tentative perdue ; sur le Runner cru perdu, elle se heurtait à la session
+  vivante de cette Tentative, et la reconnexion n'aurait pas su distinguer les deux. Une reprise
+  en place (session morte, Runner joignable) et la Reprise d'une Mise de côté gardent leur
+  Tentative.
 
 ### 3. La classification de sous-worktree tolère l'environnement de l'agent
 

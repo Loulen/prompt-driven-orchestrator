@@ -27,6 +27,17 @@ pub fn node_session_name(run_id: &str, node_id: &str, iter: i64) -> String {
     format!("pdo-{run_id}-{node_id}-iter-{iter}")
 }
 
+/// The iteration of `session` when it is a session of node `node_id` of
+/// `run_id` ([`node_session_name`]); `None` for any other session.
+pub fn node_session_iter(session: &str, run_id: &str, node_id: &str) -> Option<i64> {
+    let iter = session.strip_prefix(&format!("pdo-{run_id}-{node_id}-iter-"))?;
+    // Digits only: `-1` or `+1` are no iteration a name was given.
+    if iter.is_empty() || !iter.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    iter.parse().ok()
+}
+
 /// Session naming convention for the Pipeline Manager.
 pub fn manager_session_name(run_id: &str) -> String {
     format!("pdo-mgr-{run_id}")
@@ -297,6 +308,25 @@ pub fn mirrored_prompt_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_node_session_name_reads_back_its_iteration_for_its_node_only() {
+        let name = node_session_name("r-1", "n", 12);
+        assert_eq!(node_session_iter(&name, "r-1", "n"), Some(12));
+        // Another node, another Run, a node whose id only starts the same.
+        assert_eq!(node_session_iter(&name, "r-1", "m"), None);
+        assert_eq!(node_session_iter(&name, "r-2", "n"), None);
+        assert_eq!(
+            node_session_iter(&node_session_name("r-1", "n-x", 1), "r-1", "n"),
+            None
+        );
+        assert_eq!(node_session_iter("pdo-r-1-n-iter-", "r-1", "n"), None);
+        assert_eq!(node_session_iter("pdo-r-1-n-iter--1", "r-1", "n"), None);
+        assert_eq!(
+            node_session_iter(&manager_session_name("r-1"), "r-1", "n"),
+            None
+        );
+    }
 
     #[test]
     fn parse_node_session() {

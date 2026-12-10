@@ -79,7 +79,8 @@ fn push_after_delivery(run: &ClonedRun, deliver: &WireDeliver) -> anyhow::Result
     Ok(())
 }
 
-/// The node iteration's artifacts, relative to the Run's workspace root.
+/// The node iteration's artifacts, relative to the Run's workspace root; one
+/// too large to ship leaves a note in its place.
 fn outputs_of(workspace_root: &Path, deliver: &WireDeliver) -> Vec<FileBlob> {
     let dir = deliver
         .run_worktree
@@ -87,7 +88,7 @@ fn outputs_of(workspace_root: &Path, deliver: &WireDeliver) -> Vec<FileBlob> {
         .join("artifacts")
         .join(&deliver.key.node_id)
         .join(format!("iter-{}", deliver.key.iter));
-    files::collect(workspace_root, &dir, &|_| true)
+    files::collect_noting_unshipped(workspace_root, &dir)
 }
 
 /// The Tentative's transcript (and its subagents' for `claude`),

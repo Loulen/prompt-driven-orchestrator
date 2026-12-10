@@ -11,13 +11,16 @@ use pdo_extension_api::{
 
 use super::super::{RemoteTimeouts, RemoteWiring};
 use crate::adapters::embedded::testing::{runner, FakeTmux};
+use crate::application::registry::Declaration;
 use crate::application::relay::{AgentApi, DaemonCredentials};
 use crate::application::transport::Discard;
 use crate::application::{BoxFuture, Runner, RunnerConnector, RunnerRegistry};
+use crate::domain::contract::wire::MAX_FRAME_BYTES;
 use crate::domain::contract::wire::{from_frame, to_frame};
 use crate::domain::contract::{
-    AgentCall, AgentReply, AttemptKey, FromRunner, NodeCommand, NodeTail, PurgeReport, Reply,
-    RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner, Welcome, PROTOCOL_VERSION,
+    AgentCall, AgentReply, AttemptKey, DeclaredSession, FromRunner, NodeCommand, NodeTail,
+    PurgeReport, Reply, RunPrepared, RunnerEvent, RunnerRequest, Sequenced, ToRunner, Welcome,
+    PROTOCOL_VERSION,
 };
 
 /// What the fake Runner received, and the sink it answers through.
@@ -49,6 +52,15 @@ pub(super) struct FakeEnd {
     pub(super) lifted: Mutex<Vec<RunnerId>>,
     /// The fake Runner answers every `Seed` with an error.
     pub(super) refuse_seed: Mutex<bool>,
+    /// The sessions the fake Runner declares in its `Welcome` (CORE-502).
+    pub(super) declares: Mutex<Vec<DeclaredSession>>,
+    /// The fake Runner takes this many `Seed`s, then refuses the next ones.
+    pub(super) seeds_before_refusal: Mutex<Option<usize>>,
+    /// The largest frame the link carries: past it, the link breaks, as a
+    /// WebSocket transport's does (CORE-504).
+    pub(super) frame_limit: Mutex<Option<u64>>,
+    /// How many times a frame too large broke the link.
+    pub(super) broken: Mutex<u32>,
 }
 
 impl FakeEnd {
@@ -56,6 +68,7 @@ impl FakeEnd {
         let end = Arc::new(Self::default());
         *end.reachable.lock().unwrap() = true;
         *end.assign_to.lock().unwrap() = Some("r1".into());
+        *end.frame_limit.lock().unwrap() = Some(MAX_FRAME_BYTES);
         end
     }
 
@@ -67,10 +80,12 @@ impl FakeEnd {
                 revision: *self.revision.lock().unwrap(),
                 inherited_sessions_stopped: None,
                 instance: self.instance.lock().unwrap().clone(),
+                sessions: self.declares.lock().unwrap().clone(),
             }),
             RunnerRequest::Seed { .. } if *self.refuse_seed.lock().unwrap() => {
                 Reply::err("disk full")
             }
+            RunnerRequest::Seed { .. } if self.seeds_taken_up() => Reply::err("disk full"),
             RunnerRequest::PurgeCaches { run_id } => Reply::ok(PurgeReport {
                 bytes_freed: 42,
                 purged: vec![PathBuf::from("/runner").join(run_id).join("target")],
@@ -100,10 +115,29 @@ impl FakeEnd {
         }
     }
 
+    /// Whether the fake Runner took all the `Seed`s it takes.
+    fn seeds_taken_up(&self) -> bool {
+        let Some(max) = *self.seeds_before_refusal.lock().unwrap() else {
+            return false;
+        };
+        let taken = self
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| matches!(r, RunnerRequest::Seed { .. }))
+            .count();
+        taken >= max
+    }
+
     /// The fake Runner goes away: the link closes.
     pub(super) fn close_link(&self) {
+        self.close_link_because("the fake Runner went away");
+    }
+
+    fn close_link_because(&self, detail: &str) {
         let inbound = self.inbound.lock().unwrap().clone().unwrap();
-        inbound.closed("the fake Runner went away");
+        inbound.closed(detail);
     }
 
     pub(super) fn send_from_runner(&self, message: FromRunner) {
@@ -117,6 +151,17 @@ pub(super) struct FakeLink(Arc<FakeEnd>);
 impl FrameLink for FakeLink {
     fn send(&self, frame: RunnerFrame) -> Result<(), LinkDown> {
         self.0.stamps.lock().unwrap().push(frame.protocol);
+        let limit = *self.0.frame_limit.lock().unwrap();
+        if let Some(limit) = limit {
+            let len = serde_json::to_vec(&frame).unwrap().len() as u64;
+            if len > limit {
+                // The frame is lost and the whole link goes down with it.
+                *self.0.broken.lock().unwrap() += 1;
+                self.0
+                    .close_link_because(&format!("Message too long: {len} > {limit}"));
+                return Ok(());
+            }
+        }
         match from_frame::<ToRunner>(frame) {
             Ok(ToRunner::Request { id, request }) => {
                 let reply = self.0.answer(&request);
@@ -205,7 +250,10 @@ pub(super) struct World {
     pub(super) end: Arc<FakeEnd>,
     pub(super) registry: Arc<RunnerRegistry>,
     pub(super) events: tokio::sync::mpsc::UnboundedReceiver<Sequenced>,
+    /// What the Runners declared at the opening of their links.
+    pub(super) declared: tokio::sync::mpsc::UnboundedReceiver<Declaration>,
     pub(super) repo: tempfile::TempDir,
+    pub(super) wiring: RemoteWiring,
 }
 
 /// A registry over an embedded Runner and the fake provided one, and a
@@ -213,6 +261,7 @@ pub(super) struct World {
 pub(super) fn world() -> World {
     let end = FakeEnd::new();
     let (tx, events) = tokio::sync::mpsc::unbounded_channel();
+    let (declared_tx, declared) = tokio::sync::mpsc::unbounded_channel();
     let local: Arc<dyn Runner> = runner(Arc::new(FakeTmux::default()), Arc::new(Discard));
     let wiring = RemoteWiring {
         local: local.clone(),
@@ -220,6 +269,7 @@ pub(super) fn world() -> World {
         api: Arc::new(EchoApi),
         git: Arc::new(DaemonCredentials),
         events: tx,
+        declared: declared_tx,
         runtime: tokio::runtime::Handle::current(),
         daemon_port: 7000,
         drains: tokio::sync::mpsc::unbounded_channel().0,
@@ -237,7 +287,9 @@ pub(super) fn world() -> World {
         end,
         registry,
         events,
+        declared,
         repo,
+        wiring,
     }
 }
 
@@ -269,6 +321,7 @@ pub(super) fn command(run: &str, working_dir: PathBuf, prompt: String) -> NodeCo
         sandbox: None,
         turn_end_hook: false,
         session_env: vec![],
+        iterations: crate::domain::contract::Iterations::InSequence,
     }
 }
 

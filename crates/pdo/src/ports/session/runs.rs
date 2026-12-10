@@ -235,7 +235,16 @@ impl NodePanes for RunSide {
             };
             let repo_root = effective_repo_root(&runs, &run_state);
             pdo_run::application::node::reattach::reattach_node_session(
-                &runs, &events, &run_state, &repo_root, run_id, node_id, iter, session, None,
+                &runs,
+                &events,
+                &run_state,
+                &repo_root,
+                run_id,
+                node_id,
+                iter,
+                session,
+                None,
+                pdo_run::application::node::reattach::Reentry::SameTentative,
             )
             .await
         })

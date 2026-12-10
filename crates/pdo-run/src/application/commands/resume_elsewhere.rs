@@ -36,6 +36,17 @@ pub(super) async fn resume_elsewhere(
 ) -> Result<(Conversation, Option<String>), Box<Response>> {
     let restart = Ok((Conversation::OnLostRunner, None));
     let run_id = &run_state.run_id;
+    // The Runner may have come back while this relaunch waited for the Run's
+    // turn (CORE-502): its node then runs on again there, and relaunching it
+    // would stop the session it just got back.
+    let now = crate::application::events::load_events(state, run_id)
+        .await
+        .unwrap_or_default();
+    if crate::domain::runner_loss::came_back_meanwhile(moved.is_some(), &now, node_id) {
+        return Err(Box::new(relaunch_refused(
+            "its Runner came back meanwhile and the node runs on again there: nothing relaunched",
+        )));
+    }
     if state.runners().runner_of(run_id).is_none() {
         return restart;
     }
@@ -99,7 +110,12 @@ pub(super) async fn resume_elsewhere(
             })
             .unwrap_or_else(|| "unknown".to_string()),
     };
-    let text = crate::domain::recovery::resumed_after_lost_runner(&from, from_point);
+    let now_on = state
+        .runners()
+        .runner_of(run_id)
+        .map(|id| state.runners().name_of(&id));
+    let text =
+        crate::domain::recovery::resumed_after_lost_runner(&from, now_on.as_deref(), from_point);
     Ok((
         Conversation::SentFromMirror,
         Some(pdo_harness::steering::runtime_message(&text)),

@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use body::{import_body, prompts_of, save_body, validation_body};
 pub use library::LibraryAction;
 use pdo_platform::adapters::cli::daemon::read_text;
-use render::{answer, list_lines, saved_line, validation, version_lines, warn, yaml};
+use render::{answer, diagnose, list_lines, saved_line, validation, version_lines, warn, yaml};
 
 #[derive(Subcommand, Debug)]
 pub enum PipelineAction {
@@ -159,9 +159,7 @@ pub fn run_pipeline(action: PipelineAction) -> Result<()> {
             if json {
                 print_json(&detail);
             } else {
-                for diagnostic in detail["diagnostics"].as_array().into_iter().flatten() {
-                    eprintln!("warning: {}", diagnostic.as_str().unwrap_or_default());
-                }
+                diagnose(&detail);
                 print!("{}", yaml(&detail));
             }
         }
@@ -180,6 +178,9 @@ pub fn run_pipeline(action: PipelineAction) -> Result<()> {
         } => {
             let body = save_body(read_text(&file)?, &prompts_of(&prompts)?);
             let saved = save(&daemon, &id, &body)?;
+            if !json {
+                diagnose(&saved);
+            }
             answer(&saved, json, |s| saved_line(s, &id));
         }
         PipelineAction::Rename { id, name, json } => {

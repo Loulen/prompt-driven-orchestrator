@@ -12,7 +12,9 @@ use std::path::PathBuf;
 use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, ScopedRules};
 use serde::{Deserialize, Serialize};
 
-pub use super::codec::{b64, from_frame, to_frame, to_frame_in};
+pub use super::codec::{
+    b64, check_frame, from_frame, to_frame, to_frame_in, FrameTooLarge, MAX_FRAME_BYTES,
+};
 pub use super::workspace::{
     ConversationQuery, PrepareRun, RunPrepared, SeededSkills, WireDeliver, WireEnsured,
     WireSubWorktreeState,
@@ -319,6 +321,14 @@ pub enum SessionOp {
         node_id: String,
         iter: i64,
     },
+    /// Stop a session the Runner declared (CORE-502) only if it still runs
+    /// the declared Tentative: its environment's attempt is `attempt` (none
+    /// when `None`). A Tentative launched since under the same name is never
+    /// touched. Answered with whether it was stopped. Revision 4.
+    StopDeclared {
+        #[serde(default)]
+        attempt: Option<u32>,
+    },
 }
 
 /// What a Runner answers a [`RunnerRequest::PushResumePoint`] (ADR-0133):
@@ -421,6 +431,7 @@ mod tests {
             sandbox: None,
             turn_end_hook: false,
             session_env: vec![],
+            iterations: crate::domain::contract::Iterations::InSequence,
         };
         vec![
             RunnerRequest::Hello(Hello::current()),

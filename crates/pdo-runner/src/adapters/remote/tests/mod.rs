@@ -1,9 +1,12 @@
 //! The daemon's end of a provided Runner, and the registry routing to it,
 //! against a fake Runner end that answers the wire in process.
 
+mod declared;
 mod disk;
 mod drain;
 mod fake;
+mod frame_limit;
+mod outputs_relay;
 mod reconciled;
 mod seed;
 mod transcript_relay;

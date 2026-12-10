@@ -116,6 +116,35 @@ async fn a_pipeline_is_saved_restored_and_listed_by_the_cli() {
     assert_eq!(refused.code, Some(1), "{}", refused.stderr);
 }
 
+/// A file saved with a warning is saved, and the save says the warning.
+#[tokio::test]
+async fn a_save_tells_the_warnings_of_the_saved_file() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let never_fires = solo_pipeline_yaml("solo", false).replace(
+        "    target: { node: end, port: result }\n",
+        "    target: { node: end, port: result }\n    when: \"iter >= max\"\n",
+    );
+    assert!(never_fires.contains("iter >= max"), "{never_fires}");
+    let yaml = write(files.path(), "solo.yaml", &never_fires);
+
+    let saved = pdo(&daemon, &["pipeline", "save", "solo", &yaml]).await;
+    assert_eq!(saved.ok(), "solo saved as v2\n");
+    assert!(
+        saved
+            .stderr
+            .contains("warning: edge 'worker.out -> end.result' never fires"),
+        "{}",
+        saved.stderr
+    );
+    let json = pdo(&daemon, &["pipeline", "save", "solo", &yaml, "--json"]).await;
+    assert!(
+        json.ok().contains("never fires"),
+        "--json carries the diagnostics: {}",
+        json.stdout
+    );
+}
+
 #[tokio::test]
 async fn an_exported_pipeline_imports_back_without_loss() {
     let daemon = TestDaemon::spawn(seed).await.unwrap();

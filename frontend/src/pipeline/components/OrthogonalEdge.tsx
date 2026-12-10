@@ -51,6 +51,9 @@ export interface OrthogonalEdgeData extends Record<string, unknown> {
   isConditional: boolean;
   isElse: boolean;
   label?: string;
+  /** The `when:` is not a mapping of predicates: it never fires (the daemon's
+   *  warning), and the pill says so. */
+  whenNeverFires?: boolean;
   strokeColor: string;
   dashed: boolean;
   /** The outputs this edge carries (ADR-0073 / #843) — one canvas label each. */
@@ -322,8 +325,13 @@ export default function OrthogonalEdge({
             className="nodrag nopan cv-pill"
             data-testid={`edge-condition-label-${id}`}
             data-else={data.isElse || undefined}
+            data-never-fires={data.whenNeverFires || undefined}
             data-selected={isSelected || undefined}
-            title={data.label}
+            title={
+              data.whenNeverFires
+                ? `${data.label}: never fires. Write the condition as a mapping, e.g. when: { iter: { gte: $max } }`
+                : data.label
+            }
             onPointerDown={onLabelDrag((p) =>
               patchEdge({
                 condition_label_pos: { x: Math.round(p.x), y: Math.round(p.y) },

@@ -741,7 +741,7 @@ the Run and its last editor then), `repository` (the Run's primary repository) a
   (`/proc/<pid>/environ`, readable by the same user only). In a sandbox they are also in the
   environment of the host's `docker` client, so a `DOCKER_*` name steers it. A name the core sets is **never
   overwritten**: dropped with a warning (`PATH`, `HOME`, `PDO_RUN_ID`, `PDO_NODE_ID`,
-  `PDO_NODE_ITER`, `PDO_DAEMON_URL`, `PDO_SBX_SESSION`, `PDO_SESSION_ID`, the harness's variables, a script's
+  `PDO_NODE_ITER`, `PDO_ATTEMPT`, `PDO_DAEMON_URL`, `PDO_SBX_SESSION`, `PDO_SESSION_ID`, the harness's variables, a script's
   `PDO_INPUT_*`/`PDO_OUTPUT_*`/…, the sandbox profile's env). A name that is no shell identifier
   (`[A-Za-z_][A-Za-z0-9_]*`) is refused. Other `PDO_*` names are allowed (`PDO_TOKEN`).
 - **Declared variables** (CORE-382): the instance's, the Projet's, the Run's and the node's
@@ -1343,7 +1343,28 @@ each Run goes. Without a provider, every Run runs on the Runner embedded in the 
   deleted when the Run ends. The new provided Runner restores it when it carries the last commit
   delivered, and a node whose harness resumes by identity gets its conversation from the daemon's
   mirror and resumes it there (`recover_node`, and Relaunch, the retry of the node), told that its
-  machine was lost. Without that conversation, the node restarts as above.
+  machine was lost. Without that conversation, the node restarts as above. The Point de reprise
+  holds the files git tracks only; the node's outputs (every port folder of
+  `.pdo/artifacts/<node>/iter-N/`) come back from the daemon's mirror, as a Runner of revision 4
+  last relayed them.
+- **A Runner presumed lost that comes back** (its machine and its process never went away: a
+  watchdog misjudged a silence). On `Host::runner_place_freed`, the core reaches again, through
+  `open_link`, every Runner you declared lost and every Runner a live Run was lost on; a Runner
+  `open_link` cannot reach yet stays lost, and the next signal tries again. At the opening of the
+  link, the `pdo runner` process declares the node sessions still alive there with their
+  Tentative (runner contract revision 5, in its answer to the opening; a Runner of an earlier
+  build declares nothing, and nothing happens). The node whose current Tentative runs in one of
+  them, interrupted by the loss of that very Runner, runs on (`node_started` with the same
+  `attempt`, after a `run_assigned` naming the same Runner without `lost`): same conversation,
+  nothing relaunched, no gesture. A session of an earlier Tentative (the node was relaunched
+  since, there or on another Runner), of a node or Run that ended, is stopped there, only if it
+  still runs that Tentative; a session of a Run unknown to the daemon is left. A node interrupted
+  for another cause stays interrupted, and so does one the session cap leaves no room for (its
+  session stopped). So: call `runner_place_freed` when a Runner links again; the core never
+  probes a lost Runner by itself. `open_link` is called for each lost Runner at every signal: a
+  provider whose `open_link` starts a fresh process for a Runner truly gone gets that Runner back
+  empty (it declares nothing, and the Runs it carried stay interrupted until a gesture relaunches
+  them).
 
 What a Run on a provided Runner does differently:
 
@@ -1381,8 +1402,14 @@ What a Run on a provided Runner does differently:
   node: the review, the diffs and the reads work as for any Run. The outputs and the `claude`
   transcript of a node come back with its end, so validation, the inspector and the cost read the
   daemon's disk as before. While a node runs, the files of its `live/` folder are relayed at each
-  beat of the Runner (what changed only, written whole into the mirror), so its live artifacts
-  read there too.
+  beat of the Runner (what changed only, written whole into the mirror), so its live artifacts read
+  there too. A Runner of protocol revision 4 relays its outputs the same way: every port folder of
+  the iteration (`out/`, an image port's folder, …), `live/` and `_`-prefixed folders aside, paths
+  relative to `iter-N/` (event `outputs_changed`, at each beat and before each Point de reprise,
+  4 MiB per report and 8 MiB per file at most, the rest at the next beats): a node relaunched on another Runner after the
+  loss of its own gets its outputs back as last relayed, and is told so. The completion still
+  carries the whole iteration and prunes from the mirror's outputs what it no longer holds. A Runner
+  never sends the event to a daemon below revision 4.
 - **The files a command names travel with it.** `pdo page mount` sends the page's folder and `pdo
   ext <id>` the files its arguments name (50 MB per command at most): the daemon mounts its own
   copy of the page, and runs the extension's command line in a copy of the caller's working
@@ -1429,7 +1456,8 @@ of them can carry a Run. A provider that never gives them behaves as before; one
   again. A Run that left the queue started then: `GET /runs` and `GET /runs/{id}` give that
   moment, `left_queue_at`, its `started_at` staying its creation.
 - **`Host::runner_place_freed()`**: a place on one of your Runners may have freed (a Run ended,
-  a Runner connected). The core asks again for the Affectation of the waiting Runs, oldest first
+  a Runner connected). The core reaches again the Runners declared lost ([above](#runners-041))
+  and asks again for the Affectation of the waiting Runs, oldest first
   (`AssignmentRequest::waiting` set), up to the first one that still waits: the next ones wait
   behind it. One that gets a Runner leaves the queue (`run_assigned`; its branch pushed and cloned
   there, provisioned as at a creation) and starts as its creation would have; one on the embedded

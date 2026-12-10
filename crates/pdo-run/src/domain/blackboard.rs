@@ -37,6 +37,22 @@ pub fn live_dir(artifacts_dir: &Path, node_id: &str, iter: i64) -> PathBuf {
         .join(pdo_pipeline::domain::pipeline::LIVE_DIR)
 }
 
+/// The note that stands for `file` once it stayed on a provided Runner, too
+/// large to cross its link (CORE-504, ADR-0114 §29): `x.gif` ->
+/// `x.gif.not-shipped.md`, next to it.
+pub fn note_path_of(file: &Path) -> PathBuf {
+    let mut name = file.as_os_str().to_os_string();
+    name.push(pdo_runner::domain::seed_batches::NOT_SHIPPED_SUFFIX);
+    PathBuf::from(name)
+}
+
+/// The file `path` is the note of, when it is one.
+pub fn noted_file(path: &Path) -> Option<PathBuf> {
+    path.to_string_lossy()
+        .strip_suffix(pdo_runner::domain::seed_batches::NOT_SHIPPED_SUFFIX)
+        .map(PathBuf::from)
+}
+
 pub fn input_path(artifacts_dir: &Path) -> PathBuf {
     artifacts_dir.join("_input").join("output.md")
 }
@@ -82,6 +98,18 @@ mod tests {
         assert_eq!(suffixed_name("archive.tar.gz", 2), "archive.tar-2.gz");
         assert_eq!(suffixed_name("README", 2), "README-2");
         assert_eq!(suffixed_name(".env", 1), ".env-1");
+    }
+
+    #[test]
+    fn the_note_of_a_file_sits_beside_it_and_names_it_back() {
+        let gif = Path::new("/a/walk/walkthrough.gif");
+        let note = note_path_of(gif);
+        assert_eq!(
+            note,
+            PathBuf::from("/a/walk/walkthrough.gif.not-shipped.md")
+        );
+        assert_eq!(noted_file(&note).as_deref(), Some(gif));
+        assert_eq!(noted_file(gif), None);
     }
 
     #[test]

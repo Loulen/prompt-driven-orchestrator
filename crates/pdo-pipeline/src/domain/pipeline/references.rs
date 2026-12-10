@@ -85,6 +85,34 @@ pub fn dangling_edge_references(pipeline: &PipelineDef) -> Vec<String> {
     errors
 }
 
+/// The `when:` clauses that never fire: a clause is a mapping of predicates
+/// (`{ iter: { gte: $max } }`); written as anything else (`when: "iter >=
+/// max"`), it is evaluated false on every completion, silently. A warning,
+/// so a pipeline that carries one still loads (ADR-0001: the editor never
+/// blocks).
+pub(super) fn when_clauses_never_firing(pipeline: &PipelineDef) -> Vec<String> {
+    let told = |what: String, when: &serde_yaml::Value| {
+        let written = serde_yaml::to_string(when).unwrap_or_default();
+        format!(
+            "{what} never fires: write its `when:` as a mapping of predicates, \
+             e.g. `when: {{ iter: {{ gte: $max }} }}`, not `{}`",
+            written.trim()
+        )
+    };
+    let edges = pipeline.edges.iter().filter_map(|edge| {
+        let when = edge.when.as_ref()?;
+        (!when.is_mapping()).then(|| told(edge_label(edge), when))
+    });
+    let switches = pipeline.nodes.iter().flat_map(|node| {
+        node.outputs.iter().filter_map(move |port| {
+            let when = port.when.as_ref()?;
+            let what = format!("switch '{}' output '{}'", node.id, port.name);
+            (!when.is_mapping()).then(|| told(what, when))
+        })
+    });
+    edges.chain(switches).collect()
+}
+
 /// `edge 'design.out -> review.in'`: how a diagnostic names an edge.
 fn edge_label(edge: &EdgeDef) -> String {
     format!(

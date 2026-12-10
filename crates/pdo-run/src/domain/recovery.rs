@@ -102,32 +102,54 @@ pub enum RestoredFrom<'a> {
     EarlierRelaunch,
 }
 
-/// What a node resumed on another Runner after the loss of its own reads
-/// first (ADR-0133): its machine was lost, its work after its Point de
-/// reprise is gone, its last command may have been cut.
-pub fn resumed_after_lost_runner(runner: &str, restored: RestoredFrom) -> String {
+/// What a node resumed after the loss of its Runner `runner` reads first
+/// (ADR-0133): its machine was lost, its files tracked by git after its
+/// Point de reprise are gone, its outputs are back as its Runner last relayed
+/// them, its last command may have been cut. `now_on` names the Runner it
+/// resumes on: the same name (the provider gave the Run back to that Runner)
+/// never says it moved.
+pub fn resumed_after_lost_runner(
+    runner: &str,
+    now_on: Option<&str>,
+    restored: RestoredFrom,
+) -> String {
     let restored = match restored {
         RestoredFrom::ResumePoint(commit) => format!(
-            "Your files were restored as they stood at your last turn end (Point de reprise \
-             {}): whatever you did after it no longer exists.",
+            "Your files tracked by git were restored as they stood at your last turn end (Point \
+             de reprise {}): whatever you did to them after it no longer exists.",
             short(commit)
         ),
-        RestoredFrom::LastPush => "Your files were restored from the last commit pushed on the \
-                                   Run's branch: whatever was not pushed no longer exists."
+        RestoredFrom::LastPush => "Your files tracked by git were restored from the last commit \
+                                   pushed on the Run's branch: whatever was not pushed no longer \
+                                   exists."
             .to_string(),
-        RestoredFrom::EarlierRelaunch => "Your files were restored when the Run moved to this \
-                                          Runner, from its last turn end that was kept: \
+        RestoredFrom::EarlierRelaunch => "Your files tracked by git were restored when the Run \
+                                          moved to this Runner, from its last turn end that was kept: \
                                           whatever you did after your last turn end may no \
                                           longer exist."
             .to_string(),
     };
+    let resumes_on = if now_on == Some(runner) {
+        "that Runner again"
+    } else {
+        "another Runner"
+    };
     format!(
         "The machine this session ran on (Runner `{runner}`) was lost, and the session resumes \
-         on another Runner, in a new clone of the Run. Your conversation is intact. {restored} \
-         Your last command may have been cut before it finished. Check the working directory, \
+         on {resumes_on}, in a new clone of the Run. Your conversation is intact. {restored} \
+         {OUTPUTS_AS_LAST_RELAYED} Your last command may have been cut before it finished. \
+         Check the working directory, \
          then carry on where you were."
     )
 }
+
+/// What a node resumed elsewhere is told of its outputs, whatever its files
+/// were restored from: the daemon's mirror held them as the lost Runner last
+/// relayed them (CORE-505).
+pub const OUTPUTS_AS_LAST_RELAYED: &str =
+    "Your outputs (every output folder of your iteration, under `.pdo/artifacts/`) were restored \
+     as last relayed by your Runner (a few seconds before it was lost): check them before \
+     rewriting them.";
 
 fn short(commit: &str) -> &str {
     commit.get(..12).unwrap_or(commit)
@@ -197,8 +219,11 @@ mod tests {
 
     #[test]
     fn a_node_resumed_elsewhere_is_told_its_machine_and_its_late_work_are_gone() {
-        let restored =
-            resumed_after_lost_runner("A", RestoredFrom::ResumePoint("0123456789abcdef0123"));
+        let restored = resumed_after_lost_runner(
+            "A",
+            Some("B"),
+            RestoredFrom::ResumePoint("0123456789abcdef0123"),
+        );
         assert!(restored.contains("Runner `A`) was lost"), "{restored}");
         assert!(
             restored.contains("Point de reprise 0123456789ab)"),
@@ -209,10 +234,31 @@ mod tests {
             restored.contains("last command may have been cut"),
             "{restored}"
         );
-        let pushed = resumed_after_lost_runner("A", RestoredFrom::LastPush);
+        assert!(
+            restored.contains("files tracked by git were restored"),
+            "{restored}"
+        );
+        let pushed = resumed_after_lost_runner("A", None, RestoredFrom::LastPush);
         assert!(pushed.contains("last commit pushed"), "{pushed}");
-        let earlier = resumed_after_lost_runner("A", RestoredFrom::EarlierRelaunch);
+        let earlier = resumed_after_lost_runner("A", Some("B"), RestoredFrom::EarlierRelaunch);
         assert!(earlier.contains("when the Run moved"), "{earlier}");
+        assert!(restored.contains("resumes on another Runner"), "{restored}");
+        for message in [&restored, &pushed, &earlier] {
+            assert!(message.contains(OUTPUTS_AS_LAST_RELAYED), "{message}");
+            assert!(message.contains("as last relayed"), "{message}");
+            assert!(
+                !message.contains("`out/`"),
+                "every output folder comes back, not only `out/`: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_node_resumed_on_the_runner_it_lost_is_never_told_it_moved() {
+        let back = resumed_after_lost_runner("A", Some("A"), RestoredFrom::LastPush);
+        assert!(back.contains("Runner `A`) was lost"), "{back}");
+        assert!(back.contains("resumes on that Runner again"), "{back}");
+        assert!(!back.contains("another Runner"), "{back}");
     }
 
     #[test]

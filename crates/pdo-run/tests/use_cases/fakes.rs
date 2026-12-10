@@ -298,6 +298,8 @@ pub struct FakeTmux {
     /// Text handed over as a bracketed paste then submitted (`paste`): how a
     /// message reaches a harness agent.
     pub pasted: Mutex<Vec<(String, String)>>,
+    /// The environment each session was created with (`new-session -e`).
+    pub env: Mutex<std::collections::HashMap<String, Vec<(String, String)>>>,
 }
 
 impl Tmux for FakeTmux {
@@ -321,6 +323,35 @@ impl Tmux for FakeTmux {
             script.to_string(),
         ));
         Ok(())
+    }
+    fn new_session_with_env(
+        &self,
+        name: &str,
+        working_dir: &Path,
+        script: &str,
+        what: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
+        self.new_session(name, working_dir, script, what)?;
+        self.env.lock().unwrap().insert(
+            name.to_string(),
+            env.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        );
+        Ok(())
+    }
+    fn session_env(&self, name: &str, var: &str) -> Option<String> {
+        if !self.session_exists(name) {
+            return None;
+        }
+        self.env
+            .lock()
+            .unwrap()
+            .get(name)?
+            .iter()
+            .find(|(k, _)| k == var)
+            .map(|(_, v)| v.clone())
     }
     fn kill(&self, name: &str) {
         self.live.lock().unwrap().remove(name);

@@ -37,7 +37,7 @@ edges:
     target: { node: worker, port: task }
   - source: { node: worker, port: result }
     target: { node: end, port: result }
-    when: "iter >= max"
+    when: { iter: { gte: 3 } }
 loops:
   - id: review_loop
     kind: bounded
@@ -165,7 +165,7 @@ edges:
     target: { node: rev, port: code }
   - source: { node: rev, port: review }
     target: { node: ship, port: review }
-    when: "iter >= max"
+    when: { iter: { gte: 5 } }
   - source: { node: rev, port: review }
     target: { node: impl, port: task }
     else: true

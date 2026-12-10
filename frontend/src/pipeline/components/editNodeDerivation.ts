@@ -24,11 +24,32 @@ export function runReachedEnd(status: RunStatus): boolean {
   return status === "completed";
 }
 
+/** What a lap ends on when it did not complete and holds its collection open. */
+const STOPPED_LAP: readonly NodeStatus[] = ["failed", "interrupted", "stopped"];
+/** A lap that has not ended yet: its collection waits for it. */
+const OPEN_LAP: readonly NodeStatus[] = ["running", "awaiting_user", "waiting", "stale"];
+
+/**
+ * A node's status on the canvas. A member of a collection whose barrier has
+ * not fired runs its laps side by side: its own status is its last lap's, so
+ * a completed last lap would hide an earlier lap that stopped, or still runs,
+ * and holds the region open (CORE-501). That lap's status is shown instead, a
+ * stopped one first.
+ */
 export function statusForNode(
   nodeId: string,
   runState: RunState | null | undefined,
 ): NodeStatus {
-  return runState?.nodes[nodeId]?.status ?? "pending";
+  const node = runState?.nodes[nodeId];
+  if (node == null) return "pending";
+  if (node.status !== "completed") return node.status;
+  const openCollection = Object.values(runState?.collection_states ?? {}).some(
+    (c) => !c.done && (c.entry === nodeId || c.members.includes(nodeId)),
+  );
+  if (!openCollection) return node.status;
+  const lapIn = (statuses: readonly NodeStatus[]) =>
+    node.iterations.find((lap) => statuses.includes(lap.status))?.status;
+  return lapIn(STOPPED_LAP) ?? lapIn(OPEN_LAP) ?? node.status;
 }
 
 /**

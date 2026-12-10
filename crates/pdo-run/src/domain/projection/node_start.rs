@@ -54,10 +54,23 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
         // emits no `NodeStarted`.
         state.sessions_spawned += 1;
         let iter = event.iter.unwrap_or(1);
+        // CORE-502: the session of a Runner back lived on, its clock with it.
+        let back = event
+            .payload
+            .as_ref()
+            .and_then(|p| p.get("back"))
+            .and_then(|v| v.as_bool())
+            == Some(true);
+        let kept_start = state
+            .nodes
+            .get(node_id)
+            .filter(|node| back && node.iter == iter)
+            .and_then(|node| node.started_at.clone());
+        let started_at = kept_start.unwrap_or_else(|| event.ts.clone());
         let iteration = IterationInfo {
             iter,
             status: NodeStatus::Running,
-            started_at: Some(event.ts.clone()),
+            started_at: Some(started_at.clone()),
             completed_at: None,
             interactive: event
                 .payload
@@ -99,7 +112,7 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
             });
         node.status = NodeStatus::Running;
         node.iter = iter;
-        node.started_at = Some(event.ts.clone());
+        node.started_at = Some(started_at);
         node.completed_at = None;
         node.failure_reason = None;
         // The ▶ of a pruned node runs its branch as if it was taken
@@ -190,5 +203,66 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default();
         upsert_iteration(&mut node.iterations, iteration);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::domain::event::{Event, EventKind};
+    use crate::domain::projection::{interrupt_payload, project};
+    use crate::domain::runner_loss::RUNNER_LOST;
+    use serde_json::json;
+
+    fn ev(kind: EventKind, node: Option<&str>, ts: &str, payload: serde_json::Value) -> Event {
+        Event {
+            id: None,
+            run_id: "r".into(),
+            ts: ts.into(),
+            kind,
+            node_id: node.map(String::from),
+            iter: node.map(|_| 1),
+            payload: Some(payload),
+        }
+    }
+
+    /// `w` started at 00:01, interrupted by its Runner's loss, then `again`
+    /// at 00:05.
+    fn started_again(again: serde_json::Value) -> (Option<String>, Option<String>) {
+        let events = [
+            ev(
+                EventKind::RunStarted,
+                None,
+                "t0",
+                json!({ "pipeline": "p" }),
+            ),
+            ev(
+                EventKind::NodeStarted,
+                Some("w"),
+                "00:01",
+                json!({ "attempt": 1 }),
+            ),
+            ev(
+                EventKind::NodeInterrupted,
+                Some("w"),
+                "00:03",
+                interrupt_payload(RUNNER_LOST, "runner_lost: gone"),
+            ),
+            ev(EventKind::NodeStarted, Some("w"), "00:05", again),
+        ];
+        let node = project(&events).unwrap().nodes["w"].clone();
+        (node.started_at, node.iterations[0].started_at.clone())
+    }
+
+    #[test]
+    fn a_session_back_with_its_runner_keeps_its_start() {
+        let kept = (Some("00:01".to_string()), Some("00:01".to_string()));
+        assert_eq!(started_again(json!({ "attempt": 1, "back": true })), kept);
+    }
+
+    #[test]
+    fn a_session_started_again_starts_its_clock_again() {
+        let reset = (Some("00:05".to_string()), Some("00:05".to_string()));
+        assert_eq!(started_again(json!({ "attempt": 2 })), reset);
+        assert_eq!(started_again(json!({ "attempt": 1 })), reset);
     }
 }

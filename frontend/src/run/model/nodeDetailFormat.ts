@@ -24,6 +24,15 @@ export function isImageFile(path: string): boolean {
   return IMAGE_EXTENSIONS.has(ext);
 }
 
+/**
+ * CORE-504: the note a provided Runner ships in place of a file too large to
+ * cross its link (`walkthrough.gif.not-shipped.md`), the file staying there.
+ * The suffix is `NOT_SHIPPED_SUFFIX` of `pdo-runner`'s `domain/seed_batches.rs`.
+ */
+export function isNotShippedNote(path: string): boolean {
+  return path.endsWith(".not-shipped.md");
+}
+
 /** #779: the uppercase extension badge of an input-file chip (`MD`, `JSON`, `PARQ`). */
 export function fileBadge(name: string): string {
   const dot = name.lastIndexOf(".");

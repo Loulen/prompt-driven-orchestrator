@@ -31,6 +31,7 @@ mod relay;
 mod resume_point;
 mod seed;
 mod sent;
+mod tentative;
 mod terminal;
 mod transcripts;
 
@@ -99,9 +100,8 @@ pub(crate) struct RunnerSide {
     /// The link to the daemon and the version it settled on.
     pub link: Arc<CurrentLink>,
     pub runs: Mutex<HashMap<String, ClonedRun>>,
-    /// The newest Tentative launched per `(run, node)`: what a `pdo
-    /// complete` from that node completes.
-    pub launched: Mutex<HashMap<(String, String), AttemptKey>>,
+    /// The Tentatives launched here: what a `pdo complete` of a node's iteration completes.
+    pub launched: Mutex<crate::domain::guarantees::CompletionTargets>,
     /// Every session launched here, probed with the heartbeat.
     pub sessions: Mutex<HashSet<String>>,
     /// The sessions that run a Tentative, whose death the Runner tells
@@ -116,8 +116,13 @@ pub(crate) struct RunnerSide {
     pub terminals: terminal::Terminals,
     /// `$HOME` of the sessions: where `claude` writes its transcripts.
     pub home: PathBuf,
-    /// What was relayed of each live Tentative's `live/` folder.
-    pub live_reported: Mutex<HashMap<AttemptKey, crate::domain::live_relay::Reported>>,
+    /// What was relayed of each live Tentative's `live/` and `out/` folders.
+    pub folders_reported: Mutex<
+        HashMap<
+            (AttemptKey, crate::domain::folder_relay::RelayedFolder),
+            crate::domain::folder_relay::Reported,
+        >,
+    >,
     /// Held while a live report is read and sent, and while a completion
     /// collects and sends the iteration: a report never leaves after the
     /// completion of its Tentative, with older files.
@@ -271,7 +276,7 @@ pub async fn serve_until(
         next_call: std::sync::atomic::AtomicU64::new(1),
         terminals: terminal::Terminals::default(),
         home,
-        live_reported: Mutex::default(),
+        folders_reported: Mutex::default(),
         live_gate: Mutex::default(),
         disk: Mutex::default(),
         transcripts: transcripts::TranscriptRelay::default(),
@@ -305,7 +310,7 @@ pub async fn serve_until(
                         let side = side.clone();
                         let _ = tokio::task::spawn_blocking(move || {
                             side.beat();
-                            side.relay_live();
+                            side.relay_folders();
                         })
                         .await;
                     }

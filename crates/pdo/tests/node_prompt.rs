@@ -122,7 +122,7 @@ async fn prompt_endpoint_returns_augmented_prompt_after_run_creation() {
             .unwrap()
             .to_str()
             .unwrap(),
-        "text/markdown"
+        "text/markdown; charset=utf-8"
     );
 
     let body = resp.text().await.unwrap();

@@ -20,6 +20,25 @@ pub fn freeze_node_pane(
     state.runner().freeze_pane(run_dir, run_id, node_id, iter);
 }
 
+/// Before a launch of `node_id` at `iter`, freeze the pane of its previous
+/// iteration: its session may still run (a Runner presumed lost kills
+/// nothing), and the launch stops it (ADR-0050 §2), so its terminal stays
+/// readable from the frozen pane. Read by its number: a Retry invalidated the
+/// node before relaunching it, so the Run no longer projects it. A previous
+/// iteration that ended was reaped, pane frozen: its session is gone, and a
+/// session gone writes nothing over that snapshot.
+pub fn freeze_the_previous_iteration(
+    state: &Runs,
+    run: &crate::domain::state::RunState,
+    node_id: &str,
+    iter: i64,
+) {
+    if iter > 1 {
+        let run_dir = crate::application::paths::run_dir(state, run);
+        freeze_node_pane(state, &run_dir, &run.run_id, node_id, iter - 1);
+    }
+}
+
 /// Reap a NodeRun's tmux session on its terminal transition: the session
 /// context snapshots its pane then kills it.
 pub fn reap_node_session(

@@ -111,6 +111,7 @@ pub struct Runs {
     /// copy resent meanwhile waits for the first to settle (CORE-388).
     pub(crate) completions_in_flight:
         std::sync::Mutex<std::collections::HashSet<pdo_runner::AttemptKey>>,
+    pub(crate) rebinding: crate::application::affectation::Rebinding,
     sessions: Arc<SessionLedger>,
     pub(crate) waits: Arc<dyn DeclaredWaits>,
     pub(crate) projects: Arc<dyn Projects>,
@@ -232,6 +233,7 @@ impl Runs {
             ),
             runners,
             completions_in_flight: Default::default(),
+            rebinding: Default::default(),
             sessions,
             waits,
             projects,

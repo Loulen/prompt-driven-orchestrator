@@ -1596,6 +1596,8 @@ async fn a_profiles_env_is_posed_at_create_and_only_for_that_profile() {
                 || (spec.starts_with("PDO_VAR_") && !spec.contains('='))
                 || spec == "PDO_NODE_ID"
                 || spec == "PDO_NODE_ITER"
+                // The Tentative the session runs (ADR-0050 §2).
+                || spec == "PDO_ATTEMPT"
                 // The Public URL, which every session receives (the machine's
                 // address by default).
                 || spec == "PDO_PUBLIC_URL",

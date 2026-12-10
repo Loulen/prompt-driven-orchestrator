@@ -9,6 +9,7 @@ use super::normalize::normalize_node_value;
 use super::references::{
     dangling_edge_references, live_artifact_names, live_artifacts_on_edges,
     unknown_condition_operators, validate_region_cost_caps, validate_switch_when_clauses,
+    when_clauses_never_firing,
 };
 use super::start::start_leads_nowhere;
 
@@ -149,6 +150,13 @@ pub fn parse_pipeline(yaml: &str) -> Result<ParseResult, ParseError> {
     }
 
     for message in unknown_field_types(&pipeline) {
+        diagnostics.push(Diagnostic {
+            severity: Severity::Warning,
+            message,
+        });
+    }
+
+    for message in when_clauses_never_firing(&pipeline) {
         diagnostics.push(Diagnostic {
             severity: Severity::Warning,
             message,

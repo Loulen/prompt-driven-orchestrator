@@ -20,6 +20,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   from the human, size, layout on the canvas, node prompts, declared outputs), with references on
   the pipeline YAML and on editing the shared draft. Like every skill PDO manages, it is locked in
   the bank and delivered to the support agent. Seeded skills can now carry reference files.
+- A condition `when: {any: [A, B]}` reads "A or B" on its edge, in the editor and in the Run view
+  ("Verdict = Pass or iter ≥ 5"), instead of an unreadable dump of the list. Condition pills now
+  write their operators as symbols (`≥`, `≤`, `≠`), like the edge panel.
 
 ## 2.129.0
 

@@ -44,8 +44,9 @@ pub(super) fn node_lines(run: &Value) -> String {
 }
 
 /// A Run's event log: `ts  kind  node  iter  actor`, then what the event
-/// says when it says more (a Runner's Affectation: how its clone went; a
-/// wait: its cause; a lift: its source).
+/// says when it says more (a Runner's Affectation: where and how its clone
+/// went; a wait: its cause; a lift: its source; a command: its name, and for
+/// a recover its mechanism and why it fell back).
 pub(super) fn event_lines(events: &Value, names: &ActorNames) -> String {
     items(events)
         .iter()
@@ -77,15 +78,39 @@ fn event_detail(e: &Value) -> Option<String> {
         "node_resumed" => p["source"]
             .as_str()
             .map(|source| format!("source {source}")),
+        "command_issued" => command_detail(p),
         _ => None,
     }
 }
 
+/// What a `command_issued` says: its command, then the mechanism a
+/// `recover_node` chose and the reason of its fallback, when it has them
+/// (CORE-528).
+fn command_detail(p: &Value) -> Option<String> {
+    let mut detail = p["command"].as_str()?.to_string();
+    if let Some(mechanism) = p["mechanism"].as_str() {
+        detail.push_str(&format!(", mechanism {mechanism}"));
+    }
+    if let Some(reason) = p["reason"].as_str() {
+        detail.push_str(&format!(", reason: {reason}"));
+    }
+    Some(detail)
+}
+
 /// What a `run_assigned` says: `on <Runner>, cloned in 0.74 s, its reference
-/// repository fetched`, each part when the journal has it.
+/// repository fetched`, each part when the journal has it; `on the embedded
+/// Runner` for a relaunch there (`runner: null`), and the Runner it was
+/// relaunched from.
 fn assignment_detail(p: &Value) -> Option<String> {
-    let runner = p["runner_name"].as_str().or(p["runner"].as_str())?;
+    let runner = match p["runner_name"].as_str().or(p["runner"].as_str()) {
+        Some(runner) => runner,
+        None if p["runner"].is_null() && p.get("runner").is_some() => "the embedded Runner",
+        None => return None,
+    };
     let mut detail = format!("on {runner}");
+    if let Some(from) = p["relaunch_of"].as_str() {
+        detail.push_str(&format!(", relaunched from {from}"));
+    }
     if let Some(ms) = p["prepared_in_ms"].as_u64() {
         detail.push_str(&format!(", cloned in {:.2} s", ms as f64 / 1000.0));
     }
@@ -404,13 +429,35 @@ mod tests {
             { "ts": "t1", "kind": "run_assigned", "node_id": null, "iter": null,
               "payload": { "runner": "8f1c" } },
             { "ts": "t2", "kind": "run_assigned", "node_id": null, "iter": null,
-              "payload": { "runner": null, "relaunch_of": "8f1c" } }
+              "payload": { "runner": null, "relaunch_of": "8f1c" } },
+            { "ts": "t3", "kind": "run_assigned", "node_id": null, "iter": null,
+              "payload": { "runner": "b2", "runner_name": "B", "relaunch_of": "8f1c" } }
         ]);
         assert_eq!(
             event_lines(&events, &ActorNames::new()),
             "t0\trun_assigned\t\t\t\ton docker-1, cloned in 0.74 s, its reference repository fetched\n\
              t1\trun_assigned\t\t\t\ton 8f1c\n\
-             t2\trun_assigned\t\t\t\n"
+             t2\trun_assigned\t\t\t\ton the embedded Runner, relaunched from 8f1c\n\
+             t3\trun_assigned\t\t\t\ton B, relaunched from 8f1c\n"
+        );
+    }
+
+    #[test]
+    fn a_recover_says_its_mechanism_and_why_it_fell_back() {
+        let events = json!([
+            { "ts": "t0", "kind": "command_issued", "node_id": "w", "iter": 1,
+              "payload": { "command": "recover_node", "mechanism": "reattach", "reason": null } },
+            { "ts": "t1", "kind": "command_issued", "node_id": "w", "iter": 1,
+              "payload": { "command": "recover_node", "mechanism": "restart_with_artifacts",
+                           "reason": "conversation absent from the daemon" } },
+            { "ts": "t2", "kind": "command_issued", "node_id": "w", "iter": 1,
+              "payload": { "command": "restart_node" } }
+        ]);
+        assert_eq!(
+            event_lines(&events, &ActorNames::new()),
+            "t0\tcommand_issued\tw\t1\t\trecover_node, mechanism reattach\n\
+             t1\tcommand_issued\tw\t1\t\trecover_node, mechanism restart_with_artifacts, reason: conversation absent from the daemon\n\
+             t2\tcommand_issued\tw\t1\t\trestart_node\n"
         );
     }
 

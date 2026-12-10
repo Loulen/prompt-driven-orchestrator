@@ -224,9 +224,22 @@ async fn dispatch(state: Arc<Runs>, run_id: String, cmd: RunCommand) -> Response
     }
 }
 
-/// The retry of a node interrupted by the loss of its provided Runner that
-/// resumes its conversation on its new Runner (ADR-0133); `None` for an
-/// ordinary retry.
+/// Whether a retry of `node_id` is its recover, after the loss of its
+/// provided Runner (CORE-528): it invalidates nothing.
+pub(crate) fn retry_is_recover(
+    state: &Runs,
+    events: &[event::Event],
+    run_state: &state::RunState,
+    node_id: &str,
+) -> bool {
+    run_state.nodes.get(node_id).is_some_and(|ns| {
+        resume_elsewhere::retry_is_recover(state, events, run_state, node_id, ns.iter)
+    })
+}
+
+/// The retry of a node interrupted by the loss of its provided Runner: its
+/// recover, which resumes its conversation on its new Runner or restarts it
+/// with the reason (ADR-0133, CORE-528); `None` for an ordinary retry.
 pub(crate) async fn retry_as_resume(
     state: Arc<Runs>,
     run_id: &str,

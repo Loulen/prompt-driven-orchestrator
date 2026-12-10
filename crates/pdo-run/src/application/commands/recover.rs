@@ -290,8 +290,9 @@ pub(super) async fn recover_node(
             // On its own task, not polled inside this one: nested in the
             // recover arm of `dispatch`, a second `dispatch` overflowed the stack
             // of a debug build — the fallback had never been exercised.
-            let restarted = match tokio::spawn(super::restart::restart_node(
-                state, run_id, node_id, iter,
+            // Still this gesture's own: its events name its Actor.
+            let restarted = match tokio::spawn(crate::application::gesture::carried(
+                super::restart::restart_node(state, run_id, node_id, iter),
             ))
             .await
             {

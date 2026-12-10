@@ -1,9 +1,8 @@
 //! A node whose provided Runner was lost resumes its conversation on the
 //! Runner its Run moved to (ADR-0133): its Point de reprise restored there,
 //! its conversation sent from the daemon's mirror, and the retry of such a
-//! node (« Relaunch node ») answered by that resumption.
+//! node (« Relaunch node ») answered by its recover.
 
-use super::conversation::conversation_in_mirror;
 use super::*;
 use crate::domain::recovery::{Conversation, RestoredFrom};
 
@@ -180,11 +179,13 @@ pub(super) async fn resume_elsewhere(
     })
 }
 
-/// Whether a retry of `node_id` should resume it rather than start it again
-/// (ADR-0133): it must leave its lost provided Runner ([`must_move`]), its
-/// frozen harness resumes by identity, and the daemon's mirror holds its
-/// conversation.
-async fn resumes_after_its_runner_lost(
+/// Whether a retry of `node_id` is its recover (ADR-0133, CORE-528): it is
+/// an interrupted agent node, must leave its lost provided Runner
+/// ([`must_move`]), and its frozen harness resumes by identity. [`recover_node`] then resumes its
+/// conversation from the daemon's mirror, or restarts it from its Point de
+/// reprise with the reason it could not, never an ordinary retry that says
+/// nothing.
+pub(super) fn retry_is_recover(
     state: &Runs,
     events: &[event::Event],
     run_state: &state::RunState,
@@ -195,29 +196,29 @@ async fn resumes_after_its_runner_lost(
         .nodes
         .get(node_id)
         .is_some_and(|ns| ns.status == state::NodeStatus::Interrupted && ns.iter == iter);
+    // A script holds no conversation: its relaunch stays an ordinary retry.
+    let script =
+        crate::application::node::launch::find_node_type(run_state, node_id) == Some("script");
     if !interrupted
+        || script
         || !state.runners().has_provider()
         || !must_move(events, node_id, iter)
-        || crate::application::node::launch::find_launch_session_id(events, node_id, iter).is_none()
     {
         return false;
     }
     let home = state.runner().host_home();
-    let resumes = match crate::application::node::launch::find_launch_harness(events, node_id, iter)
-    {
+    match crate::application::node::launch::find_launch_harness(events, node_id, iter) {
         Some(name) => pdo_harness::adapters::descriptor_file::load(&home)
             .resolve(&name)
             .is_some_and(|d| d.can_resume()),
         None => true,
-    };
-    resumes
-        && conversation_in_mirror(state, events, run_state, node_id, iter) == Conversation::OnDisk
+    }
 }
 
-/// The retry of a node whose Runner was lost (« Relaunch node »), when it
-/// resumes its conversation on its new Runner instead of starting afresh
-/// (ADR-0133): [`recover_node`] on its iteration, answered in a retry's
-/// shape (`iter`, nothing invalidated). `None` when it is an ordinary retry.
+/// The retry of a node whose Runner was lost (« Relaunch node »): its
+/// recover ([`retry_is_recover`]) on its iteration, answered in a retry's
+/// shape (`iter`, nothing invalidated) with the mechanism and, for a
+/// fallback, its reason. `None` when it is an ordinary retry.
 pub(super) async fn retry_as_resume(
     state: Arc<Runs>,
     run_id: &str,
@@ -226,10 +227,10 @@ pub(super) async fn retry_as_resume(
     let events = load_events(&state, run_id).await.ok()?;
     let run_state = projection::project(&events)?;
     let iter = run_state.nodes.get(node_id)?.iter;
-    if !resumes_after_its_runner_lost(&state, &events, &run_state, node_id, iter).await {
+    if !retry_is_recover(&state, &events, &run_state, node_id, iter) {
         return None;
     }
-    info!("retry of {node_id} in {run_id}: its Runner was lost, its conversation resumes");
+    info!("retry of {node_id} in {run_id}: its Runner was lost, it is recovered");
     let response = Box::pin(super::recover::recover_node(
         state,
         run_id.to_string(),

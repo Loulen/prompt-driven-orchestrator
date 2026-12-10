@@ -514,7 +514,10 @@ mod tests {
                 env: &[],
             },
             None,
-            false,
+            TurnEndArming {
+                autocomplete: false,
+                interactive: false,
+            },
             extension_env,
             attempt,
         )
@@ -684,6 +687,8 @@ mod tests {
             None,
             INTERACTIVE,
             &[],
+            None,
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -910,7 +915,10 @@ mod tests {
             Some("sid"),
             None,
             None,
-            false,
+            TurnEndArming {
+                autocomplete: false,
+                interactive: false,
+            },
             &[],
             None,
             Some("your machine was lost"),

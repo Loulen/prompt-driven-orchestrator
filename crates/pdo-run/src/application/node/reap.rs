@@ -16,8 +16,8 @@ pub fn freeze_node_pane(
     run_id: &str,
     node_id: &str,
     iter: i64,
-) {
-    state.runner().freeze_pane(run_dir, run_id, node_id, iter);
+) -> bool {
+    state.runner().freeze_pane(run_dir, run_id, node_id, iter)
 }
 
 /// Before a launch of `node_id` at `iter`, freeze the pane of its previous
@@ -35,7 +35,14 @@ pub fn freeze_the_previous_iteration(
 ) {
     if iter > 1 {
         let run_dir = crate::application::paths::run_dir(state, run);
-        freeze_node_pane(state, &run_dir, &run.run_id, node_id, iter - 1);
+        let previous = iter - 1;
+        if !freeze_node_pane(state, &run_dir, &run.run_id, node_id, previous) {
+            tracing::debug!(
+                "run {}: {node_id} iter {previous}: no pane frozen before the launch of iter \
+                 {iter} (its session is gone, or its Runner unreachable)",
+                run.run_id
+            );
+        }
     }
 }
 

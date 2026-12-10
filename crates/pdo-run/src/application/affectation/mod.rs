@@ -30,6 +30,7 @@ use crate::domain::projection;
 use crate::domain::projection::interrupt_payload;
 use crate::Runs;
 
+mod declared_stop;
 mod rebinding;
 mod reconnect;
 mod relaunch;

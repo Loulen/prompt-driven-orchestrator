@@ -16,6 +16,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- New seam: an extension reads the instance's effective session cap, `Host::session_cap()`
+  (`SessionCapRead`): the stored setting, else `PDO_SESSION_CAP`, else the default, the value the
+  admission applies, read again at each call. `None` by default and with the `NeutralHost`.
 - On a provided Runner, a node whose session is slow to start is no longer interrupted as
   `session_died` before its session exists: from its start until the Runner answers its launch,
   the liveness sweep counts the session alive. A node stopped or restarted while its session

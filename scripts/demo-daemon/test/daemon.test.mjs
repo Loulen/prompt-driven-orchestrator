@@ -13,15 +13,16 @@ import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isAlive } from "../../readme-media/lib/demo-instance.mjs";
 import { claudeLoginWarning, resyncDemo, stageHarnessCredentials, startDemo, stopDemo } from "../lib/daemon.mjs";
-import { demoPaths } from "../lib/env.mjs";
+import { demoPaths, TMUX_VARS } from "../lib/env.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "demo-daemon-it-"));
 after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
 const quiet = () => {};
 
-/** The tmux commands of the test, out of whatever tmux the suite runs in. */
-const tmuxEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("TMUX")));
+/** The tmux commands of the test, out of whatever tmux the suite runs in; TMUX_TMPDIR
+ *  stays, as for the stop, so both reach the same `pdo-<port>` sockets. */
+const tmuxEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !TMUX_VARS.includes(key)));
 const tmux = (...args) => execFileSync("tmux", args, { env: tmuxEnv, stdio: ["ignore", "pipe", "ignore"], encoding: "utf8" });
 const socketUp = (port) => {
   try {

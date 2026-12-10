@@ -1359,6 +1359,17 @@ pub fn lock_session_cap(value: impl AsRef<str>) -> EnvVarGuard {
     )
 }
 
+/// Unset `PDO_SESSION_CAP` for the lifetime of the returned guard, excluding
+/// any other test that also wants it: the default tier answers.
+#[must_use = "the cap is restored as soon as the guard is dropped"]
+pub fn lock_session_cap_unset() -> EnvVarGuard {
+    EnvVarGuard::acquire_value(
+        &SESSION_CAP_LOCK,
+        pdo_run::domain::admission::SESSION_CAP_ENV,
+        None,
+    )
+}
+
 /// Serialises `PDO_UPDATE_CHECK`, the `env` tier of the update check.
 static UPDATE_CHECK_LOCK: Mutex<()> = Mutex::new(());
 

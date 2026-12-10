@@ -39,6 +39,7 @@ mod relay;
 mod run_history;
 mod run_view;
 mod runners;
+mod session_cap;
 mod skills;
 pub use bug_report::{BugReportNotReceived, OfferedDestination};
 pub use creation::{CreationRefusal, RunCreator};
@@ -58,6 +59,7 @@ use registry::{Registered, Registry};
 pub use run_history::RunHistory;
 pub use run_view::RunViews;
 pub use runners::RunnerSignals;
+pub use session_cap::SessionCaps;
 pub use skills::ProvidedSkills;
 
 /// What the daemon gives its extension host once its resources are open.

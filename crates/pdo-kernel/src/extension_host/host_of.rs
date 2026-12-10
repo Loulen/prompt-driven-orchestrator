@@ -12,7 +12,7 @@ use pdo_extension_api::{
     NodeNotWritten, NodeRelaunch, NodeRelaunching, NodeWrite, NodeWriting, OpenSession,
     OperationApplied, PipelineHarnessesRead, Presence, PublicUrlRead, Resource, RunCostRead,
     RunCreation, RunEventsRead, RunMergeStateRead, RunNames, RunNotCreated, RunPeriod,
-    RunSteeringRead, RunWorktree, RunsRead,
+    RunSteeringRead, RunWorktree, RunsRead, SessionCapRead,
 };
 
 use super::{ExtensionHost, Extensions, HostedSessions, Registry};
@@ -323,14 +323,11 @@ impl Host for ExtensionHostOf {
     }
 
     fn public_url(&self) -> PublicUrlRead {
-        let urls = self
-            .registry
-            .upgrade()
-            .and_then(|registry| registry.public_url.get().cloned());
-        match urls {
-            Some(urls) => urls.resolve(),
-            None => super::unplugged_public_url(),
-        }
+        self.read_public_url()
+    }
+
+    fn session_cap(&self) -> SessionCapRead {
+        self.read_session_cap()
     }
 
     fn call_extension(

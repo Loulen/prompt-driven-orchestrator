@@ -394,6 +394,8 @@ mod extension_event_guard;
 
 #[path = "extension_public_url.rs"]
 mod extension_public_url;
+#[path = "extension_session_cap.rs"]
+mod extension_session_cap;
 
 #[path = "extension_run_view.rs"]
 mod extension_run_view;

@@ -94,6 +94,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   nothing is delivered for it, and its declared outputs must be there. The node panel reads such a
   node `Waiting` (no longer `Running` with a ticking duration), attaches no terminal to it, and a
   keystroke on it no longer records a take-over.
+## 2.129.1
+
+- On a provided Runner, after a Retry of a node whose Runner was presumed lost, the terminal of the
+  previous iteration stays readable: when the Runner comes back and the daemon stops that earlier
+  session, it freezes its pane first, as a reap does.
 
 ## 2.129.0
 

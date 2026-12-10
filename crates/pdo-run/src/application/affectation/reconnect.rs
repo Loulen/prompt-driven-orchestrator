@@ -23,10 +23,11 @@ use pdo_session::domain::pane::ReattachOutcome;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tracing::{debug, error, info, warn};
 
+use super::declared_stop::stop_declared;
 use super::runner_lost_since_assignment;
 use crate::application::events::{append_event, load_events};
 use crate::application::node::reattach::enter_same_tentative;
-use crate::application::paths::effective_repo_root;
+use crate::application::paths::{effective_repo_root, run_dir};
 use crate::domain::declared_session::{declared_verdict, DeclaredVerdict};
 use crate::domain::event::{Event, EventKind};
 use crate::domain::projection;
@@ -136,11 +137,14 @@ impl Runs {
                     sessions.len()
                 );
             }
+            let frozen_in = state.as_ref().map(|state| run_dir(self, state));
             let mut reattach = Vec::new();
             for session in sessions {
                 match declared_verdict(&session, runner.as_str(), state.as_ref(), &events) {
                     DeclaredVerdict::Reattach => reattach.push(session),
-                    DeclaredVerdict::Stop(why) => stop_declared(&runner, &on, session, why).await,
+                    DeclaredVerdict::Stop(why) => {
+                        stop_declared(&runner, &on, frozen_in.clone(), session, why).await
+                    }
                     DeclaredVerdict::Keep(why) => debug!(
                         "Runner `{runner}` back: session {} left ({why})",
                         session.session
@@ -204,7 +208,9 @@ impl Runs {
                         "run {run_id}: {node} iter {iter} not reattached: {live} live sessions \
                          of {cap}, it stays interrupted"
                     );
-                    stop_declared(runner, on, session, "the session cap is reached").await;
+                    let frozen_in = Some(run_dir(self, state));
+                    stop_declared(runner, on, frozen_in, session, "the session cap is reached")
+                        .await;
                 }
                 Err(refused) => {
                     warn!("run {run_id}: {node} iter {iter} not reattached: {refused:?}")
@@ -245,25 +251,5 @@ fn on_runner(state: &RunState, runner: &RunnerId, lost: Option<&str>) -> Event {
         node_id: None,
         iter: None,
         payload: Some(payload),
-    }
-}
-
-/// Stop a session `runner` declared, there, only if it still runs the
-/// declared Tentative: one launched since under its name is never touched.
-async fn stop_declared(
-    runner: &RunnerId,
-    on: &Arc<dyn ProvidedRunner>,
-    session: DeclaredSession,
-    why: &str,
-) {
-    let name = session.session.clone();
-    let on = on.clone();
-    match tokio::task::spawn_blocking(move || on.stop_declared(&session)).await {
-        Ok(true) => info!("Runner `{runner}` back: session {name} stopped ({why})"),
-        Ok(false) => debug!(
-            "Runner `{runner}` back: session {name} not stopped ({why}): gone, or another \
-             Tentative runs under its name"
-        ),
-        Err(e) => warn!("session {name}: not stopped: {e}"),
     }
 }

@@ -84,7 +84,7 @@ use pdo::extension_api::{
     RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal, SetAsideRequest,
 };
 
-use super::{Refusal, TestExtension};
+use super::{reaper, Refusal, TestExtension};
 
 /// The id of the test extension's Runner.
 pub const RUNNER: &str = "test-runner";
@@ -254,7 +254,12 @@ impl Runners {
 
     /// Assign every Run to [`RUNNER`], started as `setup` says. Its git
     /// clones as [`Runners::clone_as`] says (CORE-441).
+    ///
+    /// Stops first what the Runners of a test killed outright left
+    /// ([`reaper::stop_orphans`]), and the dead sockets of PDO's tmux servers.
     pub fn enable(&self, mut setup: RunnerSetup) {
+        reaper::stop_orphans();
+        remove_dead_sockets(DEAD_SOCKET_AGE);
         install_clone_control(&mut setup);
         *self.setup.lock().unwrap() = Some(setup);
     }
@@ -477,17 +482,102 @@ impl Runners {
             .ok()
     }
 
-    /// Kill every Runner this provider started, then the tmux servers they
-    /// leave: a `pdo runner` killed runs its sessions on, in a server of its
-    /// own (`pdo-<port>`), that would outlive the test.
+    /// Kill every Runner this provider started, with its process group,
+    /// then the tmux servers they leave: a `pdo runner` killed runs its
+    /// sessions on, in a server of its own (`pdo-<port>`), that would outlive
+    /// the test. Whatever still works under their root goes last. Called on
+    /// a panic too ([`Runners::guard`]): a lock a panic poisoned is taken
+    /// anyway.
     pub fn stop_all(&self) {
-        for spawned in self.spawned.lock().unwrap().values() {
-            let mut child = spawned.child.lock().unwrap();
+        for spawned in self
+            .spawned
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+        {
+            let mut child = spawned.child.lock().unwrap_or_else(|e| e.into_inner());
+            reaper::kill_group(child.id());
             let _ = child.kill();
             let _ = child.wait();
         }
-        if let Some(setup) = self.setup.lock().unwrap().clone() {
+        let setup = self.setup.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(setup) = setup {
             stop_tmux_servers_under(&setup.root);
+            reaper::kill_under(&setup.root);
+        }
+    }
+
+    /// A guard that [stops](Runners::stop_all) every Runner of this provider
+    /// when it goes, on a panic as on a pass: for a test that holds its
+    /// Runners outside a fixture.
+    pub fn guard(&self) -> RunnersGuard {
+        RunnersGuard(self.clone())
+    }
+}
+
+/// Stops the Runners of a provider when dropped ([`Runners::guard`]).
+pub struct RunnersGuard(Runners);
+
+impl Drop for RunnersGuard {
+    fn drop(&mut self) {
+        self.0.stop_all();
+    }
+}
+
+/// How old a dead socket is before it is removed: a server that just bound
+/// its socket listens a moment later.
+const DEAD_SOCKET_AGE: Duration = Duration::from_secs(2);
+
+/// Where tmux keeps the sockets of the users: `${TMUX_TMPDIR:-/tmp}/tmux-*`.
+/// This module is an example's too, where the tests' `common` is not.
+fn tmux_socket_dirs() -> Vec<PathBuf> {
+    let tmp = std::env::var_os("TMUX_TMPDIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    std::fs::read_dir(&tmp)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|dir| dir.file_name().to_string_lossy().starts_with("tmux-"))
+        .map(|dir| dir.path())
+        .collect()
+}
+
+/// The sockets of PDO's tmux servers (`pdo-*`).
+fn pdo_sockets() -> Vec<PathBuf> {
+    tmux_socket_dirs()
+        .into_iter()
+        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
+        .filter(|socket| socket.file_name().to_string_lossy().starts_with("pdo-"))
+        .map(|socket| socket.path())
+        .collect()
+}
+
+/// Whether no server listens on `socket` any more: a connection refused to
+/// a socket (a file that is no socket refuses too, and is not ours to judge).
+fn dead_socket(socket: &std::path::Path) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    let is_socket =
+        std::fs::symlink_metadata(socket).is_ok_and(|meta| meta.file_type().is_socket());
+    is_socket
+        && matches!(
+            std::os::unix::net::UnixStream::connect(socket),
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused
+        )
+}
+
+/// Remove the sockets of PDO's tmux servers no server listens on, left at
+/// least `older_than` ago ([`DEAD_SOCKET_AGE`] but in a test).
+pub fn remove_dead_sockets(older_than: Duration) {
+    for socket in pdo_sockets() {
+        let old = std::fs::symlink_metadata(&socket)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age >= older_than);
+        if old && dead_socket(&socket) {
+            let _ = std::fs::remove_file(&socket);
         }
     }
 }
@@ -496,33 +586,13 @@ impl Runners {
 /// under `root`, as a `pdo runner` finds what a previous one left (ADR-0133):
 /// the servers of this provider's Runners, never another test's or a live
 /// daemon's. A server with a session elsewhere only loses those under
-/// `root`. Best-effort.
-fn stop_tmux_servers_under(root: &std::path::Path) {
+/// `root`. The dead sockets go too ([`remove_dead_sockets`]). Best-effort.
+pub fn stop_tmux_servers_under(root: &std::path::Path) {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    // `${TMUX_TMPDIR:-/tmp}/tmux-*`: this module is an example's too, where
-    // the tests' `common` is not.
-    let tmp = std::env::var_os("TMUX_TMPDIR")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-    let Ok(dirs) = std::fs::read_dir(&tmp) else {
-        return;
-    };
-    let sockets = dirs
-        .flatten()
-        .filter(|dir| dir.file_name().to_string_lossy().starts_with("tmux-"))
-        .flat_map(|dir| {
-            std::fs::read_dir(dir.path())
-                .into_iter()
-                .flatten()
-                .flatten()
-        });
-    for socket in sockets {
-        let path = socket.path();
-        // A socket left by a server gone refuses at once: no tmux to run.
-        if !socket.file_name().to_string_lossy().starts_with("pdo-")
-            || std::os::unix::net::UnixStream::connect(&path).is_err()
-        {
+    for path in pdo_sockets() {
+        // A socket left by a server gone refuses at once: no tmux to run,
+        // only a file to remove, below.
+        if std::os::unix::net::UnixStream::connect(&path).is_err() {
             continue;
         }
         let tmux = |args: &[&str]| {
@@ -558,6 +628,7 @@ fn stop_tmux_servers_under(root: &std::path::Path) {
             }
         }
     }
+    remove_dead_sockets(DEAD_SOCKET_AGE);
 }
 
 impl Runners {
@@ -640,11 +711,19 @@ fn accept_link(
     inbound: Arc<dyn FrameSink>,
     cut: Arc<AtomicBool>,
 ) -> Result<Box<dyn FrameLink>, String> {
-    let Some(stream) = accept_stream(listener, child, Duration::from_secs(60))? else {
-        let _ = child.lock().unwrap().kill();
-        return Err("the Runner process never connected".into());
+    let linked = match accept_stream(listener, child, Duration::from_secs(60)) {
+        Ok(Some(stream)) => link_over(stream, setup, inbound, cut),
+        Ok(None) => Err("the Runner process never connected".into()),
+        Err(e) => Err(e),
     };
-    link_over(stream, setup, inbound, cut)
+    if linked.is_err() {
+        // Never linked, never kept: stopped here, with its group.
+        let mut child = child.lock().unwrap();
+        reaper::kill_group(child.id());
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    linked
 }
 
 struct Provider(Runners);
@@ -755,7 +834,12 @@ impl RunnerProvider for Provider {
             cmd.env_remove(key);
         }
         cmd.envs(setup.env.iter().cloned());
+        // Its own process group, stopped whole; its owner named, so that
+        // the Runners of a test killed outright are found and stopped.
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         cmd.env(ARGS_ENV, args.join("\x1f"))
+            .env(reaper::OWNER_ENV, reaper::owner_tag())
+            .current_dir(&setup.home)
             .env("HOME", &setup.home)
             .env("RUST_LOG", "info")
             .stdin(Stdio::null())

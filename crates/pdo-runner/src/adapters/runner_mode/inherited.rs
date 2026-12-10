@@ -7,14 +7,39 @@
 //! without stopping (`SIGKILL`, a crash) leaves that server and its agents
 //! running. A new process finds them by their working directory: every
 //! session of a `pdo-*` socket of the user whose directory is under its root.
+//! A socket no server listens on any more (its server killed) is removed on
+//! the way.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use tracing::{info, warn};
 
 /// The prefix of the sockets PDO's tmux servers listen on.
 const SOCKET_PREFIX: &str = "pdo-";
+
+/// How old a socket no server listens on is before it is removed: a server
+/// that just bound its socket listens a moment later.
+const DEAD_SOCKET_AGE: Duration = Duration::from_secs(2);
+
+/// Remove `socket` when no server listens on it (a connection refused) and
+/// it was bound at least `older_than` ago: whether it was removed.
+fn remove_dead_socket(socket: &Path, older_than: Duration) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    // A file that is no socket refuses a connection too: not ours to judge.
+    let old = std::fs::symlink_metadata(socket)
+        .ok()
+        .filter(|meta| meta.file_type().is_socket())
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|at| at.elapsed().ok())
+        .is_some_and(|age| age >= older_than);
+    let dead = matches!(
+        std::os::unix::net::UnixStream::connect(socket),
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused
+    );
+    old && dead && std::fs::remove_file(socket).is_ok()
+}
 
 /// Where tmux keeps the sockets of the user `uid`: `$TMUX_TMPDIR` (else
 /// `/tmp`), then `tmux-<uid>`.
@@ -85,10 +110,14 @@ fn stop_inherited_sessions_without(root: &Path, dropped: &[&str]) -> Option<u32>
             .output();
         let Ok(listed) = listed else { continue };
         if !listed.status.success() {
-            // No server behind the socket: nothing left there. Any other
-            // failure leaves its sessions unread: no proof.
+            // No server behind the socket: nothing left there but the file,
+            // removed. Any other failure leaves its sessions unread: no proof.
             let error = String::from_utf8_lossy(&listed.stderr);
-            if !no_server(&error) {
+            if no_server(&error) {
+                if remove_dead_socket(&entry.path(), DEAD_SOCKET_AGE) {
+                    info!("removed the socket {socket}, no server listens on it");
+                }
+            } else {
                 warn!("the sessions of the socket {socket} could not be listed ({}): no proof of the previous Runner process' loss", error.trim());
                 failed = true;
             }
@@ -168,6 +197,26 @@ mod tests {
         assert!(!no_server(
             "need UTF-8 locale (LC_CTYPE) but have ANSI_X3.4-1968"
         ));
+    }
+
+    #[test]
+    fn only_a_socket_no_server_listens_on_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (dead, live) = (dir.path().join("pdo-dead"), dir.path().join("pdo-live"));
+        drop(std::os::unix::net::UnixListener::bind(&dead).unwrap());
+        let _listening = std::os::unix::net::UnixListener::bind(&live).unwrap();
+        let file = dir.path().join("pdo-file");
+        std::fs::write(&file, "").unwrap();
+
+        // Just bound: perhaps a server about to listen.
+        assert!(!remove_dead_socket(&dead, Duration::from_secs(60)));
+        assert!(dead.exists());
+        assert!(remove_dead_socket(&dead, Duration::ZERO));
+        assert!(!dead.exists());
+        assert!(!remove_dead_socket(&live, Duration::ZERO));
+        assert!(!remove_dead_socket(&file, Duration::ZERO));
+        assert!(live.exists() && file.exists());
+        assert!(!remove_dead_socket(&dead, Duration::ZERO), "gone already");
     }
 
     #[test]

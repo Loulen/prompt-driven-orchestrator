@@ -14,6 +14,15 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- A `pdo runner` that stops the sessions a previous process left also removes the tmux sockets
+  no server listens on any more, instead of leaving them in the user's tmux folder.
+- The core's tests no longer leave daemons, Runners or tmux sockets running: the update tests
+  stop the daemon an update relaunched before removing its folder, and the test Runners run in a
+  process group of their own, stopped on a panic too, or at the next test when a test was
+  killed outright.
+
 ## 2.129.0
 
 - On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its

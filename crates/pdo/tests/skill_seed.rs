@@ -39,9 +39,10 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
     assert_eq!(folders[0]["id"], "skf-pdo");
     assert_eq!(folders[0]["name"], "PDO");
 
-    // #588 / ADR-0069: two seeded skills, one per node toggle, both locked.
+    // #588 / ADR-0069: one seeded skill per node toggle, `pdo-components`
+    // and `pipeline-doctor` (CORE-534), all locked.
     let skills = bank["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 3, "{bank}");
+    assert_eq!(skills.len(), 4, "{bank}");
     let orchestrate = skills
         .iter()
         .find(|s| s["id"] == SEEDED_ID)
@@ -96,6 +97,22 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
         .join(SEEDED_ID)
         .join("SKILL.md");
     assert!(on_disk.is_file(), "{on_disk:?}");
+
+    // CORE-534: `pipeline-doctor`, locked in « PDO », lands with its references.
+    let doctor = skills
+        .iter()
+        .find(|s| s["id"] == "pipeline-doctor")
+        .expect("pipeline-doctor");
+    assert_eq!(doctor["folder_id"], "skf-pdo");
+    assert_eq!(doctor["locked"], true);
+    let doctor_dir = daemon.repo_root().join(".pdo/skills/pipeline-doctor");
+    assert!(doctor_dir.join("SKILL.md").is_file());
+    for reference in ["editing-the-draft.md", "pipeline-yaml.md"] {
+        assert!(
+            doctor_dir.join("references").join(reference).is_file(),
+            "{reference}"
+        );
+    }
 }
 
 #[tokio::test]

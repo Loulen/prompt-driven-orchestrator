@@ -14,6 +14,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- PDO seeds a new managed skill, `pipeline-doctor`: best practices for designing a pipeline (start
+  from the human, size, layout on the canvas, node prompts, declared outputs), with references on
+  the pipeline YAML and on editing the shared draft. Like every skill PDO manages, it is locked in
+  the bank and delivered to the support agent. Seeded skills can now carry reference files.
+
 ## 2.129.0
 
 - On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its

@@ -115,39 +115,4 @@ impl Skills {
             }
         }
     }
-
-    /// Whether the folder of `id` holds exactly `skill_md` and `files`.
-    fn holds(&self, id: &str, skill_md: &str, files: &[(String, &[u8])]) -> bool {
-        if self.content.read_skill_md(id).ok().as_deref() != Some(skill_md) {
-            return false;
-        }
-        let on_disk = match self.content.list_files(id) {
-            Ok(on_disk) => on_disk,
-            Err(_) => return false,
-        };
-        on_disk.len() == files.len()
-            && on_disk.iter().zip(files).all(|(file, (rel, content))| {
-                file.path == *rel
-                    && self.content.read_file(id, rel).ok().flatten().as_deref() == Some(*content)
-            })
-    }
-
-    fn write_seed(
-        &self,
-        id: &str,
-        skill_md: &str,
-        files: &[(String, &[u8])],
-    ) -> Result<(), SkillError> {
-        let failed = |error: SkillError| {
-            SkillError::Storage(format!(
-                "failed to write {}: {error}",
-                self.content.dir(id).display()
-            ))
-        };
-        self.content.write_skill_md(id, skill_md).map_err(failed)?;
-        for (rel, content) in files {
-            self.content.write_file(id, rel, content).map_err(failed)?;
-        }
-        Ok(())
-    }
 }

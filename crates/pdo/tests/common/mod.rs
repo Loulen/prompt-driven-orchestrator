@@ -8,7 +8,7 @@
 pub mod flow;
 
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use anyhow::Result;
@@ -27,6 +27,7 @@ pub struct TestDaemon {
 impl TestDaemon {
     pub async fn spawn_at(repo_root: &Path) -> Result<Self> {
         std::fs::create_dir_all(repo_root)?;
+        let tempdir = tempfile::tempdir()?;
         scrub_host_env();
         let handle = serve_with_config(
             SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -38,7 +39,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                sandbox_home_override: Some(hermetic_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -63,7 +64,7 @@ impl TestDaemon {
         .await?;
         Ok(Self {
             addr: handle.addr,
-            tempdir: tempfile::tempdir()?,
+            tempdir,
             handle: Some(handle),
         })
     }
@@ -140,7 +141,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                sandbox_home_override: Some(hermetic_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -191,6 +192,7 @@ impl TestDaemon {
         let mut config = DaemonConfig {
             tmux_cmd_override: Some("exec sleep 600".to_string()),
             router_layer: Some(pdo::composed_router_layer(None)),
+            sandbox_home_override: Some(hermetic_home(tempdir.path())),
             ..DaemonConfig::default()
         };
         configure(tempdir.path(), &mut config);
@@ -564,7 +566,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                sandbox_home_override: Some(hermetic_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -809,7 +811,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                sandbox_home_override: Some(hermetic_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -1240,6 +1242,13 @@ impl Drop for TestDaemon {
 /// A suite run from a node session inherits that instance's settings through
 /// the environment; the daemon under test must start from none of them. No
 /// test sets these variables (nextest runs one process per test).
+/// The home a test daemon reads instead of the real `$HOME`: under its
+/// tempdir, so what the host machine installed (its extensions in
+/// `~/.pdo/extension-bin`, its price table, its settings) never boots in a test.
+fn hermetic_home(tempdir: &Path) -> PathBuf {
+    tempdir.join("home")
+}
+
 fn scrub_host_env() {
     std::env::remove_var(pdo_kernel::public_url::PUBLIC_URL_ENV);
 }

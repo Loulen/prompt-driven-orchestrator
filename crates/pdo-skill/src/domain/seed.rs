@@ -1,13 +1,15 @@
 //! The seeded skills (#722, spec #719, ADR-0064; #588, ADR-0069). One per node
 //! toggle: `orchestrator` seeds `pdo-orchestrate`, `interactive` seeds
-//! `pdo-interactive`. They land at every daemon start, into one « PDO »
-//! folder, and are locked against every bank write.
+//! `pdo-interactive`; plus `pdo-components` (every agent node) and
+//! `pipeline-doctor` (the support agent, CORE-534). They land at every daemon
+//! start, into one « PDO » folder, and are locked against every bank write.
 
 use super::error::SkillError;
 
 pub const SEEDED_SKILL_ID: &str = "pdo-orchestrate";
 pub const INTERACTIVE_SKILL_ID: &str = "pdo-interactive";
 pub const COMPONENTS_SKILL_ID: &str = "pdo-components";
+pub const PIPELINE_DOCTOR_SKILL_ID: &str = "pipeline-doctor";
 pub const SEEDED_FOLDER_ID: &str = "skf-pdo";
 pub const SEEDED_FOLDER_NAME: &str = "PDO";
 
@@ -44,30 +46,58 @@ pub const INTERACTIVE_SKILL_MD: &str = include_str!("seed/pdo-interactive.md");
 /// Form).
 pub const COMPONENTS_SKILL_MD: &str = include_str!("seed/pdo-components.md");
 
+/// The seeded `pipeline-doctor` `SKILL.md` (CORE-534, spec « Pipeline Doctor »):
+/// best practices for designing a pipeline. No node toggle selects it: a
+/// skill PDO manages, it reaches the support agent with the others.
+pub const PIPELINE_DOCTOR_SKILL_MD: &str = include_str!("seed/pipeline-doctor/SKILL.md");
+
+/// The reference files of `pipeline-doctor`: the pipeline YAML and how to edit
+/// the shared draft, read on demand.
+pub const PIPELINE_DOCTOR_FILES: &[(&str, &str)] = &[
+    (
+        "references/editing-the-draft.md",
+        include_str!("seed/pipeline-doctor/references/editing-the-draft.md"),
+    ),
+    (
+        "references/pipeline-yaml.md",
+        include_str!("seed/pipeline-doctor/references/pipeline-yaml.md"),
+    ),
+];
+
 /// The seeded skills every agent node receives without selecting them: the
 /// node's base preamble stays untouched, the skill is found by its description.
 pub const ALWAYS_DELIVERED: &[&str] = &[COMPONENTS_SKILL_ID];
 
-/// One skill PDO seeds at startup: its bank id (also its name) and the built-in
-/// `SKILL.md`. The seed carries a **list** (ADR-0069 §2): adding a toggle skill
-/// is one more entry here, nothing else.
+/// One skill PDO seeds at startup: its bank id (also its name), the built-in
+/// `SKILL.md` and its other files (relative path, content). The seed carries a
+/// **list** (ADR-0069 §2): adding a toggle skill is one more entry here,
+/// nothing else.
 pub struct SeededSkill {
     pub id: &'static str,
     pub content: &'static str,
+    pub files: &'static [(&'static str, &'static str)],
 }
 
 pub const SEEDED_SKILLS: &[SeededSkill] = &[
     SeededSkill {
         id: SEEDED_SKILL_ID,
         content: SEEDED_SKILL_MD,
+        files: &[],
     },
     SeededSkill {
         id: INTERACTIVE_SKILL_ID,
         content: INTERACTIVE_SKILL_MD,
+        files: &[],
     },
     SeededSkill {
         id: COMPONENTS_SKILL_ID,
         content: COMPONENTS_SKILL_MD,
+        files: &[],
+    },
+    SeededSkill {
+        id: PIPELINE_DOCTOR_SKILL_ID,
+        content: PIPELINE_DOCTOR_SKILL_MD,
+        files: PIPELINE_DOCTOR_FILES,
     },
 ];
 
@@ -190,8 +220,65 @@ mod tests {
     }
 
     #[test]
+    fn pipeline_doctor_carries_the_spec_text_and_a_tracing_mode_never_a_gate() {
+        let md = PIPELINE_DOCTOR_SKILL_MD;
+        assert!(md.contains("skill_version: 1"));
+        assert!(md.contains("## 0. Start from the human"));
+        assert!(md.contains("**At most 10 nodes, ideally fewer than 5**"));
+        assert!(md.contains("208 × 65 px"));
+        assert!(md.contains("`mode` is layout only, it never gates the run"));
+        for (path, _) in PIPELINE_DOCTOR_FILES {
+            assert!(md.contains(path), "SKILL.md points to {path}");
+            assert!(crate::domain::file_path::reference_file(path, false).is_ok());
+        }
+        let yaml = PIPELINE_DOCTOR_FILES
+            .iter()
+            .find(|(path, _)| *path == "references/pipeline-yaml.md")
+            .unwrap()
+            .1;
+        // The YAML knowledge: nodes, multi-port edges, conditions, `else`,
+        // bounded loops with their exhaustion exit, convergence.
+        for needle in [
+            "isolated_worktree:",
+            "ports: [spec, mockup]",
+            "`<port>.<field>`",
+            "else: true",
+            "max_iter:",
+            "iter: { gte: 3 }",
+            "## Convergence",
+        ] {
+            assert!(yaml.contains(needle), "{needle}");
+        }
+        // The operators the runtime evaluates (`neq`, not `ne`).
+        assert!(yaml.contains("`neq`") && !yaml.contains("`ne`"));
+        // `mode: manual` is a tracing mode, never a gate.
+        assert!(yaml.contains("**routing mode**"));
+        for (path, text) in PIPELINE_DOCTOR_FILES {
+            let gate = text
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| matches!(word.to_lowercase().as_str(), "gate" | "gates" | "gated"));
+            assert!(!gate, "{path} mentions a gate");
+            // The old assistant's endpoints stay out: editing goes through the CLI.
+            assert!(!text.contains("/sessions/libassist"), "{path}");
+            assert!(!text.contains("curl"), "{path}");
+        }
+        // The frontmatter types the pipeline knows (`list`, never `number`).
+        for text in [md, yaml] {
+            assert!(text.contains("`list`") || text.contains("| list"));
+            assert!(!text.contains("`number`") && !text.contains("| number"));
+        }
+        // The core names no extension (the spec's examples were made neutral).
+        assert!(!md.contains("`pm`") && !md.contains("Tâche"));
+        let editing = PIPELINE_DOCTOR_FILES[0].1;
+        assert!(editing.contains("pdo pipeline draft show"));
+        assert!(editing.contains("pdo pipeline draft save"));
+        assert!(editing.contains("You never save a version"));
+    }
+
+    #[test]
     fn only_the_seeded_skills_are_locked() {
         assert!(is_seeded(SEEDED_SKILL_ID) && is_seeded(INTERACTIVE_SKILL_ID));
+        assert!(is_seeded(PIPELINE_DOCTOR_SKILL_ID));
         assert!(!is_seeded("tdd"));
         assert!(matches!(
             refuse_locked(INTERACTIVE_SKILL_ID),

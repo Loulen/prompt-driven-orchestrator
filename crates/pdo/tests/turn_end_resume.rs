@@ -6,6 +6,8 @@
 //!   transcript shows a new turn at work (woken by a `<task-notification>`) is
 //!   `running` again after one sweep, its Run too, through a `node_resumed` of
 //!   source `agent_resumed`;
+//! - so does a transcript that shows, after the wait, background work still
+//!   open (CORE-532: the turn end was read in a copy a beat late);
 //! - a turn still ended lifts nothing;
 //! - a wait the agent declared (`pdo wait-user`) keeps its question, whatever
 //!   the agent does next.
@@ -95,6 +97,39 @@ async fn the_turn_end_wait_lifts_when_the_agent_resumes_on_its_own() {
 
     // A second sweep finds no wait to lift: one lift, not one per tick.
     daemon.run_stale_detection_tick().await;
+    assert_eq!(resumed_sources(&daemon, &run_id).await, ["agent_resumed"]);
+}
+
+/// CORE-532: the turn end was read in a copy of the transcript a beat late (a
+/// Runner's mirror) that did not hold the background command launched just
+/// before it yet; the copy caught up, the next sweep lifts the wait.
+#[tokio::test]
+async fn background_work_seen_open_after_the_turn_end_lifts_its_wait() {
+    let Some((daemon, run_id)) = daemon_with_waiting_node().await else {
+        return;
+    };
+    plant_transcript(&daemon, &run_id, TURN_ENDED).await;
+    let (status, body) = turn_ended(&daemon, &run_id, NODE).await;
+    assert_eq!(status, 200, "{body}");
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(
+        run["nodes"][NODE]["awaiting"]["cause"], "turn_ended",
+        "{run}"
+    );
+
+    let launched =
+        include_str!("../../pdo-harness/tests/fixtures/background_work/bash_launched.jsonl");
+    plant_transcript(
+        &daemon,
+        &run_id,
+        &format!("{TURN_ENDED}\n{launched}{TURN_ENDED}"),
+    )
+    .await;
+    daemon.run_stale_detection_tick().await;
+
+    let run = get_json(&daemon, &format!("/runs/{run_id}")).await;
+    assert_eq!(run["nodes"][NODE]["status"], "running", "{run}");
+    assert_eq!(run["status"], "running", "{run}");
     assert_eq!(resumed_sources(&daemon, &run_id).await, ["agent_resumed"]);
 }
 

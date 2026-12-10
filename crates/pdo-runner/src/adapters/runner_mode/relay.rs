@@ -106,6 +106,19 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
 
     let completion = completion_of(&call.method, &call.path);
     let iter = iteration_of(&call.body);
+    // A turn end (its wait, its auto-completion) is read by the daemon in its
+    // mirror: what the transcript gained goes before the call (CORE-532).
+    if let Some((run_id, node_id)) = completion
+        .clone()
+        .or_else(|| turn_end_of(&call.method, &call.path))
+    {
+        let side = side.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            side.transcripts
+                .flush(&side.home, (&run_id, &node_id), &|m| side.send(m))
+        })
+        .await;
+    }
     // The sessions a completion untracked: tracked again if it is refused.
     let mut untracked: Vec<(String, crate::domain::contract::AttemptKey)> = Vec::new();
     let wait = match &completion {
@@ -224,6 +237,23 @@ fn completion_of(method: &str, path: &str) -> Option<(String, String)> {
     Some((run.to_string(), node.to_string()))
 }
 
+/// The Run and node of an agent's turn-end call (`POST
+/// /runs/{run}/nodes/{node}/wait-user/turn-ended`, its harness's hook).
+fn turn_end_of(method: &str, path: &str) -> Option<(String, String)> {
+    if method != "POST" {
+        return None;
+    }
+    let path = path.split('?').next()?;
+    let rest = path.strip_prefix("/runs/")?;
+    let mut parts = rest.split('/');
+    let run = parts.next()?;
+    (parts.next()? == "nodes").then_some(())?;
+    let node = parts.next()?;
+    (parts.next()? == "wait-user" && parts.next()? == "turn-ended" && parts.next().is_none())
+        .then_some(())?;
+    Some((run.to_string(), node.to_string()))
+}
+
 /// The iteration a completion names (`pdo complete` sends `PDO_NODE_ITER`):
 /// `None` for a body that names none.
 fn iteration_of(body: &[u8]) -> Option<i64> {
@@ -281,6 +311,24 @@ mod tests {
         assert_eq!(completion_of("GET", "/runs/r/nodes/n/done"), None);
         assert_eq!(completion_of("POST", "/runs/r/nodes/n/fail"), None);
         assert_eq!(completion_of("POST", "/runs/r/nodes/n/done/x"), None);
+    }
+
+    #[test]
+    fn only_a_post_of_wait_user_turn_ended_is_a_turn_end() {
+        assert_eq!(
+            turn_end_of("POST", "/runs/r-1/nodes/n/wait-user/turn-ended?x=1"),
+            Some(("r-1".into(), "n".into()))
+        );
+        assert_eq!(
+            turn_end_of("GET", "/runs/r/nodes/n/wait-user/turn-ended"),
+            None
+        );
+        assert_eq!(turn_end_of("POST", "/runs/r/nodes/n/wait-user"), None);
+        assert_eq!(turn_end_of("POST", "/runs/r/nodes/n/wait-user/lift"), None);
+        assert_eq!(
+            turn_end_of("POST", "/runs/r/nodes/n/wait-user/turn-ended/x"),
+            None
+        );
     }
 
     #[test]

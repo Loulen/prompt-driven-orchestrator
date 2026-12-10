@@ -17,7 +17,7 @@ pub mod resume;
 
 pub use queue::{resume_ranks, resumes_in_order};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -34,9 +34,12 @@ use crate::application::node::launch::{
 use crate::domain::event::{Event, EventKind};
 use crate::domain::recovery::Conversation;
 use crate::domain::set_aside::{
-    check_with, live_nodes, no_conversation, AsideNode, Asking, LiveNode,
+    check_with, live_nodes, no_conversation, AsideNode, Asking, LiveNode, SessionFacts,
 };
-use crate::domain::{projection, state::RunState};
+use crate::domain::{
+    projection,
+    state::{NodeStatus, RunState},
+};
 use crate::Runs;
 
 /// How often a Mise de côté with a delay looks whether the nodes at work
@@ -91,7 +94,7 @@ impl Runs {
         };
         let (events, run_state, nodes) = loop {
             let (events, run_state) = self.projected_for_set_aside(run_id).await?;
-            let live = self.live_nodes_of(&events, &run_state);
+            let live = self.live_nodes_of(&events, &run_state).await;
             match check_with(
                 &run_state,
                 self.runners().runner_of(run_id).is_some(),
@@ -108,7 +111,7 @@ impl Runs {
                     Some(_) => {
                         return Err(SetAsideRefusal::new(
                             SET_ASIDE_TURN_NOT_ENDED,
-                            format!("{}, and did not end its turn in time", refusal.reason),
+                            format!("{}, still at the end of the delay", refusal.reason),
                         ))
                     }
                     None => return Err(refusal),
@@ -155,10 +158,15 @@ impl Runs {
         let still = check_with(
             &fresh,
             self.runners().runner_of(run_id).is_some(),
-            &self.live_nodes_of(&fresh_events, &fresh),
+            &self.live_nodes_of(&fresh_events, &fresh).await,
             asking(cut),
         )?;
-        if still != nodes {
+        // Compared by node: a background work that ended meanwhile changes
+        // whether a Drain cuts its node, not which nodes are set aside.
+        let ids = |nodes: &[AsideNode]| -> Vec<(String, i64)> {
+            nodes.iter().map(|n| (n.node_id.clone(), n.iter)).collect()
+        };
+        if ids(&still) != ids(&nodes) {
             return Err(SetAsideRefusal::new(
                 SET_ASIDE_NODE_WORKING,
                 "a node was answered while the Run was being set aside",
@@ -236,18 +244,64 @@ impl Runs {
 
     /// The nodes of `run_state` that hold a session, and whether each one
     /// resumes: not a `script`, its frozen harness resumes by identity, its
-    /// session has one.
-    fn live_nodes_of(&self, events: &[Event], run_state: &RunState) -> Vec<LiveNode> {
+    /// session has one; and whether a waiting one's agent still has
+    /// background work open (CORE-532), read in its transcript off the
+    /// runtime's workers.
+    async fn live_nodes_of(
+        self: &Arc<Self>,
+        events: &[Event],
+        run_state: &RunState,
+    ) -> Vec<LiveNode> {
+        let open = self.background_work_open_of(events, run_state).await;
         let descriptors = pdo_harness::adapters::descriptor_file::load(&self.runner().host_home());
-        live_nodes(run_state, |node_id, iter| {
+        live_nodes(run_state, |node_id, iter, _| {
             let script = find_node_type(run_state, node_id) == Some("script");
             let resumes = find_launch_session_id(events, node_id, iter).is_some()
                 && match find_launch_harness(events, node_id, iter) {
                     Some(name) => descriptors.resolve(&name).is_some_and(|d| d.can_resume()),
                     None => true,
                 };
-            (script, resumes)
+            SessionFacts {
+                script,
+                resumes,
+                background_open: open.contains(&(node_id.to_string(), iter)),
+            }
         })
+    }
+
+    /// The waiting nodes of `run_state` whose agent still has background work
+    /// open. A node at work is refused anyway: only a waiting one is read.
+    async fn background_work_open_of(
+        self: &Arc<Self>,
+        events: &[Event],
+        run_state: &RunState,
+    ) -> HashSet<(String, i64)> {
+        let waiting: Vec<(String, i64)> = run_state
+            .nodes
+            .values()
+            .filter(|node| node.status == NodeStatus::AwaitingUser)
+            .map(|node| (node.node_id.clone(), node.iter))
+            .collect();
+        if waiting.is_empty() {
+            return HashSet::new();
+        }
+        let (runs, events, run_state) = (self.clone(), events.to_vec(), run_state.clone());
+        tokio::task::spawn_blocking(move || {
+            let run_id = run_state.run_id.clone();
+            match crate::application::node::transcript::RunTranscripts::of(&runs, events, run_state)
+            {
+                Ok(transcripts) => waiting
+                    .into_iter()
+                    .filter(|(node_id, iter)| transcripts.background_work_open(node_id, *iter))
+                    .collect(),
+                Err(e) => {
+                    warn!("run {run_id}: its transcripts are not read: {e}");
+                    HashSet::new()
+                }
+            }
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Stop the sessions of the Run set aside: each node's (its last screen

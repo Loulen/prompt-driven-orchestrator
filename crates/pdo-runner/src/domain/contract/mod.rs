@@ -22,7 +22,7 @@ pub use event::{
     SessionGauge,
 };
 pub use transcript_relay::{
-    Cursor, FileIdentity, MirrorVerdict, TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
+    Chunk, Cursor, FileIdentity, MirrorVerdict, TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
 };
 pub use wire::{
     AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, PushedResumePoint,

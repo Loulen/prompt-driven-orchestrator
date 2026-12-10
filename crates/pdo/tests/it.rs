@@ -184,6 +184,10 @@ mod provided_runner_resume_point;
 // never committed (CORE-507, ADR-0062).
 #[path = "provided_runner_set_aside.rs"]
 mod provided_runner_set_aside;
+// The background work of an agent on a provided Runner: read at its turn end,
+// it holds the wait and the Mise de côté back (CORE-532).
+#[path = "provided_runner_background_work.rs"]
+mod provided_runner_background_work;
 #[path = "provided_runner_skills.rs"]
 mod provided_runner_skills;
 // The Drain of a provided Runner, the sessions a previous process left, and

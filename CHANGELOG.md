@@ -26,6 +26,17 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   runner` with the daemon: an older one is never told and keeps what it kept. A `pdo runner` that
   stops ends every session and process left in its workspaces. The `Tmux` port gains
   `pane_pids` and `server_pid` (default: none).
+- On a provided Runner, a node whose agent ended its turn on a background task still running (a
+  command, a monitor, a background subagent) no longer shows "Awaiting you": the Runner relays
+  the transcript before the turn end, so the daemon sees that work open. A wait declared anyway
+  on a late transcript lifts at the next sweep once the transcript shows the work open. Update
+  `pdo runner` with the daemon: with an older one, the wait waits for that sweep, and a set-aside
+  asked in the meantime may not see the work yet.
+- A Run whose waiting node still has background work open is no longer set aside (`POST
+  /runs/{id}/set-aside`, `Host::set_aside_run`): the refusal is `node_working`, its reason says
+  "background work still open". A delay waits for that work like for a node at work, then
+  refuses with `turn_not_ended` (its reason now ends "still at the end of the delay"). Its
+  session and its work are left running. At a Drain's deadline, such a node is cut.
 
 ## 2.129.0
 

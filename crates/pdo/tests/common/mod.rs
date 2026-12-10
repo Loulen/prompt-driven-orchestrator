@@ -28,6 +28,7 @@ impl TestDaemon {
     pub async fn spawn_at(repo_root: &Path) -> Result<Self> {
         std::fs::create_dir_all(repo_root)?;
         scrub_host_env();
+        let tempdir = tempfile::tempdir()?;
         let handle = serve_with_config(
             SocketAddr::from(([127, 0, 0, 1], 0)),
             repo_root.to_path_buf(),
@@ -38,7 +39,9 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                // Its home is its own: the extensions installed on the
+                // real `$HOME` (`~/.pdo/extension-bin`) never start here.
+                sandbox_home_override: Some(tempdir.path().join("home")),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -63,7 +66,7 @@ impl TestDaemon {
         .await?;
         Ok(Self {
             addr: handle.addr,
-            tempdir: tempfile::tempdir()?,
+            tempdir,
             handle: Some(handle),
         })
     }
@@ -140,7 +143,9 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                // Its home is its own: the extensions installed on the
+                // real `$HOME` (`~/.pdo/extension-bin`) never start here.
+                sandbox_home_override: Some(tempdir.path().join("home")),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -564,7 +569,9 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                // Its home is its own: the extensions installed on the
+                // real `$HOME` (`~/.pdo/extension-bin`) never start here.
+                sandbox_home_override: Some(tempdir.path().join("home")),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -809,7 +816,9 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                // Its home is its own: the extensions installed on the
+                // real `$HOME` (`~/.pdo/extension-bin`) never start here.
+                sandbox_home_override: Some(tempdir.path().join("home")),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,

@@ -11,25 +11,25 @@ use crate::adapters::files;
 use crate::application::Runner;
 use crate::domain::contract::{AttemptKey, FileBlob, ResumeCommand, RunnerRequest};
 
-const RUN: &str = "20261209-000001-abc0503";
-const A_OUT: &str = "A/iter-1/out/output.md";
+pub(super) const RUN: &str = "20261209-000001-abc0503";
+pub(super) const A_OUT: &str = "A/iter-1/out/output.md";
 
-fn worktree(w: &World) -> PathBuf {
+pub(super) fn worktree(w: &World) -> PathBuf {
     w.repo.path().join(".pdo/runs").join(RUN).join("worktree")
 }
 
-fn artifacts(w: &World) -> PathBuf {
+pub(super) fn artifacts(w: &World) -> PathBuf {
     worktree(w).join(".pdo/artifacts")
 }
 
-fn put(path: &Path, text: &str) {
+pub(super) fn put(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }
 
 /// The copy of the Run's artifacts on the fake Runner, rooted like the
 /// daemon's repository.
-fn on_runner(runner: &Path, rel: &str) -> PathBuf {
+pub(super) fn on_runner(runner: &Path, rel: &str) -> PathBuf {
     runner
         .join(".pdo/runs")
         .join(RUN)
@@ -39,7 +39,7 @@ fn on_runner(runner: &Path, rel: &str) -> PathBuf {
 
 /// Apply every `Seed` the fake Runner received since `from`, as the Runner
 /// side does (`runner_mode/handle.rs`). Returns how many there were.
-fn apply_seeds(w: &World, runner: &Path, from: usize) -> usize {
+pub(super) fn apply_seeds(w: &World, runner: &Path, from: usize) -> usize {
     let seeds: Vec<Vec<FileBlob>> = w.end.requests.lock().unwrap()[from..]
         .iter()
         .filter_map(|r| match r {
@@ -53,7 +53,7 @@ fn apply_seeds(w: &World, runner: &Path, from: usize) -> usize {
     seeds.len()
 }
 
-async fn launch(w: &World) -> anyhow::Result<()> {
+pub(super) async fn launch(w: &World) -> anyhow::Result<()> {
     let registry = w.registry.clone();
     let cmd = command(RUN, worktree(w), String::new());
     tokio::task::spawn_blocking(move || registry.launch_node(&cmd).map(|_| ()))
@@ -62,7 +62,7 @@ async fn launch(w: &World) -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("{e:?}"))
 }
 
-fn read(path: &Path) -> String {
+pub(super) fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap()
 }
 
@@ -175,6 +175,7 @@ async fn a_resume_and_an_infra_session_also_ship_a_pending_injection() {
         sandbox: None,
         turn_end_hook: false,
         session_env: vec![],
+        message: None,
     };
     tokio::task::spawn_blocking(move || registry.resume_node(&resume))
         .await

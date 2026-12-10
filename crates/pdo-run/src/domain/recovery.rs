@@ -57,9 +57,14 @@ pub enum Conversation {
     Missing,
     /// PDO reads no transcript for this harness: it cannot tell.
     Unknown,
-    /// The session ran on a Runner its provider declared lost (CORE-388): the
-    /// conversation stayed on that machine, nothing here can resume it.
+    /// The session ran on a Runner its provider declared lost (CORE-388), and
+    /// the daemon's mirror holds no conversation to send its new Runner (or
+    /// the Run went back to the embedded Runner): nothing can resume it.
     OnLostRunner,
+    /// The session ran on a Runner declared lost, and the daemon's mirror
+    /// held its conversation: it was sent to the provided Runner the Run
+    /// moved to, which resumes it there (ADR-0133).
+    SentFromMirror,
     /// The session ran on a provided Runner still assigned that could not say
     /// where its conversation is (unreachable, or a build that does not know
     /// the question): a re-attach there would fail too.
@@ -83,6 +88,61 @@ pub const CONVERSATION_UNTOLD_BY_RUNNER: &str =
     "the Runner the node ran on could not say where its conversation is: the node starts fresh \
      with its partial artifacts";
 
+/// What the files of a node resumed on another Runner were restored from
+/// (ADR-0133).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoredFrom<'a> {
+    /// Its Point de reprise, this commit.
+    ResumePoint(&'a str),
+    /// The last commit pushed on the Run's branch: no Point de reprise was
+    /// newer.
+    LastPush,
+    /// Whatever an earlier relaunch of the Run restored, for another node:
+    /// the newest Point de reprise of its worktree, or its last push.
+    EarlierRelaunch,
+}
+
+/// What a node resumed on another Runner after the loss of its own reads
+/// first (ADR-0133): its machine was lost, its files tracked by git after its
+/// Point de reprise are gone, its outputs are back as its Runner last relayed
+/// them (CORE-505), its last command may have been cut.
+pub fn resumed_after_lost_runner(runner: &str, restored: RestoredFrom) -> String {
+    let restored = match restored {
+        RestoredFrom::ResumePoint(commit) => format!(
+            "Your files tracked by git were restored as they stood at your last turn end (Point \
+             de reprise {}): whatever you did to them after it no longer exists.",
+            short(commit)
+        ),
+        RestoredFrom::LastPush => "Your files tracked by git were restored from the last commit \
+                                   pushed on the Run's branch: whatever was not pushed no longer \
+                                   exists."
+            .to_string(),
+        RestoredFrom::EarlierRelaunch => "Your files tracked by git were restored when the Run \
+                                          moved to this Runner, from its last turn end that was kept: \
+                                          whatever you did after your last turn end may no \
+                                          longer exist."
+            .to_string(),
+    };
+    format!(
+        "The machine this session ran on (Runner `{runner}`) was lost, and the session resumes \
+         on another Runner, in a new clone of the Run. Your conversation is intact. {restored} \
+         {OUTPUTS_AS_LAST_RELAYED} Your last command may have been cut before it finished. Check the working directory, \
+         then carry on where you were."
+    )
+}
+
+/// What a node resumed elsewhere is told of its outputs, whatever its files
+/// were restored from: the daemon's mirror held them as the lost Runner last
+/// relayed them (CORE-505).
+pub const OUTPUTS_AS_LAST_RELAYED: &str =
+    "Your outputs (every output folder of your iteration, under `.pdo/artifacts/`) were restored \
+     as last relayed by your Runner (a few seconds before it was lost): check them before \
+     rewriting them.";
+
+fn short(commit: &str) -> &str {
+    commit.get(..12).unwrap_or(commit)
+}
+
 /// Pick the recovery mechanism for a node whose frozen harness `can_resume` (or
 /// not) — ADR-0049 §3. The fallback is **automatic** — it is not a second human
 /// decision — which is why it lives here and not in a UI.
@@ -90,7 +150,12 @@ pub const CONVERSATION_UNTOLD_BY_RUNNER: &str =
 /// A harness that can resume is only re-attached when there is something to
 /// resume: a conversation PDO knows is missing falls back to the restart too.
 pub fn choose_recovery(harness_can_resume: bool, conversation: Conversation) -> RecoveryMechanism {
-    if harness_can_resume && matches!(conversation, Conversation::OnDisk | Conversation::Unknown) {
+    if harness_can_resume
+        && matches!(
+            conversation,
+            Conversation::OnDisk | Conversation::Unknown | Conversation::SentFromMirror
+        )
+    {
         RecoveryMechanism::Reattach
     } else {
         RecoveryMechanism::RestartWithArtifacts
@@ -125,6 +190,51 @@ mod tests {
             choose_recovery(true, Conversation::Unknown),
             RecoveryMechanism::Reattach
         );
+    }
+
+    #[test]
+    fn a_node_whose_conversation_was_sent_from_the_mirror_resumes_it() {
+        assert_eq!(
+            choose_recovery(true, Conversation::SentFromMirror),
+            RecoveryMechanism::Reattach
+        );
+        assert_eq!(fallback_reason(true, Conversation::SentFromMirror), None);
+        assert_eq!(
+            choose_recovery(false, Conversation::SentFromMirror),
+            RecoveryMechanism::RestartWithArtifacts
+        );
+    }
+
+    #[test]
+    fn a_node_resumed_elsewhere_is_told_its_machine_and_its_late_work_are_gone() {
+        let restored =
+            resumed_after_lost_runner("A", RestoredFrom::ResumePoint("0123456789abcdef0123"));
+        assert!(restored.contains("Runner `A`) was lost"), "{restored}");
+        assert!(
+            restored.contains("Point de reprise 0123456789ab)"),
+            "{restored}"
+        );
+        assert!(restored.contains("no longer exists"), "{restored}");
+        assert!(
+            restored.contains("last command may have been cut"),
+            "{restored}"
+        );
+        assert!(
+            restored.contains("files tracked by git were restored"),
+            "{restored}"
+        );
+        let pushed = resumed_after_lost_runner("A", RestoredFrom::LastPush);
+        assert!(pushed.contains("last commit pushed"), "{pushed}");
+        let earlier = resumed_after_lost_runner("A", RestoredFrom::EarlierRelaunch);
+        assert!(earlier.contains("when the Run moved"), "{earlier}");
+        for message in [&restored, &pushed, &earlier] {
+            assert!(message.contains(OUTPUTS_AS_LAST_RELAYED), "{message}");
+            assert!(message.contains("as last relayed"), "{message}");
+            assert!(
+                !message.contains("`out/`"),
+                "every output folder comes back, not only `out/`: {message}"
+            );
+        }
     }
 
     #[test]

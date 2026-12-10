@@ -10,6 +10,7 @@ mod regions;
 mod repo;
 mod run;
 mod sandbox_raw;
+mod set_aside;
 mod status;
 mod views;
 
@@ -21,4 +22,5 @@ pub use regions::*;
 pub use repo::*;
 pub use run::*;
 pub use sandbox_raw::*;
+pub use set_aside::*;
 pub use status::*;

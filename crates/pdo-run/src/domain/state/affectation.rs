@@ -57,6 +57,16 @@ pub struct RunAffectation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub preparation_failure: Option<Box<PreparationFailure>>,
+    /// A Run **mis de côté** (ADR-0133): its sessions stopped, its place
+    /// given back, until its Reprise is done. Absent for any other Run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub set_aside: Option<Box<super::SetAside>>,
+    /// Its last Reprise after it was set aside: where from, where to, how
+    /// long. Absent for a Run never resumed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_resume: Option<Box<super::LastResume>>,
 }
 
 /// Why the preparation of a Run on its Runner failed (CORE-442): the Runner,

@@ -220,7 +220,11 @@ pub fn resolve(
                     iter,
                     &output_port.name,
                 );
-                let mut files = vec![file_info_with_frontmatter(artifacts_dir, &path)];
+                let mut files = vec![output_file_or_its_note(
+                    artifacts_dir,
+                    &path,
+                    file_info_with_frontmatter,
+                )];
                 mark_inherited(artifacts_dir, &mut files, not_before, &tracked);
                 outputs.push(PortIO {
                     port: output_port.name.clone(),
@@ -239,7 +243,7 @@ pub fn resolve(
                     iter,
                     &output_port.name,
                 );
-                let mut files = vec![file_info(artifacts_dir, &path)];
+                let mut files = vec![output_file_or_its_note(artifacts_dir, &path, file_info)];
                 mark_inherited(artifacts_dir, &mut files, not_before, &tracked);
                 outputs.push(PortIO {
                     port: output_port.name.clone(),
@@ -378,6 +382,7 @@ mod tests {
             missing_outputs: Vec::new(),
             delivery: None,
             awaiting: None,
+            set_aside: false,
         };
         let mut s = RunState::new("run-1".into(), "test".into());
         s.nodes.insert(node_id.to_string(), node);
@@ -1629,5 +1634,52 @@ loops:
         let io = resolve(&pipeline, &artifacts, "capturer", 1, &state);
         assert_eq!(io.outputs[0].files.len(), 1);
         assert!(io.outputs[0].files[0].inherited);
+    }
+
+    /// CORE-504: an output that stayed on the provided Runner shows its note
+    /// in the port, which is present.
+    #[test]
+    fn an_output_kept_on_the_runner_shows_its_note_in_the_port() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = tmp.path().join("artifacts");
+        let dir = artifacts.join("implementer/iter-1/summary");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("output.md.not-shipped.md"), "stayed").unwrap();
+        let io = resolve(
+            &simple_pipeline(),
+            &artifacts,
+            "implementer",
+            1,
+            &empty_run_state(),
+        );
+        assert!(!io.outputs[0].missing);
+        assert_eq!(
+            io.outputs[0].files[0].path,
+            "implementer/iter-1/summary/output.md.not-shipped.md"
+        );
+        assert!(io.outputs[0].files[0].exists);
+
+        let shots = artifacts.join("capturer/iter-1/shots");
+        fs::create_dir_all(&shots).unwrap();
+        fs::write(shots.join("a.png"), b"png").unwrap();
+        fs::write(shots.join("b.gif.not-shipped.md"), "stayed").unwrap();
+        fs::write(shots.join("notes.txt"), "not an image").unwrap();
+        let mut pipeline = simple_pipeline();
+        pipeline.nodes[1].id = "capturer".into();
+        pipeline.nodes[1].outputs[0].name = "shots".into();
+        pipeline.nodes[1].outputs[0].port_type = PortType::ImageList;
+        let io = resolve(&pipeline, &artifacts, "capturer", 1, &empty_run_state());
+        let paths: Vec<&str> = io.outputs[0]
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                "capturer/iter-1/shots/a.png",
+                "capturer/iter-1/shots/b.gif.not-shipped.md"
+            ]
+        );
     }
 }

@@ -17,8 +17,10 @@ pub struct Affectation {
 pub enum Placed {
     /// On a Runner, provided or embedded.
     On(Affectation),
-    /// Nowhere yet: every Runner that could carry it is full or away.
-    Waits,
+    /// Nowhere yet: every Runner that could carry it is full or away. Why,
+    /// in a sentence, when the core knows better than "full": the Runner the
+    /// provider named drains (ADR-0133).
+    Waits(Option<String>),
     /// Nowhere: no Runner can carry it.
     Refused(AssignmentRefusal),
 }
@@ -36,7 +38,7 @@ impl Placed {
     pub fn runner(&self) -> Option<RunnerId> {
         match self {
             Placed::On(affectation) => affectation.runner.clone(),
-            Placed::Waits | Placed::Refused(_) => None,
+            Placed::Waits(_) | Placed::Refused(_) => None,
         }
     }
 }

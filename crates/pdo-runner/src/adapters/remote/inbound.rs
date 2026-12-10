@@ -10,6 +10,7 @@ use tracing::{debug, warn};
 use super::RemoteRunner;
 use crate::domain::contract::wire::from_frame;
 use crate::domain::contract::{FromRunner, Reply, RunnerEvent, Sequenced, ToRunner};
+use crate::domain::folder_relay::RelayedFolder;
 
 impl RemoteRunner {
     /// What the Runner sent.
@@ -50,6 +51,15 @@ impl RemoteRunner {
             FromRunner::TerminalClosed { stream } => {
                 self.state().streams.remove(&stream);
             }
+            FromRunner::Draining { turn_delay_ms } => {
+                warn!(
+                    "runner `{}` got its stop signal: draining it ({}s for a node at work)",
+                    self.name,
+                    turn_delay_ms / 1000
+                );
+                let delay = std::time::Duration::from_millis(turn_delay_ms);
+                let _ = self.wiring.drains.send((self.id.clone(), delay));
+            }
             FromRunner::TranscriptDelta(delta) => match self.mirror_transcript_delta(&delta) {
                 Ok(Some(length)) => {
                     self.send(&ToRunner::TranscriptLength(length));
@@ -80,7 +90,12 @@ impl RemoteRunner {
                 key,
                 files,
                 removed,
-            } => self.mirror_live(key, files, removed),
+            } => self.mirror_folder(key, RelayedFolder::Live, files, removed),
+            RunnerEvent::OutputsChanged {
+                key,
+                files,
+                removed,
+            } => self.mirror_folder(key, RelayedFolder::Outputs, files, removed),
             RunnerEvent::DiskReport(report) => {
                 self.state().disk =
                     Some((report.clone(), pdo_kernel::clock::now_iso(), Instant::now()));

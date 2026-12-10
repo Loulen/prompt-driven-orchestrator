@@ -107,7 +107,8 @@ pub fn count_live_node_sessions_excluding<'a>(
             continue;
         }
         for node in run.nodes.values() {
-            if !node_holds_session(&node.status) {
+            // ADR-0133: a node set aside gave its session back with its place.
+            if !node_holds_session(&node.status) || node.set_aside {
                 continue;
             }
             let is_self = exclude.as_ref().is_some_and(|x| {
@@ -163,6 +164,7 @@ mod tests {
                     missing_outputs: Vec::new(),
                     delivery: None,
                     awaiting: None,
+                    set_aside: false,
                 },
             );
         }

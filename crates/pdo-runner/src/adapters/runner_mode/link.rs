@@ -13,7 +13,7 @@ use super::RunnerSide;
 use crate::application::transport::EventSink;
 use crate::application::Runner;
 use crate::domain::contract::wire::to_frame;
-use crate::domain::contract::{FromRunner, Sequenced, OLDEST_PROTOCOL};
+use crate::domain::contract::{FromRunner, Reply, Sequenced, OLDEST_PROTOCOL};
 
 /// The inbound frames, handed to the main loop.
 pub(super) struct Inbound(pub(super) UnboundedSender<Option<RunnerFrame>>);
@@ -35,6 +35,8 @@ impl FrameSink for Inbound {
 pub(crate) struct CurrentLink {
     link: Mutex<Option<Arc<dyn FrameLink>>>,
     protocol: AtomicU32,
+    /// The revision the link settled on, 0 until the daemon's `Hello`.
+    revision: AtomicU32,
 }
 
 impl Default for CurrentLink {
@@ -42,6 +44,7 @@ impl Default for CurrentLink {
         Self {
             link: Mutex::default(),
             protocol: AtomicU32::new(OLDEST_PROTOCOL),
+            revision: AtomicU32::new(0),
         }
     }
 }
@@ -52,11 +55,18 @@ impl CurrentLink {
     pub(super) fn set(&self, link: Option<Arc<dyn FrameLink>>) {
         *self.link.lock().unwrap_or_else(|e| e.into_inner()) = link;
         self.protocol.store(OLDEST_PROTOCOL, Ordering::SeqCst);
+        self.revision.store(0, Ordering::SeqCst);
     }
 
     /// The daemon's `Hello` settled the link on `protocol`.
-    pub(crate) fn settle(&self, protocol: u32) {
+    pub(crate) fn settle(&self, protocol: u32, revision: u32) {
         self.protocol.store(protocol, Ordering::SeqCst);
+        self.revision.store(revision, Ordering::SeqCst);
+    }
+
+    /// The revision the link settled on (0 before the daemon's `Hello`).
+    pub(crate) fn revision(&self) -> u32 {
+        self.revision.load(Ordering::SeqCst)
     }
 
     /// The version the link settled on.
@@ -101,7 +111,7 @@ pub(super) async fn reconnect(
         if let Some(link) = transport(Arc::new(Inbound(tx.clone()))) {
             current.set(Some(Arc::from(link)));
             info!("pdo runner `{}`: linked again", side.options.name);
-            side.forget_live_reports();
+            side.forget_folder_reports();
             side.embedded.resend_unacknowledged();
             return true;
         }
@@ -109,5 +119,32 @@ pub(super) async fn reconnect(
             return false;
         }
         tokio::time::sleep(Duration::from_secs(1).min(side.options.reconnect)).await;
+    }
+}
+
+/// The answer to the daemon's `Hello`: the version and revision both sides
+/// speak, the Runner's name, and the sessions a previous process left that
+/// it stopped (ADR-0133). The link settles on them.
+pub(super) fn welcome(side: &RunnerSide, hello: &crate::domain::contract::Hello) -> Reply {
+    use crate::domain::contract::{
+        negotiate, negotiate_revision, Welcome, PROTOCOL_REVISION, SPOKEN_PROTOCOLS,
+        TRANSCRIPT_RELAY_REVISION,
+    };
+    match negotiate(hello, SPOKEN_PROTOCOLS) {
+        Ok(protocol) => {
+            // The Welcome already goes in that version.
+            let revision = negotiate_revision(hello, PROTOCOL_REVISION);
+            side.link.settle(protocol, revision);
+            side.transcripts
+                .enable(revision >= TRANSCRIPT_RELAY_REVISION);
+            Reply::ok(Welcome {
+                protocol,
+                runner: side.options.name.clone(),
+                revision,
+                inherited_sessions_stopped: side.inherited_sessions_stopped,
+                instance: Some(side.instance.clone()),
+            })
+        }
+        Err(mismatch) => Reply::err(mismatch),
     }
 }

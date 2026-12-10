@@ -12,6 +12,7 @@
  */
 
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
+import { retryVerb } from "./nodeStatus";
 
 /** The node gestures this rule rules on. */
 export type ConfirmedGesture = "stop" | "restart" | "kill_stale" | "retry";
@@ -55,6 +56,8 @@ export interface GestureOnNode {
    * daemon's retry preview, `affected_count`). Read by the Retry alone.
    */
   downstreamWithArtifacts?: number;
+  /** The node's `failure_reason`: a lost Runner's retry is a Relaunch. Read by the Retry alone. */
+  failureReason?: string | null;
 }
 
 /** The statuses whose agent session is live: a Retry ends it. */
@@ -71,6 +74,7 @@ export function nodeGestureConfirmation({
   status,
   nodeName,
   downstreamWithArtifacts = 0,
+  failureReason,
 }: GestureOnNode): GestureConfirmation | null {
   switch (gesture) {
     case "retry": {
@@ -81,7 +85,8 @@ export function nodeGestureConfirmation({
         consequences.push(`Resets ${n} downstream ${n === 1 ? "node" : "nodes"}`);
       }
       if (consequences.length === 0) return null;
-      return { title: `Retry node ${nodeName}?`, consequences, danger: true, actionLabel: "Retry" };
+      const verb = retryVerb(status, failureReason, "Retry");
+      return { title: `${verb} node ${nodeName}?`, consequences, danger: true, actionLabel: verb };
     }
     case "stop":
       return {

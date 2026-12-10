@@ -7,7 +7,7 @@ import { artifactDownloadUrl, artifactUrl, fetchArtifact } from "../../api/artif
 import type { PortIO } from "../../api/nodes";
 import Viewer from "../../../shared/ui/Viewer";
 import { imageVisuals } from "../../../shared/ui/visual";
-import { formatSize, isImageFile } from "../../model/nodeDetailFormat";
+import { formatSize, isImageFile, isNotShippedNote } from "../../model/nodeDetailFormat";
 import CopyButton from "../artifacts/CopyButton";
 import FrontmatterView from "../artifacts/FrontmatterView";
 import { verdictFirst, verdictTone } from "../../model/frontmatter";
@@ -64,7 +64,11 @@ export default function PortRow({
   // #41: an output row copies its main file (`output.*`, the first existing
   // one) of the iter the panel shows — `port.files` IS that iter's listing.
   // Images are out of scope, and a port with nothing on disk has nothing to copy.
-  const copyTarget = kind === "output" && !isImage && !isFiles ? existing[0] : undefined;
+  // A note standing for a file kept on the Runner (CORE-504) is no deliverable to copy.
+  const copyTarget =
+    kind === "output" && !isImage && !isFiles && existing[0] && !isNotShippedNote(existing[0].path)
+      ? existing[0]
+      : undefined;
   const { status: copyStatus, error: copyError, copy } = useCopyToClipboard();
   // An output is a card (the node's deliverable first); an input stays a compact row.
   const card = kind === "output";
@@ -100,6 +104,10 @@ export default function PortRow({
   const imageFiles = isImage
     ? port.files.filter((f) => f.exists && isImageFile(f.path))
     : [];
+  // CORE-504: an image too large to cross a provided Runner's link stayed
+  // there; the note shipped in its place says so, and opens. (A markdown or
+  // html port kept there already lists the note as its file.)
+  const notShipped = isImage ? existing.filter((f) => isNotShippedNote(f.path)) : [];
   // #779: a Start-sourced input carries the run's non-image attachments after
   // the prompt (`_input/<file>`). A single (non-repeated) port otherwise has
   // exactly one file, so anything past the first here IS an attachment.
@@ -238,6 +246,15 @@ export default function PortRow({
             </button>
           ))}
           {imageFiles.length > 4 && <span className="self-center font-mono text-xs text-text-3">+{imageFiles.length - 4}</span>}
+        </div>
+      )}
+
+      {notShipped.length > 0 && (
+        <div className="ri-port__sub" data-testid="port-not-shipped">
+          <span className="d-caps">Stayed on the Runner</span>
+          {notShipped.map((f) => (
+            <FileChip key={f.path} file={f} href={artifactUrl(runId, f.path)} testId="not-shipped-chip" />
+          ))}
         </div>
       )}
 

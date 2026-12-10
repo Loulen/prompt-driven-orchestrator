@@ -9,8 +9,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context};
 
-use super::files::{confined, MAX_SHIPPED_BYTES};
+use super::files::confined;
 use crate::domain::contract::FileBlob;
+
+/// How large a whole transcript a Fin de nœud carries (gzip-compressed) may
+/// grow once decompressed: a Runner does not fill the daemon's memory.
+const MAX_UNZIPPED_TRANSCRIPT_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The length of `rel` under `root`, 0 when it does not exist.
 pub fn confined_len(root: &Path, rel: &str) -> anyhow::Result<u64> {
@@ -55,7 +59,7 @@ pub fn replace_transcripts(root: &Path, blobs: &[FileBlob]) -> anyhow::Result<()
             continue;
         }
         let bytes = if blob.gzip {
-            gunzip_at_most(&blob.bytes, MAX_SHIPPED_BYTES)
+            gunzip_at_most(&blob.bytes, MAX_UNZIPPED_TRANSCRIPT_BYTES)
                 .with_context(|| format!("decompress {}", blob.path))?
         } else {
             blob.bytes.clone()

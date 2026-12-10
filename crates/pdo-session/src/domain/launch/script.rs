@@ -234,11 +234,14 @@ pub fn build_resume_script(
         sandbox,
         settings_path,
         &[],
+        None,
     )
 }
 
 /// [`build_resume_script`], with the extensions' variables re-posed as at
-/// spawn ([`build_tmux_script_with`]).
+/// spawn ([`build_tmux_script_with`]), and the file of the first message the
+/// resumed agent reads (`first_message`, ADR-0133: why it resumes on another
+/// Runner), into the `{prompt}` hole of its resume template; `None` drops it.
 #[allow(clippy::too_many_arguments)]
 pub fn build_resume_script_with(
     run_id: &str,
@@ -253,6 +256,7 @@ pub fn build_resume_script_with(
     sandbox: Option<&SandboxWrap<'_>>,
     settings_path: Option<&Path>,
     extension_env: &[(String, String)],
+    first_message: Option<&Path>,
 ) -> String {
     // #473/#614: the resume *selector* is the one thing the pure hole-drop rule
     // cannot express (emit the blind verb precisely *when* the id is empty), so it
@@ -276,6 +280,9 @@ pub fn build_resume_script_with(
         // #433 / ADR-0043 (D7): re-arm the `Stop` hook on resume.
         settings: settings_path
             .map(|p| sh_single_quote(&p.to_string_lossy()))
+            .unwrap_or_default(),
+        prompt: first_message
+            .map(|path| format!("\"$(cat {})\"", sh_single_quote(&path.to_string_lossy())))
             .unwrap_or_default(),
         ..Default::default()
     };
@@ -1821,6 +1828,51 @@ mod tests {
     }
 
     #[test]
+    fn a_resume_elsewhere_hands_its_first_message_to_claude_and_pi_last() {
+        // ADR-0133: the message of a session resumed on another Runner is the
+        // positional prompt, after every flag; no file, no token.
+        let message = Path::new("/wt/.pdo/prompts/solo-iter-1.resume.md");
+        for (descriptor, flag) in [
+            (pdo_harness::registry::claude(), "--resume 'sid'"),
+            (pdo_harness::registry::pi(), "--session-id 'sid'"),
+        ] {
+            let with = build_resume_script_with(
+                "r1",
+                "solo",
+                1,
+                6172,
+                TEST_SESSION_PATH,
+                &descriptor,
+                None,
+                Some("sid"),
+                None,
+                None,
+                None,
+                &[],
+                Some(message),
+            );
+            let tail = format!("{flag} \"$(cat '/wt/.pdo/prompts/solo-iter-1.resume.md')\"");
+            assert!(with.contains(&tail), "{with}");
+            let without = build_resume_script_with(
+                "r1",
+                "solo",
+                1,
+                6172,
+                TEST_SESSION_PATH,
+                &descriptor,
+                None,
+                Some("sid"),
+                None,
+                None,
+                None,
+                &[],
+                None,
+            );
+            assert!(!without.contains("$(cat"), "{without}");
+        }
+    }
+
+    #[test]
     fn build_resume_script_re_arms_the_pi_turn_end_extension_only_when_given() {
         // #707 / ADR-0043 D7: a resumed pi node re-carries its `agent_settled`
         // extension through the SAME `{settings}` hole (`-e <file>`), and re-poses
@@ -2104,6 +2156,7 @@ mod tests {
             Some(&wrap),
             None,
             &ext_env(&[("FIXTURE_SECRET", "witness-value")]),
+            None,
         );
         let exec_at = script.find("docker exec").expect("a docker exec");
         let (host, exec) = script.split_at(exec_at);
@@ -2134,6 +2187,7 @@ mod tests {
                 ("CLAUDE_CONFIG_DIR", "/home/u/.pdo/test/alice"),
                 ("HOME", "/x"),
             ]),
+            None,
         );
         assert!(script.contains("export CLAUDE_CONFIG_DIR="), "{script}");
         assert!(!script.contains("HOME=/x"), "{script}");

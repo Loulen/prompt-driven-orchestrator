@@ -2,7 +2,10 @@
 //! against a fake Runner end that answers the wire in process.
 
 mod disk;
+mod drain;
 mod fake;
+mod frame_limit;
+mod outputs_relay;
 mod reconciled;
 mod seed;
 mod transcript_relay;
@@ -110,7 +113,7 @@ async fn a_run_that_waits_or_is_refused_is_on_no_runner_unless_sandboxed() {
     assert_eq!(
         w.registry
             .assign(&AssignmentRequest::new("w"), w.repo.path()),
-        Placed::Waits
+        Placed::Waits(None)
     );
     assert!(w.registry.provided_for("w").is_none());
     let refusal = AssignmentRefusal::new("none", "nobody carries it").with_remedy("add one");

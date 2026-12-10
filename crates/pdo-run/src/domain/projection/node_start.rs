@@ -37,6 +37,7 @@ pub(super) fn node_waiting(state: &mut RunState, event: &Event) {
                 missing_outputs: Vec::new(),
                 delivery: None,
                 awaiting: None,
+                set_aside: false,
             });
         node.status = NodeStatus::Waiting;
         node.iter = iter;
@@ -94,6 +95,7 @@ pub(super) fn node_started(state: &mut RunState, event: &Event) {
                 missing_outputs: Vec::new(),
                 delivery: None,
                 awaiting: None,
+                set_aside: false,
             });
         node.status = NodeStatus::Running;
         node.iter = iter;

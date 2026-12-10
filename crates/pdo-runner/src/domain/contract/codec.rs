@@ -49,3 +49,113 @@ pub fn from_frame<T: for<'de> Deserialize<'de>>(
     }
     serde_json::from_value(frame.body).map_err(|e| format!("malformed runner frame: {e}"))
 }
+
+/// The largest frame the core sends (ADR-0114 §29): what a WebSocket
+/// transport carries in one frame by default (tungstenite's
+/// `max_frame_size`). A transport must carry at least this much.
+pub const MAX_FRAME_BYTES: u64 = 16 * 1024 * 1024;
+
+/// What the core keeps free in a frame for the transport's own envelope
+/// (its routing, the frame's JSON around the body).
+const ENVELOPE_HEADROOM_BYTES: u64 = 64 * 1024;
+
+/// A frame the core refuses to send: past [`MAX_FRAME_BYTES`], the transport
+/// would break the whole link of the Runner, every Run on it with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrameTooLarge {
+    pub len: u64,
+    pub limit: u64,
+}
+
+impl std::fmt::Display for FrameTooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "a runner frame of {} bytes exceeds the {} bytes a link carries: not sent",
+            self.len, self.limit
+        )
+    }
+}
+
+impl std::error::Error for FrameTooLarge {}
+
+/// `frame`, once serialized, within what a link carries (its envelope
+/// aside), or why it is refused.
+pub fn check_frame(frame: &pdo_extension_api::RunnerFrame) -> Result<(), FrameTooLarge> {
+    let limit = MAX_FRAME_BYTES - ENVELOPE_HEADROOM_BYTES;
+    let len = serialized_len(frame);
+    if len > limit {
+        return Err(FrameTooLarge { len, limit });
+    }
+    Ok(())
+}
+
+/// How many bytes `frame` takes as JSON, counted without building them.
+fn serialized_len(frame: &pdo_extension_api::RunnerFrame) -> u64 {
+    struct Counter(u64);
+    impl std::io::Write for Counter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len() as u64;
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut counter = Counter(0);
+    let _ = serde_json::to_writer(&mut counter, frame);
+    counter.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::contract::{FileBlob, RunnerRequest, ToRunner};
+
+    fn seed_of(len: u64) -> pdo_extension_api::RunnerFrame {
+        to_frame(&ToRunner::Request {
+            id: u64::MAX,
+            request: Box::new(RunnerRequest::Seed {
+                run_id: "20261209-000001-abc0504".into(),
+                files: vec![FileBlob {
+                    path: ".pdo/runs/20261209-000001-abc0504/worktree/.pdo/artifacts/A/iter-1/out/capture.bin".into(),
+                    bytes: vec![0xAB; len as usize],
+                    gzip: false,
+                    link: None,
+                    overwrite: true,
+                    dir: false,
+                }],
+            }),
+        })
+    }
+
+    #[test]
+    fn the_largest_shipped_file_fits_in_one_frame() {
+        let largest = crate::domain::seed_batches::MAX_SHIPPED_BYTES;
+        let frame = seed_of(largest);
+        assert_eq!(check_frame(&frame), Ok(()));
+        // And a whole batch of the seed's budget beside it would still fit.
+        assert!(
+            serialized_len(&frame) + crate::domain::seed_batches::SEED_BATCH_BUDGET_BYTES
+                < MAX_FRAME_BYTES,
+        );
+    }
+
+    #[test]
+    fn a_frame_past_the_limit_is_refused_naming_both_sizes() {
+        let err = check_frame(&seed_of(13 * 1024 * 1024)).unwrap_err();
+        assert!(err.len > MAX_FRAME_BYTES, "{err}");
+        assert!(err.limit < MAX_FRAME_BYTES);
+        let text = err.to_string();
+        assert!(text.contains(&err.len.to_string()) && text.contains(&err.limit.to_string()));
+    }
+
+    #[test]
+    fn the_counted_length_is_the_serialized_one() {
+        let frame = seed_of(1000);
+        assert_eq!(
+            serialized_len(&frame),
+            serde_json::to_vec(&frame).unwrap().len() as u64
+        );
+    }
+}

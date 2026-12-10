@@ -68,6 +68,7 @@ pub mod run_stall;
 pub mod run_summary;
 pub mod run_worktrees;
 pub mod scheduler;
+pub mod set_aside;
 pub mod state;
 pub mod stream_liveness;
 pub mod switch_router;

@@ -25,8 +25,8 @@ pub use transcript_relay::{
     Cursor, FileIdentity, MirrorVerdict, TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
 };
 pub use wire::{
-    AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, Reply, RunPrepared,
-    RunnerRequest, SessionOp, SessionProbe, ToRunner, WireDeliver,
+    AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, PushedResumePoint,
+    Reply, RunPrepared, RunnerRequest, SessionOp, SessionProbe, ToRunner, WireDeliver,
 };
 
 pub use super::build_cache::PurgeReport;
@@ -65,10 +65,36 @@ pub fn carries_disk(protocol: u32) -> bool {
 /// says none speaks revision 0, and nothing of a later revision reaches it.
 ///
 /// - 1: the Relais de transcript ([`TranscriptDelta`], [`TranscriptLength`]).
-pub const PROTOCOL_REVISION: u32 = 1;
+/// - 2: the Point de reprise (ADR-0133): [`RunnerRequest::PushResumePoint`],
+///   [`RunnerRequest::RestoreResumePoint`], [`RunnerRequest::WriteConversation`]
+///   and the first message of a [`ResumeCommand`].
+/// - 3: the Drain (ADR-0133): [`FromRunner::Draining`], [`ToRunner::Drained`],
+///   [`Welcome::inherited_sessions_stopped`] and [`Welcome::instance`].
+/// - 4: the relay of a live Tentative's outputs ([`RunnerEvent::OutputsChanged`]).
+pub const PROTOCOL_REVISION: u32 = 4;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
+
+/// The revision from which a Runner keeps a Point de reprise: it pushes a
+/// node's work in progress on a hidden ref, restores it on another clone,
+/// and takes a conversation from the daemon's mirror.
+pub const RESUME_POINT_REVISION: u32 = 2;
+
+/// The revision from which a Runner announces its Drain on its stop signal
+/// and the daemon tells it once drained.
+pub const DRAIN_REVISION: u32 = 3;
+
+/// The revision from which a Runner relays the outputs (every port folder
+/// of the iteration) of a live Tentative ([`RunnerEvent::OutputsChanged`]):
+/// a daemon below it never receives the event.
+pub const OUTPUTS_RELAY_REVISION: u32 = 4;
+
+/// Whether a link settled on `revision` carries the outputs of a live
+/// Tentative.
+pub fn carries_outputs(revision: u32) -> bool {
+    revision >= OUTPUTS_RELAY_REVISION
+}
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +128,17 @@ pub struct Welcome {
     /// Runner that says none.
     #[serde(default)]
     pub revision: u32,
+    /// How many sessions a previous process left on the Runner's root,
+    /// stopped before it opened its link (ADR-0133); `None` from a Runner
+    /// that stops none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherited_sessions_stopped: Option<u32>,
+    /// Which process of the Runner answers (its **Instance**, ADR-0133): a
+    /// new one at each start of `pdo runner`, the same over every link that
+    /// process opens. A Runner drained on its stop signal takes Runs again
+    /// once a new Instance links. `None` from a Runner that says none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
 }
 
 /// The revision both sides speak: the lower of the two.
@@ -220,5 +257,21 @@ mod tests {
             negotiate_revision(&newer, PROTOCOL_REVISION),
             PROTOCOL_REVISION
         );
+    }
+
+    #[test]
+    fn the_outputs_relay_only_on_a_link_at_revision_four() {
+        let older = Hello {
+            protocols: SPOKEN_PROTOCOLS.to_vec(),
+            revision: DRAIN_REVISION,
+        };
+        assert!(!carries_outputs(negotiate_revision(
+            &older,
+            PROTOCOL_REVISION
+        )));
+        assert!(carries_outputs(negotiate_revision(
+            &Hello::current(),
+            PROTOCOL_REVISION
+        )));
     }
 }

@@ -395,12 +395,14 @@ async fn a_runner_back_as_a_new_process_after_its_stop_signal_takes_runs_again()
     .await;
     // Asked to link only when its provider names it (once per walk, for the
     // Reprise first in line), never on its own.
-    let asked = f.control.runners.links_asked(RUNNER);
+    let asked = settled_links(&f, RUNNER).await;
     for _ in 0..5 {
         f.control.runners.place_freed();
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
-    let walked = f.control.runners.links_asked(RUNNER) - asked;
+    // A walk runs after its signal, queued behind the others and put off by
+    // the Drain's pause: count once the last one has asked.
+    let walked = settled_links(&f, RUNNER).await - asked;
     assert!(walked <= 5, "{walked} links asked over 5 walks");
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(
@@ -438,6 +440,29 @@ async fn a_runner_back_as_a_new_process_after_its_stop_signal_takes_runs_again()
     // The new Run left the queue for it too.
     let run = wait_node(&f.daemon, &next, "w", "running").await;
     assert_eq!(run["runner"], RUNNER, "{run:#}");
+}
+
+/// The links asked of `runner`, once none has been asked for 2.5 s: longer
+/// than the Drain's 1 s pause a walk waits out, even put off once more. A
+/// daemon that keeps asking never settles: it fails here after 15 s.
+async fn settled_links(f: &Fixture, runner: &str) -> usize {
+    let quiet = Duration::from_millis(2_500);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let mut count = f.control.runners.links_asked(runner);
+    let mut since = tokio::time::Instant::now();
+    loop {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let now = f.control.runners.links_asked(runner);
+        if now != count {
+            (count, since) = (now, tokio::time::Instant::now());
+        } else if since.elapsed() >= quiet {
+            return count;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "links to `{runner}` still asked after 15 s: {count}"
+        );
+    }
 }
 
 #[tokio::test]

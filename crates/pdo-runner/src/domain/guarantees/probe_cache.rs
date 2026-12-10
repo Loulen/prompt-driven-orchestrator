@@ -181,7 +181,7 @@ impl ProbeCache {
     }
 
     /// Whether a Tentative of `session` is in launch at `now`, not stopped.
-    fn in_launch(&self, session: &str, now: Instant) -> bool {
+    pub fn in_launch(&self, session: &str, now: Instant) -> bool {
         self.launching
             .iter()
             .any(|((name, _), launch)| name == session && !launch.stopped && now < launch.until)

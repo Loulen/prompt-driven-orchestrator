@@ -20,6 +20,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `session_died` before its session exists: from its start until the Runner answers its launch,
   the liveness sweep counts the session alive. A node stopped or restarted while its session
   starts leaves no session of the replaced Tentative running on the Runner.
+- Stopping a node records it as `stopped` at once, before its session is stopped: on a provided
+  Runner whose session is still starting, the node no longer shows `session_died` until the
+  Runner answers the launch. Retry and Cancel record their stop first too.
+- On a provided Runner, the terminal of a node opened while its session starts stays open and
+  shows the session once it exists, instead of closing at once. Opening a terminal records its
+  `node_taken_over` once the terminal attaches, not before.
+- `pdo runner` starts in milliseconds again on a machine that kept hundreds of dead tmux sockets:
+  looking for the sessions a previous process left, it skips a socket no server listens on
+  instead of running `tmux` on each.
 - The `session_died` cause of a node on a provided Runner gives the memory available, the free
   swap and the state of the tmux server of that Runner's machine, read there, instead of the
   daemon's. A `pdo runner` of an earlier build sends none, and none are shown: update `pdo runner`

@@ -4,6 +4,8 @@
 //! stopped or restarted while its session launches leaves no session of the
 //! replaced Tentative behind; the death of a session there says the memory,
 //! the swap and the tmux server of the Runner's machine, never the daemon's.
+//! A Stop during the launch is recorded at once; a terminal opened during it
+//! attaches once the session exists.
 //!
 //! The test extension's Runner waits before each session creation as
 //! `Runners::launch_as` says. The daemon waits on a launch on one of its
@@ -13,7 +15,9 @@
 
 use std::time::{Duration, Instant};
 
+use futures_util::StreamExt;
 use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::Message;
 
 use crate::provided_runner::{agent_fixture, create_run, events, wait_for, wait_node, Fixture};
 use crate::provided_runner_tentative::{pid_of, post, runs, tentatives, until_stopped};
@@ -118,15 +122,7 @@ async fn a_node_killed_while_its_session_launches_leaves_no_session() {
     .await;
     // The creation ends, then nothing of it is left.
     tokio::time::sleep(SLOW + Duration::from_secs(2)).await;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !runner_sessions(&f, &run_id).is_empty() {
-        assert!(
-            Instant::now() < deadline,
-            "a session outlived its node: {:?}",
-            runner_sessions(&f, &run_id)
-        );
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    until_no_session(&f, &run_id).await;
     if let Ok(pid) = std::fs::read_to_string(tentatives(&f).join("1.1.pid")) {
         until_stopped(
             pid.trim().parse().unwrap(),
@@ -134,6 +130,99 @@ async fn a_node_killed_while_its_session_launches_leaves_no_session() {
         )
         .await;
     }
+}
+
+/// Wait until no session of `run_id` is left on the Runner.
+async fn until_no_session(f: &Fixture, run_id: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !runner_sessions(f, run_id).is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "a session outlived its node: {:?}",
+            runner_sessions(f, run_id)
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_node_stopped_while_its_session_launches_is_stopped_at_once_never_died() {
+    let f = slow_fixture().await;
+    let run_id = create_run(&f.daemon).await;
+    until_launching(&f, &run_id, false).await;
+    // The Stop waits for the launch on the Runner: answered once it ends.
+    let url = format!("{}/runs/{run_id}/nodes/w/stop", f.daemon.url());
+    let stop = tokio::spawn(async move { reqwest::Client::new().post(url).send().await });
+    // Recorded at once, before the session exists, swept all along.
+    let deadline = Instant::now() + SLOW;
+    loop {
+        f.daemon.run_stale_detection_tick().await;
+        let log = events(&f.daemon, &run_id).await;
+        if log
+            .iter()
+            .any(|e| e["kind"] == "node_stopped" && e["node_id"] == "w")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the stop waited for the launch: {log:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(stop.await.unwrap().unwrap().status().is_success());
+    f.daemon.run_stale_detection_tick().await;
+    let log = events(&f.daemon, &run_id).await;
+    assert_eq!(interruptions(&log), 0, "{log:#?}");
+    until_no_session(&f, &run_id).await;
+}
+
+fn take_overs(events: &[Value]) -> usize {
+    events
+        .iter()
+        .filter(|e| e["kind"] == "node_taken_over" && e["node_id"] == "w")
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_terminal_opened_while_the_session_launches_attaches_once_it_exists() {
+    let f = slow_fixture().await;
+    let run_id = create_run(&f.daemon).await;
+    until_launching(&f, &run_id, false).await;
+    let session = format!("pdo-{run_id}-w-iter-1");
+    let (mut ws, _) =
+        tokio_tungstenite::connect_async(format!("ws://{}/sessions/{session}/pty", f.daemon.addr))
+            .await
+            .expect("the terminal opens");
+    // While it launches: the terminal waits, and nobody took the hand yet.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        !tentatives(&f).join("1.1.pid").exists(),
+        "the session was created at once"
+    );
+    assert_eq!(take_overs(&events(&f.daemon, &run_id).await), 0);
+    // Once created, the session draws in the terminal.
+    let drawn = tokio::time::timeout(SLOW * 4, async {
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Binary(bytes))) if !bytes.is_empty() => return true,
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return false,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await;
+    assert_eq!(
+        drawn,
+        Ok(true),
+        "the terminal ended before its session existed"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while take_overs(&events(&f.daemon, &run_id).await) == 0 {
+        assert!(Instant::now() < deadline, "the attach took no hand");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let _ = ws.close(None).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

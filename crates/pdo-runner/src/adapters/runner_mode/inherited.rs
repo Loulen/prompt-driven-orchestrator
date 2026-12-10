@@ -65,6 +65,12 @@ fn stop_inherited_sessions_without(root: &Path, dropped: &[&str]) -> Option<u32>
         if !socket.starts_with(SOCKET_PREFIX) {
             continue;
         }
+        // A socket file no server listens on any more (a process gone, a
+        // test's) holds nothing: skipped without a tmux to spawn. A machine
+        // keeps hundreds of them, and a tmux each delayed the Runner's start.
+        if !server_listens(&entry.path()) {
+            continue;
+        }
         // Without a UTF-8 locale (a service started without `LANG`), tmux
         // rewrites the tab and every non-ASCII byte of a path as `_`: `-u`
         // forces UTF-8. The locale itself is kept: a tmux that finds no
@@ -125,6 +131,18 @@ fn stop_inherited_sessions_without(root: &Path, dropped: &[&str]) -> Option<u32>
     (!failed).then_some(stopped)
 }
 
+/// Whether a server may listen on the socket at `path`: not when connecting
+/// to it is refused or it is gone. Any other answer is left to tmux.
+fn server_listens(path: &Path) -> bool {
+    match std::os::unix::net::UnixStream::connect(path) {
+        Ok(_) => true,
+        Err(e) => !matches!(
+            e.kind(),
+            std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
+        ),
+    }
+}
+
 /// Whether tmux's `error` says no server listens on the socket (a stale
 /// socket file, or none).
 fn no_server(error: &str) -> bool {
@@ -168,6 +186,19 @@ mod tests {
         assert!(!no_server(
             "need UTF-8 locale (LC_CTYPE) but have ANSI_X3.4-1968"
         ));
+    }
+
+    #[test]
+    fn a_socket_file_whose_server_is_gone_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("pdo-live");
+        let _listener = std::os::unix::net::UnixListener::bind(&live).unwrap();
+        assert!(server_listens(&live));
+        let dead = dir.path().join("pdo-dead");
+        drop(std::os::unix::net::UnixListener::bind(&dead).unwrap());
+        assert!(dead.exists());
+        assert!(!server_listens(&dead));
+        assert!(!server_listens(&dir.path().join("pdo-none")));
     }
 
     #[test]

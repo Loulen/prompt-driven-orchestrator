@@ -232,14 +232,15 @@ impl Runs {
                 run_id: &run_id,
                 node_id: &node_id,
                 iter: current_iter,
-                sessions: state.runner(),
             };
+            // Recorded before its session is stopped (CORE-526).
             let stop_result = node_primitives::stop_node(&stop_params);
             for ev in &stop_result.events {
                 if let Err(e) = append_event(state, ev).await {
                     error!("failed to append stop event: {e}");
                 }
             }
+            node_primitives::kill_stopped_session(state.runner(), &run_id, &node_id, current_iter);
         }
 
         // Retry is loop-aware, because a node's `iter` inside a bounded region IS the lap

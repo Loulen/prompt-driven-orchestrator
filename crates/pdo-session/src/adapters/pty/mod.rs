@@ -120,7 +120,9 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
     // another process) is piped through its Runner; any other is attached here,
     // pinned to the daemon's private socket so we don't accidentally reach into
     // another pdo daemon's tmux state on the same host.
-    let endpoint = match terminals.open_remote(&session_id, INITIAL_SIZE.cols, INITIAL_SIZE.rows) {
+    let remote = terminals.open_remote(&session_id, INITIAL_SIZE.cols, INITIAL_SIZE.rows);
+    let is_remote = remote.is_some();
+    let endpoint = match remote {
         Some(remote) => Some(Endpoint::remote(remote)),
         None => Endpoint::local(
             &terminals.attach_argv(&session_id, attach_ignoring_size),
@@ -140,17 +142,39 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
         return give_up(socket).await;
     };
 
-    // CORE-61: the first to drive the terminal took control of it, once its
-    // `tmux attach` runs.
-    if membership.took_the_hand {
-        terminals.joined_as_driver(&actor, &session_id).await;
-    }
-
     // Role changes after the attach flip the client's `ignore-size` live. The
     // task ends on its own when the connection leaves the registry.
     let flags_handle = client_pid
         .map(|pid| tokio::spawn(terminals.follow_ignore_size(pid, membership.ignore_size.clone())));
     let spectator = membership.spectator.clone();
+
+    // CORE-61: the first to drive the terminal took control of it, once its
+    // attach runs. A local `tmux attach` runs now. A remote one runs on the
+    // Runner, once its session exists (CORE-526: a terminal opened while its
+    // session launches attaches then, or never): announced at its first
+    // output, if the connection still drives then.
+    if membership.took_the_hand && !is_remote {
+        terminals.joined_as_driver(&actor, &session_id).await;
+    }
+    let mut announce = (membership.took_the_hand && is_remote).then(|| {
+        let (session, actor, session_id, spectator) = (
+            session.clone(),
+            actor.clone(),
+            session_id.clone(),
+            spectator.clone(),
+        );
+        move || {
+            if spectator.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            tokio::spawn(async move {
+                session
+                    .terminals()
+                    .joined_as_driver(&actor, &session_id)
+                    .await;
+            });
+        }
+    });
 
     let (mut ws_sink, mut ws_stream) = socket.split();
     let input_writer = Arc::clone(&pty_writer);
@@ -171,7 +195,12 @@ async fn bridge(socket: WebSocket, connecting: Connecting, session: Arc<Session>
         loop {
             let msg = tokio::select! {
                 data = pty_rx.recv() => match data {
-                    Some(data) => Message::Binary(data.into()),
+                    Some(data) => {
+                        if let Some(announce) = announce.take() {
+                            announce();
+                        }
+                        Message::Binary(data.into())
+                    }
                     None => break,
                 },
                 Some(frame) = role_rx.recv() => Message::Text(frame.into()),

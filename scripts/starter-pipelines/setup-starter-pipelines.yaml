@@ -1,0 +1,86 @@
+pdo_pipeline: 1
+pipeline:
+  edges:
+  - source:
+      node: start
+      port: user_prompt
+    target:
+      node: setupPdo
+      port: in
+    source_anchor:
+      side: bottom
+    target_side: top
+  - source:
+      node: setupPdo
+      port: report
+    target:
+      node: end
+      port: result
+    source_anchor:
+      side: bottom
+      offset: 98.0
+    target_anchor:
+      side: top
+      offset: 34.0
+    target_side: top
+  name: setup-starter-pipelines
+  nodes:
+  - id: start
+    inputs: []
+    interactive: false
+    name: Start
+    outputs:
+    - frontmatter: null
+      name: user_prompt
+      port_type: markdown
+    type: start
+    view:
+      x: 394.0
+      y: 84.0
+  - id: end
+    inputs:
+    - frontmatter: null
+      name: result
+      port_type: markdown
+    interactive: false
+    name: End
+    outputs: []
+    type: end
+    view:
+      x: 391.0
+      y: 273.0
+  - id: setupPdo
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: true
+    isolated_worktree: false
+    name: Set up pipelines
+    outputs:
+    - frontmatter: null
+      name: report
+      port_type: markdown
+      instructions: |
+        The pipelines created, each with its link, what it is for and when to use it, then the order to try them in.
+    type: agent
+    view:
+      x: 320.0
+      y: 173.0
+    skills:
+    - id: pdo-starter-pipelines
+      name: pdo-starter-pipelines
+  notes:
+  - id: nSetup01
+    content: |
+      This Run builds your team's pipelines from what it finds in the repository.
+      Open the node's terminal and answer the agent's questions: it explains each step.
+    view:
+      x: 640.0
+      y: 150.0
+  prompt_required: false
+  variables: {}
+  version: '1.0'
+prompts:
+  setupPdo: |
+    Set up this project's starter pipelines with the `pdo-starter-pipelines` skill, from its first step.

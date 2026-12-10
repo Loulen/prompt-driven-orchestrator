@@ -1,0 +1,438 @@
+pdo_pipeline: 1
+pipeline:
+  edges:
+  - source:
+      node: start
+      port: user_prompt
+    source_anchor:
+      side: bottom
+    target:
+      node: xxDPDliI
+      port: in
+    target_side: top
+  - condition_label_pos:
+      x: 102.0
+      y: 219.0
+    output_label_pos:
+      out:
+        x: 184.0
+        y: 159.0
+    show_output_labels: false
+    source:
+      node: xxDPDliI
+      port: out
+    source_anchor:
+      offset: 10.0
+      side: left
+    target:
+      node: 1QGsy5qV
+      port: in
+    target_anchor:
+      offset: 78.0
+      side: top
+    target_side: top
+    when:
+      has_design_work:
+        eq: true
+  - condition_label_pos:
+      x: 444.0
+      y: 415.0
+    mode: manual
+    show_output_labels: false
+    source:
+      node: PS47kZ7n
+      port: Deliverable
+    source_anchor:
+      offset: 10.0
+      side: right
+    target:
+      node: xxDPDliI
+      port: in
+    target_anchor:
+      offset: 20.0
+      side: right
+    target_side: right
+    waypoints:
+    - x: 401.0
+      y: 177.0
+    when:
+      Verdict:
+        neq: Pass
+  - condition_label_pos:
+      x: 279.0
+      y: 513.0
+    else: true
+    mode: manual
+    show_output_labels: false
+    source:
+      node: PS47kZ7n
+      port: Deliverable
+    source_anchor:
+      offset: 79.0
+      side: bottom
+    target:
+      node: end
+      port: result
+    target_anchor:
+      offset: 68.0
+      side: top
+    target_side: top
+    waypoints:
+    - x: 280.0
+      y: 479.0
+  - mode: manual
+    source:
+      node: q02Sjtnn
+      port: Deliverable
+    source_anchor:
+      offset: 97.0
+      side: bottom
+    target:
+      node: PS47kZ7n
+      port: in
+    target_anchor:
+      offset: 99.0
+      side: top
+    target_side: top
+    waypoints:
+    - x: 300.0
+      y: 402.0
+  - mode: manual
+    source:
+      node: 1QGsy5qV
+      port: out
+    source_anchor:
+      offset: 76.0
+      side: bottom
+    target:
+      node: q02Sjtnn
+      port: in
+    target_anchor:
+      offset: 41.0
+      side: left
+    waypoints:
+    - x: 103.0
+      y: 394.0
+  - else: true
+    source:
+      node: xxDPDliI
+      port: out
+    source_anchor:
+      offset: 109.0
+      side: bottom
+    target:
+      node: q02Sjtnn
+      port: in
+    target_anchor:
+      offset: 104.0
+      side: top
+    target_side: top
+  loops:
+  - id: loop-5e6cc78b15f81a26
+    kind: bounded
+    max_iter: 5
+    members:
+    - q02Sjtnn
+    - PS47kZ7n
+    - xxDPDliI
+    - 1QGsy5qV
+  name: grill-orchestrate
+  nodes:
+  - id: start
+    inputs: []
+    interactive: false
+    name: Start
+    outputs:
+    - frontmatter: null
+      name: user_prompt
+      port_type: markdown
+    type: start
+    view:
+      x: 272.0
+      y: 66.0
+  - id: end
+    inputs:
+    - frontmatter: null
+      name: result
+      port_type: markdown
+    interactive: false
+    name: End
+    outputs: []
+    type: end
+    view:
+      x: 234.0
+      y: 545.0
+  - id: q02Sjtnn
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    live_artifacts:
+    - name: status
+      port_type: markdown
+    name: Orchestrator
+    orchestrator: true
+    outputs:
+    - frontmatter:
+        orchestration_status:
+          allowed:
+          - Finished
+          - Failed
+          type: enum
+      name: Deliverable
+      port_type: markdown
+    skills:
+    - id: pdo-orchestrate
+      name: pdo-orchestrate
+    type: agent
+    view:
+      x: 204.0
+      y: 353.0
+  - free_live_artifacts: true
+    id: PS47kZ7n
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: true
+    isolated_worktree: false
+    live_artifacts:
+    - instructions: |
+        The live app link, then:
+        # What changed
+        | action | where to look | how it was before |
+      name: Ressources
+      port_type: markdown
+    - instructions: |
+        The GIFs the child Runs made of their work.
+      name: child_features_walkthroughs
+      port_type: image_list
+    name: Validation
+    outputs:
+    - frontmatter:
+        PR_link:
+          allowed: null
+          type: string
+        Verdict:
+          allowed:
+          - Pass
+          - Pending
+          - Fail
+          type: enum
+      instructions: |
+        # What changed
+        | action | where to look | how it was before |
+
+        # Delivered
+        The merge request link, the tickets closed.
+      name: Deliverable
+      port_type: markdown
+    skills:
+    - id: pdo-interactive
+      name: pdo-interactive
+    type: agent
+    view:
+      x: 201.0
+      y: 432.0
+  - id: xxDPDliI
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    name: Grill
+    outputs:
+    - frontmatter:
+        has_design_work:
+          allowed: null
+          type: bool
+      instructions: |
+        # Summary of the story
+        (5 lines)
+        ## Tickets created
+        link | title | blocking | needs design? | notes
+        # Plan
+        ## Diagrams
+        Mermaid: one class diagram and one system sequence diagram (depth 5 at most).
+        ## Test table
+        ## Business impact
+        ## Technical impact
+        # Grilling decisions
+        ## ADRs (if any)
+        # Design
+        For each ticket: does it need design? It does as soon as it touches the user interface.
+        Put the mockup links here when you have some. Designing is not your job: a downstream node does it.
+      name: out
+      port_type: markdown
+    skills:
+    - id: pdo-interactive
+      name: pdo-interactive
+    type: agent
+    view:
+      x: 198.0
+      y: 157.0
+  - id: 1QGsy5qV
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: true
+    isolated_worktree: false
+    live_artifacts:
+    - instructions: |
+        The prototype's link, and what to look at.
+      name: live_site
+      port_type: markdown
+    name: Design
+    outputs:
+    - frontmatter:
+        mockup_link:
+          allowed: null
+          type: string
+      instructions: |
+        # Chosen options
+        What the user chose.
+
+        # Design system
+        The project's components the design uses, if any.
+      name: out
+      port_type: markdown
+    - frontmatter: null
+      instructions: |
+        The images of the final design. Write them once the user validated it.
+      name: final
+      port_type: image_list
+    skills:
+    - id: pdo-interactive
+      name: pdo-interactive
+    type: agent
+    view:
+      x: 27.0
+      y: 257.0
+  - free_live_artifacts: true
+    id: mKi6VE37
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: true
+    isolated_worktree: false
+    name: Retrospective
+    on_demand: true
+    outputs:
+    - frontmatter: null
+      instructions: "Present the findings to the user \n# summary table\nnum | severity | excerpt | fix\
+        \ |\n# details\n## excerpt 1\nexplain what went wrong and how to fix it\n"
+      name: findings
+      port_type: markdown
+    skills:
+    - id: pdo-interactive
+      name: pdo-interactive
+    type: agent
+    view:
+      x: -215.0
+      y: 344.0
+  notes:
+  - content: |
+      Give the link of a user story ready to be worked on.
+    id: Hg2VqKuz
+    view:
+      x: 425.0
+      y: -18.0
+  - content: |
+      Let the agent guide you.
+      Once the grilling is over and the tickets exist, choose Approve > Auto-approve when ready on the node.
+      Read its output to see what was decided.
+    id: 6wfJXFqB
+    view:
+      x: 429.0
+      y: 61.0
+  - content: |
+      PDO takes it from here: one Run per ticket starts on its own.
+      Follow them as the node's child Runs.
+    id: sfd7yhBw
+    view:
+      x: 430.0
+      y: 230.0
+  - content: |
+      Open the link in the output and try the app to validate the change.
+      The output walks you through it step by step.
+    id: Rg2BpWhz
+    view:
+      x: 660.0
+      y: 418.0
+  - content: |
+      When a ticket touches the user interface, PDO proposes a prototype here.
+      Open the link in the output and give the agent your feedback.
+    id: BPnHR6ee
+    view:
+      x: -217.0
+      y: 212.0
+  variables: {}
+  version: '1.0'
+prompts:
+  1QGsy5qV: |
+    Design the user interface the tickets need, starting from the existing frontend, and get the user's feedback on it.
+    Design: {{design}}
+
+    Reuse the project's existing components as much as you can, and name them in your output. If the input links mockups, follow them as closely as you can.
+    Think the interactions through: when the user starts and stops using the component, what keeps the experience smooth, which other components it affects.
+
+    Build a clickable prototype, serve it with `pdo page mount`, and ask the user for feedback. Iterate until they validate it.
+    Once validated, remove the prototype and its temporary code, then add the decisions and the final images to the tickets.
+    Backlog: {{backlog}}
+  PS47kZ7n: |
+    Let the user try the finished story before it ships.
+
+    1. Start the app from this Run's branch, with everything it needs running. Run the app this way: {{run_app}}
+       Put the link in the `Ressources` live artifact, with a table of what changed and how to try it.
+    2. Wait for the user's verdict. Ship nothing before they validate.
+    3. Once they validate:
+       - bump the version if the change calls for it. Versioning: {{version}}
+       - merge or open the merge request the branch rules call for. Branch rules: {{git_flow}} Merge requests: {{code_host}}
+         Add the walkthrough GIFs of the child Runs to the merge request, and to the story under a `# Work done` heading at the top of its description.
+       - before the story leaves its integration branch, run the main user journeys with {{agentic_tests}}, and paste their result in the merge request.
+       - if a CI runs on your push, wait until it passes.
+       - close the spec and its tickets. Backlog: {{backlog}}
+
+    Set `Verdict` to Pass only once all of this succeeded.
+  mKi6VE37: |2
+        Read the primary sources for the session the user specifies. This may mean searching through session logs on this machine. If the user doesn't specify a session, default to the current one.
+
+        Look for candidates for improvement in these categories.
+
+        Navigation: how easy was it for the agent to find the right files? Are there hidden dependencies between files? Would a navigation pointer make it easier? Use when the session took a long time to find a piece of information.
+        Automated checks: are there automated checks that could catch errors the agent made? Linting, typing, tests, filesystem linters? Read the repo's own check command first (its package.json/build-tool lint/check scripts, its CI workflow), so a check that already exists but sits unwired or silently broken is the finding, not a reinvention. A repo with no guardrail (no pre-commit hook and no CI job running its lint/typecheck/test command) is itself a finding: an un-linted repo is a standing missed opportunity, not a neutral default. Use when the agent made a mistake an automated check could have caught, or the repo has no guardrail at all.
+        Coding standards: should the reviewer agent be given a new rule to enforce? Should an existing rule be removed or clarified? Classify the violation first: a mechanical one (a fixed syntactic pattern, a banned API, an import shape, a file-location rule) gets a deterministic check, full stop: a custom rule in the repo's own linter, a new pre-commit hook, or a new CI job, whichever the repo's language and existing guardrail make cheapest. Default to building the check over writing the rule. Reserve CODING_STANDARDS.md for genuine judgement calls (cross-file consistency, "matches the surrounding style," anything no guardrail could ever substitute for). Use when the reviewer agent failed to catch a mistake.
+        Global AGENTS.md: are there any steering instructions that should be moved to coding standards (or automated checks) instead? Use when the AGENTS.md file is particularly large - in the repo OR the user's global scope.
+        Tool economy: did the agent make expensive tool calls that could be streamlined? Is there any custom tooling (CLI's, MCP's) that is particularly token-inefficient? Use when the agent made an expensive tool call.
+        Duration : was the entire process too long ? were there tool calls that should have been shorter ?  were there any particular reason as to why ? For tool calls of more than 5 minutes, were they justified ? Anything we could do to streamline the dev in the future with acceptable shortcuts or just by being smarter ?
+        No-ops: look for instructions in steering files that don't modify the agent's behavior. Use when the steering files are large and unwieldy.
+        Information access: look for opportunities to increase the agent's access to information. Teeing dev server logs, readonly access to third-party services. Use when a crucial piece of information was not available to the agent.
+
+        Present these candidates to the user, in a page using `pdo page mount`, with filters based on 3 categories : severity, time lost during the run, money lost during the run.
+    The page should be a table, with each row that can be expanded showing the detail of what was found, a sequence system diagram of how it is, and a system diagram of how it should be. Allow the user to select a row and add a comment. allow the user to export their selection and comments.
+  q02Sjtnn: |
+    Implement the tickets the Grill node created, by launching one `{{implementation_pipeline}}` Run per ticket. You write no code yourself.
+
+    1. Look at the instance first: Runs already working on these tickets, tickets blocked by others. Launch nothing a blocker holds, and say what holds it.
+    2. Launch the Runs: `pdo run create {{implementation_pipeline}} --input "<ticket reference and link>"`, attaching the design outputs when there are some. Launch at the same time the tickets that do not block each other.
+    3. Pick the source branch of each Run (`--source-branch`). Branch rules: {{git_flow}}
+       For a story, it is usually the story's integration branch.
+    4. Link each Run to its ticket when the backlog allows it. Backlog: {{backlog}}
+    5. Keep your `status` live artifact up to date with where each Run stands.
+
+    Do not overwrite a child Run's outputs, and do not stop a node that waits for its user. Answer a child's technical prompts only (a usage limit, a permission to run a command).
+  xxDPDliI: |
+    Turn the input into tickets ready for implementation. The input is usually a user story from the backlog; if it does not come from there, offer to create the story first.
+    Backlog: {{backlog}}
+
+    1. Grill the user on the story with {{grill}}. If the story was already grilled, move on.
+    2. Once the grilling is over, write the spec and the tickets with {{spec_and_tickets}}.
+    3. Before you create the tickets, propose the split to the user. A ticket is worth at least about two hours of a developer's work (fold a smaller one into another one), and its acceptance can, where possible, be checked by driving the running app.
+    4. Link the story to this Run when the backlog allows it.
+
+    Set `has_design_work` to true when at least one ticket touches the user interface.

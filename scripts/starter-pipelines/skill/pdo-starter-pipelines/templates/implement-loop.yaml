@@ -1,0 +1,254 @@
+pdo_pipeline: 1
+pipeline:
+  edges:
+  - source:
+      node: start
+      port: user_prompt
+    source_anchor:
+      side: bottom
+    target:
+      node: XBG5Cxkn
+      port: in
+    target_side: top
+  - mode: manual
+    source:
+      node: XBG5Cxkn
+      port: out
+    source_anchor:
+      offset: 80.0
+      side: bottom
+    target:
+      node: b4kko9SV
+      port: in
+    target_anchor:
+      offset: 73.0
+      side: top
+    target_side: top
+    waypoints:
+    - x: 400.0
+      y: 225.0
+  - condition_label_pos:
+      x: 564.0
+      y: 238.0
+    else: true
+    mode: manual
+    output_label_pos:
+      out:
+        x: 550.0
+        y: 291.0
+    source:
+      node: b4kko9SV
+      port: out
+    source_anchor:
+      offset: 15.0
+      side: right
+    target:
+      node: XBG5Cxkn
+      port: in
+    target_anchor:
+      offset: 16.0
+      side: right
+    target_side: right
+    waypoints:
+    - x: 527.0
+      y: 189.0
+  - condition_label_pos:
+      x: 401.0
+      y: 356.0
+    mode: manual
+    output_label_pos:
+      out:
+        x: 413.0
+        y: 339.0
+    source:
+      node: b4kko9SV
+      port: out
+    source_anchor:
+      offset: 73.0
+      side: bottom
+    target:
+      node: Cl9GL5qP
+      port: in
+    target_anchor:
+      offset: 74.0
+      side: top
+    target_side: top
+    waypoints:
+    - x: 400.0
+      y: 345.0
+    when:
+      Verdict:
+        eq: Pass
+  - source:
+      node: Cl9GL5qP
+      port: out
+    source_anchor:
+      offset: 98.0
+      side: bottom
+    target:
+      node: end
+      port: result
+    target_anchor:
+      offset: 34.0
+      side: top
+    target_side: top
+  loops:
+  - id: loop-97b3279d685a4c2c
+    kind: bounded
+    max_iter: 5
+    members:
+    - XBG5Cxkn
+    - b4kko9SV
+  name: implement-loop
+  nodes:
+  - id: start
+    inputs: []
+    interactive: false
+    name: Start
+    outputs:
+    - frontmatter: null
+      name: user_prompt
+      port_type: markdown
+    type: start
+    view:
+      x: 394.0
+      y: 84.0
+  - id: XBG5Cxkn
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    name: implementer
+    outputs:
+    - frontmatter: null
+      name: out
+      port_type: markdown
+    type: agent
+    view:
+      x: 320.0
+      y: 173.0
+  - id: end
+    inputs:
+    - frontmatter: null
+      name: result
+      port_type: markdown
+    interactive: false
+    name: End
+    outputs: []
+    type: end
+    view:
+      x: 391.0
+      y: 487.0
+  - id: b4kko9SV
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    name: agentic tester
+    outputs:
+    - frontmatter:
+        Verdict:
+          allowed:
+          - Pass
+          - Fail
+          - minor_changes_left
+          type: enum
+        scenario_verdict:
+          allowed:
+          - pass
+          - fail
+          type: enum
+      instructions: 'Verdict de passage (`scenario_verdict`): `fail` as soon as a step of the Feature
+        Path failed or a finding is blocking, `pass` otherwise (`minor_changes_left` with no blocking
+        finding is `pass`). It sums up the findings you list in the body and never replaces them. Keep
+        `Verdict` for the routing.'
+      name: out
+      port_type: markdown
+    - frontmatter: null
+      instructions: |
+        Annotated screenshots, in order, each pointing at what to look at.
+      name: feature-screens
+      port_type: image_list
+    - frontmatter: null
+      instructions: |
+        A GIF walking through the feature, with annotations and arrows on what to look at.
+        Put the ticket's reference and a short title on top.
+      name: feature-walkthrough
+      port_type: image
+    type: agent
+    view:
+      x: 327.0
+      y: 265.0
+  - id: Cl9GL5qP
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    name: Push
+    outputs:
+    - frontmatter: null
+      name: out
+      port_type: markdown
+      instructions: |
+        The merge or the merge request, the version, the ticket closed.
+    type: agent
+    view:
+      x: 327.0
+      y: 385.0
+  variables: {}
+  version: '1.0'
+  notes:
+  - id: nStart01
+    content: |
+      Input: one ticket, by its reference or its link.
+    view:
+      x: 600.0
+      y: 60.0
+  - id: nLoop001
+    content: |
+      implementer and agentic tester loop, at most 5 times, until the tester says Pass.
+    view:
+      x: 600.0
+      y: 180.0
+  - id: nPush001
+    content: |
+      Push merges into the branch the Run started from, never into a protected branch: there it opens a merge request instead.
+    view:
+      x: 600.0
+      y: 360.0
+prompts:
+  Cl9GL5qP: |
+    The tests passed upstream: do not run them again.
+
+    1. Bump the version if the change calls for it. Versioning: {{version}}
+    2. Merge this Run's work into the branch the Run started from, and push it. Branch rules: {{git_flow}}
+       If that branch is one agents must not push to, push this Run's branch instead and open a merge request ({{code_host}}); put its link in your output.
+    3. Close the ticket. Backlog: {{backlog}}
+  XBG5Cxkn: |
+    Implement the whole scope of the input. If it names a ticket, read the ticket first.
+    Backlog: {{backlog}}
+
+    The scope was decided upstream: defer none of it. On a later lap, the agentic tester's report is your input: fix its blocking findings and its minor ones.
+    If the ticket or the input links a prototype or a mockup, it is your visual reference, even where it shows more than the ticket says.
+
+    Implement with {{implement}}.
+
+    Leave no failing unit test, including one that failed before you started: fixing it is part of the job. Do not run the end-to-end or agentic tests: the next node does.
+
+    Checks: {{checks}}
+    Run the fast ones while you work, and on your change before you hand off; fix what they find.
+  b4kko9SV: |
+    Validate the implementation against the acceptance criteria of its ticket. Read the ticket first.
+    Backlog: {{backlog}}
+
+    Validate with {{agentic_tests}}.
+    Run the app this way: {{run_app}}
+
+    If the change touches the user interface and a prototype exists, check that the result looks like it. Create mock data when a step needs it.
+    Write one table row per scenario, with its verdict. You only report: do not change the code.

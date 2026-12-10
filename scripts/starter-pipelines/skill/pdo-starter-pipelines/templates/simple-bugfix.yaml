@@ -1,0 +1,315 @@
+pdo_pipeline: 1
+pipeline:
+  edges:
+  - source:
+      node: start
+      port: user_prompt
+    target:
+      node: 9LvO3oid
+      port: in
+    source_anchor:
+      side: bottom
+    target_side: top
+  - source:
+      node: 9LvO3oid
+      port: out
+    target:
+      node: KHFCO0US
+      port: in
+    source_anchor:
+      side: bottom
+      offset: 80.0
+    target_anchor:
+      side: top
+      offset: 80.0
+    target_side: top
+    show_output_labels: false
+    when:
+      Verdict:
+        eq: Bug
+  - source:
+      node: 9LvO3oid
+      port: out
+    target:
+      node: end
+      port: result
+    source_anchor:
+      side: left
+      offset: 15.0
+    target_anchor:
+      side: left
+      offset: 15.0
+    target_side: left
+    mode: manual
+    waypoints:
+    - x: 250.0
+      y: 188.0
+    - x: 250.0
+      y: 612.0
+    else: true
+  - source:
+      node: 9LvO3oid
+      ports:
+      - how_to_reproduce
+      - bug-screenshots
+    target:
+      node: 9NOnrpKY
+      port: in
+    source_anchor:
+      side: right
+      offset: 50.0
+    target_anchor:
+      side: right
+      offset: 50.0
+    target_side: right
+    mode: manual
+    waypoints:
+    - x: 590.0
+      y: 223.0
+    - x: 590.0
+      y: 435.0
+  - source:
+      node: KHFCO0US
+      port: out
+    target:
+      node: 9NOnrpKY
+      port: in
+    source_anchor:
+      side: bottom
+      offset: 80.0
+    target_anchor:
+      side: top
+      offset: 80.0
+    target_side: top
+  - source:
+      node: 9NOnrpKY
+      port: out
+    target:
+      node: KHFCO0US
+      port: in
+    source_anchor:
+      side: right
+      offset: 15.0
+    target_anchor:
+      side: right
+      offset: 15.0
+    target_side: right
+    mode: manual
+    waypoints:
+    - x: 527.0
+      y: 400.0
+    - x: 527.0
+      y: 309.0
+    show_output_labels: false
+    else: true
+  - source:
+      node: 9NOnrpKY
+      port: out
+    target:
+      node: mWllKR47
+      port: in
+    source_anchor:
+      side: bottom
+      offset: 80.0
+    target_anchor:
+      side: top
+      offset: 80.0
+    target_side: top
+    show_output_labels: false
+    when:
+      Verdict:
+        eq: Pass
+  - source:
+      node: mWllKR47
+      port: out
+    target:
+      node: end
+      port: result
+    source_anchor:
+      side: bottom
+      offset: 98.0
+    target_anchor:
+      side: top
+      offset: 34.0
+    target_side: top
+  loops:
+  - id: loop-fix
+    kind: bounded
+    max_iter: 5
+    members:
+    - KHFCO0US
+    - 9NOnrpKY
+  name: simple-bugfix
+  nodes:
+  - id: start
+    inputs: []
+    interactive: false
+    name: Start
+    outputs:
+    - frontmatter: null
+      name: user_prompt
+      port_type: markdown
+    type: start
+    view:
+      x: 394.0
+      y: 84.0
+  - id: end
+    inputs:
+    - frontmatter: null
+      name: result
+      port_type: markdown
+    interactive: false
+    name: End
+    outputs: []
+    type: end
+    view:
+      x: 391.0
+      y: 597.0
+  - id: 9LvO3oid
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    name: Debugger
+    outputs:
+    - frontmatter:
+        Verdict:
+          allowed:
+          - Bug
+          - Feature
+          - Unsure
+          - Not Reproduced
+          type: enum
+      name: out
+      port_type: markdown
+      instructions: |
+        The report restated, the diagnosis, the root cause and the files involved.
+    - frontmatter: null
+      name: how_to_reproduce
+      port_type: markdown
+      instructions: |
+        The exact steps and data, and the expected versus actual result, so the tester can replay them.
+    - frontmatter: null
+      name: bug-screenshots
+      port_type: image_list
+      instructions: |
+        Screenshots of the bug, when it shows on screen.
+    type: agent
+    view:
+      x: 320.0
+      y: 173.0
+  - id: KHFCO0US
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    name: implementer
+    outputs:
+    - frontmatter: null
+      name: out
+      port_type: markdown
+    type: agent
+    view:
+      x: 320.0
+      y: 293.0
+  - id: 9NOnrpKY
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    name: Visual tester
+    outputs:
+    - frontmatter:
+        Verdict:
+          allowed:
+          - Pass
+          - Fail
+          - Minor_changes
+          type: enum
+      name: out
+      port_type: markdown
+    - frontmatter: null
+      name: screens-fixed
+      port_type: image_list
+      instructions: |
+        Screenshots of the fixed behaviour.
+    type: agent
+    view:
+      x: 320.0
+      y: 385.0
+  - id: mWllKR47
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    name: Ship It
+    outputs:
+    - frontmatter: null
+      name: out
+      port_type: markdown
+    type: agent
+    view:
+      x: 320.0
+      y: 495.0
+  notes:
+  - id: nBug0001
+    content: |
+      Input: a bug report, or the reference of a bug ticket.
+    view:
+      x: 640.0
+      y: 84.0
+  - id: nBug0002
+    content: |
+      Not a bug, or not reproduced: the Debugger says why on the ticket, and the Run stops.
+    view:
+      x: 40.0
+      y: 380.0
+  - id: nBug0003
+    content: |
+      implementer and Visual tester loop, at most 5 times, until the bug is gone.
+    view:
+      x: 640.0
+      y: 300.0
+  variables: {}
+  version: '1.0'
+prompts:
+  9LvO3oid: |
+    Find out whether the reported problem is a bug, and why it happens. The input is a bug report or a ticket; if it is a ticket, read it.
+    Backlog: {{backlog}}
+
+    1. Reproduce the problem on the running app, or with a test when that is quicker. Run the app this way: {{run_app}}
+    2. If it reproduces, find its root cause and name the files involved. A failing test that shows the bug is the best evidence: keep it.
+    3. Set `Verdict`: `Bug` when it reproduces and is a defect; `Feature` when the app behaves as intended and the report asks for a change; `Not Reproduced` when you could not reproduce it; `Unsure` otherwise.
+
+    Restate the report in your output: the next nodes only see your output.
+    When `Verdict` is not `Bug`, the Run stops after you: comment your findings on the ticket.
+    Do not fix anything here.
+  KHFCO0US: |
+    Fix the bug the Debugger diagnosed, at its root cause. On a later lap, the Visual tester's report is your input: fix what it found.
+
+    Fix with {{implement}}. Start from the failing test that shows the bug, or write one.
+
+    Checks: {{checks}}
+    Leave no failing test, including one that failed before you started. Do not run the end-to-end checks: the next node does.
+  9NOnrpKY: |
+    Check that the bug is gone and that nothing around it broke: replay the Debugger's reproduction steps on the running app with {{agentic_tests}}.
+    Run the app this way: {{run_app}}
+
+    Take screenshots of the fixed behaviour, to set next to the Debugger's screenshots of the bug.
+    Set `Verdict`: `Pass` when the bug is gone with no regression, `Minor_changes` when only cosmetic points remain, `Fail` otherwise. You only report: do not change the code.
+  mWllKR47: |
+    The tests passed upstream: do not run them again.
+
+    1. Bump the version if the change calls for it. Versioning: {{version}}
+    2. Merge this Run's work into the branch the Run started from, and push it. Branch rules: {{git_flow}}
+       If that branch is one agents must not push to, push this Run's branch instead and open a merge request ({{code_host}}); put its link in your output.
+    3. Close the ticket. Backlog: {{backlog}}
+    4. Comment on the ticket: the root cause and the fix, in two lines.

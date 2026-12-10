@@ -1,0 +1,219 @@
+pdo_pipeline: 1
+pipeline:
+  edges:
+  - source:
+      node: start
+      port: user_prompt
+    target:
+      node: IzRkDalL
+      port: in
+    source_anchor:
+      side: bottom
+    target_side: top
+  - source:
+      node: IzRkDalL
+      port: conclusion
+    target:
+      node: OJFVf4Vg
+      port: in
+    source_anchor:
+      side: bottom
+      offset: 80.0
+    target_anchor:
+      side: top
+      offset: 80.0
+    target_side: top
+    when:
+      to_consider:
+        eq: true
+  - source:
+      node: IzRkDalL
+      port: conclusion
+    target:
+      node: HzKO8hbk
+      port: in
+    source_anchor:
+      side: left
+      offset: 15.0
+    target_anchor:
+      side: left
+      offset: 15.0
+    target_side: left
+    mode: manual
+    waypoints:
+    - x: 250.0
+      y: 188.0
+    - x: 250.0
+      y: 388.0
+    when:
+      to_consider:
+        eq: false
+  - source:
+      node: OJFVf4Vg
+      port: conclusions
+    target:
+      node: HzKO8hbk
+      port: in
+    source_anchor:
+      side: bottom
+      offset: 80.0
+    target_anchor:
+      side: top
+      offset: 80.0
+    target_side: top
+  - source:
+      node: HzKO8hbk
+      port: messages sent
+    target:
+      node: end
+      port: result
+    source_anchor:
+      side: bottom
+      offset: 98.0
+    target_anchor:
+      side: top
+      offset: 34.0
+    target_side: top
+  name: pr-review
+  nodes:
+  - id: start
+    inputs: []
+    interactive: false
+    name: Start
+    outputs:
+    - frontmatter: null
+      name: user_prompt
+      port_type: markdown
+    type: start
+    view:
+      x: 394.0
+      y: 84.0
+  - id: end
+    inputs:
+    - frontmatter: null
+      name: result
+      port_type: markdown
+    interactive: false
+    name: End
+    outputs: []
+    type: end
+    view:
+      x: 391.0
+      y: 473.0
+  - id: IzRkDalL
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: true
+    isolated_worktree: false
+    name: Intent Validation
+    outputs:
+    - frontmatter:
+        to_consider:
+          allowed: null
+          type: bool
+      name: conclusion
+      port_type: markdown
+      instructions: |
+        What the change is for, the maintainer's view of it, and the implications you found.
+    type: agent
+    view:
+      x: 320.0
+      y: 173.0
+  - id: OJFVf4Vg
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: false
+    isolated_worktree: false
+    name: Change validation
+    outputs:
+    - frontmatter:
+        major_issues:
+          allowed: null
+          type: int
+        mergeable:
+          allowed: null
+          type: bool
+        other_issues:
+          allowed: null
+          type: int
+        scenario_verdict:
+          allowed:
+          - pass
+          - fail
+          type: enum
+      name: conclusions
+      port_type: markdown
+      instructions: |
+        Per change: the blocking findings, the minor ones, the scenarios tried and their verdict.
+    type: agent
+    view:
+      x: 320.0
+      y: 273.0
+  - id: HzKO8hbk
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: true
+    isolated_worktree: false
+    name: Build response
+    outputs:
+    - frontmatter: null
+      name: messages sent
+      port_type: markdown
+    type: agent
+    view:
+      x: 320.0
+      y: 373.0
+  notes:
+  - id: nRev0001
+    content: |
+      Input: the link of one or more merge requests to review.
+    view:
+      x: 640.0
+      y: 84.0
+  - id: nRev0002
+    content: |
+      The agent questions you on the change's intent. Answer in the node's terminal.
+    view:
+      x: 640.0
+      y: 173.0
+  - id: nRev0003
+    content: |
+      Nothing is posted before you approve the drafted answer.
+    view:
+      x: 640.0
+      y: 373.0
+  variables: {}
+  version: '1.0'
+prompts:
+  IzRkDalL: |
+    Help the maintainer judge whether this change fits what the application is for. The input names one or more merge requests: read them, their discussion and the tickets they reference.
+    Merge requests: {{code_host}}
+
+    Question the maintainer with {{grill}}: the user problem the change solves, whether it fits the product's intent, the edge cases and neighbouring features it may affect, what it changes in the usual user journey.
+    You are not testing the change and not writing tickets: you help the maintainer grasp its implications.
+
+    Set `to_consider` to false when the maintainer decides the change does not fit, whatever its quality: the Run then goes straight to the answer.
+  OJFVf4Vg: |
+    Validate each change the input names, on its own branch.
+
+    1. Review the diff with {{code_review}}, against the project's conventions and the ticket it implements.
+    2. Check the behaviour on the running app with {{agentic_tests}}. Run the app this way: {{run_app}}
+    3. For each change, list the blocking findings, the minor ones, and whether it can be merged.
+
+    Set `mergeable`, `major_issues`, `other_issues` and `scenario_verdict` from that. You only report: do not change the code.
+  HzKO8hbk: |
+    Draft the answer to the author of each change, from what was decided upstream. For each change:
+
+    **Intent**: where the change stands against the product's purpose.
+    **Technical**: whether it handles the technical points that matter in this application.
+    **Knowledge base**: if the project documents its domain and its decisions, whether the change follows them.
+    **Conclusion**: accepted / accepted, with minor tweaks we will make / changes required / refused.
+
+    Be concise (three bullets per section at most), fair (no nitpicks: with no major issue, the answer is yes) and polite (thank the author for their time).
+    Show the drafts to the maintainer, and post them only once they approve. Merge requests: {{code_host}}

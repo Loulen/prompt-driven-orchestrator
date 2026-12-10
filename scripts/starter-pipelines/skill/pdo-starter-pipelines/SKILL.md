@@ -1,0 +1,116 @@
+---
+name: pdo-starter-pipelines
+description: Build a team's first PDO pipelines from this repository - read the project, fill the blanks of the starter pipeline templates with the user, import them into PDO and make them available. Use when a team sets up PDO on a repository, or wants its starter pipelines rebuilt after the project changed.
+---
+
+# Starter pipelines
+
+You build this team's first PDO pipelines. The templates in `templates/` are complete pipelines
+(nodes, wiring, layout, notes); only their prompts have blanks, written `{{name}}`, that depend on
+the project. You find the values in the repository, check them with the user, then `fill.py`
+writes them and `pdo pipeline import` creates the pipelines.
+
+The user is often new to PDO and to agentic pipelines. Before each step, say in one or two
+sentences what it does and why, then act. Follow the `pdo-interactive` skill for every question:
+one question at a time, with the answers you propose as `--option`.
+
+The repository is read-only for you: write every file of this procedure under a temporary
+directory outside the repository (`mktemp -d`), because PDO commits what a node leaves in the
+worktree.
+
+## 1. Introduce the work
+
+Tell the user, briefly: PDO runs pipelines, graphs of agents that hand work to one another; you
+are going to read their repository, propose how each blank should be filled, and create five
+pipelines they can open and change afterwards on the canvas. Then list the five in one line each:
+
+| Template | What it does | Its input |
+|---|---|---|
+| `simple-conversation` | One agent the user talks with in the repository | A request, or nothing |
+| `pr-review` | Questions the maintainer on a merge request's intent, reviews and tests it, drafts the answer | Merge request links |
+| `simple-bugfix` | Reproduces a bug, fixes it at its root cause, checks it on the running app, ships | A bug report or ticket |
+| `implement-loop` | Implements a ticket, tests it as a user would, loops until it passes, ships | A ticket |
+| `grill-orchestrate` | Grills a user story into tickets, designs the UI, launches one `implement-loop` per ticket, lets the user validate the story | A user story |
+
+## 2. Read the project
+
+Find a value for every blank. Run `python3 fill.py --list templates/*.yaml` to see which template
+uses which blank. Each value is either a sentence (the wiring blanks) or a noun phrase that ends a
+sentence such as "Implement with {{implement}}." (the method blanks).
+
+**The method.** If the repository has the PDSF skills (`.agents/skills/<name>/SKILL.md` or
+`.claude/skills/<name>/`), use the PDSF value of each method blank whose skill is there; otherwise
+the fallback, which works without any skill.
+
+| Blank | PDSF value | Fallback |
+|---|---|---|
+| `grill` | the `/grill-with-docs` skill | a one-question-at-a-time interview of the user, recording each decision |
+| `spec_and_tickets` | the `/to-spec` skill, then the `/to-tickets` skill (tickets ready for an agent) | a written spec, then tickets that each carry their acceptance criteria |
+| `implement` | the `/implement` skill | a test-first loop: a failing test, the code that makes it pass, then a cleanup |
+| `agentic_tests` | the `/agentic-tests` skill | the running app, driven as a user would (a browser through Playwright when there is a user interface) |
+| `code_review` | the `/code-review` skill | a review of the diff for correctness, tests and readability, by a subagent that did not write it |
+
+**The wiring.** When the project documents a point, point at that file rather than copying it, so
+the pipelines follow the document when it changes. Where to look:
+
+| Blank | It says | Where to look | Example |
+|---|---|---|---|
+| `backlog` | Where stories and tickets live, and how an agent reads, comments, links and closes them | `docs/agents/issue-tracker.md`, `docs/agents/business-backlog.md`, `CLAUDE.md`, `AGENTS.md` | Tickets are GitLab issues: read and update them as `docs/agents/issue-tracker.md` describes. |
+| `code_host` | Where code is reviewed, and the command that opens a merge request | `git remote -v`; check the CLI is logged in (`glab auth status`, `gh auth status`) | GitLab at gitlab.example.com: open merge requests with `glab mr create`. |
+| `git_flow` | Where a ticket's work merges, and the branches agents never push to | the `git-flow` skill, `docs/agents/git-flow.md`, `CONTRIBUTING.md`, branch protection | Follow the `/git-flow` skill: a ticket merges into its story's `integration/*` branch; never push to `main` or `develop`. |
+| `checks` | The fast checks while working, and the full ones before handing off | `Makefile`, `package.json` scripts, the CI file | Run `npm run check` and `npm test`. |
+| `run_app` | How to start the app so a person can try a change, and the link to give them | `README.md`, `package.json`, `docker-compose.yml`, `Makefile` | Run `npm start` and give the user the address it prints. |
+| `version` | At which merge the version is bumped, where and how | the git flow documents, `CHANGELOG.md`, release tooling, then `package.json`, `pom.xml`, `Cargo.toml` | Follow `docs/agents/git-flow.md`: a ticket merging into an `integration/*` branch bumps nothing; the merge into `main` bumps `version` in `package.json` by semantic versioning. |
+| `design` | The design system and the mockups to follow, or that there is no user interface | a components folder, Storybook, Figma links in the docs | Reuse the components of `src/components/`; mockups are linked in the stories. |
+
+The `version` value says at which merge the version moves, because the same prompt runs in
+several `implement-loop` Runs at once under `grill-orchestrate`: if each of them bumped it, they
+would conflict on the same line and bump it several times for one story. When the project writes
+no rule, propose this one: no bump on a ticket that merges into an integration branch, one bump at
+the merge into the release branch.
+
+`implementation_pipeline` is not read from the project: step 5 fills it with the name
+`implement-loop` gets at import.
+
+If a command named in a value needs a login that is missing (`glab`, `gh`, a backlog CLI), say so:
+the pipelines need it, and PDO does not set it up.
+
+## 3. Check the values with the user
+
+Show one table: blank, proposed value, where you found it. Then ask about each value you inferred
+rather than found written down, one at a time, with your proposal as the first option. Move on
+when the user approves the table.
+
+## 4. Choose the pipelines
+
+Ask which pipelines to create, all five proposed. If `pdo pipeline list` already holds a pipeline
+of the same name, ask whether to create the new one beside it: the import then names it with a
+`(2)`.
+
+## 5. Fill and import
+
+1. Write the values to `values.json` in your temporary directory, one key per blank.
+2. Fill and import `implement-loop` first, when it is chosen, because `grill-orchestrate` launches
+   it by name:
+   `python3 fill.py --values values.json --out <tmp>/filled templates/implement-loop.yaml`, then
+   `pdo pipeline import <tmp>/filled/implement-loop.yaml --json`. Read the name it got and set
+   `implementation_pipeline` to it in `values.json`.
+3. Fill the other chosen templates the same way, then import each one. `fill.py` refuses a missing
+   value and `pdo pipeline import` refuses an invalid document: fix the value in `values.json` and
+   run them again, so that `values.json` stays the one record of what was filled.
+
+## 6. Make them available
+
+An imported pipeline is a test pipeline: the launch forms hide it behind « Show test pipelines ».
+Explain this, then ask whether to offer the new pipelines to every Project
+(`pdo pipeline validate <id>`) or to this Project only (`pdo pipeline validate <id> --project <id>`).
+
+## 7. Report
+
+Write the `report` output: one row per pipeline created, with its link (`#/pipelines/<name>`), what
+it is for and when to use it. Then the order to try them in: `simple-conversation`, `pr-review`,
+`simple-bugfix`, `implement-loop` on a small ticket, `grill-orchestrate` on a real story. Add one
+line on changing a pipeline later: on its canvas, or by running this pipeline again.
+
+You are done when the chosen pipelines are imported and available and the report is written;
+complete the node as the `pdo-interactive` skill says.

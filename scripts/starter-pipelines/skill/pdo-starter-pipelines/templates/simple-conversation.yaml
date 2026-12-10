@@ -1,0 +1,90 @@
+pdo_pipeline: 1
+pipeline:
+  edges:
+  - mode: manual
+    source:
+      node: start
+      port: user_prompt
+    source_anchor:
+      side: bottom
+    target:
+      node: YVG2GXDd
+      port: in
+    target_side: top
+    waypoints:
+    - x: 317.0
+      y: 76.0
+  - mode: manual
+    source:
+      node: YVG2GXDd
+      port: out
+    source_anchor:
+      offset: 101.0
+      side: bottom
+    target:
+      node: end
+      port: result
+    target_anchor:
+      offset: 38.0
+      side: top
+    target_side: top
+    waypoints:
+    - x: 315.0
+      y: 229.0
+  name: simple-conversation
+  nodes:
+  - id: start
+    inputs: []
+    interactive: false
+    name: Start
+    outputs:
+    - frontmatter: null
+      name: user_prompt
+      port_type: markdown
+    type: start
+    view:
+      x: 287.0
+      y: -21.0
+  - id: end
+    inputs:
+    - frontmatter: null
+      name: result
+      port_type: markdown
+    interactive: false
+    name: End
+    outputs: []
+    type: end
+    view:
+      x: 276.0
+      y: 259.0
+  - free_live_artifacts: true
+    id: YVG2GXDd
+    inputs:
+    - frontmatter: null
+      name: in
+      port_type: markdown
+    interactive: true
+    isolated_worktree: false
+    name: Question
+    outputs:
+    - frontmatter: null
+      name: out
+      port_type: markdown
+    type: agent
+    view:
+      x: 214.0
+      y: 105.0
+  prompt_required: false
+  variables: {}
+  version: '1.0'
+  notes:
+  - id: nConv001
+    content: |
+      Type your request when you launch the Run, or leave it empty and talk in the node's terminal.
+      When you are done, choose Approve > Auto-approve when ready.
+    view:
+      x: 450.0
+      y: 90.0
+prompts:
+  YVG2GXDd: |
+    Do what the user asks in this repository. When the request is ambiguous, ask before you act. When you change files, say which ones and why.

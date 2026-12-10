@@ -53,7 +53,7 @@ pub(super) async fn mark_node_done(
     // The invariant cannot live on `CompletionAttempt`: this arm never
     // builds one, and it is the whole UI path.
     if let Some(stop) = completion_head_gate(
-        run_advance::evaluate_completion_head(run_state.as_ref(), &run_id, &node_id, iter),
+        run_advance::evaluate_mark_done_head(run_state.as_ref(), &run_id, &node_id, iter),
         "mark_node_done",
         &run_id,
         &node_id,
@@ -94,8 +94,13 @@ pub(super) async fn mark_node_done(
     // the terminal append and therefore before the downstream spawn — and
     // after the output validation, so a mark-done refused on its outputs
     // leaves no commit and no `NodeDelivered` behind.
-    // CORE-383: a Run sans dépôt has no branch to deliver onto.
-    let delivered = if rs_ref.place.no_repo {
+    // CORE-383: a Run sans dépôt has no branch to deliver onto. CORE-527: a
+    // node marked done while `waiting`, before it ever started, did no work
+    // and has no sub-worktree: nothing to deliver either.
+    let never_started = rs_ref.nodes.get(&node_id).is_some_and(|n| {
+        n.status == state::NodeStatus::Waiting && !n.iterations.iter().any(|i| i.iter == iter)
+    });
+    let delivered = if rs_ref.place.no_repo || never_started {
         Ok(None)
     } else {
         crate::application::complete_node::deliver_node_run(
@@ -135,7 +140,7 @@ pub(super) async fn mark_node_done(
         kind: event::EventKind::NodeCompleted,
         node_id: Some(node_id.clone()),
         iter: Some(iter),
-        payload: Some(serde_json::json!({ "source": "mark_node_done" })),
+        payload: Some(serde_json::json!({ "source": state::MARK_NODE_DONE_SOURCE })),
     };
 
     if let Err(e) = append_event(&state, &event).await {

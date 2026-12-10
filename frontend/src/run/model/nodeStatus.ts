@@ -6,11 +6,12 @@ import type { MarkVerdict } from "../store/useNodeRun";
 /**
  * The statuses Approve is offered on, in the Inspector as in the
  * command field: those the daemon completes (its transition guard takes a
- * `running`, `awaiting_user` or `failed` iteration). An `interrupted` node
+ * `running`, `awaiting_user` or `failed` iteration, and a node `waiting` for a
+ * session slot when a person marks it done, CORE-527). An `interrupted` node
  * re-drives on Reopen, a `stale` one (historical Runs) on Retry: the daemon
  * refuses to complete either.
  */
-const MARK_COMPLETABLE: ReadonlySet<NodeStatus> = new Set(["awaiting_user", "running", "failed"]);
+const MARK_COMPLETABLE: ReadonlySet<NodeStatus> = new Set(["awaiting_user", "running", "failed", "waiting"]);
 
 /**
  * Whether Approve is offered on a node of this status, in a Run of

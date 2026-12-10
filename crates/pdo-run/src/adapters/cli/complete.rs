@@ -98,6 +98,10 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
 /// The slug of a delivery the daemon gave up on, after recording it.
 const DELIVERY_FAILED: &str = "delivery_failed";
 
+/// The slug of a completion asked for a node `waiting` for a session slot
+/// (CORE-527): nothing recorded, and the calling session is not the node's.
+const NODE_WAITING: &str = "node_waiting";
+
 /// A `5xx` whose body says the daemon has **already ruled** (CORE-405):
 /// `delivery_failed` keeps its `500` (an infra give-up, ADR-0049), yet the
 /// daemon recorded `NodeInterrupted` and parked the Run awaiting the user
@@ -127,6 +131,9 @@ fn complete_refusal_text(
     }
     if slug == DELIVERY_FAILED {
         return delivery_failed_refusal_text(body);
+    }
+    if slug == NODE_WAITING {
+        return node_waiting_refusal_text(body);
     }
     let mut out = String::new();
     match recoverable {
@@ -185,6 +192,19 @@ fn delivery_failed_refusal_text(body: &serde_json::Value) -> String {
          Do NOT run `pdo fail` — the interruption is already recorded. Stop here and report it.",
         refusal_headline(DELIVERY_FAILED, body),
         refusal_detail_lines(DELIVERY_FAILED, body),
+    )
+}
+
+/// The `node_waiting` arm of [`complete_refusal_text`] (CORE-527): the node
+/// waits for a session slot, so this session no longer holds it; nothing was
+/// recorded, and its next session or a person completes it.
+fn node_waiting_refusal_text(body: &serde_json::Value) -> String {
+    format!(
+        "pdo complete REFUSED (node_waiting) — {}.\n\
+         Nothing was recorded: the node is NOT failed. It waits for a free session slot and \
+         starts again in a new session, or a person marks it done.\n\
+         This session no longer holds the node. Do NOT run `pdo fail`. Stop here.",
+        refusal_headline(NODE_WAITING, body),
     )
 }
 
@@ -253,6 +273,7 @@ pub fn refusal_headline(slug: &str, body: &serde_json::Value) -> String {
         "completion_not_released" => {
             "the user has not released this interactive node for completion".into()
         }
+        NODE_WAITING => "this node waits for a session slot and holds no session".into(),
         "background_work_open" => {
             "background work you launched is still running, so the turn-end completion waits \
              for it to end"
@@ -439,6 +460,23 @@ mod tests {
         assert!(text.contains("now INTERRUPTED"), "{text}");
         assert!(!text.contains("FAILED"), "{text}");
         assert!(text.contains("remote: updates refused"), "{text}");
+        assert!(text.contains("Do NOT run `pdo fail`"), "{text}");
+    }
+
+    /// CORE-527: a `waiting` node is never said FAILED, and the session is
+    /// told to stop without `pdo fail`.
+    #[test]
+    fn the_node_waiting_text_never_says_failed() {
+        let body = serde_json::json!({ "error": "node_waiting", "recoverable": false });
+        let text = complete_refusal_text(
+            "node_waiting",
+            Some(false),
+            reqwest::StatusCode::CONFLICT,
+            &body,
+        );
+        assert!(text.contains("node_waiting"), "{text}");
+        assert!(text.contains("waits for a session slot"), "{text}");
+        assert!(!text.contains("now FAILED"), "{text}");
         assert!(text.contains("Do NOT run `pdo fail`"), "{text}");
     }
 

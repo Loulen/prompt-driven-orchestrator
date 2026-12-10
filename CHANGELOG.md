@@ -14,6 +14,19 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- The session cap bounds the daemon's machine only: the nodes of a Run assigned to a provided
+  Runner no longer count against it, nor wait for it. Node sessions of the embedded Runner and
+  hosted sessions still count, and the status bar gauge shows that count. An instance whose Runs
+  ran on provided Runners now starts more embedded nodes at the same cap.
+- Fix: a node `waiting` for a session slot refuses an agent's completion. A Restart throttled at
+  the cap left its iteration `running`, and a late `pdo complete` of the session it replaced was
+  accepted. `pdo complete`, the turn-end auto-completion and a completion relayed by a Runner are
+  now refused with `node_waiting` (exit 4, nothing recorded), and so is its `pdo fail`. A person
+  (Approve, now offered on a `waiting` node) or the Pipeline Manager still marks the node done,
+  even one that never started: nothing is delivered for it, and its declared outputs must be there.
+
 ## 2.129.0
 
 - On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its

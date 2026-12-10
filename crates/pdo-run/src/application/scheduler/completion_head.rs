@@ -45,18 +45,24 @@ pub enum CompletionOutcome {
 /// The three-way outcome of the pure completion **head** decision.
 ///
 /// The caller's contract per variant:
-/// - [`CompletionHead::Reject`] → `409 CONFLICT { error }`.
+/// - [`CompletionHead::Reject`] → a refusal (`409`), named by its reason.
 /// - [`CompletionHead::NoOp`]   → `200 { ok, noop, reason }`.
 /// - [`CompletionHead::Allow`]  → run your own side effects, append your own
 ///   `NodeCompleted`, drive your own tail.
 pub enum CompletionHead {
-    Reject { reason: String },
-    NoOp { reason: String },
+    /// Typed, so a refusal the guard names (a `waiting` node, CORE-527) keeps
+    /// its own slug on the wire; its `Display` is the historical prose.
+    Reject {
+        reason: transition_guard::RejectReason,
+    },
+    NoOp {
+        reason: String,
+    },
     Allow,
 }
 
-/// The shared, **pure** *head* of node completion, used by `node_done`, the
-/// `mark_node_done` command arm and `node_skip`.
+/// The shared, **pure** *head* of node completion by the node's **agent**
+/// (`node_done`, `node_skip`).
 ///
 /// Decides only *whether* the completion is legal: no DB, no tmux, no append, no
 /// clock (the guard is ts-blind, so the probe carries an empty `ts`). Keep it
@@ -70,33 +76,43 @@ pub fn evaluate_completion_head(
     node_id: &str,
     iter: i64,
 ) -> CompletionHead {
-    let probe = event::Event {
-        id: None,
-        run_id: run_id.to_string(),
-        ts: String::new(),
-        kind: event::EventKind::NodeCompleted,
-        node_id: Some(node_id.to_string()),
-        iter: Some(iter),
-        payload: None,
-    };
-    match transition_guard::validate_transition(run_state, &probe) {
-        transition_guard::Verdict::Reject { reason } => CompletionHead::Reject {
-            reason: reason.to_string(),
-        },
-        transition_guard::Verdict::NoOp { reason } => CompletionHead::NoOp { reason },
-        transition_guard::Verdict::Allow => CompletionHead::Allow,
-    }
+    head_of(run_state, run_id, node_id, iter, None)
 }
 
-/// The completion head for a **local skip**: identical to
-/// [`evaluate_completion_head`] but the probe carries `skipped: true`, so a node
-/// that never started is `Allow`ed — a skip legitimately satisfies a node stuck
-/// waiting on an unreachable input.
+/// The completion head for `mark_node_done`, a person or the Pipeline Manager
+/// completing a node in its agent's place: the probe carries its `source`, so
+/// a `waiting` node (CORE-527) is `Allow`ed where an agent's completion is not.
+pub fn evaluate_mark_done_head(
+    run_state: Option<&state::RunState>,
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+) -> CompletionHead {
+    let payload = serde_json::json!({ "source": state::MARK_NODE_DONE_SOURCE });
+    head_of(run_state, run_id, node_id, iter, Some(payload))
+}
+
+/// The completion head for a **local skip** by the operator: identical to
+/// [`evaluate_completion_head`] but the probe carries `skipped: true` and its
+/// `source`, so a node that never started — or that waits for a session slot —
+/// is `Allow`ed: a skip legitimately satisfies a node stuck waiting on an
+/// unreachable input.
 pub fn evaluate_skip_completion_head(
     run_state: Option<&state::RunState>,
     run_id: &str,
     node_id: &str,
     iter: i64,
+) -> CompletionHead {
+    let payload = serde_json::json!({ "skipped": true, "source": state::SKIP_NODE_SOURCE });
+    head_of(run_state, run_id, node_id, iter, Some(payload))
+}
+
+fn head_of(
+    run_state: Option<&state::RunState>,
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+    payload: Option<serde_json::Value>,
 ) -> CompletionHead {
     let probe = event::Event {
         id: None,
@@ -105,12 +121,10 @@ pub fn evaluate_skip_completion_head(
         kind: event::EventKind::NodeCompleted,
         node_id: Some(node_id.to_string()),
         iter: Some(iter),
-        payload: Some(serde_json::json!({ "skipped": true })),
+        payload,
     };
     match transition_guard::validate_transition(run_state, &probe) {
-        transition_guard::Verdict::Reject { reason } => CompletionHead::Reject {
-            reason: reason.to_string(),
-        },
+        transition_guard::Verdict::Reject { reason } => CompletionHead::Reject { reason },
         transition_guard::Verdict::NoOp { reason } => CompletionHead::NoOp { reason },
         transition_guard::Verdict::Allow => CompletionHead::Allow,
     }

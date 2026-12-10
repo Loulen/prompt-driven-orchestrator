@@ -203,6 +203,11 @@ mod provided_runner_disk;
 #[path = "provided_runner_reference.rs"]
 mod provided_runner_reference;
 
+// The session cap bounds the daemon's machine: a node on a provided Runner
+// takes no slot (CORE-527).
+#[path = "provided_runner_session_cap.rs"]
+mod provided_runner_session_cap;
+
 // The Affectation is asked with the harness the Run runs on (CORE-432).
 #[path = "provided_runner_harness.rs"]
 mod provided_runner_harness;
@@ -704,6 +709,10 @@ mod turn_end_autocomplete;
 
 #[path = "waiting_node_starvation.rs"]
 mod waiting_node_starvation;
+
+// A `waiting` node refuses an agent's completion, is marked done (CORE-527).
+#[path = "waiting_node_completion.rs"]
+mod waiting_node_completion;
 
 /// `autotests = false` means a new file in `tests/` is compiled only if it is
 /// declared above — otherwise it silently never runs, and nothing fails. Catch

@@ -72,6 +72,7 @@ fn info_logs_emitted_when_rust_log_is_unset() {
         if seen || std::time::Instant::now() >= deadline {
             break;
         }
+        // blocking: a sync #[test], no daemon in its process
         std::thread::sleep(Duration::from_millis(100));
     }
 

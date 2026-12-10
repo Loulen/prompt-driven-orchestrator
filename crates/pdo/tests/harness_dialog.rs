@@ -10,31 +10,52 @@
 //! (`PDO_DAEMON_NO_CLEANUP=1`, the throwaway daemon of an agentic test) runs
 //! it too.
 
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::common::{ensure_pdo_on_path, TestDaemon};
 use crate::provided_runner::{
-    agent_fixture, create_run, events, nested_agent_fixture, seed, wait_for, wait_started,
-    AGENT_YAML,
+    agent_fixture, create_run, events, nested_agent_fixture, seed, wait_for, AGENT_YAML,
 };
 
-/// Within seconds: under the liveness sweep's 30 s.
+/// Within seconds of the dialog on screen: under the liveness sweep's 30 s.
 const WITHIN_SECONDS: Duration = Duration::from_secs(15);
+
+/// How long a session may take to show its dialog: a provided Runner starts
+/// its process, clones the Run and launches the session first, slow on a
+/// loaded machine.
+const UNTIL_SHOWN: Duration = Duration::from_secs(60);
+
+/// The file an agent of this suite writes as it shows its dialog, next to
+/// `answer`: the « within seconds » count from there.
+fn shown(answer: &Path) -> PathBuf {
+    answer.with_file_name("shown")
+}
+
+/// Until the agent of `answer` shows its dialog.
+async fn until_shown(answer: &Path) {
+    let shown = shown(answer);
+    let deadline = Instant::now() + UNTIL_SHOWN;
+    while !shown.exists() {
+        assert!(Instant::now() < deadline, "the dialog was never shown");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
 
 /// An agent that shows the dialog, waits for `answer` to exist (the person's
 /// answer), scrolls the dialog off its screen, then completes.
 fn dialog_agent(answer: &Path) -> String {
     format!(
-        "printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\
+        "touch {shown}; printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\
          \\n 1. Yes, I trust these settings\\n 2. No, exit Claude Code\\n'; \
          while [ ! -f {answer} ]; do sleep 0.2; done; \
          for i in $(seq 1 30); do echo \"working $i\"; done; sleep 6; \
          mkdir -p .pdo/artifacts/w/iter-1/out; echo done > .pdo/artifacts/w/iter-1/out/output.md; \
          pdo complete; exec sleep 600",
-        answer = answer.display()
+        answer = answer.display(),
+        shown = shown(answer).display()
     )
 }
 
@@ -42,10 +63,11 @@ fn dialog_agent(answer: &Path) -> String {
 /// Claude Code exits on « No, exit Claude Code ».
 fn exiting_dialog_agent(answer: &Path) -> String {
     format!(
-        "printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\
+        "touch {shown}; printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\
          \\n 1. Yes, I trust these settings\\n 2. No, exit Claude Code\\n'; \
          while [ ! -f {answer} ]; do sleep 0.2; done; exit 1",
-        answer = answer.display()
+        answer = answer.display(),
+        shown = shown(answer).display()
     )
 }
 
@@ -54,7 +76,7 @@ const PAST_THE_SWEEP: Duration = Duration::from_secs(50);
 
 async fn fails_once_the_answer_exits_the_harness(daemon: &TestDaemon, answer: &Path) {
     let run_id = create_run(daemon).await;
-    wait_started(daemon, &run_id, "w").await;
+    until_shown(answer).await;
     wait_for(daemon, &run_id, "w awaiting", WITHIN_SECONDS, |r| {
         r["nodes"]["w"]["awaiting"]["cause"] == "harness_dialog"
     })
@@ -101,7 +123,7 @@ async fn fails_once_the_answer_exits_the_harness(daemon: &TestDaemon, answer: &P
 
 async fn awaits_on_the_dialog_then_resumes_once_answered(daemon: &TestDaemon, answer: &Path) {
     let run_id = create_run(daemon).await;
-    wait_started(daemon, &run_id, "w").await;
+    until_shown(answer).await;
     let run = wait_for(daemon, &run_id, "w awaiting", WITHIN_SECONDS, |r| {
         r["nodes"]["w"]["status"] == "awaiting_user"
     })

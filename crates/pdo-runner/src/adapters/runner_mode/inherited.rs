@@ -353,12 +353,22 @@ mod tests {
         let pids = String::from_utf8_lossy(&pids.stdout).to_string();
         let pids: Vec<&str> = pids.split_whitespace().collect();
         assert_eq!(pids.len(), 2, "{pids:?}");
-        assert!(Command::new("kill")
-            .arg("-KILL")
-            .args(&pids)
-            .status()
-            .unwrap()
-            .success());
+        // The server first, so that it leaves its socket. Its death may take
+        // its pane's process before `kill` reaches it (`kill` then fails):
+        // both gone is what counts.
+        let _ = Command::new("kill").arg("-KILL").args(&pids).status();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        // A zombie is gone too: nothing may reap it here.
+        let alive = |pid: &&str| {
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+                stat.rsplit_once(')')
+                    .is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'))
+            })
+        };
+        while pids.iter().any(alive) {
+            assert!(std::time::Instant::now() < deadline, "{pids:?} live on");
+            std::thread::sleep(Duration::from_millis(20));
+        }
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while std::os::unix::net::UnixStream::connect(&path).is_ok() {
             assert!(std::time::Instant::now() < deadline, "the server lives on");

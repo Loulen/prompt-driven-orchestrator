@@ -18,6 +18,10 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 - Extensions: contract version 1.2. The Host gains the read of the instance's effective session
   cap, `Host::session_cap()`. An extension written for 1.0 or 1.1 runs unchanged.
+- `make stress FILTER='<filterset>' [RUNS=3]` runs the tests a nextest filterset selects several
+  times on a loaded CPU and counts in how many runs each failed or leaked, for a test that fails
+  in a gate and passes alone. `make fast` refuses a `std::thread::sleep` in the daemon's
+  integration tests unless a `// blocking:` comment says why it never freezes the test's daemon.
 - New seam: an extension reads the instance's effective session cap, `Host::session_cap()`
   (`SessionCapRead`): the stored setting, else `PDO_SESSION_CAP`, else the default, the value the
   admission applies, read again at each call. `None` by default and with the `NeutralHost`.

@@ -694,6 +694,7 @@ fn remove_sockets_once_dead(tmux_tmpdir: &std::path::Path, names: &[String]) {
         if left.is_empty() || std::time::Instant::now() > deadline {
             return;
         }
+        // blocking: the teardown, once the daemon has nothing left to do
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -832,6 +833,8 @@ fn accept_stream(
                 if !matches!(child.lock().unwrap().try_wait(), Ok(None)) {
                     return Err("the Runner process exited before connecting".into());
                 }
+                // blocking: the provider's side: a thread of its own, or the core's sync
+                // call that opens a link, which blocks its caller as long anyway
                 std::thread::sleep(Duration::from_millis(20));
             }
             Err(e) => return Err(e.to_string()),
@@ -1020,6 +1023,7 @@ impl RunnerProvider for Provider {
             .exit_stops_its_sessions
             .then(|| (setup.tmux_tmpdir.clone(), setup.root.join(runner.as_str())));
         std::thread::spawn(move || loop {
+            // blocking: a thread of its own watches the Runner process
             std::thread::sleep(Duration::from_millis(100));
             let exited = !matches!(watched.lock().unwrap().try_wait(), Ok(None));
             if exited {

@@ -8,17 +8,16 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::provided_runner::{
-    agent_fixture_with, create_run, runner_worktree, wait_for, wait_started,
-};
+use crate::provided_runner::{agent_fixture_with, create_run, runner_worktree, wait_for, Fixture};
 use crate::provided_runner_resume_point::{
     asks_with_its_resume_point, completes, holds_a_conversation, lose_the_runner, on_two_runners,
-    post, RUNNER_B,
+    post, until, RUNNER_B,
 };
 
-/// The managed settings' dialog of Claude Code, then a wait for `$1` (the
-/// person's answer), then enough lines to scroll it off the screen.
-const DIALOG_UNTIL: &str = "printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\\n 1. Yes, I trust these settings\\n 2. No, exit Claude Code\\n'; \
+/// The managed settings' dialog of Claude Code, said shown (`shown-$1` under
+/// the Runners' `$HOME`), then a wait for `$1` (the person's answer), then
+/// enough lines to scroll it off the screen.
+const DIALOG_UNTIL: &str = "touch \"$HOME/shown-$1\"; printf 'Managed settings\\nOnly accept if you trust your organization'\"'\"'s IT administration.\\n\\n 1. Yes, I trust these settings\\n 2. No, exit Claude Code\\n'; \
      while [ ! -f $1 ]; do sleep 0.2; done; \
      for i in $(seq 1 30); do echo \"working $i\"; done";
 
@@ -39,8 +38,25 @@ fn asks_at_each_start() -> String {
     )
 }
 
-/// Within seconds: under the liveness sweep's 30 s.
+/// Within seconds of the dialog on screen: under the liveness sweep's 30 s.
 const WITHIN_SECONDS: Duration = Duration::from_secs(15);
+
+/// Until the dialog answered by `answer` is on screen: a Runner starts its
+/// process, clones the Run and launches the session first, slow on a loaded
+/// machine.
+async fn until_shown(f: &Fixture, answer: &str) {
+    let shown = f
+        .daemon
+        .repo_root()
+        .join("runner-home")
+        .join(format!("shown-{answer}"));
+    until(
+        &format!("the dialog of {answer} shown"),
+        Duration::from_secs(60),
+        || shown.exists(),
+    )
+    .await;
+}
 
 #[tokio::test]
 async fn a_node_resumed_on_another_runner_awaits_the_dialog_its_harness_shows_there() {
@@ -50,7 +66,7 @@ async fn a_node_resumed_on_another_runner_awaits_the_dialog_its_harness_shows_th
     })
     .await;
     let run_id = create_run(&f.daemon).await;
-    wait_started(&f.daemon, &run_id, "w").await;
+    until_shown(&f, "ANSWER_A").await;
     // On the first Runner, its dialog answered: the watch of its launch is done.
     wait_for(&f.daemon, &run_id, "w awaiting on A", WITHIN_SECONDS, |r| {
         r["nodes"]["w"]["awaiting"]["cause"] == "harness_dialog"
@@ -74,19 +90,8 @@ async fn a_node_resumed_on_another_runner_awaits_the_dialog_its_harness_shows_th
     .await;
     assert_eq!(body["mechanism"], "reattach", "{body}");
     // FP of CORE-492: the dialog on B's terminal said nothing, the node
-    // stayed « Running ». B starts first (its process, its clone).
-    wait_for(
-        &f.daemon,
-        &run_id,
-        "w started on B",
-        Duration::from_secs(60),
-        |r| {
-            r["runner"] == RUNNER_B
-                && (r["nodes"]["w"]["status"] == "running"
-                    || r["nodes"]["w"]["status"] == "awaiting_user")
-        },
-    )
-    .await;
+    // stayed « Running ».
+    until_shown(&f, "ANSWER_B").await;
     let run = wait_for(&f.daemon, &run_id, "w awaiting on B", WITHIN_SECONDS, |r| {
         r["nodes"]["w"]["awaiting"]["cause"] == "harness_dialog"
     })

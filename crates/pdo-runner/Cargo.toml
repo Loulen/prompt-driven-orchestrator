@@ -23,6 +23,9 @@ pdo-kernel.workspace = true
 pdo-harness.workspace = true
 pdo-sandbox.workspace = true
 pdo-session.workspace = true
+# A seed's delivered skills are excluded from git on the Runner as on the
+# daemon (ADR-0062).
+pdo-skill.workspace = true
 pdo-workspace.workspace = true
 anyhow.workspace = true
 # The `pdo runner` mode relays the agents' calls to the daemon's API: an HTTP

@@ -245,6 +245,18 @@ fn turn_marker(ty: &str) -> Option<TurnMarker> {
 /// auto-completed while working, nor mistaken for finished after an error. Usage /
 /// shutdown / info events after a turn-end are ignored — they do not un-finish it.
 pub fn turn_ended(tail: &str) -> bool {
+    matches!(last_turn_marker(tail), Some(TurnMarker::Ended))
+}
+
+/// Whether this journal `tail` shows a turn **in flight**: its last turn marker
+/// is an `assistant.turn_start` (CORE-495). A trailing turn end or error, or no
+/// marker at all, answers `false`.
+pub fn turn_resumed(tail: &str) -> bool {
+    matches!(last_turn_marker(tail), Some(TurnMarker::Started))
+}
+
+/// The last turn marker of this journal `tail`, unparseable lines skipped.
+fn last_turn_marker(tail: &str) -> Option<TurnMarker> {
     let mut last: Option<TurnMarker> = None;
     for raw in tail.lines() {
         let raw = raw.trim();
@@ -259,7 +271,7 @@ pub fn turn_ended(tail: &str) -> bool {
             last = Some(m);
         }
     }
-    matches!(last, Some(TurnMarker::Ended))
+    last
 }
 
 /// Whether this journal `tail` trails on a **hard error** — a `session.error` that
@@ -402,6 +414,22 @@ mod tests {
         assert!(turn_ended(&format!(
             "{TURN_START}\n{TURN_END}\n{CHECKPOINT}\n{SHUTDOWN}\n"
         )));
+    }
+
+    #[test]
+    fn a_turn_started_again_is_resumed_and_nothing_else_is() {
+        assert!(turn_resumed(&format!(
+            "{TURN_START}\n{TURN_END}\n{TURN_START}\n"
+        )));
+        assert!(turn_resumed(&format!(
+            "{TURN_END}\n{TURN_START}\n{CHECKPOINT}\n"
+        )));
+        assert!(!turn_resumed(&format!(
+            "{TURN_START}\n{TURN_END}\n{CHECKPOINT}\n"
+        )));
+        assert!(!turn_resumed(CHECKPOINT), "no marker says nothing");
+        assert!(!turn_resumed(""));
+        assert!(!turn_resumed("{not json\n"));
     }
 
     #[test]

@@ -25,7 +25,11 @@ fn user_skills(bank: &serde_json::Value) -> Vec<&serde_json::Value> {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|s| s["id"] != "pdo-orchestrate" && s["id"] != "pdo-interactive")
+        .filter(|s| {
+            s["id"] != "pdo-orchestrate"
+                && s["id"] != "pdo-interactive"
+                && s["id"] != "pdo-components"
+        })
         .collect()
 }
 
@@ -317,7 +321,9 @@ async fn fp_round_trip_recreates_deleted_skills_with_the_same_ids_and_no_warning
             .as_array()
             .unwrap()
             .iter()
-            .filter(|s| s["id"] != "pdo-orchestrate" && s["id"] != "pdo-interactive")
+            .filter(|s| s["id"] != "pdo-orchestrate"
+                && s["id"] != "pdo-interactive"
+                && s["id"] != "pdo-components")
             .count(),
         0
     );
@@ -505,7 +511,9 @@ async fn known_ids_are_kept_and_taken_names_are_suffixed_with_a_warning() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|s| s["id"] != "pdo-orchestrate" && s["id"] != "pdo-interactive")
+            .filter(|s| s["id"] != "pdo-orchestrate"
+                && s["id"] != "pdo-interactive"
+                && s["id"] != "pdo-components")
             .count(),
         3
     );

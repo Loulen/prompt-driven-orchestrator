@@ -329,6 +329,8 @@ pub struct Waits {
     /// The take-overs and turns of speech recorded on the nodes' terminals.
     pub gestures: Mutex<Vec<RecordedGesture>>,
     pub refuse_writes: Mutex<bool>,
+    /// What the transcript says of the agent's background work (CORE-496).
+    pub background_work: Mutex<bool>,
 }
 
 impl Waits {
@@ -380,6 +382,15 @@ impl NodeWaits for Waits {
                 .get(&(run_id.to_string(), node_id.to_string()))
                 .cloned())
         })
+    }
+
+    fn background_work_open<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _node_id: &'a str,
+        _iter: i64,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move { *self.background_work.lock().unwrap() })
     }
 
     fn record_awaiting<'a>(
@@ -817,4 +828,49 @@ impl SessionAdmission for Cap {
     fn released(&self) {
         *self.released.lock().unwrap() += 1;
     }
+}
+
+/// The Profil de saisie every node's harness declares (CORE-488), `None` for
+/// a harness without one.
+pub struct Inputs(pub Option<pdo_harness::registry::InputProfile>);
+
+impl Inputs {
+    /// Claude Code's profile.
+    pub fn claude() -> Arc<Self> {
+        Arc::new(Self(Some(pdo_harness::registry::prompt_box())))
+    }
+
+    pub fn none() -> Arc<Self> {
+        Arc::new(Self(None))
+    }
+}
+
+impl NodeInputs for Inputs {
+    fn input_profile<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _node_id: &'a str,
+    ) -> BoxFuture<'a, Option<pdo_harness::registry::InputProfile>> {
+        let profile = self.0.clone();
+        Box::pin(async move { profile })
+    }
+}
+
+/// A Claude Code screen whose input box holds `lines`.
+pub fn claude_screen(lines: &[&str]) -> String {
+    let rule = "─".repeat(60);
+    let mut screen = vec!["● Done.".to_string(), rule.clone()];
+    for (i, line) in lines.iter().enumerate() {
+        screen.push(if i == 0 {
+            format!("❯\u{a0}{line}")
+        } else {
+            format!("  {line}")
+        });
+    }
+    if lines.is_empty() {
+        screen.push("❯\u{a0}".to_string());
+    }
+    screen.push(rule);
+    screen.push("  ⏵⏵ bypass permissions on".to_string());
+    screen.join("\n")
 }

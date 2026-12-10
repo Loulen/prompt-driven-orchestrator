@@ -34,6 +34,9 @@ const ACCOUNT_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = { 
  * Settings and Stats (CORE-183); over everything, the command palette, and
  * the Bug report window it opens.
  *
+ * No entry of the page mode (CORE-481): the switch between the Mode Chat and
+ * the Mode Canvas is the Run's own (its toolbar, the head of the thread).
+ *
  * The entry of the surface open under the bar is selected (`aria-pressed`): a
  * second click on it closes the surface, another entry replaces it. The mark
  * and Home lead to the home (CONTEXT.md « Sélection »): whatever is open under

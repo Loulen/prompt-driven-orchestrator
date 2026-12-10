@@ -249,6 +249,14 @@ impl DeclaredWaits for NoWaits {
     ) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
+    fn on_swept_turn_end<'a>(
+        &'a self,
+        _run_id: &'a str,
+        _node_id: &'a str,
+        _iter: i64,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// No staging profile was ever edited.

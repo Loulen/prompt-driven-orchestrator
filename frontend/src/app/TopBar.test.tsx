@@ -311,3 +311,12 @@ describe("the way home (CORE-376)", () => {
     expect(onHome).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("TopBar, the mode of a Run's page (CORE-481)", () => {
+  it("has no entry of the page mode", () => {
+    render(<TopBar onOpenSettings={() => {}} onOpenStats={() => {}} onHome={() => {}} onNewRun={() => {}} />);
+    expect(screen.queryByRole("button", { name: /chat view|canvas view|classic view/i })).toBeNull();
+    expect(screen.queryByTestId("topbar-chat-mode")).toBeNull();
+    expect(screen.queryByTestId("topbar-canvas-mode")).toBeNull();
+  });
+});

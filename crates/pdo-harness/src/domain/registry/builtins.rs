@@ -56,6 +56,8 @@ pub fn claude() -> HarnessDescriptor {
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".to_string(),
             "1".to_string(),
         )],
+        // Measured on 2.1.333 (CORE-488): a `❯` line between two rules.
+        input: Some(Box::new(prompt_box())),
     }
 }
 
@@ -91,6 +93,8 @@ pub fn opencode() -> HarnessDescriptor {
         resume_by_id: String::new(),
         resume_blind: "--continue".to_string(),
         env: vec![],
+        // Measured on 1.19.6 (CORE-488): a `┃` bar box with a hint when empty.
+        input: Some(Box::new(bar_box())),
     }
 }
 
@@ -173,6 +177,8 @@ pub fn copilot() -> HarnessDescriptor {
         // PDO owns when the harness moves (AC): disable copilot's start-of-session
         // plugin auto-update.
         env: vec![("COPILOT_AUTO_UPDATE".to_string(), "false".to_string())],
+        // Measured on 1.0.105 (CORE-488): the same box as Claude Code's.
+        input: Some(Box::new(prompt_box())),
     }
 }
 
@@ -259,6 +265,8 @@ pub fn pi() -> HarnessDescriptor {
             ("PI_SKIP_VERSION_CHECK".to_string(), "1".to_string()),
             ("PI_TELEMETRY".to_string(), "0".to_string()),
         ],
+        // Measured on 1.5.2 (CORE-488): lines between two rules, no prompt.
+        input: Some(Box::new(bare_box())),
     }
 }
 

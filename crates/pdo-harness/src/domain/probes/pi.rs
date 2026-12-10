@@ -73,6 +73,17 @@ impl HarnessProbes for PiProbes {
         crate::domain::pi_session::turn_ended(tail)
     }
 
+    /// A tool call in flight, or a reply owed after a prompt or a tool result.
+    fn classify_turn_resumed(&self, tail: &str) -> bool {
+        crate::domain::pi_session::turn_state(tail).at_work()
+    }
+
+    /// Never open: pi's `agent_settled` guarantees nothing goes on by itself
+    /// after the turn (ADR-0113 §1), so a pi turn end is never held back.
+    fn background_work_source(&self) -> Option<BackgroundWorkSource> {
+        Some(BackgroundWorkSource::PiSettledTurn)
+    }
+
     fn context_peak(&self, text: &str) -> Option<u64> {
         crate::domain::pi_session::session_peak(text)
     }

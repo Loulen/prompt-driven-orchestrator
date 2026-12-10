@@ -44,7 +44,8 @@ pub(super) fn node_lines(run: &Value) -> String {
 }
 
 /// A Run's event log: `ts  kind  node  iter  actor`, then what the event
-/// says when it says more (a Runner's Affectation: how its clone went).
+/// says when it says more (a Runner's Affectation: how its clone went; a
+/// wait: its cause; a lift: its source).
 pub(super) fn event_lines(events: &Value, names: &ActorNames) -> String {
     items(events)
         .iter()
@@ -67,13 +68,22 @@ pub(super) fn event_lines(events: &Value, names: &ActorNames) -> String {
         .collect()
 }
 
+/// What an event says beyond its columns, when it says more.
+fn event_detail(e: &Value) -> Option<String> {
+    let p = &e["payload"];
+    match e["kind"].as_str()? {
+        "run_assigned" => assignment_detail(p),
+        "node_awaiting_user" => p["cause"].as_str().map(|cause| format!("cause {cause}")),
+        "node_resumed" => p["source"]
+            .as_str()
+            .map(|source| format!("source {source}")),
+        _ => None,
+    }
+}
+
 /// What a `run_assigned` says: `on <Runner>, cloned in 0.74 s, its reference
 /// repository fetched`, each part when the journal has it.
-fn event_detail(e: &Value) -> Option<String> {
-    if e["kind"] != "run_assigned" {
-        return None;
-    }
-    let p = &e["payload"];
+fn assignment_detail(p: &Value) -> Option<String> {
     let runner = p["runner_name"].as_str().or(p["runner"].as_str())?;
     let mut detail = format!("on {runner}");
     if let Some(ms) = p["prepared_in_ms"].as_u64() {
@@ -405,6 +415,26 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_says_its_cause_and_a_lift_its_source() {
+        let events = json!([
+            { "ts": "t0", "kind": "node_awaiting_user", "node_id": "a", "iter": 1,
+              "payload": { "cause": "turn_ended" } },
+            { "ts": "t1", "kind": "node_resumed", "node_id": "a", "iter": 1,
+              "payload": { "source": "agent_resumed" } },
+            { "ts": "t2", "kind": "node_resumed", "node_id": "a", "iter": 1,
+              "payload": { "source": "reply", "actor": { "kind": "local_operator" } } },
+            { "ts": "t3", "kind": "node_resumed", "node_id": "a", "iter": 1, "payload": {} }
+        ]);
+        assert_eq!(
+            event_lines(&events, &ActorNames::new()),
+            "t0\tnode_awaiting_user\ta\t1\t\tcause turn_ended\n\
+             t1\tnode_resumed\ta\t1\t\tsource agent_resumed\n\
+             t2\tnode_resumed\ta\t1\tlocal_operator\tsource reply\n\
+             t3\tnode_resumed\ta\t1\t\n"
+        );
+    }
+
+    #[test]
     fn an_event_shows_who_made_it_by_name_else_by_id() {
         let alice = json!({ "kind": "identified", "namespace": "test", "id": "alice" });
         let bob = json!({ "kind": "identified", "namespace": "test", "id": "bob" });
@@ -429,7 +459,7 @@ mod tests {
         );
         let actors_shown: Vec<String> = event_lines(&events, &names)
             .lines()
-            .map(|line| line.rsplit('\t').next().unwrap().to_string())
+            .map(|line| line.split('\t').nth(4).unwrap().to_string())
             .collect();
         assert_eq!(
             actors_shown,

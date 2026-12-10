@@ -117,6 +117,7 @@ mod tests {
             id: u64::MAX,
             request: Box::new(RunnerRequest::Seed {
                 run_id: "20261209-000001-abc0504".into(),
+                skills: None,
                 files: vec![FileBlob {
                     path: ".pdo/runs/20261209-000001-abc0504/worktree/.pdo/artifacts/A/iter-1/out/capture.bin".into(),
                     bytes: vec![0xAB; len as usize],

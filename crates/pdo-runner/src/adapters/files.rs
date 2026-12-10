@@ -297,7 +297,7 @@ pub fn gzip(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// A path the other end named, relative and never above its root.
-fn safe_relative(path: &str) -> anyhow::Result<PathBuf> {
+pub(crate) fn safe_relative(path: &str) -> anyhow::Result<PathBuf> {
     let p = Path::new(path);
     if p.components().any(|c| {
         matches!(

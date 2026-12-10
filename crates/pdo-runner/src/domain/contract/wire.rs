@@ -160,6 +160,9 @@ pub enum RunnerRequest {
     Seed {
         run_id: String,
         files: Vec<FileBlob>,
+        /// The skills among `files` the Runner excludes from git (CORE-507).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skills: Option<super::workspace::SeededSkills>,
     },
     /// Launch one Tentative; answered with its `NodeLaunched`.
     LaunchNode(NodeCommand),
@@ -422,6 +425,7 @@ mod tests {
             },
             sandbox: None,
             turn_end_hook: false,
+            interactive: false,
             session_env: vec![],
             iterations: crate::domain::contract::Iterations::InSequence,
         };
@@ -452,6 +456,10 @@ mod tests {
                     overwrite: true,
                     dir: false,
                 }],
+                skills: Some(super::super::workspace::SeededSkills {
+                    worktree: ".pdo/runs/r/nodes/w/iter-1".into(),
+                    paths: vec![".agents/skills/tdd".into()],
+                }),
             },
             RunnerRequest::LaunchNode(command.clone()),
             RunnerRequest::LaunchInfra(command),

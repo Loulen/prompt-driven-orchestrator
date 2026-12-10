@@ -184,13 +184,24 @@ pub enum TurnEndSubstrate {
     /// pi's **turn-end extension** (#707, ADR-0043 applied): an ephemeral extension
     /// the daemon writes per node and pi loads through `-e`, which runs
     /// `pdo complete --auto` on `agent_settled`
-    /// ([`crate::domain::pi_session::TURN_END_EXTENSION_TS`]). The sweep's fallback reads the
-    /// session tail's `stopReason` ([`crate::domain::pi_session::turn_state`]). Governed by
-    /// the same `autocomplete_turn_end` setting as `claude`'s hook — no second switch.
+    /// ([`crate::domain::pi_session::TURN_END_EXTENSION_TS`]), then declares an
+    /// interactive node's `turn_ended` wait (CORE-497, ADR-0113). The sweep's fallback
+    /// reads the session tail's `stopReason` ([`crate::domain::pi_session::turn_state`]).
+    /// Written for an interactive node, or under the same `autocomplete_turn_end`
+    /// setting as `claude`'s hook — no second switch.
     PiAgentSettled,
 }
 
 impl TurnEndSubstrate {
+    /// Whether the liveness sweep declares an interactive node's `turn_ended`
+    /// wait off this substrate (CORE-498, ADR-0113): no hook or extension
+    /// reports `copilot`'s turn end to the daemon, so the sweep reads it in the
+    /// journal. `claude`'s `Stop` hook and pi's extension declare it
+    /// themselves.
+    pub fn sweep_declares_the_wait(self) -> bool {
+        matches!(self, TurnEndSubstrate::CopilotEventJournal)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             TurnEndSubstrate::ClaudeTranscript => {
@@ -315,6 +326,56 @@ impl SteeringSource {
             SteeringSource::PiSessionUserMessages => {
                 "derived — the session's user-role messages, launch prompt and runtime \
                  messages excluded"
+            }
+        }
+    }
+}
+
+/// How a harness tells whether **background work** the agent launched is still
+/// open at a turn end (CORE-496, ADR-0113 §1): such a turn end neither declares
+/// the wait nor auto-completes the node. The reader is the declaration's own
+/// ([`Self::open`]), so the two cannot drift apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundWorkSource {
+    /// Claude Code's background launches (`run_in_background`, `Monitor`, an
+    /// async agent), closed by their `<task-notification>` or a stop —
+    /// [`crate::domain::claude_background`].
+    ClaudeTaskNotifications,
+    /// GitHub Copilot's background shells (`async`, detached included) and
+    /// background agents, closed by their `system.notification`, the end of the
+    /// subagent or a stop — [`crate::domain::copilot_background`] (CORE-498).
+    CopilotJournalNotifications,
+    /// Nothing to read: pi's `agent_settled` comes once nothing runs any more,
+    /// so a pi turn end never has background work open.
+    PiSettledTurn,
+}
+
+impl BackgroundWorkSource {
+    /// Whether the transcript `tail` shows background work still open.
+    pub fn open(self, tail: &str) -> bool {
+        match self {
+            BackgroundWorkSource::ClaudeTaskNotifications => {
+                crate::domain::claude_background::background_work_open(tail)
+            }
+            BackgroundWorkSource::CopilotJournalNotifications => {
+                crate::domain::copilot_background::background_work_open(tail)
+            }
+            BackgroundWorkSource::PiSettledTurn => false,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            BackgroundWorkSource::ClaudeTaskNotifications => {
+                "the transcript's background commands, monitors and agents, closed by their task \
+                 notification or a stop"
+            }
+            BackgroundWorkSource::CopilotJournalNotifications => {
+                "the journal's background shells (detached included) and agents, closed by their \
+                 system notification, the subagent's end or a stop"
+            }
+            BackgroundWorkSource::PiSettledTurn => {
+                "nothing to wait for: the `agent_settled` turn end comes once nothing runs"
             }
         }
     }

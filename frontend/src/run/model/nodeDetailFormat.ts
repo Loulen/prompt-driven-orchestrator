@@ -51,3 +51,11 @@ export function filesPreviewKind(path: string | undefined): "image" | "text" | "
   if (TEXT_EXTENSIONS.has(ext)) return "text";
   return "none";
 }
+
+/** A time of day to the minute (`11:58`), in the reader's locale; `null` for no or a bad time. */
+export function formatClock(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}

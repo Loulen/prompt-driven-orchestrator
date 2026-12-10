@@ -23,6 +23,7 @@ PDO can launch, attach, resume, and complete nodes with every built-in harness.
 | **Sandbox staging set** | Stage the harness home in a sandbox and disarm its blocking dialogs. The home carries its key: see [Where a harness key lives](#where-a-harness-key-lives) | ✅ the `.claude` home: credentials and org managed settings copied, trust and permissions bypass fixed up, transcripts harvested back | ❌ | ❌ | ✅ the `.pi/agent` home: auth, settings, model catalogue, extensions, skills, prompts, themes and bin copied, sessions harvested back |
 | **Context usage** | Show peak context-window usage | ✅ derived: per-turn token usage from the transcript, deduplicated and maxed | ❌ | ✅ derived: the journal's cumulative usage counters, converted to a per-turn contribution and maxed | ✅ derived: per-message `usage.totalTokens` from the session, deduplicated and maxed, read against the catalogue's context window |
 | **Steering** | Count the steering messages a human typed per execution (Stats › Performance) | ✅ derived: typed user turns of the transcript, launch prompt and runtime messages excluded | ❌ | ✅ derived: the journal's `user.message` events, launch prompt and runtime messages excluded | ✅ derived: the session's user-role messages, launch prompt and runtime messages excluded |
+| **Background work** | Hold a turn end (no wait, no auto-completion) while background work the agent launched still runs | ✅ the transcript's background commands, monitors and agents, closed by their task notification or a stop | ❌ | ✅ the journal's background shells (detached included) and agents, closed by their system notification, the subagent's end or a stop | ✅ nothing to wait for: the `agent_settled` turn end comes once nothing runs |
 
 Each header shows the last validated harness version; PDO does not enforce it. The sandbox image is not provided by PDO: it is the profile's image, and the harness binary must already be in it (ADR-0063).
 
@@ -153,6 +154,54 @@ The staging set copies the shared home into the sandbox: `.claude/.credentials.j
 in that home reaches **every** sandboxed Run of the harness. The variables given to the session
 are forwarded to the container, and a `!command` from `models.json` runs inside it, so the tools
 it calls (`printenv` above) must be in the image.
+
+## Typed reply (input profile)
+
+A Réponse, from the Mode Chat or the node panel, is **typed** into the agent's input and then
+submitted, so the agent receives exactly the text, line breaks included, as the person's words.
+A paste would reach Claude Code wrapped in `<pasted_content>` tags. To type, PDO needs a harness's
+**input profile**: the key that breaks a line without submitting, the keys that empty the input,
+and how to read the input box on screen. The Mode Chat's terminal uses the same profile to type
+the draft into the agent's input and to read it back.
+
+| Harness | Measured on | New line | Input box on screen |
+| --- | --- | --- | --- |
+| `claude` | 2.1.333 | `C-j` | a `❯` line between two rules, next lines indented by two |
+| `copilot` | 1.0.105 | `C-j` | same as `claude` |
+| `pi` | 1.5.2 | `C-j` | lines between two rules |
+| `opencode` | 1.19.6 | `C-j` | lines behind a `┃` bar, an « Ask anything… » hint when empty |
+
+Every profile empties the input with `Down`, `End`, then `C-u` and `BSpace` once per line, never
+`Escape`, which would interrupt the agent's turn. PDO types in chunks of 100 characters, 20 ms
+apart: Claude Code reads a longer burst as a paste. A descriptor in `descriptors.yaml` may declare
+its own profile; without one, a Réponse is pasted, and the terminal neither receives the draft nor
+gives it back.
+
+```yaml
+harnesses:
+  my-harness:
+    binary: my-harness
+    launch: ["exec", "my-harness", "--prompt {prompt}"]
+    input:
+      newline: C-j               # breaks a line without submitting
+      erase_line: [C-u, BSpace]  # empties one line, joins it to the one above
+      frame: rules               # `rules` (default) or `bar`
+      prompt: "❯"                # opens the input's first line, if anything does
+      indent: 2                  # the indent of its next lines
+      placeholder: ""            # how the hint of an empty input begins
+```
+
+The keys are tmux key names among `C-j`, `S-Enter`, `M-Enter`, `C-u`, `BSpace`, `Down` and `End`
+(never `Enter`, a digit or `Escape`); a profile pressing any other key is refused with its descriptor. API:
+`POST /runs/<run>/nodes/<node>/input` (`{text, iter?, poste?}`) empties the input and types the
+text without Enter; `POST /runs/<run>/nodes/<node>/input/take` reads the input, then empties it,
+and answers `{text}`. Both ask the « send text into a node's terminal » right, and are refused
+when another poste drives the terminal (`not_pilot`), when the harness has no profile
+(`input_not_supported`) or when the screen shows no input box (`input_unreadable`).
+
+Typed text reaches the agent as written, with one exception on Claude Code's side: it escapes the
+literal tag `<pasted_content>` into `<\pasted_content>` when the message is submitted, whoever
+typed it (PDO or a person in the terminal). PDO sends the tag unchanged; no other text is altered.
 
 ## Model catalogue
 

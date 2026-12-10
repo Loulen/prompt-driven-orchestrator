@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react";
 import { BarSlot } from "./inspectorBarSlot";
 import { Lock, Play, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { InspectorTab } from "../../hooks/useInspectorTab";
+import { usePanelCollapse } from "../../hooks/usePanelCollapse";
+import { CollapseButton } from "../../shared/ui/PanelRail";
 import "../../run/components/inspector.css";
 
 interface Props {
@@ -15,7 +17,9 @@ interface Props {
 
 /**
  * The Run / Edit (Config) tabs of a node in a Run: underlined, icon and label,
- * at the left of a 32 px bar whose right end carries the node's controls.
+ * at the left of a 32 px bar whose right end carries the node's controls,
+ * then the button that collapses the panel to its rail (CORE-481): the
+ * Sélection and the address stay.
  */
 export default function InspectorTabs({
   activeTab,
@@ -24,6 +28,7 @@ export default function InspectorTabs({
   children,
 }: Props) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const { setCollapsed } = usePanelCollapse("detail");
   return (
     <div className="ri">
       <div className="ri-bar">
@@ -44,6 +49,13 @@ export default function InspectorTabs({
           />
         </div>
         <div className="ri-bar__actions" ref={setSlot} data-testid="inspector-bar-actions" />
+        <CollapseButton
+          side="right"
+          label="Collapse the node panel"
+          kbd="]"
+          onCollapse={() => setCollapsed(true)}
+          testId="detail-collapse"
+        />
       </div>
       <BarSlot.Provider value={{ element: slot, runActive: activeTab === "run" }}>
         <div className="min-h-0 flex-1">{children}</div>

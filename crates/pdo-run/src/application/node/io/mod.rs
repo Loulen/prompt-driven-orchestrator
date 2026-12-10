@@ -97,10 +97,9 @@ pub fn resolve(
     // re-derived here. This resolver's own job is the projection: add a disk
     // stat (`FileInfo`) per resolved path, and POOL same-named edges into one
     // logical list input.
-    let source_iters =
-        crate::domain::input_resolution::resolved_source_iters(pipeline, run_state, node_id, iter);
-    let repeated_iters =
-        crate::domain::input_resolution::resolved_repeated_iters(pipeline, run_state, node_id);
+    // An iteration that already ended shows what it read: the laps completed by its end (CORE-489).
+    let (source_iters, repeated_iters) =
+        crate::domain::input_resolution::resolved_iters_as_of(pipeline, run_state, node_id, iter);
     let resolved = crate::domain::input_resolution::resolve_consumer_inputs(
         pipeline,
         artifacts_dir,

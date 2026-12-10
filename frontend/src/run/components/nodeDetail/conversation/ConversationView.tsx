@@ -1,13 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import Markdown from "react-markdown";
 import { LoaderCircle, MessageSquare, SquareTerminal, TriangleAlert } from "lucide-react";
 import { Button, EmptyState } from "../../../../shared/ui/kit";
 import type { NodeState } from "../../../../shared/generated/NodeState";
 import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
-import { usePinToEnd } from "../../../../hooks/usePinToBottom";
+import { useFollowBottom } from "../../../../hooks/useFollowBottom";
 import { brandName } from "../../../../shared/ui/brand/brand";
 import { needsTerminal, threadItems, type ThreadItem } from "../../../model/conversation";
 import { olderRemaining } from "../../../model/transcript";
+import type { CurrentAction } from "../../../model/chatWork";
 import { withSetAsideRows } from "../../../model/setAsideThread";
 import type { LastResume } from "../../../../shared/generated/LastResume";
 import type { SetAside } from "../../../../shared/generated/SetAside";
@@ -15,6 +16,7 @@ import { useTranscript } from "../../../store/useTranscript";
 import ActivityRow from "./ActivityRow";
 import BriefRow from "./BriefRow";
 import QuestionCard from "./QuestionCard";
+import MessageBody from "../../chat/injected/MessageBody";
 
 /** How close to the top of the thread the older entries start loading, in px. */
 const LOAD_AHEAD = 160;
@@ -35,6 +37,14 @@ interface ConversationViewProps {
   lastResume?: LastResume | null;
 }
 
+/** What the thread tells its tail: the transcript read so far. */
+export interface ThreadTail {
+  /** The tool call in progress, if any. */
+  action: CurrentAction | null;
+  /** When the agent's turn began (a person's latest message), else `null`. */
+  since: string | null;
+}
+
 /**
  * The Mode Conversation's thread (CONTEXT.md « Mode Conversation », CORE-363):
  * the iteration's Transcript read as a chat, oldest at the top, anchored at the
@@ -53,7 +63,13 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, setAsid
   // Read from the newest end: the thread opens on its latest lines.
   const { view, loaded, error, loadOlder } = useTranscript(runId, nodeId, iter, live, "newest-first");
   const scrollRef = useRef<HTMLDivElement>(null);
-  const { pinnedRef, handleScroll } = usePinToEnd(scrollRef, nodeId, iter, "bottom");
+  const listRef = useRef<HTMLDivElement>(null);
+  const lastHeight = useRef(0);
+  // A component that grows between two renders: an older page landing above measures from there.
+  const onResize = useCallback(() => {
+    if (scrollRef.current) lastHeight.current = scrollRef.current.scrollHeight;
+  }, []);
+  const { followingRef, handleScroll, scrollTo } = useFollowBottom(scrollRef, listRef, onResize);
   const older = olderRemaining(view);
   const nodeSetAside = node.set_aside === true;
   const items = useMemo(
@@ -77,17 +93,16 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, setAsid
     if (unreadable) onUnreadable(view.harness);
   }, [unreadable, view.harness, onUnreadable]);
 
-  // Older entries landed above: keep what the reader sees where it is. Else,
-  // a reader at the bottom follows what arrives.
+  // Older entries landed above: keep what the reader sees where it is. Else, a
+  // reader at the bottom follows what arrives.
   const first = view.entries[0]?.index;
   const lastFirst = useRef<number | undefined>(undefined);
-  const lastHeight = useRef(0);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const prepended = lastFirst.current !== undefined && first !== undefined && first < lastFirst.current;
-    if (prepended) el.scrollTop += el.scrollHeight - lastHeight.current;
-    else if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    if (prepended) scrollTo(el.scrollTop + el.scrollHeight - lastHeight.current);
+    else if (followingRef.current) scrollTo(el.scrollHeight);
     lastFirst.current = first;
     lastHeight.current = el.scrollHeight;
   });
@@ -107,7 +122,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, setAsid
   return (
     <div className="ri-cv" data-testid="conversation-view">
       <div ref={scrollRef} onScroll={onScroll} className="ri-cv__scroll" data-testid="conversation-scroll">
-        <div className="ri-cv__list">
+        <div ref={listRef} className="ri-cv__list">
           {older > 0 && (
             <button type="button" className="ri-cv__older" data-testid="conversation-older" onClick={loadOlder}>
               +{older} earlier {older === 1 ? "entry" : "entries"} · loaded as you scroll
@@ -148,16 +163,7 @@ function Thread({ runId, node, iter, live, onUnreadable, onOpenTerminal, setAsid
             )
           )}
           {items.map((item) => (
-            <ThreadRow
-              key={item.key}
-              item={item}
-              runId={runId}
-              nodeId={nodeId}
-              iter={iter}
-              live={live}
-              node={node}
-              onOpenTerminal={onOpenTerminal}
-            />
+            <ThreadRow key={item.key} item={item} runId={runId} nodeId={nodeId} iter={iter} live={live} node={node} onOpenTerminal={onOpenTerminal} />
           ))}
           {showTerminalCard && <OpenTerminalCard onOpen={onOpenTerminal} />}
         </div>
@@ -174,6 +180,8 @@ export function ThreadRow({
   live,
   node,
   onOpenTerminal,
+  injected,
+  formAnswer = null,
 }: {
   item: ThreadItem;
   runId: string;
@@ -183,6 +191,9 @@ export function ThreadRow({
   /** The node, for a question card to tell whether it can answer (absent: a preview). */
   node?: ConversationViewProps["node"];
   onOpenTerminal?: () => void;
+  injected?: boolean;
+  /** The Réponse the agent message's form already has (CORE-468), or `null`. */
+  formAnswer?: string | null;
 }) {
   switch (item.kind) {
     case "question":
@@ -200,7 +211,7 @@ export function ThreadRow({
     case "brief":
       return <BriefRow text={item.text} />;
     case "activity":
-      return <ActivityRow runId={runId} nodeId={nodeId} iter={iter} tools={item.tools} live={live} />;
+      return <ActivityRow runId={runId} nodeId={nodeId} iter={iter} tools={item.tools} live={live} digest={injected} />;
     case "runtime":
       return (
         <div className="ri-cv__pdo" data-testid="conversation-runtime" title={item.text}>
@@ -214,8 +225,15 @@ export function ThreadRow({
         </div>
       );
     case "message":
+      // Mode Chat: the message's text in bubbles, each component in its own frame beside them (CORE-482).
+      if (injected && item.from === "agent") return <MessageBody text={item.text} answer={formAnswer} bubbles />;
       return (
-        <article className="ri-cv__msg" data-from={item.from} data-testid={`conversation-message-${item.from}`}>
+        <article
+          className="ri-cv__msg"
+          data-from={item.from}
+          data-entry={item.index}
+          data-testid={`conversation-message-${item.from}`}
+        >
           <div className="artifact-markdown ri-cv__md">
             <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
               {item.text}
@@ -230,7 +248,7 @@ export function ThreadRow({
  * The node waits on something only its terminal shows (a dialog of the TUI, a
  * wait with no question): one click switches this panel to its terminal.
  */
-function OpenTerminalCard({ onOpen }: { onOpen: () => void }) {
+export function OpenTerminalCard({ onOpen }: { onOpen: () => void }) {
   return (
     <div className="ri-cv__card" data-testid="conversation-open-terminal">
       <div className="d-caps ri-cv__cardlabel">Your input needed</div>

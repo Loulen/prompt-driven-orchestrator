@@ -44,13 +44,19 @@
 //! - **Primary substrate: the turn-end extension.** The equivalent of `claude`'s
 //!   injected `Stop` hook (ADR-0043): [`TURN_END_EXTENSION_TS`], written per node by
 //!   the daemon and loaded through `-e` (the descriptor's `{settings}` hole), runs
-//!   `pdo complete --auto` on `agent_settled` — the event pi documents as "no
-//!   automatic retry, compaction retry or queued continuation remains". It never
-//!   exits pi and never blocks the turn.
+//!   `pdo complete --auto` (with auto-completion) then `pdo wait-user --turn-ended`
+//!   (CORE-497: an interactive node's turn end declares its wait) on
+//!   `agent_settled` — the event pi documents as "no automatic retry, compaction
+//!   retry or queued continuation remains". It never exits pi and never blocks the
+//!   turn.
 
 mod turn;
+mod turn_end_extension;
 
 pub use turn::{hard_error, turn_ended, turn_state};
+pub use turn_end_extension::{
+    TURN_END_EXTENSION_SUFFIX, TURN_END_EXTENSION_TS, TURN_END_WAIT_EXTENSION_TS,
+};
 
 use crate::domain::claude_transcript::TurnState;
 use serde_json::Value;
@@ -62,43 +68,6 @@ use std::path::Path;
 /// inlined as a no-op) so the form of the cost stays legible: it is *reported*, of
 /// constant 1.0, not *derived*.
 pub const REPORTED_USD_CONSTANT: f64 = 1.0;
-
-/// File-name suffix of the per-node turn-end extension the daemon writes beside the
-/// prompt (`<node>-iter-<n>.turn-end.ts`), the twin of `claude`'s
-/// `.settings.json`. TypeScript because pi loads extensions through jiti and its
-/// documentation names `.ts` as the extension file format.
-pub const TURN_END_EXTENSION_SUFFIX: &str = ".turn-end.ts";
-
-/// The turn-end extension pi loads through `-e` (#707, ADR-0043 applied). Three
-/// properties are load-bearing, mirroring `claude`'s `Stop` hook wrapper:
-///
-/// - **`agent_settled`, not `agent_end` / `turn_end`.** `agent_end` fires while pi
-///   may still auto-retry or compact-and-retry; `turn_end` fires between tool
-///   rounds. `agent_settled` is the one pi documents for "status integrations that
-///   need to know Pi will not continue running automatically".
-/// - **Never forces the exit, never blocks.** It runs `pdo complete --auto` and
-///   swallows every outcome: a refused completion (exit 3 — an output still
-///   missing, ADR-0035) leaves the session resident for the agent or the human, and
-///   nothing here can loop or complete prematurely.
-/// - **No env threaded in.** `pdo` is on the session PATH and the `PDO_*` exports of
-///   the session shell are inherited by `pi.exec`'s child, exactly as the `Stop`
-///   hook inherits them.
-pub const TURN_END_EXTENSION_TS: &str = r#"// PDO turn-end extension for pi (#707, ADR-0043 applied to pi).
-// Ephemeral: written per node by the daemon when `autocomplete_turn_end` is on and
-// loaded through `-e`. On `agent_settled` (no retry, compaction retry or queued
-// follow-up left) it signals `pdo complete --auto`. It never exits pi and never
-// blocks: a refused completion (exit 3, an output still missing) leaves the session
-// resident. `pdo` and the `PDO_*` env come from the session shell.
-export default function (pi: any) {
-  pi.on("agent_settled", async () => {
-    try {
-      await pi.exec("pdo", ["complete", "--auto"], { timeout: 60000 });
-    } catch (_error) {
-      // Best-effort: the sweep's session-tail fallback still covers the node.
-    }
-  });
-}
-"#;
 
 /// The session directory pi names after a working directory, byte for byte as
 /// `getDefaultSessionDirPath` does (0.85.1): **one** leading `/` (or `\`) dropped,
@@ -578,6 +547,15 @@ mod tests {
     }
 
     #[test]
+    fn at_work_only_in_a_tool_call_or_owed_a_reply() {
+        assert!(turn_state(IN_TOOL_CALL).at_work());
+        assert!(turn_state(AWAITING).at_work());
+        assert!(!turn_state(TURN_ENDED).at_work());
+        assert!(!turn_state(HARD_ERROR).at_work(), "an error says nothing");
+        assert!(!turn_state("").at_work());
+    }
+
+    #[test]
     fn a_clipped_tail_is_conservative() {
         // Only the last three lines of the tool-call fixture: the `toolCall` opener is
         // in view, its result is not — still in a tool call.
@@ -646,15 +624,45 @@ mod tests {
     }
 
     #[test]
-    fn the_turn_end_extension_signals_completion_on_agent_settled_without_exiting() {
-        assert!(TURN_END_EXTENSION_TS.contains("pi.on(\"agent_settled\""));
-        assert!(TURN_END_EXTENSION_TS.contains("[\"complete\", \"--auto\"]"));
-        assert!(TURN_END_EXTENSION_TS.contains("export default function"));
-        // Never `agent_end` / `turn_end` (pi may still retry), never a process exit.
-        assert!(!TURN_END_EXTENSION_TS.contains("\"agent_end\""));
-        assert!(!TURN_END_EXTENSION_TS.contains("\"turn_end\""));
-        assert!(!TURN_END_EXTENSION_TS.contains("process.exit"));
-        assert!(!TURN_END_EXTENSION_TS.contains("ctx.shutdown"));
+    fn the_turn_end_extension_signals_on_agent_settled_without_exiting() {
+        for body in [TURN_END_EXTENSION_TS, TURN_END_WAIT_EXTENSION_TS] {
+            assert!(body.contains("pi.on(\"agent_settled\""));
+            assert!(body.contains("export default function"));
+            // Never `agent_end` / `turn_end` (pi may still retry), never a process exit.
+            assert!(!body.contains("\"agent_end\""));
+            assert!(!body.contains("\"turn_end\""));
+            assert!(!body.contains("process.exit"));
+            assert!(!body.contains("ctx.shutdown"));
+        }
         assert_eq!(TURN_END_EXTENSION_SUFFIX, ".turn-end.ts");
+    }
+
+    #[test]
+    fn the_turn_end_declares_the_wait_after_the_completion_when_armed() {
+        // CORE-497: with auto-completion, `complete --auto` first, then the wait.
+        let complete = TURN_END_EXTENSION_TS
+            .find("[\"complete\", \"--auto\"]")
+            .expect("auto-completion signalled");
+        let wait = TURN_END_EXTENSION_TS
+            .find("[\"wait-user\", \"--turn-ended\"]")
+            .expect("the wait declared");
+        assert!(complete < wait, "the completion is tried before the wait");
+    }
+
+    #[test]
+    fn without_auto_completion_the_turn_end_only_declares_the_wait() {
+        assert!(TURN_END_WAIT_EXTENSION_TS.contains("[\"wait-user\", \"--turn-ended\"]"));
+        assert!(!TURN_END_WAIT_EXTENSION_TS.contains("\"complete\""));
+    }
+
+    #[test]
+    fn every_signal_goes_through_the_swallowing_helper() {
+        // A refused or failed completion must not skip the wait: `pi.exec` is
+        // only called inside `signal`, which catches. The behaviour itself is
+        // covered over a real daemon (`pi_turn_end_wait`).
+        for body in [TURN_END_EXTENSION_TS, TURN_END_WAIT_EXTENSION_TS] {
+            assert_eq!(body.matches("pi.exec(").count(), 1, "{body}");
+            assert!(body.contains("catch (_error)"));
+        }
     }
 }

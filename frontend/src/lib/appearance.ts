@@ -107,6 +107,12 @@ export type NodePanelMode = "conversation" | "terminal";
 /** The element that carries the {@link NodePanelMode}: shown is Conversation. */
 export const NODE_PANEL_CONVERSATION = "run.node.conversation";
 
+/**
+ * The element that shows the brief PDO gave each node in the Mode Chat's
+ * thread (CORE-489): hidden by default.
+ */
+export const CHAT_BRIEF = "run.chat.brief";
+
 /** A surface whose Éléments masquables Settings › Appearance lists. */
 export type Surface = "runs.list" | "run.canvas" | "run.info" | "run.node" | "triggers.list" | "pipelines.list";
 
@@ -156,6 +162,7 @@ export const ELEMENT_DEFAULTS: ElementDeviations = {
   "pipelines.list.modified": true,
   "pipelines.list.validation": true,
   [NODE_PANEL_CONVERSATION]: false,
+  [CHAT_BRIEF]: false,
 };
 
 /**
@@ -250,6 +257,16 @@ export function nodePanelMode(appearance: Appearance): NodePanelMode {
 /** Choose the node panel's mode. */
 export function withNodePanelMode(appearance: Appearance, mode: NodePanelMode): Appearance {
   return withElement(appearance, NODE_PANEL_CONVERSATION, mode === "conversation", ELEMENT_DEFAULTS);
+}
+
+/** Whether the Mode Chat's thread shows the brief of each node (hidden by default). */
+export function chatBriefShown(appearance: Appearance): boolean {
+  return isVisible(appearance, CHAT_BRIEF, ELEMENT_DEFAULTS);
+}
+
+/** Show or hide the brief in the Mode Chat's thread. */
+export function withChatBrief(appearance: Appearance, shown: boolean): Appearance {
+  return withElement(appearance, CHAT_BRIEF, shown, ELEMENT_DEFAULTS);
 }
 
 /** Whether the element `id` differs from its default: the user touched it. */

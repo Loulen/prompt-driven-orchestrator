@@ -4,6 +4,7 @@ import { deviationCount, resetToDefaults } from "../../../lib/appearance";
 import { Button } from "../../../shared/ui/kit";
 import type { SettingsSection } from "../../model/settingsCategories";
 import { useRecentRun } from "../../store/useRecentRun";
+import ChatModeBlock from "./ChatModeBlock";
 import NodePanelBlock from "./NodePanelBlock";
 import PipelinesListBlock from "./PipelinesListBlock";
 import RunCanvasBlock from "./RunCanvasBlock";
@@ -51,6 +52,7 @@ export default function AppearanceSection({
       <RunCanvasBlock recent={recent} none={none} />
       <RunInfoBlock recent={recent} none={none} />
       <NodePanelBlock />
+      <ChatModeBlock />
       <TriggersListBlock triggers={entities?.triggers ?? []} />
       <PipelinesListBlock projects={entities?.projects ?? []} />
     </Section>

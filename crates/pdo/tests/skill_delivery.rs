@@ -198,6 +198,44 @@ fn pdo_exclude_lines(repo: &Path) -> Vec<String> {
         .collect()
 }
 
+/// CORE-467: a node that selected no skill at any tier still receives the
+/// components skill, locked content from the seed, in both locations, and the
+/// tree stays clean.
+#[tokio::test]
+async fn every_agent_node_receives_the_components_skill_without_selecting_it() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let run_id = create_run(
+        &daemon,
+        serde_json::json!({
+            "pipeline": PIPELINE_NAME,
+            "input": "go",
+            "target_repo": daemon.target_repo(),
+        }),
+    )
+    .await;
+    let worktree = worktree_of(&daemon, &run_id);
+    let node_started = wait_for_node_started(&daemon, &run_id).await;
+    let names: Vec<&str> = node_started["payload"]["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["pdo-components"]);
+    let delivered =
+        std::fs::read_to_string(worktree.join(".agents/skills/pdo-components/SKILL.md"))
+            .expect("delivered in the worktree");
+    assert!(delivered.contains("```openui"));
+    // CORE-483: the delivered copy is v3, the live artifact as the only write.
+    assert!(delivered.contains("skill_version: 3"));
+    assert!(delivered.contains("The file is the only place you write it"));
+    assert!(worktree
+        .join(".claude/skills/pdo-components/SKILL.md")
+        .is_file());
+    assert_eq!(status_outside_pdo(&worktree), "");
+    cleanup(&daemon, &run_id).await;
+}
+
 /// FP steps 1-5: instance skill + node skill, versioned homonym, frozen events,
 /// clean status, no skill on the Run branch, exclusions gone after cleanup.
 #[tokio::test]
@@ -261,7 +299,8 @@ async fn skills_are_delivered_in_the_worktree_frozen_and_never_committed() {
         .iter()
         .map(|s| s["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, vec!["tdd", "x", "grilling"]);
+    // CORE-467: the components skill follows the selected ones, no opt-in.
+    assert_eq!(names, vec!["tdd", "x", "grilling", "pdo-components"]);
     let node_skipped = node_started["payload"]["skipped_skills"]
         .as_array()
         .unwrap();
@@ -396,7 +435,7 @@ async fn a_selection_changed_before_spawn_is_snapshotted_additively() {
         .collect();
     assert_eq!(
         names,
-        vec!["tdd"],
+        vec!["tdd", "pdo-components"],
         "the frozen instance tier still delivers tdd"
     );
     assert!(worktree.join(".agents/skills/tdd/SKILL.md").is_file());

@@ -50,19 +50,20 @@ A direct `tmux attach` (over SSH) and **Detach to OS terminal** open ordinary tm
 ## Reply to the agent from the panel
 
 Under the **Conversation** and **Terminal** tabs of an agent node, a reply box sends a message to
-the agent without going through the terminal. **Ctrl+Enter** (⌘+Enter) or **Send** pastes it into
-the agent's session **and submits it**, as is, line breaks kept: it is your turn of speech, counted
+the agent without going through the terminal. **Enter** (or Ctrl/⌘+Enter) or **Send** types it into
+the agent's input **and submits it**, as is, line breaks kept (**Shift+Enter** breaks a line; see
+[Typed reply](harnesses.md#typed-reply-input-profile)): it is your turn of speech, counted
 by Steering like a typed message. While the agent waits for you (`pdo wait-user`, or the end of its
 turn), the box turns orange and reads « Answer the agent… », and your reply lifts the wait as the
 Enter you would have typed. While it works, the message is queued: the agent reads it once it
 finishes what it is doing.
 
-A browser that only watches the terminal can reply too: the reply takes **no control**, the
-terminal stays with whoever pilots it (« Sent as you — the terminal stays with whoever has
-control. »). The reply lands after whatever the pilot typed in the agent's input and did not submit:
-the agent receives both as one turn. The box shows only on the node's current iteration while its session lives, never on
+A sent reply leaves silently: its bubble in the conversation is the receipt. A browser that only
+watches the terminal can reply too: the reply takes **no control**, the terminal stays with whoever
+pilots it. The reply is then pasted after whatever the pilot typed in the agent's input and did not
+submit: the agent receives both as one turn. The box shows only on the node's current iteration while its session lives, never on
 an older iteration, a finished or archived node, nor a `script` node. A refusal reads under the box,
-in the daemon's words.
+in the daemon's words, and says your text is kept.
 
 API: `POST /runs/<run-id>/nodes/<node-id>/reply` (`{"text": "…", "iter": N, "poste": "<id>"}`, 16
 KB at most), `200` with `{ok, iter, resumed, pilot_elsewhere}`: `resumed` when the reply lifted the

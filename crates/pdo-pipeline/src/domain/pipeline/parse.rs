@@ -8,7 +8,8 @@ use super::node::{NodeDef, NodeType, Port, PortType};
 use super::normalize::normalize_node_value;
 use super::references::{
     dangling_edge_references, live_artifact_names, live_artifacts_on_edges,
-    validate_region_cost_caps, validate_switch_when_clauses, when_clauses_never_firing,
+    unknown_condition_operators, validate_region_cost_caps, validate_switch_when_clauses,
+    when_clauses_never_firing,
 };
 use super::start::start_leads_nowhere;
 
@@ -164,6 +165,13 @@ pub fn parse_pipeline(yaml: &str) -> Result<ParseResult, ParseError> {
 
     // Warnings here, refusals at run launch: see `dangling_edge_references`.
     for message in dangling_edge_references(&pipeline) {
+        diagnostics.push(Diagnostic {
+            severity: Severity::Warning,
+            message,
+        });
+    }
+
+    for message in unknown_condition_operators(&pipeline) {
         diagnostics.push(Diagnostic {
             severity: Severity::Warning,
             message,

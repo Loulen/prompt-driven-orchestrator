@@ -77,8 +77,9 @@
 //!   count it is handed, and the path of its deep link (0.45,
 //!   `#/ext/test/stats/tab/<path>`), and `Exploding`, a tab that throws; `settings/page`
 //!   (0.9): `SettingsPage`, which shows its deep link's path.
-//! - `runs/empty` (0.11): `RunsEmptyNote`, a line saying why the Runs list is
-//!   empty, and a Copy button through `copyToClipboard` of `@pdo/extension-ui`.
+//! - `runs/empty` (0.11): `RunsEmptyNote`, a line naming itself as the test
+//!   extension's (never a reason it cannot know), and a Copy button through
+//!   `copyToClipboard` of `@pdo/extension-ui`.
 //! - `app/banner` (0.31, `banner.rs`): `AppBanner`, a kit `Banner` (tone
 //!   awaiting) under the top bar whose action opens the extension's Settings
 //!   page at `banner`; it renders nothing until `PUT /ext/test/banner`

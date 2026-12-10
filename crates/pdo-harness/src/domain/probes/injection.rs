@@ -68,6 +68,24 @@ const PI_TURN_END_INJECTION: TurnEndInjection = TurnEndInjection {
     body: crate::domain::pi_session::TURN_END_EXTENSION_TS,
 };
 
+/// `pi`'s injection on an interactive node without auto-completion (CORE-497):
+/// the extension that only declares the `turn_ended` wait.
+const PI_TURN_END_WAIT_INJECTION: TurnEndInjection = TurnEndInjection {
+    suffix: crate::domain::pi_session::TURN_END_EXTENSION_SUFFIX,
+    body: crate::domain::pi_session::TURN_END_WAIT_EXTENSION_TS,
+};
+
+/// What a node's turn end must do, as the launch knows it: complete the node
+/// (`autocomplete_turn_end`, ADR-0043) and/or declare its `turn_ended` wait
+/// (an interactive node, ADR-0113).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TurnEndArming {
+    /// Turn-end auto-completion is on (the instance setting, never for a script).
+    pub autocomplete: bool,
+    /// The node is interactive: its turn end declares the `turn_ended` wait.
+    pub interactive: bool,
+}
+
 /// What PDO writes into `harness`'s `{settings}` hole to arm turn-end
 /// auto-completion, or `None` when nothing must be written (the token then drops at
 /// render, so `-e`/`--settings` never reach the argv empty).
@@ -94,6 +112,18 @@ pub fn turn_end_injection(harness: &str) -> Option<TurnEndInjection> {
     }
 }
 
+/// What an interactive node's `{settings}` hole takes to declare its turn end's
+/// wait without auto-completion: pi's wait-only extension. `None` elsewhere — a
+/// `claude` node carries its `Stop` hook in the question file, a data-declared
+/// harness has no turn-end wait. A dispatch point (ADR-0051), read off the
+/// substrate.
+fn turn_end_wait_injection(harness: &str) -> Option<TurnEndInjection> {
+    probes_for(harness)
+        .and_then(|p| p.turn_end_substrate())
+        .filter(|s| *s == TurnEndSubstrate::PiAgentSettled)
+        .map(|_| PI_TURN_END_WAIT_INJECTION)
+}
+
 /// The per-node file a harness's `{settings}` hole takes at launch: what to name
 /// it (a suffix after `<node>-iter-<n>`) and what to write in it. Owned, because
 /// the claude file is composed of the hooks the harness and the setting arm.
@@ -106,8 +136,11 @@ pub struct SessionSettings {
 /// What PDO writes into an agent node's `{settings}` hole at launch, or `None`
 /// (the token then drops at render). Two independent sources, one file:
 ///
-/// - turn-end auto-completion, when `autocomplete_turn_end` is on
-///   ([`turn_end_injection`], ADR-0043);
+/// - the turn end: auto-completion when `autocomplete_turn_end` is on
+///   ([`turn_end_injection`], ADR-0043), and the `turn_ended` wait of an
+///   interactive node (ADR-0113) — under `pi`, the extension is written for an
+///   interactive node even without auto-completion, and then only declares the
+///   wait (CORE-497);
 /// - the **native question tool** the harness declares ([`question_tool`],
 ///   CORE-349), armed on every node of the harness whatever the setting, and
 ///   only into a hole that takes the claude-format file
@@ -118,10 +151,14 @@ pub struct SessionSettings {
 /// `turn_ended` wait of an interactive node (CORE-364), after
 /// `pdo complete --auto` when the setting is on. A data-declared harness keeps
 /// the bare auto-completion hook: no turn-end wait.
-pub fn session_settings(harness: &str, autocomplete_turn_end: bool) -> Option<SessionSettings> {
-    let turn_end = autocomplete_turn_end
-        .then(|| turn_end_injection(harness))
-        .flatten();
+pub fn session_settings(harness: &str, arming: TurnEndArming) -> Option<SessionSettings> {
+    let turn_end = if arming.autocomplete {
+        turn_end_injection(harness)
+    } else if arming.interactive {
+        turn_end_wait_injection(harness)
+    } else {
+        None
+    };
     let question = question_tool(harness).filter(|_| settings_hole_takes_claude_file(harness));
     match (turn_end, question) {
         (None, None) => None,
@@ -181,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_claude_node_carries_the_question_hooks_with_and_without_turn_end() {
-        let off = session_settings(CLAUDE, false).expect("claude always gets its file");
+        let off = session_settings(CLAUDE, OFF).expect("claude always gets its file");
         assert_eq!(off.suffix, ".settings.json");
         assert_eq!(
             hooks(&off)["Stop"][0]["hooks"][0]["command"],
@@ -191,7 +228,7 @@ mod tests {
         assert!(hooks(&off)["PreToolUse"].is_array());
         assert!(hooks(&off)["PostToolUse"].is_array());
 
-        let on = session_settings(CLAUDE, true).unwrap();
+        let on = session_settings(CLAUDE, AUTOCOMPLETE).unwrap();
         assert_eq!(on.suffix, ".settings.json");
         assert_eq!(
             hooks(&on)["Stop"][0]["hooks"][0]["command"],
@@ -203,14 +240,74 @@ mod tests {
 
     #[test]
     fn a_harness_without_the_question_tool_gets_no_question_hook() {
-        assert_eq!(session_settings(COPILOT, true), None);
-        assert_eq!(session_settings(PI, false), None);
-        let pi = session_settings(PI, true).expect("pi keeps its extension");
-        assert_eq!(pi.suffix, ".turn-end.ts");
-        // A data-declared harness keeps the bare Stop hook, byte for byte.
-        let wrapper = session_settings("my-claude-wrapper", true).unwrap();
+        for arming in ALL_ARMINGS {
+            assert_eq!(session_settings(COPILOT, arming), None);
+            assert_eq!(session_settings(OPENCODE, arming.off_autocomplete()), None);
+        }
+        // A data-declared harness keeps the bare Stop hook, byte for byte, and only
+        // with auto-completion: no turn-end wait.
+        let wrapper = session_settings("my-claude-wrapper", AUTOCOMPLETE).unwrap();
         assert_eq!(wrapper.body, STOP_HOOK_SETTINGS_JSON);
-        assert_eq!(session_settings("my-claude-wrapper", false), None);
-        assert_eq!(session_settings(OPENCODE, false), None);
+        assert_eq!(session_settings("my-claude-wrapper", INTERACTIVE), None);
+        assert_eq!(session_settings("my-claude-wrapper", OFF), None);
+    }
+
+    #[test]
+    fn a_pi_node_gets_its_extension_when_interactive_or_auto_completed() {
+        // CORE-497: interactive × auto-completion.
+        let body = |arming| session_settings(PI, arming).map(|s| (s.suffix, s.body));
+        let ext = |b: &str| Some((".turn-end.ts", b.to_string()));
+        assert_eq!(body(OFF), None, "non-interactive, no auto-completion");
+        assert_eq!(
+            body(AUTOCOMPLETE),
+            ext(crate::domain::pi_session::TURN_END_EXTENSION_TS)
+        );
+        assert_eq!(
+            body(BOTH),
+            ext(crate::domain::pi_session::TURN_END_EXTENSION_TS)
+        );
+        assert_eq!(
+            body(INTERACTIVE),
+            ext(crate::domain::pi_session::TURN_END_WAIT_EXTENSION_TS)
+        );
+    }
+
+    #[test]
+    fn a_claude_node_gets_its_file_whatever_the_interactivity() {
+        assert_eq!(
+            session_settings(CLAUDE, OFF),
+            session_settings(CLAUDE, INTERACTIVE)
+        );
+        assert_eq!(
+            session_settings(CLAUDE, AUTOCOMPLETE),
+            session_settings(CLAUDE, BOTH)
+        );
+    }
+
+    const OFF: TurnEndArming = TurnEndArming {
+        autocomplete: false,
+        interactive: false,
+    };
+    const AUTOCOMPLETE: TurnEndArming = TurnEndArming {
+        autocomplete: true,
+        interactive: false,
+    };
+    const INTERACTIVE: TurnEndArming = TurnEndArming {
+        autocomplete: false,
+        interactive: true,
+    };
+    const BOTH: TurnEndArming = TurnEndArming {
+        autocomplete: true,
+        interactive: true,
+    };
+    const ALL_ARMINGS: [TurnEndArming; 4] = [OFF, AUTOCOMPLETE, INTERACTIVE, BOTH];
+
+    impl TurnEndArming {
+        fn off_autocomplete(self) -> Self {
+            Self {
+                autocomplete: false,
+                ..self
+            }
+        }
     }
 }

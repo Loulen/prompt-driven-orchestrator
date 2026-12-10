@@ -4,28 +4,36 @@
 import type { NodeState } from "../../shared/generated/NodeState";
 import type { SetAsideResume } from "../../shared/generated/SetAsideResume";
 
-/** What became of the last Réponse sent from this box. */
+/**
+ * What became of the last Réponse sent from this box. A Réponse sent leaves
+ * silently, in the Mode Chat as in the Mode Canvas: its bubble in the
+ * conversation is the receipt (CORE-488). Sent to a node set aside
+ * (ADR-0133), it is kept, and the line says where its Reprise stands.
+ */
 export type ReplyOutcome =
   | { kind: "idle" }
   | { kind: "sent"; pilotElsewhere: boolean }
-  /** Sent to a node set aside (ADR-0133): kept, and the Reprise it asked for. */
   | { kind: "kept"; resume: SetAsideResume }
   | { kind: "refused"; message: string };
 
-export const REPLY_SENT = "Sent — the agent reads it as soon as it finishes what it is doing.";
-export const REPLY_SENT_SPECTATOR = "Sent as you — the terminal stays with whoever has control.";
+/** The send button's tooltip: its key, then the line break's (CORE-488). */
+export const SEND_HINT = "New line · Shift+Enter";
 
-/** The status line under the box: empty until a Réponse is sent or refused. */
+/** A refused Réponse: the daemon's words, and the text stays (CORE-488). */
+export function notSent(message: string): string {
+  return `Not sent: ${message.replace(/[.\s]+$/, "")}. Your text is kept.`;
+}
+
+/** The alert of the box: empty unless the last Réponse was refused. */
 export function replyStatus(outcome: ReplyOutcome): string {
   switch (outcome.kind) {
     case "idle":
-      return "";
     case "sent":
-      return outcome.pilotElsewhere ? REPLY_SENT_SPECTATOR : REPLY_SENT;
+      return "";
     case "kept":
       return keptStatus(outcome.resume);
     case "refused":
-      return outcome.message;
+      return notSent(outcome.message);
   }
 }
 
@@ -110,3 +118,23 @@ export function sendPickedLabel(count: number): string {
 
 /** Why « Send selection » is greyed while nothing is checked (ADR-0099). */
 export const PICK_EMPTY_REASON = "Check at least one answer first";
+
+/** A key press in the Réponse box, as far as sending goes. */
+export interface ReplyKey {
+  key: string;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  /** An input method is composing (the Enter confirms a character, it sends nothing). */
+  isComposing: boolean;
+}
+
+/**
+ * Whether the key sends the Réponse: Enter, or Ctrl/⌘+Enter, in every box
+ * (the Mode Chat's line as the Mode Canvas's, CORE-482, CORE-488);
+ * Shift+Enter is a line break.
+ */
+export function sendsReply(k: ReplyKey): boolean {
+  if (k.key !== "Enter" || k.isComposing) return false;
+  return k.ctrlKey || k.metaKey || !k.shiftKey;
+}

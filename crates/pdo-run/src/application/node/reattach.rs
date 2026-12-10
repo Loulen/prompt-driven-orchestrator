@@ -128,6 +128,13 @@ pub async fn reattach_node_session(
         Ok(key) => key,
         Err(refused) => return refused,
     };
+    // CORE-497: the turn end's wait is re-armed as the iteration was launched
+    // (ADR-0007: never the current YAML); a payload without it reads not interactive.
+    let launch_interactive = find_launch_node_started_payload(events, node_id, iter)
+        .as_ref()
+        .and_then(|p| p.get("interactive"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
 
     // #708: the frozen harness's staging set is already on disk (filled at the first
     // spawn, marker present) — `stage_harness_set` returns its env idempotently, which
@@ -178,6 +185,7 @@ pub async fn reattach_node_session(
         // A resumed sandboxed session re-enters its container.
         sandbox: (!run_state.sandbox.is_off()).then_some(SandboxSpec { set_env }),
         turn_end_hook: inject_hook,
+        interactive: launch_interactive,
         session_env: crate::application::node::extension_launch::env_pairs(&extension),
         message: first_message,
     };

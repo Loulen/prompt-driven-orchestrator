@@ -12,8 +12,9 @@ use tracing::{info, warn};
 
 use crate::application::ports::{NoRunProjects, NodeWaits, RunProjects, TerminalGesture, Tmux};
 use crate::domain::declared_wait::{
-    check_target, plan_declaration, plan_turn_end, DeclareOutcome, NodeWaitFacts, WaitRefusal,
-    CAUSE_COMPLETION_NOT_RELEASED, CAUSE_DECLARED, COMPLETION_NOT_RELEASED_MESSAGE,
+    check_target, lifted_by_background_work, plan_declaration, plan_turn_end, DeclareOutcome,
+    NodeWaitFacts, WaitRefusal, CAUSE_COMPLETION_NOT_RELEASED, CAUSE_DECLARED,
+    COMPLETION_NOT_RELEASED_MESSAGE, SOURCE_AGENT_RESUMED,
 };
 use crate::domain::names::{node_session_name, parse_session_name, ParsedSession};
 use crate::domain::proposed_answers::{proposed_answers, ProposedAnswers};
@@ -185,9 +186,14 @@ impl DeclareWait {
 
     /// The harness signalled the turn end of `(node, iter)` (CORE-364, its
     /// `Stop` hook under `claude`): an interactive node now waits on its user,
-    /// cause `turn_ended`. `Noop` on a node that is not interactive, or that
-    /// already shows a wait — never replaced. Authorized as the wait's own
-    /// gesture (`wait_user`): the hook runs with the node's token.
+    /// cause `turn_ended`. `Noop` on a node that is not interactive, that
+    /// already shows another wait — never replaced; a `turn_ended` wait is
+    /// refreshed (CORE-495) — or whose agent still has background work open:
+    /// it waits on that work, whose end will wake it (CORE-496, ADR-0113 §1).
+    /// Such a turn end lifts a `turn_ended` wait still shown from an earlier
+    /// turn: the agent went back to work before the sweep saw it.
+    /// Authorized as the wait's own gesture (`wait_user`): the hook runs with
+    /// the node's token.
     pub async fn on_turn_end(
         &self,
         actor: &Actor,
@@ -199,11 +205,79 @@ impl DeclareWait {
             .on(node_target(run_id, node_id))
             .in_projects(self.projects.projects_of_run(run_id).await);
         authorize(self.host.as_ref(), actor, &operation).map_err(DeclareWaitError::Refused)?;
-        self.declare_with(run_id, node_id, iter, |node| {
-            plan_turn_end(node, iter).map(|payload| (payload, DeclareOutcome::Declared))
-        })
-        .await
-        .map_err(DeclareWaitError::Wait)
+        self.turn_end(run_id, node_id, iter)
+            .await
+            .map_err(DeclareWaitError::Wait)
+    }
+
+    /// The daemon's liveness sweep saw the turn end of `(node, iter)` on a
+    /// harness no hook reports it for (`copilot`, CORE-498, ADR-0113): the
+    /// same rule as [`Self::on_turn_end`], an internal transition, never
+    /// authorized, best-effort — a refusal is logged.
+    pub async fn on_swept_turn_end(&self, run_id: &str, node_id: &str, iter: i64) {
+        if let Err(refusal) = self.turn_end(run_id, node_id, iter).await {
+            warn!(
+                "Run {run_id}: the turn end of {node_id} iter-{iter} seen by the sweep could not \
+                 declare the wait ({})",
+                refusal.slug()
+            );
+        }
+    }
+
+    /// A turn end: the `turn_ended` wait of an interactive node, unless
+    /// background work is open.
+    async fn turn_end(
+        &self,
+        run_id: &str,
+        node_id: &str,
+        iter: i64,
+    ) -> Result<DeclareOutcome, WaitRefusal> {
+        if self.waits.background_work_open(run_id, node_id, iter).await {
+            return self.turn_end_at_work(run_id, node_id, iter).await;
+        }
+        self.declare_with(run_id, node_id, iter, |node| plan_turn_end(node, iter))
+            .await
+    }
+
+    /// A turn end while background work is open: no wait declared, and a
+    /// `turn_ended` wait an earlier turn left is lifted (`NodeResumed`, source
+    /// `agent_resumed`). Best-effort on the lift: the outcome stays `Noop`.
+    async fn turn_end_at_work(
+        &self,
+        run_id: &str,
+        node_id: &str,
+        iter: i64,
+    ) -> Result<DeclareOutcome, WaitRefusal> {
+        let facts = self
+            .waits
+            .wait_facts(run_id, node_id)
+            .await
+            .map_err(|_| WaitRefusal::RunNotFound)?;
+        check_target(facts.as_ref(), iter)?;
+        let lift = facts
+            .and_then(|f| f.node)
+            .is_some_and(|node| lifted_by_background_work(&node, iter));
+        if lift {
+            match self
+                .waits
+                .record_resumed(
+                    run_id,
+                    node_id,
+                    iter,
+                    serde_json::json!({ "source": SOURCE_AGENT_RESUMED }),
+                )
+                .await
+            {
+                Ok(()) => info!(
+                    "Run {run_id}: node {node_id} iter-{iter} ended a turn on open background \
+                     work; the wait of its earlier turn end is lifted"
+                ),
+                Err(e) => warn!(
+                    "declared wait: failed to lift the turn-end wait of {node_id} in {run_id}: {e}"
+                ),
+            }
+        }
+        Ok(DeclareOutcome::Noop)
     }
 
     /// Append one `NodeAwaitingUser` with `{cause, message, options, multi}`

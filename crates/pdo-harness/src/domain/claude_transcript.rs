@@ -91,6 +91,16 @@ pub enum TurnState {
     Unknown,
 }
 
+impl TurnState {
+    /// Whether the agent is positively **at work** on a turn: inside a tool call,
+    /// or owed a reply after a prompt or a `tool_result` (the notification that
+    /// a background job ended is one). [`Self::Unknown`] never is: an unreadable
+    /// tail says nothing, so nothing is lifted on it (CORE-495).
+    pub fn at_work(self) -> bool {
+        matches!(self, Self::InToolCall | Self::AwaitingAssistant)
+    }
+}
+
 /// Role of a substantial transcript record. Private: only the last one matters
 /// to [`parse_turn_state`], and only to distinguish two of its four answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,6 +336,25 @@ mod tests {
     /// `ai-title`, `mode`, `permission-mode`).
     const FIXTURE_METADATA_ONLY: &str =
         include_str!("../../tests/fixtures/turn_state/metadata_only.jsonl");
+
+    /// CORE-495: the agent ended its turn, then a background job's end woke it
+    /// (a `<task-notification>` user record): it is at work again, owed a reply.
+    #[test]
+    fn a_turn_woken_by_a_task_notification_is_at_work_again() {
+        let woken = format!(
+            "{FIXTURE_TURN_ENDED}\n{}\n",
+            r#"{"type":"user","message":{"role":"user","content":"<task-notification><status>completed</status></task-notification>"}}"#
+        );
+        assert_eq!(parse_turn_state(&woken), TurnState::AwaitingAssistant);
+        assert!(parse_turn_state(&woken).at_work());
+        assert!(parse_turn_state(FIXTURE_IN_TOOL_CALL).at_work());
+        assert!(parse_turn_state(FIXTURE_AWAITING_ASSISTANT).at_work());
+        assert!(!parse_turn_state(FIXTURE_TURN_ENDED).at_work());
+        assert!(
+            !parse_turn_state(FIXTURE_METADATA_ONLY).at_work(),
+            "an unknown tail is never at work"
+        );
+    }
 
     #[test]
     fn real_transcript_tail_is_turn_ended() {

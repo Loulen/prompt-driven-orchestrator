@@ -17,7 +17,7 @@ import { nodeTypeGlyph } from "../model/nodeTypeGlyph";
 import HarnessLogo from "../../harness/components/HarnessLogo";
 
 /** One cell of the card's meta grid: an icon (or a `lead` in its place), a value, the name in the tooltip. */
-function Cell({
+export function MetaCell({
   icon: Icon,
   lead,
   title,
@@ -82,8 +82,8 @@ export function NodeMeta({
   if (data.inRun !== true) {
     return (
       <div className="cv-n__grid">
-        <Cell icon={AgentIcon} title={agent.title} value={agent.short} />
-        <Cell icon={GitFork} title="Worktree" value={data.isolated === true ? "isolated" : "run"} />
+        <MetaCell icon={AgentIcon} title={agent.title} value={agent.short} />
+        <MetaCell icon={GitFork} title="Worktree" value={data.isolated === true ? "isolated" : "run"} />
         {data.outputs.map((p) => (
           <OutputLine key={p.name} name={p.name} type={p.port_type ?? "markdown"} />
         ))}
@@ -121,7 +121,7 @@ export function NodeMeta({
   return (
     <div className="cv-n__grid">
       {cells.map(({ id, ...cell }) => (
-        <Cell key={id} {...cell} />
+        <MetaCell key={id} {...cell} />
       ))}
     </div>
   );

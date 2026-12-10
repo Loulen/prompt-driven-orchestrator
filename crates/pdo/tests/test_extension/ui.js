@@ -842,15 +842,16 @@ export function SettingsPage({ context, navigate }) {
   );
 }
 
-// Decoration of `runs/empty` (0.11): why the Runs list is empty, under the
-// core's own text, and a Copy button through `copyToClipboard` of the shared
-// module (0.11), which works over plain http too.
+// Decoration of `runs/empty` (0.11): a line under the core's own text, which
+// names itself as the test extension's (it knows nothing of the Projects, so it
+// never claims why the list is empty), and a Copy button through
+// `copyToClipboard` of the shared module (0.11), which works over plain http too.
 export function RunsEmptyNote() {
   const [copied, setCopied] = React.useState(null);
   return h(
     "div",
     { style: { ...muted, fontSize: "11px" }, "data-testid": "test-runs-empty-note" },
-    h("p", null, "No Project yet: ask an admin for one"),
+    h("p", null, "Test extension: no Run to show here"),
     h(
       "button",
       {

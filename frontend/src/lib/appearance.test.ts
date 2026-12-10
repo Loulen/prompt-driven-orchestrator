@@ -10,6 +10,8 @@ import {
   isChanged,
   isVisible,
   nodePanelMode,
+  chatBriefShown,
+  withChatBrief,
   readLocalCopy,
   resetToDefaults,
   toDocument,
@@ -83,7 +85,7 @@ describe("the Apparence module", () => {
     expect(["trigger", "pipeline", "duration"].filter(shown)).toEqual(["trigger", "pipeline", "duration"]);
     expect(["child-pills", "node-pips", "parent", "cost"].filter(shown)).toEqual([]);
     // Every core element of every surface has its default.
-    expect(Object.keys(ELEMENT_DEFAULTS).every((id) => /^(runs\.list|run\.canvas|run\.info|run\.node|triggers\.list|pipelines\.list)\.[a-z-]+$/.test(id))).toBe(true);
+    expect(Object.keys(ELEMENT_DEFAULTS).every((id) => /^(runs\.list|run\.canvas|run\.info|run\.node|run\.chat|triggers\.list|pipelines\.list)\.[a-z-]+$/.test(id))).toBe(true);
   });
 
   it("opens a node's panel on the Terminal by default; Conversation is the one deviation it stores", () => {
@@ -93,6 +95,15 @@ describe("the Apparence module", () => {
     expect(toDocument(conversation).elements).toEqual({ "run.node.conversation": true });
     expect(nodePanelMode(fromDocument(toDocument(conversation)))).toBe("conversation");
     expect(withNodePanelMode(conversation, "terminal").elements).toEqual({});
+  });
+
+  it("hides the brief in the Mode Chat's thread by default; showing it is the one deviation it stores (CORE-489)", () => {
+    expect(chatBriefShown(DEFAULT_APPEARANCE)).toBe(false);
+    const shown = withChatBrief(DEFAULT_APPEARANCE, true);
+    expect(chatBriefShown(shown)).toBe(true);
+    expect(toDocument(shown).elements).toEqual({ "run.chat.brief": true });
+    expect(chatBriefShown(fromDocument(toDocument(shown)))).toBe(true);
+    expect(withChatBrief(shown, false).elements).toEqual({});
   });
 
   it("names an extension contribution `<surface>.ext.<extension>:<contribution>`, shown by default", () => {

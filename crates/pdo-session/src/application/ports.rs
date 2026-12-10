@@ -20,8 +20,10 @@ use crate::domain::set_aside::SetAsideResume;
 
 /// A future a port returns: boxed, so the ports stay object-safe behind an
 /// `Arc<dyn …>` (ADR-0079, D23).
+mod inputs;
 mod templates;
 mod tmux;
+pub use inputs::{NoInputProfiles, NodeInputs};
 pub use templates::{TemplateDraft, TemplateSaveError, TemplateSaved, Templates};
 pub use tmux::{PaneExit, Tmux};
 
@@ -79,6 +81,16 @@ pub trait NodeWaits: Send + Sync {
         run_id: &'a str,
         node_id: &'a str,
     ) -> BoxFuture<'a, Result<Option<WaitFacts>, String>>;
+
+    /// Whether the agent of `(run, node, iter)` has **background work** still
+    /// open, by its transcript (CORE-496, ADR-0113 §1): its turn end then
+    /// declares no wait. `false` when nothing can be read.
+    fn background_work_open<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+    ) -> BoxFuture<'a, bool>;
 
     /// Append `NodeAwaitingUser` with `payload` (`{cause, message?}`).
     fn record_awaiting<'a>(

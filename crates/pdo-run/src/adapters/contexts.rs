@@ -34,6 +34,20 @@ impl DeclaredWaits for SessionWaits {
                 .await
         })
     }
+
+    fn on_swept_turn_end<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.0
+                .declare_wait()
+                .on_swept_turn_end(run_id, node_id, iter)
+                .await
+        })
+    }
 }
 
 /// The Projets, over the workspace context.

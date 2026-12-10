@@ -1,8 +1,8 @@
 //! The Run facts of the declared wait, of a node's pane, and of the run shell.
 
 use pdo_session::application::ports::{
-    BoxFuture, NodePanes, NodeQuestions, NodeWaits, QuestionLookup, RunLookup, RunProjects,
-    RunShells, ShellTarget, TerminalGesture,
+    BoxFuture, NodeInputs, NodePanes, NodeQuestions, NodeWaits, QuestionLookup, RunLookup,
+    RunProjects, RunShells, ShellTarget, TerminalGesture,
 };
 use pdo_session::domain::declared_wait::WaitFacts;
 use pdo_session::domain::launch::ContainerExec;
@@ -40,6 +40,25 @@ impl NodeWaits for RunSide {
         Box::pin(async move {
             let events = self.events(run_id).await.map_err(|e| e.to_string())?;
             Ok(project(&events).map(|run| wait_facts(&run, node_id)))
+        })
+    }
+
+    fn background_work_open<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+        iter: i64,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            match self.runs.get() {
+                Ok(runs) => {
+                    pdo_run::application::node::transcript::background_work_open(
+                        &runs, run_id, node_id, iter,
+                    )
+                    .await
+                }
+                Err(_) => false,
+            }
         })
     }
 
@@ -145,6 +164,36 @@ impl NodeQuestions for RunSide {
                 None => QuestionLookup::NoTranscript,
                 Some((harness, last)) => QuestionLookup::Read { harness, last },
             })
+        })
+    }
+}
+
+impl NodeInputs for RunSide {
+    /// The profile of the harness the node was frozen on at spawn (the
+    /// `claude` floor when it named none), resolved against the descriptor
+    /// file: a harness declared on disk may carry one.
+    fn input_profile<'a>(
+        &'a self,
+        run_id: &'a str,
+        node_id: &'a str,
+    ) -> BoxFuture<'a, Option<pdo_harness::registry::InputProfile>> {
+        Box::pin(async move {
+            let (runs, _, run_state) = self.projected(run_id).await.ok()?;
+            let harness = run_state
+                .nodes
+                .get(node_id)?
+                .harness
+                .clone()
+                .unwrap_or_else(|| pdo_harness::registry::CLAUDE.to_string());
+            let home_root = runs
+                .runner()
+                .home_roots()
+                .map(|(home, _)| home)
+                .unwrap_or_default();
+            pdo_harness::adapters::descriptor_file::load(&home_root)
+                .resolve(&harness)?
+                .input
+                .map(|input| *input)
         })
     }
 }

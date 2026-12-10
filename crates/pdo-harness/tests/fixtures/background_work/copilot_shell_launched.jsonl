@@ -1,0 +1,6 @@
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"c1","timestamp":"2026-12-09T10:00:00.000Z","parentId":null}
+{"type":"assistant.message","data":{"messageId":"m1","content":"","toolRequests":[{"toolCallId":"call_build","name":"bash","arguments":{"command":"cargo build --release","description":"Build the release","mode":"async"},"type":"function"}]},"id":"c2","timestamp":"2026-12-09T10:00:01.000Z","parentId":"c1"}
+{"type":"tool.execution_start","data":{"toolCallId":"call_build","toolName":"bash","arguments":{"command":"cargo build --release","description":"Build the release","mode":"async"}},"id":"c3","timestamp":"2026-12-09T10:00:01.100Z","parentId":"c2"}
+{"type":"tool.execution_complete","data":{"toolCallId":"call_build","success":true,"result":{"content":"<command started in background with shellId: 3>","detailedContent":"<command started in background with shellId: 3>"}},"id":"c4","timestamp":"2026-12-09T10:00:01.300Z","parentId":"c3"}
+{"type":"assistant.message","data":{"messageId":"m2","content":"The build runs in the background; I'll wait for it.","toolRequests":[]},"id":"c5","timestamp":"2026-12-09T10:00:03.000Z","parentId":"c4"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"c6","timestamp":"2026-12-09T10:00:03.100Z","parentId":"c5"}

@@ -19,7 +19,7 @@ import CopyButton from "./artifacts/CopyButton";
 import DownloadButton from "./artifacts/DownloadButton";
 import { useCopyToClipboard } from "../store/useCopyToClipboard";
 import { useMarkdownComponents } from "./artifacts/markdownComponents";
-import { formatBytes } from "../model/transcript";
+import { artifactMeta } from "../model/artifactMeta";
 
 export type ArtifactSource =
   | { kind: "static"; files: FileInfo[] }
@@ -49,6 +49,9 @@ interface Props {
   banner?: ReactNode;
   /** #698: a fixed bar under the scrolling body, in place of the file's meta line. */
   footer?: ReactNode;
+  /** CORE-482: an injected component enlarged: the meta line names its kind
+   *  only, as for a component written in a message (the file stays in the thread). */
+  component?: boolean;
   /** `l` the reading width, min(1280px, 85vw), for an artifact (CORE-418); `m` 680 px for « What's new ». */
   size?: "m" | "l";
   /** #825: an artifact modal is a *targetable* surface now — the *First run*
@@ -70,6 +73,7 @@ export default function MarkdownArtifactModal({
   header,
   banner,
   footer,
+  component = false,
   size = "l",
   testId = "artifact-modal",
   frameKey = "artifact",
@@ -278,17 +282,8 @@ export default function MarkdownArtifactModal({
   // An inline document is rendered as given (a release note may open on a `---` rule).
   const bodyContent = content ? (isInline ? content : stripFrontmatter(content)) : null;
 
-  // The meta line of the file shown: which Run, node and iteration it comes from,
-  // its kind and its size.
-  const meta = [
-    runName,
-    source.kind === "iter-nav" ? source.nodeId : null,
-    source.kind === "iter-nav" ? `iter ${iter}` : null,
-    portType,
-    file?.size != null ? formatBytes(file.size) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const at = source.kind === "iter-nav" ? { nodeId: source.nodeId, iter } : {};
+  const meta = artifactMeta({ component, runName, portType, size: file?.size, ...at });
 
   return (
     <div

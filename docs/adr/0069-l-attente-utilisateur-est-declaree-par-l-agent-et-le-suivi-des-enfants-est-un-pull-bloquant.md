@@ -1,6 +1,6 @@
 # L'attente utilisateur est déclarée par l'agent, et le suivi des enfants est un pull bloquant
 
-> Statut : accepted (grilling #588). Vocabulaire : CONTEXT.md § « Nœuds interactifs — attente déclarée », § « Orchestration récursive › Attente d'enfants », § « Préambule de base ». Amende ADR-0068 (second déclencheur du retour à `running`) et ADR-0064 (forme canonique du suivi des enfants ; deux skills seedés).
+> Statut : accepted (grilling #588). Vocabulaire : CONTEXT.md § « Nœuds interactifs — attente déclarée », § « Orchestration récursive › Attente d'enfants », § « Préambule de base ». Amende ADR-0068 (second déclencheur du retour à `running`) et ADR-0064 (forme canonique du suivi des enfants ; deux skills seedés). **Amendé par ADR-0113** : sur un nœud interactif, la fin de tour signalée par le harnais déclare aussi l'attente, hors travail en arrière-plan.
 
 ## Contexte
 

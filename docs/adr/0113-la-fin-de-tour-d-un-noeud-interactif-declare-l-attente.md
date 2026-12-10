@@ -1,15 +1,41 @@
-# La fin de tour d'un nœud interactif déclare l'attente
+# La fin de tour d'un nœud interactif déclare l'attente, sauf travail en arrière-plan
 
-**Status** : proposed — amende ADR-0069 (« l'attente est déclarée par l'agent, jamais inférée »).
+**Status** : accepted — amende ADR-0069 (« l'attente est déclarée par l'agent, jamais inférée ») et
+ADR-0043 (garde de plus sur la complétion sur fin de tour).
 
-Sur un nœud `interactive: true` dont le harnais signale la fin de tour (`claude`, son hook `Stop`),
-cette fin de tour **déclare l'attente** (cause `turn_ended`), sans jamais remplacer une attente déjà
-déclarée (`pdo wait-user`, question native d'ADR-0110). Le **mode Conversation** (CORE-354) ouvre le
-nœud à des Acteurs qui ne lisent pas un terminal : pour eux, un agent qui pose sa question en prose
-et oublie `pdo wait-user` laisse le Run « Running » sans que personne sache que c'est son tour. Ce
-n'est pas l'inférence qu'ADR-0069 écartait — un silence, une heuristique d'inactivité : c'est un
-signal explicite du harnais, et sur un nœud interactif une fin de tour ne peut que rendre la main à
-l'humain (la complétion y est gardée, ADR-0068).
+Sur un nœud `interactive: true` dont le harnais **first-party** signale la fin de tour (`claude`,
+`pi`, `copilot` : tout harnais doté d'un substrat de fin de tour), cette fin de tour **déclare
+l'attente** (cause `turn_ended`), sans jamais remplacer une attente déjà déclarée (`pdo wait-user`,
+question native d'ADR-0110), **à condition qu'aucun travail en arrière-plan ne soit ouvert**. Le
+**mode Conversation** ouvre le nœud à des Acteurs qui ne lisent pas un terminal : un agent qui pose
+sa question en prose et oublie `pdo wait-user` laisserait le Run « Running » sans que personne sache
+que c'est son tour. Ce n'est pas l'inférence qu'ADR-0069 écartait (un silence, une heuristique
+d'inactivité) : c'est un signal explicite du harnais.
+
+Une fin de tour ne veut pourtant pas dire que l'agent attend l'humain : un agent qui a lancé un
+**travail en arrière-plan** (commande en arrière-plan, moniteur, sous-agent en arrière-plan) rend son
+tour en attendant que la fin de ce travail le réveille. Mesuré en réel sur deux Runs : le nœud
+affichait « Awaiting you » pendant 8 minutes de travail de l'agent, et rien ne levait l'attente.
+
+## Décisions
+
+1. **Garde.** Le daemon, pas le hook, décide qu'un travail en arrière-plan est ouvert, avec une
+   capacité écrite harnais par harnais qui lit le transcript ou le journal du harnais (ADR-0045 :
+   instrumentation inégale, jamais silencieuse). `pi` n'en a jamais : son événement de fin de tour
+   garantit que rien ne continue tout seul. Un travail sans fin prévisible (un serveur de dev lancé
+   en arrière-plan) empêche toute attente inférée : limite acceptée, `pdo wait-user` reste le chemin
+   de l'agent qui attend l'humain.
+2. **Même garde sur la complétion sur fin de tour** (ADR-0043, hook et balayage) : un nœud dont les
+   outputs sont valides n'est jamais complété tant qu'un travail en arrière-plan est ouvert. La
+   complétion tuerait ce travail.
+3. **Levée à la reprise.** Quand l'agent reprend seul (réveillé par la fin d'un travail en
+   arrière-plan), l'attente `turn_ended`, et elle seule, se lève : le balayage du daemon constate que
+   le tour n'est plus fini. Une attente déclarée par l'agent (`pdo wait-user`, question native) garde
+   sa question et ses options jusqu'à la réponse d'un humain : l'agent a dit qu'il attend.
+4. **Sens de l'erreur.** Les transcripts et journaux des harnais ne sont pas des contrats documentés.
+   Un lancement non reconnu ne compte pas (on retombe sur une fausse attente, levée à la reprise) ;
+   une fin non reconnue laisse le travail ouvert (seul `pdo wait-user` déclare alors l'attente). Ainsi
+   une dérive de format ne fait jamais compléter un nœud au travail.
 
 ## Considered Options
 
@@ -17,10 +43,20 @@ l'humain (la complétion y est gardée, ADR-0068).
   muet, ce que la vue Conversation ne peut pas compenser.
 - **Déclarer à chaque fin de tour, nœud non interactif compris** : rejeté, un nœud autonome finit
   ses tours sans attendre personne ; il fausserait les Alertes d'attente (ADR-0100).
+- **Déclarer à chaque fin de tour, sans garde** (la première version) : rejeté sur la mesure
+  ci-dessus. Toute décision prise sur `awaiting_user` (Alertes d'attente, ou ce qu'une extension
+  décide d'un Run qui n'attend que des humains) traitait un agent en plein travail comme inactif.
+- **Plafonner la durée d'un travail en arrière-plan** : rejeté, il rend la fausse attente pendant
+  les longs builds, le cas même qu'on corrige.
+- **Lever toute attente à la reprise de l'agent** : rejeté, une question déclarée perdrait sa
+  bannière et ses boutons alors qu'elle reste sans réponse.
+- **Détecter la reprise par des hooks** (un appel par outil) : écarté au profit du balayage, qui vaut
+  pour tous les harnais avec la sonde de fin de tour existante ; 30 s de retard sur la bannière ne
+  changent rien aux décisions prises sur l'attente.
 
 ## Consequences
 
-- Un harnais sans signal de fin de tour garde le seul chemin `pdo wait-user` (instrumentation
-  inégale, jamais silencieuse — ADR-0045).
+- Un harnais déclaré (sans fin de tour) garde le seul chemin `pdo wait-user`.
+- Un harnais sans hook de fin de tour reçoit l'attente du balayage, après sa fenêtre de calme.
 - La fin de tour qui suit une complétion refusée (garde non libérée) déclare elle aussi l'attente :
   c'est voulu, l'agent attend le mot de l'utilisateur.

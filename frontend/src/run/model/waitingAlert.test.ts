@@ -191,6 +191,16 @@ describe("createWaitMemory: a refresh is no transition", () => {
     expect(waits.refreshes(question)).toBe(false);
   });
 
+  it("the agent resuming on its own lifts a turn-end wait: the next turn end alerts again (CORE-495)", () => {
+    const waits = createWaitMemory();
+    const turnEnd = event("node_awaiting_user", { cause: "turn_ended" });
+    expect(waits.refreshes(turnEnd)).toBe(false);
+    const resumed = event("node_resumed", { source: "agent_resumed" });
+    expect(waitingTransitionOf(resumed)).toBeNull();
+    expect(waits.refreshes(resumed)).toBe(false);
+    expect(waits.refreshes(turnEnd)).toBe(false);
+  });
+
   it("ignores what is no human wait", () => {
     const waits = createWaitMemory();
     const pending = event("node_awaiting_user", { reason: "children_pending" });

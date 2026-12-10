@@ -21,6 +21,195 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   writes them filled, a multi-line value indented as the line of its blank. A blank left without
   a value, or a `{{` left after the fill (named with its line), is refused (exit 1) and nothing
   is written; an unused value is a warning, and `--list` warns of a `{{` that is no blank. The beta kit of the starter pipelines uses it instead of its `fill.py`.
+## 2.129.1
+
+- On a provided Runner, after a Retry of a node whose Runner was presumed lost, the terminal of the
+  previous iteration stays readable: when the Runner comes back and the daemon stops that earlier
+  session, it freezes its pane first, as a reap does.
+
+## 2.129.0
+
+- On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its
+  own, and `pdo-components`) in its sub-worktree on the Runner instead of being refused with
+  `skill delivery failed`. On a provided Runner, delivered skills are excluded from git there as
+  on the daemon: no node commit, Run branch or Point de reprise carries them. The Runner reads
+  the skills a seed names (`RunnerRequest::Seed.skills`): update `pdo runner` with the daemon, or
+  an older one leaves them untracked there.
+- An agent that stages everything (`git add -A`) no longer commits the prompt, settings and
+  artifacts PDO writes under `.pdo/` of its working directory: the launch leaves a
+  `.pdo/.gitignore` ignoring them (and itself) when `.pdo/` has none. The `.pdo/` paths the
+  repository versions stay as they are.
+- A reply, from the Mode Chat or the node panel, is typed into the agent's input instead of
+  pasted: the agent receives exactly the text, line breaks included, with no `<pasted_content>`
+  tag and nothing left from an earlier message. Each built-in harness (`claude`, `copilot`, `pi`,
+  `opencode`) declares an input profile, measured on its binary; a harness declared in
+  `descriptors.yaml` may declare one (`input`), and without one the reply is pasted as before.
+  See [Typed reply](docs/reference/harnesses.md#typed-reply-input-profile).
+- The text being written in the reply box is a draft per Run, kept on the device: it stays
+  through a change of Run, a switch to the Mode Canvas (whose box shows the same text) and the
+  next node taking over. It is emptied once sent and kept when the reply is refused.
+- Mode Chat: the head's Terminal shows the node's terminal in place of the thread and the
+  reply box, the Path and the Runs staying; the same button brings the thread back. The draft
+  is typed into the agent's input, not sent, on the way in, and what the input holds comes back
+  into the draft on the way out. Nothing is typed into a terminal another person drives.
+- Mode Chat: the recipient shows only when two nodes have a live session; the keyboard hint moves
+  to the send icon's tooltip; a reply leaves without a "Sent" line, its bubble in the thread
+  being the receipt. When the agent waits for you, one line above the box says for what: its
+  question, or the permission, the harness's dialog or the silent wait only its terminal shows,
+  with "Open the terminal".
+- The node panel's reply box (Mode Canvas) sends on Enter like the Mode Chat's, Shift+Enter
+  breaking a line, the keys in Send's tooltip; a sent reply leaves without a "Sent" line there
+  too, and a refusal says the text is kept. The Mode Chat's Terminal button keeps its name while
+  pressed ("Back to the conversation" in its tooltip). On a phone, a toast shown over the open
+  terminal sits on its bar instead of its input line.
+- Claude Code's folder trust dialog ("Quick safety check") is recognized as a blocking dialog of
+  the harness: the node waits for you with "Claude Code is asking you", in the banner and above
+  the reply box.
+- Mode Chat: the live artifacts move to the Path's Files, in a "Live artifacts" section under the
+  Outputs, for the iteration or all of them: each row gives the type (`component · table` for one
+  the thread shows), the path and the time of the last write, pulses once at each new write and
+  opens in the enlarged panel. The thread keeps only the live artifacts that carry a component,
+  under the action that first wrote them, in their node's section, updated in place; the others are
+  no longer previewed in the thread.
+- Mode Chat: an agent quiet for 30 s after a message of its own no longer reads "is working…": the
+  line says it seems to wait at its prompt, and counts from that message.
+- API: `POST /runs/<run>/nodes/<node>/input` types a text into a node's agent input without
+  Enter, `POST /runs/<run>/nodes/<node>/input/take` reads it back and empties it.
+- Mode Chat on a phone is laid out for 390 px: the head's icons (Runs, Approve, Terminal, Path,
+  Canvas view) and the drawers' icons sit centred in 44 px targets; the Path drawer and the Runs
+  drawer carry their title once; an injected component takes the thread's width on one header
+  line (Expand as an icon; the file and the write time move to the caption's tooltip and to the
+  enlarged panel's header), and a diagram
+  fits that width, its zoom and full screen in Expand; the reply is one 44 px line with 36 px
+  proposed answers, without the recipient selector nor the keyboard hint. The node's counter
+  reads the same in the head, on its Path card and on the loop card (the lap of its own loop,
+  `2/5`, never another loop's), from the loop's first lap on.
+  The Path's exits no longer overlap when two share the column. The Files of the Path drawer, the
+  enlarged panel's Close and the diagram's full-screen exit are 44 px targets too, the Files'
+  tools shown without hover; enlarged, a diagram fits the panel's width. So are the Path drawer's
+  Inputs and Outputs heads, its node cards, loop cards and exit conditions (however short, "else"
+  included), a file's row and the file name that opens it, the row kept within the drawer. The
+  proposed answers of a single choice stay on one line beside "proposes", scrolling sideways when
+  they overflow. A thread opens at its bottom even when a component grows once drawn.
+  The thread stays on its latest line while components draw and the on-screen keyboard opens; a
+  sent reply brings it back down, then the person's bubble into view.
+- An injected component is written once, in a live artifact: the "pdo-components" skill (version
+  3, delivered to every agent node) teaches only the Markdown file of `live/`, no block in the
+  message and no double write, and now lists the chart and the diagram too. The terminal shows the
+  file's write instead of the raw description. In Mode Chat the component sits under the row of
+  actions that wrote its file ("1 action · Write live/results.md"); a rewrite updates it in place
+  and moves it under the newer write, its header reading "12:47 · 2nd write". A live artifact no
+  write of the thread names stays at the thread's foot. A block written in a message (earlier
+  Runs) is still rendered. New seam: `placeLiveArtifacts` (`run/model/liveAnchor`), and
+  `ConversationView`'s `anchor` prop.
+- Mode Chat's thread reads at a glance: the agent speaks in neutral bubbles on the left, the
+  person in primary-tinted bubbles on the right, tool calls fold into one quiet line ("3 actions ·
+  Bash ls, Read README.md"), and a node running alongside slots its messages in at their time,
+  under a label with its colour, status and name. An injected component (table, chart, form,
+  diagram) leaves the message bubble for one frame at the thread's width; its header holds the
+  kind, the caption, the live file and its write time, the component's own tools (diagram zoom,
+  "Show the values" of a chart, which now hides its values table until asked) and Expand. A block
+  PDO cannot render stays text in its bubble. A sent form reads "Sent as your reply".
+  **Breaking**: in Mode Chat the reply is one line, "To <node>", a field that grows with the text
+  and the send icon; **Enter sends and Shift+Enter breaks the line** (it was Ctrl+Enter). A
+  proposed answer now fills the line instead of sending, under "<node> proposes". The node panel's
+  Conversation keeps Ctrl+Enter. New seams: `threadParts` (`run/model/injectedBlocks`),
+  `interleave` (`run/model/threadInterleave`), `sendsReply` (`run/model/reply`), `blockHead`
+  (injected catalogue), `ComponentFrame` and the frame slot `useComponentFrame` / `FrameTools`.
+- Mode Chat, around the thread: a file the agent read or wrote reads `live/architecture.md` (or its
+  name) in the actions line, the full path in its tooltip; a node alongside folds its actions the
+  same way, marked with its colour. A live artifact that mixes text and components shows whole,
+  inside the frame's margin. A form already answered stays "Sent" after a reload and shows the
+  values it sent; a live form the agent writes again is posed afresh. Expand on a component, in a
+  message or a live artifact, says its caption once, puts its tools in the header and gives it the
+  panel's width; its meta line names the kind only (`MarkdownArtifactModal`'s `component`). An
+  opened or answered form says "Comment" once (the toggle gives way to the note). On a phone, the
+  enlarged panel fits the screen whatever the UI scale. A diagram's return edge stays inside its frame. "Ask about" prefills
+  "About <part>: " (it was in French). Picking a node in the thread or the Path puts it in the
+  address (`#/runs/<id>/nodes/<node>`), so Back returns to the node read before. New seams:
+  `liveFormAnswer` and `formAnswer` (`run/model/conversation`, the reply text; `formAnswered`
+  is gone), `formReplyValues` (`run/model/formReply`), the injected reply context's `answer`
+  (it was the boolean `answered`), `ExpandedFrame`, `writeNodeAddress` (`app/useSelectionAddress`).
+- The Run's page is tidied in both modes. The top bar no longer switches between Mode Chat and Mode
+  Canvas: the switch is an icon at the end of the Run's tab row (Mode Canvas, "Chat view") and at
+  the end of the thread's head (Mode Chat, "Canvas view"). The thread's head is one line: the
+  node's status, the breadcrumb pipeline › node, then icons (Approve as a check, Terminal, the
+  switch); the Run's name, duration and cost leave it. The Path reads as a small flow (previous,
+  current node with Approve at its foot, "Next · when it completes" with each condition as the
+  canvas's edge pill and a loop as a dashed card) and no longer guesses a "likely" exit. The Runs
+  list, the Path and the node's detail panel collapse to a rail from a button in their header, or
+  with `[` and `]`; the state is kept on the device. On a phone the drawers stay, with no collapse.
+- In Mode Chat, an agent message can carry an interactive diagram: an `openui` block with an
+  `Architecture` component (nested groups, nodes with status and badges, typed edges, a legend)
+  that PDO lays out itself. A click on a part shows its detail, and "Ask about" fills the reply
+  box with a sentence about that part, left unsent. Buttons zoom, reset and go full
+  screen; the wheel zooms in full screen only. It scrolls sideways on a phone. New seams:
+  `layoutArchitecture` and `askAboutText` in `run/model/`.
+- In Mode Chat, form fields are thumb-sized on a phone (53 px high, 16 px text) and the form takes the full width of its bubble.
+- In Mode Chat, an agent can ask a short form: fields for a short text, a choice (one or several
+  options) or a yes/no box, with an optional comment under "Comment". Submit sends your values as
+  your next message in readable text ("Form reply: env: staging, migration: yes"). A required
+  field left empty is flagged before anything is sent; a form already answered is not sent twice.
+  New seams: the `Form` component of the catalogue and `formReplyText` / `formErrors` in
+  `run/model/formReply.ts`.
+- In Mode Chat, an agent message can carry a chart: an `openui` block with `Chart` draws bars, lines
+  (several series), a pie or scatter points. The legend and the values sit under the plot, so they
+  read on a phone; hovering shows the value. A chart with empty, ragged or non-numeric data stays on
+  screen as the text the agent wrote.
+- Every agent node now receives a short, locked "pdo-components" skill (badge "Built in"):
+  it teaches the `openui` syntax and asks the agent to also publish each component as a live
+  artifact, a Markdown file in `live/` holding the same block. Guidance only, never required.
+- A live artifact that holds an `openui` block renders as the component, in the Mode Chat thread
+  and in the artifact viewer of the Canvas view, with no "injected" label in its header.
+- In Mode Chat, an agent message can carry a table: a fenced `openui` block written in OpenUI Lang
+  shows as a table you sort by clicking a header, readable on a phone. A block PDO cannot render
+  (invalid, unfinished, or not a known component) stays on screen as the text the agent wrote. New
+  seams: `splitInjectedBlocks` and the closed catalogue in `run/components/chat/injected/`.
+- Chat view on a phone: the Runs list (menu icon) and the Path with its Files (Path icon) open as
+  full-screen drawers over the header, closed by their cross or Escape, and the Runs drawer closes
+  when you pick a Run. The hint line above the reply box is gone, touch targets are 44 px, and the
+  page follows the on-screen keyboard. The enlarged artifact panel fills the screen. The canvas on
+  a wide screen is unchanged.
+- Chat view: while the agent works, a line under the last event of the thread says what it does
+  (the tool call in progress, or "<node> is working…"), the time since its turn began, and an
+  Interrupt button that presses Escape in the node's terminal (it says so when another browser has
+  control). The live artifacts of the node show in the thread as a cut preview with Expand, which
+  opens the enlarged panel. An interactive node has Approve above the reply box, and the options of
+  a declared wait stay buttons above it. Retry, Start, Restart, Stop, the terminal and the settings
+  stay in the canvas.
+- Chat view: the page of a Run has a second layout centred on the conversation, next to the canvas.
+  The list of the Runs sits on the left and the thread of the current node in the centre, with its
+  reply box. The top bar's Chat view and Classic view (canvas) icons switch between the two, on the
+  same address; the choice is kept per device, and a narrow screen opens the Chat view by default.
+## 2.128.0
+
+- Interactive nodes under GitHub Copilot: when the agent ends its turn, the node and its run turn
+  "Awaiting you" with "The agent finished its turn and waits for you" on the banner, as under
+  Claude Code and pi. Copilot reports its turn end to no hook, so the liveness sweep declares the
+  wait, about a minute after the turn ended. A turn the agent ends while a background shell
+  (detached included) or a background subagent it launched still runs declares nothing, and no
+  longer auto-completes a node at its turn end; the harness support table's **Background work**
+  row is now present for `copilot`.
+- Claude Code nodes: a turn the agent ends while background work it launched still runs (a
+  background command, a monitor, a background subagent) no longer turns an interactive node
+  "Awaiting you", and no longer auto-completes a node at its turn end. The node stays running until
+  that work has ended. `pdo complete --auto` answers the new refusal `background_work_open` (409,
+  recoverable, nothing recorded). The seeded `pdo-interactive` skill (v7) tells the agent that work
+  with no end, such as a dev server, needs `pdo wait-user`.
+- The harness support table (`docs/reference/harnesses.md`) gains a **Background work** row:
+  present for `claude` and `pi` (whose turn end comes once nothing runs), absent for the others.
+- Interactive node: the "The agent finished its turn and waits for you" wait lifts by itself
+  when the agent takes up a turn again on its own (woken by the end of a job it ran in the
+  background). Within 30 s the node and its run are running again; the log's `node_resumed` says
+  `source: agent_resumed`. A wait the agent declared (`pdo wait-user`, its native question) keeps
+  its question until you answer.
+- `pdo run events <run>` adds the cause of a `node_awaiting_user` (`cause turn_ended`) and what
+  lifted a wait, `node_resumed` (`source agent_resumed`, `source reply`).
+- Interactive nodes under `pi`: when the agent ends its turn, the node and its run turn "Awaiting
+  you" with "The agent finished its turn and waits for you" on the banner, as under Claude Code. A
+  wait the agent already declared keeps its message.
+- Runner contract: a node's launch and resume commands carry an optional `interactive` field. A
+  Runner that predates it reads the node as not interactive.
 
 ## 2.127.0
 

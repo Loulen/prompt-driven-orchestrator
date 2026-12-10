@@ -181,13 +181,18 @@ pub(crate) async fn completes(f: &Fixture, run_id: &str, tentative: &str, iter: 
     );
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let done = events(&f.daemon, run_id).await.into_iter().any(|e| {
+        let all = events(&f.daemon, run_id).await;
+        let done = all.iter().any(|e| {
             e["kind"] == "node_completed" && e["node_id"] == "w" && e["iter"] == json!(iter)
         });
         if done {
             break;
         }
-        assert!(Instant::now() < deadline, "w iter {iter} never completed");
+        let of_w: Vec<_> = all.iter().filter(|e| e["node_id"] == "w").collect();
+        assert!(
+            Instant::now() < deadline,
+            "w iter {iter} never completed: {of_w:#?}"
+        );
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }

@@ -33,6 +33,16 @@ const socketUp = (port) => {
   }
 };
 
+/** Stop the tmux server of `pdo-<port>` and remove its socket: `kill-server` leaves the file. */
+const killServer = (port) => {
+  try {
+    tmux("-L", `pdo-${port}`, "kill-server");
+  } catch {
+    // no server
+  }
+  fs.rmSync(path.join(process.env.TMUX_TMPDIR || "/tmp", `tmux-${process.getuid()}`, `pdo-${port}`), { force: true });
+};
+
 /** A free port in the demo range, none of the user's. */
 async function freePort() {
   for (;;) {
@@ -216,7 +226,7 @@ describe("stop", () => {
       assert.throws(() => stopDemo({ port, tmpRoot, log: quiet }), /no demo daemon on port/);
       assert.ok(socketUp(port), "a tmux server the demo did not start is left alone");
     } finally {
-      tmux("-L", `pdo-${port}`, "kill-server");
+      killServer(port);
     }
   });
 
@@ -240,7 +250,7 @@ describe("stop", () => {
     } finally {
       kill(daemon);
       kill(bystander);
-      tmux("-L", `pdo-${otherPort}`, "kill-server");
+      killServer(otherPort);
     }
   });
 
@@ -258,7 +268,7 @@ describe("stop", () => {
       assert.ok(fs.existsSync(paths.pidfile));
     } finally {
       kill(stranger);
-      tmux("-L", `pdo-${port}`, "kill-server");
+      killServer(port);
     }
   });
 

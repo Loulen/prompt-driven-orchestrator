@@ -1681,22 +1681,22 @@ describe("SettingsSurface — Settings › Appearance", () => {
     }
   });
 
-  it("« Gear status icons », on by default, saved to the Actor and drawn at the change (CORE-459)", async () => {
+  it("« Gear status icons », off by default, saved to the Actor and drawn at the change (CORE-459)", async () => {
     fetchSettingsMock.mockResolvedValue(sample());
     openAppearance();
     const row = await screen.findByTestId("setting-row-gear-status-icons");
     expect(row).toHaveTextContent("Gear status icons");
     const toggle = within(row).getByRole("switch", { name: "Gear status icons" });
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-checked", "false");
-    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBe("false");
-    expect(saveAppearanceMock).toHaveBeenCalledWith({ version: 1, gear_status_icons: false, elements: {} });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBe("true");
+    expect(saveAppearanceMock).toHaveBeenCalledWith({ version: 1, gear_status_icons: true, elements: {} });
     expect(updateSettingsMock).not.toHaveBeenCalled();
     fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBeNull();
-    // The write of « on » waits for the one of « off »: the latest wins.
+    // The write of « off » waits for the one of « on »: the latest wins.
     await waitFor(() => expect(saveAppearanceMock).toHaveBeenLastCalledWith({ version: 1, elements: {} }));
   });
 

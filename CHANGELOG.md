@@ -16,22 +16,20 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## 2.126.0
 
-- The status icon of a Run, a node or a Trigger is a gear in the status's colour, with the status's
-  shape in its centre: a check, a question mark, a cross, a pause, a square… A pending node's gear
-  is empty. Only a running gear turns, slowly (one turn in 4 s) and in step with the others; it
-  stays still when the system asks for reduced motion and shows its hub instead. Operation and
-  loading spinners, the selection control of a list (still round) and Acogni's gear in Settings do
-  not change. Extensions drawing `StatusIcon` get the gears with no change; a fixed `shape` keeps
-  its circle.
+- Settings › Appearance › Theme has a "Gear status icons" switch, off by default. On, the status icon
+  of a Run, a node or a Trigger is a gear in the status's colour, with the status's shape in its
+  centre: a check, a question mark, a cross, a pause, a square… A pending node's gear is empty. Only
+  a running gear turns, slowly (one turn in 4 s) and in step with the others; it stays still when
+  the system asks for reduced motion and shows its hub instead. Off, the status icons stay as they
+  were, a running Run or node as a spinner. The choice follows you to every device and applies at
+  once; colours, sizes and names do not change. Operation and loading spinners, the selection
+  control of a list (still round) and Acogni's gear in Settings do not change. Extensions drawing
+  `StatusIcon` follow the switch with no change; a fixed `shape` keeps its circle.
 - In the Runs list, a row's status icon is named by its status ("Failed", "Awaiting you"), no longer
   by the failure or awaiting reason; the reason stays in the mark's tooltip.
-- Settings › Appearance › Theme has a "Gear status icons" switch, on by default. Off, every status
-  icon (Runs list, canvas, node banner, iteration selector, palette, Triggers, the Overview tour,
-  extensions' `StatusIcon`) goes back to the icons from before the gears, a running Run or node as a
-  spinner, which stops turning when the system asks for reduced motion. The choice follows you to every device and applies at once;
-  colours, sizes and names do not change.
 - Seams: the Apparence document takes an optional `gear_status_icons` (`PUT
-  /actors/me/appearance`, `pdo settings appearance`), absent when on.
+  /actors/me/appearance`, `pdo settings appearance`), absent when off.
+
 ## 2.125.3
 
 - Terminals: a mouse click that shows a terminal gives it the keyboard focus (the Manager tab of

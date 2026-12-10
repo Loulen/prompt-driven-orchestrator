@@ -1,6 +1,6 @@
 /**
  * « Gear status icons » (CORE-459): whether a Status icon is drawn as a gear
- * (CORE-318, the default) or as the lucide glyph of before, running a spinner.
+ * (CORE-318) or as the lucide glyph of before, running a spinner (the default).
  * The Actor's Apparence sets it (`hooks/useAppearance.ts`); every Status icon on
  * screen, an extension's included (`@pdo/extension-ui`), reads it here and
  * follows a change at once. Only the drawing changes: the status's word, its
@@ -8,7 +8,7 @@
  */
 import { useSyncExternalStore } from "react";
 
-let gear = true;
+let gear = false;
 const listeners = new Set<() => void>();
 
 /** Draw the Status icons as gears (`true`) or as the glyphs of before. */

@@ -27,7 +27,7 @@ describe("the Apparence module", () => {
       theme: "acogni",
       mode: "dark",
       colourBlindStatus: false,
-      gearStatusIcons: true,
+      gearStatusIcons: false,
       compactNodes: false,
       elements: {},
     });
@@ -40,7 +40,7 @@ describe("the Apparence module", () => {
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
-      gearStatusIcons: false,
+      gearStatusIcons: true,
       compactNodes: true,
       elements: { "runs.list.cost": true },
     };
@@ -50,7 +50,7 @@ describe("the Apparence module", () => {
       theme: "classic",
       dark_mode: false,
       colour_blind_status: true,
-      gear_status_icons: false,
+      gear_status_icons: true,
       compact_nodes: true,
       elements: { "runs.list.cost": true },
     });
@@ -150,7 +150,7 @@ describe("the Apparence module", () => {
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
-      gearStatusIcons: false,
+      gearStatusIcons: true,
       compactNodes: true,
       elements: { "runs.list.cost": true },
     };
@@ -160,7 +160,7 @@ describe("the Apparence module", () => {
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
-      gearStatusIcons: false,
+      gearStatusIcons: true,
       compactNodes: false,
       elements: {},
     });
@@ -171,12 +171,12 @@ describe("the Apparence module", () => {
     localStorage.setItem("pdo.ui.mode", "light");
     localStorage.setItem("pdo.ui.compactNodes", "true");
     localStorage.setItem("pdo.ui.colourBlindStatus", "true");
-    localStorage.setItem("pdo.ui.gearStatusIcons", "false");
+    localStorage.setItem("pdo.ui.gearStatusIcons", "true");
     expect(readLocalCopy()).toEqual({
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
-      gearStatusIcons: false,
+      gearStatusIcons: true,
       compactNodes: true,
       elements: {},
     });
@@ -191,7 +191,7 @@ describe("the Apparence module", () => {
       theme: "classic",
       mode: "light",
       colourBlindStatus: true,
-      gearStatusIcons: false,
+      gearStatusIcons: true,
       compactNodes: true,
       elements: { "runs.list.cost": true },
     });
@@ -199,7 +199,7 @@ describe("the Apparence module", () => {
     expect(localStorage.getItem("pdo.ui.mode")).toBe("light");
     expect(localStorage.getItem("pdo.ui.colourBlindStatus")).toBe("true");
     expect(localStorage.getItem("pdo.ui.compactNodes")).toBe("true");
-    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBe("false");
+    expect(localStorage.getItem("pdo.ui.gearStatusIcons")).toBe("true");
     expect(JSON.parse(localStorage.getItem(ELEMENTS_STORAGE_KEY)!)).toEqual({ "runs.list.cost": true });
     expect(readLocalCopy().elements).toEqual({ "runs.list.cost": true });
     writeLocalCopy(DEFAULT_APPEARANCE);

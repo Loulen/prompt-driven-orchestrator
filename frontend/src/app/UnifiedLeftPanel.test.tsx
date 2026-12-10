@@ -30,6 +30,7 @@ import { resetActorsForTests, useActorsStore } from "../shared/actors/store";
 import { resetAppearance } from "../hooks/useAppearance";
 import { ELEMENTS_STORAGE_KEY } from "../lib/appearance";
 import { announceArchivedRunsChanged } from "../run/store/runsList/useArchivedRuns";
+import { drawGearStatusIcons } from "../shared/ui/kit/gearStatusIcons";
 
 const mockRenameRun = vi.mocked(renameRun);
 const mockCreatePipeline = vi.mocked(createPipeline);
@@ -146,6 +147,11 @@ vi.mock("../session/api/sessions", () => ({
     .fn()
     .mockResolvedValue({ session: "pdo-shell-run-term-1", created: true }),
 }));
+
+
+// These tests draw the Status icons as gears, the « Gear status icons » option on (CORE-459: off by default).
+beforeEach(() => drawGearStatusIcons(true));
+afterEach(() => drawGearStatusIcons(false));
 
 describe("portable pipeline import", () => {
   it("opens in PDO mode with a paste surface by default", async () => {

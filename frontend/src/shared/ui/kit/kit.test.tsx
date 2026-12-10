@@ -10,7 +10,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Bell, Lock, Rocket, Trash2 } from "lucide-react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import type ExtensionUiDeclared from "../../../../public/shared/pdo-extension-ui";
 import { extensionUiModule } from "../../extensions/uiModule";
 import { resetToasts } from "../toast";
@@ -42,6 +42,7 @@ import {
   toast,
   Tooltip,
 } from "./index";
+import { drawGearStatusIcons } from "./gearStatusIcons";
 
 const PUBLIC = join(import.meta.dirname, "..", "..", "..", "..", "public", "shared");
 
@@ -80,6 +81,11 @@ const PRIMITIVES = [
 const declared: Pick<typeof ExtensionUiDeclared, (typeof PRIMITIVES)[number]> = extensionUiModule;
 
 afterEach(() => resetToasts());
+
+
+// These tests draw the Status icons as gears, the « Gear status icons » option on (CORE-459: off by default).
+beforeEach(() => drawGearStatusIcons(true));
+afterEach(() => drawGearStatusIcons(false));
 
 describe("the shared module @pdo/extension-ui", () => {
   it("hands out every primitive of the design system", () => {

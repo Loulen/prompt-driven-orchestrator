@@ -6,13 +6,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import type { NodeStatus } from "../../generated/NodeStatus";
 import type { RunStatus } from "../../generated/RunStatus";
 import { StatusIcon, ToneIcon, ToneSymbol } from "./tone";
 import { NODE_STATUS, RUN_STATUS } from "./statusMeta";
 import { gearPhaseDelay, GEAR_TURN_MS } from "./statusGlyph";
 import { TONE_VAR } from "./tones";
+import { drawGearStatusIcons } from "./gearStatusIcons";
 
 const CSS = readFileSync(join(import.meta.dirname, "kit.css"), "utf8");
 
@@ -58,6 +59,11 @@ function gearOf(container: HTMLElement) {
 }
 
 afterEach(() => vi.useRealTimers());
+
+
+// These tests draw the Status icons as gears, the « Gear status icons » option on (CORE-459: off by default).
+beforeEach(() => drawGearStatusIcons(true));
+afterEach(() => drawGearStatusIcons(false));
 
 describe("StatusIcon — a gear (CORE-318)", () => {
   it("draws every Run status as a named gear in its tone, its glyph in the centre; only running turns", () => {

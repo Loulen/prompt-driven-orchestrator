@@ -45,7 +45,7 @@ const NODE_ICONS: Record<NodeStatus, string> = {
   interrupted: "lucide-circle-slash",
 };
 
-afterEach(() => drawGearStatusIcons(true));
+afterEach(() => drawGearStatusIcons(false));
 
 describe("StatusIcon — « Gear status icons » off (CORE-459)", () => {
   it("draws every Run status as its glyph of before, named, in its tone; only running spins", () => {
@@ -96,13 +96,14 @@ describe("StatusIcon — « Gear status icons » off (CORE-459)", () => {
   });
 
   it("follows the choice at once, both ways, without a remount", () => {
+    // Off by default: the spinner of before.
     const { container } = render(<StatusIcon kind="run" status="running" />);
-    expect(container.querySelector("svg")).toHaveAttribute("data-status-glyph", "hub");
-    act(() => drawGearStatusIcons(false));
     expect(container.querySelector("svg")).toHaveClass("lucide-loader-circle", "d-status-spinner");
     act(() => drawGearStatusIcons(true));
     expect(container.querySelector("svg")).toHaveAttribute("data-status-glyph", "hub");
     expect(container.querySelector(".d-status-spin")).not.toBeNull();
+    act(() => drawGearStatusIcons(false));
+    expect(container.querySelector("svg")).toHaveClass("lucide-loader-circle", "d-status-spinner");
   });
 
   it("spins running like before, but not at all under reduced-motion; d-spin, the operations', is unchanged", () => {

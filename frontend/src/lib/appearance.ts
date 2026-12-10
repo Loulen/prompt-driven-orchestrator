@@ -84,7 +84,7 @@ export interface Appearance {
 export const DEFAULT_APPEARANCE: Appearance = {
   ...DEFAULT_THEME_CHOICE,
   colourBlindStatus: false,
-  gearStatusIcons: true,
+  gearStatusIcons: false,
   compactNodes: false,
   elements: {},
 };

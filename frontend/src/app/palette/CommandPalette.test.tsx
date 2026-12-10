@@ -10,6 +10,7 @@ import CommandField from "./CommandField";
 import CommandPalette from "./CommandPalette";
 import { usePaletteHost, type PaletteHost } from "./paletteHost";
 import { usePalette } from "./paletteStore";
+import { drawGearStatusIcons } from "../../shared/ui/kit/gearStatusIcons";
 
 // CORE-206: the node's Stop and Retry the palette sends, once confirmed.
 const { stopNode, retryNode, retryNodePreview } = vi.hoisted(() => ({
@@ -116,6 +117,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetExtensions();
 });
+
+
+// These tests draw the Status icons as gears, the « Gear status icons » option on (CORE-459: off by default).
+beforeEach(() => drawGearStatusIcons(true));
+afterEach(() => drawGearStatusIcons(false));
 
 describe("CommandPalette", () => {
   it("takes the focus when it opens and gives it back to the command field on Escape", () => {

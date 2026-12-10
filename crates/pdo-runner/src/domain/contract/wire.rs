@@ -16,8 +16,7 @@ pub use super::codec::{
     b64, check_frame, from_frame, to_frame, to_frame_in, FrameTooLarge, MAX_FRAME_BYTES,
 };
 pub use super::workspace::{
-    ConversationQuery, PrepareRun, RunPrepared, SeededSkills, WireDeliver, WireEnsured,
-    WireSubWorktreeState,
+    ConversationQuery, PrepareRun, RunPrepared, WireDeliver, WireEnsured, WireSubWorktreeState,
 };
 use super::{AttemptKey, EventSeq, Hello, NodeCommand, ResumeCommand, Sequenced};
 
@@ -161,13 +160,9 @@ pub enum RunnerRequest {
     Seed {
         run_id: String,
         files: Vec<FileBlob>,
-        /// The skills the daemon delivered into the launch's working
-        /// directory, among `files`: the Runner excludes them from git
-        /// there, so no commit and no Point de reprise carries them. A
-        /// Runner older than CORE-507 ignores it and leaves them untracked:
-        /// update the Runner with the daemon.
+        /// The skills among `files` the Runner excludes from git (CORE-507).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        skills: Option<SeededSkills>,
+        skills: Option<super::workspace::SeededSkills>,
     },
     /// Launch one Tentative; answered with its `NodeLaunched`.
     LaunchNode(NodeCommand),
@@ -460,7 +455,7 @@ mod tests {
                     overwrite: true,
                     dir: false,
                 }],
-                skills: Some(SeededSkills {
+                skills: Some(super::super::workspace::SeededSkills {
                     worktree: ".pdo/runs/r/nodes/w/iter-1".into(),
                     paths: vec![".agents/skills/tdd".into()],
                 }),

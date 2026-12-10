@@ -62,9 +62,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   line says it seems to wait at its prompt, and counts from that message.
 - API: `POST /runs/<run>/nodes/<node>/input` types a text into a node's agent input without
   Enter, `POST /runs/<run>/nodes/<node>/input/take` reads it back and empties it.
-
-## 2.126.0
-
 - Mode Chat on a phone is laid out for 390 px: the head's icons (Runs, Approve, Terminal, Path,
   Canvas view) and the drawers' icons sit centred in 44 px targets; the Path drawer and the Runs
   drawer carry their title once; an injected component takes the thread's width on one header
@@ -129,22 +126,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   canvas's edge pill and a loop as a dashed card) and no longer guesses a "likely" exit. The Runs
   list, the Path and the node's detail panel collapse to a rail from a button in their header, or
   with `[` and `]`; the state is kept on the device. On a phone the drawers stay, with no collapse.
-
-## 2.125.0
-
 - In Mode Chat, an agent message can carry an interactive diagram: an `openui` block with an
   `Architecture` component (nested groups, nodes with status and badges, typed edges, a legend)
   that PDO lays out itself. A click on a part shows its detail, and "Ask about" fills the reply
   box with a sentence about that part, left unsent. Buttons zoom, reset and go full
   screen; the wheel zooms in full screen only. It scrolls sideways on a phone. New seams:
   `layoutArchitecture` and `askAboutText` in `run/model/`.
-
-## 2.124.1
-
 - In Mode Chat, form fields are thumb-sized on a phone (53 px high, 16 px text) and the form takes the full width of its bubble.
-
-## 2.124.0
-
 - In Mode Chat, an agent can ask a short form: fields for a short text, a choice (one or several
   options) or a yes/no box, with an optional comment under "Comment". Submit sends your values as
   your next message in readable text ("Form reply: env: staging, migration: yes"). A required
@@ -155,24 +143,15 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   (several series), a pie or scatter points. The legend and the values sit under the plot, so they
   read on a phone; hovering shows the value. A chart with empty, ragged or non-numeric data stays on
   screen as the text the agent wrote.
-
-## 2.123.0
-
 - Every agent node now receives a short, locked "pdo-components" skill (badge "Built in"):
   it teaches the `openui` syntax and asks the agent to also publish each component as a live
   artifact, a Markdown file in `live/` holding the same block. Guidance only, never required.
 - A live artifact that holds an `openui` block renders as the component, in the Mode Chat thread
   and in the artifact viewer of the Canvas view, with no "injected" label in its header.
-
-## 2.122.0
-
 - In Mode Chat, an agent message can carry a table: a fenced `openui` block written in OpenUI Lang
   shows as a table you sort by clicking a header, readable on a phone. A block PDO cannot render
   (invalid, unfinished, or not a known component) stays on screen as the text the agent wrote. New
   seams: `splitInjectedBlocks` and the closed catalogue in `run/components/chat/injected/`.
-
-## 2.121.0
-
 - Chat view on a phone: the Runs list (menu icon) and the Path with its Files (Path icon) open as
   full-screen drawers over the header, closed by their cross or Escape, and the Runs drawer closes
   when you pick a Run. The hint line above the reply box is gone, touch targets are 44 px, and the
@@ -185,13 +164,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   opens the enlarged panel. An interactive node has Approve above the reply box, and the options of
   a declared wait stay buttons above it. Retry, Start, Restart, Stop, the terminal and the settings
   stay in the canvas.
-
-## 2.120.0
-
 - Chat view: the page of a Run has a second layout centred on the conversation, next to the canvas.
   The list of the Runs sits on the left and the thread of the current node in the centre, with its
   reply box. The top bar's Chat view and Classic view (canvas) icons switch between the two, on the
   same address; the choice is kept per device, and a narrow screen opens the Chat view by default.
+
 ## 2.127.0
 
 - A Retry, a Restart or a `pdo node recover` always starts the Tentative it promises, even when

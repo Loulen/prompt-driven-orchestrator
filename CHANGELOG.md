@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.127.0
 
 - Settings › Appearance › Theme has a "Gear status icons" switch, off by default. On, the status icon
   of a Run, a node or a Trigger is a gear in the status's colour, with the status's shape in its

@@ -267,3 +267,48 @@ async fn the_draft_content_routes_read_and_write_the_draft() {
     let written: serde_json::Value = written.json().await.unwrap();
     assert_eq!(written["fields"], json!(["name of worker"]));
 }
+
+/// A save that only removes (an edge, then a node) reaches the open canvas
+/// too, with its notice: a later save from the canvas does not bring the
+/// removed element back.
+#[tokio::test]
+async fn a_save_that_only_removes_reaches_the_open_canvas() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let mut canvas = Client::join(&daemon, "solo", None).await;
+    let yaml = flow::solo_pipeline_yaml("solo", false);
+
+    let edge = "  - source: { node: worker, port: out }\n    target: { node: end, port: result }\n";
+    let no_edge = yaml.replace(edge, "");
+    let file = write(files.path(), "no-edge.yaml", &no_edge);
+    let saved = pdo(&daemon, &["pipeline", "draft", "save", "solo", &file]).await;
+    assert_eq!(
+        saved.ok(),
+        "draft of solo saved: edge worker → end removed\n"
+    );
+    canvas.hear_update().await;
+    let edges = canvas.doc.content().pipeline["edges"].clone();
+    assert_eq!(edges.as_array().unwrap().len(), 1, "{edges}");
+    let notice = canvas.text_of("notice").await;
+    assert_eq!(
+        notice["notice"]["fields"],
+        json!(["edge worker → end removed"])
+    );
+
+    let extra = "  - id: extra\n    name: Extra\n    type: agent\n";
+    let with_extra = no_edge.replace("  - id: end\n", &format!("{extra}  - id: end\n"));
+    let file = write(files.path(), "extra.yaml", &with_extra);
+    pdo(&daemon, &["pipeline", "draft", "save", "solo", &file])
+        .await
+        .ok();
+    canvas.hear_update().await;
+    canvas.text_of("notice").await;
+    let file = write(files.path(), "no-node.yaml", &no_edge);
+    let saved = pdo(&daemon, &["pipeline", "draft", "save", "solo", &file]).await;
+    assert_eq!(saved.ok(), "draft of solo saved: node extra removed\n");
+    canvas.hear_update().await;
+    let nodes = canvas.doc.content().pipeline["nodes"].clone();
+    assert_eq!(nodes.as_array().unwrap().len(), 3, "{nodes}");
+    let notice = canvas.text_of("notice").await;
+    assert_eq!(notice["notice"]["fields"], json!(["node extra removed"]));
+}

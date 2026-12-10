@@ -23,7 +23,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   prompt for a node the YAML does not define, and the YAML's warnings are printed. `show` prints
   the YAML as the editor writes the file, the prompts as comments, so its output saves back as it
   is. The canvas says who wrote from the command line ("You wrote from the command line"), one line
-  for a run of writes, each edge or node named as it now stands.
+  for a run of writes, each edge or node named as it now stands. A write that only removes (an
+  edge, a node) reaches the open canvases too, where it used to stay unseen until the next write.
+- `pdo pipeline save` of what the last version already holds records no new version.
 
 ## 2.129.0
 

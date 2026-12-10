@@ -226,10 +226,8 @@ impl Pipelines {
         let yaml = self.registry.read(id)?;
         parse_pipeline(&yaml).ok()?;
         let prompts = live_prompts(&yaml, &self.registry.prompts(id));
-        if let Ok(Some(kept)) = self.versions.get(id, last.number).await {
-            if kept.yaml == yaml && kept.prompts == prompts {
-                return Some(last.reference());
-            }
+        if self.holds(id, last.number).await {
+            return Some(last.reference());
         }
         let version = PipelineVersion {
             meta: VersionMeta {
@@ -251,6 +249,19 @@ impl Pipelines {
         }
         self.events.version_changed(id);
         Some(version.meta.reference())
+    }
+
+    /// Whether the version `number` of `id` holds the file and its prompts
+    /// as they are now.
+    pub(crate) async fn holds(&self, id: &str, number: u32) -> bool {
+        let Some(yaml) = self.registry.read(id) else {
+            return false;
+        };
+        let prompts = live_prompts(&yaml, &self.registry.prompts(id));
+        matches!(
+            self.versions.get(id, number).await,
+            Ok(Some(kept)) if kept.yaml == yaml && kept.prompts == prompts
+        )
     }
 
     /// The file of `id` was written by PDO outside a Save (a rename, an

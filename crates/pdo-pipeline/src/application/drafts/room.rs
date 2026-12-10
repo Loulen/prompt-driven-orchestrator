@@ -236,9 +236,11 @@ impl Room {
     ) -> bool {
         let (update, moved) = {
             let mut state = self.lock();
-            let before = state.doc.state_vector();
+            let (vector, content) = (state.doc.state_vector(), state.doc.content());
             let update = state.doc.change(from, to);
-            if state.doc.state_vector() == before {
+            // A removal alone leaves the state vector where it was: it only
+            // grows the delete set. The content tells it.
+            if state.doc.state_vector() == vector && state.doc.content() == content {
                 return false;
             }
             (update, recount(&mut state))

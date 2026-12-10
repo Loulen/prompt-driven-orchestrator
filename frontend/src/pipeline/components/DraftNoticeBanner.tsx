@@ -16,7 +16,7 @@ function noticeText(notice: DraftNotice, me: Actor | null): string {
     const kept = `kept as ${versionLabel(notice.version)}`;
     return [`${notice.file} changed outside`, kept, fields && `merged: ${fields}`].filter(Boolean).join(" · ");
   }
-  return [`${assistantOwner(notice, me)} library assistant`, fields].filter(Boolean).join(" · ");
+  return [`${assistantOwner(notice, me)} assistant`, fields].filter(Boolean).join(" · ");
 }
 
 /**

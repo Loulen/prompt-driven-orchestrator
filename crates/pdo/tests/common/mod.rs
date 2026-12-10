@@ -27,6 +27,7 @@ pub struct TestDaemon {
 impl TestDaemon {
     pub async fn spawn_at(repo_root: &Path) -> Result<Self> {
         std::fs::create_dir_all(repo_root)?;
+        let tempdir = tempfile::tempdir()?;
         scrub_host_env();
         let handle = serve_with_config(
             SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -38,7 +39,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                sandbox_home_override: Some(isolated_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -63,7 +64,7 @@ impl TestDaemon {
         .await?;
         Ok(Self {
             addr: handle.addr,
-            tempdir: tempfile::tempdir()?,
+            tempdir,
             handle: Some(handle),
         })
     }
@@ -140,7 +141,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                sandbox_home_override: Some(isolated_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -564,7 +565,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                sandbox_home_override: Some(isolated_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -809,7 +810,7 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                sandbox_home_override: Some(isolated_home(tempdir.path())),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -1240,6 +1241,14 @@ impl Drop for TestDaemon {
 /// A suite run from a node session inherits that instance's settings through
 /// the environment; the daemon under test must start from none of them. No
 /// test sets these variables (nextest runs one process per test).
+/// The home a test daemon reads instead of the real `$HOME`: the extensions
+/// installed on the machine running the tests (`~/.pdo/extension-bin`) would
+/// otherwise boot in every test daemon and refuse what a daemon without
+/// extension allows.
+fn isolated_home(tempdir: &Path) -> std::path::PathBuf {
+    tempdir.join("home")
+}
+
 fn scrub_host_env() {
     std::env::remove_var(pdo_kernel::public_url::PUBLIC_URL_ENV);
 }

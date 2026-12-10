@@ -12,6 +12,7 @@
 
 mod assistant;
 mod room;
+mod shared;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};

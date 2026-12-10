@@ -44,7 +44,7 @@ describe("DraftNoticeBanner", () => {
     render(
       <DraftNoticeBanner notices={[assistant]} me={{ kind: "local_operator" }} onSeeVersion={vi.fn()} onDismiss={vi.fn()} />,
     );
-    expect(screen.getByTestId("draft-notice")).toHaveTextContent("Your library assistant · name of fixer");
+    expect(screen.getByTestId("draft-notice")).toHaveTextContent("Your assistant · name of fixer");
     expect(screen.queryByTestId("draft-notice-see-version")).toBeNull();
   });
 });
@@ -64,7 +64,7 @@ describe("a library assistant among the participants", () => {
     render(<ParticipantAvatar participant={participant} />);
     const avatar = screen.getByTestId("draft-participant");
     expect(avatar).toHaveAttribute("data-assistant", "true");
-    expect(avatar).toHaveAttribute("title", "Alice Martin's library assistant");
+    expect(avatar).toHaveAttribute("title", "Alice Martin's assistant");
     render(<SelectedByLabel participant={participant} />);
     expect(screen.getByTestId("selected-by")).toHaveTextContent("Library");
   });

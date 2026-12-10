@@ -18,6 +18,9 @@ pub enum PipelineError {
     NoRegistry,
     /// The pipeline (on disk or in the request) does not parse.
     Invalid(ParseError),
+    /// The pipeline's file does not parse, so it has no shared draft to
+    /// write into.
+    NoDraft,
     /// The request is wrong, in the words given.
     BadRequest(String),
     /// The name is blank.

@@ -117,9 +117,26 @@ impl Pipelines {
         yaml: &str,
         prompts: &HashMap<String, String>,
     ) -> Result<AssistantSaved, PipelineError> {
+        self.save_into_draft(actor, id, yaml, prompts, true).await
+    }
+
+    /// [`Self::assistant_save`], with `version_without_draft` false a file
+    /// that does not read is refused ([`PipelineError::NoDraft`]) rather than
+    /// saved as a version.
+    pub(super) async fn save_into_draft(
+        &self,
+        actor: &Actor,
+        id: &str,
+        yaml: &str,
+        prompts: &HashMap<String, String>,
+        version_without_draft: bool,
+    ) -> Result<AssistantSaved, PipelineError> {
         let seating = self.drafts.seating.lock().await;
         let room = match self.open_draft(id).await {
             Ok(room) => room,
+            Err(PipelineError::Invalid(_)) if !version_without_draft => {
+                return Err(PipelineError::NoDraft)
+            }
             Err(PipelineError::Invalid(_)) => {
                 drop(seating);
                 parse_pipeline(yaml)?;

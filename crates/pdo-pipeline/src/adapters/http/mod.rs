@@ -7,6 +7,7 @@
 
 mod document;
 pub mod draft;
+mod draft_content;
 mod dto;
 mod library;
 mod pipelines;
@@ -54,6 +55,11 @@ pub fn router(pipelines: Arc<Pipelines>, ws_origin: draft::OriginCheck) -> Route
         .route(
             "/pipelines/{pipeline_id}/versions/{number}/restore",
             post(pipelines::restore),
+        )
+        // ADR-0088: the shared draft, read and written by a command line.
+        .route(
+            "/pipelines/{pipeline_id}/draft/content",
+            get(draft_content::read).put(draft_content::write),
         )
         .route("/pipelines/{pipeline_id}/document", get(document::export))
         // #673 / ADR-0062: the skills sidecar of the portable document — a zip of

@@ -147,6 +147,12 @@ fn calls(repo: &Path, fixtures: &Fixtures) -> Vec<Call> {
         ),
         call(
             "PUT",
+            "/pipelines/{pipeline_id}/draft/content",
+            format!("/pipelines/{pipeline}/draft/content"),
+            Some(json!({ "yaml": PIPELINE_EDIT })),
+        ),
+        call(
+            "PUT",
             "/pipelines/{pipeline_id}/rename",
             format!("/pipelines/{pipeline}/rename"),
             Some(json!({ "name": "renamed" })),

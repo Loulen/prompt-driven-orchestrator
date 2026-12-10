@@ -14,6 +14,13 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- `pdo pipeline draft show <id>` prints a pipeline's shared draft, the one the editor and every
+  open canvas show, unsaved changes included, with its nodes' prompts; `pdo pipeline draft save
+  <id> <file>` writes it live on every open canvas, signed by the calling Actor, without recording a
+  version. A YAML that does not parse is refused with its reason, the draft unchanged.
+
 ## 2.129.0
 
 - On a provided Runner, an isolated node starts again: it receives its skills (the Run's, its

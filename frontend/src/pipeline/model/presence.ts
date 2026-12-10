@@ -27,7 +27,7 @@ export function presenceStyle(participant: Pick<DraftParticipant, "actor">): CSS
  */
 export function participantName(participant: DraftParticipant): string {
   const name = participant.display?.name ?? actorLabel(participant.actor);
-  return participant.assistant ? `${name}'s library assistant` : name;
+  return participant.assistant ? `${name}'s assistant` : name;
 }
 
 /**

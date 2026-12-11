@@ -272,8 +272,52 @@ mod tests {
     #[test]
     fn the_starter_pipelines_skill_carries_the_five_templates_and_fills_through_pdo() {
         let md = STARTER_PIPELINES_SKILL_MD;
-        assert!(md.contains("skill_version: 1"));
+        assert!(md.contains("skill_version: 2"));
         assert!(md.contains("pdo pipeline fill"));
+        // CORE-542: steps 1, 2 and 4 wait on the user; nothing is written,
+        // filled or imported before the values table is approved.
+        assert!(md.contains("Approve these values"));
+        assert!(md.contains("Change a value"));
+        assert!(md.contains("Do not write `values.json`, fill or import anything before"));
+        assert_eq!(md.matches("**Wait for the user.**").count(), 3);
+        // A gate's table goes through channels PDO shows itself, never only
+        // in the thinking the harness folds into a one-line summary (the FPs
+        // of CORE-542): its live artifact and the question's preview, which
+        // has no typed answer, so a value of one's own is asked without one.
+        assert!(md.contains(
+            "**Show a gate's table in a file and in its question, never only in your thinking.**"
+        ));
+        for live in ["`pipelines`", "`prerequisites`", "`values`"] {
+            assert!(md.contains(live), "{live}");
+            let name = live.trim_matches('`');
+            assert!(
+                STARTER_SETUP_PIPELINE
+                    .contains(&format!("name: {name}\n      port_type: markdown")),
+                "the setup node declares the live artifact {name}"
+            );
+        }
+        assert!(md.contains("goes in the `preview` of the first option"));
+        assert!(md.contains("do not count on a reply to carry it."));
+        assert!(md.contains("**A question with a preview takes no typed answer.**"));
+        assert!(md.contains("« Another value » the last"));
+        assert!(md.contains("then its new value, both in questions"));
+        // The prerequisites never copy the code host CLI's accounts and hosts.
+        assert!(md.contains("never copy what `gh auth status`"));
+        assert!(md.contains("The live artifacts are the exception"));
+        assert!(md.contains("never several values in one dialog, never one left out"));
+        assert!(md.contains("always the one in the approval question itself."));
+        // A method blank is set by its rule, never asked as « inferred ».
+        assert!(md.contains("« inferred » when no document writes it down"));
+        assert!(md.contains("is « inferred »."));
+        assert!(md.contains("`pdo pipeline export <id>`"));
+        // A typed value is kept as typed: the agent asks, never edits it.
+        assert!(md.contains("exactly as typed, word for word"));
+        // No remote: no push first, not the host whose CLI is logged in.
+        assert!(md.contains("`git remote -v` prints nothing"));
+        // Relative report links, never the daemon's address.
+        assert!(md.contains("`[<name>](#/pipelines/<id>)`"));
+        assert!(!md.contains("#/pipelines/<name>"));
+        assert!(md.contains("never `http://localhost"));
         assert!(!md.contains("fill.py"));
         // `pdo run create` resolves a pipeline by id: the import's id fills
         // `implementation_pipeline`.
@@ -296,6 +340,16 @@ mod tests {
             assert!(content.starts_with("pdo_pipeline: 1\n"), "{path}");
         }
         assert!(STARTER_SETUP_PIPELINE.contains("id: pdo-starter-pipelines"));
+        // The setup node and the interactive nodes of the templates carry
+        // `pdo-interactive`: the toggle's invocation line needs it delivered.
+        assert!(STARTER_SETUP_PIPELINE.contains("id: pdo-interactive"));
+        for (path, content) in STARTER_TEMPLATES {
+            assert!(
+                content.matches("- id: pdo-interactive").count()
+                    >= content.matches("interactive: true").count(),
+                "{path}"
+            );
+        }
         assert!(!STARTER_SETUP_PIPELINE.contains("{{"));
         assert!(is_seeded(STARTER_PIPELINES_SKILL_ID));
     }

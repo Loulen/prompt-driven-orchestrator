@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { NativeQuestionItem } from "../../shared/generated/NativeQuestionItem";
-import { clickOption, nativeAnswers, NO_PICK, questionCardState, typeOther } from "./nativeQuestion";
+import {
+  answeredPreview,
+  clickOption,
+  nativeAnswers,
+  NO_PICK,
+  questionCardState,
+  shownPreview,
+  takesOwnAnswer,
+  typeOther,
+} from "./nativeQuestion";
 
 const single: NativeQuestionItem = {
   header: "Layout",
@@ -58,5 +67,40 @@ describe("a person's picks", () => {
       { choices: [1] },
       { choices: [], other: "note" },
     ]);
+  });
+});
+
+describe("the preview of an option (CORE-542)", () => {
+  const table = "| Blank | Value |\n|---|---|\n| checks | `npm test` |";
+  const approval: NativeQuestionItem = {
+    header: "Values",
+    question: "Approve these values?",
+    multi_select: false,
+    options: [
+      { label: "Approve these values", description: "", preview: table },
+      { label: "Change a value", description: "" },
+    ],
+  };
+
+  it("shows the first option's preview until an option is picked, then the picked option's", () => {
+    expect(shownPreview(approval)).toBe(table);
+    // As the dialog, focused on its first option: nothing beside it.
+    expect(shownPreview({ ...approval, options: [...approval.options].reverse() })).toBeNull();
+    expect(shownPreview(approval, 0)).toBe(table);
+    expect(shownPreview(approval, 1)).toBeNull();
+    expect(shownPreview(single)).toBeNull();
+  });
+
+  it("takes no answer of one's own on a single choice with previews, as the dialog has no field for it", () => {
+    expect(takesOwnAnswer(approval)).toBe(false);
+    expect(takesOwnAnswer(single)).toBe(true);
+    expect(takesOwnAnswer({ ...approval, multi_select: true })).toBe(true);
+  });
+
+  it("shows, once answered, the preview of the option answered", () => {
+    expect(answeredPreview(approval, "Approve these values")).toBe(table);
+    expect(answeredPreview(approval, "Change a value")).toBeNull();
+    expect(answeredPreview(approval, "my own answer")).toBeNull();
+    expect(answeredPreview(approval, undefined)).toBeNull();
   });
 });

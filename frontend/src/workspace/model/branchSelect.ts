@@ -184,8 +184,11 @@ export type SyncState =
   | { kind: "unknown"; error: BranchFetchError; lastFetchAt: string | null }
   /** A remote-tracking ref is selected — it is fresh as of the last fetch. */
   | { kind: "remote"; lastFetchAt: string | null }
-  /** A local branch that tracks nothing: there is no upstream to compare with. */
-  | { kind: "no-upstream"; lastFetchAt: string | null }
+  /**
+   * A local branch that tracks nothing: there is no upstream to compare with.
+   * `noRemote`: the repository has no remote at all, so nothing to fetch either.
+   */
+  | { kind: "no-upstream"; lastFetchAt: string | null; noRemote?: true }
   | { kind: "level"; upstream: string; lastFetchAt: string | null }
   | {
       kind: "gap";
@@ -208,7 +211,9 @@ export function syncState({
   if (fetching) return { kind: "fetching" };
   // A failed fetch dates every number on screen from the LAST SUCCESS, so it
   // outranks whatever the refs currently say — including a `0↑ 0↓` that only
-  // means "nothing has been refreshed since".
+  // means "nothing has been refreshed since". A repository with no remote is no
+  // failure (CORE-542): nothing to fetch, no gap to measure.
+  if (fetchError?.kind === "no_remote") return { kind: "no-upstream", lastFetchAt, noRemote: true };
   if (fetchError) return { kind: "unknown", error: fetchError, lastFetchAt };
   if (!branch) return { kind: "no-upstream", lastFetchAt };
   if (branch.kind === "remote") return { kind: "remote", lastFetchAt };

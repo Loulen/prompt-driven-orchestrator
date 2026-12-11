@@ -86,7 +86,7 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
     assert_eq!(starter["folder_id"], "skf-pdo");
     assert_eq!(starter["locked"], true);
     let starter_detail = get_json(&daemon, "/settings/skills/pdo-starter-pipelines").await;
-    assert_eq!(starter_detail["frontmatter"]["skill_version"], 1);
+    assert_eq!(starter_detail["frontmatter"]["skill_version"], 2);
     let mut files: Vec<&str> = starter_detail["files"]
         .as_array()
         .unwrap()

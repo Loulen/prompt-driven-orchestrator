@@ -1,15 +1,20 @@
 import { useEffect, useState } from "react";
+import Markdown from "react-markdown";
 import { Check, SquareTerminal } from "lucide-react";
+import { MARKDOWN_COMPONENTS, REMARK_PLUGINS } from "../../../../shared/markdown/plugins";
 import { Button, TextInput, usePending } from "../../../../shared/ui/kit";
 import type { NativeQuestionItem } from "../../../../shared/generated/NativeQuestionItem";
 import type { NodeState } from "../../../../shared/generated/NodeState";
 import { answerNativeQuestion } from "../../../../session/api/sessions";
 import type { QuestionEntry } from "../../../model/conversation";
 import {
+  answeredPreview,
   clickOption,
   nativeAnswers,
   NO_PICK,
   questionCardState,
+  shownPreview,
+  takesOwnAnswer,
   typeOther,
   type QuestionPick,
 } from "../../../model/nativeQuestion";
@@ -42,7 +47,8 @@ export const SENT_GRACE_MS = 20_000;
  * answers » has PDO type the keys of the dialog into the session; the card
  * then reads the answers off the Transcript. A question no wait of PDO holds
  * is answered in the terminal; one in a session set aside with its Run
- * (ADR-0133), in the Réponse box, which resumes it.
+ * (ADR-0133), in the Réponse box, which resumes it. An option's preview
+ * (the table the dialog shows beside it, CORE-542) is shown under its question.
  */
 export default function QuestionCard({ runId, nodeId, iter, live, node, tool, onOpenTerminal }: QuestionCardProps) {
   const { questions, answers } = tool.question;
@@ -65,6 +71,10 @@ export default function QuestionCard({ runId, nodeId, iter, live, node, tool, on
       {questions.map((question, q) => (
         <div key={q} className="ri-qc__q">
           <QuestionLine question={question} />
+          <OptionPreview
+            q={q}
+            text={state === "answered" ? answeredPreview(question, answers?.[q]) : shownPreview(question)}
+          />
           {state === "answered" ? (
             <div className="ri-qc__answer" data-testid={`question-answer-${q}`}>
               <Check size={14} strokeWidth={1.75} aria-hidden />
@@ -98,6 +108,18 @@ function QuestionLine({ question }: { question: NativeQuestionItem }) {
     <div className="ri-qc__line">
       {question.header && <span className="ri-qc__header">{question.header} ·</span>}
       <span className="ri-qc__text">{question.question}</span>
+    </div>
+  );
+}
+
+/** An option's preview, in Markdown: the table or mockup the agent put beside it in the dialog. */
+function OptionPreview({ q, text }: { q: number; text: string | null }) {
+  if (!text) return null;
+  return (
+    <div className="artifact-markdown ri-cv__md ri-qc__preview" data-testid={`question-preview-${q}`}>
+      <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+        {text}
+      </Markdown>
     </div>
   );
 }
@@ -154,6 +176,7 @@ function OpenCard({
             <legend className="ri-qc__legend">
               <QuestionLine question={question} />
             </legend>
+            <OptionPreview q={q} text={shownPreview(question, pick.choices[pick.choices.length - 1])} />
             <div className="ri-qc__chips" role="group" aria-label={question.question}>
               {question.options.map((option, o) => (
                 <button
@@ -170,14 +193,20 @@ function OpenCard({
                 </button>
               ))}
             </div>
-            <TextInput
-              className="ri-qc__other"
-              placeholder="Other, or add a note…"
-              aria-label={`Other answer to: ${question.question}`}
-              value={pick.other}
-              onChange={(e) => setPick(q, typeOther(question, pick, e.target.value))}
-              data-testid={`question-other-${q}`}
-            />
+            {takesOwnAnswer(question) ? (
+              <TextInput
+                className="ri-qc__other"
+                placeholder="Other, or add a note…"
+                aria-label={`Other answer to: ${question.question}`}
+                value={pick.other}
+                onChange={(e) => setPick(q, typeOther(question, pick, e.target.value))}
+                data-testid={`question-other-${q}`}
+              />
+            ) : (
+              <span className="ri-qc__hint" data-testid={`question-no-other-${q}`}>
+                Pick an option. To add a note to it, answer in the terminal.
+              </span>
+            )}
           </fieldset>
         );
       })}

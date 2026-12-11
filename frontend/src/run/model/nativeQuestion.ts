@@ -69,3 +69,29 @@ export function nativeAnswers(questions: readonly NativeQuestionItem[], picks: r
   });
   return answers.every((a) => a.choices.length > 0 || a.other) ? answers : null;
 }
+
+/**
+ * The preview the card shows under `question` (claude's `preview`, the table or
+ * mockup the dialog shows beside its focused option), or `null`: the one of
+ * option `chosen` when the person picked one, else the first option's, as the
+ * dialog opens on its first option (none when that option has none).
+ */
+export function shownPreview(question: NativeQuestionItem, chosen?: number): string | null {
+  return question.options[chosen ?? 0]?.preview ?? null;
+}
+
+/**
+ * Whether `question` takes an answer of one's own (« Other »): not a single
+ * choice whose options carry a preview, which the dialog draws beside them with
+ * no field to type in (only a note on an option). A multiple choice ignores
+ * previews.
+ */
+export function takesOwnAnswer(question: NativeQuestionItem): boolean {
+  return question.multi_select || !question.options.some((o) => o.preview);
+}
+
+/** The preview of the option `answer` names, or `null` (an answer of one's own, or none). */
+export function answeredPreview(question: NativeQuestionItem, answer: string | undefined): string | null {
+  const chosen = question.options.findIndex((o) => o.label === answer);
+  return chosen < 0 ? null : shownPreview(question, chosen);
+}

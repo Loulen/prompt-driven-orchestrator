@@ -204,4 +204,64 @@ describe("QuestionCard", () => {
     card({ live: false });
     expect(screen.getAllByText("Not answered")).toHaveLength(2);
   });
+
+  // CORE-542: the table an agent puts beside an option in the dialog is on screen here too.
+  describe("an option's preview", () => {
+    const table = "| Blank | Value | Source |\n|---|---|---|\n| checks | `npm test` | package.json |";
+    function approval(status: QuestionEntry["status"] = "pending", answers?: string[]): QuestionEntry {
+      return entry(
+        {
+          status,
+          question: {
+            questions: [
+              {
+                header: "Values",
+                question: "Approve these values?",
+                multi_select: false,
+                options: [
+                  { label: "Approve these values", description: "", preview: table },
+                  { label: "Change a value", description: "" },
+                ],
+              },
+            ],
+            answers,
+          },
+        },
+        answers,
+      );
+    }
+
+    it("shows the first option's preview as a table, and the picked option's once one is picked", async () => {
+      card({ tool: approval() });
+      const preview = screen.getByTestId("question-preview-0");
+      expect(preview.querySelector("table")).not.toBeNull();
+      expect(preview).toHaveTextContent("npm test");
+      await userEvent.click(screen.getByTestId("question-chip-0-1"));
+      expect(screen.queryByTestId("question-preview-0")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByTestId("question-chip-0-0"));
+      expect(screen.getByTestId("question-preview-0")).toHaveTextContent("package.json");
+    });
+
+    it("offers no « Other » beside a preview, as the dialog has no field for it, and sends the option", async () => {
+      card({ tool: approval() });
+      expect(screen.queryByTestId("question-other-0")).not.toBeInTheDocument();
+      expect(screen.getByTestId("question-no-other-0")).toHaveTextContent("terminal");
+      await userEvent.click(screen.getByTestId("question-chip-0-0"));
+      expect(screen.getByTestId("question-submit")).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("shows it on a question waiting in the terminal, and on the option answered", () => {
+      card({ tool: approval(), node: { status: "running", iter: 1 } });
+      expect(screen.getByTestId("question-preview-0")).toHaveTextContent("npm test");
+      card({ tool: approval("ok", ["Approve these values"]) });
+      expect(screen.getAllByTestId("question-preview-0")).toHaveLength(2);
+    });
+
+    it("shows none for an answer with no preview, nor on a question without one", () => {
+      card({ tool: approval("ok", ["Change a value"]) });
+      expect(screen.queryByTestId("question-preview-0")).not.toBeInTheDocument();
+      card();
+      expect(screen.queryByTestId("question-preview-0")).not.toBeInTheDocument();
+    });
+  });
 });

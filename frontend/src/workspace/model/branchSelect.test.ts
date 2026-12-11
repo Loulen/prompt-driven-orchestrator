@@ -247,6 +247,16 @@ describe("syncState (#802)", () => {
     });
     expect(state).toEqual({ kind: "unknown", error, lastFetchAt: base.lastFetchAt });
   });
+
+  // CORE-542: a repository with no remote has no fetch to fail, no gap to ignore.
+  it("reads a repository with no remote as nothing to compare, not a failed fetch", () => {
+    const error = { kind: "no_remote" as const, message: "this repository has no remote" };
+    expect(syncState({ ...base, fetchError: error, branch: local("main") })).toEqual({
+      kind: "no-upstream",
+      lastFetchAt: base.lastFetchAt,
+      noRemote: true,
+    });
+  });
 });
 
 describe("upstreamSwitchTarget (#802)", () => {

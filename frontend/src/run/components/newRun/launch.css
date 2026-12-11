@@ -1483,6 +1483,11 @@
     align-items: center;
     gap: 4px;
   }
+  .d-pop.ln-sync__pop {
+    width: 300px;
+    padding: 0;
+    overflow-y: auto;
+  }
   .ln-sync {
     flex: none;
     gap: 3px;

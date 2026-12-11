@@ -7,4 +7,10 @@ export type NativeQuestionOption = { label: string,
 /**
  * The option's one-line explanation; empty when the agent gave none.
  */
-description: string, };
+description: string, 
+/**
+ * What the dialog shows beside the option while it is focused (claude's
+ * `preview`: a table, a mockup, a snippet), in Markdown; absent when the
+ * agent gave none.
+ */
+preview?: string, };

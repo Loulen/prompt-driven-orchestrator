@@ -1,6 +1,6 @@
+import { useRef } from "react";
 import { Check, Cloud, CloudOff, Laptop, RefreshCw } from "lucide-react";
 import { gapLabel, type BranchGap, type FastForwardState, type SyncState } from "../model/branchSelect";
-import { useRef } from "react";
 import { SyncPopover } from "./SyncPopover";
 import { AnchoredPanel } from "../../shared/ui/kit/layer";
 

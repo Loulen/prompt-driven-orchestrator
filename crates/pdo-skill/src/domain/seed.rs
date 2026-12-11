@@ -300,7 +300,7 @@ mod tests {
         assert!(md.contains("do not count on a reply to carry it."));
         assert!(md.contains("**A question with a preview takes no typed answer.**"));
         assert!(md.contains("« Another value » the last"));
-        assert!(md.contains("then its new value in a question with no"));
+        assert!(md.contains("then its new value, both in questions"));
         // The prerequisites never copy the code host CLI's accounts and hosts.
         assert!(md.contains("never copy what `gh auth status`"));
         assert!(md.contains("The live artifacts are the exception"));

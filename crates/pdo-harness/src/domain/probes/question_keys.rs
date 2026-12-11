@@ -94,8 +94,10 @@ fn checked(
         .enumerate()
         .map(|(i, (question, answer))| {
             let n = i + 1;
-            // The dialog numbers its rows with one digit: the options and « Type something ».
-            if question.options.len() >= DIGITS.len() {
+            // The dialog numbers its rows with one digit: the options and « Type something »
+            // (none beside previews).
+            let rows = question.options.len() + usize::from(!shows_previews(question));
+            if rows > DIGITS.len() {
                 return Err(format!(
                     "question {n} lists too many options to answer by key"
                 ));
@@ -151,14 +153,14 @@ fn claude_tabs(questions: &[QuestionItem], answers: &[QuestionAnswer]) -> Vec<Ke
     use Keystroke::{Key, Text};
     let mut keys = Vec::new();
     for (question, answer) in questions.iter().zip(answers) {
-        let options = question.options.len();
-        // « Type something » is the row after the options.
-        let type_row = DIGITS[options];
         if shows_previews(question) {
             // The digit moves the cursor; Enter picks.
             keys.extend([Key(DIGITS[answer.choices[0]]), Key("Enter")]);
             continue;
         }
+        let options = question.options.len();
+        // « Type something » is the row after the options.
+        let type_row = DIGITS[options];
         if !question.multi_select {
             match &answer.other {
                 // Its digit puts the cursor in the field; Enter answers.
@@ -350,5 +352,9 @@ mod tests {
         assert!(dialog
             .answer_keys(&[question(9, false)], &[pick(&[0])])
             .is_err());
+        assert_eq!(
+            dialog.answer_keys(&[with_previews(9, false)], &[pick(&[8])]),
+            Ok(vec![Key("9"), Key("Enter")])
+        );
     }
 }

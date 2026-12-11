@@ -30,7 +30,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   (a method blank set by its rule is not "inferred"), shows the full table again in each approval,
   keeps a typed value word for word, and checks an existing pipeline with `pdo pipeline export`.
   Since a question with a preview takes no typed answer in Claude Code's dialog, each inferred
-  value also offers "Another value", asked next in a question without preview, and the
+  value also offers "Another value", whose text is then asked in a question without preview, and the
   prerequisites say whether the code host's CLI is logged in without copying its accounts and
   hosts.
   The setup node and the interactive nodes of `pr-review` and `simple-conversation` now carry the

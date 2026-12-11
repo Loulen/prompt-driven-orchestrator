@@ -95,9 +95,10 @@ them up yourself: they are the person's accesses, and the pipelines need them.
 
 Show the result as the gate rule says (the `prerequisites` live artifact and the preview of
 « Go on », pointed to by a reply), as a Markdown list, one prerequisite per line: each one
-missing, with the gesture that sets it up; then the ones in place, each on its own line with what you found (the git identity's
-name and email, for instance). A repository with no remote (`git remote -v` prints nothing) needs no
-code host login: say so rather than listing it as missing. For the code host, write whether the
+missing, with the gesture that sets it up; then the ones in place, each on its own line with
+what you found (the git identity's name and email, for instance). A repository with no remote
+(`git remote -v` prints nothing) needs no code host login: say so rather than listing it as
+missing. For the code host, write whether the
 CLI is logged in to the remote's host, and stop there: never copy what `gh auth status` or
 `glab auth status` prints (account names, the other hosts it is logged in to), as the table may
 end up in a screenshot.
@@ -172,9 +173,9 @@ the pipelines need it, and PDO does not set it up.
 3. Ask the approval of the whole table, with the answers: `--option "Approve these values"`,
    `--option "Change a value"`. Before the question, write the table again to the `values` live
    artifact; in the question, the whole table goes in the preview of « Approve
-   these values ». On « Change a value », ask which blank, then its new value in a question with no
-   preview, update the table, show it again the same ways and ask the approval again. The table the user approves is
-   always the one in the approval question itself.
+   these values ». On « Change a value », ask which blank, then its new value, both in questions
+   with no preview, update the table, show it again the same ways and ask the approval again.
+   The table the user approves is always the one in the approval question itself.
 
 Keep a value the user types exactly as typed, word for word. If it looks wrong or too long to
 you, ask: propose their text as it is first and your version second; never shorten, reword or

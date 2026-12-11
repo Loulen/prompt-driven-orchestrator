@@ -391,7 +391,12 @@ chaque ouverture : l'événement, fiable, est renvoyé tant qu'il n'est pas appl
   rien ne part, l'erreur est journalisée, le lien reste ouvert ;
 - une réponse du Runner trop grosse devient l'erreur qui le dit, pour que la requête du daemon se
   termine ; un appel de l'agent trop gros (sa demande de fin, ou les fichiers qu'une commande
-  joint, jusqu'à 50 Mo, §26) n'est pas relayé : l'agent lit `413 too_large`.
+  joint, jusqu'à 50 Mo, §26) n'est pas relayé : l'agent lit `413 too_large`, avec ce qu'un
+  Runner envoie à la fois (environ 9 Mo de fichiers, encodés deux fois en base64) et quoi faire,
+  et le Runner le journalise ;
+- un dossier `live/` compte les fichiers arrivés au daemon et liste à part, sous « Stayed on the
+  Runner », les notes de ceux restés sur le Runner. La note donne la taille en Mo, sans référence
+  interne.
 
 Le protocole ne change pas : plusieurs `Seed` pour un même Run étaient déjà légaux, le Runner
 applique chacun indépendamment. Pas de nouvelle version ni de nouvelle révision ; un Runner plus
@@ -400,7 +405,7 @@ ancien reste compatible.
 ### Risques restants (hors périmètre)
 
 - ~~Le sens Runner -> daemon n'est pas borné~~ : borné depuis CORE-545 (amendement ci-dessus).
-  Une commande peut toujours joindre jusqu'à 50 Mo (§26) : au-delà d'une trame, elle est refusée
-  (`413`) au lieu d'être découpée.
+  Une commande peut toujours joindre jusqu'à 50 Mo (§26) : au-delà d'une trame (environ 9 Mo de
+  fichiers), elle est refusée (`413`) au lieu d'être découpée.
 - Le transport de la Distribution (`WebSocketConfig` explicite, refuser une trame sans couper le
   lien entier) relève de son dépôt.

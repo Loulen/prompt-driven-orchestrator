@@ -29,7 +29,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   beside it. A transcript left is logged by the Runner. The Runner sends no frame past what the link carries, and logs it as an
   error instead of breaking the link of every Run it holds: a reply too large reaches the daemon
   as an error saying so, and an agent's call too large (`pdo complete`, `pdo page mount`,
-  `pdo ext` with large files) is answered `413 too_large` instead of "the link is down".
+  `pdo ext` with large files) is answered `413 too_large` instead of "the link is down", logged
+  by the Runner. Its message says how much a Runner sends at once (about 9 MB of files per
+  command) and what to do: send fewer or smaller files, for example split the page into several
+  mounts. In the node panel, a live folder counts only the files that reached PDO and lists the
+  ones that stayed on the Runner under "Stayed on the Runner", each opening its note. The note
+  gives the file's size in MB and no longer cites internal references.
 
 ## 2.131.0
 

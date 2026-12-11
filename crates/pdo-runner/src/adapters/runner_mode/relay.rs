@@ -22,8 +22,9 @@ use tracing::{info, warn};
 
 use super::{sent, RunnerSide};
 use crate::adapters::files;
-use crate::domain::contract::wire::check_message;
+use crate::domain::contract::wire::{check_message, FrameTooLarge};
 use crate::domain::contract::{AgentCall, AgentReply, FromRunner, RunnerEvent};
+use crate::domain::seed_batches::megabytes;
 
 /// The largest body an agent's call may carry through the relay.
 const MAX_BODY: usize = 256 * 1024 * 1024;
@@ -71,7 +72,13 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
     let body = match joined {
         sent::Joined::Unchanged => body,
         sent::Joined::Body(joined) => joined,
-        sent::Joined::TooLarge(message) => return too_large(&message),
+        sent::Joined::TooLarge(message) => {
+            warn!(
+                "{} {path_and_query}: call not relayed: {message}",
+                parts.method
+            );
+            return too_large(&message);
+        }
     };
     let id = side.next_call.fetch_add(1, Ordering::Relaxed);
     let call = AgentCall {
@@ -279,10 +286,12 @@ fn response(reply: AgentReply) -> Response<Body> {
 /// did not leave: too large for the link (`413`), or the link down (`503`).
 fn send_call(side: &RunnerSide, call: AgentCall) -> Option<Response<Body>> {
     let id = call.id;
+    let what = format!("{} {}", call.method, call.path);
     let message = FromRunner::AgentCall(call);
     if let Err(refused) = check_message(&message) {
         forget_call(side, id);
-        return Some(too_large(&refused.to_string()));
+        warn!("{what}: call not relayed: {refused}");
+        return Some(too_large(&call_too_large(&refused)));
     }
     if !side.send(&message) {
         forget_call(side, id);
@@ -300,6 +309,20 @@ fn forget_call(side: &RunnerSide, id: u64) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(&id);
+}
+
+/// What the agent reads when its call is over what the link carries: how
+/// much crosses, and what to do. Its files cross in base64 twice (in its
+/// body, then the body in the frame), so about 9/16 of the frame are files.
+fn call_too_large(refused: &FrameTooLarge) -> String {
+    format!(
+        "this command sends {} to PDO once encoded, more than the {} a Runner sends at once \
+         (about {} of files): send fewer or smaller files per command, for example split the \
+         page into several mounts",
+        megabytes(refused.len),
+        megabytes(refused.limit),
+        megabytes(refused.limit / 16 * 9)
+    )
 }
 
 /// The answer to a call whose message, or the files it names, the link does
@@ -369,5 +392,17 @@ mod tests {
         assert_eq!(iteration_of(br#"{"iter":2,"auto":false}"#), Some(2));
         assert_eq!(iteration_of(br#"{"auto":true}"#), None);
         assert_eq!(iteration_of(b""), None);
+    }
+
+    #[test]
+    fn a_call_over_the_link_says_how_much_crosses_and_what_to_do() {
+        let message = call_too_large(&FrameTooLarge {
+            len: 35_556_061,
+            limit: 16_711_680,
+        });
+        assert!(message.contains("sends 33.9 MB"), "{message}");
+        assert!(message.contains("more than the 15.9 MB"), "{message}");
+        assert!(message.contains("about 9.0 MB of files"), "{message}");
+        assert!(message.contains("split the page"), "{message}");
     }
 }

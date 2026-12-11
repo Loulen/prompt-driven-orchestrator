@@ -7,7 +7,8 @@ import type { FileInfo } from "../../api/nodes";
 import { artifactDownloadUrl, artifactUrl, portZipUrl } from "../../api/artifacts";
 import Viewer from "../../../shared/ui/Viewer";
 import { imageVisuals } from "../../../shared/ui/visual";
-import { formatSize, isImageFile } from "../../model/nodeDetailFormat";
+import { formatSize, isImageFile, isNotShippedNote } from "../../model/nodeDetailFormat";
+import FileChip from "./FileChip";
 import { liveDisplayPath, newestUpdate } from "../../model/liveArtifacts";
 import FrontmatterView from "../artifacts/FrontmatterView";
 import { openFromAnywhere } from "./openFromAnywhere";
@@ -74,8 +75,12 @@ function LiveRow({
   const [viewer, setViewer] = useState<{ images: string[]; index: number } | null>(null);
   // #796: a file older than this execution is a previous one's, not this
   // node's live work.
-  const current = artifact.files.filter((f) => f.exists && !f.inherited);
-  const produced = current.length > 0;
+  const present = artifact.files.filter((f) => f.exists && !f.inherited);
+  const produced = present.length > 0;
+  // CORE-545: a file too large to cross a provided Runner's link stayed
+  // there; the note shipped in its place says so, apart from the files.
+  const notShipped = present.filter((f) => isNotShippedNote(f.path));
+  const current = notShipped.length > 0 ? present.filter((f) => !isNotShippedNote(f.path)) : present;
   const isFolder = artifact.path.endsWith("/");
   const images = current.filter((f) => isImageFile(f.path));
   const single: FileInfo | undefined = !isFolder ? current[0] : undefined;
@@ -83,7 +88,7 @@ function LiveRow({
   const frontmatter = single?.frontmatter ?? null;
 
   let subline = liveDisplayPath(artifact.path);
-  if (isFolder && produced) {
+  if (isFolder && current.length > 0) {
     const count = current.length;
     const noun = images.length === count ? "image" : "file";
     const counted = `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -185,6 +190,15 @@ function LiveRow({
             fieldTestId="live-tag"
             warningTestId="live-tag-warning"
           />
+        </div>
+      )}
+
+      {notShipped.length > 0 && (
+        <div className="ri-port__sub" data-testid="live-not-shipped">
+          <span className="d-caps">Stayed on the Runner</span>
+          {notShipped.map((f) => (
+            <FileChip key={f.path} file={f} href={artifactUrl(runId, f.path)} testId="not-shipped-chip" />
+          ))}
         </div>
       )}
 

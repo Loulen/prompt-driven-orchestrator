@@ -146,5 +146,5 @@ async fn a_declared_output_too_large_to_ship_completes_the_node_with_its_note() 
     let walk = worktree(&f.daemon, &run_id).join(".pdo/artifacts/g/iter-1/walk");
     assert!(!walk.join("walkthrough.gif").exists());
     let note = std::fs::read_to_string(walk.join("walkthrough.gif.not-shipped.md")).unwrap();
-    assert!(note.contains("9437184 bytes"), "{note}");
+    assert!(note.contains("(9 MB)"), "{note}");
 }

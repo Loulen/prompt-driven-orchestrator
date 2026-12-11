@@ -69,6 +69,29 @@ function row(name: string) {
 }
 
 describe("LiveSection (ADR-0089)", () => {
+  it("says which files of a live folder stayed on the Runner, apart from the ones that crossed (CORE-545)", () => {
+    const review: LiveArtifactIO = {
+      name: "review",
+      port_type: "files",
+      declared: false,
+      path: "w/iter-1/live/review/",
+      files: [
+        { path: "w/iter-1/live/review/clip-1.mp4", exists: true, size: 4_500_000, frontmatter: null },
+        { path: "w/iter-1/live/review/clip-2.mp4", exists: true, size: 4_500_000, frontmatter: null },
+        { path: "w/iter-1/live/review/clip-5.mp4.not-shipped.md", exists: true, size: 300, frontmatter: null },
+      ],
+      schema_warnings: [],
+      updated_at: new Date().toISOString(),
+    };
+    render(<LiveSection live={[review]} runId="run-1" onOpen={vi.fn()} />);
+    expect(within(row("review")).getByText("2 files · clip-1.mp4, clip-2.mp4")).toBeInTheDocument();
+    const stayed = within(row("review")).getByTestId("live-not-shipped");
+    expect(stayed).toHaveTextContent("Stayed on the Runner");
+    const chip = within(stayed).getByTestId("not-shipped-chip");
+    expect(chip).toHaveTextContent("clip-5.mp4.not-shipped.md");
+    expect(chip.getAttribute("href")).toContain("clip-5.mp4.not-shipped.md");
+  });
+
   it("lists the live artifacts with their count and the newest update", () => {
     render(<LiveSection live={[progress, screens, notes, risks]} runId="run-1" onOpen={vi.fn()} />);
     expect(screen.getByText("Live artifacts")).toBeInTheDocument();

@@ -136,10 +136,7 @@ async fn a_completion_past_a_frame_completes_its_node_and_the_link_holds_for_eve
         );
     }
     assert!(!notes.is_empty(), "no clip stayed on the Runner");
-    assert!(
-        notes.iter().all(|n| n.contains("4500000 bytes")),
-        "{notes:#?}"
-    );
+    assert!(notes.iter().all(|n| n.contains("(4.3 MB)")), "{notes:#?}");
     // The Fin de nœud shipped the transcript with the outputs.
     let mirrored = f
         .daemon

@@ -37,8 +37,8 @@ pub fn not_shipped_note(path: &str, len: u64) -> FileBlob {
         path,
         len,
         &format!(
-            "is over the {MAX_SHIPPED_BYTES}-byte limit (8 MiB) of what crosses the runner link \
-             (ADR-0114 §29)"
+            "is over the {} a file can weigh to be sent from the Runner to PDO",
+            megabytes(MAX_SHIPPED_BYTES)
         ),
     )
 }
@@ -176,17 +176,33 @@ pub(crate) fn over_budget_note(path: &str, len: u64, budget: u64) -> FileBlob {
         path,
         len,
         &format!(
-            "did not fit in the {budget} encoded bytes the files of one message carry across the \
-             runner link, with the other files of its iteration (ADR-0114 §29)"
+            "did not fit, with the other files of its iteration, in the {} the Runner sends PDO \
+             at once (about {} of files)",
+            megabytes(budget),
+            megabytes(budget / 4 * 3)
         ),
     )
 }
 
+/// `bytes` for a reader: `8 MB`, `4.5 MB`, `120 KB`.
+pub(crate) fn megabytes(bytes: u64) -> String {
+    if bytes < 1024 * 1024 {
+        return format!("{} KB", bytes.div_ceil(1024));
+    }
+    let mb = bytes as f64 / (1024.0 * 1024.0);
+    if mb.fract() == 0.0 {
+        format!("{mb:.0} MB")
+    } else {
+        format!("{mb:.1} MB")
+    }
+}
+
 fn note(path: &str, len: u64, why: &str) -> FileBlob {
     let name = path.rsplit('/').next().unwrap_or(path);
+    let size = megabytes(len);
     let text = format!(
         "# `{name}` stayed on the Runner\n\n\
-         This file ({len} bytes) {why}: it was not shipped. It is still on the Runner's disk, at \
+         This file ({size}) {why}: PDO did not receive it. It is still on the Runner's disk, at \
          `{path}` in the Run's workspace.\n"
     );
     FileBlob {
@@ -292,9 +308,36 @@ mod tests {
         assert!(note.overwrite && !note.gzip && !note.dir && note.link.is_none());
         let text = String::from_utf8(note.bytes).unwrap();
         assert!(text.contains("`walkthrough.gif`"), "{text}");
-        assert!(text.contains("12000000 bytes"), "{text}");
-        assert!(text.contains(&MAX_SHIPPED_BYTES.to_string()), "{text}");
+        assert!(text.contains("(11.4 MB)"), "{text}");
+        assert!(text.contains("over the 8 MB"), "{text}");
+        assert!(
+            !text.contains("ADR"),
+            "no internal reference for the reader: {text}"
+        );
         assert!((text.len() as u64) < MAX_SHIPPED_BYTES);
+    }
+
+    #[test]
+    fn a_note_over_budget_says_how_much_crosses_in_words_a_reader_reads() {
+        let note = over_budget_note(
+            "live/review/clip.mp4",
+            4_500_000,
+            SHIPPED_TOTAL_BUDGET_BYTES,
+        );
+        let text = String::from_utf8(note.bytes).unwrap();
+        assert!(text.contains("(4.3 MB)"), "{text}");
+        assert!(
+            text.contains("in the 12 MB the Runner sends PDO at once (about 9 MB of files)"),
+            "{text}"
+        );
+        assert!(!text.contains("ADR") && !text.contains("encoded"), "{text}");
+    }
+
+    #[test]
+    fn sizes_read_in_kilobytes_then_megabytes() {
+        assert_eq!(megabytes(300), "1 KB");
+        assert_eq!(megabytes(8 * 1024 * 1024), "8 MB");
+        assert_eq!(megabytes(4_500_000), "4.3 MB");
     }
 
     fn outputs_only(outputs: Vec<FileBlob>) -> OneMessage {
@@ -337,11 +380,8 @@ mod tests {
         assert_eq!(message.outputs_left, vec!["live/a.mp4"]);
         assert!(size(&message.outputs) <= SHIPPED_TOTAL_BUDGET_BYTES);
         let text = String::from_utf8(message.outputs[1].bytes.clone()).unwrap();
-        assert!(text.contains(&(5 * MIB).to_string()), "{text}");
-        assert!(
-            text.contains(&SHIPPED_TOTAL_BUDGET_BYTES.to_string()),
-            "{text}"
-        );
+        assert!(text.contains("(5 MB)"), "{text}");
+        assert!(text.contains("the 12 MB"), "{text}");
     }
 
     #[test]

@@ -16,6 +16,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- The edge panel edits a condition holding an `any` without losing it: an « Any of » group lists
+  its clauses, each edited as a row, next to the AND rows; « Add « Any of » » starts one from
+  scratch, and the X on its header removes it. A member the panel cannot represent is shown as
+  written and kept. Opening then saving an edge gives its condition back key for key; a gesture on
+  a row rewrites that row only.
 - `pdo pipeline draft show <id>` prints a pipeline's shared draft, the one the editor and every
   open canvas show, unsaved changes included, with its nodes' prompts; `pdo pipeline draft save
   <id> <file>` writes it live on every open canvas, signed by the calling Actor, without recording a

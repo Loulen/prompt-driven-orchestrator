@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 pub const CONTRACT_MAJOR: u32 = 1;
 
 /// The minor of [`CONTRACT_VERSION`].
-pub const CONTRACT_MINOR: u32 = 2;
+pub const CONTRACT_MINOR: u32 = 3;
 
 /// The Version de contrat this PDO speaks. Defined here and nowhere else:
 /// everything that shows or compares it reads this constant.

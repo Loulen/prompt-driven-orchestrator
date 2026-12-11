@@ -27,6 +27,9 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   change with `Host::runner_capacity_changed()`, announced on `/ws` as `runner_capacity_changed`.
   `GET /sessions` gains `capacity`, present only when the provider gives one. Additive: an
   extension that gives none runs unchanged.
+- Extensions: contract version 1.3. The Host gains `Host::runner_capacity_changed()` and a
+  provider of Runners `RunnerProvider::capacity()`. An extension written for 1.0, 1.1 or 1.2 runs
+  unchanged.
 
 ## 2.131.0
 

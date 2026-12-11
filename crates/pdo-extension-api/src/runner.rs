@@ -91,14 +91,18 @@ pub struct AssignmentRequest {
     pub run_id: String,
     /// The Projet the Run is in, if any.
     pub project_id: Option<String>,
-    /// Who starts the Run (or relaunches its node), `None` when nobody is
-    /// known (a Run older than its creator's record).
+    /// Who starts the Run, `None` when nobody is known (a Run older than its
+    /// creator's record). A relaunch ([`relaunch_of`](Self::relaunch_of)) and
+    /// a Reprise ([`previous_runner`](Self::previous_runner)) are asked as the
+    /// Run's creator, whoever relaunches it.
     pub actor: Option<Actor>,
     /// Whether the Run is sandboxed. A sandboxed Run always stays on the
     /// embedded Runner: the core ignores any other answer.
     pub sandboxed: bool,
     /// The Runner the Run was on, when the request is a relaunch after that
-    /// Runner was lost.
+    /// Runner was lost: a provider may give it back when it is there again,
+    /// before any other. Whichever Runner it names, the embedded one
+    /// included, the node resumes its conversation from the daemon's mirror.
     pub relaunch_of: Option<RunnerId>,
     /// The Runner the Run was on before it was set aside, when the request
     /// is its **Reprise** (ADR-0133): a provider may prefer it when it has a

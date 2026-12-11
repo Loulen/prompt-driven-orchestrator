@@ -6,6 +6,7 @@
 
 use std::time::SystemTime;
 
+use pdo_runner::domain::contract::HostDiagnostics;
 use pdo_runner::AttemptKey;
 use tracing::{info, warn};
 
@@ -33,8 +34,27 @@ pub(crate) fn death_applies(events: &[Event], run: &state::RunState, key: &Attem
 }
 
 /// The event that interrupts `key`'s node for a session death told by its
-/// Runner as `reason`.
-pub(crate) fn death_event(key: &AttemptKey, reason: &str) -> Event {
+/// Runner as `reason`, with the diagnostics of the Runner's machine it sent
+/// (`host`, revision 6): said in the cause and kept in the payload, as the
+/// sweep's. A Runner that sent none has none: never the daemon's.
+pub(crate) fn death_event(key: &AttemptKey, reason: &str, host: Option<&HostDiagnostics>) -> Event {
+    let summary = host.and_then(HostDiagnostics::summary);
+    let reason = match &summary {
+        Some(summary) => format!("{SESSION_DIED}: {reason} ({summary})"),
+        None => format!("{SESSION_DIED}: {reason}"),
+    };
+    let mut payload = serde_json::json!({
+        "reason": reason,
+        "reason_code": SESSION_DIED,
+        "source": "runner",
+    });
+    if let Some(host) = host.filter(|_| summary.is_some()) {
+        payload["diagnostics"] = serde_json::json!({
+            "tmux_server_alive": host.tmux_server_alive,
+            "mem_available_kb": host.mem_available_kb,
+            "swap_free_kb": host.swap_free_kb,
+        });
+    }
     Event {
         id: None,
         run_id: key.run_id.clone(),
@@ -42,11 +62,7 @@ pub(crate) fn death_event(key: &AttemptKey, reason: &str) -> Event {
         kind: EventKind::NodeInterrupted,
         node_id: Some(key.node_id.clone()),
         iter: Some(key.iter),
-        payload: Some(serde_json::json!({
-            "reason": format!("{SESSION_DIED}: {reason}"),
-            "reason_code": SESSION_DIED,
-            "source": "runner",
-        })),
+        payload: Some(payload),
     }
 }
 
@@ -64,7 +80,12 @@ pub enum DeathApplied {
 /// Apply the death of Tentative `key`'s session: the node interrupted with
 /// `reason`, its session reaped, the waiting nodes retried. A death that no
 /// longer applies (the node settled, a newer attempt runs) changes nothing.
-pub async fn end_dead_session(runs: &Runs, key: &AttemptKey, reason: &str) -> DeathApplied {
+pub async fn end_dead_session(
+    runs: &Runs,
+    key: &AttemptKey,
+    reason: &str,
+    host: Option<&HostDiagnostics>,
+) -> DeathApplied {
     let events = match load_events(runs, &key.run_id).await {
         Ok(events) => events,
         Err(e) => {
@@ -90,7 +111,7 @@ pub async fn end_dead_session(runs: &Runs, key: &AttemptKey, reason: &str) -> De
                 dialog_exit_events(&key.run_id, &key.node_id, key.iter, &summary);
             (failed, Some(parked))
         }
-        None => (death_event(key, reason), None),
+        None => (death_event(key, reason, host), None),
     };
     if let Err(e) = append_event(runs, &event).await {
         warn!("{key}: the session death was not recorded: {e}");
@@ -187,6 +208,7 @@ mod tests {
         let e = death_event(
             &AttemptKey::new("r", "n", 1, 2),
             "the session s ended with exit code 3 on Runner r1",
+            None,
         );
         assert_eq!(e.kind, EventKind::NodeInterrupted);
         assert_eq!(e.node_id.as_deref(), Some("n"));
@@ -197,5 +219,38 @@ mod tests {
             "session_died: the session s ended with exit code 3 on Runner r1"
         );
         assert_eq!(payload["reason_code"], "session_died");
+        assert!(payload.get("diagnostics").is_none(), "never the daemon's");
+    }
+
+    #[test]
+    fn the_death_says_the_memory_the_swap_and_the_tmux_of_the_runner_s_machine() {
+        let host = HostDiagnostics {
+            mem_available_kb: Some(812 * 1024),
+            swap_free_kb: Some(0),
+            tmux_server_alive: Some(true),
+        };
+        let e = death_event(
+            &AttemptKey::new("r", "n", 1, 2),
+            "the session s was killed on Runner r1",
+            Some(&host),
+        );
+        let payload = e.payload.unwrap();
+        assert_eq!(
+            payload["reason"],
+            "session_died: the session s was killed on Runner r1 \
+             (memory available 812 MiB, swap free 0 MiB, tmux server alive)"
+        );
+        assert_eq!(payload["diagnostics"]["mem_available_kb"], 812 * 1024);
+        assert_eq!(payload["diagnostics"]["swap_free_kb"], 0);
+        assert_eq!(payload["diagnostics"]["tmux_server_alive"], true);
+        // Sent empty: nothing said.
+        let e = death_event(
+            &AttemptKey::new("r", "n", 1, 2),
+            "gone",
+            Some(&HostDiagnostics::default()),
+        );
+        let payload = e.payload.unwrap();
+        assert_eq!(payload["reason"], "session_died: gone");
+        assert!(payload.get("diagnostics").is_none());
     }
 }

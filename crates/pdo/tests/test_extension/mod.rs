@@ -167,6 +167,9 @@
 //! - **`Host::public_url`** (API 0.40, `public_url.rs`): `GET
 //!   /ext/test/public-url` and `pdo ext test public-url` answer the
 //!   instance's Public URL, read again at each call.
+//! - **`Host::session_cap`** (`session_cap.rs`): `GET
+//!   /ext/test/session-cap` answers the instance's effective session cap,
+//!   read again at each call.
 //! - [`SecondTestExtension`] (`test2`): a second extension with a section at
 //!   `project/edit` and one at `run/new`, a tab at `session/detail` and a
 //!   global action of `palette` ranked 1, so two extensions share a location,
@@ -199,9 +202,11 @@ pub mod node_write;
 pub mod palette;
 pub mod projets;
 pub mod public_url;
+pub mod reaper;
 mod routes;
 pub mod run_view;
 pub mod runners;
+pub mod session_cap;
 pub mod sessions;
 
 use std::path::PathBuf;
@@ -810,7 +815,7 @@ impl Extension for TestExtension {
         let behaviour = *self.control.on_event.lock().unwrap();
         match behaviour {
             OnEvent::Record => {}
-            OnEvent::Sleep(duration) => std::thread::sleep(duration),
+            OnEvent::Sleep(duration) => std::thread::sleep(duration), // blocking: slow on purpose, as a hook that hangs
             OnEvent::Panic => panic!("the test extension panics in on_event"),
         }
         self.control.record(event);

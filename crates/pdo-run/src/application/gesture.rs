@@ -43,6 +43,21 @@ pub async fn by<F: Future>(actor: &Actor, run_id: &str, gesture: F) -> F::Output
         .await
 }
 
+/// `task`, handled as part of the gesture being handled now, if any: for a
+/// task spawned apart that is still that gesture's own (the restart a
+/// `recover_node` falls back to, CORE-528), whose events name its Actor.
+pub fn carried<F: Future>(task: F) -> impl Future<Output = F::Output> {
+    let current = GESTURE
+        .try_with(|gesture| (gesture.run_id.clone(), gesture.actor.clone()))
+        .ok();
+    async move {
+        match current {
+            Some((run_id, actor)) => by(&actor, &run_id, task).await,
+            None => task.await,
+        }
+    }
+}
+
 /// `event`, naming the Actor of the gesture being handled when it is an
 /// event of that gesture's Run; otherwise `event` as it is.
 pub(crate) fn stamped(event: &Event) -> Option<Event> {
@@ -103,5 +118,21 @@ mod tests {
         })
         .await;
         assert!(detached.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_task_carried_apart_is_still_the_gesture() {
+        let carried = by(&alice(), "r1", async {
+            tokio::spawn(carried(async { stamped(&event("r1")) }))
+                .await
+                .unwrap()
+        })
+        .await;
+        assert_eq!(carried.and_then(|e| e.actor()), Some(alice()));
+    }
+
+    #[tokio::test]
+    async fn a_task_carried_outside_a_gesture_names_nobody() {
+        assert!(carried(async { stamped(&event("r1")) }).await.is_none());
     }
 }

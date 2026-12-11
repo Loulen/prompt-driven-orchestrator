@@ -17,6 +17,7 @@ fn status(r: &CompletionRefusal) -> StatusCode {
         | CompletionRefusal::AppendFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         CompletionRefusal::CompletionRejected { .. }
         | CompletionRefusal::CompletionNotReleased
+        | CompletionRefusal::NodeWaiting { .. }
         | CompletionRefusal::BackgroundWorkOpen
         | CompletionRefusal::MergeConflict { .. }
         | CompletionRefusal::MissingOutputs { .. }
@@ -73,6 +74,9 @@ mod tests {
                 message: "resume the run first".into(),
             },
             CompletionRefusal::CompletionNotReleased,
+            CompletionRefusal::NodeWaiting {
+                message: "node impl iter 1 is waiting for a session slot".into(),
+            },
             CompletionRefusal::BackgroundWorkOpen,
             CompletionRefusal::DeliveryFailed {
                 node_id: "impl".into(),
@@ -117,6 +121,7 @@ mod tests {
                 CompletionRefusal::Internal { .. } => "Internal",
                 CompletionRefusal::CompletionRejected { .. } => "CompletionRejected",
                 CompletionRefusal::CompletionNotReleased => "CompletionNotReleased",
+                CompletionRefusal::NodeWaiting { .. } => "NodeWaiting",
                 CompletionRefusal::BackgroundWorkOpen => "BackgroundWorkOpen",
                 CompletionRefusal::DeliveryFailed { .. } => "DeliveryFailed",
                 CompletionRefusal::MergeConflict { .. } => "MergeConflict",

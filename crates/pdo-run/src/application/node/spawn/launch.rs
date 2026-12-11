@@ -142,9 +142,20 @@ pub(super) async fn launch(
         iterations: plan.iterations,
     };
     let launched = deps.runner.launch_node(&command);
-    // The `NodeLaunched` reply is applied as it arrives: acknowledged.
+    // The `NodeLaunched` reply is applied as it arrives: acknowledged. A
+    // launch answered once its node moved on (stopped, restarted meanwhile)
+    // stops what it created (CORE-506).
     if let Ok(launched) = &launched {
         deps.runs.runner_link().settled(launched);
+        if crate::application::node::late_launch::stop_if_moved_on(
+            deps.runs,
+            &command.key,
+            &session_name,
+        )
+        .await
+        {
+            return Ok(());
+        }
     }
     if let Err(e) = launched {
         // #785 / ADR-0050 §2: `duplicate session` while the session of this very

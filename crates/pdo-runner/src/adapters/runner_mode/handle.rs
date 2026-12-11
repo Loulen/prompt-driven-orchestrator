@@ -19,7 +19,22 @@ use crate::domain::contract::{
 pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
     match message {
         ToRunner::Request { id, request } => {
+            // In the order of the link: a list of entrusted Runs never tidies
+            // a Run whose launch came after it (ADR-0136).
+            side.entrusting.touch(&request);
+            if let RunnerRequest::EntrustedRuns { runs } = *request {
+                side.entrusted(runs);
+                side.send(&FromRunner::Reply {
+                    id,
+                    reply: Reply::ok(()),
+                });
+                return;
+            }
             let side = side.clone();
+            // Its place among the gestures on its session, in the order they
+            // arrived (CORE-506).
+            let ticket =
+                super::gestures::gesture_on(&request).map(|session| side.gestures.take(session));
             tokio::spawn(async move {
                 let reply = match *request {
                     RunnerRequest::DeliverNode(deliver) => {
@@ -27,7 +42,7 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
                     }
                     request => {
                         let side2 = side.clone();
-                        tokio::task::spawn_blocking(move || handle(&side2, request))
+                        tokio::task::spawn_blocking(move || handle(&side2, request, ticket))
                             .await
                             .unwrap_or_else(|e| Reply::err(format!("the request panicked: {e}")))
                     }
@@ -56,7 +71,19 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
     }
 }
 
-fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
+/// `request`, in its turn among the gestures on its session (CORE-506).
+fn handle(
+    side: &Arc<RunnerSide>,
+    request: RunnerRequest,
+    ticket: Option<super::gestures::Ticket>,
+) -> Reply {
+    match ticket {
+        Some(ticket) => ticket.run(|| handle_now(side, request)),
+        None => handle_now(side, request),
+    }
+}
+
+fn handle_now(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
     if side.drain.draining() && super::drain::refuses_while_draining(&request) {
         return Reply::err(format!(
             "the Runner `{}` is draining: it takes no new launch",
@@ -92,7 +119,10 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
         RunnerRequest::LaunchNode(command) => super::tentative::launch(side, command),
         RunnerRequest::LaunchInfra(mut command) => {
             side.own_daemon_url(&mut command.prompt, &mut command.session_env);
-            let launched = side.embedded.launch_infra_session(&command);
+            let launched = side
+                .embedded
+                .launch_infra_session(&command)
+                .and_then(|()| side.not_forgotten(&command.key.run_id, &command.session));
             if launched.is_ok() {
                 side.sessions
                     .lock()
@@ -205,20 +235,17 @@ fn handle(side: &Arc<RunnerSide>, request: RunnerRequest) -> Reply {
             Reply::ok(())
         }
         RunnerRequest::ForgetRun { run_id } => {
-            side.embedded.forget_run(&run_id);
-            side.transcripts.unfollow_run(&run_id);
-            side.end_sessions(Some(&run_id));
-            let removed = side
-                .runs
+            side.forgotten
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .remove(&run_id);
-            if let Some(run) = removed {
-                let _ = std::fs::remove_dir_all(&run.workspace_root);
-                info!("run {run_id}: forgotten, its clone removed");
-            }
+                .insert(run_id.clone());
+            side.end_sessions(Some(&run_id));
+            side.tidy_run(&run_id, crate::domain::end_of_run::RunTidy::Gone);
+            info!("run {run_id}: forgotten");
             Reply::ok(())
         }
+        // Answered in `dispatch`, in the order of the link: never here.
+        RunnerRequest::EntrustedRuns { .. } => Reply::err("the Runs entrusted are told, not asked"),
         RunnerRequest::PurgeCaches { run_id } => Reply::ok(side.purge_caches(&run_id)),
         RunnerRequest::ResendUnacknowledged => {
             side.embedded.resend_unacknowledged();

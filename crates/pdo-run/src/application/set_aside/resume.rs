@@ -278,7 +278,7 @@ impl Runs {
         let Some(state) = self.reprojected(run_id).await else {
             return;
         };
-        crate::application::resume_point::restore_run_worktree(self, &state).await;
+        crate::application::resume_point::restore_run_worktree(self, &state, None).await;
         let to = self.runners().name_of(&runner);
         let mut resumed = Vec::new();
         for (node_id, node) in state.nodes.iter().filter(|(_, n)| n.set_aside) {

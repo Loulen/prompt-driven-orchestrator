@@ -19,6 +19,8 @@ mod conversation;
 mod deliver;
 mod disk;
 mod drain;
+mod end_of_run;
+mod gestures;
 mod handle;
 mod inherited;
 mod link;
@@ -122,6 +124,11 @@ pub(crate) struct RunnerSide {
             crate::domain::folder_relay::Reported,
         >,
     >,
+    /// The gestures on each session, one at a time.
+    pub gestures: gestures::SessionGestures,
+    /// The Runs the daemon forgot: a launch of theirs that ends after it
+    /// creates nothing that lives on.
+    pub forgotten: Mutex<HashSet<String>>,
     /// Held while a live report is read and sent, and while a completion
     /// collects and sends the iteration: a report never leaves after the
     /// completion of its Tentative, with older files.
@@ -140,6 +147,8 @@ pub(crate) struct RunnerSide {
     /// Its Instance (ADR-0133): what its Welcome says on every link, new at
     /// each start of the process.
     pub instance: String,
+    /// The lists of the Runs the daemon entrusts to it (ADR-0136).
+    pub entrusting: end_of_run::Entrusting,
 }
 
 impl RunnerSide {
@@ -165,31 +174,6 @@ impl RunnerSide {
             *value = value.replace(marker, &own);
         }
     }
-
-    /// End the sessions launched here (`run_id`'s only, or all).
-    pub(crate) fn end_sessions(&self, run_id: Option<&str>) {
-        let ended: Vec<String> = {
-            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-            let ended: Vec<String> = sessions
-                .iter()
-                .filter(|s| {
-                    run_id.is_none()
-                        || crate::application::registry::run_of_session(s).as_deref() == run_id
-                })
-                .cloned()
-                .collect();
-            for s in &ended {
-                sessions.remove(s);
-            }
-            ended
-        };
-        for session in &ended {
-            self.untrack(session);
-        }
-        for session in ended {
-            self.tmux.kill(&session);
-        }
-    }
 }
 
 /// How long a dead pane waits for the beat that reads it: tmux's default, or
@@ -205,7 +189,9 @@ fn dead_pane_grace(heartbeat: Duration) -> Duration {
 /// extensions' `runner_transport`), handing frames from the daemon to the
 /// sink it is given, and told how many sessions a previous process left on
 /// the root, stopped before the first link opens (`None`: one could not be,
-/// no proof); `None` when no extension carries one. On stopping, the Runner ends every session it launched.
+/// no proof); `None` when no extension carries one. On stopping, the Runner
+/// ends every session on its socket and every process left in its
+/// workspaces (ADR-0136).
 pub async fn serve(
     options: RunnerModeOptions,
     transport: impl FnMut(Arc<dyn FrameSink>, Option<u32>) -> Option<Box<dyn FrameLink>>,
@@ -276,6 +262,8 @@ pub async fn serve_until(
         terminals: terminal::Terminals::default(),
         home,
         folders_reported: Mutex::default(),
+        gestures: gestures::SessionGestures::default(),
+        forgotten: Mutex::default(),
         live_gate: Mutex::default(),
         disk: Mutex::default(),
         transcripts: transcripts::TranscriptRelay::default(),
@@ -283,6 +271,7 @@ pub async fn serve_until(
         drain: Drain::default(),
         inherited_sessions_stopped: inherited,
         instance: drain::new_instance(),
+        entrusting: end_of_run::Entrusting::default(),
     });
     info!(
         "pdo runner `{}` up: Runs under {}, agent API relayed on 127.0.0.1:{port}, {}",
@@ -393,7 +382,7 @@ pub async fn serve_until(
     relay.abort();
     timers.abort();
     let ending = side.clone();
-    let _ = tokio::task::spawn_blocking(move || ending.end_sessions(None)).await;
+    let _ = tokio::task::spawn_blocking(move || ending.stop_everything()).await;
     info!("pdo runner `{}`: its sessions ended, stopped", options.name);
     Ok(())
 }

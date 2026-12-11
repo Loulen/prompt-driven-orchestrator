@@ -46,13 +46,12 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
         if !node.status.holds_session() {
             continue;
         }
-        // The pane is captured before the session dies, as the Stop button does.
-        reap_node_session(&state, &run_dir, &run_id, node_id, node.iter, sandboxed);
+        // Recorded before its session is stopped, as the Stop button does
+        // (CORE-526).
         let result = node_primitives::stop_node(&node_primitives::StopNodeParams {
             run_id: &run_id,
             node_id,
             iter: node.iter,
-            sessions: state.runner(),
         });
         // A stop the log does not hold would leave the node `running` in a
         // halted Run: answer the error, the Run stays paused, and a second
@@ -69,6 +68,8 @@ pub(super) async fn cancel_run(state: Arc<Runs>, run_id: String) -> Response {
                     .into_response();
             }
         }
+        // The pane is captured before the session dies: the reap kills it.
+        reap_node_session(&state, &run_dir, &run_id, node_id, node.iter, sandboxed);
         stopped.push(node_id.clone());
     }
     stopped.sort();

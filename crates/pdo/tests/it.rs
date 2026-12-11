@@ -142,6 +142,10 @@ mod provided_runner_tentative;
 // earlier Tentatives are stopped (CORE-502).
 #[path = "provided_runner_reconnect.rs"]
 mod provided_runner_reconnect;
+// What a Run leaves on its Runner stops at its end and its archive
+// (ADR-0136, the Ménage de fin de Run).
+#[path = "provided_runner_end_of_run.rs"]
+mod provided_runner_end_of_run;
 
 // The transcript of a node there, read while it runs (CORE-439).
 #[path = "provided_runner_transcript.rs"]
@@ -159,6 +163,12 @@ mod provided_runner_creation;
 #[path = "provided_runner_deaths.rs"]
 mod provided_runner_deaths;
 
+// A session en lancement on a provided Runner: alive for the sweep, stopped
+// when its node moved on, its death told with its machine's diagnostics
+// (CORE-506).
+#[path = "provided_runner_launch.rs"]
+mod provided_runner_launch;
+
 // A node there publishes its live artifacts to the daemon, and mounts a page
 // and hands a file to an extension's command line from the Runner's disk.
 #[path = "provided_runner_files.rs"]
@@ -175,11 +185,20 @@ mod provided_runner_recover;
 mod provided_runner_resume_dialog;
 #[path = "provided_runner_resume_point.rs"]
 mod provided_runner_resume_point;
+// The relaunch after a loss looks for the conversation in the mirror first,
+// asks as the Run's creator, and resumes on the embedded Runner too
+// (CORE-528).
+#[path = "provided_runner_relaunch.rs"]
+mod provided_runner_relaunch;
 // The Mise de côté of a Run and its Reprise, here or elsewhere (ADR-0133).
 // The skills of a node on a provided Runner, in its sub-worktree there,
 // never committed (CORE-507, ADR-0062).
 #[path = "provided_runner_set_aside.rs"]
 mod provided_runner_set_aside;
+// The background work of an agent on a provided Runner: read at its turn end,
+// it holds the wait and the Mise de côté back (CORE-532).
+#[path = "provided_runner_background_work.rs"]
+mod provided_runner_background_work;
 #[path = "provided_runner_skills.rs"]
 mod provided_runner_skills;
 // The Drain of a provided Runner, the sessions a previous process left, and
@@ -203,6 +222,11 @@ mod provided_runner_disk;
 #[path = "provided_runner_reference.rs"]
 mod provided_runner_reference;
 
+// The session cap bounds the daemon's machine: a node on a provided Runner
+// takes no slot (CORE-527).
+#[path = "provided_runner_session_cap.rs"]
+mod provided_runner_session_cap;
+
 // The Affectation is asked with the harness the Run runs on (CORE-432).
 #[path = "provided_runner_harness.rs"]
 mod provided_runner_harness;
@@ -221,6 +245,11 @@ mod provided_runner_preparation;
 // stays up and the next node launches (CORE-504).
 #[path = "provided_runner_seed.rs"]
 mod provided_runner_seed;
+
+// A test of a provided Runner leaves no process nor tmux socket behind, one
+// that panics too.
+#[path = "provided_runner_leftovers.rs"]
+mod provided_runner_leftovers;
 
 // A harness blocked on a dialog at start awaits the user, on every Runner
 // (CORE-400).
@@ -365,6 +394,8 @@ mod extension_event_guard;
 
 #[path = "extension_public_url.rs"]
 mod extension_public_url;
+#[path = "extension_session_cap.rs"]
+mod extension_session_cap;
 
 #[path = "extension_run_view.rs"]
 mod extension_run_view;
@@ -707,6 +738,10 @@ mod turn_end_autocomplete;
 
 #[path = "waiting_node_starvation.rs"]
 mod waiting_node_starvation;
+
+// A `waiting` node refuses an agent's completion, is marked done (CORE-527).
+#[path = "waiting_node_completion.rs"]
+mod waiting_node_completion;
 
 /// `autotests = false` means a new file in `tests/` is compiled only if it is
 /// declared above — otherwise it silently never runs, and nothing fails. Catch

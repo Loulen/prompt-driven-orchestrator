@@ -83,6 +83,13 @@ pub enum RejectReason {
     },
     /// Completion refused: no iteration ever started.
     IterationNeverStarted { node_id: String, iter: i64 },
+    /// Completion refused: the node is `waiting` for a session slot (CORE-527).
+    /// It holds no session, so no agent can complete it — not `pdo complete`,
+    /// not the turn-end auto-completion, not a completion a Runner relays —
+    /// even when the iteration row a throttled Restart left reads `running`. A
+    /// person or the Pipeline Manager still marks it done
+    /// ([`operator_completion`]).
+    NodeWaiting { node_id: String, iter: i64 },
 }
 
 impl std::fmt::Display for RejectReason {
@@ -136,6 +143,11 @@ impl std::fmt::Display for RejectReason {
                 f,
                 "node {node_id} iter {iter} was never started (no node_started event): cannot complete"
             ),
+            RejectReason::NodeWaiting { node_id, iter } => write!(
+                f,
+                "node {node_id} iter {iter} is waiting for a session slot: it holds no session, \
+                 so an agent cannot complete it; a person or the Pipeline Manager can mark it done"
+            ),
         }
     }
 }
@@ -177,6 +189,38 @@ fn iteration_status(state: &RunState, node_id: &str, iter: i64) -> Option<NodeSt
         .get(node_id)
         .and_then(|n| n.iterations.iter().find(|i| i.iter == iter))
         .map(|i| i.status.clone())
+}
+
+/// Whether iteration `iter` of `node_id` is `waiting` for a session slot
+/// (CORE-527): the node-level marker, whatever its iteration row says — a
+/// Restart throttled at the cap leaves the row `running`.
+pub fn node_waiting(state: &RunState, node_id: &str, iter: i64) -> bool {
+    state
+        .nodes
+        .get(node_id)
+        .is_some_and(|node| node.status == NodeStatus::Waiting && node.iter == iter)
+}
+
+/// The `source` of a completion a person or the Pipeline Manager makes in an
+/// agent's place: `mark_node_done`, the operator's local skip (`skip_node`),
+/// the reachability auto-skip. Every other completion comes from the node's
+/// agent (`pdo complete`, `pdo skip`, the `Stop` hook, the turn-end sweep, a
+/// Runner relaying one of them).
+pub const OPERATOR_COMPLETION_SOURCES: [&str; 3] = [
+    crate::domain::state::MARK_NODE_DONE_SOURCE,
+    crate::domain::state::SKIP_NODE_SOURCE,
+    crate::domain::state::AUTO_SKIP_UNREACHABLE_SOURCE,
+];
+
+/// Whether `event` is a completion a person or the Pipeline Manager makes
+/// ([`OPERATOR_COMPLETION_SOURCES`]).
+pub fn operator_completion(event: &Event) -> bool {
+    event
+        .payload
+        .as_ref()
+        .and_then(|p| p.get("source"))
+        .and_then(|v| v.as_str())
+        .is_some_and(|source| OPERATOR_COMPLETION_SOURCES.contains(&source))
 }
 
 /// The iteration currently holding (or owed) a live agent session for this
@@ -629,6 +673,96 @@ mod tests {
             &ev(EventKind::NodeStarted, Some("worker"), Some(1)),
         );
         assert_eq!(verdict, Verdict::Allow);
+    }
+
+    fn with_source(mut event: Event, source: &str) -> Event {
+        event.payload = Some(serde_json::json!({ "source": source }));
+        event
+    }
+
+    /// CORE-527: a Restart throttled at the cap leaves the iteration row
+    /// `running` under a `waiting` node; the late completion of the session it
+    /// replaced must not land.
+    fn restart_throttled() -> RunState {
+        state_from(&[
+            ev(EventKind::RunStarted, None, None),
+            ev(EventKind::NodeStarted, Some("worker"), Some(1)),
+            ev(EventKind::NodeWaiting, Some("worker"), Some(1)),
+        ])
+    }
+
+    #[test]
+    fn an_agent_completion_of_a_waiting_node_is_refused_by_name() {
+        let state = restart_throttled();
+        assert_eq!(
+            iteration_status(&state, "worker", 1),
+            Some(NodeStatus::Running),
+            "the throttled Restart left the row running"
+        );
+        for kind in [EventKind::NodeCompleted, EventKind::NodeAutoCompleted] {
+            match validate_transition(Some(&state), &ev(kind, Some("worker"), Some(1))) {
+                Verdict::Reject {
+                    reason: RejectReason::NodeWaiting { node_id, iter },
+                } => assert_eq!((node_id.as_str(), iter), ("worker", 1)),
+                other => panic!("expected NodeWaiting, got {other:?}"),
+            }
+        }
+        // `pdo skip` of the old session: the same refusal.
+        let mut skip = ev(EventKind::NodeCompleted, Some("worker"), Some(1));
+        skip.payload = Some(serde_json::json!({ "skipped": true, "reason": "nothing" }));
+        assert_reject(
+            validate_transition(Some(&state), &skip),
+            "waiting for a session slot",
+        );
+        // The children binding is the daemon on the agent's behalf: refused too.
+        assert_reject(
+            validate_transition(
+                Some(&state),
+                &with_source(
+                    ev(EventKind::NodeCompleted, Some("worker"), Some(1)),
+                    "children_settled",
+                ),
+            ),
+            "waiting for a session slot",
+        );
+    }
+
+    #[test]
+    fn a_person_or_the_manager_marks_a_waiting_node_done() {
+        let throttled_restart = restart_throttled();
+        let never_started = state_from(&[
+            ev(EventKind::RunStarted, None, None),
+            ev(EventKind::NodeWaiting, Some("worker"), Some(1)),
+        ]);
+        for state in [&throttled_restart, &never_started] {
+            for source in OPERATOR_COMPLETION_SOURCES {
+                let done = with_source(
+                    ev(EventKind::NodeCompleted, Some("worker"), Some(1)),
+                    source,
+                );
+                assert_eq!(validate_transition(Some(state), &done), Verdict::Allow);
+            }
+        }
+    }
+
+    #[test]
+    fn a_waiting_node_marked_done_reads_completed() {
+        let mut events = vec![
+            ev(EventKind::RunStarted, None, None),
+            ev(EventKind::NodeWaiting, Some("worker"), Some(1)),
+        ];
+        events.push(with_source(
+            ev(EventKind::NodeCompleted, Some("worker"), Some(1)),
+            "mark_node_done",
+        ));
+        let state = state_from(&events);
+        assert_eq!(state.nodes["worker"].status, NodeStatus::Completed);
+        assert_eq!(
+            iteration_status(&state, "worker", 1),
+            Some(NodeStatus::Completed)
+        );
+        assert!(live_iteration(&state, "worker").is_none());
+        assert!(spawn_superfluous(&state, "worker", 1).is_some());
     }
 
     #[test]
@@ -1128,6 +1262,10 @@ mod tests {
                 node_id: "worker".into(),
                 iter: 1,
             },
+            RejectReason::NodeWaiting {
+                node_id: "worker".into(),
+                iter: 1,
+            },
         ];
 
         let mut seen = std::collections::BTreeSet::new();
@@ -1139,6 +1277,7 @@ mod tests {
                 RejectReason::IterationAlreadyCompleted { .. } => "IterationAlreadyCompleted",
                 RejectReason::IterationNotCompletable { .. } => "IterationNotCompletable",
                 RejectReason::IterationNeverStarted { .. } => "IterationNeverStarted",
+                RejectReason::NodeWaiting { .. } => "NodeWaiting",
             };
             seen.insert(key);
         }
@@ -1218,6 +1357,14 @@ mod tests {
                 "start event without node_id",
             ),
             (
+                RejectReason::NodeWaiting {
+                    node_id: "worker".into(),
+                    iter: 1,
+                },
+                "node worker iter 1 is waiting for a session slot: it holds no session, so an \
+                 agent cannot complete it; a person or the Pipeline Manager can mark it done",
+            ),
+            (
                 RejectReason::MissingNodeId {
                     kind: EventKind::NodeFailed,
                 },
@@ -1233,6 +1380,6 @@ mod tests {
         for (reason, want) in cases {
             assert_eq!(reason.to_string(), want);
         }
-        assert_eq!(every_reject_reason().len(), 6);
+        assert_eq!(every_reject_reason().len(), 7);
     }
 }

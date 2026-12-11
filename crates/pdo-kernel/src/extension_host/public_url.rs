@@ -26,6 +26,21 @@ impl Extensions {
     }
 }
 
+impl super::host_of::ExtensionHostOf {
+    /// `Host::public_url`: what the daemon plugged, else the unplugged
+    /// answer.
+    pub(super) fn read_public_url(&self) -> PublicUrlRead {
+        match self
+            .registry
+            .upgrade()
+            .and_then(|r| r.public_url.get().cloned())
+        {
+            Some(urls) => urls.resolve(),
+            None => unplugged_public_url(),
+        }
+    }
+}
+
 /// The Public URL while the daemon does not read its setting (before it
 /// plugged it, or once it stops): the environment tier, else the API's
 /// default.

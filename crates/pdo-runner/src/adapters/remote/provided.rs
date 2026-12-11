@@ -187,6 +187,10 @@ impl ProvidedRunner for RemoteRunner {
         self.link().map(|_| ())
     }
 
+    fn tell_entrusted(&self, runs: &[crate::domain::end_of_run::EntrustedRun]) {
+        self.send_entrusted(runs);
+    }
+
     fn stop_declared(&self, session: &DeclaredSession) -> bool {
         self.remote_tmux()
             .stop_declared(&session.session, session.attempt)
@@ -358,6 +362,15 @@ impl ProvidedRunner for RemoteRunner {
         refs: &[String],
     ) -> anyhow::Result<Option<String>> {
         self.restore_resume_point_of(run_id, working_dir, refs)
+    }
+
+    fn restore_resume_point_on_daemon(
+        &self,
+        run_id: &str,
+        working_dir: &Path,
+        refs: &[String],
+    ) -> anyhow::Result<Option<String>> {
+        self.restore_resume_point_on_daemon_of(run_id, working_dir, refs)
     }
 
     fn send_conversation(&self, query: &ConversationQuery) -> anyhow::Result<bool> {

@@ -257,16 +257,26 @@ fn drain_options(dir: &std::path::Path) -> RunnerModeOptions {
 
 #[tokio::test]
 async fn on_its_stop_signal_without_a_daemon_that_drains_it_the_runner_stops_at_once() {
+    use std::sync::{Arc, Mutex};
     let dir = tempfile::tempdir().unwrap();
-    let started = std::time::Instant::now();
+    // Timed from the stop signal: what comes before it (the sessions a
+    // previous process left, looked for on every tmux socket of the user)
+    // depends on the machine's load, not on the Drain.
+    let signalled = Arc::new(Mutex::new(None));
+    let at = signalled.clone();
     super::serve_until(
         drain_options(dir.path()),
         |_, _| Some(Box::new(Mute) as Box<dyn pdo_extension_api::FrameLink>),
-        tokio::time::sleep(Duration::from_millis(100)),
+        async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            *at.lock().unwrap() = Some(std::time::Instant::now());
+        },
     )
     .await
     .unwrap();
-    assert!(started.elapsed() < Duration::from_secs(10));
+    let signalled = signalled.lock().unwrap().expect("the stop signal came");
+    // The drain grace (20 s) not waited for: no daemon drains it.
+    assert!(signalled.elapsed() < Duration::from_secs(10));
 }
 
 #[tokio::test]

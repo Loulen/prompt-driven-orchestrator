@@ -22,7 +22,7 @@ pub use event::{
     SessionGauge,
 };
 pub use transcript_relay::{
-    Cursor, FileIdentity, MirrorVerdict, TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
+    Chunk, Cursor, FileIdentity, MirrorVerdict, TranscriptDelta, TranscriptLength, MAX_DELTA_BYTES,
 };
 pub use wire::{
     AgentCall, AgentReply, ConversationQuery, FileBlob, FromRunner, PrepareRun, PushedResumePoint,
@@ -32,6 +32,8 @@ pub use workspace::SeededSkills;
 
 pub use super::build_cache::PurgeReport;
 pub use super::disk::DiskReport;
+pub use super::end_of_run::{EntrustedRun, EntrustedState};
+pub use super::host_diagnostics::HostDiagnostics;
 
 use serde::{Deserialize, Serialize};
 
@@ -74,7 +76,12 @@ pub fn carries_disk(protocol: u32) -> bool {
 /// - 4: the relay of a live Tentative's outputs ([`RunnerEvent::OutputsChanged`]).
 /// - 5: the live sessions a Runner declares in its [`Welcome`]
 ///   ([`DeclaredSession`]).
-pub const PROTOCOL_REVISION: u32 = 5;
+/// - 6: the Runs the daemon entrusts to a Runner
+///   ([`RunnerRequest::EntrustedRuns`], ADR-0136): the Runner stops what
+///   concerns any other Run (*Ménage de fin de Run*); the diagnostics of the
+///   Runner's machine ([`HostDiagnostics`]) with its sessions' probes and the
+///   death of a session.
+pub const PROTOCOL_REVISION: u32 = 6;
 
 /// The revision from which a Runner relays its transcripts while a node runs.
 pub const TRANSCRIPT_RELAY_REVISION: u32 = 1;
@@ -102,6 +109,17 @@ pub fn carries_outputs(revision: u32) -> bool {
 /// The revision from which a Runner declares its live sessions at the opening
 /// of a link ([`Welcome::sessions`]).
 pub const SESSIONS_DECLARED_REVISION: u32 = 5;
+
+/// The revision from which a Runner sends the diagnostics of its machine
+/// (memory, swap, tmux server) with its probes
+/// ([`RunnerEvent::SessionsProbe`]) and with the death of a session
+/// ([`RunnerEvent::SessionEnded`]): what the cause of a session's death says
+/// of the machine that hosted it.
+pub const HOST_DIAGNOSTICS_REVISION: u32 = 6;
+
+/// The revision from which the daemon tells a Runner the Runs it entrusts
+/// to it ([`RunnerRequest::EntrustedRuns`]): a Runner below it is never told.
+pub const ENTRUSTED_RUNS_REVISION: u32 = 6;
 
 /// The decision side opens the link with it: the versions it speaks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -4,6 +4,7 @@ use crate::domain::contract::{
     AttemptKey, EventSeq, Hello, LiveAttempt, NodeCommand, ProtocolMismatch, ResumeCommand,
     Sequenced, Welcome,
 };
+use crate::domain::end_of_run::RunTidy;
 
 use super::reads::Reads;
 use super::sandboxes::Sandboxes;
@@ -70,6 +71,12 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
     /// attempt.
     fn resume_node(&self, command: &ResumeCommand) -> anyhow::Result<()>;
 
+    /// The launch of Tentative `key`, in session `session`, is about to be
+    /// reserved (its `NodeStarted`) then sent: the session is *en lancement*
+    /// from now, alive for the sweep until the launch answers or its request
+    /// times out. A Runner whose launch answers at once needs nothing.
+    fn expect_launch(&self, _key: &AttemptKey, _session: &str) {}
+
     /// `prompt` as the session of a Run reads it: a Runner that does not share
     /// the daemon's disk names its own paths there. What the journal records
     /// of a launch (its preview), so it shows what the agent received.
@@ -93,6 +100,14 @@ pub trait Runner: Sessions + Workspaces + Sandboxes + Reads + Send + Sync {
 
     /// Forget a Run (archived or forgotten): its Tentatives never come back.
     fn forget_run(&self, run_id: &str);
+
+    /// The *Ménage de fin de Run* of `run_id` (ADR-0136), whose run
+    /// directory on the daemon's disk is `run_dir`: what the Runner stops of
+    /// a Run that ended ([`RunTidy::Ended`]) or is archived
+    /// ([`RunTidy::Gone`]). Blocking: a process has
+    /// [`TERM_GRACE`](crate::domain::end_of_run::TERM_GRACE) to end on
+    /// `SIGTERM`. Nothing by default.
+    fn end_of_run(&self, _run_id: &str, _run_dir: &std::path::Path, _tidy: RunTidy) {}
 
     /// The events not yet acknowledged, for a test or a diagnostic.
     fn unacknowledged(&self) -> Vec<Sequenced>;

@@ -169,6 +169,21 @@ impl Drop for Bench {
         let _ = std::process::Command::new("tmux")
             .args(["-L", self.tmux.socket(), "kill-server"])
             .output();
+        remove_socket_file(self.tmux.socket());
+    }
+}
+
+/// Remove the socket file of `socket` under `${TMUX_TMPDIR:-/tmp}/tmux-*/`:
+/// `kill-server` stops the server but leaves the file. The name is this
+/// test's own (it embeds the test's pid), so no other server's is touched.
+fn remove_socket_file(socket: &str) {
+    let tmux_tmp = std::env::var_os("TMUX_TMPDIR")
+        .filter(|dir| !dir.is_empty())
+        .unwrap_or_else(|| "/tmp".into());
+    for dir in std::fs::read_dir(tmux_tmp).into_iter().flatten().flatten() {
+        if dir.file_name().to_string_lossy().starts_with("tmux-") {
+            let _ = std::fs::remove_file(dir.path().join(socket));
+        }
     }
 }
 

@@ -68,7 +68,11 @@ impl RemoteTmux {
         let stopped = self.flag(session, SessionOp::StopDeclared { attempt });
         if stopped {
             if let Some(runner) = self.runner.upgrade() {
-                runner.state().probes.killed(session);
+                let mut state = runner.state();
+                match attempt {
+                    Some(attempt) => state.probes.stopped_tentative(session, attempt),
+                    None => state.probes.killed(session),
+                }
             }
         }
         stopped

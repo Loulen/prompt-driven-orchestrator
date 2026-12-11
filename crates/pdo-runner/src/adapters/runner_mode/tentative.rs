@@ -25,7 +25,11 @@ pub(super) fn launch(side: &RunnerSide, mut command: NodeCommand) -> Reply {
         Ok(replaced) => replaced,
         Err(refused) => return refused,
     };
-    let launched = side.embedded.launch_node(&command);
+    let launched = side.embedded.launch_node(&command).and_then(|launched| {
+        side.not_forgotten(&command.key.run_id, &command.session)
+            .map(|()| launched)
+            .map_err(LaunchError::Failed)
+    });
     if launched.is_err() {
         give_back(side, &command.key, replaced);
     }
@@ -76,7 +80,10 @@ pub(super) fn resume(side: &RunnerSide, mut command: ResumeCommand) -> Reply {
         Ok(replaced) => replaced,
         Err(refused) => return refused,
     };
-    let resumed = side.embedded.resume_node(&command);
+    let resumed = side
+        .embedded
+        .resume_node(&command)
+        .and_then(|()| side.not_forgotten(&command.key.run_id, &command.session));
     match &resumed {
         Ok(()) => {
             side.track(&command.session, &command.key);

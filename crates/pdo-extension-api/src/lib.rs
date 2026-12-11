@@ -86,6 +86,7 @@ mod run_view;
 mod runner;
 mod runner_mode_args;
 mod session;
+mod session_cap;
 mod set_aside;
 mod skill;
 mod ui;
@@ -162,6 +163,7 @@ pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
     SESSION_STARTED, SESSION_TAKEN_OVER,
 };
+pub use session_cap::SessionCapRead;
 pub use set_aside::{
     SetAsideRefusal, SetAsideRequest, SettingAside, SET_ASIDE_ALREADY, SET_ASIDE_CANNOT_RESUME,
     SET_ASIDE_EMBEDDED, SET_ASIDE_FAILED, SET_ASIDE_MAX_TURN_DELAY, SET_ASIDE_NODE_WORKING,
@@ -235,5 +237,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// the Drain of a Runner, ADR-0133, only added `Host::drain_runner`,
 /// `Host::relaunch_node`, `RunnerProvider::runner_draining`,
 /// `RunnerProvider::runner_drained`, `RunnerModeArgs::inherited_sessions_stopped`
-/// and the types of the `drain` module).
+/// and the types of the `drain` module; the read of the session cap only
+/// added `Host::session_cap` and `SessionCapRead`).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

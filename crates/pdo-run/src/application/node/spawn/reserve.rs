@@ -346,6 +346,13 @@ pub(super) async fn reserve(
         // the one spawn path that already got it right, and it is why the sweep
         // never killed a scheduler-spawned node once its snapshot was correctly
         // ordered. Do not reorder this for readability.
+        //
+        // CORE-506: its session is en lancement from its reservation on,
+        // alive for the sweep until the Runner answers its launch.
+        deps.runner.expect_launch(
+            &pdo_runner::AttemptKey::new(run_id, &node.id, iter, *attempt),
+            &pdo_session::domain::names::node_session_name(run_id, &node.id, iter),
+        );
         append_event_with(deps.runs, &node_started)
             .await
             .context("failed to append node_started")?;

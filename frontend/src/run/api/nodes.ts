@@ -93,6 +93,10 @@ export interface RetryNodeResult {
   ok: boolean;
   iter: number;
   invalidated: string[];
+  /** The Relaunch of a node whose Runner was lost is its recover: how it ran (CORE-528). */
+  mechanism?: "reattach" | "restart_with_artifacts";
+  /** Why it restarted rather than resumed its conversation, when it did. */
+  reason?: string | null;
 }
 
 export function retryNode(

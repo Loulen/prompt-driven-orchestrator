@@ -132,7 +132,7 @@ pub(super) async fn skip_node(
         node_id: Some(node_id.clone()),
         iter: Some(iter),
         payload: Some(serde_json::json!({
-            "source": "skip_node",
+            "source": state::SKIP_NODE_SOURCE,
             "skipped": true,
             "reason": "skipped locally by operator",
             "override_ports": overrides.keys().cloned().collect::<Vec<_>>(),

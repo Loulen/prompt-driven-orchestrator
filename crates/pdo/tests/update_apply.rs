@@ -24,8 +24,13 @@
 //!   7. **Retour automatique**: a REAL `pdo daemon` whose update command puts a
 //!      binary that does not start (and garbles the database) comes back on its
 //!      own binary and data, the attempt `failed` + rolled back with its reason.
+//!
+//! The REAL daemons live in a [`Home`] that stops them, the relaunched one
+//! included, before its folder goes: once a test ends, passed or panicked,
+//! nothing runs under it.
 
 use crate::common::TestDaemon;
+use crate::test_extension::reaper;
 use pdo_platform::domain::install::{InstallMethod, Supervision};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -450,7 +455,7 @@ async fn active_runs_are_counted_and_never_block_apply() {
 /// and prove the executor, spawned in its own session, finishes and journals anyway.
 #[tokio::test]
 async fn the_executor_survives_the_daemon_death() {
-    let home = tempfile::tempdir().unwrap();
+    let home = Home::new();
     let cmd = fixture(
         home.path(),
         "executor.sh",
@@ -540,41 +545,82 @@ async fn the_executor_survives_the_daemon_death() {
     )
     .unwrap();
     assert_eq!(record["attempt_id"], id);
+    home.assert_nothing_survives();
 }
 
-/// Kill the daemon a readiness marker names, at the end of a test.
-struct KillOnDrop(std::path::PathBuf);
+/// The temporary home of REAL daemons. When it goes, before its folder,
+/// every process whose executable or working directory is under it is
+/// killed: the daemons, the one an update relaunched detached in its own
+/// session included, and an update executor. Without `/proc`, the daemons
+/// its readiness markers name.
+struct Home(tempfile::TempDir);
 
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        let Ok(text) = std::fs::read_to_string(&self.0) else {
-            return;
-        };
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(text.trim()) else {
-            return;
-        };
-        if let Some(pid) = v["pid"].as_u64() {
-            let _ = std::process::Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status();
+impl Home {
+    fn new() -> Self {
+        Self(tempfile::tempdir().unwrap())
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
+
+    /// Stop what runs from this home, then check that nothing does.
+    fn assert_nothing_survives(&self) {
+        self.stop();
+        let left = reaper::processes_under(self.path());
+        assert!(left.is_empty(), "processes left under the home: {left:?}");
+    }
+
+    fn stop(&self) {
+        // Where `/proc` tells what runs under the home, a marker's pid,
+        // perhaps of a daemon long gone and reused since, is not needed.
+        if !cfg!(target_os = "linux") {
+            self.kill_marked();
         }
+        reaper::kill_under(self.path());
+    }
+
+    fn kill_marked(&self) {
+        let markers = std::fs::read_dir(self.path().join(".pdo/update"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.starts_with("daemon-") && name.ends_with(".json")
+            });
+        for marker in markers {
+            let pid = std::fs::read_to_string(marker.path())
+                .ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(text.trim()).ok())
+                .and_then(|v| v["pid"].as_u64())
+                .and_then(|pid| u32::try_from(pid).ok());
+            if let Some(pid) = pid {
+                reaper::kill(pid);
+            }
+        }
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
 /// A REAL `pdo daemon` from a copy of the binary under `home/bin/pdo`,
 /// unsupervised, whose Update runs `upgrade` and waits `verify` seconds.
 struct RealDaemon {
-    home: tempfile::TempDir,
+    home: Home,
     bin: std::path::PathBuf,
     base: String,
     marker: std::path::PathBuf,
     first_pid: u32,
-    _cleanup: KillOnDrop,
 }
 
 impl RealDaemon {
     async fn start(upgrade: impl Fn(&Path, &Path) -> String, verify: u64) -> Self {
-        let home = tempfile::tempdir().unwrap();
+        let home = Home::new();
         let bin = home.path().join("bin/pdo");
         std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_pdo"), &bin).unwrap();
@@ -584,7 +630,6 @@ impl RealDaemon {
             l.local_addr().unwrap().port()
         };
         let marker = home.path().join(format!(".pdo/update/daemon-{port}.json"));
-        let cleanup = KillOnDrop(marker.clone());
         let mut child = std::process::Command::new(&bin)
             .args(["daemon", "--port", &port.to_string()])
             .current_dir(home.path())
@@ -612,7 +657,6 @@ impl RealDaemon {
             base: format!("http://127.0.0.1:{port}"),
             marker,
             first_pid,
-            _cleanup: cleanup,
         };
         let deadline = Instant::now() + Duration::from_secs(90);
         while daemon.status().await.is_none() {
@@ -744,6 +788,8 @@ async fn a_binary_that_does_not_start_is_rolled_back_with_its_data() {
         .unwrap();
     assert!(log.contains("rollback"), "{log}");
     assert!(log.contains("result   failed (rolled back)"), "{log}");
+    // The relaunched daemon, detached, stops with its home.
+    daemon.home.assert_nothing_survives();
 }
 
 /// The success path end to end, on the REAL binary: the update command puts
@@ -784,4 +830,6 @@ async fn a_new_version_that_answers_succeeds_and_drops_the_snapshot() {
         !daemon.home.path().join(".pdo/update/snapshot").exists(),
         "one snapshot, removed after a success"
     );
+    // The relaunched daemon, detached, stops with its home.
+    daemon.home.assert_nothing_survives();
 }

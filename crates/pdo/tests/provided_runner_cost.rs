@@ -40,9 +40,15 @@ async fn cost(daemon: &TestDaemon, run_id: &str) -> Option<f64> {
     daemon.get_json(&format!("/runs/{run_id}")).await["cost"]["usd"].as_f64()
 }
 
+/// How long a cost may take to read right. A delta lost while the link is
+/// cut is sent again after a wait that doubles with each send left
+/// unanswered, up to 60 beats of the relay (12 s at the test's 200 ms):
+/// on a loaded machine the beats slow down, and 20 s were not enough.
+const COST_WAIT: Duration = Duration::from_secs(60);
+
 /// Until the Run's cost is `usd`, or fail with what it read.
 async fn until_cost(daemon: &TestDaemon, run_id: &str, usd: f64, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + COST_WAIT;
     loop {
         let read = cost(daemon, run_id).await;
         if read.is_some_and(|read| (read - usd).abs() < 1e-9) {

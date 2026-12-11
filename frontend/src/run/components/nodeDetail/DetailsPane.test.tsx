@@ -128,4 +128,19 @@ describe("DetailsPane properties (CORE-378)", () => {
     expect(screen.getByTestId("node-started")).toHaveAttribute("datetime", "2026-01-01T00:00:00Z");
     expect(screen.queryByTestId("node-ended")).toBeNull();
   });
+
+  // CORE-527: a Restart throttled at the Cap leaves the row `running`.
+  it("reads Waiting, with no session, for a node waiting after a throttled Restart", () => {
+    const waiting = {
+      ...node,
+      status: "waiting",
+      iter: 1,
+      iterations: [{ iter: 1, status: "running", started_at: "2026-01-01T00:00:00Z", completed_at: null }],
+    } as unknown as NodeState;
+    render(<Props n={waiting} selectedIter={1} />);
+    const props = screen.getByTestId("node-properties");
+    expect(props).toHaveTextContent("Waiting");
+    expect(props).not.toHaveTextContent("Running");
+    expect(props).not.toHaveTextContent("pdo-r1-worker-iter-1");
+  });
 });

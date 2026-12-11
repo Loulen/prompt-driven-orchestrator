@@ -11,7 +11,6 @@ use pdo_extension_api::{
     NodeRelaunch, RelaunchMechanism, SetAsideRefusal, RELAUNCH_NOT_FOUND, RELAUNCH_NOT_INTERRUPTED,
     RELAUNCH_REFUSED,
 };
-use pdo_kernel::Actor;
 use tracing::info;
 
 use crate::application::affectation::iteration_lost_its_runner;
@@ -63,13 +62,13 @@ impl Runs {
             "run {run_id}: {node_id} relaunched for its Runner provider: {}",
             request.reason
         );
-        // As whoever created the Run: its credentials travel with it.
-        let actor = state.created_by.clone().unwrap_or(Actor::LocalOperator);
+        // Its new Affectation is asked as whoever created the Run: its
+        // credentials travel with it (CORE-528).
         let command = RetryNode {
             run_id: run_id.to_string(),
             node_id: node_id.to_string(),
         };
-        let response = Box::pin(self.retry_node_authorized(&actor, command)).await;
+        let response = Box::pin(self.retry_node_authorized(command)).await;
         let status = response.status();
         let body = axum::body::to_bytes(response.into_body(), 1 << 20)
             .await

@@ -98,6 +98,10 @@ pub fn run_complete(auto: bool) -> std::process::ExitCode {
 /// The slug of a delivery the daemon gave up on, after recording it.
 const DELIVERY_FAILED: &str = "delivery_failed";
 
+/// The slug of a completion asked for a node `waiting` for a session slot
+/// (CORE-527): nothing recorded, and the calling session is not the node's.
+const NODE_WAITING: &str = "node_waiting";
+
 /// A `5xx` whose body says the daemon has **already ruled** (CORE-405):
 /// `delivery_failed` keeps its `500` (an infra give-up, ADR-0049), yet the
 /// daemon recorded `NodeInterrupted` and parked the Run awaiting the user
@@ -127,6 +131,9 @@ fn complete_refusal_text(
     }
     if slug == DELIVERY_FAILED {
         return delivery_failed_refusal_text(body);
+    }
+    if slug == NODE_WAITING {
+        return node_waiting_refusal_text(body);
     }
     let mut out = String::new();
     match recoverable {
@@ -185,6 +192,37 @@ fn delivery_failed_refusal_text(body: &serde_json::Value) -> String {
          Do NOT run `pdo fail` — the interruption is already recorded. Stop here and report it.",
         refusal_headline(DELIVERY_FAILED, body),
         refusal_detail_lines(DELIVERY_FAILED, body),
+    )
+}
+
+/// The `node_waiting` arm of [`complete_refusal_text`] (CORE-527): the node
+/// waits for a session slot, so this session no longer holds it; nothing was
+/// recorded, and its next session or a person completes it.
+fn node_waiting_refusal_text(body: &serde_json::Value) -> String {
+    node_waiting_text("complete", body)
+}
+
+/// The refusal `pdo fail` or `pdo skip` (`command`) prints when the daemon's
+/// verdict leaves nothing for this session to do — today only `node_waiting`
+/// (CORE-527) — so the CLI exits `4` instead of the `1` that reads « daemon
+/// unreachable, signal the failure yourself ». `None` for any other body.
+pub(super) fn agent_verdict_refusal_text(
+    command: &str,
+    body: &serde_json::Value,
+) -> Option<String> {
+    (body.get("error").and_then(|v| v.as_str()) == Some(NODE_WAITING))
+        .then(|| node_waiting_text(command, body))
+}
+
+/// `pdo <command>` refused because the node is `waiting`: never says FAILED,
+/// and tells the session to stop without `pdo fail`.
+fn node_waiting_text(command: &str, body: &serde_json::Value) -> String {
+    format!(
+        "pdo {command} REFUSED (node_waiting) — {}.\n\
+         Nothing was recorded: the node is NOT failed. It waits for a free session slot and \
+         starts again in a new session, or a person marks it done.\n\
+         This session no longer holds the node. Do NOT run `pdo fail`. Stop here.",
+        refusal_headline(NODE_WAITING, body),
     )
 }
 
@@ -253,6 +291,7 @@ pub fn refusal_headline(slug: &str, body: &serde_json::Value) -> String {
         "completion_not_released" => {
             "the user has not released this interactive node for completion".into()
         }
+        NODE_WAITING => "this node waits for a session slot and holds no session".into(),
         "background_work_open" => {
             "background work you launched is still running, so the turn-end completion waits \
              for it to end"
@@ -440,6 +479,50 @@ mod tests {
         assert!(!text.contains("FAILED"), "{text}");
         assert!(text.contains("remote: updates refused"), "{text}");
         assert!(text.contains("Do NOT run `pdo fail`"), "{text}");
+    }
+
+    /// CORE-527: a `waiting` node is never said FAILED, and the session is
+    /// told to stop without `pdo fail`.
+    #[test]
+    fn the_node_waiting_text_never_says_failed() {
+        let body = serde_json::json!({ "error": "node_waiting", "recoverable": false });
+        let text = complete_refusal_text(
+            "node_waiting",
+            Some(false),
+            reqwest::StatusCode::CONFLICT,
+            &body,
+        );
+        assert!(text.contains("node_waiting"), "{text}");
+        assert!(text.contains("waits for a session slot"), "{text}");
+        assert!(!text.contains("now FAILED"), "{text}");
+        assert!(text.contains("Do NOT run `pdo fail`"), "{text}");
+    }
+
+    /// CORE-527: `pdo fail` and `pdo skip` refused on a `waiting` node get
+    /// the same guided text, under their own name.
+    #[test]
+    fn fail_and_skip_read_the_node_waiting_refusal() {
+        let body = serde_json::json!({ "error": "node_waiting", "recoverable": false });
+        for command in ["fail", "skip"] {
+            let text = agent_verdict_refusal_text(command, &body).expect("node_waiting is read");
+            assert!(
+                text.starts_with(&format!("pdo {command} REFUSED (node_waiting)")),
+                "{text}"
+            );
+            assert!(!text.contains("now FAILED"), "{text}");
+            assert!(text.contains("Do NOT run `pdo fail`"), "{text}");
+        }
+    }
+
+    /// Any other refusal of `pdo fail` / `pdo skip` keeps its raw breakdown.
+    #[test]
+    fn fail_and_skip_leave_other_refusals_raw() {
+        for body in [
+            serde_json::json!({ "error": "operation_refused" }),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(agent_verdict_refusal_text("fail", &body), None);
+        }
     }
 
     /// The other slugs keep their text.

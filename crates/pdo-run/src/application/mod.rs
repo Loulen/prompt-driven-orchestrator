@@ -50,6 +50,7 @@ pub mod complete_node;
 pub mod create_run;
 pub mod disk_health;
 pub mod edit_repos;
+pub mod end_of_run;
 pub mod events;
 pub mod fail_node;
 pub mod forget_run;

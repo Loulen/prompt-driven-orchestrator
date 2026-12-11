@@ -28,6 +28,7 @@ impl TestDaemon {
     pub async fn spawn_at(repo_root: &Path) -> Result<Self> {
         std::fs::create_dir_all(repo_root)?;
         scrub_host_env();
+        let tempdir = tempfile::tempdir()?;
         let handle = serve_with_config(
             SocketAddr::from(([127, 0, 0, 1], 0)),
             repo_root.to_path_buf(),
@@ -38,7 +39,9 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                // Its home is its own: the extensions installed on the
+                // real `$HOME` (`~/.pdo/extension-bin`) never start here.
+                sandbox_home_override: Some(tempdir.path().join("home")),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -63,7 +66,7 @@ impl TestDaemon {
         .await?;
         Ok(Self {
             addr: handle.addr,
-            tempdir: tempfile::tempdir()?,
+            tempdir,
             handle: Some(handle),
         })
     }
@@ -140,7 +143,9 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                // Its home is its own: the extensions installed on the
+                // real `$HOME` (`~/.pdo/extension-bin`) never start here.
+                sandbox_home_override: Some(tempdir.path().join("home")),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -564,7 +569,9 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                // Its home is its own: the extensions installed on the
+                // real `$HOME` (`~/.pdo/extension-bin`) never start here.
+                sandbox_home_override: Some(tempdir.path().join("home")),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -809,7 +816,9 @@ impl TestDaemon {
                 panic_on_spawn: false,
                 service_health_override: None,
                 docker_cmd_override: None,
-                sandbox_home_override: None,
+                // Its home is its own: the extensions installed on the
+                // real `$HOME` (`~/.pdo/extension-bin`) never start here.
+                sandbox_home_override: Some(tempdir.path().join("home")),
                 price_source_url: None,
                 price_refresh_at_boot: false,
                 update_source_url: None,
@@ -1347,6 +1356,17 @@ pub fn lock_session_cap(value: impl AsRef<str>) -> EnvVarGuard {
         &SESSION_CAP_LOCK,
         pdo_run::domain::admission::SESSION_CAP_ENV,
         value.as_ref(),
+    )
+}
+
+/// Unset `PDO_SESSION_CAP` for the lifetime of the returned guard, excluding
+/// any other test that also wants it: the default tier answers.
+#[must_use = "the cap is restored as soon as the guard is dropped"]
+pub fn lock_session_cap_unset() -> EnvVarGuard {
+    EnvVarGuard::acquire_value(
+        &SESSION_CAP_LOCK,
+        pdo_run::domain::admission::SESSION_CAP_ENV,
+        None,
     )
 }
 

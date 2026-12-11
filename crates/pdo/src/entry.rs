@@ -161,10 +161,10 @@ where
         // A Session hébergée is never completed, failed nor skipped
         // (ADR-0092): refused with the `3` of that contract.
         Commands::Fail { reason } => {
-            refused_in_hosted_session("fail").unwrap_or_else(|| exit(run_fail(reason)))
+            refused_in_hosted_session("fail").unwrap_or_else(|| run_fail(reason))
         }
         Commands::Skip { reason } => {
-            refused_in_hosted_session("skip").unwrap_or_else(|| exit(run_skip(reason)))
+            refused_in_hosted_session("skip").unwrap_or_else(|| run_skip(reason))
         }
         Commands::Service { action } => exit(run_service_with(action, extensions)),
         Commands::Migrate { dir, dry_run } => exit(run_migrate(dir, dry_run)),

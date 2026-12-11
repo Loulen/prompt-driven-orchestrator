@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::wire::{AgentCall, FileBlob, SessionProbe};
 use super::AttemptKey;
 use crate::domain::disk::DiskReport;
+use crate::domain::host_diagnostics::HostDiagnostics;
 
 /// A Runner's own counter of the events it emits, from 1. The decision side
 /// acknowledges a reliable event by its number.
@@ -119,8 +120,14 @@ pub enum RunnerEvent {
     LaunchFailed { key: AttemptKey, reason: String },
     /// The agent ended its turn (the turn-end hook or the sweep saw it).
     TurnEnded { key: AttemptKey },
-    /// The session died without a node end.
-    SessionEnded { key: AttemptKey, reason: String },
+    /// The session died without a node end. With the diagnostics of the
+    /// Runner's machine read then (revision 6).
+    SessionEnded {
+        key: AttemptKey,
+        reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<HostDiagnostics>,
+    },
     /// The agent asked to complete: the call it made and the outputs it
     /// wrote, from a Runner that does not share the daemon's disk. Reliable:
     /// a completion asked while the link was down is applied once it is back.
@@ -176,8 +183,13 @@ pub enum RunnerEvent {
     },
     /// The Runner is alive.
     Heartbeat,
-    /// The probes of the Runner's sessions, sent with its heartbeat.
-    SessionsProbe { sessions: Vec<SessionProbe> },
+    /// The probes of the Runner's sessions, sent with its heartbeat, and
+    /// the diagnostics of its machine (revision 6).
+    SessionsProbe {
+        sessions: Vec<SessionProbe>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<HostDiagnostics>,
+    },
     /// The *Santé du disque* of the Runner, sent with its heartbeat.
     /// Protocol 3: never sent on a link that settled on 2.
     DiskReport(DiskReport),
@@ -277,6 +289,11 @@ mod tests {
             RunnerEvent::SessionEnded {
                 key: key(),
                 reason: "session_died".into(),
+                host: Some(HostDiagnostics {
+                    mem_available_kb: Some(1024),
+                    swap_free_kb: None,
+                    tmux_server_alive: Some(true),
+                }),
             },
             RunnerEvent::CompletionRequested {
                 key: key(),
@@ -347,6 +364,7 @@ mod tests {
                     last_output_ms: Some(1),
                     closed_ms: None,
                 }],
+                host: None,
             },
             RunnerEvent::DiskReport(DiskReport {
                 filesystems: vec![],
@@ -397,6 +415,36 @@ mod tests {
                 ("disk_report", BestEffort),
             ]
         );
+    }
+
+    #[test]
+    fn a_runner_before_revision_6_sends_no_diagnostics_of_its_machine() {
+        let ended: RunnerEvent = serde_json::from_value(serde_json::json!({
+            "event": "session_ended",
+            "key": {"run_id": "r", "node_id": "n", "iter": 1, "attempt": 1},
+            "reason": "session_died",
+        }))
+        .unwrap();
+        assert!(matches!(
+            ended,
+            RunnerEvent::SessionEnded { host: None, .. }
+        ));
+        let probe: RunnerEvent = serde_json::from_value(serde_json::json!({
+            "event": "sessions_probe",
+            "sessions": [],
+        }))
+        .unwrap();
+        assert!(matches!(
+            probe,
+            RunnerEvent::SessionsProbe { host: None, .. }
+        ));
+        // Nor does this build send an empty one.
+        let none = serde_json::to_value(RunnerEvent::SessionsProbe {
+            sessions: vec![],
+            host: None,
+        })
+        .unwrap();
+        assert!(none.get("host").is_none());
     }
 
     #[test]

@@ -39,7 +39,8 @@ import { copyToClipboard } from "../../shared/lib/clipboard";
 import { toast } from "../../shared/ui/toast";
 import { SettingsIcon, StatsIcon } from "../../shared/ui/brand/AccentIcons";
 import { killNode, pauseRun, resumeRun, retryAll } from "../../run/api/commands";
-import { retryNode, stopNode } from "../../run/api/nodes";
+import { stopNode } from "../../run/api/nodes";
+import { relaunchNode } from "../../run/store/relaunchNode";
 import { retryConfirmation } from "../../run/store/retryConfirmation";
 import type { NodeStatus } from "../../shared/generated/NodeStatus";
 import { markNodeDone, releaseNodeCompletion } from "../../run/api/completion";
@@ -257,7 +258,7 @@ async function askRetry(
   confirm: (request: PaletteConfirm) => void,
 ) {
   const nodeName = node.name || node.id;
-  const retry = () => void retryNode(runId, node.id).catch(report);
+  const retry = () => void relaunchNode(runId, node.id).catch(report);
   try {
     const gesture = await retryConfirmation({
       runId,

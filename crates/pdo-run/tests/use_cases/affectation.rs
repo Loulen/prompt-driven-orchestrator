@@ -105,7 +105,7 @@ async fn without_a_provider_no_affectation_is_asked_nor_loaded_and_a_relaunch_mo
     assert!(!w.runs.runners().has_provider());
     w.runs.load_assignments().await.unwrap();
     assert_eq!(w.runs.runners().runner_of("plain"), None);
-    assert_eq!(w.runs.relaunch_elsewhere("plain", None).await, Ok(None));
+    assert_eq!(w.runs.relaunch_elsewhere("plain").await, Ok(None));
     assert!(!kinds(&w, "plain").contains(&EventKind::RunAssigned));
 }
 

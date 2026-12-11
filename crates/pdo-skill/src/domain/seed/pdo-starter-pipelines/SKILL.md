@@ -27,12 +27,14 @@ write while thinking reaches the user, at best, as a one-line summary: a table t
 and a rule to « write it as a reply » has not been enough to prevent it. So each gate shows its
 table or list through channels PDO displays itself, in this order:
 
-1. **Write it to the gate's live artifact**, in Markdown, in full: `pipelines` (step 1),
+1. **Write it to the gate's live artifact**, as a plain Markdown table or list, in full: `pipelines` (step 1),
    `prerequisites` (step 2), `values` (step 4). Your PDO preamble lists them, with their paths,
    in its *Live artifacts* section (`…/live/<name>.md`). PDO shows the file in the Run view as
    soon as it is written. Write the file again whenever the table changes. When the preamble
    lists no live artifact, skip this step.
-2. **Write it as a reply too**, in Markdown, in full.
+2. **Write it as a reply too**, in Markdown, in full. Here the repetition is on purpose: the
+   rule of writing a live artifact « only in the file » (the `pdo-components` skill) does not
+   apply to a gate's table.
 3. **Put it, whole, in the question**: when the dialog accepts a preview on an option (Claude
    Code's `AskUserQuestion` takes a `preview` per option), the full table, every row and every
    column, goes in the `preview` of the first option. The dialog shows it beside the options and
@@ -40,12 +42,16 @@ table or list through channels PDO displays itself, in this order:
    preview does not count. Without a preview (a question in text through `pdo wait-user`), the
    question message itself carries the table.
 
-Before you open a gate's question, check that the live artifact holds the current table and that
-the question carries it; if not, write them now.
+This holds for the question that closes each gate: « Go on » in steps 1 and 2, « Approve these
+values » in step 4. A question about one inferred value (step 4) carries that value's row
+(blank, proposed value, where you found it) in the preview of your proposal. Before you open a
+gate's question, check that the live artifact holds the current table and that the question
+carries it; if not, write them now.
 
 The repository is read-only for you: write every file of this procedure under a temporary
 directory outside the repository (`mktemp -d`), because PDO commits what a node leaves in the
-worktree.
+worktree. The live artifacts are the exception: write them at the paths your preamble gives
+(PDO never commits them).
 
 ## 1. Introduce the work
 

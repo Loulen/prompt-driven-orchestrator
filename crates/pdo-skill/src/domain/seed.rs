@@ -295,14 +295,14 @@ mod tests {
                 "the setup node declares the live artifact {name}"
             );
         }
-        assert!(md
-            .contains("every row and every\n   column, goes in the `preview` of the first option"));
+        assert!(md.contains("goes in the `preview` of the first option"));
+        assert!(md.contains("apply to a gate's table."));
+        assert!(md.contains("The live artifacts are the exception"));
         assert!(md.contains("never several values in one dialog, never one left out"));
-        assert!(md.contains(
-            "The table the user approves is\n   always the one in the approval question itself."
-        ));
+        assert!(md.contains("always the one in the approval question itself."));
         // A method blank is set by its rule, never asked as « inferred ».
-        assert!(md.contains("never\n« inferred »"));
+        assert!(md.contains("« inferred » when no document writes it down"));
+        assert!(md.contains("is « inferred »."));
         assert!(md.contains("`pdo pipeline export <id>`"));
         // A typed value is kept as typed: the agent asks, never edits it.
         assert!(md.contains("exactly as typed, word for word"));

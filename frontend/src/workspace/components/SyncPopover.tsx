@@ -254,7 +254,8 @@ export function SyncPopover({
               </>
             )}
           </Body>
-          <div className="mt-2 flex flex-wrap gap-1.5">{fetchAgain}</div>
+          {/* No remote: a fetch would only fail the same way. */}
+          {!state.noRemote && <div className="mt-2 flex flex-wrap gap-1.5">{fetchAgain}</div>}
         </>
       )}
         </>

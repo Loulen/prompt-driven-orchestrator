@@ -73,12 +73,11 @@ export function nativeAnswers(questions: readonly NativeQuestionItem[], picks: r
 /**
  * The preview the card shows under `question` (claude's `preview`, the table or
  * mockup the dialog shows beside its focused option), or `null`: the one of
- * option `chosen` when the person picked one (none when it has none), else the
- * first option's that has one, as the dialog opens on its first option.
+ * option `chosen` when the person picked one, else the first option's, as the
+ * dialog opens on its first option (none when that option has none).
  */
 export function shownPreview(question: NativeQuestionItem, chosen?: number): string | null {
-  if (chosen !== undefined) return question.options[chosen]?.preview ?? null;
-  return question.options.find((o) => o.preview)?.preview ?? null;
+  return question.options[chosen ?? 0]?.preview ?? null;
 }
 
 /** The preview of the option `answer` names, or `null` (an answer of one's own, or none). */

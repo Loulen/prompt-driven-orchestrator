@@ -81,9 +81,10 @@ describe("the preview of an option (CORE-542)", () => {
     ],
   };
 
-  it("shows the first preview until an option is picked, then the picked option's", () => {
+  it("shows the first option's preview until an option is picked, then the picked option's", () => {
     expect(shownPreview(approval)).toBe(table);
-    expect(shownPreview({ ...approval, options: [...approval.options].reverse() })).toBe(table);
+    // As the dialog, focused on its first option: nothing beside it.
+    expect(shownPreview({ ...approval, options: [...approval.options].reverse() })).toBeNull();
     expect(shownPreview(approval, 0)).toBe(table);
     expect(shownPreview(approval, 1)).toBeNull();
     expect(shownPreview(single)).toBeNull();

@@ -428,6 +428,7 @@ describe("the sync popover", () => {
     const popover = screen.getByTestId("branch-sync-popover");
     expect(popover).not.toHaveTextContent("Gap unknown");
     expect(screen.getByTestId("branch-sync-no-remote")).toHaveTextContent("This repository has no remote");
+    expect(screen.queryByTestId("branch-sync-fetch")).not.toBeInTheDocument();
   });
 
   it("states what a fast-forward will not do", () => {

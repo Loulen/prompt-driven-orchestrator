@@ -1,6 +1,6 @@
 # Les Pipelines de démarrage sont des modèles qu'un agent remplit et importe, pas des Pipelines seedées
 
-> Statut : proposed. Vocabulaire : CONTEXT.md, termes *Pipelines de démarrage*, *Trou (de modèle)*, *Run d'initialisation*, *Skill seedé*. Amende ADR-0064 et ADR-0069 : un Skill seedé ne sert plus seulement un toggle de nœud, et il peut porter des fichiers de référence.
+> Statut : accepted. Vocabulaire : CONTEXT.md, termes *Pipelines de démarrage*, *Trou (de modèle)*, *Run d'initialisation*, *Skill seedé*. Amende ADR-0064 et ADR-0069 : un Skill seedé ne sert plus seulement un toggle de nœud, et il peut porter des fichiers de référence.
 
 Une instance vierge n'offre aucune Pipeline utile, et une Pipeline copiée d'une autre instance cite des skills, des commandes, un backlog et un git flow qui ne sont pas ceux du Projet. Le kit bêta (2026-12-10) a montré qu'un agent qui lit le dépôt et pose une question à la fois produit cinq Pipelines qui tournent de bout en bout, y compris sur un dépôt sans hébergeur de code.
 

@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.131.0
 
 - The setup Run's agent (`pdo-starter-pipelines` skill, version 2) now stops at three points and
   waits for the user: after the table of the five pipelines, after the list of missing

@@ -43,6 +43,10 @@ impl DaemonGauges for RunSide {
             .and_then(|platform| serde_json::to_value(platform.service_health()).ok())
             .unwrap_or(serde_json::Value::Null)
     }
+
+    fn runner_capacity(&self) -> Option<pdo_extension_api::RunnerCapacity> {
+        self.runs.get().ok()?.runners().capacity()
+    }
 }
 
 /// ADR-0088: the assistant reads and saves the shared draft of the template,

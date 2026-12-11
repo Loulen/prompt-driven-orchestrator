@@ -9,6 +9,7 @@
 //! business. A Run assigned nowhere (no provider, an old journal) is on the
 //! embedded Runner.
 
+mod capacity;
 mod disk;
 mod drain;
 mod end_of_run;

@@ -95,6 +95,12 @@
 //!   starts (`wait`, `refuse`, `runner` by default), so a restart keeps every
 //!   Runner full; `PDO_TEST_RUNNER_REASON` / `PDO_TEST_RUNNER_REMEDY` word a
 //!   refusal. `PUT /ext/test/runners` changes it afterwards.
+//! - The Capacité of its Runners (`RunnerProvider::capacity`): none at start
+//!   (the status bar shows the sessions); `PUT /ext/test/runners/capacity`
+//!   with `{"busy", "places", "waiting", "lost", "link"?, "waiting_note"?,
+//!   "runners"?: [{"name", "state", "tone", "busy", "places"}]}` gives one and
+//!   signals it (`Host::runner_capacity_changed`), `null` takes it back. Set or
+//!   not, with or without `PDO_DEMO_RUNNER`.
 //!
 //! Its Destinations de bug report (API 0.28): « Test inbox » (accepts the
 //! prompts) and « Test board »; a report sent there is readable at `GET

@@ -70,6 +70,11 @@
 //!   that, for a `new-session`, first waits as [`Runners::launch_as`] (or
 //!   `PUT /ext/test/runners/launch {"delay_ms"}`) says, then runs the real
 //!   tmux: a session *en lancement* for that long.
+//! - **The Capacité** (`RunnerProvider::capacity`): none until a test gives
+//!   one ([`Runners::give_capacity`], or `PUT /ext/test/runners/capacity`
+//!   with the [`RunnerCapacity`] as JSON, `null` for none, `{"panic": true}`
+//!   for a provider that panics); each change is signalled through
+//!   `Host::runner_capacity_changed`.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -80,12 +85,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pdo::extension_api::axum::http::StatusCode;
 use pdo::extension_api::axum::routing::{get, post, put};
 use pdo::extension_api::axum::{Json, Router};
 use pdo::extension_api::{
     Assignment, AssignmentRefusal, AssignmentRequest, DrainRefusal, DrainReport, DrainRequest,
-    FrameLink, FrameSink, Host, LinkDown, NodeRelaunch, RelaunchMechanism, RunnerDrain,
-    RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal, SetAsideRequest,
+    FrameLink, FrameSink, Host, LinkDown, NodeRelaunch, RelaunchMechanism, RunnerCapacity,
+    RunnerDrain, RunnerFrame, RunnerId, RunnerModeArgs, RunnerProvider, SetAsideRefusal,
+    SetAsideRequest,
 };
 
 use super::{reaper, Refusal, TestExtension};
@@ -231,6 +238,17 @@ impl Answer {
     }
 }
 
+/// What the provider says of its Capacité.
+#[derive(Debug, Clone, Default)]
+pub enum Capacity {
+    /// Nothing: the status bar shows the sessions.
+    #[default]
+    Unsaid,
+    Gives(RunnerCapacity),
+    /// It panics when asked.
+    Panics,
+}
+
 /// The code of the test extension's refusals.
 pub const REFUSAL_CODE: &str = "test_no_runner";
 
@@ -269,6 +287,7 @@ pub struct Runners {
     /// their agent API relay's port): a server that exits once its last
     /// session is reaped leaves its socket, and nothing else names it ours.
     sockets: Arc<Mutex<Vec<String>>>,
+    capacity: Arc<Mutex<Capacity>>,
 }
 
 impl Runners {
@@ -276,6 +295,15 @@ impl Runners {
     /// waiting Run asked again.
     pub fn answer(&self, answer: Answer) {
         *self.answer.lock().unwrap() = answer;
+    }
+
+    /// What the provider says of its Capacité from now on, signalled to the
+    /// core (`Host::runner_capacity_changed`).
+    pub fn give_capacity(&self, capacity: Capacity) {
+        *self.capacity.lock().unwrap() = capacity;
+        if let Some(host) = self.host.lock().unwrap().clone() {
+            host.runner_capacity_changed();
+        }
     }
 
     /// Signal that a place may have freed (`Host::runner_place_freed`).
@@ -881,6 +909,16 @@ fn accept_link(
 struct Provider(Runners);
 
 impl RunnerProvider for Provider {
+    fn capacity(&self) -> Option<RunnerCapacity> {
+        // Read before the match: a panic must not poison the lock.
+        let said = self.0.capacity.lock().unwrap().clone();
+        match said {
+            Capacity::Unsaid => None,
+            Capacity::Gives(capacity) => Some(capacity),
+            Capacity::Panics => panic!("the test provider panics giving its capacity"),
+        }
+    }
+
     fn assign(&self, request: &AssignmentRequest) -> Assignment {
         self.0.requests.lock().unwrap().push(request.clone());
         match self.0.answer.lock().unwrap().clone() {
@@ -1188,8 +1226,10 @@ fn which(binary: &str) -> Option<PathBuf> {
 /// Runner's next clones go (CORE-441); `PUT /ext/test/runners/launch
 /// {"delay_ms": n}` how long its next session creations wait (CORE-506);
 /// `PUT /ext/test/runners/relaunch {"to": "test-runner-b"|null}` where the
-/// next relaunch after a loss goes (CORE-528).
+/// next relaunch after a loss goes (CORE-528); `PUT /ext/test/runners/capacity`
+/// what it says of its Capacité.
 pub(super) fn routes(runners: Runners) -> Router {
+    let capacity = runners.clone();
     let launches = runners.clone();
     let signal = runners.clone();
     let journal = runners.clone();
@@ -1272,6 +1312,29 @@ pub(super) fn routes(runners: Runners) -> Router {
             put(move |Json(body): Json<serde_json::Value>| {
                 relaunch.relaunch_to(body["to"].as_str());
                 async move { Json(body) }
+            }),
+        )
+        .route(
+            "/runners/capacity",
+            put(move |Json(body): Json<serde_json::Value>| {
+                let said = if body.is_null() {
+                    Ok(Capacity::Unsaid)
+                } else if body["panic"] == true {
+                    Ok(Capacity::Panics)
+                } else {
+                    serde_json::from_value::<RunnerCapacity>(body.clone()).map(Capacity::Gives)
+                };
+                let answer = match said {
+                    Ok(said) => {
+                        capacity.give_capacity(said);
+                        (StatusCode::OK, Json(body))
+                    }
+                    Err(e) => (
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({ "error": e.to_string() })),
+                    ),
+                };
+                async move { answer }
             }),
         )
         .route(

@@ -2,7 +2,9 @@
 //! for the Affectation of every Run, and the port through which an
 //! extension's [`Host::runner_lost`](pdo_extension_api::Host::runner_lost)
 //! and [`Host::runner_place_freed`](pdo_extension_api::Host::runner_place_freed)
-//! (API 0.46) reach the Runs.
+//! (API 0.46) reach the Runs, and through which
+//! [`Host::runner_capacity_changed`](pdo_extension_api::Host::runner_capacity_changed)
+//! reaches `/ws`.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
@@ -13,7 +15,23 @@ use pdo_extension_api::{
     SET_ASIDE_FAILED,
 };
 
+use super::host_of::ExtensionHostOf;
 use super::Extensions;
+
+/// The announcement on `/ws` that the Capacité of the provided Runners
+/// changed: the status bar reads `GET /sessions` again.
+pub(super) const RUNNER_CAPACITY_CHANGED: &str = "runner_capacity_changed";
+
+impl ExtensionHostOf {
+    /// Announce [`RUNNER_CAPACITY_CHANGED`], as an announcement of the core
+    /// (every extension sees it too). Nothing once the daemon stopped.
+    pub(super) fn capacity_changed(&self) {
+        if let Some(registry) = self.registry.upgrade() {
+            Extensions { registry }
+                .broadcast(serde_json::json!({ "type": RUNNER_CAPACITY_CHANGED }));
+        }
+    }
+}
 
 /// What learns what a provider signals about its Runners (a port: the run
 /// context in the daemon).
@@ -103,6 +121,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::event_bus::EventBus;
     use crate::extension_host::ExtensionHost;
 
     struct Provider;
@@ -172,6 +191,26 @@ mod tests {
         extensions.serve_runner_signals(losses.clone());
         host.runner_lost(&RunnerId::new("r1"), "its process died");
         assert_eq!(*losses.0.lock().unwrap(), vec!["r1: its process died"]);
+    }
+
+    #[tokio::test]
+    async fn a_change_of_the_capacity_is_announced_on_the_bus() {
+        let extensions = Extensions::register(vec![Box::new(Providing("a"))]).unwrap();
+        let bus = Arc::new(crate::event_bus::BroadcastEventBus::new(4));
+        let mut ws = bus.subscribe();
+        let data_root =
+            std::env::temp_dir().join(format!("pdo-kernel-capacity-{}", std::process::id()));
+        extensions.start(crate::extension_host::HostServices {
+            attributes: Arc::new(crate::attributes::NoAttributes),
+            bus,
+            data_root: data_root.clone(),
+        });
+        extensions.host_of("a").runner_capacity_changed();
+        assert_eq!(
+            ws.recv().await.unwrap(),
+            serde_json::json!({ "type": "runner_capacity_changed" })
+        );
+        let _ = std::fs::remove_dir_all(data_root);
     }
 
     #[test]

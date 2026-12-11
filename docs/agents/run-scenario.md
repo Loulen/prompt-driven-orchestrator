@@ -108,7 +108,11 @@ Runner) changes where the next relaunch goes while the demo runs (CORE-528), and
 a Runner presumed lost that **comes back** (CORE-502), add `PDO_DEMO_RUNNER_RELINK=signal`: freeze
 the child (`kill -STOP`), `POST …/presume-lost`, then thaw it (`kill -CONT`); its process links
 again, the provider signals it (`runner_place_freed`) and the core gets it back with no gesture.
-Without it, `POST /ext/test/runners/place-freed` has the core reach the Runner again. With a
+Without it, `POST /ext/test/runners/place-freed` has the core reach the Runner again. The status
+bar's Capacité gauge needs no Runner process: `PUT /ext/test/runners/capacity` with a
+`RunnerCapacity` as JSON (`{"busy": 2, "places": 5, "waiting": 0, "lost": 0, "link":
+"#/ext/test/settings/page", "runners": [{"name": "r1", "state": "Connected", "tone": "done",
+"busy": 2, "places": 3}]}`) shows it and signals the change, `null` brings the sessions back. With a
 second Runner, two `pdo runner` children run (`pgrep -f runner_child`): each one's `--name` is in
 its `PDO_TEST_RUNNER_ARGS` (`/proc/<pid>/environ`). The Runner's node sessions live on its own tmux
 socket, not the demo daemon's, under its own `TMUX_TMPDIR`, `/tmp/<dir>/tmux` (`/tmp/pdo-tmux-<hash>` for a

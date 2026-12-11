@@ -1627,7 +1627,8 @@ Runs: the Runs that hold a place on the places, the lost Runners, the Runs that 
   page's poll, a Run's event): answer from memory, quickly. `None` by default: the gauge shows the
   sessions, as before. A panic is `None`, with a warning in the daemon's log.
 - **`RunnerCapacity { busy, places, waiting, lost, link, waiting_note, runners }`**, every number in
-  Runs, shown as you give it (the core computes nothing from them):
+  Runs, shown as you give it (the core computes nothing from them); `link` and `waiting_note` left
+  out of the JSON when `None`:
   - `busy`: the Runs that hold a place, on any Runner, one lost or draining included; it may pass
     `places` for a moment (a Drain), and the gauge turns amber once `busy >= places`;
   - `places`: the places of the Runners that take Runs (an elastic pool counts its ceiling);

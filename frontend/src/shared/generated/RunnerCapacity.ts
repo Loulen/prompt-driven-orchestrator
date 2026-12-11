@@ -26,13 +26,13 @@ lost: number,
  * Where a click on the gauge goes (a deep link of the app, `#/ext/…`),
  * if anywhere.
  */
-link: string | null, 
+link?: string, 
 /**
  * Why Runs wait while places look free, when only some Runners can
  * carry them (« only the embedded Runner can carry them »), shown after
  * the count of the waiting Runs.
  */
-waiting_note: string | null, 
+waiting_note?: string, 
 /**
  * One line per Runner, in the order to show them.
  */

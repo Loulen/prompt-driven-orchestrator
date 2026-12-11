@@ -272,8 +272,20 @@ mod tests {
     #[test]
     fn the_starter_pipelines_skill_carries_the_five_templates_and_fills_through_pdo() {
         let md = STARTER_PIPELINES_SKILL_MD;
-        assert!(md.contains("skill_version: 1"));
+        assert!(md.contains("skill_version: 2"));
         assert!(md.contains("pdo pipeline fill"));
+        // CORE-542: steps 1, 2 and 4 wait on the user; nothing is written,
+        // filled or imported before the values table is approved.
+        assert!(md.contains("Approve these values"));
+        assert!(md.contains("Change a value"));
+        assert!(md.contains("Do not write `values.json`, fill or import anything before"));
+        assert_eq!(md.matches("**Wait for the user.**").count(), 3);
+        // No remote: no push first, not the host whose CLI is logged in.
+        assert!(md.contains("`git remote -v` prints nothing"));
+        // Relative report links, never the daemon's address.
+        assert!(md.contains("`#/pipelines/<id>`"));
+        assert!(!md.contains("#/pipelines/<name>"));
+        assert!(md.contains("never `http://localhost"));
         assert!(!md.contains("fill.py"));
         // `pdo run create` resolves a pipeline by id: the import's id fills
         // `implementation_pipeline`.

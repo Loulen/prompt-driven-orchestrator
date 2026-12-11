@@ -16,6 +16,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 ## Unreleased
 
+- The setup Run's agent (`pdo-starter-pipelines` skill, version 2) now stops at three points and
+  waits for the user: after the table of the five pipelines, after the list of missing
+  prerequisites, and on the values table. It shows every blank with its proposed value, where it
+  was found and "inferred" when nothing writes it down, then asks "Approve these values" or "Change
+  a value": nothing is written, filled or imported before that approval. With no remote, it
+  proposes "no push, no merge request" first, and the report links are relative
+  (`#/pipelines/<id>`), never the daemon's address.
 - Ctrl+K › "Set up starter pipelines…" (also under "New pipeline" in an empty Pipelines list) opens
   a window that says what the setup agent does and lists the five starter pipelines. Pick the
   Project (one alone is preselected) and the branch of its primary repository, shown read-only,

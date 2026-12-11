@@ -1,7 +1,7 @@
 ---
 name: pdo-starter-pipelines
 description: Build a team's first PDO pipelines from this repository - read the project, fill the blanks of the starter pipeline templates with the user, import them into PDO and make them available. Use when a team sets up PDO on a repository, or wants its starter pipelines rebuilt after the project changed.
-skill_version: 1
+skill_version: 2
 ---
 
 # Starter pipelines
@@ -16,6 +16,11 @@ writes them and `pdo pipeline import` creates the pipelines.
 The user is often new to PDO and to agentic pipelines. Before each step, say in one or two
 sentences what it does and why, then act. Follow the `pdo-interactive` skill for every question:
 one question at a time, with the answers you propose as `--option`.
+
+Steps 1, 2 and 4 are gates, each ending with a wait on the user: show what the step says in the
+conversation itself (a table, a list), not only in a one-line status or in the final report, then
+ask through `pdo-interactive` and stop until the user answers. Never merge a gate into a later
+step, never skip one because the answer looks obvious.
 
 The repository is read-only for you: write every file of this procedure under a temporary
 directory outside the repository (`mktemp -d`), because PDO commits what a node leaves in the
@@ -35,6 +40,11 @@ pipelines they can open and change afterwards on the canvas. Then list the five 
 | `implement-loop` | Implements a ticket, tests it as a user would, loops until it passes, ships | A ticket |
 | `grill-orchestrate` | Grills a user story into tickets, designs the UI, launches one `implement-loop` per ticket, lets the user validate the story | A user story |
 
+Show this table in the conversation as it is.
+
+**Wait for the user.** Ask whether they are ready to go on (`--option "Go on"`), and answer their
+questions about the pipelines first.
+
 ## 2. Check the prerequisites
 
 Check each one and tell the user what is missing, with the gesture that sets it up. You never set
@@ -48,6 +58,14 @@ them up yourself: they are the person's accesses, and the pipelines need them.
   Code asks « Quick safety check: trust this folder? »: the node then shows « Awaiting you », and
   the person answers « Yes, I trust this folder » in the node's terminal. To stop seeing it, they
   open the harness once at the root of the repository (`claude` there) and approve the folder.
+
+Show the result as a list: each prerequisite missing, with the gesture that sets it up; then the
+ones in place, in one line. A repository with no remote (`git remote -v` prints nothing) needs no
+code host login: say so rather than listing it as missing.
+
+**Wait for the user.** Ask whether to go on now or after setting up what is missing
+(`--option "Go on"`, `--option "I set it up first"`). When they set something up, check it again
+before going on.
 
 ## 3. Read the project
 
@@ -73,7 +91,7 @@ the pipelines follow the document when it changes. Where to look:
 | Blank | It says | Where to look | Example |
 |---|---|---|---|
 | `backlog` | Where stories and tickets live, and how an agent reads, comments, links and closes them | `docs/agents/issue-tracker.md`, `docs/agents/business-backlog.md`, `CLAUDE.md`, `AGENTS.md` | Tickets are GitLab issues: read and update them as `docs/agents/issue-tracker.md` describes. |
-| `code_host` | Where code is reviewed, and the command that opens a merge request | `git remote -v`; check the CLI is logged in (`glab auth status`, `gh auth status`) | GitLab at gitlab.example.com: open merge requests with `glab mr create`. |
+| `code_host` | Where code is reviewed, and the command that opens a merge request | `git remote -v`, then the CLI of that remote's host (`glab auth status`, `gh auth status`) | GitLab at gitlab.example.com: open merge requests with `glab mr create`. |
 | `git_flow` | Where a ticket's work merges, and the branches agents never push to | the `git-flow` skill, `docs/agents/git-flow.md`, `CONTRIBUTING.md`, branch protection | Follow the `/git-flow` skill: a ticket merges into its story's `integration/*` branch; never push to `main` or `develop`. |
 | `checks` | The fast checks while working, and the full ones before handing off | `Makefile`, `package.json` scripts, the CI file | Run `npm run check` and `npm test`. |
 | `run_app` | How to start the app so a person can try a change, and the link to give them | `README.md`, `package.json`, `docker-compose.yml`, `Makefile` | Run `npm start` and give the user the address it prints. |
@@ -86,6 +104,11 @@ would conflict on the same line and bump it several times for one story. When th
 no rule, propose this one: no bump on a ticket that merges into an integration branch, one bump at
 the merge into the release branch.
 
+**No remote.** When `git remote -v` prints nothing, the code host comes from the repository, not
+from the CLI that happens to be logged in on the machine: propose first, for `code_host` and
+`git_flow`, « no push, no merge request: commit on the Run's branch », and offer a code host
+only as the second option.
+
 `implementation_pipeline` is not read from the project: step 6 fills it with the **id**
 `implement-loop` gets at import (`pdo run create` finds a pipeline by its id).
 
@@ -94,9 +117,18 @@ the pipelines need it, and PDO does not set it up.
 
 ## 4. Check the values with the user
 
-Show one table: blank, proposed value, where you found it. Then ask about each value you inferred
-rather than found written down, one at a time, with your proposal as the first option. Move on
-when the user approves the table.
+1. Show one table in the conversation, one row per blank of the templates (all of them, not only
+   the ones you asked about): blank, proposed value, where you found it (the file, or the command
+   you ran), and « inferred » when no document writes it down. `implementation_pipeline` shows
+   « the id `implement-loop` gets at import ».
+2. Ask about each inferred value, one at a time, with your proposal as the first option.
+3. Show the table again with the answers, and ask its approval: `--option "Approve these values"`,
+   `--option "Change a value"`. On « Change a value », ask which blank and its new value, update
+   the table, show it again and ask the approval again.
+
+**Wait for the user.** Do not write `values.json`, fill or import anything before the user has
+answered « Approve these values » to the latest table. This is a rule, not a suggestion: the user
+approves what goes into their pipelines before it is written.
 
 ## 5. Choose the pipelines
 
@@ -107,7 +139,8 @@ to create it anyway.
 
 ## 6. Fill and import
 
-1. Write the values to `values.json` in your temporary directory, one key per blank.
+1. Write the approved values to `values.json` in your temporary directory, one key per blank,
+   exactly as the user approved them.
 2. Fill and import `implement-loop` first, when it is chosen, because `grill-orchestrate` launches
    it by its id:
 
@@ -131,10 +164,12 @@ Explain this, then ask whether to offer the new pipelines to every Project
 
 ## 8. Report
 
-Write the `report` output: one row per pipeline created, with its link (`#/pipelines/<name>`), what
-it is for and when to use it. Then the order to try them in: `simple-conversation`, `pr-review`,
-`simple-bugfix`, `implement-loop` on a small ticket, `grill-orchestrate` on a real story. Add one
-line on changing a pipeline later: on its canvas. Running this setup again creates new copies,
+Write the `report` output: one row per pipeline created, with its link, relative: `#/pipelines/<id>`
+with the id the import printed, never `http://localhost:<port>/…` or any daemon address (the user
+may read the report from another machine); what it is for and when to use it. Then the order to
+try them in: `simple-conversation`, `pr-review`, `simple-bugfix`, `implement-loop` on a small
+ticket, `grill-orchestrate` on a real story. Add one line on changing a pipeline later: on its
+canvas. Running this setup again creates new copies,
 named with a `(2)`, and leaves the existing pipelines as they are.
 
 You are done when the chosen pipelines are imported and available and the report is written;

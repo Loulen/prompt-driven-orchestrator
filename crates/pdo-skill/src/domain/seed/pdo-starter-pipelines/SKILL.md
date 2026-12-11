@@ -22,13 +22,26 @@ conversation itself (a table, a list), not only in a one-line status or in the f
 ask through `pdo-interactive` and stop until the user answers. Never merge a gate into a later
 step, never skip one because the answer looks obvious.
 
-**Show it as a reply, never in your thinking.** The user sees only the text you write as your
-reply: what you write while thinking or reasoning reaches them, at best, as a one-line summary,
-and a table there is lost. So write each table and list of a gate as a reply message, in
-Markdown, in full, then open the question in a separate step. Before you ask a gate's question,
-check that the table or list it is about is in a reply you wrote since the previous answer; if
-it is not, write it now. When the question dialog accepts a preview on an option (Claude Code's
-`preview`), put the same table in the preview of the first option too.
+**Show a gate's table in a file and in its question, never only in your thinking.** What you
+write while thinking reaches the user, at best, as a one-line summary: a table there is lost,
+and a rule to « write it as a reply » has not been enough to prevent it. So each gate shows its
+table or list through channels PDO displays itself, in this order:
+
+1. **Write it to the gate's live artifact**, in Markdown, in full: `pipelines` (step 1),
+   `prerequisites` (step 2), `values` (step 4). Your PDO preamble lists them, with their paths,
+   in its *Live artifacts* section (`…/live/<name>.md`). PDO shows the file in the Run view as
+   soon as it is written. Write the file again whenever the table changes. When the preamble
+   lists no live artifact, skip this step.
+2. **Write it as a reply too**, in Markdown, in full.
+3. **Put it, whole, in the question**: when the dialog accepts a preview on an option (Claude
+   Code's `AskUserQuestion` takes a `preview` per option), the full table, every row and every
+   column, goes in the `preview` of the first option. The dialog shows it beside the options and
+   PDO's question card shows it above them. A shortened table, a paraphrase or a summary in the
+   preview does not count. Without a preview (a question in text through `pdo wait-user`), the
+   question message itself carries the table.
+
+Before you open a gate's question, check that the live artifact holds the current table and that
+the question carries it; if not, write them now.
 
 The repository is read-only for you: write every file of this procedure under a temporary
 directory outside the repository (`mktemp -d`), because PDO commits what a node leaves in the
@@ -48,7 +61,8 @@ pipelines they can open and change afterwards on the canvas. Then list the five 
 | `implement-loop` | Implements a ticket, tests it as a user would, loops until it passes, ships | A ticket |
 | `grill-orchestrate` | Grills a user story into tickets, designs the UI, launches one `implement-loop` per ticket, lets the user validate the story | A user story |
 
-Write this table as a reply, as it is, with the sentences above it.
+Show this table as the gate rule says: in the `pipelines` live artifact, as a reply with the
+sentences above it, and in the preview of « Go on ».
 
 **Wait for the user.** Ask whether they are ready to go on (`--option "Go on"`), and answer their
 questions about the pipelines first.
@@ -67,9 +81,10 @@ them up yourself: they are the person's accesses, and the pipelines need them.
   the person answers « Yes, I trust this folder » in the node's terminal. To stop seeing it, they
   open the harness once at the root of the repository (`claude` there) and approve the folder.
 
-Write the result as a reply, in a Markdown list, one prerequisite per line: each one missing,
-with the gesture that sets it up; then the ones in place, each on its own line with what you
-found (the git identity's name and email, for instance). A repository with no remote (`git remote -v` prints nothing) needs no
+Show the result as the gate rule says (the `prerequisites` live artifact, a reply, the preview of
+« Go on »), as a Markdown list, one prerequisite per line: each one missing, with the gesture that
+sets it up; then the ones in place, each on its own line with what you found (the git identity's
+name and email, for instance). A repository with no remote (`git remote -v` prints nothing) needs no
 code host login: say so rather than listing it as missing.
 
 **Wait for the user.** Ask whether to go on now or after setting up what is missing
@@ -118,6 +133,11 @@ from the CLI that happens to be logged in on the machine: propose first, for `co
 `git_flow`, « no push, no merge request: commit on the Run's branch », and offer a code host
 only as the second option.
 
+A method blank takes its value from the rule above, not from a guess: its source is the skill
+found (`.agents/skills/implement/SKILL.md`) or « fallback, no `/implement` skill », never
+« inferred ». A wiring blank no document writes down (`design` in a repository with no
+components folder and no mockups, for instance) is « inferred ».
+
 `implementation_pipeline` is not read from the project: step 6 fills it with the **id**
 `implement-loop` gets at import (`pdo run create` finds a pipeline by its id).
 
@@ -126,16 +146,19 @@ the pipelines need it, and PDO does not set it up.
 
 ## 4. Check the values with the user
 
-1. Write one table as a reply, one row per blank of the templates (all of them, not only the
-   ones you will ask about): blank, proposed value, where you found it (the file, or the command
-   you ran), and « inferred » when no document writes it down. `implementation_pipeline` shows
-   « the id `implement-loop` gets at import ».
+1. Make one table, one row per blank of the templates (all of them, not only the ones you will
+   ask about): blank, proposed value, where you found it (the file, or the command you ran), and
+   « inferred » when no document writes it down. `implementation_pipeline` shows « the id
+   `implement-loop` gets at import ». Write it to the `values` live artifact and as a reply.
 2. Ask about every value marked « inferred », each in its own question, one after the other:
    never several values in one dialog, never one left out. Your proposal is the first option.
-3. Write the whole table again as a reply, with the answers, then ask its approval:
-   `--option "Approve these values"`, `--option "Change a value"`. On « Change a value », ask
-   which blank and its new value, update the table, write it again in full as a reply and ask the
-   approval again. The table the user approves is always the one just above the question.
+   After each answer, write the `values` live artifact again with it.
+3. Ask the approval of the whole table, with the answers: `--option "Approve these values"`,
+   `--option "Change a value"`. Before the question, write the table again to the `values` live
+   artifact and as a reply; in the question, the whole table goes in the preview of « Approve
+   these values ». On « Change a value », ask which blank and its new value, update the table,
+   show it again the same three ways and ask the approval again. The table the user approves is
+   always the one in the approval question itself.
 
 Keep a value the user types exactly as typed, word for word. If it looks wrong or too long to
 you, ask: propose their text as it is first and your version second; never shorten, reword or
@@ -150,7 +173,8 @@ approves what goes into their pipelines before it is written.
 Ask which pipelines to create, all five proposed. If `pdo pipeline list` already holds a pipeline
 of the same name (a previous setup Run, for instance), say so: running this setup again never
 changes an existing pipeline, the import creates a copy beside it, named with a `(2)`. Ask whether
-to create it anyway.
+to create it anyway. To tell the user whether an existing pipeline already holds the approved
+values, read it with `pdo pipeline export <id>` and compare; never say you cannot check.
 
 ## 6. Fill and import
 

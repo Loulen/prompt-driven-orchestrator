@@ -22,12 +22,22 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   was found and "inferred" when nothing writes it down, then asks "Approve these values" or "Change
   a value": nothing is written, filled or imported before that approval. With no remote, it
   proposes "no push, no merge request" first, and the report links are relative Markdown links
-  (`[<name>](#/pipelines/<id>)`), never the daemon's address. The skill tells the agent to write
-  each table as a reply, never only in its thinking (which Claude Code folds into a one-line
-  summary), and to put it in the question's preview too; to ask every inferred value in its own
-  question; to show the full table again right before each approval; and to keep a typed value
-  word for word. The setup node and the interactive nodes of `pr-review` and
-  `simple-conversation` now carry the `pdo-interactive` skill they invoke.
+  (`[<name>](#/pipelines/<id>)`), never the daemon's address. Each table no longer depends on the
+  agent writing it as a reply (Claude Code folds what it writes while thinking into a one-line
+  summary): the setup node declares three live artifacts, `pipelines`, `prerequisites` and
+  `values`, which the agent writes and the Run view shows, and the full table goes in the preview
+  of the question's first option. The skill also asks every inferred value in its own question
+  (a method blank set by its rule is not "inferred"), shows the full table again in each approval,
+  keeps a typed value word for word, and checks an existing pipeline with `pdo pipeline export`.
+  The setup node and the interactive nodes of `pr-review` and `simple-conversation` now carry the
+  `pdo-interactive` skill they invoke.
+- A native question's card in a node's Conversation view now shows an option's preview (the table
+  or mockup Claude Code's question dialog shows beside it) as Markdown above the options: the
+  first option's preview until one is picked, the picked option's after, and the answered
+  option's once answered.
+- The source branch's sync button no longer says "Gap unknown — the last fetch failed" for a
+  repository with no remote: it reads "No remote: nothing to fetch", and its popover says there is
+  nothing to fetch or compare with.
 - Ctrl+K › "Set up starter pipelines…" (also under "New pipeline" in an empty Pipelines list) opens
   a window that says what the setup agent does and lists the five starter pipelines. Pick the
   Project (one alone is preselected) and the branch of its primary repository, shown read-only,

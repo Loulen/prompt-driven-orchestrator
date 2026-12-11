@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { NativeQuestionItem } from "../../shared/generated/NativeQuestionItem";
-import { clickOption, nativeAnswers, NO_PICK, questionCardState, typeOther } from "./nativeQuestion";
+import {
+  answeredPreview,
+  clickOption,
+  nativeAnswers,
+  NO_PICK,
+  questionCardState,
+  shownPreview,
+  typeOther,
+} from "./nativeQuestion";
 
 const single: NativeQuestionItem = {
   header: "Layout",
@@ -58,5 +66,33 @@ describe("a person's picks", () => {
       { choices: [1] },
       { choices: [], other: "note" },
     ]);
+  });
+});
+
+describe("the preview of an option (CORE-542)", () => {
+  const table = "| Blank | Value |\n|---|---|\n| checks | `npm test` |";
+  const approval: NativeQuestionItem = {
+    header: "Values",
+    question: "Approve these values?",
+    multi_select: false,
+    options: [
+      { label: "Approve these values", description: "", preview: table },
+      { label: "Change a value", description: "" },
+    ],
+  };
+
+  it("shows the first preview until an option is picked, then the picked option's", () => {
+    expect(shownPreview(approval)).toBe(table);
+    expect(shownPreview({ ...approval, options: [...approval.options].reverse() })).toBe(table);
+    expect(shownPreview(approval, 0)).toBe(table);
+    expect(shownPreview(approval, 1)).toBeNull();
+    expect(shownPreview(single)).toBeNull();
+  });
+
+  it("shows, once answered, the preview of the option answered", () => {
+    expect(answeredPreview(approval, "Approve these values")).toBe(table);
+    expect(answeredPreview(approval, "Change a value")).toBeNull();
+    expect(answeredPreview(approval, "my own answer")).toBeNull();
+    expect(answeredPreview(approval, undefined)).toBeNull();
   });
 });

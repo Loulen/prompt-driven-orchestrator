@@ -15,6 +15,12 @@ pub struct QuestionOption {
     pub label: String,
     /// The option's one-line explanation; empty when the agent gave none.
     pub description: String,
+    /// What the dialog shows beside the option while it is focused (claude's
+    /// `preview`: a table, a mockup, a snippet), in Markdown; absent when the
+    /// agent gave none.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
 }
 
 /// One question of a native question tool's dialog.
@@ -74,7 +80,7 @@ pub struct LastQuestion {
 
 /// The questions of a question tool's input shaped as claude's
 /// `AskUserQuestion` writes it (`questions[]` of `{header, question,
-/// multiSelect, options[]: {label, description}}`); `None` when it holds none,
+/// multiSelect, options[]: {label, description, preview?}}`); `None` when it holds none,
 /// or when one of them cannot be read whole (a question with no text or no
 /// option, an option with no label): the dialog would list what the card
 /// leaves out, and the keys of the card would pick the wrong rows.
@@ -97,9 +103,11 @@ pub(crate) fn questions_of(input: &Value) -> Option<Vec<QuestionItem>> {
                 .iter()
                 .map(|o| {
                     let label = text(o, "label");
+                    let preview = text(o, "preview");
                     (!label.is_empty()).then(|| QuestionOption {
                         label,
                         description: text(o, "description"),
+                        preview: (!preview.trim().is_empty()).then_some(preview),
                     })
                 })
                 .collect::<Option<Vec<_>>>()?;
@@ -153,6 +161,7 @@ mod tests {
         assert_eq!(questions[0].header, "Layout");
         assert!(!questions[0].multi_select);
         assert_eq!(questions[0].options[1].description, "");
+        assert_eq!(questions[0].options[0].preview, None);
         assert!(questions[1].multi_select);
         assert_eq!(questions_of(&json!({"questions": []})), None);
         // Anything the card cannot show whole is no card: the keys would miss.
@@ -162,6 +171,25 @@ mod tests {
             json!({"questions": [{"question": "Q?", "options": [{"label": "A"}, {"label": ""}]}]});
         assert_eq!(questions_of(&no_label), None);
         assert_eq!(questions_of(&json!({"command": "ls"})), None);
+    }
+
+    #[test]
+    fn an_option_carries_its_preview() {
+        let input = json!({"questions": [
+            {"question": "Approve?", "options": [
+                {"label": "Approve these values", "preview": "| Blank | Value |\n|---|---|"},
+                {"label": "Change a value", "preview": "  "}
+            ]}
+        ]});
+        let options = &questions_of(&input).unwrap()[0].options;
+        assert_eq!(
+            options[0].preview.as_deref(),
+            Some("| Blank | Value |\n|---|---|")
+        );
+        // A blank preview is no preview: nothing to show beside the option.
+        assert_eq!(options[1].preview, None);
+        let json = serde_json::to_value(&options[1]).unwrap();
+        assert!(json.get("preview").is_none(), "{json}");
     }
 
     #[test]

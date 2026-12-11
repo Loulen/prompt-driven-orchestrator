@@ -56,6 +56,19 @@ pipeline:
       port_type: markdown
     interactive: true
     isolated_worktree: false
+    live_artifacts:
+    - instructions: |
+        Step 1: the table of the five starter pipelines, what each does and its input.
+      name: pipelines
+      port_type: markdown
+    - instructions: |
+        Step 2: the prerequisites, one per line: each missing one with the gesture that sets it up, then the ones in place with what was found.
+      name: prerequisites
+      port_type: markdown
+    - instructions: |
+        Step 4: the values table, one row per blank: blank, proposed value, where it was found, « inferred » when no document writes it down. Rewritten on every answer.
+      name: values
+      port_type: markdown
     name: Set up pipelines
     outputs:
     - frontmatter: null

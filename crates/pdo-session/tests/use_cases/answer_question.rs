@@ -58,6 +58,7 @@ fn question(text: &str, options: &[&str], multi_select: bool) -> QuestionItem {
             .map(|label| QuestionOption {
                 label: (*label).into(),
                 description: String::new(),
+                preview: None,
             })
             .collect(),
     }

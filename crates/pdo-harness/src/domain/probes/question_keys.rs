@@ -182,6 +182,7 @@ mod tests {
                 .map(|i| QuestionOption {
                     label: format!("o{i}"),
                     description: String::new(),
+                    preview: None,
                 })
                 .collect(),
         }

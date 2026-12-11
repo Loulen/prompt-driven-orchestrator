@@ -408,12 +408,26 @@ describe("the sync popover", () => {
     setup({
       value: "main",
       lastFetchAt: null,
-      fetchError: { kind: "no_remote", message: "this repository has no remote" },
+      fetchError: { kind: "network", message: "Could not resolve host" },
     });
     openSync();
     expect(screen.getByTestId("branch-sync-popover")).toHaveTextContent(
       "No successful fetch on record.",
     );
+  });
+
+  // CORE-542: a repository with no remote is not a failed fetch.
+  it("says a repository with no remote has nothing to compare, not that a fetch failed", () => {
+    setup({
+      value: "main",
+      lastFetchAt: null,
+      fetchError: { kind: "no_remote", message: "this repository has no remote" },
+    });
+    expect(screen.getByTestId("branch-sync")).toHaveAttribute("title", "No remote: nothing to fetch");
+    openSync();
+    const popover = screen.getByTestId("branch-sync-popover");
+    expect(popover).not.toHaveTextContent("Gap unknown");
+    expect(screen.getByTestId("branch-sync-no-remote")).toHaveTextContent("This repository has no remote");
   });
 
   it("states what a fast-forward will not do", () => {

@@ -818,6 +818,7 @@ button.ri-port__name:hover { text-decoration: underline; }
 .ri-qc__header { margin-right: var(--g-2); color: var(--text-3); }
 .ri-qc__chips { display: flex; flex-wrap: wrap; gap: var(--g-2); }
 .ri-qc__other { width: 100%; }
+.ri-qc__preview { max-height: 24rem; min-width: 0; overflow: auto; padding: var(--g-3); border: 1px solid var(--line); border-radius: var(--radius-ui); }
 .ri-qc__options { font-size: var(--fs-sm); color: var(--text-2); }
 .ri-qc__answer { display: flex; align-items: center; gap: var(--g-2); font-size: var(--fs-sm); color: var(--text); }
 .ri-qc__answer > svg { flex: none; color: var(--color-st-done); }

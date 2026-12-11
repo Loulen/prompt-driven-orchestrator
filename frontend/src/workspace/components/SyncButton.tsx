@@ -83,7 +83,7 @@ export function SyncButton({
       break;
     case "no-upstream":
       icon = <Laptop size={13} strokeWidth={1.5} aria-hidden />;
-      title = "No upstream branch";
+      title = state.noRemote ? "No remote: nothing to fetch" : "No upstream branch";
       break;
     case "level":
       tone = "ok";

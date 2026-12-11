@@ -280,14 +280,26 @@ mod tests {
         assert!(md.contains("Change a value"));
         assert!(md.contains("Do not write `values.json`, fill or import anything before"));
         assert_eq!(md.matches("**Wait for the user.**").count(), 3);
-        // The tables are written as a reply, never only in the thinking the
-        // harness folds into a one-line summary (the FP of CORE-542).
-        assert!(md.contains("**Show it as a reply, never in your thinking.**"));
-        assert!(md.contains("`preview`"));
+        // A gate's table goes through channels PDO shows itself, never only
+        // in the thinking the harness folds into a one-line summary (the FPs
+        // of CORE-542): its live artifact, a reply, and the question's preview.
+        assert!(md.contains(
+            "**Show a gate's table in a file and in its question, never only in your thinking.**"
+        ));
+        for live in ["`pipelines`", "`prerequisites`", "`values`"] {
+            assert!(md.contains(live), "{live}");
+            let name = live.trim_matches('`');
+            assert!(
+                STARTER_SETUP_PIPELINE.contains(&format!("name: {name}\n      port_type: markdown")),
+                "the setup node declares the live artifact {name}"
+            );
+        }
+        assert!(md.contains("every row and every\n   column, goes in the `preview` of the first option"));
         assert!(md.contains("never several values in one dialog, never one left out"));
-        assert!(
-            md.contains("The table the user approves is always the one just above the question.")
-        );
+        assert!(md.contains("The table the user approves is\n   always the one in the approval question itself."));
+        // A method blank is set by its rule, never asked as « inferred ».
+        assert!(md.contains("never\n« inferred »"));
+        assert!(md.contains("`pdo pipeline export <id>`"));
         // A typed value is kept as typed: the agent asks, never edits it.
         assert!(md.contains("exactly as typed, word for word"));
         // No remote: no push first, not the host whose CLI is logged in.

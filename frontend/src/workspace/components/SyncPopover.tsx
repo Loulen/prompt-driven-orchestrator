@@ -243,8 +243,16 @@ export function SyncPopover({
         <>
           <Title icon={<Laptop size={12} className="text-text-3" />}>No upstream branch</Title>
           <Body>
-            <span className="font-mono text-text-2">{branchName || "This branch"}</span> tracks
-            nothing, so there is no gap to measure. {fetchedSentence(state.lastFetchAt)}
+            {state.noRemote ? (
+              <span data-testid={`${testIdPrefix}-sync-no-remote`}>
+                This repository has no remote: nothing to fetch, no gap to measure.
+              </span>
+            ) : (
+              <>
+                <span className="font-mono text-text-2">{branchName || "This branch"}</span> tracks
+                nothing, so there is no gap to measure. {fetchedSentence(state.lastFetchAt)}
+              </>
+            )}
           </Body>
           <div className="mt-2 flex flex-wrap gap-1.5">{fetchAgain}</div>
         </>

@@ -100,6 +100,7 @@ impl ProvidedRunner for RemoteRunner {
         Box::pin(async move {
             match self.placement(&key.run_id) {
                 Ok(p) => {
+                    let blobs = files::held_instead_of_notes(&p.daemon_root, &blobs);
                     if let Err(e) = files::write_confined(
                         &p.daemon_root,
                         &super::mirror::artifacts_of(&key.run_id),

@@ -18,7 +18,8 @@ pub use git::{
 use crate::domain::contract::FileBlob;
 
 use crate::domain::seed_batches::{
-    not_shipped_note, within_budget, MAX_SHIPPED_BYTES, SHIPPED_TOTAL_BUDGET_BYTES,
+    not_shipped_note, one_message, MAX_SHIPPED_BYTES, NOT_SHIPPED_SUFFIX,
+    SHIPPED_TOTAL_BUDGET_BYTES,
 };
 
 /// Every file under `dir` (recursively), as blobs whose path is relative to
@@ -32,36 +33,47 @@ pub fn collect(root: &Path, dir: &Path, overwrite_when: &dyn Fn(&Path) -> bool) 
 }
 
 /// Like [`collect`], but a file too large to ship leaves a note in its
-/// place ([`not_shipped_note`]): what a completion and a Fin de nœud ship
-/// the daemon in one message, so the user sees an output that stayed on the
-/// Runner (ADR-0114 §29). Together within [`SHIPPED_TOTAL_BUDGET_BYTES`]:
-/// past it, the files of `live/` are the first left out (the daemon already
-/// holds them from the live relay), then the largest.
+/// place ([`not_shipped_note`]), so the user sees an output that stayed on
+/// the Runner (ADR-0114 §29).
 pub fn collect_noting_unshipped(root: &Path, dir: &Path) -> Vec<FileBlob> {
     let mut blobs = Vec::new();
     collect_into(root, dir, dir, &|_| true, true, &mut blobs);
+    blobs
+}
+
+/// The outputs of the iteration in `dir` and `transcripts`, as one message
+/// ships them the daemon (a completion, a Fin de nœud): within
+/// [`SHIPPED_TOTAL_BUDGET_BYTES`] together ([`one_message`]), so that its
+/// frame never breaks the link. An output left on the Runner leaves its
+/// note; a transcript left is logged.
+pub fn shipped_in_one_message(
+    root: &Path,
+    dir: &Path,
+    transcripts: Vec<FileBlob>,
+) -> (Vec<FileBlob>, Vec<FileBlob>) {
+    let outputs = collect_noting_unshipped(root, dir);
     let live = dir.join("live");
-    let live = live.strip_prefix(root).unwrap_or(&live).to_path_buf();
-    let total: u64 = blobs.iter().map(|b| b.bytes.len() as u64).sum();
-    let shipped = within_budget(blobs, SHIPPED_TOTAL_BUDGET_BYTES, |blob| {
-        Path::new(&blob.path).starts_with(&live)
-    });
-    let noted = shipped
-        .iter()
-        .filter(|b| {
-            b.path
-                .ends_with(crate::domain::seed_batches::NOT_SHIPPED_SUFFIX)
-        })
-        .count();
-    if noted > 0 {
+    let live = live.strip_prefix(root).unwrap_or(&live);
+    let message = one_message(outputs, live, transcripts, SHIPPED_TOTAL_BUDGET_BYTES);
+    if !message.outputs_left.is_empty() {
         warn!(
-            "{}: {total} bytes of files are over the {SHIPPED_TOTAL_BUDGET_BYTES} bytes one \
-             message carries across the runner link: {noted} file(s) stay on the Runner, a note \
-             in their place",
-            dir.display()
+            "{}: over the {SHIPPED_TOTAL_BUDGET_BYTES} bytes one message carries across the \
+             runner link, {} output(s) stay on the Runner, a note in their place: {}",
+            dir.display(),
+            message.outputs_left.len(),
+            message.outputs_left.join(", ")
         );
     }
-    shipped
+    if !message.transcripts_left.is_empty() {
+        warn!(
+            "{}: over the {SHIPPED_TOTAL_BUDGET_BYTES} bytes one message carries across the \
+             runner link, {} transcript(s) stay on the Runner: {}",
+            dir.display(),
+            message.transcripts_left.len(),
+            message.transcripts_left.join(", ")
+        );
+    }
+    (message.outputs, message.transcripts)
 }
 
 fn collect_into(
@@ -297,6 +309,38 @@ pub fn write_confined(root: &Path, within: &Path, blobs: &[FileBlob]) -> anyhow:
     write_all(root, &blobs)
 }
 
+/// `blobs` a Runner shipped, but a note that a file stayed on the Runner
+/// ([`NOT_SHIPPED_SUFFIX`]) for a file `root` already holds becomes that
+/// file, kept as it is: a completion and a Fin de nœud of different budgets,
+/// or the live relay before them, may have brought it already, and the
+/// daemon would show the file beside a note saying it is missing.
+pub fn held_instead_of_notes(root: &Path, blobs: &[FileBlob]) -> Vec<FileBlob> {
+    blobs
+        .iter()
+        .map(|blob| {
+            let held = blob
+                .path
+                .strip_suffix(NOT_SHIPPED_SUFFIX)
+                .filter(|_| !blob.dir && blob.link.is_none())
+                .filter(|file| {
+                    confined(root, file)
+                        .is_ok_and(|at| std::fs::symlink_metadata(at).is_ok_and(|m| m.is_file()))
+                });
+            match held {
+                Some(file) => FileBlob {
+                    path: file.to_string(),
+                    bytes: Vec::new(),
+                    gzip: false,
+                    link: None,
+                    overwrite: false,
+                    dir: false,
+                },
+                None => blob.clone(),
+            }
+        })
+        .collect()
+}
+
 /// `rel` under `root`, refused when it escapes `root` or passes through a
 /// symbolic link: where a Runner may write in the daemon's disk.
 pub(crate) fn confined(root: &Path, rel: &str) -> anyhow::Result<PathBuf> {
@@ -388,7 +432,7 @@ mod tests {
             )
             .unwrap();
         }
-        let shipped = collect_noting_unshipped(from.path(), &dir);
+        let (shipped, _) = shipped_in_one_message(from.path(), &dir, Vec::new());
         let size: u64 = shipped
             .iter()
             .map(crate::domain::seed_batches::encoded_len)
@@ -407,6 +451,28 @@ mod tests {
                 "ws/.pdo/artifacts/n/iter-1/live/review/b.mp4.not-shipped.md",
             ]
         );
+    }
+
+    #[test]
+    fn a_note_for_a_file_already_held_keeps_the_file_and_writes_no_note() {
+        let root = tempfile::tempdir().unwrap();
+        let live = root.path().join("a/live");
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::write(live.join("clip.mp4"), "video").unwrap();
+        let shipped = vec![
+            not_shipped_note("a/live/clip.mp4", 5),
+            not_shipped_note("a/live/other.mp4", 5),
+        ];
+        let blobs = held_instead_of_notes(root.path(), &shipped);
+        assert_eq!(blobs[0].path, "a/live/clip.mp4");
+        assert_eq!(blobs[1], shipped[1], "a note for a file not held stays");
+        write_confined(root.path(), Path::new("a"), &blobs).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(live.join("clip.mp4")).unwrap(),
+            "video"
+        );
+        assert!(!live.join("clip.mp4.not-shipped.md").exists());
+        assert!(live.join("other.mp4.not-shipped.md").is_file());
     }
 
     #[test]

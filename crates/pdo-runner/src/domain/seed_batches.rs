@@ -53,47 +53,125 @@ pub fn not_shipped_note(path: &str, len: u64) -> FileBlob {
 /// still fits alone, and 4 MiB stay for the message around the files.
 pub const SHIPPED_TOTAL_BUDGET_BYTES: u64 = 12 * 1024 * 1024;
 
-/// `blobs` within `budget` encoded bytes: the files that do not fit leave a
-/// note in their place ([`over_budget_note`]). The ones `deferred` names go
-/// after the others, and within each group the smallest first, so that the
-/// most files cross; folders and links always do (they weigh their path).
-pub fn within_budget(
-    blobs: Vec<FileBlob>,
+/// What one message ships (a completion, a Fin de nœud), once its files fit
+/// in [`SHIPPED_TOTAL_BUDGET_BYTES`] together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OneMessage {
+    /// The iteration's outputs, in their order: a file that did not fit
+    /// leaves its note ([`over_budget_note`]) in its place.
+    pub outputs: Vec<FileBlob>,
+    /// The transcripts that fit, in their order; the others stay on the
+    /// Runner, said in `transcripts_left`.
+    pub transcripts: Vec<FileBlob>,
+    /// The paths of the outputs that did not fit.
+    pub outputs_left: Vec<String>,
+    /// The paths of the transcripts that did not fit.
+    pub transcripts_left: Vec<String>,
+}
+
+/// The outputs of an iteration (`live` its `live/` folder, relative like
+/// their paths) and the transcripts of its Tentative, within `budget`
+/// encoded bytes together. They cross in this order, the smallest first
+/// within each rank so that the most files cross: the outputs out of `live/`
+/// (what the next nodes read) and the notes already there, the main
+/// transcript, the subagents' transcripts, then the files of `live/` (the
+/// daemon already holds them from the live relay, ADR-0114 §29). Folders
+/// and links always cross: they weigh their path. The notes count in the
+/// budget: they are many when `live/` holds thousands of small files.
+pub(crate) fn one_message(
+    outputs: Vec<FileBlob>,
+    live: &std::path::Path,
+    transcripts: Vec<FileBlob>,
     budget: u64,
-    deferred: impl Fn(&FileBlob) -> bool,
-) -> Vec<FileBlob> {
+) -> OneMessage {
+    let output_rank = |blob: &FileBlob| {
+        let noted = blob.path.ends_with(NOT_SHIPPED_SUFFIX);
+        if !noted && std::path::Path::new(&blob.path).starts_with(live) {
+            3
+        } else {
+            0
+        }
+    };
+    // `claude`'s subagents are under `<session>/`; the main transcript, and
+    // `pi`'s, at the top.
+    let transcript_rank = |blob: &FileBlob| if blob.path.contains('/') { 2 } else { 1 };
+    let ranks: Vec<u8> = outputs
+        .iter()
+        .map(output_rank)
+        .chain(transcripts.iter().map(transcript_rank))
+        .collect();
+    let notes: Vec<u64> = outputs
+        .iter()
+        .map(|blob| {
+            if blob.dir || blob.link.is_some() {
+                0
+            } else {
+                encoded_len(&over_budget_note(
+                    &blob.path,
+                    blob.bytes.len() as u64,
+                    budget,
+                ))
+            }
+        })
+        .chain(transcripts.iter().map(|_| 0))
+        .collect();
+    let all: Vec<&FileBlob> = outputs.iter().chain(transcripts.iter()).collect();
+    let kept = fits(&all, &ranks, &notes, budget);
+    let (kept_outputs, kept_transcripts) = kept.split_at(outputs.len());
+    let mut message = OneMessage {
+        outputs: Vec::with_capacity(outputs.len()),
+        transcripts: Vec::with_capacity(transcripts.len()),
+        outputs_left: Vec::new(),
+        transcripts_left: Vec::new(),
+    };
+    for (blob, kept) in outputs.into_iter().zip(kept_outputs) {
+        if *kept {
+            message.outputs.push(blob);
+        } else {
+            message.outputs.push(over_budget_note(
+                &blob.path,
+                blob.bytes.len() as u64,
+                budget,
+            ));
+            message.outputs_left.push(blob.path);
+        }
+    }
+    for (blob, kept) in transcripts.into_iter().zip(kept_transcripts) {
+        if *kept {
+            message.transcripts.push(blob);
+        } else {
+            message.transcripts_left.push(blob.path);
+        }
+    }
+    message
+}
+
+/// Which of `blobs` fit in `budget` encoded bytes together, the lowest
+/// `ranks` first and the smallest first within a rank, with the note each
+/// one left out costs in its place (`notes`): the notes are reserved first,
+/// and a file kept gives its note's room back.
+fn fits(blobs: &[&FileBlob], ranks: &[u8], notes: &[u64], budget: u64) -> Vec<bool> {
     let mut order: Vec<usize> = (0..blobs.len()).collect();
-    order.sort_by_key(|&i| (deferred(&blobs[i]), encoded_len(&blobs[i])));
+    order.sort_by_key(|&i| (ranks[i], encoded_len(blobs[i])));
     let mut kept = vec![false; blobs.len()];
     let mut spent = 0u64;
+    let mut reserved: u64 = notes.iter().sum();
     for i in order {
-        let blob = &blobs[i];
-        if blob.dir || blob.link.is_some() {
-            kept[i] = true;
-            continue;
-        }
+        let blob = blobs[i];
         let len = encoded_len(blob);
-        if spent + len <= budget {
+        let always = blob.dir || blob.link.is_some();
+        if always || spent + len + reserved - notes[i] <= budget {
             spent += len;
+            reserved -= notes[i];
             kept[i] = true;
         }
     }
-    blobs
-        .into_iter()
-        .zip(kept)
-        .map(|(blob, kept)| {
-            if kept {
-                blob
-            } else {
-                over_budget_note(&blob.path, blob.bytes.len() as u64, budget)
-            }
-        })
-        .collect()
+    kept
 }
 
 /// The note for the file at `path` (`len` bytes) that stayed on the sending
 /// end because the files of its message were over `budget` together.
-pub fn over_budget_note(path: &str, len: u64, budget: u64) -> FileBlob {
+pub(crate) fn over_budget_note(path: &str, len: u64, budget: u64) -> FileBlob {
     note(
         path,
         len,
@@ -219,9 +297,22 @@ mod tests {
         assert!((text.len() as u64) < MAX_SHIPPED_BYTES);
     }
 
+    fn outputs_only(outputs: Vec<FileBlob>) -> OneMessage {
+        one_message(
+            outputs,
+            std::path::Path::new("live"),
+            Vec::new(),
+            SHIPPED_TOTAL_BUDGET_BYTES,
+        )
+    }
+
+    fn size(blobs: &[FileBlob]) -> u64 {
+        blobs.iter().map(encoded_len).sum()
+    }
+
     #[test]
-    fn files_over_the_total_budget_leave_notes_the_deferred_ones_first() {
-        let blobs = vec![
+    fn files_over_the_total_budget_leave_notes_the_live_ones_first() {
+        let message = outputs_only(vec![
             file("out/output.md", 1000),
             file("live/a.mp4", 5 * MIB),
             file("live/b.mp4", 2 * MIB),
@@ -230,10 +321,8 @@ mod tests {
                 dir: true,
                 ..file("live/empty", 0)
             },
-        ];
-        let is_live = |b: &FileBlob| b.path.starts_with("live/");
-        let shipped = within_budget(blobs, SHIPPED_TOTAL_BUDGET_BYTES, is_live);
-        let paths: Vec<&str> = shipped.iter().map(|b| b.path.as_str()).collect();
+        ]);
+        let paths: Vec<&str> = message.outputs.iter().map(|b| b.path.as_str()).collect();
         assert_eq!(
             paths,
             vec![
@@ -245,14 +334,25 @@ mod tests {
             ],
             "the outputs first, then the smallest live file that still fits; order kept"
         );
-        let size: u64 = shipped.iter().map(encoded_len).sum();
-        assert!(size <= SHIPPED_TOTAL_BUDGET_BYTES, "{size} bytes shipped");
-        let text = String::from_utf8(shipped[1].bytes.clone()).unwrap();
+        assert_eq!(message.outputs_left, vec!["live/a.mp4"]);
+        assert!(size(&message.outputs) <= SHIPPED_TOTAL_BUDGET_BYTES);
+        let text = String::from_utf8(message.outputs[1].bytes.clone()).unwrap();
         assert!(text.contains(&(5 * MIB).to_string()), "{text}");
         assert!(
             text.contains(&SHIPPED_TOTAL_BUDGET_BYTES.to_string()),
             "{text}"
         );
+    }
+
+    #[test]
+    fn outputs_out_of_live_cross_before_live_ones_even_larger() {
+        // The largest out of `live/` still goes before a small live file.
+        let message = outputs_only(vec![
+            file("live/s.jpg", MIB),
+            file("Deliverable/big.zip", 8 * MIB),
+            file("Deliverable/report.pdf", 1024),
+        ]);
+        assert_eq!(message.outputs_left, vec!["live/s.jpg"]);
     }
 
     #[test]
@@ -264,22 +364,89 @@ mod tests {
         blobs.push(file("live/review/story/story-journey.mp4", 5_237_851));
         blobs.push(file("live/review/story2/story-journey.mp4", 2_229_528));
         blobs.push(file("live/review/clip.webm", 5_400_000));
-        let before: u64 = blobs.iter().map(encoded_len).sum();
-        assert!(before > crate::domain::contract::wire::MAX_FRAME_BYTES);
-        let shipped = within_budget(blobs, SHIPPED_TOTAL_BUDGET_BYTES, |b| {
-            b.path.starts_with("live/")
-        });
-        let after: u64 = shipped.iter().map(encoded_len).sum();
-        assert!(after <= SHIPPED_TOTAL_BUDGET_BYTES, "{after} bytes");
-        assert_eq!(shipped.len(), 21, "every file is there, shipped or noted");
-        assert_eq!(shipped[0].path, "Deliverable/output.md");
+        assert!(size(&blobs) > crate::domain::contract::wire::MAX_FRAME_BYTES);
+        let message = outputs_only(blobs);
+        assert!(size(&message.outputs) <= SHIPPED_TOTAL_BUDGET_BYTES);
+        assert_eq!(
+            message.outputs.len(),
+            21,
+            "every file is there, shipped or noted"
+        );
+        assert_eq!(message.outputs[0].path, "Deliverable/output.md");
+        assert!(!message.outputs_left.is_empty());
+    }
+
+    #[test]
+    fn a_fin_de_noeud_fits_its_transcripts_and_outputs_together() {
+        // 12 MiB of outputs alone would fit; with 4 MiB of transcripts, the
+        // whole message would not.
+        let outputs = vec![
+            file("w/iter-1/out/output.md", 1000),
+            file("w/iter-1/out/data.bin", 4 * MIB),
+            file("w/iter-1/live/a.mp4", 4 * MIB),
+            file("w/iter-1/live/b.mp4", 3 * MIB),
+        ];
+        let transcripts = vec![
+            file("sid.jsonl", 3 * MIB),
+            file("sid/subagents/a.jsonl", MIB),
+            file("sid/subagents/b.jsonl", 7 * MIB),
+        ];
+        let message = one_message(
+            outputs,
+            std::path::Path::new("w/iter-1/live"),
+            transcripts,
+            SHIPPED_TOTAL_BUDGET_BYTES,
+        );
+        assert!(
+            size(&message.outputs) + size(&message.transcripts) <= SHIPPED_TOTAL_BUDGET_BYTES,
+            "the whole message within the budget"
+        );
+        let shipped: Vec<&str> = message
+            .transcripts
+            .iter()
+            .map(|b| b.path.as_str())
+            .collect();
+        assert_eq!(
+            shipped,
+            vec!["sid.jsonl", "sid/subagents/a.jsonl"],
+            "the outputs out of live/, then the main transcript, then the smallest subagent's"
+        );
+        assert_eq!(message.transcripts_left, vec!["sid/subagents/b.jsonl"]);
+        assert_eq!(
+            message.outputs_left,
+            vec!["w/iter-1/live/a.mp4", "w/iter-1/live/b.mp4"],
+            "live/ last, after every transcript"
+        );
+        assert_eq!(message.outputs.len(), 4, "the left ones are noted");
+    }
+
+    #[test]
+    fn the_notes_of_thousands_of_files_left_count_in_the_budget() {
+        let mut blobs = vec![file("out/output.md", 1000)];
+        blobs.extend((0..20_000).map(|i| file(&format!("live/frames/f{i:05}.png"), 1024)));
+        let message = outputs_only(blobs);
+        assert!(!message.outputs_left.is_empty());
+        assert!(
+            size(&message.outputs) <= SHIPPED_TOTAL_BUDGET_BYTES,
+            "{} bytes, notes included",
+            size(&message.outputs)
+        );
+        assert_eq!(message.outputs.len(), 20_001);
     }
 
     #[test]
     fn nothing_is_noted_when_everything_fits() {
-        let blobs = vec![file("a", 10), file("b", MIB)];
-        let shipped = within_budget(blobs.clone(), SHIPPED_TOTAL_BUDGET_BYTES, |_| false);
-        assert_eq!(shipped, blobs);
+        let blobs = vec![file("a", 10), file("live/b", MIB)];
+        let transcripts = vec![file("sid.jsonl", MIB)];
+        let message = one_message(
+            blobs.clone(),
+            std::path::Path::new("live"),
+            transcripts.clone(),
+            SHIPPED_TOTAL_BUDGET_BYTES,
+        );
+        assert_eq!(message.outputs, blobs);
+        assert_eq!(message.transcripts, transcripts);
+        assert!(message.outputs_left.is_empty() && message.transcripts_left.is_empty());
     }
 
     #[test]

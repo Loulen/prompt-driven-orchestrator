@@ -17,14 +17,19 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 ## Unreleased
 
 - A provided Runner no longer loses its link for good when a node completes with many large files.
-  A completion carries the node's whole iteration, `live/` included, in one message; past 16 MiB
-  the daemon's end broke the link, and the completion, kept until applied, was sent again at each
-  opening: the Runner linked and broke about twice a second, the node stayed `running` and its
-  terminal said "runs on another Runner" (Ippon, 2026-12-11: 18 MB of videos in `live/`, ~22 MB
-  sent at each opening). The files of a completion and of a Fin de nœud now fit in 12 MiB
-  together: past that, the files of `live/` stay on the Runner first, then the largest, each with
-  its `.not-shipped.md` note, like a file over 8 MiB. And the Runner sends no frame past what the
-  link carries: it logs it as an error instead of breaking the link of every Run it holds.
+  A completion carries the node's whole iteration, `live/` included, in one message, and so does
+  the Fin de nœud, with the session's transcripts; past 16 MiB the daemon's end broke the link,
+  and the completion, kept until applied, was sent again at each opening: the Runner linked and
+  broke about twice a second, every Run on it lost its link, the node stayed `running` and its
+  terminal said "runs on another Runner". The files of each message now fit in 12 MiB together.
+  They cross in this order: the outputs out of `live/`, the main transcript, the subagents'
+  transcripts, then the files of `live/` (the live relay already brought them). An output left
+  on the Runner leaves its `.not-shipped.md` note, like a file over 8 MiB, unless the daemon
+  already holds the file (from the live relay or the completion): it keeps it, with no note
+  beside it. A transcript left is logged by the Runner. The Runner sends no frame past what the link carries, and logs it as an
+  error instead of breaking the link of every Run it holds: a reply too large reaches the daemon
+  as an error saying so, and an agent's call too large (`pdo complete`, `pdo page mount`,
+  `pdo ext` with large files) is answered `413 too_large` instead of "the link is down".
 
 ## 2.131.0
 

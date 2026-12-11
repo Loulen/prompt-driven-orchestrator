@@ -44,8 +44,9 @@ pub(super) async fn deliver_node(
             if pushes {
                 push_after_delivery(&run, &deliver)?;
             }
-            Ok((
-                outputs_of(&run.workspace_root, &deliver),
+            Ok(shipped_of(
+                &run.workspace_root,
+                &deliver,
                 transcripts_of(&side2.home, &deliver),
             ))
         })
@@ -79,16 +80,21 @@ fn push_after_delivery(run: &ClonedRun, deliver: &WireDeliver) -> anyhow::Result
     Ok(())
 }
 
-/// The node iteration's artifacts, relative to the Run's workspace root; one
-/// too large to ship leaves a note in its place.
-fn outputs_of(workspace_root: &Path, deliver: &WireDeliver) -> Vec<FileBlob> {
+/// The node iteration's artifacts, relative to the Run's workspace root, and
+/// its `transcripts`, within what one message carries together: an artifact
+/// left on the Runner leaves a note in its place.
+fn shipped_of(
+    workspace_root: &Path,
+    deliver: &WireDeliver,
+    transcripts: Vec<FileBlob>,
+) -> (Vec<FileBlob>, Vec<FileBlob>) {
     let dir = deliver
         .run_worktree
         .join(".pdo")
         .join("artifacts")
         .join(&deliver.key.node_id)
         .join(format!("iter-{}", deliver.key.iter));
-    files::collect_noting_unshipped(workspace_root, &dir)
+    files::shipped_in_one_message(workspace_root, &dir, transcripts)
 }
 
 /// The Tentative's transcript (and its subagents' for `claude`),

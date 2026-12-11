@@ -246,6 +246,11 @@ mod provided_runner_preparation;
 #[path = "provided_runner_seed.rs"]
 mod provided_runner_seed;
 
+// A completion and a Fin de nœud past a frame of the link ship what fits and
+// note the rest: the link holds for every Run of the Runner (CORE-545).
+#[path = "provided_runner_frame_budget.rs"]
+mod provided_runner_frame_budget;
+
 // A test of a provided Runner leaves no process nor tmux socket behind, one
 // that panics too.
 #[path = "provided_runner_leftovers.rs"]

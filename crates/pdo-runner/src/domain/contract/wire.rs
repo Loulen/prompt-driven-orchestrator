@@ -13,8 +13,8 @@ use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, S
 use serde::{Deserialize, Serialize};
 
 pub use super::codec::{
-    b64, check_frame, from_frame, mark_daemon_url, to_frame, to_frame_in, FrameTooLarge,
-    DAEMON_URL, MAX_FRAME_BYTES,
+    b64, check_frame, check_message, from_frame, mark_daemon_url, to_frame, to_frame_in,
+    FrameTooLarge, DAEMON_URL, MAX_FRAME_BYTES,
 };
 pub use super::workspace::{
     ConversationQuery, PrepareRun, RunPrepared, WireDeliver, WireEnsured, WireSubWorktreeState,

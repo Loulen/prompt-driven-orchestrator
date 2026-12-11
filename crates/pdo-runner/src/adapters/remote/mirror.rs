@@ -118,9 +118,10 @@ impl RemoteRunner {
     ) -> anyhow::Result<()> {
         let run_id = &request.key.run_id;
         let placement = self.placement(run_id)?;
-        files::write_confined(&placement.daemon_root, &artifacts_of(run_id), &ended.files)
+        let shipped = files::held_instead_of_notes(&placement.daemon_root, &ended.files);
+        files::write_confined(&placement.daemon_root, &artifacts_of(run_id), &shipped)
             .context("write the node's outputs into the mirror")?;
-        self.prune_outputs(&placement.daemon_root, &request.key, &ended.files);
+        self.prune_outputs(&placement.daemon_root, &request.key, &shipped);
         {
             // The whole transcript replaces what the deltas wrote: it is the
             // reference, and no delta of the Tentative is taken after it.

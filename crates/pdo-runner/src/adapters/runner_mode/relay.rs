@@ -5,9 +5,10 @@
 //!
 //! A completion (`POST /runs/{run}/nodes/{node}/done`) is more than a call:
 //! it travels as a reliable `CompletionRequested`, with the node's outputs
-//! (one too large to ship replaced by its `.not-shipped.md` note, ADR-0114
-//! §29), kept in the Runner's outbox until the daemon applied it. One asked while
-//! the link is down is applied once it is back; the agent, after
+//! (one too large to ship, or past what one message carries with the
+//! others, replaced by its `.not-shipped.md` note, ADR-0114 §29), kept in
+//! the Runner's outbox until the daemon applied it. One asked while the
+//! link is down is applied once it is back; the agent, after
 //! [`RunnerModeOptions::completion_wait`](super::RunnerModeOptions), is told
 //! so (`202`).
 
@@ -21,6 +22,7 @@ use tracing::{info, warn};
 
 use super::{sent, RunnerSide};
 use crate::adapters::files;
+use crate::domain::contract::wire::check_message;
 use crate::domain::contract::{AgentCall, AgentReply, FromRunner, RunnerEvent};
 
 /// The largest body an agent's call may carry through the relay.
@@ -69,16 +71,7 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
     let body = match joined {
         sent::Joined::Unchanged => body,
         sent::Joined::Body(joined) => joined,
-        sent::Joined::TooLarge(message) => {
-            let body = serde_json::json!({ "error": "too_large", "message": message });
-            let mut response = Response::new(Body::from(body.to_string()));
-            *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
-            response.headers_mut().insert(
-                axum::http::header::CONTENT_TYPE,
-                HeaderValue::from_static("application/json"),
-            );
-            return response;
-        }
+        sent::Joined::TooLarge(message) => return too_large(&message),
     };
     let id = side.next_call.fetch_add(1, Ordering::Relaxed);
     let call = AgentCall {
@@ -147,13 +140,25 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
                                 .join("artifacts")
                                 .join(node_id)
                                 .join(format!("iter-{}", key.iter));
-                            files::collect_noting_unshipped(&run.workspace_root, &dir)
+                            files::shipped_in_one_message(&run.workspace_root, &dir, Vec::new()).0
                         })
                         .unwrap_or_default();
-                    info!(
-                        "{key}: completion asked, relayed with {} file(s)",
-                        outputs.len()
-                    );
+                    let shipped = outputs.len();
+                    let event = RunnerEvent::CompletionRequested {
+                        key: key.clone(),
+                        call: Some(call),
+                        files: outputs,
+                    };
+                    // Kept until applied, sent again at each opening: one
+                    // past what the link carries never leaves (its call's
+                    // body; its files are within their budget).
+                    if let Err(refused) = check_message(&event) {
+                        drop(gate);
+                        forget_call(&side, id);
+                        warn!("{key}: completion not relayed: {refused}");
+                        return too_large(&refused.to_string());
+                    }
+                    info!("{key}: completion asked, relayed with {shipped} file(s)");
                     // The session may end once its agent asked to complete
                     // (a script exits): that end is no death.
                     untracked = side
@@ -161,31 +166,22 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
                         .into_iter()
                         .map(|session| (session, key.clone()))
                         .collect();
-                    side.embedded.emit(RunnerEvent::CompletionRequested {
-                        key,
-                        call: Some(call),
-                        files: outputs,
-                    });
+                    side.embedded.emit(event);
                     drop(gate);
                     side.options.completion_wait
                 }
                 None => {
                     // A node this Runner never launched: an ordinary call.
-                    side.send(&FromRunner::AgentCall(call));
+                    if let Some(refused) = send_call(&side, call) {
+                        return refused;
+                    }
                     CALL_WAIT
                 }
             }
         }
         None => {
-            if !side.send(&FromRunner::AgentCall(call)) {
-                side.calls
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(&id);
-                return plain(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "the Runner's link to the daemon is down",
-                );
+            if let Some(refused) = send_call(&side, call) {
+                return refused;
             }
             CALL_WAIT
         }
@@ -203,10 +199,7 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
             response(reply)
         }
         _ => {
-            side.calls
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&id);
+            forget_call(&side, id);
             if completion.is_some() {
                 json(
                     StatusCode::ACCEPTED,
@@ -279,6 +272,46 @@ fn response(reply: AgentReply) -> Response<Body> {
             response.headers_mut().append(name, value);
         }
     }
+    response
+}
+
+/// Send `call` to the daemon; `Some` answer the agent reads at once when it
+/// did not leave: too large for the link (`413`), or the link down (`503`).
+fn send_call(side: &RunnerSide, call: AgentCall) -> Option<Response<Body>> {
+    let id = call.id;
+    let message = FromRunner::AgentCall(call);
+    if let Err(refused) = check_message(&message) {
+        forget_call(side, id);
+        return Some(too_large(&refused.to_string()));
+    }
+    if !side.send(&message) {
+        forget_call(side, id);
+        return Some(plain(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the Runner's link to the daemon is down",
+        ));
+    }
+    None
+}
+
+/// The call `id` no longer waits for the daemon's reply.
+fn forget_call(side: &RunnerSide, id: u64) {
+    side.calls
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id);
+}
+
+/// The answer to a call whose message, or the files it names, the link does
+/// not carry: what the agent reads, with the CLI's exit code for it.
+fn too_large(message: &str) -> Response<Body> {
+    let body = serde_json::json!({ "error": "too_large", "message": message });
+    let mut response = Response::new(Body::from(body.to_string()));
+    *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
+    response.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
     response
 }
 

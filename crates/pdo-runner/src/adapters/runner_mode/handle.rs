@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use tracing::info;
+use tracing::{info, warn};
 
 use super::{ClonedRun, RunnerSide};
 use crate::application::sandboxes::Sandboxes;
 use crate::application::sessions::Sessions;
 use crate::application::workspaces::Workspaces;
 use crate::application::Runner;
-use crate::domain::contract::wire::{WireEnsured, WireSubWorktreeState};
+use crate::domain::contract::wire::{check_message, WireEnsured, WireSubWorktreeState};
 use crate::domain::contract::{
     FromRunner, PrepareRun, Reply, RunPrepared, RunnerRequest, SessionOp, ToRunner,
 };
@@ -47,6 +47,7 @@ pub(super) fn dispatch(side: &Arc<RunnerSide>, message: ToRunner) {
                             .unwrap_or_else(|e| Reply::err(format!("the request panicked: {e}")))
                     }
                 };
+                let reply = within_a_frame(id, reply);
                 side.send(&FromRunner::Reply { id, reply });
             });
         }
@@ -349,5 +350,39 @@ fn session_op(side: &RunnerSide, session: &str, op: SessionOp) -> Reply {
                     .reap_node_session(&run_dir, &run_id, &node_id, iter, false),
             )
         }
+    }
+}
+
+/// `reply` to request `id`, or, past what the link carries (where it would
+/// be refused), the error that says so: the daemon reads why instead of
+/// waiting for an answer that never comes.
+fn within_a_frame(id: u64, reply: Reply) -> Reply {
+    match check_message(&reply) {
+        Ok(()) => reply,
+        Err(refused) => {
+            warn!("the reply to request {id} not sent: {refused}");
+            Reply::err(refused)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::contract::wire::MAX_FRAME_BYTES;
+
+    #[test]
+    fn a_reply_past_a_frame_becomes_the_error_that_says_so() {
+        let huge = Reply::ok("x".repeat(MAX_FRAME_BYTES as usize));
+        let Reply::Err { message } = within_a_frame(7, huge) else {
+            panic!("a reply past a frame is not sent");
+        };
+        assert!(message.contains("not sent"), "{message}");
+
+        let small = Reply::ok("done");
+        assert_eq!(
+            serde_json::to_value(within_a_frame(8, small.clone())).unwrap(),
+            serde_json::to_value(small).unwrap()
+        );
     }
 }

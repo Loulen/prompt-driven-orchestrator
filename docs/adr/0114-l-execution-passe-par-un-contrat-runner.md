@@ -373,15 +373,34 @@ au moins autant (`FrameLink::send`). Trois règles le tiennent :
   réponse à un appel de l'agent trop grosse devient une réponse 502 qui le dit, pour que l'appel
   se termine.
 
+**Amendement (CORE-545) : le sens Runner -> daemon est borné à son tour.** Une demande de fin
+(`pdo complete`) de 18 Mo de vidéos dans `live/` cassait le lien du Runner, puis le recassait à
+chaque ouverture : l'événement, fiable, est renvoyé tant qu'il n'est pas appliqué. Trois règles :
+
+- les fichiers d'un message qui ne se découpe pas (la demande de fin, la Fin de nœud) tiennent
+  **ensemble** dans 12 Mio encodés (`SHIPPED_TOTAL_BUDGET_BYTES`), 4 Mio restant au message
+  autour. Ils passent dans cet ordre, les plus petits d'abord dans chaque rang : les sorties hors
+  de `live/` (ce que lisent les nœuds suivants) et les notes déjà là, la transcription principale,
+  celles des sous-agents, puis les fichiers de `live/` (le relais live les a déjà apportés, §25).
+  Une sortie laissée sur le Runner y laisse sa note `.not-shipped.md`, qui dit la limite du
+  message, et les notes comptent dans le budget ; une transcription laissée est journalisée par
+  le Runner. Le daemon n'écrit pas la note d'un fichier qu'il a déjà (apporté par le relais
+  live ou par la demande de fin, dont le budget n'a pas les transcriptions) : il garde le
+  fichier, tel qu'il l'a reçu ;
+- le Runner mesure toute trame avant de l'envoyer (`CurrentLink::send`) : au-delà de la limite,
+  rien ne part, l'erreur est journalisée, le lien reste ouvert ;
+- une réponse du Runner trop grosse devient l'erreur qui le dit, pour que la requête du daemon se
+  termine ; un appel de l'agent trop gros (sa demande de fin, ou les fichiers qu'une commande
+  joint, jusqu'à 50 Mo, §26) n'est pas relayé : l'agent lit `413 too_large`.
+
 Le protocole ne change pas : plusieurs `Seed` pour un même Run étaient déjà légaux, le Runner
 applique chacun indépendamment. Pas de nouvelle version ni de nouvelle révision ; un Runner plus
 ancien reste compatible.
 
 ### Risques restants (hors périmètre)
 
-- Le sens Runner -> daemon n'est pas borné : la Fin de nœud emporte toutes les sorties et
-  transcripts d'une itération dans un seul événement, et une commande peut joindre jusqu'à 50 Mo
-  (§26), alors que le daemon lit lui aussi des trames de 16 Mio au plus. La limite de 8 Mio borne
-  chaque fichier, pas leur somme.
+- ~~Le sens Runner -> daemon n'est pas borné~~ : borné depuis CORE-545 (amendement ci-dessus).
+  Une commande peut toujours joindre jusqu'à 50 Mo (§26) : au-delà d'une trame, elle est refusée
+  (`413`) au lieu d'être découpée.
 - Le transport de la Distribution (`WebSocketConfig` explicite, refuser une trame sans couper le
   lien entier) relève de son dépôt.

@@ -14,6 +14,18 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- A provided Runner no longer loses its link for good when a node completes with many large files.
+  A completion carries the node's whole iteration, `live/` included, in one message; past 16 MiB
+  the daemon's end broke the link, and the completion, kept until applied, was sent again at each
+  opening: the Runner linked and broke about twice a second, the node stayed `running` and its
+  terminal said "runs on another Runner" (Ippon, 2026-12-11: 18 MB of videos in `live/`, ~22 MB
+  sent at each opening). The files of a completion and of a Fin de nœud now fit in 12 MiB
+  together: past that, the files of `live/` stay on the Runner first, then the largest, each with
+  its `.not-shipped.md` note, like a file over 8 MiB. And the Runner sends no frame past what the
+  link carries: it logs it as an error instead of breaking the link of every Run it holds.
+
 ## 2.131.0
 
 - The setup Run's agent (`pdo-starter-pipelines` skill, version 2) now stops at three points and

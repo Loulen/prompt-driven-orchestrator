@@ -33,12 +33,83 @@ pub const NOT_SHIPPED_SUFFIX: &str = ".not-shipped.md";
 /// [`MAX_SHIPPED_BYTES`]: the receiver sees that it exists, where, and why
 /// it is missing, instead of nothing.
 pub fn not_shipped_note(path: &str, len: u64) -> FileBlob {
+    note(
+        path,
+        len,
+        &format!(
+            "is over the {MAX_SHIPPED_BYTES}-byte limit (8 MiB) of what crosses the runner link \
+             (ADR-0114 §29)"
+        ),
+    )
+}
+
+/// How many encoded bytes the files of one message carry at most when they
+/// cannot be split over several (a completion, a Fin de nœud): the rest
+/// stays on the Runner, a note in its place. Past
+/// [`MAX_FRAME_BYTES`](super::contract::wire::MAX_FRAME_BYTES), the frame
+/// would break the whole link of the Runner, and a completion, a reliable
+/// event sent again at each opening, would break it again and again. A file
+/// that may be shipped ([`MAX_SHIPPED_BYTES`], 8 MiB, ~10.7 MiB in base64)
+/// still fits alone, and 4 MiB stay for the message around the files.
+pub const SHIPPED_TOTAL_BUDGET_BYTES: u64 = 12 * 1024 * 1024;
+
+/// `blobs` within `budget` encoded bytes: the files that do not fit leave a
+/// note in their place ([`over_budget_note`]). The ones `deferred` names go
+/// after the others, and within each group the smallest first, so that the
+/// most files cross; folders and links always do (they weigh their path).
+pub fn within_budget(
+    blobs: Vec<FileBlob>,
+    budget: u64,
+    deferred: impl Fn(&FileBlob) -> bool,
+) -> Vec<FileBlob> {
+    let mut order: Vec<usize> = (0..blobs.len()).collect();
+    order.sort_by_key(|&i| (deferred(&blobs[i]), encoded_len(&blobs[i])));
+    let mut kept = vec![false; blobs.len()];
+    let mut spent = 0u64;
+    for i in order {
+        let blob = &blobs[i];
+        if blob.dir || blob.link.is_some() {
+            kept[i] = true;
+            continue;
+        }
+        let len = encoded_len(blob);
+        if spent + len <= budget {
+            spent += len;
+            kept[i] = true;
+        }
+    }
+    blobs
+        .into_iter()
+        .zip(kept)
+        .map(|(blob, kept)| {
+            if kept {
+                blob
+            } else {
+                over_budget_note(&blob.path, blob.bytes.len() as u64, budget)
+            }
+        })
+        .collect()
+}
+
+/// The note for the file at `path` (`len` bytes) that stayed on the sending
+/// end because the files of its message were over `budget` together.
+pub fn over_budget_note(path: &str, len: u64, budget: u64) -> FileBlob {
+    note(
+        path,
+        len,
+        &format!(
+            "did not fit in the {budget} encoded bytes the files of one message carry across the \
+             runner link, with the other files of its iteration (ADR-0114 §29)"
+        ),
+    )
+}
+
+fn note(path: &str, len: u64, why: &str) -> FileBlob {
     let name = path.rsplit('/').next().unwrap_or(path);
     let text = format!(
         "# `{name}` stayed on the Runner\n\n\
-         This file ({len} bytes) is over the {MAX_SHIPPED_BYTES}-byte limit (8 MiB) of what \
-         crosses the runner link (ADR-0114 §29): it was not shipped. It is still on the \
-         Runner's disk, at `{path}` in the Run's workspace.\n"
+         This file ({len} bytes) {why}: it was not shipped. It is still on the Runner's disk, at \
+         `{path}` in the Run's workspace.\n"
     );
     FileBlob {
         path: format!("{path}{NOT_SHIPPED_SUFFIX}"),
@@ -146,6 +217,69 @@ mod tests {
         assert!(text.contains("12000000 bytes"), "{text}");
         assert!(text.contains(&MAX_SHIPPED_BYTES.to_string()), "{text}");
         assert!((text.len() as u64) < MAX_SHIPPED_BYTES);
+    }
+
+    #[test]
+    fn files_over_the_total_budget_leave_notes_the_deferred_ones_first() {
+        let blobs = vec![
+            file("out/output.md", 1000),
+            file("live/a.mp4", 5 * MIB),
+            file("live/b.mp4", 2 * MIB),
+            file("out/capture.png", 3 * MIB),
+            FileBlob {
+                dir: true,
+                ..file("live/empty", 0)
+            },
+        ];
+        let is_live = |b: &FileBlob| b.path.starts_with("live/");
+        let shipped = within_budget(blobs, SHIPPED_TOTAL_BUDGET_BYTES, is_live);
+        let paths: Vec<&str> = shipped.iter().map(|b| b.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            vec![
+                "out/output.md",
+                "live/a.mp4.not-shipped.md",
+                "live/b.mp4",
+                "out/capture.png",
+                "live/empty",
+            ],
+            "the outputs first, then the smallest live file that still fits; order kept"
+        );
+        let size: u64 = shipped.iter().map(encoded_len).sum();
+        assert!(size <= SHIPPED_TOTAL_BUDGET_BYTES, "{size} bytes shipped");
+        let text = String::from_utf8(shipped[1].bytes.clone()).unwrap();
+        assert!(text.contains(&(5 * MIB).to_string()), "{text}");
+        assert!(
+            text.contains(&SHIPPED_TOTAL_BUDGET_BYTES.to_string()),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn eighteen_mib_of_captures_fit_in_one_frame_once_budgeted() {
+        // The orchestrator of 2026-12-11 (Ippon): 99 files, 18 MB of videos and
+        // captures in `live/`, a completion of ~22 MB in base64.
+        let mut blobs = vec![file("Deliverable/output.md", 3000)];
+        blobs.extend((0..17).map(|i| file(&format!("live/review/s{i:02}.jpg"), 300 * 1024)));
+        blobs.push(file("live/review/story/story-journey.mp4", 5_237_851));
+        blobs.push(file("live/review/story2/story-journey.mp4", 2_229_528));
+        blobs.push(file("live/review/clip.webm", 5_400_000));
+        let before: u64 = blobs.iter().map(encoded_len).sum();
+        assert!(before > crate::domain::contract::wire::MAX_FRAME_BYTES);
+        let shipped = within_budget(blobs, SHIPPED_TOTAL_BUDGET_BYTES, |b| {
+            b.path.starts_with("live/")
+        });
+        let after: u64 = shipped.iter().map(encoded_len).sum();
+        assert!(after <= SHIPPED_TOTAL_BUDGET_BYTES, "{after} bytes");
+        assert_eq!(shipped.len(), 21, "every file is there, shipped or noted");
+        assert_eq!(shipped[0].path, "Deliverable/output.md");
+    }
+
+    #[test]
+    fn nothing_is_noted_when_everything_fits() {
+        let blobs = vec![file("a", 10), file("b", MIB)];
+        let shipped = within_budget(blobs.clone(), SHIPPED_TOTAL_BUDGET_BYTES, |_| false);
+        assert_eq!(shipped, blobs);
     }
 
     #[test]

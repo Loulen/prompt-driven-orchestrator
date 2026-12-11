@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use pdo_extension_api::{FrameLink, FrameSink, RunnerFrame};
 use tokio::sync::mpsc::UnboundedSender;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use super::RunnerSide;
 use crate::application::transport::EventSink;
 use crate::application::Runner;
-use crate::domain::contract::wire::to_frame;
+use crate::domain::contract::wire::{check_frame, to_frame};
 use crate::domain::contract::{FromRunner, Reply, Sequenced, OLDEST_PROTOCOL};
 
 /// The inbound frames, handed to the main loop.
@@ -79,6 +79,13 @@ impl FrameLink for CurrentLink {
     fn send(&self, mut frame: RunnerFrame) -> Result<(), pdo_extension_api::LinkDown> {
         let link = self.link.lock().unwrap_or_else(|e| e.into_inner()).clone();
         frame.protocol = self.protocol();
+        // A frame past what the link carries would break it, for every Run of
+        // this Runner; a reliable event, sent again at each opening, would
+        // break it again and again. Refused here, said loud.
+        if let Err(too_large) = check_frame(&frame) {
+            error!("not sent to the daemon: {too_large}");
+            return Err(pdo_extension_api::LinkDown(too_large.to_string()));
+        }
         match link {
             Some(link) => link.send(frame),
             None => Err(pdo_extension_api::LinkDown(
@@ -154,5 +161,50 @@ pub(super) fn welcome(side: &RunnerSide, hello: &crate::domain::contract::Hello)
             })
         }
         Err(mismatch) => Reply::err(mismatch),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use pdo_extension_api::LinkDown;
+
+    use super::*;
+    use crate::domain::contract::wire::MAX_FRAME_BYTES;
+
+    #[derive(Default)]
+    struct Counting(AtomicUsize);
+
+    impl FrameLink for Counting {
+        fn send(&self, _frame: RunnerFrame) -> Result<(), LinkDown> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    fn frame_of(len: usize) -> RunnerFrame {
+        RunnerFrame {
+            protocol: OLDEST_PROTOCOL,
+            body: serde_json::Value::String("x".repeat(len)),
+        }
+    }
+
+    #[test]
+    fn a_frame_past_what_the_link_carries_is_refused_and_the_link_kept() {
+        let wire = Arc::new(Counting::default());
+        let current = CurrentLink::default();
+        current.set(Some(wire.clone() as Arc<dyn FrameLink>));
+
+        let refused = current.send(frame_of(MAX_FRAME_BYTES as usize + 1));
+        assert!(refused.is_err_and(|e| e.0.contains("not sent")));
+        assert_eq!(wire.0.load(Ordering::SeqCst), 0, "nothing reached the link");
+
+        current.send(frame_of(1024)).unwrap();
+        assert_eq!(
+            wire.0.load(Ordering::SeqCst),
+            1,
+            "the link still carries the others"
+        );
     }
 }

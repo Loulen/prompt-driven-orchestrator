@@ -17,7 +17,9 @@ pub use git::{
 
 use crate::domain::contract::FileBlob;
 
-use crate::domain::seed_batches::{not_shipped_note, MAX_SHIPPED_BYTES};
+use crate::domain::seed_batches::{
+    not_shipped_note, within_budget, MAX_SHIPPED_BYTES, SHIPPED_TOTAL_BUDGET_BYTES,
+};
 
 /// Every file under `dir` (recursively), as blobs whose path is relative to
 /// `root`. A symbolic link travels as one, `overwrite` says whether the
@@ -30,12 +32,36 @@ pub fn collect(root: &Path, dir: &Path, overwrite_when: &dyn Fn(&Path) -> bool) 
 }
 
 /// Like [`collect`], but a file too large to ship leaves a note in its
-/// place ([`not_shipped_note`]): what a Fin de nœud ships the daemon, so the
-/// user sees an output that stayed on the Runner (ADR-0114 §29).
+/// place ([`not_shipped_note`]): what a completion and a Fin de nœud ship
+/// the daemon in one message, so the user sees an output that stayed on the
+/// Runner (ADR-0114 §29). Together within [`SHIPPED_TOTAL_BUDGET_BYTES`]:
+/// past it, the files of `live/` are the first left out (the daemon already
+/// holds them from the live relay), then the largest.
 pub fn collect_noting_unshipped(root: &Path, dir: &Path) -> Vec<FileBlob> {
     let mut blobs = Vec::new();
     collect_into(root, dir, dir, &|_| true, true, &mut blobs);
-    blobs
+    let live = dir.join("live");
+    let live = live.strip_prefix(root).unwrap_or(&live).to_path_buf();
+    let total: u64 = blobs.iter().map(|b| b.bytes.len() as u64).sum();
+    let shipped = within_budget(blobs, SHIPPED_TOTAL_BUDGET_BYTES, |blob| {
+        Path::new(&blob.path).starts_with(&live)
+    });
+    let noted = shipped
+        .iter()
+        .filter(|b| {
+            b.path
+                .ends_with(crate::domain::seed_batches::NOT_SHIPPED_SUFFIX)
+        })
+        .count();
+    if noted > 0 {
+        warn!(
+            "{}: {total} bytes of files are over the {SHIPPED_TOTAL_BUDGET_BYTES} bytes one \
+             message carries across the runner link: {noted} file(s) stay on the Runner, a note \
+             in their place",
+            dir.display()
+        );
+    }
+    shipped
 }
 
 fn collect_into(
@@ -344,6 +370,42 @@ mod tests {
         assert_eq!(
             paths,
             vec!["out/output.md", "out/walkthrough.gif.not-shipped.md"]
+        );
+    }
+
+    #[test]
+    fn outputs_over_the_total_budget_leave_notes_live_ones_first() {
+        let from = tempfile::tempdir().unwrap();
+        let dir = from.path().join("ws/.pdo/artifacts/n/iter-1");
+        std::fs::create_dir_all(dir.join("Deliverable")).unwrap();
+        std::fs::create_dir_all(dir.join("live/review")).unwrap();
+        std::fs::write(dir.join("Deliverable/output.md"), "done").unwrap();
+        // Under the per-file limit each, over the total together.
+        for (name, mib) in [("a.mp4", 6), ("b.mp4", 7)] {
+            std::fs::write(
+                dir.join("live/review").join(name),
+                vec![1u8; mib * 1024 * 1024],
+            )
+            .unwrap();
+        }
+        let shipped = collect_noting_unshipped(from.path(), &dir);
+        let size: u64 = shipped
+            .iter()
+            .map(crate::domain::seed_batches::encoded_len)
+            .sum();
+        assert!(size <= SHIPPED_TOTAL_BUDGET_BYTES, "{size} bytes shipped");
+        let mut paths: Vec<&str> = shipped.iter().map(|b| b.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![
+                "ws/.pdo/artifacts/n/iter-1/Deliverable",
+                "ws/.pdo/artifacts/n/iter-1/Deliverable/output.md",
+                "ws/.pdo/artifacts/n/iter-1/live",
+                "ws/.pdo/artifacts/n/iter-1/live/review",
+                "ws/.pdo/artifacts/n/iter-1/live/review/a.mp4",
+                "ws/.pdo/artifacts/n/iter-1/live/review/b.mp4.not-shipped.md",
+            ]
         );
     }
 

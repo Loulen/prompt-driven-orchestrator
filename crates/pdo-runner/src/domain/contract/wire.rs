@@ -13,23 +13,13 @@ use pdo_workspace::domain::provisioning::{ProvisioningPlan, ProvisioningRules, S
 use serde::{Deserialize, Serialize};
 
 pub use super::codec::{
-    b64, check_frame, from_frame, to_frame, to_frame_in, FrameTooLarge, MAX_FRAME_BYTES,
+    b64, check_frame, from_frame, mark_daemon_url, to_frame, to_frame_in, FrameTooLarge,
+    DAEMON_URL, MAX_FRAME_BYTES,
 };
 pub use super::workspace::{
     ConversationQuery, PrepareRun, RunPrepared, WireDeliver, WireEnsured, WireSubWorktreeState,
 };
 use super::{AttemptKey, EventSeq, Hello, NodeCommand, ResumeCommand, Sequenced};
-
-/// What a Commande de nœud says in place of the daemon's URL: the Runner
-/// writes its own relay of the daemon's API there.
-pub const DAEMON_URL: &str = "@@PDO_RUNNER_DAEMON_URL@@";
-
-/// `text` with the daemon's own URL (`http://localhost:<port>`,
-/// `http://127.0.0.1:<port>`) written as [`DAEMON_URL`].
-pub fn mark_daemon_url(text: &str, daemon_port: u16) -> String {
-    text.replace(&format!("http://localhost:{daemon_port}"), DAEMON_URL)
-        .replace(&format!("http://127.0.0.1:{daemon_port}"), DAEMON_URL)
-}
 
 /// A request's number on its link, from 1: its reply carries it back.
 pub type RequestId = u64;
@@ -261,6 +251,9 @@ pub enum RunnerRequest {
     Release { key: AttemptKey },
     /// Forget a Run (archived, forgotten) and remove its workspace.
     ForgetRun { run_id: String },
+    /// The Runs the daemon entrusts to this Runner, each live or ended: it
+    /// tidies every other one (ADR-0136). Answered at once. Revision 6.
+    EntrustedRuns { runs: Vec<super::EntrustedRun> },
     /// Remove the *Caches de build* of a Run's cloned workspace; answered
     /// with its [`PurgeReport`](crate::domain::build_cache::PurgeReport), in
     /// the Runner's paths. Protocol 3: never sent on a link that settled on 2.

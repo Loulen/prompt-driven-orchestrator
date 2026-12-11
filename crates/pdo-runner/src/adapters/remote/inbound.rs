@@ -84,8 +84,10 @@ impl RemoteRunner {
         }
         match &event.event {
             RunnerEvent::Heartbeat => self.state().probes.beat(Instant::now()),
-            RunnerEvent::SessionsProbe { sessions } => {
-                self.state().probes.report(sessions.clone(), Instant::now());
+            RunnerEvent::SessionsProbe { sessions, host } => {
+                self.state()
+                    .probes
+                    .report(sessions.clone(), host.clone(), Instant::now());
             }
             RunnerEvent::LiveArtifacts {
                 key,
@@ -114,19 +116,26 @@ impl RemoteRunner {
     }
 
     /// Hand the sessions the Runner declared to the decision side; nothing
-    /// when it declared none (a Runner of an earlier revision).
-    pub(super) fn hand_declared(&self, sessions: Vec<crate::domain::contract::DeclaredSession>) {
-        if sessions.is_empty() {
+    /// when it declared none, unless `always` (revision 6: the decision side
+    /// tells it then the Runs it entrusts, ADR-0136).
+    pub(super) fn hand_declared(
+        &self,
+        sessions: Vec<crate::domain::contract::DeclaredSession>,
+        always: bool,
+    ) {
+        if sessions.is_empty() && !always {
             return;
         }
         let Some(me) = self.me.upgrade() else {
             return;
         };
-        info!(
-            "runner `{}` declares {} live session(s)",
-            self.name,
-            sessions.len()
-        );
+        if !sessions.is_empty() {
+            info!(
+                "runner `{}` declares {} live session(s)",
+                self.name,
+                sessions.len()
+            );
+        }
         let _ = self.wiring.declared.send(Declaration {
             runner: self.id.clone(),
             sessions,

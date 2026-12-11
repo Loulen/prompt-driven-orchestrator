@@ -107,6 +107,14 @@ impl Tmux for RoutedTmux {
         self.local.list_pdo_sessions()
     }
 
+    fn pane_pids(&self, name: &str) -> Vec<u32> {
+        self.local.pane_pids(name)
+    }
+
+    fn server_pid(&self) -> Option<u32> {
+        self.local.server_pid()
+    }
+
     fn is_attached(&self, name: &str) -> bool {
         self.of(name).is_attached(name)
     }

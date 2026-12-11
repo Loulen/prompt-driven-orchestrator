@@ -255,20 +255,45 @@ async fn asked_by_its_provider_a_node_that_ends_its_turn_in_time_is_set_aside_no
     assert!(f.control.runners.running(RUNNER));
 }
 
+/// A tmux on `socket`, under `tmux_tmpdir` (the Runners' `$TMUX_TMPDIR`),
+/// or the user's own with `None`.
+fn tmux(tmux_tmpdir: Option<&Path>, socket: &str) -> Command {
+    let mut tmux = Command::new("tmux");
+    if let Some(dir) = tmux_tmpdir {
+        std::fs::create_dir_all(dir).unwrap();
+        tmux.env("TMUX_TMPDIR", dir);
+    }
+    tmux.env_remove("TMUX").args(["-L", socket]);
+    tmux
+}
+
+/// The tmux servers a test started, stopped when it ends, failed or not.
+struct KillServers(Vec<(Option<PathBuf>, String)>);
+
+impl Drop for KillServers {
+    fn drop(&mut self) {
+        for (tmux_tmpdir, socket) in &self.0 {
+            let _ = tmux(tmux_tmpdir.as_deref(), socket)
+                .arg("kill-server")
+                .status();
+        }
+    }
+}
+
 /// The tmux sessions of `socket`.
-fn sessions_of(socket: &str) -> String {
-    let out = Command::new("tmux")
-        .args(["-L", socket, "list-sessions", "-F", "#{session_name}"])
+fn sessions_of(tmux_tmpdir: Option<&Path>, socket: &str) -> String {
+    let out = tmux(tmux_tmpdir, socket)
+        .args(["list-sessions", "-F", "#{session_name}"])
         .output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
 /// A session a previous `pdo runner` left on `root`, on its own socket.
-fn orphan_on(root: &Path, socket: &str) {
+fn orphan_on(root: &Path, tmux_tmpdir: Option<&Path>, socket: &str) {
     std::fs::create_dir_all(root.join("run-old")).unwrap();
-    let started = Command::new("tmux")
-        .args(["-L", socket, "new-session", "-d", "-s", "orphan", "-c"])
+    let started = tmux(tmux_tmpdir, socket)
+        .args(["new-session", "-d", "-s", "orphan", "-c"])
         .arg(root.join("run-old"))
         .arg("sleep 600")
         .status()
@@ -280,17 +305,26 @@ fn orphan_on(root: &Path, socket: &str) {
 async fn a_runner_that_starts_stops_the_sessions_a_previous_process_left_and_declares_them() {
     let f = fixture(3_000).await;
     let root = f.daemon.repo_root().join("runner-root").join(RUNNER);
+    let tmux_tmpdir = f.control.runners.tmux_tmpdir().unwrap();
+    let runners = Some(tmux_tmpdir.as_path());
     let socket = format!("pdo-orphan-{}", std::process::id());
-    orphan_on(&root, &socket);
-    assert!(sessions_of(&socket).contains("orphan"));
+    orphan_on(&root, runners, &socket);
+    assert!(sessions_of(runners, &socket).contains("orphan"));
+    // The user's own tmux servers (a live Runner's, a daemon's) are not the
+    // test Runners': a session there, even under the root, is left alone.
+    let users = format!("pdo-users-{}", std::process::id());
+    orphan_on(&root, None, &users);
+    // Stopped even when an assertion fails first.
+    let _servers = KillServers(vec![
+        (Some(tmux_tmpdir.clone()), socket.clone()),
+        (None, users.clone()),
+    ]);
 
     let run_id = create_run(&f.daemon).await;
     wait_node(&f.daemon, &run_id, "w", "running").await;
     assert_eq!(f.control.runners.declared_inherited(RUNNER), Some(1));
-    assert!(!sessions_of(&socket).contains("orphan"), "stopped");
-    let _ = Command::new("tmux")
-        .args(["-L", &socket, "kill-server"])
-        .status();
+    assert!(!sessions_of(runners, &socket).contains("orphan"), "stopped");
+    assert!(sessions_of(None, &users).contains("orphan"), "left alone");
 
     // B, on a fresh root, declares it found none.
     f.control.runners.kill(RUNNER);

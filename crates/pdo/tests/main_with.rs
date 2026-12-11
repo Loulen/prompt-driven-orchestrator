@@ -237,6 +237,7 @@ fn output_within(mut cmd: Command, limit: Duration) -> (Option<i32>, String, Str
             let _ = child.wait();
             break None;
         }
+        // blocking: a sync #[test] waiting for its child process
         std::thread::sleep(Duration::from_millis(50));
     };
     let (out, err) = (out.join().unwrap(), err.join().unwrap());

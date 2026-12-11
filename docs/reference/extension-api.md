@@ -546,6 +546,14 @@ core's mechanisms (amendment #34):
   it from a route or a task; from `run_cli`, drive it with `tokio::runtime::Handle::block_on`. By
   default and with the `NeutralHost`, `DEFAULT_PUBLIC_URL` (`http://localhost:5272`). The core's
   test extension answers it at `GET /ext/test/public-url` and `pdo ext test public-url`.
+- `session_cap()` (unversioned yet): the instance's effective session cap, the bound on the live
+  sessions of the daemon's machine that its admission applies: the stored setting (`session_cap`,
+  Settings or `pdo settings set`), else `PDO_SESSION_CAP`, else the core's default. Read again at
+  each call: a changed setting is answered at the next one, without a restart, so do not keep it.
+  Read-only: the settings API (`PUT /settings`) writes it. The daemon reads it on its own runtime:
+  await it from a route, a task, or a runtime of the extension's own (a thread that polls it).
+  `None` by default, with the `NeutralHost`, and from a daemon that has not wired its settings yet.
+  The core's test extension answers it at `GET /ext/test/session-cap`.
 - `runs(actor, RunPeriod)`, `run_events(actor, run_id)`, `run_steering(actor, run_id)` (0.45):
   the history of the Runs, derived at each read from the event log and the transcripts, for an
   extension that builds a historical view without accumulating `on_event`
@@ -1410,6 +1418,17 @@ What a Run on a provided Runner does differently:
   loss of its own gets its outputs back as last relayed, and is told so. The completion still
   carries the whole iteration and prunes from the mirror's outputs what it no longer holds. A Runner
   never sends the event to a daemon below revision 4.
+- **What it leaves running stops (ADR-0136).** At each opening of its link and whenever one of
+  its Runs ends or is archived, a Runner of protocol revision 6 is told the Runs it is still
+  entrusted, each live or ended (`EntrustedRuns`), and does the *Ménage de fin de Run* of every
+  other one, from its workspaces on disk (what a previous process of it left included): of a Run
+  ended, its node sessions and every process whose working directory is in its workspace, its
+  Pipeline Manager, its Run shell and what they launched aside, the workspace kept for a reopen;
+  of a Run archived or no longer assigned to it, everything, then its workspace. `SIGTERM`, then
+  `SIGKILL` ten seconds later; its log names what stopped, by Run. A Runner of an earlier revision
+  is never told, and keeps what it kept. The embedded Runner follows the same rule on the daemon's
+  machine. A `pdo runner` that stops ends every session on its socket and every process left in
+  its workspaces before it exits.
 - **The files a command names travel with it.** `pdo page mount` sends the page's folder and `pdo
   ext <id>` the files its arguments name (50 MB per command at most): the daemon mounts its own
   copy of the page, and runs the extension's command line in a copy of the caller's working
@@ -1432,6 +1451,19 @@ What a Run on a provided Runner does differently:
   root and the footprint of each clone (measured every `--disk-measure-ms`, 5 minutes by
   default, and after a purge): `GET /disk/health` and `pdo disk` show it per Runner, and its
   level counts in the global one.
+- **A session takes the time it needs to start.** From the node's `node_started` until the
+  Runner answers its launch (or the launch fails or times out), the session is *en lancement*:
+  the liveness sweep counts it alive, however slow the Runner is to create it. A node stopped or
+  restarted meanwhile leaves nothing behind: the Runner handles the gestures on one session
+  (launch, resume, kill, stop, reap) one at a time, in the order they arrive, and the daemon
+  stops a session whose launch answers once its Tentative is no longer current. A session whose
+  Run is forgotten while it launches is stopped as soon as it exists.
+- **A session's death says its machine.** A Runner of protocol revision 6 sends the memory
+  available, the free swap and the state of its tmux server with its heartbeat and with the death
+  of a session (`session_ended`, `sessions_probe`, field `host`): the node's `session_died` cause
+  says them (« … (memory available 812 MiB, swap free 0 MiB, tmux server alive) ») and its
+  `node_interrupted` payload keeps them under `diagnostics`. A Runner of an earlier revision sends
+  none: they are left out, never replaced by the daemon's.
 - **`RUSTC_WRAPPER` follows the Runner.** A node's session exports `RUSTC_WRAPPER=sccache` when
   sccache is on the `PATH` of the Runner that launches it, whatever the daemon's.
 

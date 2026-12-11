@@ -99,6 +99,19 @@ pub trait Tmux: Send + Sync {
     /// Every `pdo-*` session on the socket.
     fn list_pdo_sessions(&self) -> HashSet<String>;
 
+    /// The pids of the processes the session's panes run (ADR-0136: the
+    /// trees a Ménage de fin de Run spares). Empty for a session gone, or
+    /// an adapter that cannot tell.
+    fn pane_pids(&self, _name: &str) -> Vec<u32> {
+        Vec::new()
+    }
+
+    /// The pid of the socket's server, `None` when none runs or the adapter
+    /// cannot tell: a Ménage de fin de Run never stops it.
+    fn server_pid(&self) -> Option<u32> {
+        None
+    }
+
     /// Whether at least one client is attached to the session (#594).
     fn is_attached(&self, name: &str) -> bool;
 

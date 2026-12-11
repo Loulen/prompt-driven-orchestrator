@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import { useToasts, type ToastKind } from "./toast";
+import { useToasts, type Toast, type ToastKind } from "./toast";
 
 const ICON: Record<ToastKind, LucideIcon> = {
   info: Info,
@@ -15,6 +15,13 @@ const STATUS: Record<ToastKind, string> = {
   warning: "await",
   error: "failed",
 };
+
+/** The tooltip of a toast: its whole text, its title first. */
+function tooltip(t: Toast): string | undefined {
+  const text = t.detail ?? (typeof t.message === "string" ? t.message : undefined);
+  if (text === undefined) return t.title;
+  return t.title ? `${t.title}: ${text}` : text;
+}
 
 /** Where the toasts show, bottom right, newest last; mounted once, over every
  *  surface. The live region stays mounted, so the first toast is announced. */
@@ -38,7 +45,7 @@ export default function Toaster() {
             onPointerLeave={() => release(t.id)}
           >
             <Icon className="d-toast__icon" size={14} strokeWidth={1.5} aria-hidden />
-            <span className="d-toast__text" title={typeof t.message === "string" ? (t.title ? `${t.title}: ${t.message}` : t.message) : t.title}>
+            <span className="d-toast__text" title={tooltip(t)}>
               {t.title && <>{t.title}: </>}
               {t.message}
             </span>

@@ -362,6 +362,11 @@ pub trait Host: Send + Sync {
         crate::call::no_relay()
     }
 
+    /// The instance's effective session cap ([`crate::SessionCapRead`]); `None` by default.
+    fn session_cap(&self) -> crate::SessionCapRead {
+        Box::pin(std::future::ready(None))
+    }
+
     /// One of this extension's Runners is lost (API 0.41): every live node of its Runs is
     /// interrupted (`runner_lost`); a relaunch asks for a new Affectation. Nothing by default.
     fn runner_lost(&self, _runner: &crate::RunnerId, _detail: &str) {}
@@ -460,6 +465,25 @@ mod tests {
         }
         assert_eq!(Older.public_url().await, "http://localhost:5272");
         assert_eq!(NeutralHost.public_url().await, DEFAULT_PUBLIC_URL);
+    }
+
+    /// The read of the session cap is additive: a host written before it
+    /// knows no cap, as the [`NeutralHost`] does.
+    #[tokio::test]
+    async fn a_host_that_knows_no_session_cap_answers_none() {
+        struct Older;
+        impl Host for Older {
+            fn authorize(&self, _actor: &Actor, _operation: &crate::Operation) -> Authorization {
+                Authorization::Allow
+            }
+            fn publish(&self, _event: ExtensionEvent) {}
+            fn applied(&self, _applied: OperationApplied) {}
+            fn on_create(&self, _actor: &Actor, _entity: &EntityRef) -> Attributes {
+                Attributes::new()
+            }
+        }
+        assert_eq!(Older.session_cap().await, None);
+        assert_eq!(NeutralHost.session_cap().await, None);
     }
 
     #[tokio::test]

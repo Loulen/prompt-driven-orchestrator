@@ -310,7 +310,8 @@ pub async fn force_spawn_node(
     let _admission_guard = state.admission_lock.lock().await;
     let cap = crate::adapters::env::configured_cap_with(stored_session_cap(state).await);
     let live = count_global_live_sessions(state).await;
-    if !admission::can_admit(live, cap) {
+    // CORE-527: the cap bounds the daemon's machine only.
+    if admission::runs_on_daemon_machine(&run_state) && !admission::can_admit(live, cap) {
         return (
             StatusCode::CONFLICT,
             Json(serde_json::json!({
@@ -324,6 +325,12 @@ pub async fn force_spawn_node(
 
     let result = node_primitives::start_node(&params);
 
+    // CORE-506: en lancement from its reservation on.
+    if let Some(spawn) = &result.spawn {
+        state
+            .runner()
+            .expect_launch(spawn.key(), &spawn.session_name);
+    }
     for ev in &result.events {
         if let Err(e) = append_event(state, ev).await {
             error!("failed to append event: {e}");
@@ -340,9 +347,18 @@ pub async fn force_spawn_node(
             // `NodeLaunched` reply is applied as it arrives: acknowledged.
             Ok(launched) => {
                 state.runner_link().settled(&launched);
-                state
-                    .sessions()
-                    .started_named(&spawn.session_name, run_state.created_by.clone());
+                // CORE-506: answered once its node moved on, it is stopped.
+                let stopped = crate::application::node::late_launch::stop_if_moved_on(
+                    state,
+                    spawn.key(),
+                    &spawn.session_name,
+                )
+                .await;
+                if !stopped {
+                    state
+                        .sessions()
+                        .started_named(&spawn.session_name, run_state.created_by.clone());
+                }
             }
             Err(e) => error!("failed to spawn tmux session: {e}"),
         }

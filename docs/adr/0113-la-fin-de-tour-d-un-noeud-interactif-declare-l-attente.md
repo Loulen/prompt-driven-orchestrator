@@ -36,6 +36,15 @@ affichait « Awaiting you » pendant 8 minutes de travail de l'agent, et rien ne
    Un lancement non reconnu ne compte pas (on retombe sur une fausse attente, levée à la reprise) ;
    une fin non reconnue laisse le travail ouvert (seul `pdo wait-user` déclare alors l'attente). Ainsi
    une dérive de format ne fait jamais compléter un nœud au travail.
+5. **Sur un Runner fourni** (CORE-532), le daemon lit le travail en arrière-plan dans le Miroir des
+   transcripts, que le Relais de transcript remplit par intervalles. Le Runner envoie donc tout ce
+   que le transcript a gagné **avant** de relayer l'appel de fin de tour d'un agent (son attente,
+   son auto-complétion), et le daemon applique un delta avant les appels qui le suivent. Une
+   attente `turn_ended` déclarée malgré tout sur un transcript en retard (Runner plus ancien) se
+   lève au balayage dès que le Miroir montre, écrit après elle, un travail en arrière-plan ouvert.
+   La **Mise de côté** d'un Run (ADR-0133) refuse un nœud en attente dont le travail en
+   arrière-plan est ouvert, comme un nœud au travail (`node_working`) : arrêter sa session tuerait
+   ce travail ; le Drain à son échéance le coupe et le dit.
 
 ## Considered Options
 
@@ -60,3 +69,9 @@ affichait « Awaiting you » pendant 8 minutes de travail de l'agent, et rien ne
 - Un harnais sans hook de fin de tour reçoit l'attente du balayage, après sa fenêtre de calme.
 - La fin de tour qui suit une complétion refusée (garde non libérée) déclare elle aussi l'attente :
   c'est voulu, l'agent attend le mot de l'utilisateur.
+- Un nœud en attente dont le travail en arrière-plan n'a pas de fin prévisible (serveur de dev)
+  empêche la Mise de côté de son Run, même quand l'agent a déclaré son attente (`pdo wait-user`) :
+  le Run garde sa place sur le Runner jusqu'à la fin du travail ou la coupe d'un Drain. C'est voulu,
+  arrêter la session tuerait ce travail (§5).
+- Avec un Runner plus ancien (sans envoi du transcript avant la fin de tour), une Mise de côté
+  demandée dans l'intervalle du Relais peut ne pas voir encore un travail lancé juste avant.

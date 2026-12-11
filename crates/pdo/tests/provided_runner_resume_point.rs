@@ -104,7 +104,7 @@ pub(crate) async fn until(what: &str, limit: Duration, done: impl Fn() -> bool) 
 }
 
 /// Where `claude` keeps the conversations of `clone` under the Runners' `$HOME`.
-fn project_dir(f: &Fixture, clone: &Path) -> PathBuf {
+pub(crate) fn project_dir(f: &Fixture, clone: &Path) -> PathBuf {
     f.daemon
         .repo_root()
         .join("runner-home/.claude/projects")
@@ -114,7 +114,11 @@ fn project_dir(f: &Fixture, clone: &Path) -> PathBuf {
 /// `w` at work on [`RUNNER`] then waiting, its Point de reprise pushed;
 /// with a conversation that holds a code word when `conversation`, relayed
 /// to the daemon's mirror. Its clone there.
-async fn waiting_with_its_resume_point(f: &Fixture, run_id: &str, conversation: bool) -> PathBuf {
+pub(crate) async fn waiting_with_its_resume_point(
+    f: &Fixture,
+    run_id: &str,
+    conversation: bool,
+) -> PathBuf {
     wait_node(&f.daemon, run_id, "w", "running").await;
     let clone = runner_worktree(&f.daemon, run_id).await;
     if conversation {
@@ -295,7 +299,7 @@ async fn a_node_whose_conversation_the_daemon_does_not_hold_restarts_from_its_po
     assert!(
         body["reason"]
             .as_str()
-            .is_some_and(|r| r.starts_with("the conversation stayed on the Runner that was lost")),
+            .is_some_and(|r| r.starts_with("conversation absent from the daemon")),
         "{body}"
     );
     assert_eq!(

@@ -113,6 +113,15 @@ impl Runs {
 
         let iter = iter.unwrap_or(1);
 
+        // CORE-527: a node `waiting` for a session slot holds no session, so
+        // no agent fails it either — the session a throttled Restart replaced
+        // included. Nothing is recorded; a person still stops or marks it.
+        if let Some(refusal) =
+            crate::application::complete_node::waiting_refusal(state, &run_id, &node_id, iter).await
+        {
+            return crate::adapters::http::verdicts::refusal_response(&refusal);
+        }
+
         // Resolve `auto_fail` BEFORE the terminal append, so the tail knows whether this
         // deliberate `pdo fail` terminalises the run or parks it `AwaitingUser`. The
         // `NodeFailed` itself is unconditional — the agent's iteration genuinely failed.

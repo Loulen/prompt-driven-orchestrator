@@ -248,6 +248,13 @@ pub const PARK_REGION_BUDGET_EXHAUSTED: &str = "region_budget_exhausted";
 /// whose branch was not taken: what makes a [`NodeState::pruned`] node.
 pub const AUTO_SKIP_UNREACHABLE_SOURCE: &str = "auto_skip_unreachable";
 
+/// The `source` of the completion `mark_node_done` appends: a person or the
+/// Pipeline Manager completes a node in its agent's place.
+pub const MARK_NODE_DONE_SOURCE: &str = "mark_node_done";
+
+/// The `source` of the operator's local skip (`skip_node`).
+pub const SKIP_NODE_SOURCE: &str = "skip_node";
+
 /// The two Run-branch tips one delivery moved between (#654 / ADR-0060).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]

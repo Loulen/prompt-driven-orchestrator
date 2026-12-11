@@ -24,7 +24,7 @@
 
 use std::sync::Arc;
 
-use pdo_runner::domain::contract::{RunnerEvent, Sequenced};
+use pdo_runner::domain::contract::{HostDiagnostics, RunnerEvent, Sequenced};
 use pdo_runner::domain::guarantees::Admission;
 use pdo_runner::AttemptKey;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -56,8 +56,8 @@ pub async fn rule_on(runs: &Runs, event: &Sequenced) {
     if let RunnerEvent::CompletionRequested { key, .. } = &event.event {
         return rule_on_completion(runs, event, key).await;
     }
-    if let RunnerEvent::SessionEnded { key, reason } = &event.event {
-        return rule_on_session_end(runs, event, key, reason).await;
+    if let RunnerEvent::SessionEnded { key, reason, host } = &event.event {
+        return rule_on_session_end(runs, event, key, reason, host.as_ref()).await;
     }
     let log = match event.event.key() {
         Some(key) => load_events(runs, &key.run_id).await.unwrap_or_default(),
@@ -91,7 +91,13 @@ pub async fn rule_on(runs: &Runs, event: &Sequenced) {
 /// interrupted with its cause, once per Tentative. A death told while the
 /// Tentative's completion is applied is left for later: once the completion
 /// settled the node, its copy changes nothing.
-async fn rule_on_session_end(runs: &Runs, event: &Sequenced, key: &AttemptKey, reason: &str) {
+async fn rule_on_session_end(
+    runs: &Runs,
+    event: &Sequenced,
+    key: &AttemptKey,
+    reason: &str,
+    host: Option<&HostDiagnostics>,
+) {
     let completing = runs
         .completions_in_flight
         .lock()
@@ -105,7 +111,7 @@ async fn rule_on_session_end(runs: &Runs, event: &Sequenced, key: &AttemptKey, r
     }
     let link = runs.runner_link();
     match link.rule(event, || false) {
-        Admission::Fresh => match end_dead_session(runs, key, reason).await {
+        Admission::Fresh => match end_dead_session(runs, key, reason, host).await {
             DeathApplied::Applied | DeathApplied::Moot => link.settled(event),
             // Neither recorded nor acknowledged: the Runner tells it again.
             DeathApplied::Failed => {

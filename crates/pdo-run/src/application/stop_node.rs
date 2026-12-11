@@ -83,8 +83,23 @@ impl Runs {
 
         let iter = ns.iter;
 
+        // The stop is recorded before its session is touched (CORE-526): on a
+        // provided Runner the kill waits for a launch in progress, and the
+        // liveness sweep must not read the session dead meanwhile.
+        let result = node_primitives::stop_node(&node_primitives::StopNodeParams {
+            run_id: &run_id,
+            node_id: &node_id,
+            iter,
+        });
+        for ev in &result.events {
+            if let Err(e) = append_event(state, ev).await {
+                error!("failed to append event: {e}");
+            }
+        }
+
         // Snapshot the pane BEFORE the session is killed, so the stopped node's
-        // post-mortem pane survives. `stop_node` kills the session too, idempotently.
+        // post-mortem pane survives; the reap kills it. No second kill: it would
+        // stop every Tentative of the session's name, a same-lap Retry's too.
         let run_dir = crate::application::paths::run_dir(state, &run_state);
         reap_node_session(
             state,
@@ -94,21 +109,6 @@ impl Runs {
             iter,
             !run_state.sandbox.is_off(),
         );
-
-        let params = node_primitives::StopNodeParams {
-            run_id: &run_id,
-            node_id: &node_id,
-            iter,
-            sessions: state.runner(),
-        };
-
-        let result = node_primitives::stop_node(&params);
-
-        for ev in &result.events {
-            if let Err(e) = append_event(state, ev).await {
-                error!("failed to append event: {e}");
-            }
-        }
 
         // Stopping a running node freed its session slot.
         retry_waiting_nodes(state).await;

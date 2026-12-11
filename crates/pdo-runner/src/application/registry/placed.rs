@@ -42,3 +42,12 @@ impl Placed {
         }
     }
 }
+
+/// How `provider` names `id` to people; its id when it panics or names it
+/// with nothing.
+pub fn runner_name(provider: &dyn pdo_extension_api::RunnerProvider, id: &RunnerId) -> String {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provider.runner_name(id))) {
+        Ok(name) if !name.trim().is_empty() => name,
+        _ => id.to_string(),
+    }
+}

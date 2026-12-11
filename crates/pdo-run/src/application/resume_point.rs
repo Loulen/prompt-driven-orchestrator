@@ -178,11 +178,17 @@ fn last_provided_runner(events: &[Event]) -> Option<RunnerId> {
         .map(RunnerId::new)
 }
 
-/// The Run just moved to the provided Runner it is on: its worktree there
-/// takes the newest Point de reprise of the nodes that work in it (not
-/// isolated), when one carries the last commit delivered. The commit
-/// restored; `None` when none applies, or on the embedded Runner.
-pub(crate) async fn restore_run_worktree(state: &Runs, run_state: &RunState) -> Option<String> {
+/// The Run just moved to the Runner it is on: its worktree there takes the
+/// newest Point de reprise of the nodes that work in it (not isolated), when
+/// one carries the last commit delivered. On the embedded Runner, fetched
+/// with the Run's credentials on `last`, the provided Runner it left
+/// (CORE-528). The commit restored; `None` when none applies, or on the
+/// embedded Runner without `last`.
+pub(crate) async fn restore_run_worktree(
+    state: &Runs,
+    run_state: &RunState,
+    last: Option<&RunnerId>,
+) -> Option<String> {
     let run_id = run_state.run_id.clone();
     let refs: Vec<String> = run_state
         .nodes
@@ -192,8 +198,9 @@ pub(crate) async fn restore_run_worktree(state: &Runs, run_state: &RunState) -> 
     let working_dir = run_worktree(state, run_state);
     let runners = state.runners().clone();
     let run = run_id.clone();
+    let last = last.cloned();
     let restored = tokio::task::spawn_blocking(move || {
-        runners.restore_resume_point(&run, &working_dir, &refs)
+        runners.restore_resume_point(&run, &working_dir, &refs, last.as_ref())
     })
     .await;
     match restored {
@@ -209,17 +216,18 @@ pub(crate) async fn restore_run_worktree(state: &Runs, run_state: &RunState) -> 
     }
 }
 
-/// An isolated node relaunched on the provided Runner its Run moved to:
-/// its sub-worktree made there again (provisioned when new), then its Point
-/// de reprise restored in it. The commit restored; `None` for a node that is
+/// An isolated node relaunched on the Runner its Run moved to: its
+/// sub-worktree made there again (provisioned when new), then its Point de
+/// reprise restored in it (on the embedded Runner, through `last`, the
+/// provided Runner it left). The commit restored; `None` for a node that is
 /// not isolated, or when none applies. `Err` when the sub-worktree cannot be
 /// made.
 pub(crate) async fn restore_isolated_node(
     state: &Runs,
     events: &[Event],
     run_state: &RunState,
-    node_id: &str,
-    iter: i64,
+    (node_id, iter): (&str, i64),
+    last: Option<&RunnerId>,
 ) -> Result<Option<String>, String> {
     if !node_run_isolation(events, run_state, node_id, iter) {
         return Ok(None);
@@ -235,6 +243,7 @@ pub(crate) async fn restore_isolated_node(
     let refs = vec![resume_point_ref(&run_id, node_id, Some(iter))];
     let runners = state.runners().clone();
     let (run, node) = (run_id.clone(), node_id.to_string());
+    let last = last.cloned();
     tokio::task::spawn_blocking(move || -> Result<Option<String>, String> {
         let made = (|| -> anyhow::Result<()> {
             let ensured = runners.ensure_sub_worktree(
@@ -253,7 +262,7 @@ pub(crate) async fn restore_isolated_node(
         // Its Point de reprise out of reach: it starts from its last commit
         // delivered, like a node of the Run's worktree.
         Ok(runners
-            .restore_resume_point(&run, &dir, &refs)
+            .restore_resume_point(&run, &dir, &refs, last.as_ref())
             .unwrap_or_else(|e| {
                 warn!("run {run}: {node}'s Point de reprise not restored: {e:#}");
                 None

@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
-.PHONY: help dev build fast scoped gate test e2e release-bump bench-gates run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
+.PHONY: help dev build fast scoped gate stress test e2e release-bump bench-gates run-costs bench-transcript-search check lint fmt clean types types-check support-table demo-daemon demo-daemon-stop demo-daemon-resync example-extension readme-media readme-media-publish readme-media-export readme-media-import install update service-install service-status service-restart service-logs
 
 PORT := 6172
 VITE_PORT := 5174
@@ -51,6 +51,7 @@ help:
 	@echo "  make fast    The fast gate (< 1 min, even on a cold target/): cargo fmt --check + the structural checks of crates/tidy"
 	@echo "  make scoped [BASE=<ref>] [DRY_RUN=1]  The scoped gate: make fast, then only the checks the diff since the merge-base touches (plan printed first)"
 	@echo "  make gate    The full gate, once per ticket: every CI step but the E2E, without fail-fast, + vitest + script tests; lists every failure"
+	@echo "  make stress FILTER='<filterset>' [RUNS=3] [LOAD=<n>] [THREADS=<n>]  Run the tests FILTER selects RUNS times on a loaded CPU; how many runs each failed in"
 	@echo "  make test    cargo nextest (every failure, no fail-fast) + doctests + vitest + the scripts' node tests"
 	@echo "  make e2e [E2E_PORT=5273]  The frontend's Playwright suite on a real daemon (installs Chromium if missing)"
 	@echo "  make release-bump [LEVEL=…] [API_LEVEL=…] [DRY_RUN=1]  At integration -> main: bump the versions, release ## Unreleased, number the draft ADRs"
@@ -125,6 +126,12 @@ scoped: $(if $(filter 1,$(DRY_RUN)),,fast)
 # before it; the failures are listed at the end. Once per ticket, after the FP.
 gate:
 	@$(NO_PDO_ENV) node scripts/gates/gate.mjs
+
+# The tests FILTER selects (nextest's -E), RUNS times, each run beside LOAD busy
+# loops on the CPU: a test that passes alone and fails under load shows before
+# a gate. Prints how many runs each test failed or leaked in. scripts/stress/.
+stress:
+	@FILTER='$(FILTER)' RUNS=$(RUNS) LOAD=$(LOAD) THREADS=$(THREADS) $(NO_PDO_ENV) node scripts/stress/stress.mjs
 
 # nextest : un process par test (isolation retrouvée depuis que les 50 binaires de
 # tests sont fusionnés en un seul, cf. crates/pdo/tests/it.rs) et un pool

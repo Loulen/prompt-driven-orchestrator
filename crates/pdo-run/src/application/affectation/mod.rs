@@ -183,15 +183,38 @@ impl Runs {
         if !self.runners().has_provider() {
             return Ok(());
         }
+        self.restore_assignments().await?;
+        // ADR-0136: from now on a provided Runner is told the Runs it is
+        // entrusted, each live or ended. Not when the Runs could not be
+        // listed: a list missing some would remove their workspaces.
+        self.runners().assignments_loaded();
+        Ok(())
+    }
+
+    async fn restore_assignments(&self) -> anyhow::Result<()> {
         for run_id in self.store.run_ids().await? {
-            let Ok(events) = load_events(self, &run_id).await else {
-                continue;
-            };
-            let Some(state) = projection::project(&events) else {
+            // A journal that cannot be read: its Run is said live to every
+            // Runner, never tidied on a read error (ADR-0136).
+            let Some(state) = load_events(self, &run_id)
+                .await
+                .ok()
+                .and_then(|events| projection::project(&events))
+            else {
+                self.runners().mark_unread(&run_id);
                 continue;
             };
             if state.status == crate::domain::state::RunStatus::Archived {
                 continue;
+            }
+            // Set aside (ADR-0133): its workspace stays on the Runner it left.
+            if let Some(left) = state
+                .affectation
+                .set_aside
+                .as_ref()
+                .and_then(|a| a.runner.as_ref())
+            {
+                self.runners()
+                    .set_aside_from(&run_id, &RunnerId::new(left.clone()));
             }
             let (Some(runner), Some(workspace)) = (
                 &state.affectation.runner,
@@ -206,6 +229,9 @@ impl Runs {
                 &repo,
                 Path::new(workspace),
             );
+            if state.status.is_terminal() {
+                self.runners().mark_ended(&run_id);
+            }
             info!("run {run_id}: on Runner `{runner}` (cloned under {workspace})");
         }
         Ok(())
@@ -219,7 +245,7 @@ impl Runs {
         if self.runners().runner_of(run_id).is_none() {
             return;
         }
-        if let Err(reason) = self.relaunch_elsewhere(run_id, None).await {
+        if let Err(reason) = self.relaunch_elsewhere(run_id).await {
             warn!("run {run_id}: its Runner was lost and it could not move: {reason}");
         }
     }

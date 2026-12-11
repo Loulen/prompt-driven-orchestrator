@@ -91,6 +91,27 @@ impl Runs {
     }
 }
 
+/// The named refusal of a completion asked for a node `waiting` for a
+/// session slot (CORE-527), read on a fresh projection of the Run; `None` when
+/// the node does not wait.
+pub(crate) async fn waiting_refusal(
+    state: &Runs,
+    run_id: &str,
+    node_id: &str,
+    iter: i64,
+) -> Option<completion_refusal::CompletionRefusal> {
+    let run = projection::project(&load_events(state, run_id).await.ok()?)?;
+    crate::domain::transition_guard::node_waiting(&run, node_id, iter).then(|| {
+        completion_refusal::CompletionRefusal::NodeWaiting {
+            message: crate::domain::transition_guard::RejectReason::NodeWaiting {
+                node_id: node_id.to_string(),
+                iter,
+            }
+            .to_string(),
+        }
+    })
+}
+
 /// The shared node-completion body, for the agent's completion and the
 /// liveness sweep's turn-end auto-completion alike.
 pub async fn complete_node_iteration(
@@ -292,6 +313,12 @@ pub async fn complete_node_iteration(
 
     if let Err(e) = append_event(state, &event).await {
         release_delivery(state, ended.as_ref());
+        // CORE-527: a throttled Restart that lands between the head and this
+        // append makes the node `waiting`: the append's guard refuses it, and
+        // the refusal keeps its name instead of reading as a breakdown.
+        if let Some(refusal) = waiting_refusal(state, &run_id, &node_id, iter).await {
+            return CompletionAttempt::refused(refusal);
+        }
         return CompletionAttempt::refused(completion_refusal::CompletionRefusal::AppendFailed {
             error: e.to_string(),
         });

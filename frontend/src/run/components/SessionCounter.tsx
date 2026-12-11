@@ -2,7 +2,7 @@ import { Bot } from "lucide-react";
 import { Tooltip } from "../../shared/ui/kit";
 
 interface Props {
-  /** Live NodeRun sessions counted daemon-wide (managers excluded). */
+  /** Live sessions on the daemon's machine (managers and provided Runners excluded). */
   live: number;
   /** Configured global session cap. */
   cap: number;
@@ -21,7 +21,7 @@ export default function SessionCounter({ live, cap }: Props) {
   const nearCap = cap > 0 && live >= cap - 1;
 
   return (
-    <Tooltip label="Sessions" description="Manager sessions excluded" side="top">
+    <Tooltip label="Sessions" description="On the daemon's machine; manager sessions and provided Runners excluded" side="top">
       <span
         data-testid="session-counter"
         data-near-cap={nearCap}

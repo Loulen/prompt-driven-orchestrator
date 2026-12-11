@@ -88,6 +88,11 @@ impl StartNodeSpawn {
     pub fn execute(&self, runner: &dyn Runner) -> Result<Sequenced, LaunchError> {
         runner.launch_node(&self.command)
     }
+
+    /// The Tentative it launches.
+    pub fn key(&self) -> &pdo_runner::AttemptKey {
+        &self.command.key
+    }
 }
 
 pub struct StartNodeResult {

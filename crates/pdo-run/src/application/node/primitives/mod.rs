@@ -32,7 +32,6 @@ pub struct StopNodeParams<'a> {
     pub run_id: &'a str,
     pub node_id: &'a str,
     pub iter: i64,
-    pub sessions: &'a dyn Sessions,
 }
 
 #[allow(dead_code)]
@@ -41,12 +40,13 @@ pub struct StopNodeResult {
     pub events: Vec<event::Event>,
 }
 
+/// The stop of a running node, as its Run's log records it. Its session is
+/// not touched: the caller records the stop first, then stops the session
+/// ([`kill_stopped_session`], or the reap of its pane). On a provided Runner the session's gestures run
+/// one at a time, so its kill waits for a launch in progress; recorded only
+/// after it, the stop let the liveness sweep read the session dead meanwhile
+/// and interrupt the node (CORE-526).
 pub fn stop_node(params: &StopNodeParams<'_>) -> StopNodeResult {
-    let session_name =
-        pdo_session::domain::names::node_session_name(params.run_id, params.node_id, params.iter);
-
-    params.sessions.kill_session(&session_name);
-
     let stopped_event = event::Event {
         id: None,
         run_id: params.run_id.to_string(),
@@ -63,6 +63,14 @@ pub fn stop_node(params: &StopNodeParams<'_>) -> StopNodeResult {
         outcome: PrimitiveOutcome::Executed,
         events: vec![stopped_event],
     }
+}
+
+/// Stop the session of iteration `iter` of `node_id`, once its stop is
+/// recorded ([`stop_node`]). Idempotent: a session already gone stays so.
+pub fn kill_stopped_session(sessions: &dyn Sessions, run_id: &str, node_id: &str, iter: i64) {
+    sessions.kill_session(&pdo_session::domain::names::node_session_name(
+        run_id, node_id, iter,
+    ));
 }
 
 pub struct InvalidateNodesParams<'a> {
@@ -1491,7 +1499,6 @@ mod tests {
             run_id: "run-1",
             node_id: "worker",
             iter: 1,
-            sessions: test_runner(),
         };
 
         let result = stop_node(&params);
@@ -1513,7 +1520,6 @@ mod tests {
             run_id: "run-1",
             node_id: "worker",
             iter: 1,
-            sessions: test_runner(),
         };
 
         let result = stop_node(&params);

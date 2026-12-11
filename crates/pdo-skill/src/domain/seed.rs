@@ -290,13 +290,17 @@ mod tests {
             assert!(md.contains(live), "{live}");
             let name = live.trim_matches('`');
             assert!(
-                STARTER_SETUP_PIPELINE.contains(&format!("name: {name}\n      port_type: markdown")),
+                STARTER_SETUP_PIPELINE
+                    .contains(&format!("name: {name}\n      port_type: markdown")),
                 "the setup node declares the live artifact {name}"
             );
         }
-        assert!(md.contains("every row and every\n   column, goes in the `preview` of the first option"));
+        assert!(md
+            .contains("every row and every\n   column, goes in the `preview` of the first option"));
         assert!(md.contains("never several values in one dialog, never one left out"));
-        assert!(md.contains("The table the user approves is\n   always the one in the approval question itself."));
+        assert!(md.contains(
+            "The table the user approves is\n   always the one in the approval question itself."
+        ));
         // A method blank is set by its rule, never asked as « inferred ».
         assert!(md.contains("never\n« inferred »"));
         assert!(md.contains("`pdo pipeline export <id>`"));

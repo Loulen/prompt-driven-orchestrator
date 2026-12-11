@@ -96,7 +96,7 @@ export function SyncPopover({
 
   return (
     <div
-      className="absolute right-0 top-full z-50 mt-1 w-[300px] rounded-md border border-line-strong bg-surface-2 p-3 shadow-xl"
+      className="p-3"
       data-testid={`${testIdPrefix}-sync-popover`}
       data-sync-state={state.kind}
       data-ff-state={ff.kind}

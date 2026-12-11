@@ -282,7 +282,8 @@ mod tests {
         assert_eq!(md.matches("**Wait for the user.**").count(), 3);
         // A gate's table goes through channels PDO shows itself, never only
         // in the thinking the harness folds into a one-line summary (the FPs
-        // of CORE-542): its live artifact, a reply, and the question's preview.
+        // of CORE-542): its live artifact and the question's preview, which
+        // has no typed answer, so a value of one's own is asked without one.
         assert!(md.contains(
             "**Show a gate's table in a file and in its question, never only in your thinking.**"
         ));
@@ -296,7 +297,12 @@ mod tests {
             );
         }
         assert!(md.contains("goes in the `preview` of the first option"));
-        assert!(md.contains("apply to a gate's table."));
+        assert!(md.contains("do not count on a reply to carry it."));
+        assert!(md.contains("**A question with a preview takes no typed answer.**"));
+        assert!(md.contains("« Another value » the last"));
+        assert!(md.contains("then its new value in a question with no"));
+        // The prerequisites never copy the code host CLI's accounts and hosts.
+        assert!(md.contains("never copy what `gh auth status`"));
         assert!(md.contains("The live artifacts are the exception"));
         assert!(md.contains("never several values in one dialog, never one left out"));
         assert!(md.contains("always the one in the approval question itself."));

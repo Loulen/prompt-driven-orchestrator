@@ -174,7 +174,10 @@ export default function SourceBranchField({
       setQuery("");
     };
     const onPointerDown = (e: MouseEvent) => {
-      if (!containerRef.current?.contains(e.target as Node)) closeAll();
+      // The sync popover is a layer of its own (`.d-pop`), outside the container.
+      const t = e.target as Node;
+      if (containerRef.current?.contains(t) || (t instanceof Element && t.closest(".d-pop"))) return;
+      closeAll();
     };
     const onKeyDown = (e: KeyboardEvent) => {
       // Stopped here so Escape closes the popover instead of the whole dialog
@@ -313,6 +316,7 @@ export default function SourceBranchField({
             // A new opening retires the previous card (see `useFastForwardCard`).
             newOpening();
           }}
+          onClose={() => setSyncOpen(false)}
           onFetch={fetchAndRetire}
           // #803: only ever offered when the LIST says the branch is a local one
           // strictly behind its upstream. The other conditions are click-time.

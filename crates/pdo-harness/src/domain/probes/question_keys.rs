@@ -16,6 +16,11 @@ pub enum QuestionDialog {
     /// question); on a multiple choice it toggles the box and the cursor stays.
     /// Once the last tab is answered, a dialog of several questions, or with a
     /// multiple choice, shows « Review your answers »: `1` submits.
+    ///
+    /// A single choice whose options carry a `preview` (measured on 2.1.336,
+    /// CORE-542) is drawn side by side with the preview: its digit only moves
+    /// the cursor and Enter picks, and it has no « Type something » row (only
+    /// notes on an option). A multiple choice ignores previews.
     ClaudeTabs,
 }
 
@@ -121,6 +126,11 @@ fn checked(
             if choices.is_empty() && other.is_none() {
                 return Err(format!("question {n} has no answer"));
             }
+            if other.is_some() && shows_previews(question) {
+                return Err(format!(
+                    "question {n} shows previews: its dialog takes an option, not your own answer"
+                ));
+            }
             if !question.multi_select && choices.len() + usize::from(other.is_some()) > 1 {
                 return Err(format!(
                     "question {n} takes one answer: an option, or your own"
@@ -131,6 +141,12 @@ fn checked(
         .collect()
 }
 
+/// Whether Claude Code draws `question` with its options' previews: a single
+/// choice where at least one option has one.
+fn shows_previews(question: &QuestionItem) -> bool {
+    !question.multi_select && question.options.iter().any(|o| o.preview.is_some())
+}
+
 fn claude_tabs(questions: &[QuestionItem], answers: &[QuestionAnswer]) -> Vec<Keystroke> {
     use Keystroke::{Key, Text};
     let mut keys = Vec::new();
@@ -138,6 +154,11 @@ fn claude_tabs(questions: &[QuestionItem], answers: &[QuestionAnswer]) -> Vec<Ke
         let options = question.options.len();
         // « Type something » is the row after the options.
         let type_row = DIGITS[options];
+        if shows_previews(question) {
+            // The digit moves the cursor; Enter picks.
+            keys.extend([Key(DIGITS[answer.choices[0]]), Key("Enter")]);
+            continue;
+        }
         if !question.multi_select {
             match &answer.other {
                 // Its digit puts the cursor in the field; Enter answers.
@@ -186,6 +207,12 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    fn with_previews(options: usize, multi_select: bool) -> QuestionItem {
+        let mut item = question(options, multi_select);
+        item.options[0].preview = Some("| a |\n|---|\n| 1 |".into());
+        item
     }
 
     fn pick(choices: &[usize]) -> QuestionAnswer {
@@ -270,6 +297,37 @@ mod tests {
             ),
             vec![Key("2"), Key("1"), Key("1")]
         );
+    }
+
+    #[test]
+    fn a_single_choice_with_previews_moves_to_its_option_then_enters() {
+        assert_eq!(
+            keys(&[with_previews(3, false)], &[pick(&[1])]),
+            vec![Key("2"), Key("Enter")]
+        );
+        assert_eq!(
+            keys(
+                &[with_previews(2, false), question(2, false)],
+                &[pick(&[0]), pick(&[1])]
+            ),
+            vec![Key("1"), Key("Enter"), Key("2"), Key("1")]
+        );
+    }
+
+    #[test]
+    fn a_multiple_choice_ignores_previews() {
+        assert_eq!(
+            keys(&[with_previews(1, true)], &[pick(&[0])]),
+            keys(&[question(1, true)], &[pick(&[0])])
+        );
+    }
+
+    #[test]
+    fn a_question_with_previews_takes_no_answer_of_ones_own() {
+        let refused = QuestionDialog::ClaudeTabs
+            .answer_keys(&[with_previews(2, false)], &[other("mine")])
+            .unwrap_err();
+        assert!(refused.contains("previews"), "{refused}");
     }
 
     #[test]

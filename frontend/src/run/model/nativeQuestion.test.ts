@@ -7,6 +7,7 @@ import {
   NO_PICK,
   questionCardState,
   shownPreview,
+  takesOwnAnswer,
   typeOther,
 } from "./nativeQuestion";
 
@@ -88,6 +89,12 @@ describe("the preview of an option (CORE-542)", () => {
     expect(shownPreview(approval, 0)).toBe(table);
     expect(shownPreview(approval, 1)).toBeNull();
     expect(shownPreview(single)).toBeNull();
+  });
+
+  it("takes no answer of one's own on a single choice with previews, as the dialog has no field for it", () => {
+    expect(takesOwnAnswer(approval)).toBe(false);
+    expect(takesOwnAnswer(single)).toBe(true);
+    expect(takesOwnAnswer({ ...approval, multi_select: true })).toBe(true);
   });
 
   it("shows, once answered, the preview of the option answered", () => {

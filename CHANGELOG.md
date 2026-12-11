@@ -29,16 +29,25 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   of the question's first option. The skill also asks every inferred value in its own question
   (a method blank set by its rule is not "inferred"), shows the full table again in each approval,
   keeps a typed value word for word, and checks an existing pipeline with `pdo pipeline export`.
+  Since a question with a preview takes no typed answer in Claude Code's dialog, each inferred
+  value also offers "Another value", asked next in a question without preview, and the
+  prerequisites say whether the code host's CLI is logged in without copying its accounts and
+  hosts.
   The setup node and the interactive nodes of `pr-review` and `simple-conversation` now carry the
   `pdo-interactive` skill they invoke. A daemon that already imported `setup-starter-pipelines`
   keeps its copy, without the live artifacts: delete it to get the new one at the next setup.
 - A native question's card in a node's Conversation view now shows an option's preview (the table
   or mockup Claude Code's question dialog shows beside it) as Markdown above the options: the
   first option's preview until one is picked, the picked option's after, and the answered
-  option's once answered.
+  option's once answered. Answering such a question from the card works: in Claude Code's dialog a
+  question with a preview takes its option's digit, then Enter (the digit alone only moved the
+  cursor, and the card ended on "Still open?"). The card offers no "Other" field on that question,
+  as the dialog has none.
 - The source branch's sync button no longer says "Gap unknown — the last fetch failed" for a
   repository with no remote: it reads "No remote: nothing to fetch", and its popover says there is
-  nothing to fetch or compare with, and offers no "Fetch again".
+  nothing to fetch or compare with, and offers no "Fetch again". The popover opens in a layer of
+  its own, above the window it is in, and flips up when there is no room below: the bottom of the
+  "Set up starter pipelines" window no longer cuts it.
 - Ctrl+K › "Set up starter pipelines…" (also under "New pipeline" in an empty Pipelines list) opens
   a window that says what the setup agent does and lists the five starter pipelines. Pick the
   Project (one alone is preselected) and the branch of its primary repository, shown read-only,

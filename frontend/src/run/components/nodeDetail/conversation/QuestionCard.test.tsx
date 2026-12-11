@@ -242,6 +242,14 @@ describe("QuestionCard", () => {
       expect(screen.getByTestId("question-preview-0")).toHaveTextContent("package.json");
     });
 
+    it("offers no « Other » beside a preview, as the dialog has no field for it, and sends the option", async () => {
+      card({ tool: approval() });
+      expect(screen.queryByTestId("question-other-0")).not.toBeInTheDocument();
+      expect(screen.getByTestId("question-no-other-0")).toHaveTextContent("terminal");
+      await userEvent.click(screen.getByTestId("question-chip-0-0"));
+      expect(screen.getByTestId("question-submit")).not.toHaveAttribute("aria-disabled", "true");
+    });
+
     it("shows it on a question waiting in the terminal, and on the option answered", () => {
       card({ tool: approval(), node: { status: "running", iter: 1 } });
       expect(screen.getByTestId("question-preview-0")).toHaveTextContent("npm test");

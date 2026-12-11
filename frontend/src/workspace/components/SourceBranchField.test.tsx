@@ -250,6 +250,18 @@ describe("the quick pick", () => {
     }
   });
 
+  // CORE-542: the body of the Ctrl+K window clipped the popover; it is a layer of its own now.
+  it("opens the sync popover in a layer outside the field, which a click inside keeps open", () => {
+    setup();
+    openSync();
+    const popover = screen.getByTestId("branch-sync-popover");
+    expect(screen.getByTestId("branch-sync").parentElement).not.toContainElement(popover);
+    expect(popover.closest(".d-pop")).not.toBeNull();
+    fireEvent.mouseDown(popover);
+    fireEvent.pointerDown(popover);
+    expect(screen.getByTestId("branch-sync-popover")).toBeInTheDocument();
+  });
+
   it("closes both popovers on a click outside", () => {
     setup();
     openSync();

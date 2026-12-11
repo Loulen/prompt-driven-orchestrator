@@ -14,6 +14,7 @@ import {
   NO_PICK,
   questionCardState,
   shownPreview,
+  takesOwnAnswer,
   typeOther,
   type QuestionPick,
 } from "../../../model/nativeQuestion";
@@ -192,14 +193,20 @@ function OpenCard({
                 </button>
               ))}
             </div>
-            <TextInput
-              className="ri-qc__other"
-              placeholder="Other, or add a note…"
-              aria-label={`Other answer to: ${question.question}`}
-              value={pick.other}
-              onChange={(e) => setPick(q, typeOther(question, pick, e.target.value))}
-              data-testid={`question-other-${q}`}
-            />
+            {takesOwnAnswer(question) ? (
+              <TextInput
+                className="ri-qc__other"
+                placeholder="Other, or add a note…"
+                aria-label={`Other answer to: ${question.question}`}
+                value={pick.other}
+                onChange={(e) => setPick(q, typeOther(question, pick, e.target.value))}
+                data-testid={`question-other-${q}`}
+              />
+            ) : (
+              <span className="ri-qc__hint" data-testid={`question-no-other-${q}`}>
+                Pick an option. To add a note to it, answer in the terminal.
+              </span>
+            )}
           </fieldset>
         );
       })}

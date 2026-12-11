@@ -80,6 +80,16 @@ export function shownPreview(question: NativeQuestionItem, chosen?: number): str
   return question.options[chosen ?? 0]?.preview ?? null;
 }
 
+/**
+ * Whether `question` takes an answer of one's own (« Other »): not a single
+ * choice whose options carry a preview, which the dialog draws beside them with
+ * no field to type in (only a note on an option). A multiple choice ignores
+ * previews.
+ */
+export function takesOwnAnswer(question: NativeQuestionItem): boolean {
+  return question.multi_select || !question.options.some((o) => o.preview);
+}
+
 /** The preview of the option `answer` names, or `null` (an answer of one's own, or none). */
 export function answeredPreview(question: NativeQuestionItem, answer: string | undefined): string | null {
   const chosen = question.options.findIndex((o) => o.label === answer);

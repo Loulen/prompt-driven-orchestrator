@@ -32,9 +32,9 @@ table or list through channels PDO displays itself, in this order:
    in its *Live artifacts* section (`…/live/<name>.md`). PDO shows the file in the Run view as
    soon as it is written. Write the file again whenever the table changes. When the preamble
    lists no live artifact, skip this step.
-2. **Write it as a reply too**, in Markdown, in full. Here the repetition is on purpose: the
-   rule of writing a live artifact « only in the file » (the `pdo-components` skill) does not
-   apply to a gate's table.
+2. **Point to it in a reply**: one or two sentences that say what the table holds and where to
+   read it (the live artifact, the question). The table itself stays in the file and in the
+   question: do not count on a reply to carry it.
 3. **Put it, whole, in the question**: when the dialog accepts a preview on an option (Claude
    Code's `AskUserQuestion` takes a `preview` per option), the full table, every row and every
    column, goes in the `preview` of the first option. The dialog shows it beside the options and
@@ -47,6 +47,12 @@ values » in step 4. A question about one inferred value (step 4) carries that v
 (blank, proposed value, where you found it) in the preview of your proposal. Before you open a
 gate's question, check that the live artifact holds the current table and that the question
 carries it; if not, write them now.
+
+**A question with a preview takes no typed answer.** Claude Code draws a question whose options
+carry a `preview` beside its preview, with no « Type something » row: the user can only pick an
+option (and add a note to it). So when the user may give their own value, offer it as an option
+(« Another value ») and, when they pick it, ask for the value in a next question with **no**
+preview, where they can type it.
 
 The repository is read-only for you: write every file of this procedure under a temporary
 directory outside the repository (`mktemp -d`), because PDO commits what a node leaves in the
@@ -67,8 +73,8 @@ pipelines they can open and change afterwards on the canvas. Then list the five 
 | `implement-loop` | Implements a ticket, tests it as a user would, loops until it passes, ships | A ticket |
 | `grill-orchestrate` | Grills a user story into tickets, designs the UI, launches one `implement-loop` per ticket, lets the user validate the story | A user story |
 
-Show this table as the gate rule says: in the `pipelines` live artifact, as a reply with the
-sentences above it, and in the preview of « Go on ».
+Show this table as the gate rule says: in the `pipelines` live artifact and in the preview of
+« Go on », with the sentences above it as your reply.
 
 **Wait for the user.** Ask whether they are ready to go on (`--option "Go on"`), and answer their
 questions about the pipelines first.
@@ -87,11 +93,14 @@ them up yourself: they are the person's accesses, and the pipelines need them.
   the person answers « Yes, I trust this folder » in the node's terminal. To stop seeing it, they
   open the harness once at the root of the repository (`claude` there) and approve the folder.
 
-Show the result as the gate rule says (the `prerequisites` live artifact, a reply, the preview of
-« Go on »), as a Markdown list, one prerequisite per line: each one missing, with the gesture that
-sets it up; then the ones in place, each on its own line with what you found (the git identity's
+Show the result as the gate rule says (the `prerequisites` live artifact and the preview of
+« Go on », pointed to by a reply), as a Markdown list, one prerequisite per line: each one
+missing, with the gesture that sets it up; then the ones in place, each on its own line with what you found (the git identity's
 name and email, for instance). A repository with no remote (`git remote -v` prints nothing) needs no
-code host login: say so rather than listing it as missing.
+code host login: say so rather than listing it as missing. For the code host, write whether the
+CLI is logged in to the remote's host, and stop there: never copy what `gh auth status` or
+`glab auth status` prints (account names, the other hosts it is logged in to), as the table may
+end up in a screenshot.
 
 **Wait for the user.** Ask whether to go on now or after setting up what is missing
 (`--option "Go on"`, `--option "I set it up first"`). When they set something up, check it again
@@ -155,15 +164,16 @@ the pipelines need it, and PDO does not set it up.
 1. Make one table, one row per blank of the templates (all of them, not only the ones you will
    ask about): blank, proposed value, where you found it (the file, or the command you ran), and
    « inferred » when no document writes it down. `implementation_pipeline` shows « the id
-   `implement-loop` gets at import ». Write it to the `values` live artifact and as a reply.
+   `implement-loop` gets at import ». Write it to the `values` live artifact.
 2. Ask about every value marked « inferred », each in its own question, one after the other:
-   never several values in one dialog, never one left out. Your proposal is the first option.
+   never several values in one dialog, never one left out. Your proposal is the first option,
+   « Another value » the last (see *A question with a preview takes no typed answer*).
    After each answer, write the `values` live artifact again with it.
 3. Ask the approval of the whole table, with the answers: `--option "Approve these values"`,
    `--option "Change a value"`. Before the question, write the table again to the `values` live
-   artifact and as a reply; in the question, the whole table goes in the preview of « Approve
-   these values ». On « Change a value », ask which blank and its new value, update the table,
-   show it again the same three ways and ask the approval again. The table the user approves is
+   artifact; in the question, the whole table goes in the preview of « Approve
+   these values ». On « Change a value », ask which blank, then its new value in a question with no
+   preview, update the table, show it again the same ways and ask the approval again. The table the user approves is
    always the one in the approval question itself.
 
 Keep a value the user types exactly as typed, word for word. If it looks wrong or too long to

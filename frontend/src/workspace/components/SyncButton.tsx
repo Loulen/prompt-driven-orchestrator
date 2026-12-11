@@ -1,6 +1,8 @@
 import { Check, Cloud, CloudOff, Laptop, RefreshCw } from "lucide-react";
 import { gapLabel, type BranchGap, type FastForwardState, type SyncState } from "../model/branchSelect";
+import { useRef } from "react";
 import { SyncPopover } from "./SyncPopover";
+import { AnchoredPanel } from "../../shared/ui/kit/layer";
 
 /**
  * The per-row écart. Nothing at all for a remote ref or a branch that tracks no
@@ -34,6 +36,7 @@ export function SyncButton({
   ff,
   open,
   onToggle,
+  onClose,
   onFetch,
   onFastForward,
   fastForwardRefused,
@@ -48,6 +51,8 @@ export function SyncButton({
   ff: FastForwardState;
   open: boolean;
   onToggle: () => void;
+  /** Closes the popover: a click outside it, Escape. */
+  onClose: () => void;
   onFetch: () => void;
   /** `undefined` = no fast-forward is on offer for this selection. */
   onFastForward?: () => void;
@@ -60,6 +65,7 @@ export function SyncButton({
   purpose: "run" | "trigger";
   testIdPrefix: string;
 }) {
+  const anchor = useRef<HTMLDivElement>(null);
   const gap = state.kind === "gap" ? state.gap : null;
   // The button's tone (`data-tone`): its icon's colour, and its edge.
   let tone: "quiet" | "unknown" | "ok" | "gap" = "quiet";
@@ -110,7 +116,7 @@ export function SyncButton({
   }
 
   return (
-    <div className="relative shrink-0">
+    <div className="relative shrink-0" ref={anchor}>
       <button
         type="button"
         onClick={onToggle}
@@ -132,7 +138,9 @@ export function SyncButton({
         )}
       </button>
 
-      {open && (
+      {/* In a layer of its own: the body of a window (the Ctrl+K one) clips
+          what overflows it, and the panel flips up when there is no room below. */}
+      <AnchoredPanel anchor={anchor} open={open} onClose={onClose} align="end" matchWidth={false} className="ln-sync__pop">
         <SyncPopover
           state={state}
           ff={ff}
@@ -146,7 +154,7 @@ export function SyncButton({
           purpose={purpose}
           testIdPrefix={testIdPrefix}
         />
-      )}
+      </AnchoredPanel>
     </div>
   );
 }

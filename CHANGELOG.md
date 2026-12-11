@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.132.0
 
 - The status bar's gauge shows the capacity of the Runners when a provider of Runners gives it: the
   Runs that hold a place on the places (server icon), `· N lost` in red, `· N waiting` in amber,

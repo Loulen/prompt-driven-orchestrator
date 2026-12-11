@@ -157,6 +157,11 @@ export function useDaemonEvents({
         announceHarnessCatalogueChanged();
         return;
       }
+      // A provider of Runners says their Capacité changed: the status bar's gauge.
+      if (msg.type === "runner_capacity_changed") {
+        sessions();
+        return;
+      }
       // The instance settings written elsewhere (CORE-232): an open Settings page
       // shows the new values of the fields it is not editing, New Run its offers,
       // the status bar its session cap.

@@ -134,6 +134,10 @@ mod provided_runner;
 #[path = "provided_runner_sessions.rs"]
 mod provided_runner_sessions;
 
+// The Capacité a provider of Runners gives, in `GET /sessions` and on `/ws`.
+#[path = "provided_runner_capacity.rs"]
+mod provided_runner_capacity;
+
 // A Tentative relaunched on a Runner presumed lost stops the earlier one
 // (CORE-493).
 #[path = "provided_runner_tentative.rs"]

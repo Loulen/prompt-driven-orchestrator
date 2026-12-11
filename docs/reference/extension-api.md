@@ -133,8 +133,9 @@ socket in `PDO_EXTENSION_HOST_SOCKET`. The constants and wire types are in
   `live_artifact`'s bytes (base64 on the wire) answer what a compiled extension's Host does.
   Called while the daemon stops or the extension is removed, a method fails cleanly: `authorize`
   refuses, the futures answer `503`, the reads answer nothing. `runner_lost`,
-  `runner_place_freed` and `set_aside_run` are not carried: a Runner is provided by a compiled
-  extension only (`set_aside_run` answers the refusal `set_aside_failed` there).
+  `runner_place_freed`, `runner_capacity_changed` and `set_aside_run` are not carried: a Runner is
+  provided by a compiled extension only (`set_aside_run` answers the refusal `set_aside_failed`
+  there).
 
 ### The Sources par défaut of a Distribution
 
@@ -1615,6 +1616,41 @@ Runner freed a place: a walk waits one second at most.
   `SetAsideRefusal` whose code is `node_not_interrupted` (a node at work, or one a person stopped),
   `node_not_found` or `relaunch_refused`. The core never calls it itself (ADR-0049): counting
   relaunches, and deciding that a silence is no proof, are yours.
+
+### The Capacité of your Runners (unversioned yet)
+
+The status bar's gauge counts the sessions of the daemon's machine on its session cap, which says
+nothing of the places of your Runners. Give their **Capacité** and the gauge shows it instead, in
+Runs: the Runs that hold a place on the places, the lost Runners, the Runs that wait.
+
+- **`RunnerProvider::capacity() -> Option<RunnerCapacity>`**: read with every `GET /sessions` (a
+  page's poll, a Run's event): answer from memory, quickly. `None` by default: the gauge shows the
+  sessions, as before. A panic is `None`, with a warning in the daemon's log.
+- **`RunnerCapacity { busy, places, waiting, lost, link, waiting_note, runners }`**, every number in
+  Runs, shown as you give it (the core computes nothing from them):
+  - `busy`: the Runs that hold a place, on any Runner, one lost or draining included; it may pass
+    `places` for a moment (a Drain), and the gauge turns amber once `busy >= places`;
+  - `places`: the places of the Runners that take Runs (an elastic pool counts its ceiling);
+  - `waiting`: the Runs that wait for a place (« · N waiting », no Run named); `waiting_note`: an
+    optional sentence after « N Runs waiting for a place », for a wait that looks contradictory
+    (places free that cannot carry these Runs);
+  - `lost`: the Runners lost (« · N lost », in red);
+  - `link`: where a click on the gauge goes, a deep link of the app (`#/ext/<id>/settings/page`);
+    the foot of its tooltip names a page of yours by its label (« Click: Settings › <label> »);
+  - `runners`: one `RunnerCapacityLine { name, state, tone, busy, places }` per Runner, in the
+    order to show them in the tooltip: `state` is a label people read, `tone` the colour of its
+    mark (`RunnerCapacityTone::Done`, `Running`, `Failed`, `Skipped`; `Failed` colours the label
+    too), `places` `None` for a Runner that takes no Run (shown `busy/—`).
+- **`Host::runner_capacity_changed()`**: what `capacity` answers changed. The core announces
+  `{"type": "runner_capacity_changed"}` on `/ws` (and to every extension's `on_event`), and the
+  status bar reads `GET /sessions` again, once per window of events. Cheap: call it at each
+  change (a Run placed or forgotten, a Runner linked, lost, draining). Nothing by default.
+- **`GET /sessions`** gains `capacity`, the object above, only when `capacity()` gives one; `live`
+  and `cap` keep counting the sessions of the daemon's machine, which the tooltip shows
+  (« Daemon machine: x/y sessions »). The session cap and the admission of the nodes do not change.
+
+The core's test extension gives one at `PUT /ext/test/runners/capacity` (the object as JSON,
+`null` for none).
 
 ## The credentials of a git operation of the daemon
 

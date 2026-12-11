@@ -376,6 +376,15 @@ pub trait RunnerProvider: Send + Sync {
     /// a link: whether the Runner takes Runs after it stays your decision.
     /// Nothing by default.
     fn runner_drain_lifted(&self, _runner: &RunnerId) {}
+
+    /// The Capacité of its Runners ([`RunnerCapacity`](crate::RunnerCapacity)): the status bar
+    /// shows it instead of the sessions of the daemon's machine. Read with every `GET /sessions`
+    /// (a page's poll, a Run's event): keep it quick, from memory. Signal a change with
+    /// [`Host::runner_capacity_changed`](crate::Host::runner_capacity_changed). `None` by default
+    /// (and on a panic): the status bar shows the sessions.
+    fn capacity(&self) -> Option<crate::RunnerCapacity> {
+        None
+    }
 }
 
 #[cfg(test)]

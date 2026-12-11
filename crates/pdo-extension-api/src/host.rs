@@ -89,20 +89,17 @@ pub trait Host: Send + Sync {
     /// The Projet the Run `run_id` was launched in (API 0.36, ADR-0087 of the core): the
     /// `project_id` `GET /runs/{id}` shows. `None` for a Run the core does not know (or forgot), a
     /// Run launched in no Projet, and by default. Synchronous and quick: an extension may call it
-    /// from its own
-    /// `authorize`, to place an Operation on a Run in the Run's Projet rather
-    /// than in the one a client names.
+    /// from its own `authorize`, to place an Operation on a Run in the Run's Projet rather than in
+    /// the one a client names.
     fn run_project(&self, _run_id: &str) -> Option<String> {
         None
     }
 
-    /// Tell the core that the suspensions of the Triggers changed (API 0.11):
-    /// what [`Extension::trigger_suspension`](crate::Extension::trigger_suspension)
-    /// answers is no longer what it answered, for a cause outside any
-    /// mutation of a Trigger (a cause the extension holds itself). The
-    /// core announces a `trigger_updated` without `trigger_id` on `/ws`, and
-    /// the list of the Triggers reads them all again. Never waits. Nothing by
-    /// default.
+    /// Tell the core that the suspensions of the Triggers changed (API 0.11): what
+    /// [`Extension::trigger_suspension`](crate::Extension::trigger_suspension) answers is no longer
+    /// what it answered, for a cause outside any mutation of a Trigger (a cause the extension holds
+    /// itself). The core announces a `trigger_updated` without `trigger_id` on `/ws`, and the list
+    /// of the Triggers reads them all again. Never waits. Nothing by default.
     fn triggers_changed(&self) {}
 
     /// The Actors who have the Run `run_id` open in a browser right now (API 0.12), by order of
@@ -171,8 +168,7 @@ pub trait Host: Send + Sync {
     /// reads them. An attempt whose harness has no steering source, or whose transcript cannot be
     /// read, says so (`messages: None` and the reason), never `0`. `404` for a Run the core does
     /// not know and for one `actor` may not read. Reads the transcripts on disk: await it from a
-    /// route or a task. By default,
-    /// `503`.
+    /// route or a task. By default, `503`.
     fn run_steering(&self, _actor: &Actor, _run_id: &str) -> RunSteeringRead {
         crate::run_history::no_history()
     }
@@ -375,6 +371,10 @@ pub trait Host: Send + Sync {
     /// Affectation of the waiting Runs, oldest first, and reaches again the Runners declared lost
     /// (a Runner that links again: its live sessions run on). Cheap: call it whenever in doubt.
     fn runner_place_freed(&self) {}
+
+    /// What [`RunnerProvider::capacity`](crate::RunnerProvider::capacity) answers changed: the core
+    /// announces `runner_capacity_changed` on `/ws` and the status bar reads it again. Never waits.
+    fn runner_capacity_changed(&self) {}
 
     /// Set a Run of one of its Runners aside (ADR-0133, [`crate::SetAsideRequest`]): its Point de
     /// reprise pushed, its sessions stopped, its Affectation given back (`forget`). An answer, a

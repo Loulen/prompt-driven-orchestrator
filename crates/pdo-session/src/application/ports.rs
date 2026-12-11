@@ -220,6 +220,10 @@ pub trait DaemonGauges: Send + Sync {
     fn session_cap(&self) -> BoxFuture<'_, usize>;
     /// The persistent-service health, observed at boot.
     fn service_health(&self) -> serde_json::Value;
+    /// The Capacité a provider of Runners gives; `None` without one.
+    fn runner_capacity(&self) -> Option<pdo_extension_api::RunnerCapacity> {
+        None
+    }
 }
 
 /// What the library assistant launches on: the instance's default harness,

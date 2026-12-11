@@ -30,6 +30,8 @@ export interface WsMessage {
     | "extensions_changed"
     /** The instance settings were written (UI, CLI or another browser). */
     | "instance_settings_changed"
+    /** A provider of Runners says their Capacité changed (`GET /sessions`). */
+    | "runner_capacity_changed"
     | "pipeline_validation_changed"
     /** Who has a Pipeline's shared draft open, and its changes (ADR-0088). */
     | "pipeline_draft_changed"

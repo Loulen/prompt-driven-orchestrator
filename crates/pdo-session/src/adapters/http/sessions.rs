@@ -38,10 +38,11 @@ pub struct ShellResponse {
 }
 
 /// `GET /sessions` — live NodeRun-session count, configured cap, daemon version,
-/// persistent-service health and orphan-sweep gauge, for the bottom status bar.
+/// persistent-service health and orphan-sweep gauge, for the bottom status bar;
+/// `capacity` only when a provider of Runners gives it.
 pub(super) async fn status(State(session): State<Arc<Session>>) -> Response {
     let status = session.read_status().execute().await;
-    Json(serde_json::json!({
+    let mut body = serde_json::json!({
         "live": status.live,
         "cap": status.cap,
         "version": env!("CARGO_PKG_VERSION"),
@@ -51,8 +52,11 @@ pub(super) async fn status(State(session): State<Arc<Session>>) -> Response {
             "killed": status.killed,
             "killed_for_absent_run": status.killed_for_absent_run,
         },
-    }))
-    .into_response()
+    });
+    if let Some(capacity) = status.capacity.and_then(|c| serde_json::to_value(c).ok()) {
+        body["capacity"] = capacity;
+    }
+    Json(body).into_response()
 }
 
 pub(super) async fn attach(

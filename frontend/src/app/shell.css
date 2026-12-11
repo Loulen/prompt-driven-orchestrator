@@ -288,6 +288,25 @@
   .sh-sb__warn {
     color: var(--color-st-await);
   }
+  /* The Capacité gauge: a link, hovered as the buttons; amber once full. */
+  a.sh-sb__item {
+    text-decoration: none;
+    cursor: pointer;
+  }
+  a.sh-sb__item:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .sh-sb__cap[data-full="true"],
+  .sh-sb__cap[data-full="true"]:hover {
+    color: var(--color-st-await);
+  }
+  .sh-sb__cap-lost {
+    color: var(--color-st-failed);
+  }
+  .sh-sb__cap-wait {
+    color: var(--color-st-await);
+  }
   /* The daemon's indicator: a grey check, the ruby ring of the Opérations en
      cours, or a red cross when the connection is lost (it wins). */
   .sh-sb__daemon {
@@ -351,6 +370,48 @@
   }
   .sh-sb__ops .d-pop__mark {
     color: var(--primary);
+  }
+  /* The detail of the Capacité gauge: a line per Runner, its mark in the tone of its state. */
+  .sh-sb__cap-head {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--g-4);
+    padding-right: var(--pad-x);
+  }
+  .sh-sb__cap-pop .d-pop__row[data-tone="done"] .d-pop__mark {
+    color: var(--color-st-done);
+  }
+  .sh-sb__cap-pop .d-pop__row[data-tone="running"] .d-pop__mark {
+    color: var(--color-st-running);
+  }
+  .sh-sb__cap-pop .d-pop__row[data-tone="failed"] .d-pop__mark,
+  .sh-sb__cap-pop .d-pop__row[data-tone="failed"] .sh-sb__cap-state {
+    color: var(--color-st-failed);
+  }
+  .sh-sb__cap-pop .d-pop__row[data-tone="skipped"] .d-pop__mark {
+    color: var(--text-3);
+  }
+  .sh-sb__cap-state {
+    flex: none;
+    min-width: 80px;
+    color: var(--text-3);
+  }
+  .sh-sb__cap-line {
+    max-width: 360px;
+    padding: 4px var(--pad-x) 4px 8px;
+    color: var(--text-2);
+    line-height: var(--lh-ui);
+    white-space: normal;
+  }
+  .sh-sb__cap-waiting {
+    color: var(--color-st-await);
+  }
+  .sh-sb__cap-foot {
+    margin-top: 2px;
+    padding: 4px var(--pad-x) 2px 8px;
+    border-top: 1px solid var(--line-soft);
+    color: var(--text-3);
+    font-size: var(--fs-2xs);
   }
   .sh-sb__mini-spin {
     width: 10px;

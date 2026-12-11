@@ -84,6 +84,7 @@ mod run_creation;
 mod run_history;
 mod run_view;
 mod runner;
+mod runner_capacity;
 mod runner_mode_args;
 mod session;
 mod session_cap;
@@ -158,6 +159,7 @@ pub use runner::{
     Assignment, AssignmentRefusal, AssignmentRequest, FrameLink, FrameSink, LinkDown, RunnerFrame,
     RunnerId, RunnerProvider,
 };
+pub use runner_capacity::{RunnerCapacity, RunnerCapacityLine, RunnerCapacityTone};
 pub use runner_mode_args::RunnerModeArgs;
 pub use session::{
     SessionChange, SessionEvent, SessionKind, SessionLaunch, SessionRef, SESSION_ENDED,
@@ -238,5 +240,6 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `Host::relaunch_node`, `RunnerProvider::runner_draining`,
 /// `RunnerProvider::runner_drained`, `RunnerModeArgs::inherited_sessions_stopped`
 /// and the types of the `drain` module; the read of the session cap only
-/// added `Host::session_cap` and `SessionCapRead`).
+/// added `Host::session_cap` and `SessionCapRead`; the Capacité of the Runners only added
+/// `RunnerProvider::capacity`, `Host::runner_capacity_changed` and the types of its module).
 pub const OLDEST_COMPATIBLE_API_VERSION: &str = "0.1.0";

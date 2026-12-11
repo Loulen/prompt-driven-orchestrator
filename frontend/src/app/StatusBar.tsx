@@ -3,6 +3,7 @@ import type { DaemonStatus } from "../platform/model/daemon";
 import type { UpdateStatus } from "../platform/model/update";
 import { installedVersionLabel, isDistribution } from "../platform/model/updateStatus";
 import SessionCounter from "../run/components/SessionCounter";
+import CapacityGauge from "../run/components/CapacityGauge";
 import ServiceHealthIndicator from "../platform/components/ServiceHealthIndicator";
 import DiskIndicator from "../run/components/DiskIndicator";
 import { useDiskHealth } from "../run/store/diskHealth";
@@ -16,7 +17,8 @@ import DaemonIndicator from "./DaemonIndicator";
 const STATUSBAR_ITEM: Omit<DecorationContext, "location" | "run" | "project"> = { entity: null };
 
 /** The status bar, 22 px, icons and numbers only (their names in the tooltips):
- *  the live sessions and the daemon's indicator (its connection and the
+ *  the live sessions (the Capacité of the Runners when a provider gives it)
+ *  and the daemon's indicator (its connection and the
  *  Opérations en cours) on the left; the extensions'
  *  `statusbar` decorations, the service health, the disk of the Runs (an
  *  administrator's, at warn or critical), the installed version and, at
@@ -45,7 +47,12 @@ export default function StatusBar({
 
   return (
     <footer className="sh-sb" data-testid="statusbar">
-      <SessionCounter live={sessions.live} cap={sessions.cap} />
+      {/* The Capacité of the provided Runners, when their provider gives it; else the sessions. */}
+      {sessions.capacity ? (
+        <CapacityGauge capacity={sessions.capacity} live={sessions.live} cap={sessions.cap} />
+      ) : (
+        <SessionCounter live={sessions.live} cap={sessions.cap} />
+      )}
       <DaemonIndicator status={status} />
       <span className="d-grow" />
       {/* ADR-0081 (#31): the `statusbar` decorations, before the service health. */}

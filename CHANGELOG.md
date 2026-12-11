@@ -14,6 +14,20 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- The status bar's gauge shows the capacity of the Runners when a provider of Runners gives it: the
+  Runs that hold a place on the places (server icon), `· N lost` in red, `· N waiting` in amber,
+  the whole gauge amber once every place is taken (past it included, while a Runner drains). Its
+  tooltip lists each Runner (state, Runs on places), the Runs waiting, and the sessions of the
+  daemon's machine; a click opens the page the provider names. Without a provider, the sessions
+  gauge does not change.
+- New seam: a provider of Runners gives its capacity, `RunnerProvider::capacity()`
+  (`RunnerCapacity`, `RunnerCapacityLine`, `RunnerCapacityTone`; `None` by default), and signals a
+  change with `Host::runner_capacity_changed()`, announced on `/ws` as `runner_capacity_changed`.
+  `GET /sessions` gains `capacity`, present only when the provider gives one. Additive: an
+  extension that gives none runs unchanged.
+
 ## 2.131.0
 
 - The setup Run's agent (`pdo-starter-pipelines` skill, version 2) now stops at three points and

@@ -4,6 +4,7 @@
  * check's live in `./update`, the `/ws` frames in `run/model/liveStream`.
  */
 
+import type { RunnerCapacity } from "../../shared/generated/RunnerCapacity";
 import type { ServiceHealth } from "../../shared/generated/ServiceHealth";
 
 /**
@@ -17,4 +18,7 @@ export interface DaemonStatus {
   cap: number;
   version?: string;
   service?: ServiceHealth;
+  /** The Capacité a provider of Runners gives; absent without one. The status
+   *  bar then shows it instead of `live` / `cap`. */
+  capacity?: RunnerCapacity;
 }

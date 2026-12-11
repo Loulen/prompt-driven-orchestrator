@@ -117,6 +117,9 @@ pipeline:
       port_type: markdown
       instructions: |
         What the change is for, the maintainer's view of it, and the implications you found.
+    skills:
+    - id: pdo-interactive
+      name: pdo-interactive
     type: agent
     view:
       x: 320.0
@@ -165,6 +168,9 @@ pipeline:
     - frontmatter: null
       name: messages sent
       port_type: markdown
+    skills:
+    - id: pdo-interactive
+      name: pdo-interactive
     type: agent
     view:
       x: 320.0

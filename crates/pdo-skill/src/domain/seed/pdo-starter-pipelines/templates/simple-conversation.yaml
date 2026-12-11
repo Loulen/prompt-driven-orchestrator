@@ -70,6 +70,9 @@ pipeline:
     - frontmatter: null
       name: out
       port_type: markdown
+    skills:
+    - id: pdo-interactive
+      name: pdo-interactive
     type: agent
     view:
       x: 214.0

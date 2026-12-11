@@ -70,6 +70,8 @@ pipeline:
     skills:
     - id: pdo-starter-pipelines
       name: pdo-starter-pipelines
+    - id: pdo-interactive
+      name: pdo-interactive
   notes:
   - id: nSetup01
     content: |

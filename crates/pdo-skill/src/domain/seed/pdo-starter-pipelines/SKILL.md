@@ -22,6 +22,14 @@ conversation itself (a table, a list), not only in a one-line status or in the f
 ask through `pdo-interactive` and stop until the user answers. Never merge a gate into a later
 step, never skip one because the answer looks obvious.
 
+**Show it as a reply, never in your thinking.** The user sees only the text you write as your
+reply: what you write while thinking or reasoning reaches them, at best, as a one-line summary,
+and a table there is lost. So write each table and list of a gate as a reply message, in
+Markdown, in full, then open the question in a separate step. Before you ask a gate's question,
+check that the table or list it is about is in a reply you wrote since the previous answer; if
+it is not, write it now. When the question dialog accepts a preview on an option (Claude Code's
+`preview`), put the same table in the preview of the first option too.
+
 The repository is read-only for you: write every file of this procedure under a temporary
 directory outside the repository (`mktemp -d`), because PDO commits what a node leaves in the
 worktree.
@@ -40,7 +48,7 @@ pipelines they can open and change afterwards on the canvas. Then list the five 
 | `implement-loop` | Implements a ticket, tests it as a user would, loops until it passes, ships | A ticket |
 | `grill-orchestrate` | Grills a user story into tickets, designs the UI, launches one `implement-loop` per ticket, lets the user validate the story | A user story |
 
-Show this table in the conversation as it is.
+Write this table as a reply, as it is, with the sentences above it.
 
 **Wait for the user.** Ask whether they are ready to go on (`--option "Go on"`), and answer their
 questions about the pipelines first.
@@ -59,8 +67,9 @@ them up yourself: they are the person's accesses, and the pipelines need them.
   the person answers « Yes, I trust this folder » in the node's terminal. To stop seeing it, they
   open the harness once at the root of the repository (`claude` there) and approve the folder.
 
-Show the result as a list: each prerequisite missing, with the gesture that sets it up; then the
-ones in place, in one line. A repository with no remote (`git remote -v` prints nothing) needs no
+Write the result as a reply, in a Markdown list, one prerequisite per line: each one missing,
+with the gesture that sets it up; then the ones in place, each on its own line with what you
+found (the git identity's name and email, for instance). A repository with no remote (`git remote -v` prints nothing) needs no
 code host login: say so rather than listing it as missing.
 
 **Wait for the user.** Ask whether to go on now or after setting up what is missing
@@ -117,14 +126,20 @@ the pipelines need it, and PDO does not set it up.
 
 ## 4. Check the values with the user
 
-1. Show one table in the conversation, one row per blank of the templates (all of them, not only
-   the ones you asked about): blank, proposed value, where you found it (the file, or the command
+1. Write one table as a reply, one row per blank of the templates (all of them, not only the
+   ones you will ask about): blank, proposed value, where you found it (the file, or the command
    you ran), and « inferred » when no document writes it down. `implementation_pipeline` shows
    « the id `implement-loop` gets at import ».
-2. Ask about each inferred value, one at a time, with your proposal as the first option.
-3. Show the table again with the answers, and ask its approval: `--option "Approve these values"`,
-   `--option "Change a value"`. On « Change a value », ask which blank and its new value, update
-   the table, show it again and ask the approval again.
+2. Ask about every value marked « inferred », each in its own question, one after the other:
+   never several values in one dialog, never one left out. Your proposal is the first option.
+3. Write the whole table again as a reply, with the answers, then ask its approval:
+   `--option "Approve these values"`, `--option "Change a value"`. On « Change a value », ask
+   which blank and its new value, update the table, write it again in full as a reply and ask the
+   approval again. The table the user approves is always the one just above the question.
+
+Keep a value the user types exactly as typed, word for word. If it looks wrong or too long to
+you, ask: propose their text as it is first and your version second; never shorten, reword or
+correct it on your own.
 
 **Wait for the user.** Do not write `values.json`, fill or import anything before the user has
 answered « Approve these values » to the latest table. This is a rule, not a suggestion: the user
@@ -164,8 +179,9 @@ Explain this, then ask whether to offer the new pipelines to every Project
 
 ## 8. Report
 
-Write the `report` output: one row per pipeline created, with its link, relative: `#/pipelines/<id>`
-with the id the import printed, never `http://localhost:<port>/…` or any daemon address (the user
+Write the `report` output: one row per pipeline created, with its link as a Markdown link,
+relative: `[<name>](#/pipelines/<id>)` with the id the import printed, never a bare
+`#/pipelines/<id>` the user cannot click, never `http://localhost:<port>/…` or any daemon address (the user
 may read the report from another machine); what it is for and when to use it. Then the order to
 try them in: `simple-conversation`, `pr-review`, `simple-bugfix`, `implement-loop` on a small
 ticket, `grill-orchestrate` on a real story. Add one line on changing a pipeline later: on its

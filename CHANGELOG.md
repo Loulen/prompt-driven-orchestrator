@@ -21,8 +21,13 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   prerequisites, and on the values table. It shows every blank with its proposed value, where it
   was found and "inferred" when nothing writes it down, then asks "Approve these values" or "Change
   a value": nothing is written, filled or imported before that approval. With no remote, it
-  proposes "no push, no merge request" first, and the report links are relative
-  (`#/pipelines/<id>`), never the daemon's address.
+  proposes "no push, no merge request" first, and the report links are relative Markdown links
+  (`[<name>](#/pipelines/<id>)`), never the daemon's address. The skill tells the agent to write
+  each table as a reply, never only in its thinking (which Claude Code folds into a one-line
+  summary), and to put it in the question's preview too; to ask every inferred value in its own
+  question; to show the full table again right before each approval; and to keep a typed value
+  word for word. The setup node and the interactive nodes of `pr-review` and
+  `simple-conversation` now carry the `pdo-interactive` skill they invoke.
 - Ctrl+K › "Set up starter pipelines…" (also under "New pipeline" in an empty Pipelines list) opens
   a window that says what the setup agent does and lists the five starter pipelines. Pick the
   Project (one alone is preselected) and the branch of its primary repository, shown read-only,

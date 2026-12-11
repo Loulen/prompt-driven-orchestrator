@@ -280,10 +280,20 @@ mod tests {
         assert!(md.contains("Change a value"));
         assert!(md.contains("Do not write `values.json`, fill or import anything before"));
         assert_eq!(md.matches("**Wait for the user.**").count(), 3);
+        // The tables are written as a reply, never only in the thinking the
+        // harness folds into a one-line summary (the FP of CORE-542).
+        assert!(md.contains("**Show it as a reply, never in your thinking.**"));
+        assert!(md.contains("`preview`"));
+        assert!(md.contains("never several values in one dialog, never one left out"));
+        assert!(
+            md.contains("The table the user approves is always the one just above the question.")
+        );
+        // A typed value is kept as typed: the agent asks, never edits it.
+        assert!(md.contains("exactly as typed, word for word"));
         // No remote: no push first, not the host whose CLI is logged in.
         assert!(md.contains("`git remote -v` prints nothing"));
         // Relative report links, never the daemon's address.
-        assert!(md.contains("`#/pipelines/<id>`"));
+        assert!(md.contains("`[<name>](#/pipelines/<id>)`"));
         assert!(!md.contains("#/pipelines/<name>"));
         assert!(md.contains("never `http://localhost"));
         assert!(!md.contains("fill.py"));
@@ -308,6 +318,16 @@ mod tests {
             assert!(content.starts_with("pdo_pipeline: 1\n"), "{path}");
         }
         assert!(STARTER_SETUP_PIPELINE.contains("id: pdo-starter-pipelines"));
+        // The setup node and the interactive nodes of the templates carry
+        // `pdo-interactive`: the toggle's invocation line needs it delivered.
+        assert!(STARTER_SETUP_PIPELINE.contains("id: pdo-interactive"));
+        for (path, content) in STARTER_TEMPLATES {
+            assert!(
+                content.matches("- id: pdo-interactive").count()
+                    >= content.matches("interactive: true").count(),
+                "{path}"
+            );
+        }
         assert!(!STARTER_SETUP_PIPELINE.contains("{{"));
         assert!(is_seeded(STARTER_PIPELINES_SKILL_ID));
     }

@@ -15,8 +15,6 @@ function capacity(overrides: Partial<RunnerCapacity> = {}): RunnerCapacity {
     places: 23,
     waiting: 0,
     lost: 0,
-    link: null,
-    waiting_note: null,
     runners: [
       { name: "east-1", state: "Connected", tone: "done", busy: 2, places: 10 },
       { name: "east-2", state: "Connected", tone: "done", busy: 1, places: 10 },

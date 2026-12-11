@@ -378,6 +378,11 @@
     gap: var(--g-4);
     padding-right: var(--pad-x);
   }
+  /* Only the title is in capitals: the count reads « 7/23 Runs », as in the design. */
+  .sh-sb__cap-head .d-pop__hint {
+    letter-spacing: normal;
+    text-transform: none;
+  }
   .sh-sb__cap-pop .d-pop__row[data-tone="done"] .d-pop__mark {
     color: var(--color-st-done);
   }

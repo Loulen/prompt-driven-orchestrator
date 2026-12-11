@@ -28,12 +28,14 @@ pub struct RunnerCapacity {
     pub lost: u32,
     /// Where a click on the gauge goes (a deep link of the app, `#/ext/…`),
     /// if anywhere.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub link: Option<String>,
     /// Why Runs wait while places look free, when only some Runners can
     /// carry them (« only the embedded Runner can carry them »), shown after
     /// the count of the waiting Runs.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub waiting_note: Option<String>,
     /// One line per Runner, in the order to show them.
     #[serde(default)]
@@ -149,6 +151,14 @@ mod tests {
             serde_json::from_value::<RunnerCapacity>(json).unwrap(),
             capacity
         );
+    }
+
+    #[test]
+    fn a_capacity_leaves_out_the_link_and_the_note_it_does_not_give() {
+        let json = serde_json::to_value(RunnerCapacity::new(1, 3).with_waiting(1, None)).unwrap();
+        let fields = json.as_object().unwrap();
+        assert!(!fields.contains_key("link"), "{json}");
+        assert!(!fields.contains_key("waiting_note"), "{json}");
     }
 
     #[test]

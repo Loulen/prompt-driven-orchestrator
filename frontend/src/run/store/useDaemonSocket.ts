@@ -33,50 +33,59 @@ export function newTabId(): string {
  *  is replayed, so a full re-read is the only way back to the real state. */
 export const RESYNC: WsMessage = { type: "resync" };
 
-/** The messages the stream hands its subscribers. */
-const RELAYED: ReadonlySet<WsMessage["type"]> = new Set<WsMessage["type"]>([
-  "event",
-  "pipeline_changed",
-  "trigger_created",
-  "trigger_fired",
+/** Which messages the stream hands its subscribers. A table over every type
+ *  of {@link WsMessage}, so a new type does not compile until it is decided
+ *  here: a type left out of a plain allowlist was silently dropped before it
+ *  reached the App dispatcher (#348, CORE-543). */
+const RELAYED: Readonly<Record<WsMessage["type"], boolean>> = {
+  // The greeting and the beat stay in the stream: the beat only proves it alive.
+  ready: false,
+  heartbeat: false,
+  event: true,
+  pipeline_changed: true,
+  trigger_created: true,
+  trigger_fired: true,
   // A Trigger edited elsewhere, or all of them when an extension signals that
   // their suspensions changed (no `trigger_id`): the list reads them again.
-  "trigger_updated",
-  "trigger_deleted",
-  // #348: without this one the global-pause event is silently dropped here
-  // before it reaches the App dispatcher, so a second client's banner would
-  // never light up. (This transport allowlist is the easiest line in the
-  // ticket to miss.)
-  "triggers_paused",
+  trigger_updated: true,
+  trigger_deleted: true,
+  // #348: the global pause, so a second client's banner lights up.
+  triggers_paused: true,
   // #552: a Projet created, renamed or deleted elsewhere.
-  "project_changed",
+  project_changed: true,
   // A harness's model catalogue probed again (« Refresh models »).
-  "harness_catalogue_changed",
+  harness_catalogue_changed: true,
   // An extension installed, removed, failed or restarted while the daemon runs.
-  "extensions_changed",
+  extensions_changed: true,
   // The instance settings written elsewhere (`pdo settings set`, another browser).
-  "instance_settings_changed",
+  instance_settings_changed: true,
+  // A provider of Runners says their Capacité changed: the status bar's gauge
+  // reads `GET /sessions` again.
+  runner_capacity_changed: true,
   // The validation of a Pipeline changed (CONTEXT.md « Pipeline validé »).
-  "pipeline_validation_changed",
+  pipeline_validation_changed: true,
   // ADR-0088: who has a Pipeline's shared draft open, and its changes.
-  "pipeline_draft_changed",
+  pipeline_draft_changed: true,
   // ADR-0088: a Save numbered a new version of a Pipeline.
-  "pipeline_version_changed",
+  pipeline_version_changed: true,
+  // No subscriber reads these two.
+  cost_prices_synced: false,
+  run_forgotten: false,
   // API 0.12: who has which Run open.
-  "presence_arrived",
-  "presence_left",
+  presence_arrived: true,
+  presence_left: true,
   // API 0.19: a Session hébergée changed (its terminal's zoom follows it), was
   // forgotten, or its Artefacts live changed: its detail follows them.
-  "hosted_session_changed",
-  "hosted_session_forgotten",
-  "hosted_live_artifacts_changed",
+  hosted_session_changed: true,
+  hosted_session_forgotten: true,
+  hosted_live_artifacts_changed: true,
   // An extension's own event: the counter of its Page re-reads on it.
-  "extension_event",
+  extension_event: true,
   // The caller's support agent: « Still there? », an answer, its end.
-  "support_agent_changed",
+  support_agent_changed: true,
   // ADR-0083 §6: the daemon lost messages for this client.
-  "resync",
-]);
+  resync: true,
+};
 
 /**
  * The tab's one event stream (`/ws`), shared by everything that listens to
@@ -148,7 +157,7 @@ function acquire() {
     } catch {
       return; // ignore malformed messages
     }
-    if (!RELAYED.has(msg.type)) return;
+    if (!Object.hasOwn(RELAYED, msg.type) || !RELAYED[msg.type]) return;
     emit(msg);
   });
   document.addEventListener("visibilitychange", wake);

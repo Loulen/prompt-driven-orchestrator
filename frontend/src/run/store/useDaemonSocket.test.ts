@@ -123,6 +123,20 @@ describe("useDaemonSocket", () => {
     unmount();
   });
 
+  it("relays a provider's change of Capacité, so the status bar's gauge reads it again", async () => {
+    const { result, unmount } = renderHook(() => useDaemonSocket());
+    await settle();
+    const seen: WsMessage[] = [];
+    const stop = result.current.subscribe((msg) => seen.push(msg));
+    const ws = FakeSocket.instances[0];
+    act(() => ws.fire("open"));
+    seen.length = 0;
+    act(() => ws.fire("message", { data: JSON.stringify({ type: "runner_capacity_changed" }) }));
+    expect(seen).toEqual([{ type: "runner_capacity_changed" }]);
+    stop();
+    unmount();
+  });
+
   it("tells the daemon which Run the tab shows, again at each reopening (API 0.12)", async () => {
     vi.spyOn(Math, "random").mockReturnValue(1);
     const { unmount } = renderHook(() => useDaemonSocket());

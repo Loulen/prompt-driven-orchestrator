@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  whenToRows,
-  rowsToWhen,
   requalifyWhen,
   renameWhenPorts,
   splitFieldKey,
@@ -9,8 +7,20 @@ import {
   isPortlessField,
   conditionKey,
   inShownOrder,
+  decodeWhen,
+  encodeWhen,
   OPERATORS,
+  type ConditionRow,
+  type WhenModel,
 } from "./whenClause";
+// The rows of a clause, and the clause of rows, through the panel's model.
+const whenToRows = (when: unknown, ports: string[] = []) =>
+  decodeWhen(when, ports).rows.map(
+    (r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== "sourceKey")) as unknown as ConditionRow,
+  );
+const rowsToWhen = (rows: ConditionRow[], ports: string[] = []) =>
+  encodeWhen({ rows, any: null, kept: {}, source: null }, ports);
+
 
 // Every row carries the output it reads (#843). On a single-port edge that is
 // implicit in the YAML, so the helpers below spell the port list out and expect
@@ -18,7 +28,7 @@ import {
 const ONE = ["out"];
 const TWO = ["out", "design"];
 
-describe("whenToRows", () => {
+describe("decodeWhen rows", () => {
   it("returns no rows for an empty clause", () => {
     expect(whenToRows(null, ONE)).toEqual([]);
     expect(whenToRows(undefined, ONE)).toEqual([]);
@@ -66,7 +76,7 @@ describe("whenToRows", () => {
   });
 });
 
-describe("rowsToWhen", () => {
+describe("encodeWhen rows", () => {
   it("returns null for no rows", () => {
     expect(rowsToWhen([], ONE)).toBeNull();
   });
@@ -219,8 +229,16 @@ describe("requalifyWhen", () => {
     // The row model is lossy (it only understands `{field: {op: value}}`), so
     // requalification rewrites KEYS and never round-trips through rows: a port
     // tick must not be able to delete a clause the panel simply doesn't show.
-    const when = { any: [{ verdict: { eq: "FAIL" } }, { iter: { gte: 3 } }] };
-    expect(requalifyWhen(when, ONE, TWO)).toEqual(when);
+    const when = { any: [{ verdict: { eq: "FAIL" } }, { iter: { gte: 3 } }, "raw"] };
+    expect(requalifyWhen(when, ONE, TWO)).toEqual({
+      any: [{ "out.verdict": { eq: "FAIL" } }, { iter: { gte: 3 } }, "raw"],
+    });
+  });
+
+  it("re-points a member of `any:` whose output was unticked (CORE-541)", () => {
+    expect(requalifyWhen({ any: [{ "design.ready": { eq: true } }] }, TWO, ["out", "spec"])).toEqual({
+      any: [{ "out.ready": { eq: true } }],
+    });
   });
 
   it("returns null for an edge with no condition", () => {
@@ -247,6 +265,12 @@ describe("renameWhenPorts", () => {
   it("is a no-op when nothing was renamed", () => {
     const when = { "design.has_design_work": { eq: true } };
     expect(renameWhenPorts(when, TWO, new Map())).toBe(when);
+  });
+
+  it("renames the output a member of `any:` reads (CORE-541)", () => {
+    expect(
+      renameWhenPorts({ any: [{ "design.ready": { eq: true } }] }, TWO, new Map([["design", "plan"]])),
+    ).toEqual({ any: [{ "plan.ready": { eq: true } }] });
   });
 
   it("leaves an unqualified single-port clause unqualified", () => {
@@ -276,5 +300,89 @@ describe("inShownOrder", () => {
     const rows = [row("a", "eq"), row("b", "eq"), row("c", "eq")];
     expect(inShownOrder(rows, [conditionKey(rows[2])]).map((r) => r.field)).toEqual(["c", "a", "b"]);
     expect(inShownOrder(rows, []).map((r) => r.field)).toEqual(["a", "b", "c"]);
+  });
+});
+
+// CORE-541 — the panel's model of the whole clause, `any:` included.
+describe("decodeWhen / encodeWhen", () => {
+  const roundTrip = (when: unknown, ports = ONE) => encodeWhen(decodeWhen(when, ports), ports);
+
+  it("reads an `any:` group as one row per member", () => {
+    const model = decodeWhen({ any: [{ Verdict: { eq: "Pass" } }, { iter: { gte: 5 } }] }, ONE);
+    expect(model.rows).toEqual([]);
+    expect(model.any).toEqual([
+      { row: { port: "out", field: "Verdict", op: "eq", value: "Pass", sourceKey: "Verdict" } },
+      { row: { port: "out", field: "iter", op: "gte", value: "5", sourceKey: "iter" } },
+    ]);
+  });
+
+  it("gives back every clause unchanged, key order included, when nothing was edited", () => {
+    const clauses: unknown[] = [
+      { any: [{ Verdict: { eq: "Pass" } }, { iter: { gte: 5 } }] },
+      { Verdict: { eq: "Pass" }, any: [{ iter: { gte: 5 } }], Decision: { neq: "No" } },
+      { any: [] },
+      { any: "not a list" },
+      { any: [{ a: { eq: 1 }, b: { eq: 2 } }, { any: [{ c: { eq: 3 } }] }, { d: { eq: 1, neq: 2 } }, "raw", null] },
+      { x: { eq: { nested: true } }, y: { between: [1, 2] }, z: 5, w: { eq: null } },
+      { v: { eq: [1, 2] }, u: { in: "a,b" }, t: { in: ["a", 2] } },
+      { flag: { eq: true }, code: { eq: "42" }, n: { lt: 1.5 } },
+      { iter: { gte: 2, lt: 9 }, verdict: { neq: "FAIL" } },
+    ];
+    for (const when of clauses) {
+      const back = roundTrip(when);
+      expect(back).toEqual(when);
+      expect(JSON.stringify(back)).toBe(JSON.stringify(when));
+    }
+  });
+
+  it("keeps a bare key bare on a multi-output edge until its row moves", () => {
+    const model = decodeWhen({ verdict: { eq: "FAIL" }, any: [{ ready: { eq: true } }] }, TWO);
+    expect(encodeWhen(model, TWO)).toEqual({ verdict: { eq: "FAIL" }, any: [{ ready: { eq: true } }] });
+    const moved = { ...model, rows: [{ ...model.rows[0], port: "design" }] };
+    expect(encodeWhen(moved, TWO)).toEqual({ "design.verdict": { eq: "FAIL" }, any: [{ ready: { eq: true } }] });
+  });
+
+  it("adds an AND row without touching the group", () => {
+    const model = decodeWhen({ any: [{ Verdict: { eq: "Pass" } }, { iter: { gte: 5 } }] }, ONE);
+    const next: WhenModel = { ...model, rows: [{ port: "out", field: "Decision", op: "eq", value: "Shipped" }] };
+    expect(encodeWhen(next, ONE)).toEqual({
+      any: [{ Verdict: { eq: "Pass" } }, { iter: { gte: 5 } }],
+      Decision: { eq: "Shipped" },
+    });
+  });
+
+  it("edits one member and leaves the others, kept ones included, as written", () => {
+    const model = decodeWhen({ Verdict: { eq: "Pass" }, any: [{ iter: { gte: 5 } }, { a: { eq: 1 }, b: { eq: 2 } }] }, ONE);
+    const any = model.any!.map((m, i) => (i === 0 && "row" in m ? { row: { ...m.row, value: "3" } } : m));
+    expect(encodeWhen({ ...model, any }, ONE)).toEqual({
+      Verdict: { eq: "Pass" },
+      any: [{ iter: { gte: 3 } }, { a: { eq: 1 }, b: { eq: 2 } }],
+    });
+  });
+
+  it("drops the group, and only the group, when it is removed", () => {
+    const model = decodeWhen({ Verdict: { eq: "Pass" }, any: [{ iter: { gte: 5 } }] }, ONE);
+    expect(encodeWhen({ ...model, any: null }, ONE)).toEqual({ Verdict: { eq: "Pass" } });
+    expect(encodeWhen({ ...decodeWhen({ any: [{ iter: { gte: 5 } }] }, ONE), any: null }, ONE)).toBeNull();
+  });
+
+  it("keeps an operator it cannot edit beside an edited row of the same field", () => {
+    const model = decodeWhen({ x: { eq: 1, between: [1, 2] } }, ONE);
+    expect(model.rows).toHaveLength(1);
+    const rows = [{ ...model.rows[0], value: "4" }];
+    expect(encodeWhen({ ...model, rows }, ONE)).toEqual({ x: { eq: 4, between: [1, 2] } });
+  });
+
+  it("never overwrites a key kept as a scalar", () => {
+    const model = decodeWhen({ Verdict: "Pass" }, ONE);
+    const rows: ConditionRow[] = [{ port: "out", field: "Verdict", op: "eq", value: "Fail" }];
+    expect(encodeWhen({ ...model, rows }, ONE)).toEqual({ Verdict: "Pass" });
+  });
+
+  it("never rewrites a `when` that is not the grammar's map", () => {
+    const model = decodeWhen("iter >= max", ONE);
+    expect(model.opaque).toBe("iter >= max");
+    expect(encodeWhen(model, ONE)).toBe("iter >= max");
+    expect(encodeWhen(decodeWhen(null, ONE), ONE)).toBeNull();
   });
 });

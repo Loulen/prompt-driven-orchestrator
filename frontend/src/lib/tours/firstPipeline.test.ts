@@ -36,7 +36,7 @@ import type {
 import type { EdgeDef } from "../../shared/generated/EdgeDef";
 import { FIRST_PIPELINE_TOUR, TUTORIAL_PIPELINE_ID, tutorialPipelineName } from "./firstPipeline";
 import { carriedPorts, defaultConditionPort, withCarriedPorts } from "../edgePorts";
-import { requalifyWhen, rowsToWhen } from "../whenClause";
+import { encodeWhen, requalifyWhen } from "../whenClause";
 import type { EditorNodeDef, EditorPipelineDef } from "../../pipeline/model/pipeline";
 import { probeReplay, type ReplayOutcome } from "../../test/tourReplay";
 import { workspaceButton } from "../nodeIsolation";
@@ -207,7 +207,7 @@ class FakeApp {
         if (i !== index) return e;
         const ports = carriedPorts(e.source);
         const row = { port: defaultConditionPort(ports), field, op: "eq" as const, value };
-        return { ...e, when: rowsToWhen([row], ports) ?? undefined };
+        return { ...e, when: encodeWhen({ rows: [row], any: null, kept: {}, source: null }, ports) ?? undefined };
       });
     });
   }

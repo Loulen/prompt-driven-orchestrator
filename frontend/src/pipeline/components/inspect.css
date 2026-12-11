@@ -735,6 +735,47 @@
     min-width: 0;
     padding: var(--g-2) var(--pad-x) var(--g-3);
   }
+  /* CORE-541: the « Any of » group (its clauses OR-ed), under the AND rows,
+     marked by a left rule; and a condition the panel keeps as written. */
+  .ei-any {
+    margin: var(--g-2) var(--pad-x) 0;
+    border-left: 2px solid var(--line);
+  }
+  .ei-any .ei-cond,
+  .ei-any .ei-kept {
+    padding-left: var(--g-3);
+    padding-right: 0;
+  }
+  .ei-any__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--g-2);
+    padding: 0 0 0 var(--g-3);
+    color: var(--text-2);
+    font-size: var(--fs-xs);
+  }
+  .ei-any > .ei-cond-add {
+    padding-left: var(--g-3);
+    padding-right: 0;
+  }
+  .ei-kept {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24px;
+    align-items: center;
+    gap: var(--g-2);
+    min-width: 0;
+    padding: 2px var(--pad-x);
+  }
+  .ei-kept__text {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-family: var(--font-code);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .ei-cond-add__why {
     min-width: 0;
     overflow: hidden;

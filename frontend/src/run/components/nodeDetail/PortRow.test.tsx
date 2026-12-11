@@ -244,6 +244,53 @@ describe("PortRow — an output card", () => {
     expect(chip.getAttribute("href")).toContain("walkthrough.gif.not-shipped.md");
   });
 
+  it("a markdown output lists the notes of the files its folder kept on the provided Runner (CORE-545)", () => {
+    renderOutput({
+      port: "out",
+      repeated: false,
+      port_type: "markdown",
+      files: [
+        { path: "w/iter-1/out/output.md", exists: true, size: 120, frontmatter: null },
+        { path: "w/iter-1/out/capture-1.mp4.not-shipped.md", exists: true, size: 300, frontmatter: null },
+        { path: "w/iter-1/out/capture-3.mp4.not-shipped.md", exists: true, size: 300, frontmatter: null },
+      ],
+      missing: false,
+    });
+    expect(screen.getByTestId("port-row")).toHaveTextContent("w/iter-1/out/output.md");
+    expect(screen.queryByTestId("input-files")).not.toBeInTheDocument();
+    expect(screen.getByTestId("port-not-shipped")).toHaveTextContent("Stayed on the Runner");
+    const chips = screen.getAllByTestId("not-shipped-chip");
+    expect(chips.map((c) => c.textContent)).toEqual([
+      expect.stringContaining("capture-1.mp4.not-shipped.md"),
+      expect.stringContaining("capture-3.mp4.not-shipped.md"),
+    ]);
+  });
+
+  it("a note opens in PDO's viewer, not the port, when the panel can open it (CORE-545)", () => {
+    const note = { path: "w/iter-1/out/capture-1.mp4.not-shipped.md", exists: true, size: 300, frontmatter: null };
+    const onOpen = vi.fn();
+    const onOpenNote = vi.fn();
+    render(
+      <PortRow
+        port={{
+          port: "out",
+          repeated: false,
+          port_type: "markdown",
+          files: [{ path: "w/iter-1/out/output.md", exists: true, size: 120, frontmatter: null }, note],
+          missing: false,
+        }}
+        kind="output"
+        runId="run-1"
+        nodeId="w"
+        onOpen={onOpen}
+        onOpenNote={onOpenNote}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("not-shipped-chip"));
+    expect(onOpenNote).toHaveBeenCalledWith(note);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("a written output is not « missing », nor is an input", () => {
     renderOutput(review(null));
     expect(screen.queryByTestId("port-missing")).not.toBeInTheDocument();

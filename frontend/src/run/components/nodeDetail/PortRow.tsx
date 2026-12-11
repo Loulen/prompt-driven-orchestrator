@@ -4,7 +4,7 @@ import { Chip, IconButton } from "../../../shared/ui/kit";
 import ExtensionDecorations from "../../../shared/extensions/ExtensionDecorations";
 import type { PortItemContext } from "../../../shared/extensions/contract";
 import { artifactDownloadUrl, artifactUrl, fetchArtifact } from "../../api/artifacts";
-import type { PortIO } from "../../api/nodes";
+import type { FileInfo, PortIO } from "../../api/nodes";
 import Viewer from "../../../shared/ui/Viewer";
 import { imageVisuals } from "../../../shared/ui/visual";
 import { formatSize, isImageFile, isNotShippedNote } from "../../model/nodeDetailFormat";
@@ -24,6 +24,7 @@ export default function PortRow({
   nodeId = "",
   showFrontmatter,
   onOpen,
+  onOpenNote,
 }: {
   port: PortIO;
   kind: "input" | "output";
@@ -31,6 +32,8 @@ export default function PortRow({
   nodeId?: string;
   showFrontmatter?: boolean;
   onOpen: () => void;
+  /** CORE-545: opens a note of a file kept on the Runner in PDO's viewer. */
+  onOpenNote?: (file: FileInfo) => void;
 }) {
   const firstFile = port.files[0];
   const anyExists = port.files.some((f) => f.exists);
@@ -105,15 +108,19 @@ export default function PortRow({
     ? port.files.filter((f) => f.exists && isImageFile(f.path))
     : [];
   // CORE-504: an image too large to cross a provided Runner's link stayed
-  // there; the note shipped in its place says so, and opens. (A markdown or
-  // html port kept there already lists the note as its file.)
-  const notShipped = isImage ? existing.filter((f) => isNotShippedNote(f.path)) : [];
+  // there; the note shipped in its place says so, and opens. A markdown or
+  // html port kept there lists the note as its file; the notes of the other
+  // files of its folder follow it (CORE-545).
+  let notShipped: FileInfo[] = [];
+  if (isImage) notShipped = existing.filter((f) => isNotShippedNote(f.path));
+  else if (!isFiles) notShipped = port.files.slice(1).filter((f) => f.exists && isNotShippedNote(f.path));
   // #779: a Start-sourced input carries the run's non-image attachments after
   // the prompt (`_input/<file>`). A single (non-repeated) port otherwise has
-  // exactly one file, so anything past the first here IS an attachment.
+  // exactly one file and its notes, so anything else past the first here IS
+  // an attachment.
   const attachmentFiles =
     !isImage && !isFiles && !port.repeated && port.files.length > 1
-      ? port.files.slice(1).filter((f) => f.exists && !isImageFile(f.path))
+      ? port.files.slice(1).filter((f) => f.exists && !isImageFile(f.path) && !isNotShippedNote(f.path))
       : [];
   const Icon = PORT_ICON[portType] ?? FileText;
   const tip = [port.port, portType, displayPath || (kind === "input" ? "not received" : "not written"), anyExists && totalSize > 0 ? formatSize(totalSize) : null]
@@ -253,7 +260,7 @@ export default function PortRow({
         <div className="ri-port__sub" data-testid="port-not-shipped">
           <span className="d-caps">Stayed on the Runner</span>
           {notShipped.map((f) => (
-            <FileChip key={f.path} file={f} href={artifactUrl(runId, f.path)} testId="not-shipped-chip" />
+            <FileChip key={f.path} file={f} href={artifactUrl(runId, f.path)} onOpen={onOpenNote} testId="not-shipped-chip" />
           ))}
         </div>
       )}

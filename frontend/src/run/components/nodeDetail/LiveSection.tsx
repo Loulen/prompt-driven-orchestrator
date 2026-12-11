@@ -28,10 +28,13 @@ export default function LiveSection({
   live,
   runId,
   onOpen,
+  onOpenNote,
 }: {
   live: LiveArtifactIO[];
   runId: string;
   onOpen: (artifact: LiveArtifactIO) => void;
+  /** CORE-545: opens a note of a file kept on the Runner in PDO's viewer. */
+  onOpenNote?: (artifactName: string, file: FileInfo) => void;
 }) {
   const newest = newestUpdate(live);
   return (
@@ -55,6 +58,7 @@ export default function LiveSection({
               artifact={artifact}
               runId={runId}
               onOpen={() => onOpen(artifact)}
+              onOpenNote={onOpenNote && ((file) => onOpenNote(artifact.name, file))}
             />
           ))}
         </div>
@@ -67,10 +71,12 @@ function LiveRow({
   artifact,
   runId,
   onOpen,
+  onOpenNote,
 }: {
   artifact: LiveArtifactIO;
   runId: string;
   onOpen: () => void;
+  onOpenNote?: (file: FileInfo) => void;
 }) {
   const [viewer, setViewer] = useState<{ images: string[]; index: number } | null>(null);
   // #796: a file older than this execution is a previous one's, not this
@@ -197,7 +203,7 @@ function LiveRow({
         <div className="ri-port__sub" data-testid="live-not-shipped">
           <span className="d-caps">Stayed on the Runner</span>
           {notShipped.map((f) => (
-            <FileChip key={f.path} file={f} href={artifactUrl(runId, f.path)} testId="not-shipped-chip" />
+            <FileChip key={f.path} file={f} href={artifactUrl(runId, f.path)} onOpen={onOpenNote} testId="not-shipped-chip" />
           ))}
         </div>
       )}

@@ -23,6 +23,13 @@ export interface ModalState {
   files: FileInfo[];
   portKind: "input" | "output" | "live";
   portType: PortType;
+  /** CORE-545: one file shown alone (a note), not the port across iterations. */
+  single?: boolean;
+}
+
+/** CORE-545: the note of a file kept on the Runner, alone in PDO's viewer. */
+export function noteModal(portKind: ModalState["portKind"], portName: string, file: FileInfo): ModalState {
+  return { portName, files: [file], portKind, portType: "markdown", single: true };
 }
 
 /**

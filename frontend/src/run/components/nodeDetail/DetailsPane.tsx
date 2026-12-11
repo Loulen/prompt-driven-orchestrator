@@ -43,6 +43,7 @@ export default function DetailsPane({
   live = [],
   promptText,
   onOpenFile,
+  onOpenNote,
   selectedIter,
   onSelectIter,
   iterLive,
@@ -74,6 +75,8 @@ export default function DetailsPane({
     files: FileInfo[],
     portType: PortType,
   ) => void;
+  /** CORE-545: opens, alone in PDO's viewer, the note of a file kept on the Runner. */
+  onOpenNote?: (portKind: "input" | "output" | "live", portName: string, file: FileInfo) => void;
   /** The iteration on screen, which the Transcript tab follows and can change. */
   selectedIter: number;
   onSelectIter: (iter: number) => void;
@@ -183,6 +186,7 @@ export default function DetailsPane({
               nodeId={node.node_id}
               showFrontmatter
               onOpenFile={(portName, files, portType) => onOpenFile("output", portName, files, portType)}
+              onOpenNote={onOpenNote && ((portName, file) => onOpenNote("output", portName, file))}
             />
           )}
           {/* ADR-0089: Live artifacts, under the Outputs, apart from them. */}
@@ -191,6 +195,7 @@ export default function DetailsPane({
               live={live}
               runId={runId}
               onOpen={(artifact) => onOpenFile("live", artifact.name, artifact.files, artifact.port_type)}
+              onOpenNote={onOpenNote && ((name, file) => onOpenNote("live", name, file))}
             />
           )}
           {inputs.length > 0 && (
@@ -201,6 +206,7 @@ export default function DetailsPane({
               runId={runId}
               nodeId={node.node_id}
               onOpenFile={(portName, files, portType) => onOpenFile("input", portName, files, portType)}
+              onOpenNote={onOpenNote && ((portName, file) => onOpenNote("input", portName, file))}
             />
           )}
           <NodeProperties node={node} runId={runId} selectedIter={selectedIter} />

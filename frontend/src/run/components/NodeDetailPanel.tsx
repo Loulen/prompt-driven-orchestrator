@@ -26,7 +26,7 @@ import { approveShown } from "../model/approve";
 import { useShowApprove } from "./nodeDetail/useShowApprove";
 import { isMarkCompletable, iterationStatusOnShow, nodeSessionEnded, terminalShown } from "../model/nodeStatus";
 import { nodeShowsSetAside } from "../model/setAside";
-import type { ModalState, NodeDetailPanelProps as Props, TerminalView } from "./nodeDetail/types";
+import { noteModal, type ModalState, type NodeDetailPanelProps as Props, type TerminalView } from "./nodeDetail/types";
 import { useNodeGestureRefusals } from "../store/useNodeGestureRefusals";
 import { useFocusTab } from "../store/runSearchStore";
 import { useOrchestrationFocusTab } from "../store/orchestrationFocus";
@@ -203,7 +203,7 @@ function NodeDetailPanelOfRun({
   // and only changes when the underlying identity actually does.
   const modalSource = useMemo<ArtifactSource | null>(() => {
     if (!modal) return null;
-    return node.iterations && node.iterations.length > 1
+    return !modal.single && node.iterations && node.iterations.length > 1
       ? {
           kind: "iter-nav",
           nodeId: node.node_id,
@@ -350,6 +350,7 @@ function NodeDetailPanelOfRun({
             onOpenFile={(portKind, portName, files, portType) =>
               setModal({ portName, files, portKind, portType })
             }
+            onOpenNote={(portKind, portName, file) => setModal(noteModal(portKind, portName, file))}
             selectedIter={selectedIter}
             onSelectIter={setSelectedIter}
             iterLive={iterLive}

@@ -219,11 +219,8 @@ pub fn resolve(
                     iter,
                     &output_port.name,
                 );
-                let mut files = vec![output_file_or_its_note(
-                    artifacts_dir,
-                    &path,
-                    file_info_with_frontmatter,
-                )];
+                let mut files =
+                    output_file_and_notes(artifacts_dir, &path, file_info_with_frontmatter);
                 mark_inherited(artifacts_dir, &mut files, not_before, &tracked);
                 outputs.push(PortIO {
                     port: output_port.name.clone(),
@@ -242,7 +239,7 @@ pub fn resolve(
                     iter,
                     &output_port.name,
                 );
-                let mut files = vec![output_file_or_its_note(artifacts_dir, &path, file_info)];
+                let mut files = output_file_and_notes(artifacts_dir, &path, file_info);
                 mark_inherited(artifacts_dir, &mut files, not_before, &tracked);
                 outputs.push(PortIO {
                     port: output_port.name.clone(),
@@ -1678,6 +1675,64 @@ loops:
             vec![
                 "capturer/iter-1/shots/a.png",
                 "capturer/iter-1/shots/b.gif.not-shipped.md"
+            ]
+        );
+    }
+
+    /// CORE-545: a markdown port whose folder kept other files on the Runner
+    /// lists their notes after its output, which stays first.
+    #[test]
+    fn a_markdown_port_lists_the_notes_of_the_files_its_folder_kept_on_the_runner() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = tmp.path().join("artifacts");
+        let dir = artifacts.join("implementer/iter-1/summary");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("output.md"), "done").unwrap();
+        fs::write(dir.join("capture-3.mp4.not-shipped.md"), "stayed").unwrap();
+        fs::write(dir.join("capture-1.mp4.not-shipped.md"), "stayed").unwrap();
+        fs::write(dir.join("capture-2.mp4"), "crossed").unwrap();
+        let io = resolve(
+            &simple_pipeline(),
+            &artifacts,
+            "implementer",
+            1,
+            &empty_run_state(),
+        );
+        let paths: Vec<&str> = io.outputs[0]
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                "implementer/iter-1/summary/output.md",
+                "implementer/iter-1/summary/capture-1.mp4.not-shipped.md",
+                "implementer/iter-1/summary/capture-3.mp4.not-shipped.md",
+            ]
+        );
+
+        // The output itself kept there: its note is the port's file, once.
+        fs::remove_file(dir.join("output.md")).unwrap();
+        fs::write(dir.join("output.md.not-shipped.md"), "stayed").unwrap();
+        let io = resolve(
+            &simple_pipeline(),
+            &artifacts,
+            "implementer",
+            1,
+            &empty_run_state(),
+        );
+        let paths: Vec<&str> = io.outputs[0]
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                "implementer/iter-1/summary/output.md.not-shipped.md",
+                "implementer/iter-1/summary/capture-1.mp4.not-shipped.md",
+                "implementer/iter-1/summary/capture-3.mp4.not-shipped.md",
             ]
         );
     }

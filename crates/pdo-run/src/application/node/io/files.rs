@@ -173,17 +173,27 @@ pub(super) fn list_image_files(artifacts_dir: &Path, port_dir: &Path) -> Vec<Fil
 }
 
 /// The output file at `path`, or, when it stayed on the provided Runner
-/// (CORE-504), the note that stands in its place.
-pub(super) fn output_file_or_its_note(
+/// (CORE-504), the note that stands in its place; then the notes of the
+/// other files of its folder that stayed there (CORE-545), so the panel says
+/// what PDO did not receive.
+pub(super) fn output_file_and_notes(
     artifacts_dir: &Path,
     path: &Path,
     read: fn(&Path, &Path) -> FileInfo,
-) -> FileInfo {
+) -> Vec<FileInfo> {
     let note = crate::domain::blackboard::note_path_of(path);
-    if !path.exists() && note.is_file() {
-        return file_info(artifacts_dir, &note);
+    let main = if !path.exists() && note.is_file() {
+        file_info(artifacts_dir, &note)
+    } else {
+        read(artifacts_dir, path)
+    };
+    let mut files = vec![main];
+    if let Some(dir) = path.parent() {
+        files.extend(list_port_files(artifacts_dir, dir, |p| {
+            p != note && crate::domain::blackboard::noted_file(p).is_some()
+        }));
     }
-    read(artifacts_dir, path)
+    files
 }
 
 /// The regular files of a port folder that `keep` accepts, sorted by path; a

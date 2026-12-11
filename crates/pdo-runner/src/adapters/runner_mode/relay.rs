@@ -22,7 +22,7 @@ use tracing::{info, warn};
 
 use super::{sent, RunnerSide};
 use crate::adapters::files;
-use crate::domain::contract::wire::{check_message, FrameTooLarge};
+use crate::domain::contract::wire::{check_message, FrameTooLarge, MAX_MESSAGE_BYTES};
 use crate::domain::contract::{AgentCall, AgentReply, FromRunner, RunnerEvent};
 use crate::domain::seed_batches::megabytes;
 
@@ -77,7 +77,7 @@ async fn relay(side: Arc<RunnerSide>, request: Request<Body>) -> Response<Body> 
                 "{} {path_and_query}: call not relayed: {message}",
                 parts.method
             );
-            return too_large(&message);
+            return too_large(&files_too_large(&message));
         }
     };
     let id = side.next_call.fetch_add(1, Ordering::Relaxed);
@@ -312,16 +312,34 @@ fn forget_call(side: &RunnerSide, id: u64) {
 }
 
 /// What the agent reads when its call is over what the link carries: how
-/// much crosses, and what to do. Its files cross in base64 twice (in its
-/// body, then the body in the frame), so about 9/16 of the frame are files.
+/// much crosses, and what to do.
 fn call_too_large(refused: &FrameTooLarge) -> String {
     format!(
-        "this command sends {} to PDO once encoded, more than the {} a Runner sends at once \
-         (about {} of files): send fewer or smaller files per command, for example split the \
-         page into several mounts",
+        "this command sends {} to PDO once encoded, more than the {}",
         megabytes(refused.len),
-        megabytes(refused.limit),
-        megabytes(refused.limit / 16 * 9)
+        what_crosses(refused.limit)
+    )
+}
+
+/// What the agent reads when the files its call names are over the cap of a
+/// command (`refusal`): that cap is not the one that holds on a Runner, so
+/// the sentence says the one that does, for a second try to pass.
+fn files_too_large(refusal: &str) -> String {
+    format!(
+        "{refusal}, and the link sends less: the {}",
+        what_crosses(MAX_MESSAGE_BYTES)
+    )
+}
+
+/// The cap of a message on the link (`limit`), in the files it carries, and
+/// what to do. A call's files cross in base64 twice (in its body, then the
+/// body in the frame), so about 9/16 of the frame are files.
+fn what_crosses(limit: u64) -> String {
+    format!(
+        "{} a Runner sends at once (about {} of files): send fewer or smaller files per \
+         command, for example split the page into several mounts",
+        megabytes(limit),
+        megabytes(limit / 16 * 9)
     )
 }
 
@@ -402,6 +420,15 @@ mod tests {
         });
         assert!(message.contains("sends 33.9 MB"), "{message}");
         assert!(message.contains("more than the 15.9 MB"), "{message}");
+        assert!(message.contains("about 9.0 MB of files"), "{message}");
+        assert!(message.contains("split the page"), "{message}");
+    }
+
+    #[test]
+    fn files_over_the_cap_of_a_command_say_the_cap_of_the_link_too() {
+        let message =
+            files_too_large("`site/` holds 57.2 MB, more than the 50 MB a command can send");
+        assert!(message.starts_with("`site/` holds 57.2 MB"), "{message}");
         assert!(message.contains("about 9.0 MB of files"), "{message}");
         assert!(message.contains("split the page"), "{message}");
     }

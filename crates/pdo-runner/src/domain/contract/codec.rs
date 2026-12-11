@@ -70,6 +70,10 @@ pub const MAX_FRAME_BYTES: u64 = 16 * 1024 * 1024;
 /// (its routing, the frame's JSON around the body).
 const ENVELOPE_HEADROOM_BYTES: u64 = 64 * 1024;
 
+/// The largest message the core puts in a frame: [`MAX_FRAME_BYTES`], its
+/// envelope aside.
+pub const MAX_MESSAGE_BYTES: u64 = MAX_FRAME_BYTES - ENVELOPE_HEADROOM_BYTES;
+
 /// A frame the core refuses to send: past [`MAX_FRAME_BYTES`], the transport
 /// would break the whole link of the Runner, every Run on it with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,7 +104,7 @@ pub fn check_frame(frame: &pdo_extension_api::RunnerFrame) -> Result<(), FrameTo
 /// refused: checked before the frame is built (and the message kept), its
 /// envelope in the headroom.
 pub fn check_message<T: Serialize>(message: &T) -> Result<(), FrameTooLarge> {
-    let limit = MAX_FRAME_BYTES - ENVELOPE_HEADROOM_BYTES;
+    let limit = MAX_MESSAGE_BYTES;
     let len = serialized_len(message);
     if len > limit {
         return Err(FrameTooLarge { len, limit });

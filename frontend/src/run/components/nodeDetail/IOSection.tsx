@@ -11,6 +11,7 @@ export default function IOSection({
   nodeId,
   showFrontmatter,
   onOpenFile,
+  onOpenNote,
 }: {
   title: string;
   /** #825: what a row of this section is, on the row itself — the *First run*
@@ -22,6 +23,8 @@ export default function IOSection({
   nodeId?: string;
   showFrontmatter?: boolean;
   onOpenFile: (portName: string, files: FileInfo[], portType: PortType) => void;
+  /** CORE-545: opens a note of a file kept on the Runner in PDO's viewer. */
+  onOpenNote?: (portName: string, file: FileInfo) => void;
 }) {
   return (
     <Section title={title} count={ports.length} flush>
@@ -35,6 +38,7 @@ export default function IOSection({
             nodeId={nodeId}
             showFrontmatter={showFrontmatter}
             onOpen={() => onOpenFile(port.port, port.files, port.port_type ?? "markdown")}
+            onOpenNote={onOpenNote && ((file) => onOpenNote(port.port, file))}
           />
         ))}
       </div>

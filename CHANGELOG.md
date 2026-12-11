@@ -32,9 +32,11 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   `pdo ext` with large files) is answered `413 too_large` instead of "the link is down", logged
   by the Runner. Its message says how much a Runner sends at once (about 9 MB of files per
   command) and what to do: send fewer or smaller files, for example split the page into several
-  mounts. In the node panel, a live folder counts only the files that reached PDO and lists the
-  ones that stayed on the Runner under "Stayed on the Runner", each opening its note. The note
-  gives the file's size in MB and no longer cites internal references.
+  mounts. The refusal of a command over 50 MB of files says the same: past the 50 MB, about 9 MB
+  cross at once. In the node panel, a live folder counts only the files that reached PDO, and a
+  live folder, an image port or a Markdown or HTML output lists the files that stayed on the
+  Runner under "Stayed on the Runner": each chip opens its note in PDO's viewer. The note gives
+  the file's size in MB and no longer cites internal references.
 
 ## 2.131.0
 

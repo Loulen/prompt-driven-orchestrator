@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::codec::{
     b64, check_frame, check_message, from_frame, mark_daemon_url, to_frame, to_frame_in,
-    FrameTooLarge, DAEMON_URL, MAX_FRAME_BYTES,
+    FrameTooLarge, DAEMON_URL, MAX_FRAME_BYTES, MAX_MESSAGE_BYTES,
 };
 pub use super::workspace::{
     ConversationQuery, PrepareRun, RunPrepared, WireDeliver, WireEnsured, WireSubWorktreeState,

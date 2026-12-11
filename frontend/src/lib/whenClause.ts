@@ -1,7 +1,9 @@
 // Encoding helpers for `when:` clauses (ADR-0002 mechanical predicate grammar,
-// ADR-0011 conditions-on-edges). A clause is `{ field: { op: value } }`. The UI
-// edits it as a flat list of rows (output / field / operator / value); these
-// functions convert both ways. Shared by the edge detail panel (#147).
+// ADR-0011 conditions-on-edges). A clause is `{ field: { op: value } }`, plus the
+// disjunction `any: [clause, …]`. The UI edits a predicate as a row (output /
+// field / operator / value); the edge detail panel (#147) works on the whole
+// clause through `decodeWhen` / `encodeWhen` (CORE-541), which keep what it
+// cannot represent as written.
 //
 // #843 — which output a row reads. An edge can carry several outputs of its
 // source node (ADR-0073), and a condition reads ONE of them. The port is encoded
@@ -38,7 +40,7 @@ export interface ConditionRow {
    * canonical YAML boolean (`true`/`false`) rather than a string, resolving the
    * true / 1 / True ambiguity (#147). `"string"` keeps a value that reads as a
    * number (`"42"`) a string. Absent means "infer" (numeric → number, otherwise
-   * string). `whenToRows` sets it from the clause, so re-committing a row the
+   * string). `decodeWhen` sets it from the clause, so re-committing a row the
    * user did not touch writes back the type it was read with.
    */
   valueType?: "bool" | "string";
@@ -85,44 +87,6 @@ export function fieldKey(row: ConditionRow, ports: string[]): string {
   return `${row.port}.${row.field}`;
 }
 
-export function whenToRows(
-  when: Record<string, unknown> | null | undefined,
-  ports: string[] = [],
-): ConditionRow[] {
-  if (!when) return [];
-  const rows: ConditionRow[] = [];
-  for (const [key, predicate] of Object.entries(when)) {
-    if (typeof predicate === "object" && predicate !== null && !Array.isArray(predicate)) {
-      const { port, field } = splitFieldKey(key, ports);
-      for (const [op, val] of Object.entries(predicate as Record<string, unknown>)) {
-        const value = Array.isArray(val) ? JSON.stringify(val) : String(val ?? "");
-        const valueType = typeHintFor(val);
-        // No `valueType` key at all when inference already gives the type back.
-        rows.push(
-          valueType
-            ? { port, field, op: op as Operator, value, valueType }
-            : { port, field, op: op as Operator, value },
-        );
-      }
-    }
-  }
-  return rows;
-}
-
-export function rowsToWhen(
-  rows: ConditionRow[],
-  ports: string[] = [],
-): Record<string, unknown> | null {
-  if (rows.length === 0) return null;
-  const when: Record<string, Record<string, unknown>> = {};
-  for (const row of rows) {
-    const key = fieldKey(row, ports);
-    if (!when[key]) when[key] = {};
-    when[key][row.op] = parseValue(row);
-  }
-  return when;
-}
-
 /**
  * The grammar's map of field → predicate. A `when` the YAML holds as anything
  * else (a bare string) is the author's: passed through as is, never walked
@@ -139,10 +103,8 @@ function isClauseMap(when: unknown): when is Record<string, unknown> {
  * reading a port that is no longer carried is re-pointed at one that still is
  * rather than left dangling (ADR-0073 §3).
  *
- * Rewrites KEYS ONLY, never round-trips through `ConditionRow`s. The row model
- * is lossy by construction — it drops what the editor cannot show, `any:` first
- * of all — and a port tick must not be able to delete a clause the panel simply
- * doesn't render.
+ * Rewrites KEYS ONLY (those of each `any:` member too), never round-trips
+ * through `ConditionRow`s: a port tick must not be able to touch a predicate.
  */
 export function requalifyWhen(
   when: unknown,
@@ -155,6 +117,11 @@ export function requalifyWhen(
   const fallback = defaultConditionPort(toPorts);
   const out: Record<string, unknown> = {};
   for (const [key, predicate] of Object.entries(when)) {
+    if (key === "any" && Array.isArray(predicate)) {
+      // Each member of the disjunction is a clause of its own (CORE-541).
+      out.any = predicate.map((m) => (isClauseMap(m) ? requalifyWhen(m, fromPorts, toPorts) ?? m : m));
+      continue;
+    }
     const { port, field } = splitFieldKey(key, fromPorts);
     const nextPort = toPorts.includes(port) ? port : fallback;
     out[fieldKey({ port: nextPort, field, op: "eq", value: "" }, toPorts)] = predicate;
@@ -182,6 +149,10 @@ export function renameWhenPorts(
   const renamed = ports.map((p) => rename.get(p) ?? p);
   const out: Record<string, unknown> = {};
   for (const [key, predicate] of Object.entries(when)) {
+    if (key === "any" && Array.isArray(predicate)) {
+      out.any = predicate.map((m) => (isClauseMap(m) ? renameWhenPorts(m, ports, rename) ?? m : m));
+      continue;
+    }
     const { port, field } = splitFieldKey(key, ports);
     const nextPort = rename.get(port) ?? port;
     out[fieldKey({ port: nextPort, field, op: "eq", value: "" }, renamed)] = predicate;
@@ -239,4 +210,148 @@ function parseValue(row: ConditionRow): unknown {
   }
   if (row.valueType === "string") return row.value;
   return readsAsNumber(row.value) ? Number(row.value) : row.value;
+}
+
+// ---------------------------------------------------------------------------
+// CORE-541 — the whole clause as the edge panel edits it, without loss.
+//
+// `whenToRows` / `rowsToWhen` only know flat AND rows: rebuilding a clause from
+// them dropped an `any:` group on the first gesture. The panel works on a
+// `WhenModel` instead: the AND rows, the « Any of » group (one clause per
+// member, OR-ed), and everything else the panel cannot represent, kept as
+// written. `encodeWhen(decodeWhen(when))` gives `when` back key for key and in
+// the same order; a gesture on one row only rewrites that row.
+
+/** One member of the `any:` group: a clause the panel edits as one row, or one it keeps as written. */
+export type AnyMember = { row: ConditionRow } | { kept: unknown };
+
+export interface WhenModel {
+  /** The AND-ed rows, one per field / operator. */
+  rows: ConditionRow[];
+  /** The `any:` group; `null` when the clause has none. */
+  any: AnyMember[] | null;
+  /**
+   * What the panel cannot represent (an unknown operator, a value of no
+   * editable type, an `any` that is not a list…), by key: written back as is.
+   */
+  kept: Record<string, unknown>;
+  /** The clause as the edge held it: the key order a re-encoded clause follows. */
+  source: Record<string, unknown> | null;
+  /** A `when` that is not the grammar's map: the panel shows it, never rewrites it. */
+  opaque?: unknown;
+}
+
+/**
+ * A decoded row remembers the key it was read from, so re-encoding a row the
+ * user did not move writes that key again (a bare key on a multi-output edge
+ * stays bare).
+ */
+type SourcedRow = ConditionRow & { sourceKey?: string };
+
+function isOperator(op: string): op is Operator {
+  return (OPERATORS as readonly string[]).includes(op);
+}
+
+/**
+ * Whether `op: val` comes back unchanged through a row: a list only under
+ * `in` / `not_in` (and those only with a list), a scalar elsewhere.
+ */
+function isEditableValue(op: Operator, val: unknown): boolean {
+  if (op === "in" || op === "not_in") {
+    return Array.isArray(val) && val.every((v) => typeof v === "string" || typeof v === "number");
+  }
+  return typeof val === "string" || typeof val === "number" || typeof val === "boolean";
+}
+
+function decodeRow(key: string, op: Operator, val: unknown, ports: string[]): SourcedRow {
+  const { port, field } = splitFieldKey(key, ports);
+  const value = Array.isArray(val) ? JSON.stringify(val) : String(val);
+  const valueType = typeHintFor(val);
+  return valueType
+    ? { port, field, op, value, valueType, sourceKey: key }
+    : { port, field, op, value, sourceKey: key };
+}
+
+/** The key a row writes: the one it was read from while it still reads the same output and field. */
+function rowKey(row: SourcedRow, ports: string[]): string {
+  if (row.sourceKey !== undefined) {
+    const read = splitFieldKey(row.sourceKey, ports);
+    if (read.port === row.port && read.field === row.field) return row.sourceKey;
+  }
+  return fieldKey(row, ports);
+}
+
+/** A member of `any:` the panel edits as a row: one field, one operator, an editable value. */
+function decodeMember(member: unknown, ports: string[]): AnyMember {
+  if (!isClauseMap(member)) return { kept: member };
+  const entries = Object.entries(member);
+  if (entries.length !== 1) return { kept: member };
+  const [key, predicate] = entries[0];
+  if (key === "any" || !isClauseMap(predicate)) return { kept: member };
+  const ops = Object.entries(predicate);
+  if (ops.length !== 1) return { kept: member };
+  const [op, val] = ops[0];
+  if (!isOperator(op) || !isEditableValue(op, val)) return { kept: member };
+  return { row: decodeRow(key, op, val, ports) };
+}
+
+export function decodeWhen(when: unknown, ports: string[] = []): WhenModel {
+  if (when == null) return { rows: [], any: null, kept: {}, source: null };
+  if (!isClauseMap(when)) return { rows: [], any: null, kept: {}, source: null, opaque: when };
+  const rows: ConditionRow[] = [];
+  const kept: Record<string, unknown> = {};
+  let any: AnyMember[] | null = null;
+  for (const [key, predicate] of Object.entries(when)) {
+    if (key === "any" && Array.isArray(predicate)) {
+      any = predicate.map((member) => decodeMember(member, ports));
+      continue;
+    }
+    if (key === "any" || !isClauseMap(predicate)) {
+      kept[key] = predicate;
+      continue;
+    }
+    const keptOps: Record<string, unknown> = {};
+    for (const [op, val] of Object.entries(predicate)) {
+      if (isOperator(op) && isEditableValue(op, val)) rows.push(decodeRow(key, op, val, ports));
+      else keptOps[op] = val;
+    }
+    if (Object.keys(keptOps).length > 0) kept[key] = keptOps;
+  }
+  return { rows, any, kept, source: when };
+}
+
+/** `fresh`'s keys in `source`'s order, the new ones after; one level down too (a predicate's operators). */
+function inSourceOrder(fresh: Record<string, unknown>, source: Record<string, unknown> | null): Record<string, unknown> {
+  if (!source) return fresh;
+  const out: Record<string, unknown> = {};
+  const keys = [...Object.keys(source).filter((k) => k in fresh), ...Object.keys(fresh).filter((k) => !(k in source))];
+  for (const key of keys) {
+    const value = fresh[key];
+    const before = source[key];
+    out[key] = key !== "any" && isClauseMap(value) && isClauseMap(before) ? inSourceOrder(value, before) : value;
+  }
+  return out;
+}
+
+function encodeMember(member: AnyMember, ports: string[]): unknown {
+  if ("kept" in member) return member.kept;
+  return { [rowKey(member.row, ports)]: { [member.row.op]: parseValue(member.row) } };
+}
+
+export function encodeWhen(model: WhenModel, ports: string[] = []): Record<string, unknown> | null {
+  if (model.opaque !== undefined) return model.opaque as Record<string, unknown>;
+  const fresh: Record<string, unknown> = {};
+  for (const [key, predicate] of Object.entries(model.kept)) {
+    fresh[key] = isClauseMap(predicate) ? { ...predicate } : predicate;
+  }
+  for (const row of model.rows) {
+    const key = rowKey(row, ports);
+    // A key kept as a scalar is never overwritten (the panel offers no row there).
+    if (key in fresh && !isClauseMap(fresh[key])) continue;
+    if (!(key in fresh)) fresh[key] = {};
+    (fresh[key] as Record<string, unknown>)[row.op] = parseValue(row);
+  }
+  if (model.any !== null) fresh.any = model.any.map((member) => encodeMember(member, ports));
+  const when = inSourceOrder(fresh, model.source);
+  return Object.keys(when).length > 0 ? when : null;
 }

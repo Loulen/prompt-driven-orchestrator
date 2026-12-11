@@ -1,9 +1,9 @@
 // The controls of the edge detail panel's Conditions and Display sections: the
 // `else` toggle, the panel's switch, and one condition row of a `when:` clause.
-import { X } from "lucide-react";
-import { IconButton, Segmented, Select, TextInput } from "../../shared/ui/kit";
+import { Plus, X } from "lucide-react";
+import { Button, IconButton, Segmented, Select, TextInput } from "../../shared/ui/kit";
 import { FormRow, Toggle } from "./InspectorPrimitives";
-import { type ConditionRow, type Operator } from "../../lib/whenClause";
+import { type AnyMember, type ConditionRow, type Operator } from "../../lib/whenClause";
 import { isBoolField, operatorsForField, type EdgeConditionField } from "../../lib/edgeFields";
 
 const OP_SYMBOLS: Record<Operator, string> = {
@@ -216,6 +216,83 @@ export function ConditionRowEditor({
       </span>
 
       <IconButton icon={X} size="sm" label="Delete condition" onClick={onDelete} data-testid="delete-condition" />
+    </div>
+  );
+}
+
+/** Why a condition is shown as text: the panel has no control for it. */
+const KEPT_TITLE = "Kept as written: the panel cannot edit this condition, the YAML tab can";
+
+/**
+ * A condition the panel cannot represent (an unknown operator, a nested
+ * clause…), shown as written and kept as written (CORE-541). It can be
+ * deleted, never silently rewritten.
+ */
+export function KeptCondition({ text, onDelete }: { text: string; onDelete?: () => void }) {
+  return (
+    <div className="ei-kept" data-testid="kept-condition" title={KEPT_TITLE}>
+      <span className="ei-kept__text">{text}</span>
+      {onDelete ? (
+        <IconButton icon={X} size="sm" label="Delete condition" onClick={onDelete} data-testid="delete-kept-condition" />
+      ) : (
+        <span />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The `any:` group of a `when:` clause (ADR-0002, CORE-541): clauses of which
+ * one is enough, each edited as a row on the grid of the AND rows. A member
+ * the panel cannot represent is shown as written.
+ */
+export function AnyGroupEditor({
+  members,
+  ports,
+  fieldsFor,
+  canAdd,
+  onAdd,
+  onUpdate,
+  onDeleteMember,
+  onDeleteGroup,
+}: {
+  members: AnyMember[];
+  ports: string[];
+  fieldsFor: (port: string) => EdgeConditionField[];
+  canAdd: boolean;
+  onAdd: () => void;
+  onUpdate: (i: number, updates: Partial<ConditionRow>) => void;
+  onDeleteMember: (i: number) => void;
+  onDeleteGroup: () => void;
+}) {
+  return (
+    <div className="ei-any" role="group" aria-label="Any of" data-testid="any-group">
+      <div className="ei-any__head">
+        <span title="The edge fires when at least one of these conditions holds">Any of</span>
+        <IconButton icon={X} size="sm" label="Delete the « Any of » group" onClick={onDeleteGroup} data-testid="delete-any-group" />
+      </div>
+      {members.map((member, i) =>
+        "row" in member ? (
+          <div key={i} data-testid="any-member">
+            <ConditionRowEditor
+              row={member.row}
+              ports={ports}
+              fields={fieldsFor(member.row.port)}
+              onUpdate={(updates) => onUpdate(i, updates)}
+              onDelete={() => onDeleteMember(i)}
+            />
+          </div>
+        ) : (
+          <div key={i} data-testid="any-member">
+            <KeptCondition text={JSON.stringify(member.kept)} onDelete={() => onDeleteMember(i)} />
+          </div>
+        ),
+      )}
+      <div className="ei-cond-add">
+        <Button tone="ghost" size="sm" icon={Plus} disabled={!canAdd} onClick={onAdd} data-testid="add-any-member">
+          Add clause
+        </Button>
+      </div>
     </div>
   );
 }

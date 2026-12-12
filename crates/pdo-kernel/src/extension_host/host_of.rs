@@ -1,9 +1,7 @@
 //! Each extension's [`Host`]: through it, an extension runs its own mutations
 //! like the core's (amendment #34 of ADR-0081), and publishes to the others.
 
-use std::sync::Weak;
-
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use pdo_extension_api::{
     ActorDisplay, Attributes, Authorization, CallRefused, DrainRequest, DrainingRunner, EntityRef,
@@ -364,6 +362,10 @@ impl Host for ExtensionHostOf {
         if let Some(signals) = self.runner_signals() {
             signals.place_freed();
         }
+    }
+
+    fn runner_capacity_changed(&self) {
+        self.capacity_changed();
     }
 
     fn set_aside_run(

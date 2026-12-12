@@ -37,6 +37,22 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   live folder, an image port or a Markdown or HTML output lists the files that stayed on the
   Runner under "Stayed on the Runner": each chip opens its note in PDO's viewer. The note gives
   the file's size in MB and no longer cites internal references.
+## 2.132.0
+
+- The status bar's gauge shows the capacity of the Runners when a provider of Runners gives it: the
+  Runs that hold a place on the places (server icon), `· N lost` in red, `· N waiting` in amber,
+  the whole gauge amber once every place is taken (past it included, while a Runner drains). Its
+  tooltip lists each Runner (state, Runs on places), the Runs waiting, and the sessions of the
+  daemon's machine; a click opens the page the provider names. Without a provider, the sessions
+  gauge does not change.
+- New seam: a provider of Runners gives its capacity, `RunnerProvider::capacity()`
+  (`RunnerCapacity`, `RunnerCapacityLine`, `RunnerCapacityTone`; `None` by default), and signals a
+  change with `Host::runner_capacity_changed()`, announced on `/ws` as `runner_capacity_changed`.
+  `GET /sessions` gains `capacity`, present only when the provider gives one. Additive: an
+  extension that gives none runs unchanged.
+- Extensions: contract version 1.3. The Host gains `Host::runner_capacity_changed()` and a
+  provider of Runners `RunnerProvider::capacity()`. An extension written for 1.0, 1.1 or 1.2 runs
+  unchanged.
 
 ## 2.131.0
 

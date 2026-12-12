@@ -166,6 +166,17 @@ describe("useDaemonEvents", () => {
     }
   });
 
+  it("reads the status bar's gauge again, alone, on a runner_capacity_changed", () => {
+    const { targets, emit } = mount();
+    emit({ type: "runner_capacity_changed" });
+    emit({ type: "runner_capacity_changed" });
+    vi.advanceTimersByTime(1_000);
+    // One read per window, and nothing else: the Runs did not change.
+    expect(targets.refreshSessions).toHaveBeenCalledTimes(1);
+    expect(targets.refreshRuns).not.toHaveBeenCalled();
+    expect(targets.refreshRun).not.toHaveBeenCalled();
+  });
+
   it("reads the Pipelines again on a pipeline_validation_changed", async () => {
     const { useEditStore } = await import("../pipeline/store/editStore");
     const original = useEditStore.getState().loadPipelines;

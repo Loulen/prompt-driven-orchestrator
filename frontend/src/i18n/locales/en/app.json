@@ -1,4 +1,27 @@
 {
+  "capacity": {
+    "aria": {
+      "lost_one": "{{count}} Runner lost",
+      "lost_other": "{{count}} Runners lost",
+      "taken": "Capacity: {{busy}} of {{places}} places taken",
+      "waiting_one": "{{count}} Run waiting",
+      "waiting_other": "{{count}} Runs waiting"
+    },
+    "click": {
+      "link": "Click: open the link",
+      "page": "Click: {{page}}",
+      "settings": "Click: Settings › {{page}}"
+    },
+    "lost": "{{count}} lost",
+    "machine": "Daemon machine: {{live}}/{{cap}} sessions",
+    "runs": "{{busy}}/{{places}} Runs",
+    "title": "Capacity",
+    "waiting": "{{count}} waiting",
+    "waitingLine_one": "{{count}} Run waiting for a place",
+    "waitingLine_other": "{{count}} Runs waiting for a place",
+    "waitingWithNote_one": "{{count}} Run waiting for a place ({{note}})",
+    "waitingWithNote_other": "{{count}} Runs waiting for a place ({{note}})"
+  },
   "daemon": {
     "operations": {
       "countInProgress_one": "{{count}} operation in progress",

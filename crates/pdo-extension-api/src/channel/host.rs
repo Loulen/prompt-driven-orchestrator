@@ -10,8 +10,8 @@
 //!
 //! The wire carries no « who calls »: a field naming the caller does not
 //! exist, so an extension cannot act under another's id. Methods that are not
-//! here (`runner_lost`, `runner_place_freed`) belong to the Runners, which an
-//! installed extension does not provide.
+//! here (`runner_lost`, `runner_place_freed`, `runner_capacity_changed`)
+//! belong to the Runners, which an installed extension does not provide.
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;

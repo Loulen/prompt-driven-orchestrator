@@ -1,6 +1,6 @@
 //! The status bar's session gauges (`GET /sessions`): live node sessions, the
-//! cap, the daemon version, the persistent-service health and the reaper's
-//! since-boot counters.
+//! cap, the daemon version, the persistent-service health, the reaper's
+//! since-boot counters and the Capacité of the provided Runners.
 
 use std::sync::Arc;
 
@@ -17,6 +17,9 @@ pub struct SessionsStatus {
     pub last_sweep_at: Option<String>,
     pub killed: i64,
     pub killed_for_absent_run: i64,
+    /// The Capacité of the provided Runners, when their provider gives it:
+    /// the status bar shows it instead of `live` / `cap`.
+    pub capacity: Option<pdo_extension_api::RunnerCapacity>,
 }
 
 /// Manager sessions are excluded by construction (they are not nodes), and the
@@ -50,6 +53,7 @@ impl ReadStatus {
             last_sweep_at,
             killed,
             killed_for_absent_run,
+            capacity: self.gauges.runner_capacity(),
         }
     }
 }

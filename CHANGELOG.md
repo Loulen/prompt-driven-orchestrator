@@ -14,6 +14,43 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## Unreleased
+
+- The edge panel edits a condition holding an `any` without losing it: an « Any of » group lists
+  its clauses, each edited as a row, next to the AND rows; « Add « Any of » » starts one from
+  scratch, and the X on its header removes it. A member the panel cannot represent is shown as
+  written and kept. Opening then saving an edge gives its condition back key for key; a gesture on
+  a row rewrites that row only.
+- `pdo pipeline draft show <id>` prints a pipeline's shared draft, the one the editor and every
+  open canvas show, unsaved changes included, with its nodes' prompts; `pdo pipeline draft save
+  <id> <file>` writes it live on every open canvas, signed by the calling Actor, without recording a
+  version. A YAML that does not parse is refused with its reason, the draft unchanged; so is a
+  prompt for a node the YAML does not define, and the YAML's warnings are printed. `show` prints
+  the YAML as the editor writes the file, the prompts as comments, so its output saves back as it
+  is. The canvas says who wrote from the command line ("You wrote from the command line"), one line
+  for a run of writes, each edge or node named as it now stands. A write that only removes (an
+  edge, a node) reaches the open canvases too, where it used to stay unseen until the next write.
+- `pdo pipeline save` of what the last version already holds records no new version.
+
+- PDO seeds a new managed skill, `pipeline-doctor`: best practices for designing a pipeline (start
+  from the human, size, layout on the canvas, node prompts, declared outputs), with references on
+  the pipeline YAML and on editing the shared draft. Like every skill PDO manages, it is locked in
+  the bank and delivered to the support agent. Seeded skills can now carry reference files.
+- A condition `when: {any: [A, B]}` reads "A or B" on its edge, in the editor and in the Run view
+  ("Verdict = Pass or iter ≥ 5"), instead of an unreadable dump of the list. Condition pills now
+  write their operators as symbols (`≥`, `≤`, `≠`), like the edge panel.
+- The Pipeline assistant button (the agent glyph left of `(i)` on a pipeline's canvas) opens the
+  support agent's window, the question ready to finish: `/pipeline-doctor source pipeline : <name>
+  question : `. The agent works on the shared draft with `pdo pipeline draft`, live on the canvas,
+  without recording a version. **Breaking**: the library assistant is gone: its Assistant tab in
+  the Pipeline info panel, its `/sessions/libassist`, `/sessions/libassist/focus`,
+  `/sessions/libassist/save` and `/sessions/libassist/draft` routes (now 404, as is any other
+  unknown address under the daemon's API paths but `/runs/`, where the page used to answer), its idle-timeout
+  instance setting (`libassist_idle_ttl_secs`, ignored if still sent), the draft notice of kind
+  `assistant` and, for extensions of rights, the Operation `pipeline` × `open_assistant`. An agent
+  writing the draft shows among its participants as "Agent". A `pdo-libassist-*` session left
+  running by an older daemon is reaped.
+
 ## 2.132.1
 
 - A provided Runner no longer loses its link for good when a node completes with many large files.
@@ -123,42 +160,6 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   writes them filled, a multi-line value indented as the line of its blank. A blank left without
   a value, or a `{{` left after the fill (named with its line), is refused (exit 1) and nothing
   is written; an unused value is a warning, and `--list` warns of a `{{` that is no blank.
-## Unreleased
-
-- The edge panel edits a condition holding an `any` without losing it: an « Any of » group lists
-  its clauses, each edited as a row, next to the AND rows; « Add « Any of » » starts one from
-  scratch, and the X on its header removes it. A member the panel cannot represent is shown as
-  written and kept. Opening then saving an edge gives its condition back key for key; a gesture on
-  a row rewrites that row only.
-- `pdo pipeline draft show <id>` prints a pipeline's shared draft, the one the editor and every
-  open canvas show, unsaved changes included, with its nodes' prompts; `pdo pipeline draft save
-  <id> <file>` writes it live on every open canvas, signed by the calling Actor, without recording a
-  version. A YAML that does not parse is refused with its reason, the draft unchanged; so is a
-  prompt for a node the YAML does not define, and the YAML's warnings are printed. `show` prints
-  the YAML as the editor writes the file, the prompts as comments, so its output saves back as it
-  is. The canvas says who wrote from the command line ("You wrote from the command line"), one line
-  for a run of writes, each edge or node named as it now stands. A write that only removes (an
-  edge, a node) reaches the open canvases too, where it used to stay unseen until the next write.
-- `pdo pipeline save` of what the last version already holds records no new version.
-
-- PDO seeds a new managed skill, `pipeline-doctor`: best practices for designing a pipeline (start
-  from the human, size, layout on the canvas, node prompts, declared outputs), with references on
-  the pipeline YAML and on editing the shared draft. Like every skill PDO manages, it is locked in
-  the bank and delivered to the support agent. Seeded skills can now carry reference files.
-- A condition `when: {any: [A, B]}` reads "A or B" on its edge, in the editor and in the Run view
-  ("Verdict = Pass or iter ≥ 5"), instead of an unreadable dump of the list. Condition pills now
-  write their operators as symbols (`≥`, `≤`, `≠`), like the edge panel.
-- The Pipeline assistant button (the agent glyph left of `(i)` on a pipeline's canvas) opens the
-  support agent's window, the question ready to finish: `/pipeline-doctor source pipeline : <name>
-  question : `. The agent works on the shared draft with `pdo pipeline draft`, live on the canvas,
-  without recording a version. **Breaking**: the library assistant is gone: its Assistant tab in
-  the Pipeline info panel, its `/sessions/libassist`, `/sessions/libassist/focus`,
-  `/sessions/libassist/save` and `/sessions/libassist/draft` routes (now 404, as is any other
-  unknown address under the daemon's API paths but `/runs/`, where the page used to answer), its idle-timeout
-  instance setting (`libassist_idle_ttl_secs`, ignored if still sent), the draft notice of kind
-  `assistant` and, for extensions of rights, the Operation `pipeline` × `open_assistant`. An agent
-  writing the draft shows among its participants as "Agent". A `pdo-libassist-*` session left
-  running by an older daemon is reaped.
 
 ## 2.130.0
 

@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.132.1
 
 - A provided Runner no longer loses its link for good when a node completes with many large files.
   A completion carries the node's whole iteration, `live/` included, in one message, and so does

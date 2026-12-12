@@ -8,5 +8,5 @@
  * (`crates/tidy/tests/shared_module.rs`, `make fast`) fails when these lines
  * drift from those two sources.
  */
-export const UI_MODULE_VERSION = "0.59.0";
+export const UI_MODULE_VERSION = "0.59.1";
 export const UI_MODULE_MAJOR = 1;

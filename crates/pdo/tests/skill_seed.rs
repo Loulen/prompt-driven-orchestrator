@@ -39,10 +39,10 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
     assert_eq!(folders[0]["id"], "skf-pdo");
     assert_eq!(folders[0]["name"], "PDO");
 
-    // #588 / ADR-0069: one seeded skill per node toggle, `pdo-components`
-    // and `pipeline-doctor` (CORE-534), all locked.
+    // #588 / ADR-0069: one seeded skill per node toggle, `pdo-components`,
+    // `pdo-starter-pipelines` and `pipeline-doctor` (CORE-534), all locked.
     let skills = bank["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 4, "{bank}");
+    assert_eq!(skills.len(), 5, "{bank}");
     let orchestrate = skills
         .iter()
         .find(|s| s["id"] == SEEDED_ID)

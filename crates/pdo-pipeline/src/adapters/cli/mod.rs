@@ -1,9 +1,6 @@
-//! `pdo pipeline`: the pipelines of the running daemon's registry, their
-//! versions and shared draft (ADR-0088), their portable document (ADR-0059) and the node
-//! library, gesture for gesture with the editor, over `/pipelines*`,
-//! `/library*` and `/nodes/parse`. A thin client: parsing, naming, the
-//! versions and who may, all stay behind the route. One local command, `fill`,
-//! fills starter pipeline templates without the daemon.
+//! `pdo pipeline`: the registry's pipelines, their versions and shared draft
+//! (ADR-0088), portable document (ADR-0059) and node library, over the editor's
+//! routes; a thin client, the rules stay behind them. `fill` alone is local.
 
 mod body;
 mod draft;

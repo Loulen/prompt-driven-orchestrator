@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.133.2
 
 - Importing a pipeline with its skills puts the skills it recreates under a folder named
   *imported with <pipeline>*, in English like the rest of the interface. A folder created earlier

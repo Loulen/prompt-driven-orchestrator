@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.134.4
 
 - For contributors: the GitHub CI now runs the frontend's vitest suite on every pull request and on
   main, so the pull request that breaks a test goes red; `make gate` lists it once, as a CI step.

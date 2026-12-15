@@ -178,9 +178,12 @@ donc toujours le frontend dans `$OUT_DIR/frontend-dist` et le prend, dans cet or
    tel quel. Ni Node ni pnpm. C'est la voie d'une distribution.
 2. `PDO_SKIP_FRONTEND_BUILD` : rien n'est construit, le contenu déjà présent dans `OUT_DIR` est
    embarqué (vide sur un `target/` neuf). Pour les boucles qui ne compilent que le Rust.
+   Le message d'échec de la voie 3 la nomme aussi, pour un build de test du core : une
+   troisième issue, qui n'embarque aucune UI.
 3. Sinon `pnpm run build` dans `frontend/`, Vite écrivant dans `OUT_DIR`, **si
    `frontend/node_modules` existe**. Sinon le build échoue avec un message qui nomme les deux
-   remèdes (`PDO_FRONTEND_DIST`, ou Node.js 22+ et pnpm puis `pnpm install --frozen-lockfile`).
+   remèdes (`PDO_FRONTEND_DIST`, ou Node.js 22+ et pnpm puis `pnpm install --frozen-lockfile`),
+   plus `PDO_SKIP_FRONTEND_BUILD` pour un build de test.
    Le build ne compte plus sur l'auto-install de pnpm (`verify-deps-before-run`), qui dépend de
    la version et de la config de pnpm et remplissait le checkout du cache cargo.
 

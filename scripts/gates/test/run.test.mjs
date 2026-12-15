@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { errorLine, failureLines, runSteps, verdictLine } from "../lib/run.mjs";
+import { errorLine, failureLines, runSteps, shellExec, verdictLine } from "../lib/run.mjs";
 
 const fakeExec = (results) => async (step) => ({ code: results[step.name]?.code ?? 0, output: results[step.name]?.output ?? "" });
 
@@ -72,4 +72,10 @@ test("the failure lines of the usual tools, colours stripped, capped; the tail o
 
 test("the error line keeps only the first line of the message, so it stays one line", () => {
   assert.equal(errorLine("Command failed: git merge-base HEAD x\nfatal: bad ref\n"), "GATE: ERROR Command failed: git merge-base HEAD x");
+});
+
+test("shellExec hands its env to the step", async () => {
+  const { code, output } = await shellExec(process.cwd(), { ...process.env, FOO: "bar" })({ command: "printf %s \"$FOO\"" });
+  assert.equal(code, 0);
+  assert.equal(output, "bar");
 });

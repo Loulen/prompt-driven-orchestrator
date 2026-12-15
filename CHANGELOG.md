@@ -14,11 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## 2.133.2
+## 2.133.3
 
 - Importing a pipeline with its skills puts the skills it recreates under a folder named
   *imported with <pipeline>*, in English like the rest of the interface. A folder created earlier
   under its French name keeps that name, and later imports of the same pipeline still go into it.
+
+## 2.133.2
+
 - `pdo run wait` rides out a daemon restart or a slow daemon: instead of exiting 1 on the first
   lost connection, it reconnects with a growing delay (2 s up to 30 s), keeping its place, so a
   child run that ended meanwhile is still returned. Each attempt prints a line on stderr. It gives

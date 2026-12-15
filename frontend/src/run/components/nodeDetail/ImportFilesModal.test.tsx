@@ -26,6 +26,9 @@ vi.mock("../../../shared/lib/clipboard", () => ({
 }));
 
 import ImportFilesModal from "./ImportFilesModal";
+import { foreground } from "../../../shared/lib/foreground";
+import { installAgrandirShortcut } from "../../../shared/lib/agrandirShortcut";
+import { pressAgrandir } from "../../../test/agrandir";
 import Toaster from "../../../shared/ui/Toaster";
 import { resetToasts } from "../../../shared/ui/toast";
 import { TAKE_CONTROL_REQUESTED } from "../../../session/model/terminalRole";
@@ -214,6 +217,25 @@ describe("ImportFilesModal", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
   });
+
+  // CORE-544 (from CORE-428): Tab never walks out to the page under it.
+  it("keeps Tab inside the window, from its last control and from a focus left on the page", () => {
+    setup();
+    const dialog = screen.getByTestId("import-files-modal");
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    try {
+      outside.focus();
+      fireEvent.keyDown(outside, { key: "Tab" });
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      const shown = [...dialog.querySelectorAll<HTMLElement>("button:not([disabled])")];
+      shown[shown.length - 1].focus();
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Tab" });
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    } finally {
+      outside.remove();
+    }
+  });
 });
 
 describe("the cadre de modale (CORE-419)", () => {
@@ -228,5 +250,24 @@ describe("the cadre de modale (CORE-419)", () => {
     const dialog = screen.getByTestId("import-files-modal");
     expectModalFrame(dialog, "l");
     expectRememberedAs(dialog, "import-files");
+  });
+
+  // CORE-544: the Agrandir shortcut toggles the frame's Expand, never the terminal under it.
+  it("is the Agrandir shortcut's target over the node's terminal: it toggles its Expand", () => {
+    const terminal = vi.fn();
+    const offTerminal = foreground.register({ kind: "target", layer: "terminal", toggle: terminal });
+    const uninstall = installAgrandirShortcut();
+    try {
+      setup();
+      const expand = screen.getByTestId("modal-expand");
+      expect(pressAgrandir()).toBe(true);
+      expect(expand).toHaveAttribute("aria-pressed", "true");
+      pressAgrandir();
+      expect(expand).toHaveAttribute("aria-pressed", "false");
+      expect(terminal).not.toHaveBeenCalled();
+    } finally {
+      uninstall();
+      offTerminal();
+    }
   });
 });

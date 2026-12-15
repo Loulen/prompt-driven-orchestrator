@@ -7,6 +7,7 @@ import { useMermaidSvg } from "./useMermaidSvg";
 import { CLICK_DISTANCE, useVisualZoom, type ContentSize } from "./useVisualZoom";
 import type { Visual } from "./visual";
 import { registerTransientOverlay } from "../../lib/overlays";
+import { useForegroundSurface } from "../lib/useForegroundSurface";
 
 
 interface Props {
@@ -29,7 +30,8 @@ const MAX_FACTOR = 8;
  * It opens fitted to the screen, never past the image's natural size, and
  * comes back fitted on every change of visual.
  *
- * Closes on Escape (stopped before a parent modal's handler), the ✕, or a
+ * Closes on Escape (stopped before a parent modal's handler), the Agrandir
+ * shortcut (it is the foreground's lightbox layer, CORE-544), the ✕, or a
  * click on the backdrop made without moving (< 4 px); a click on the visual,
  * or a drag that ends over the backdrop, does not close. The focus goes back
  * to the control that opened it.
@@ -86,6 +88,9 @@ export default function Viewer({ visuals, index, onClose }: Props) {
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [handleKeyDown]);
+
+  // Above every modal and terminal: the Agrandir shortcut closes it, as Escape.
+  useForegroundSurface({ kind: "target", layer: "lightbox", toggle: onClose });
 
   // A guided tour or a followed link clears it like any transient layer (#825).
   useEffect(() => registerTransientOverlay(onClose), [onClose]);

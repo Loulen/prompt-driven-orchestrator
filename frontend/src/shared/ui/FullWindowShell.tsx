@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "./kit";
+import { useForegroundSurface } from "../lib/useForegroundSurface";
 
 export interface RailItem {
   id: string;
@@ -120,6 +121,9 @@ export default function FullWindowShell({
   mainClassName = "flex min-h-0 min-w-0 flex-1",
   children,
 }: Props) {
+  // Over the whole app: hides the node's terminal from the Agrandir shortcut
+  // (CORE-425); not an enlargeable surface itself.
+  useForegroundSurface({ kind: "screen", layer: "modal" });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;

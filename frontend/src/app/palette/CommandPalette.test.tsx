@@ -449,3 +449,29 @@ describe("CommandPalette", () => {
     });
   });
 });
+
+// CORE-425: the palette is over the node's terminal; the Agrandir shortcut
+// leaves the terminal under it alone (the next keys belong to the search).
+describe("CommandPalette and the Agrandir shortcut", () => {
+  it("hides the node's terminal while open, and gives it back once closed", async () => {
+    const { foreground } = await import("../../shared/lib/foreground");
+    const { installAgrandirShortcut } = await import("../../shared/lib/agrandirShortcut");
+    const terminal = vi.fn();
+    const off = foreground.register({ kind: "target", layer: "terminal", toggle: terminal });
+    const uninstall = installAgrandirShortcut();
+    try {
+      renderPalette();
+      fireEvent.click(screen.getByTestId("command-field"));
+      const input = screen.getByTestId("command-palette-input");
+      fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, shiftKey: true });
+      expect(terminal).not.toHaveBeenCalled();
+      expect(screen.getByTestId("command-palette")).toBeInTheDocument();
+      fireEvent.keyDown(input, { key: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true, shiftKey: true });
+      expect(terminal).toHaveBeenCalledTimes(1);
+    } finally {
+      uninstall();
+      off();
+    }
+  });
+});

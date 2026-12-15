@@ -9,6 +9,7 @@ import {
   type UpdateFlowStep,
   type UpdateFlowState,
 } from "../model/updateFlow";
+import { useForegroundSurface } from "../../shared/lib/useForegroundSurface";
 
 /** One step of the waiting screen, with its mark: done, failed, or in progress. */
 function Step({ step, testId }: { step: UpdateFlowStep; testId?: string }) {
@@ -45,6 +46,8 @@ export default function UpdateWaitingOverlay({
   onDismiss: () => void;
   onOpenVersionSettings: () => void;
 }) {
+  // Always mounted, shown past idle: only then it hides the app from the Agrandir shortcut.
+  useForegroundSurface(flow.phase === "idle" ? null : { kind: "screen", layer: "modal" });
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     if (!isUpdateInProgress(flow)) return;

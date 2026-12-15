@@ -16,14 +16,26 @@ export function useForegroundSurface(surface: Surface | null) {
   useEffect(() => {
     if (!layer || !kind) return;
     const shown = () => latest.current?.shown?.() ?? true;
-    if (kind === "screen") return foreground.register({ kind, layer, shown });
+    const node = () => latest.current?.node?.() ?? null;
+    if (kind === "screen") return foreground.register({ kind, layer, shown, node });
     const current = (): TargetSurface | null => (latest.current?.kind === "target" ? latest.current : null);
     return foreground.register({
       kind,
       layer,
       shown,
+      node,
       toggle: () => current()?.toggle(),
       preferred: () => current()?.preferred?.() ?? null,
     });
   }, [layer, kind]);
+}
+
+/**
+ * A modal made by hand, with no cadre de modale: a **screen** of the modal
+ * layer, it hides what is under it from the Agrandir shortcut without being
+ * its target (the kit's `Modal` and `OverlayDialog` get theirs from
+ * `useModalFrame`).
+ */
+export function useModalScreen() {
+  useForegroundSurface({ kind: "screen", layer: "modal" });
 }

@@ -23,6 +23,18 @@ describe("resolveForeground", () => {
     expect(resolveForeground([first, second])).toBe(second);
   });
 
+  // CORE-544: React registers a child before its parent; the one inside is above.
+  it("puts a surface inside another above it, whatever the order of registration", () => {
+    const outerEl = document.createElement("div");
+    const innerEl = document.createElement("div");
+    outerEl.appendChild(innerEl);
+    const inner = { ...target("modal"), node: () => innerEl };
+    const outer = { ...target("modal"), node: () => outerEl };
+    expect(resolveForeground([inner, outer])).toBe(inner);
+    expect(resolveForeground([outer, inner])).toBe(inner);
+    expect(resolveForeground([{ kind: "screen", layer: "modal", node: () => innerEl }, outer])).toBeNull();
+  });
+
   it("finds nothing when a screen is on top: it hides what is under it", () => {
     expect(resolveForeground([target("terminal"), screen("modal")])).toBeNull();
     expect(resolveForeground([screen("modal"), target("modal")])).not.toBeNull();

@@ -11,7 +11,6 @@ import { errorAlreadyShown, failuresSaidByCaller } from "../../http/operations";
 import { showToast } from "../toast";
 import { useBackdropDismiss } from "./backdropDismiss";
 import { useModalFrame } from "./modalFrame";
-import { useForegroundSurface } from "../../lib/useForegroundSurface";
 
 export interface ModalProps {
   title: React.ReactNode;
@@ -76,7 +75,6 @@ export function Modal({
   gestures = true,
   frameKey,
 }: ModalProps) {
-  useForegroundSurface({ kind: "screen", layer: "modal" }); // hides what is under it from Agrandir
   const ref = React.useRef<HTMLDialogElement>(null);
   const frame = useModalFrame(ref, { size, frameKey: frameKey ?? testId, gestures, separator: dismissable });
   const submit = React.useRef(onSubmit);

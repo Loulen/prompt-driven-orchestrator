@@ -1752,7 +1752,10 @@ the extension's code:
   on a grip gives back the opening size.
 - **Expand**: the button left of the close control, or a double-click on the title bar (its
   buttons and fields aside), turns it into a *Modale agrandie*, the window with a 16 px margin;
-  again, the previous size. The button is `aria-pressed`.
+  again, the previous size. The button is `aria-pressed`. The Agrandir shortcut, Ctrl+Shift+Enter
+  (⌘⇧↩ on a Mac), does the same on the modal in the foreground, with the same memory, and the
+  button's tooltip ends with it; Ctrl+Shift+Enter never runs `onSubmit` (Ctrl+Enter does). A modal
+  with `gestures={false}` is not enlarged by it, and the shortcut does not reach what is under it.
 - **Zoom de modale**: the body alone, 50 to 200 %, multiplied by the UI scale; the title bar and
   the footer keep their size. `− 100% +` in the title bar when the modal is at least 600 px wide (a
   click on the percentage gives 100 %), else a `%` chip opening the steps. Ctrl+wheel over the

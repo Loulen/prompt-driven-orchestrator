@@ -1,5 +1,6 @@
-// CORE-425: the surfaces over the app that cannot enlarge yet hide the node's
-// terminal from the Agrandir shortcut, and the chord submits none of them.
+// CORE-425, CORE-544: the surfaces over the app hide the node's terminal from
+// the Agrandir shortcut (a framed modal is its target instead, a modal without
+// a frame a screen), and the chord submits none of them.
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +9,9 @@ import { foreground, isOnScreen, resolveForeground } from "./foreground";
 import { Modal, ConfirmDialog } from "../ui/kit/Modal";
 import OverlayDialog from "../ui/OverlayDialog";
 import FullWindowShell from "../ui/FullWindowShell";
+import WelcomeModal from "../../app/tour/WelcomeModal";
+import UpdateWaitingOverlay from "../../platform/components/UpdateWaitingOverlay";
+import { IDLE } from "../../platform/model/updateFlow";
 
 const AGRANDIR = { key: "Enter", ctrlKey: true, shiftKey: true };
 
@@ -27,8 +31,21 @@ describe("the surfaces that hide the node's terminal", () => {
 
   const cases: [string, () => ReactElement][] = [
     ["a kit Modal", () => <Modal title="New environment" onClose={() => {}}>body</Modal>],
+    ["a kit Modal without gestures", () => <Modal title="Token" gestures={false} onClose={() => {}}>body</Modal>],
     ["a confirmation", () => <ConfirmDialog title="Archive?" actionLabel="Archive" onConfirm={() => {}} onClose={() => {}} />],
     ["an OverlayDialog", () => <OverlayDialog title="New Run" onClose={() => {}}>body</OverlayDialog>],
+    // CORE-544: the modals made by hand, without a cadre de modale, are screens.
+    ["the welcome modal", () => <WelcomeModal onStartFullTour={() => {}} onStartTour={() => {}} onLater={() => {}} />],
+    [
+      "the update's waiting screen",
+      () => (
+        <UpdateWaitingOverlay
+          flow={{ ...IDLE, attemptId: "a1", fromVersion: "1.0.0", startedAt: Date.now(), phase: "applying" }}
+          onDismiss={() => {}}
+          onOpenVersionSettings={() => {}}
+        />
+      ),
+    ],
     [
       "a full-window surface (Settings, Stats, an extension's page)",
       () => (
@@ -43,6 +60,12 @@ describe("the surfaces that hide the node's terminal", () => {
     render(ui());
     fireEvent.keyDown(document.body, AGRANDIR);
     expect(terminal).not.toHaveBeenCalled();
+  });
+
+  it("the idle update screen, always mounted, hides nothing", () => {
+    render(<UpdateWaitingOverlay flow={IDLE} onDismiss={() => {}} onOpenVersionSettings={() => {}} />);
+    fireEvent.keyDown(document.body, AGRANDIR);
+    expect(terminal).toHaveBeenCalledTimes(1);
   });
 
   it("the shortcut no longer submits a Modal or an OverlayDialog (Ctrl+Enter still does)", () => {

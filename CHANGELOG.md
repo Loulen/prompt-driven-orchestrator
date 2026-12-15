@@ -18,11 +18,17 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 
 - Agrandir shortcut: Ctrl+Shift+Enter (⌘⇧↩ on a Mac) enlarges the terminal or the Conversation of the
   node on screen, and collapses it back to split, wherever the focus is, the terminal and a text
-  field included; nothing reaches the agent or the field. Without a node on screen the keystroke
-  stays the browser's. The dialogs, the command palette, Settings, Stats, the extensions' pages,
-  the import window and the support agent's terminal hide the node's terminal from it, and
-  Ctrl+Shift+Enter no longer submits a dialog (Ctrl+Enter still does) nor follows a palette row. The Expand and Collapse buttons end their tooltip with
-  the shortcut, which replaces "Esc" on Collapse.
+  field included; nothing reaches the agent or the field. Without a target the keystroke stays the
+  browser's. The Expand and Collapse buttons end their tooltip with the shortcut, which replaces
+  "Esc" on Collapse.
+- On a dialog in the foreground (New Run, an artifact, a confirmation, an extension's modal, the
+  import window…), Ctrl+Shift+Enter toggles its Expand, exactly as the button left of ✕ does, size
+  remembered per kind of dialog; that button's tooltip ends with the shortcut. In an artifact, while
+  a mermaid diagram shows, it opens the first visible one in the viewer instead; with the viewer
+  open (a diagram or an image), it closes it, as Escape. The command palette, Settings, Stats, the
+  extensions' pages, the support agent's terminal and the dialogs without the modal gestures hide
+  what is under them from it. Ctrl+Shift+Enter no longer submits a dialog (Ctrl+Enter still does)
+  nor follows a palette row. Tab stays inside the import window.
 - Front: a shortcut registry (`shared/lib/shortcuts.ts`: `matches`, `label`, the one "the user is
   typing" guard `isTyping`) and a foreground registry (`shared/lib/foreground.ts`,
   `useForegroundSurface`): a surface registers in its layer as a target or as a screen, and the one

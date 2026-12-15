@@ -6,7 +6,7 @@
  * **screen**: it hides what is under it without being a target.
  */
 
-/** The layers, lowest first: the node's terminal, a modal, an image or a diagram opened large. */
+/** The layers, lowest first: the node's terminal, a modal, the Visionneuse (a visual opened large). */
 export type SurfaceLayer = "terminal" | "modal" | "lightbox";
 
 const LAYER_RANK: Record<SurfaceLayer, number> = { terminal: 0, modal: 1, lightbox: 2 };
@@ -23,6 +23,9 @@ export interface TargetSurface {
   /** Whether it is on screen now; absent: while registered. A surface kept
    *  mounted under a hidden pane neither aims nor hides. */
   shown?: () => boolean;
+  /** Its element: within a layer, a surface inside another is above it,
+   *  whatever their order of registration (React registers a child first). */
+  node?: () => Element | null;
 }
 
 /** A surface that is no target, and hides everything under it. */
@@ -30,22 +33,32 @@ export interface ScreenSurface {
   kind: "screen";
   layer: SurfaceLayer;
   shown?: () => boolean;
+  node?: () => Element | null;
 }
 
 export type Surface = TargetSurface | ScreenSurface;
 
 /**
  * The target of the shortcut in a stack listed in order of registration: the
- * highest layer, the last registered within it; nothing when that is a screen.
+ * highest layer, the last registered within it unless it holds the other (a
+ * modal and the confirmation opened in it); nothing when that is a screen.
  */
 export function resolveForeground(stack: readonly Surface[]): TargetSurface | null {
   let top: Surface | null = null;
   for (const surface of stack) {
     if (surface.shown && !surface.shown()) continue;
-    if (top === null || LAYER_RANK[surface.layer] >= LAYER_RANK[top.layer]) top = surface;
+    if (top === null || LAYER_RANK[surface.layer] > LAYER_RANK[top.layer]) top = surface;
+    else if (LAYER_RANK[surface.layer] === LAYER_RANK[top.layer] && !holds(surface, top)) top = surface;
   }
   if (top === null || top.kind === "screen") return null;
   return top.preferred?.() ?? top;
+}
+
+/** Whether `outer`'s element contains `inner`'s. */
+function holds(outer: Surface, inner: Surface): boolean {
+  const a = outer.node?.();
+  const b = inner.node?.();
+  return !!a && !!b && a !== b && a.contains(b);
 }
 
 export interface ForegroundRegistry {

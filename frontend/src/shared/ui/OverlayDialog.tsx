@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type ReactNode
 import { X } from "lucide-react";
 import { IconButton } from "./kit";
 import { FOCUSABLE } from "./kit/layer";
+import { keepTabInside } from "./kit/focusTrap";
 import { markFocusGivenBack } from "./kit/focusGivenBack";
 import { useModalFrame } from "./kit/modalFrame";
 import { cx } from "./kit/util";
-import { useForegroundSurface } from "../lib/useForegroundSurface";
 
 /**
  * The kit's dialog frame (a 32 px title bar, the body, a 40 px footer) in a
@@ -51,8 +51,6 @@ export default function OverlayDialog({
   /** The kind of modal, for the cadre de modale's memory. Default `testId`; neither: none. */
   frameKey?: string;
 }) {
-  // It hides what is under it from the Agrandir shortcut (CORE-425).
-  useForegroundSurface({ kind: "screen", layer: "modal" });
   const ref = useRef<HTMLDivElement>(null);
   const frame = useModalFrame(ref, { size, frameKey: frameKey ?? testId });
   const close = useRef(onClose);
@@ -109,18 +107,7 @@ export default function OverlayDialog({
         onKeyDown={(e) => {
           // Tab stays in the dialog: past the last control, back to the first.
           if (e.key === "Tab" && ref.current) {
-            const all = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
-            const first = all[0];
-            const last = all[all.length - 1];
-            if (first && last) {
-              if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) {
-                e.preventDefault();
-                last.focus();
-              } else if (!e.shiftKey && document.activeElement === last) {
-                e.preventDefault();
-                first.focus();
-              }
-            }
+            keepTabInside(e, ref.current);
             return;
           }
           if (e.key === "Escape" && !e.defaultPrevented) {

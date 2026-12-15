@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ciRunSteps, gateSteps } from "../lib/ci.mjs";
+import { VITEST } from "../lib/commands.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const CI = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
@@ -101,4 +102,9 @@ test("on the repository's CI: every declared step but the E2E job", () => {
   }
   assert.ok(!commands.some((c) => /playwright|pnpm run e2e|cargo build -p pdo-daemon(?! --examples)/.test(c)), commands.join("\n"));
   assert.equal(new Set(commands).size, commands.length);
+});
+
+test("on the repository's CI: vitest is a step of the frontend job, listed once", () => {
+  const vitest = gateSteps(ciRunSteps(CI, { skipJobs: ["e2e"] })).filter((s) => s.command === VITEST);
+  assert.deepEqual(vitest.map((s) => s.source), ["CI frontend"]);
 });

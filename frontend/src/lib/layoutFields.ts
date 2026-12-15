@@ -17,9 +17,7 @@ import type { EditorNodeDef, EditorPipelineDef } from "../pipeline/model/pipelin
  *
  * Add a field to the serializer (`lib/serializePipeline.ts` pipelineToYamlObject)
  * → classify it here, or the exhaustiveness guard in `layoutFields.test.ts`
- * fails. Note it fails under `vitest`, which CI does NOT run
- * (`.github/workflows/ci.yml` stops at typecheck + lint + build) — so run the
- * unit suite by hand; a green CI does not clear this guard.
+ * fails (vitest, run by the CI's frontend job and by `make test`).
  *
  * `LAYOUT_FIELDS` has a runtime consumer (`stripLayout`, used by
  * `comparablePipelineObject`). `SEMANTIC_FIELDS` has NO runtime consumer — the

@@ -147,8 +147,14 @@ pub struct RenamedSkill {
     pub to: String,
 }
 
-/// The folder created skills are filed under: `importés avec <pipeline>`.
+/// The folder created skills are filed under: `imported with <pipeline>`.
 pub fn import_folder_name(pipeline_name: &str) -> String {
+    format!("imported with {pipeline_name}")
+}
+
+/// The folder name written before CORE-531: matched on re-import so an
+/// instance that has one gets no duplicate folder, never created.
+pub fn legacy_import_folder_name(pipeline_name: &str) -> String {
     format!("importés avec {pipeline_name}")
 }
 

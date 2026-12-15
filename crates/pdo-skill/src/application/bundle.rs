@@ -68,7 +68,7 @@ impl Skills {
                     .unwrap_or_default(),
             })
             .collect();
-        self.import_carried(&bundle_name_of_file(file_name), references, &carried)
+        self.import_carried(&bundle_name_of_file(file_name), None, references, &carried)
             .await
     }
 }

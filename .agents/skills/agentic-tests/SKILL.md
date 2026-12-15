@@ -27,6 +27,10 @@ The **primary surface** is how a real user reaches the system. Drive it first; p
 
 Assume no framework, no ports, no seeding tool: discover how to reach the surface at runtime.
 
+Driving a web UI with Playwright CLI: follow [BROWSER-RECIPES.md](./BROWSER-RECIPES.md) (refs that
+expire, `run-code` with locators, checking each action, a time limit on every command, dialogs,
+known limits).
+
 ## 1. Pick the mode
 
 | Condition | Mode |

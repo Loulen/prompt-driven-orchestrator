@@ -1,9 +1,9 @@
 //! API 0.13 — **the sessions of an agent and the Actor who starts them**
 //! (CORE-61), on a real daemon with the test extension and a real tmux: the
-//! launch hooks asked for the Pipeline Manager and the library assistant with
-//! who starts them, what they give in the session's environment, one assistant
-//! per Actor, and the session events (`session_started`,
-//! `session_taken_over`, `session_ended`) on `/ws` and in `on_event`.
+//! launch hooks asked for the Pipeline Manager with who starts it, what they
+//! give in the session's environment, and the session events
+//! (`session_started`, `session_taken_over`, `session_ended`) on `/ws` and in
+//! `on_event`. The Agent de support's launch is `support_agent.rs`'s.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -244,166 +244,6 @@ async fn the_manager_born_with_the_run_and_its_nodes_are_started_by_its_creator(
     assert!(!env.contains("TEST_STARTED_BY"), "{env}");
 }
 
-/// FP 2: Alice and Bob each open the library assistant: two sessions, each
-/// with its Actor's environment. An Actor refused on the Pipelines opens none.
-#[tokio::test]
-async fn two_actors_open_two_library_assistants() {
-    let envs = tempfile::tempdir().unwrap();
-    let (daemon, control) = daemon(envs.path()).await;
-    // Each declares what it edits first, as the interface does: an assistant
-    // nobody edits with is the sweep's to reap at any pass.
-    focus(&daemon, "alice", "solo").await;
-    focus(&daemon, "bob", "draft").await;
-
-    let (status, alice) = call_as(
-        &daemon,
-        reqwest::Method::POST,
-        "/sessions/libassist",
-        "alice",
-        None,
-    )
-    .await;
-    assert_eq!(status, 200, "{alice}");
-    let (_, bob) = call_as(
-        &daemon,
-        reqwest::Method::POST,
-        "/sessions/libassist",
-        "bob",
-        None,
-    )
-    .await;
-    let alice = alice["session"].as_str().unwrap().to_string();
-    let bob = bob["session"].as_str().unwrap().to_string();
-    assert_ne!(alice, bob, "one assistant per Actor");
-
-    let env = env_of(envs.path(), &alice).await;
-    assert!(env.contains("TEST_STARTED_BY=alice"), "{env}");
-    assert!(env.contains("FIXTURE_HELLO=monde"), "{env}");
-    let env = env_of(envs.path(), &bob).await;
-    assert!(env.contains("TEST_STARTED_BY=bob"), "{env}");
-    let launches = launches_of(&control, "session_env", &bob);
-    assert_eq!(launches[0]["session"]["kind"], "library_assistant");
-    assert_eq!(launches[0]["started_by"], identified("bob"));
-    // The extensions see the folder the assistant runs in (CORE-323).
-    let pipelines = daemon.repo_root().join(".pdo/pipelines");
-    assert_eq!(launches[0]["working_dir"], pipelines.to_str().unwrap());
-    assert!(
-        env.contains(&format!("PWD={}\n", pipelines.display())),
-        "{env}"
-    );
-
-    // Alice's second open re-attaches hers.
-    let (_, again) = call_as(
-        &daemon,
-        reqwest::Method::POST,
-        "/sessions/libassist",
-        "alice",
-        None,
-    )
-    .await;
-    assert_eq!(again["session"], alice.as_str());
-    assert_eq!(again["created"], false);
-
-    // Each focus is its own Actor's.
-    let (_, focus) = call_as(
-        &daemon,
-        reqwest::Method::GET,
-        "/sessions/libassist/focus",
-        "bob",
-        None,
-    )
-    .await;
-    assert_eq!(focus["pipeline_id"], "draft");
-    let (_, focus) = call_as(
-        &daemon,
-        reqwest::Method::GET,
-        "/sessions/libassist/focus",
-        "alice",
-        None,
-    )
-    .await;
-    assert_eq!(focus["pipeline_id"], "solo");
-
-    // The assistant saves with its Actor's identity: Alice's save lands in the
-    // draft of the template Alice has open, Bob's in the one Bob has open.
-    let yaml =
-        std::fs::read_to_string(daemon.repo_root().join(".pdo/pipelines/solo.yaml")).unwrap();
-    // Bob's template has a file, so a draft to save into (ADR-0088).
-    std::fs::write(daemon.repo_root().join(".pdo/pipelines/draft.yaml"), &yaml).unwrap();
-    let (status, saved) = call_as(
-        &daemon,
-        reqwest::Method::POST,
-        "/sessions/libassist/save",
-        "alice",
-        Some(json!({ "yaml": yaml })),
-    )
-    .await;
-    assert_eq!(status, 200, "{saved}");
-    assert_eq!(saved["id"], "solo");
-    let (status, saved) = call_as(
-        &daemon,
-        reqwest::Method::POST,
-        "/sessions/libassist/save",
-        "bob",
-        Some(json!({ "yaml": yaml })),
-    )
-    .await;
-    assert_eq!(status, 200, "{saved}");
-    assert_eq!(saved["id"], "draft");
-    let (status, _) = call_as(
-        &daemon,
-        reqwest::Method::POST,
-        "/sessions/libassist/save",
-        "dave",
-        Some(json!({ "yaml": yaml })),
-    )
-    .await;
-    assert_eq!(status, 409, "Dave has no template open");
-
-    control.set(Refusal::parse("pipeline:open_assistant~carol").unwrap());
-    let (status, refused) = call_as(
-        &daemon,
-        reqwest::Method::POST,
-        "/sessions/libassist",
-        "carol",
-        None,
-    )
-    .await;
-    assert_eq!(status, 403, "{refused}");
-    assert!(launches_of(
-        &control,
-        "session_env",
-        &pdo_session::domain::names::libassist_session_name_of(
-            &pdo::extension_api::Actor::Identified {
-                namespace: "test".into(),
-                id: "carol".into(),
-            }
-        )
-    )
-    .is_empty());
-
-    // Closing Bob's ends his alone; the end reaches the extension.
-    let (status, closed) = call_as(
-        &daemon,
-        reqwest::Method::DELETE,
-        "/sessions/libassist",
-        "bob",
-        None,
-    )
-    .await;
-    assert_eq!(status, 200);
-    assert_eq!(closed["reaped"], true);
-    let events = extension_events(&control, |events| {
-        session_event(events, "session_ended", &bob).is_some()
-    })
-    .await;
-    assert_eq!(
-        session_event(&events, "session_ended", &bob).unwrap()["actor"],
-        identified("bob")
-    );
-    assert!(session_event(&events, "session_ended", &alice).is_none());
-}
-
 /// FP 3: on the terminal of a Node, the first to attach and whoever takes the
 /// hand are announced on `/ws`; a spectator is not.
 #[tokio::test]
@@ -536,19 +376,6 @@ async fn a_reader_watches_a_terminal_and_never_drives_it() {
         alices.iter().all(|r| r["role"] != "spectator"),
         "Alice keeps the hand: {alices:?}"
     );
-}
-
-/// `actor` declares the template its interface edits.
-async fn focus(daemon: &TestDaemon, actor: &str, pipeline: &str) {
-    let (status, body) = call_as(
-        daemon,
-        reqwest::Method::PUT,
-        "/sessions/libassist/focus",
-        actor,
-        Some(json!({ "pipeline_id": pipeline })),
-    )
-    .await;
-    assert_eq!(status, 200, "{body}");
 }
 
 /// The PTY of `session`, from the poste `poste`, as `actor`.

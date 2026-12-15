@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { deriveEditEdges } from "./editEdgeDerivation";
+import { conditionPillWidth } from "../../lib/edgeLabels";
 import type { EditorNodeDef, EditorPipelineDef } from "../model/pipeline";
 
 const node = (id: string, outputs: string[]): EditorNodeDef => ({
@@ -59,5 +60,27 @@ describe("deriveEditEdges — a when that never fires", () => {
   it("leaves the pill of a mapping of predicates alone", () => {
     const [edge] = deriveEditEdges(pipeline({ iter: { gte: 2 } }));
     expect(edge.data?.whenNeverFires).toBe(false);
+  });
+});
+
+describe("deriveEditEdges — a disjunction `any` (CORE-537)", () => {
+  it("reads « A or B » on the pill, and the pill is as wide as that text", () => {
+    const pipeline: EditorPipelineDef = {
+      name: "p",
+      version: "1.0",
+      variables: {},
+      nodes: [node("tester", ["out"]), node("ship", [])],
+      edges: [
+        {
+          source: { node: "tester", port: "out" },
+          target: { node: "ship", port: "in" },
+          when: { any: [{ Verdict: { eq: "Pass" } }, { iter: { gte: 5 } }] },
+        },
+      ],
+    };
+    const [edge] = deriveEditEdges(pipeline);
+    expect(edge.data?.label).toBe("Verdict = Pass or iter ≥ 5");
+    expect(edge.data?.whenNeverFires).toBe(false);
+    expect(conditionPillWidth(edge.data!.label!)).toBeGreaterThan(conditionPillWidth("Verdict = Pass"));
   });
 });

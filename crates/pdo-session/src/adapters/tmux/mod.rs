@@ -152,10 +152,6 @@ impl Tmux for TmuxCli {
         lifecycle::server_pid(&self.socket)
     }
 
-    fn is_attached(&self, name: &str) -> bool {
-        lifecycle::is_attached(&self.socket, name)
-    }
-
     fn capture(&self, name: &str) -> Option<String> {
         lifecycle::capture(&self.socket, name)
     }

@@ -6,7 +6,6 @@
 //! proxy whitelist (`frontend/vite.config.ts`).
 
 mod agent_input;
-mod assistant;
 mod hosted;
 mod native_question;
 pub mod origin;
@@ -31,7 +30,6 @@ use crate::application::ports::RunLookup;
 use crate::Session;
 
 pub use agent_input::{TakeInputResponse, WriteInputResponse};
-pub use assistant::LibassistResponse;
 pub use native_question::{NativeAnswer, NativeAnswerRequest, NativeAnswerResponse};
 pub use pane::PaneResponse;
 pub use reply::ReplyResponse;
@@ -110,28 +108,6 @@ pub fn router(session: Arc<Session>) -> Router {
             post(sessions::manager_attach),
         )
         .route("/sessions/{run_id}/shell", post(sessions::open_shell))
-        // The library pipeline authoring assistant (ADR-0051). No pipeline id in
-        // the path: there is ONE assistant per Actor, the caller's (CORE-61).
-        // `POST` is create-if-absent; `DELETE` reaps it when the user leaves
-        // every edit view.
-        .route(
-            "/sessions/libassist",
-            post(assistant::open).delete(assistant::close),
-        )
-        // Which template the UI has open (ADR-0051 §2). `PUT` doubles as the UI's
-        // liveness heartbeat — it is what tells the sweep a human is still editing —
-        // and `GET` is what the assistant's `UserPromptSubmit` hook reads.
-        .route(
-            "/sessions/libassist/focus",
-            put(assistant::put_focus).get(assistant::get_focus),
-        )
-        // The assistant's one write path, and what it reads before (ADR-0088:
-        // the template's shared draft, never the file). Deliberately takes no id
-        // and no scope: the focus already names the template, and "scope" means
-        // `.pdo/pipelines/` on an edit tab but `.pdo/library/pipelines/` in the
-        // library store, so any second naming is a way of naming the wrong file.
-        .route("/sessions/libassist/save", post(assistant::save))
-        .route("/sessions/libassist/draft", get(assistant::draft))
         // The Agent de support of the caller, one per Actor: no id in the
         // path. `POST` opens it (refused while one lives, unless `replace`),
         // `GET` reads it, `DELETE` closes it, `ask` types a question into it,

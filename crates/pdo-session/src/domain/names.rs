@@ -52,42 +52,6 @@ pub fn shell_session_name(run_id: &str) -> String {
     format!("pdo-shell-{run_id}")
 }
 
-/// The library authoring assistant session of the local operator (#594,
-/// ADR-0051 — it replaced the per-pipeline name of #302 / ADR-0048): the one
-/// session of a daemon whose callers are all the local operator. Since CORE-61
-/// every other Actor has its own ([`libassist_session_name_of`]).
-///
-/// **The `-shared` suffix is load-bearing, not decoration.** [`parse_session_name`]
-/// strips the `libassist-` prefix and rejects an *empty* remainder, so a bare
-/// `pdo-libassist` would not parse — and an unparseable `pdo-*` name is killed by
-/// the orphan sweep as `UnrecognisedName` within one sweep interval. Which template
-/// is open travels in the daemon's *focus* (`PUT /sessions/libassist/focus`), never
-/// in the session name.
-pub const LIBASSIST_SESSION_NAME: &str = "pdo-libassist-shared";
-
-/// Session naming convention for the library pipeline authoring assistant of
-/// the local operator. See [`LIBASSIST_SESSION_NAME`] for why the name is not
-/// bare.
-pub fn libassist_session_name() -> &'static str {
-    LIBASSIST_SESSION_NAME
-}
-
-/// The library assistant session of `actor` (CORE-61): one per Actor, so
-/// `POST /sessions/libassist` is create-if-absent **per Actor** (a second open
-/// re-attaches the same session, with its whole conversation) and two Actors
-/// never share a conversation.
-///
-/// The local operator keeps [`LIBASSIST_SESSION_NAME`]: a daemon without an
-/// extension that identifies its callers behaves as before. Any other Actor's
-/// name ends with a stable digest of the Actor, which tmux accepts whatever the
-/// extension's ids hold (`.` and `:` are not allowed in a tmux session name).
-pub fn libassist_session_name_of(actor: &Actor) -> String {
-    match actor {
-        Actor::LocalOperator => LIBASSIST_SESSION_NAME.to_string(),
-        other => format!("pdo-libassist-{}", actor_digest(other)),
-    }
-}
-
 /// The prefix of every Agent de support's name: one session per Actor, outside
 /// any Run.
 pub const SUPPORT_SESSION_PREFIX: &str = "pdo-support-";
@@ -144,7 +108,6 @@ pub fn session_ref(name: &str) -> Option<SessionRef> {
             SessionRef::new(name, SessionKind::Manager).in_run(run_id)
         }
         ParsedSession::Shell { run_id } => SessionRef::new(name, SessionKind::Shell).in_run(run_id),
-        ParsedSession::LibAssist => SessionRef::new(name, SessionKind::LibraryAssistant),
         ParsedSession::Hosted => SessionRef::new(name, SessionKind::Hosted),
         ParsedSession::Support => SessionRef::new(name, SessionKind::SupportAgent),
     })
@@ -165,16 +128,6 @@ pub enum ParsedSession {
     Shell {
         run_id: String,
     },
-    /// A library pipeline authoring assistant (#302 / ADR-0048, one per Actor
-    /// since CORE-61, [`libassist_session_name_of`]).
-    ///
-    /// A **unit** variant: the name says whose assistant it is, never which
-    /// template is being edited — that is the *focus* of its Actor; putting
-    /// the template back in the name would re-create the per-pipeline session
-    /// it replaced.
-    /// Owns no Run; reaped by the explicit `DELETE` on leaving every edit view,
-    /// with the sweep's idle arm as the backstop.
-    LibAssist,
     /// A Session hébergée (ADR-0092, [`hosted_session_name`]). Owns no Run:
     /// its record, not its name, says whether it should be alive.
     Hosted,
@@ -184,13 +137,13 @@ pub enum ParsedSession {
 }
 
 impl ParsedSession {
-    /// The Run the session belongs to; `None` for the library assistant.
+    /// The Run the session belongs to; `None` for a session outside any Run.
     pub fn run_id(&self) -> Option<&str> {
         match self {
             ParsedSession::NodeRun { run_id, .. }
             | ParsedSession::Manager { run_id }
             | ParsedSession::Shell { run_id } => Some(run_id),
-            ParsedSession::LibAssist | ParsedSession::Hosted | ParsedSession::Support => None,
+            ParsedSession::Hosted | ParsedSession::Support => None,
         }
     }
 }
@@ -217,19 +170,6 @@ pub fn parse_session_name(name: &str) -> Option<ParsedSession> {
             return Some(ParsedSession::Shell {
                 run_id: run_id.to_string(),
             });
-        }
-        return None;
-    }
-
-    // #302: the library assistant — parsed BEFORE the `-iter-` split, like
-    // `shell-` / `mgr-`, for the same reason.
-    //
-    // The suffix names whose assistant it is (CORE-61), never a template, and it
-    // must be **non-empty** — that rejection is why the local operator's is named
-    // `pdo-libassist-shared` and not `pdo-libassist`.
-    if let Some(suffix) = rest.strip_prefix("libassist-") {
-        if !suffix.is_empty() {
-            return Some(ParsedSession::LibAssist);
         }
         return None;
     }
@@ -382,30 +322,14 @@ mod tests {
         );
     }
 
+    /// CORE-536: the library assistant is gone. A `pdo-libassist-*` session a
+    /// daemon inherits under a live tmux server reads as no name PDO gives, so
+    /// the orphan sweep kills it as unrecognised.
     #[test]
-    fn parse_libassist_session() {
-        // #594: the shared assistant's name parses to the unit LibAssist variant.
-        assert_eq!(
-            parse_session_name(LIBASSIST_SESSION_NAME),
-            Some(ParsedSession::LibAssist)
-        );
-        // Pre-#594 per-pipeline names still parse — a daemon upgraded under a live
-        // tmux server must be able to judge (and reap) the sessions it inherits,
-        // not read them as unrecognised.
-        assert_eq!(
-            parse_session_name("pdo-libassist-feature-with-review"),
-            Some(ParsedSession::LibAssist)
-        );
-    }
-
-    /// **The trap the singleton name exists to avoid** (#594). The parser rejects
-    /// an empty suffix, so a bare `pdo-libassist` is unrecognised — and an
-    /// unrecognised `pdo-*` name is killed by the very next sweep. That is why the
-    /// name is `pdo-libassist-shared`; pinned here so nobody "simplifies" it.
-    #[test]
-    fn a_bare_libassist_name_would_not_parse() {
-        assert!(parse_session_name("pdo-libassist").is_none());
-        assert!(parse_session_name("pdo-libassist-").is_none());
+    fn a_leftover_library_assistant_name_is_unrecognised() {
+        assert!(parse_session_name("pdo-libassist-shared").is_none());
+        assert!(parse_session_name("pdo-libassist-a0123456789abcdef").is_none());
+        assert_eq!(session_ref("pdo-libassist-shared"), None);
     }
 
     #[test]
@@ -414,7 +338,6 @@ mod tests {
         assert!(parse_session_name("pdo-").is_none());
         assert!(parse_session_name("pdo-mgr-").is_none());
         assert!(parse_session_name("pdo-shell-").is_none());
-        assert!(parse_session_name("pdo-libassist-").is_none());
     }
 
     /// Formatters and parser pinned as a **round trip**, not independently
@@ -446,40 +369,6 @@ mod tests {
                 run_id: run_id.into()
             })
         );
-        // #302: the libassist formatter must round-trip too — else the sweep reaps
-        // it as unrecognised within 60 s (the exact failure this test exists for).
-        assert_eq!(
-            parse_session_name(libassist_session_name()),
-            Some(ParsedSession::LibAssist)
-        );
-    }
-
-    #[test]
-    fn each_actor_has_its_own_assistant_and_the_local_operator_keeps_the_shared_one() {
-        let alice = Actor::Identified {
-            namespace: "test".into(),
-            id: "alice@example.org".into(),
-        };
-        let bob = Actor::Identified {
-            namespace: "test".into(),
-            id: "bob".into(),
-        };
-        assert_eq!(
-            libassist_session_name_of(&Actor::LocalOperator),
-            LIBASSIST_SESSION_NAME
-        );
-        let of_alice = libassist_session_name_of(&alice);
-        assert_eq!(of_alice, libassist_session_name_of(&alice.clone()));
-        assert_ne!(of_alice, libassist_session_name_of(&bob));
-        assert_ne!(of_alice, LIBASSIST_SESSION_NAME);
-        assert!(
-            !of_alice.contains('.') && !of_alice.contains(':') && !of_alice.contains('@'),
-            "tmux takes it: {of_alice}"
-        );
-        assert_eq!(
-            parse_session_name(&of_alice),
-            Some(ParsedSession::LibAssist)
-        );
     }
 
     #[test]
@@ -497,9 +386,6 @@ mod tests {
         assert_eq!(manager.node_id, None);
         let shell = session_ref(&shell_session_name(run_id)).unwrap();
         assert_eq!(shell.kind, SessionKind::Shell);
-        let assistant = session_ref(LIBASSIST_SESSION_NAME).unwrap();
-        assert_eq!(assistant.kind, SessionKind::LibraryAssistant);
-        assert_eq!(assistant.run_id, None);
         assert_eq!(session_ref("pdo-"), None);
     }
 
@@ -548,12 +434,6 @@ mod tests {
             shell_session_name("20260506-143000-a3f1b2c"),
             "pdo-shell-20260506-143000-a3f1b2c"
         );
-    }
-
-    #[test]
-    fn libassist_session_name_format() {
-        // The `-shared` suffix is not cosmetic: see `a_bare_libassist_name_would_not_parse`.
-        assert_eq!(libassist_session_name(), "pdo-libassist-shared");
     }
 
     #[test]

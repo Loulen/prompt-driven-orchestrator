@@ -1,7 +1,6 @@
 [package]
-# The `session` bounded context (ADR-0079): the tmux sessions agents, shells and
-# the library assistant run in — their launch and reaping, the PTY bridge and the
-# shared terminal, a node's pane, the declared wait. Hexagonal inside: `domain/`,
+# The `session` bounded context (ADR-0079): the tmux sessions agents and shells
+# run in — their launch and reaping, the PTY bridge and the shared terminal, a node's pane, the declared wait. Hexagonal inside: `domain/`,
 # `application/` (ports, tmux behind one of them, + one use case per file),
 # `adapters/`.
 name = "pdo-session"
@@ -10,7 +9,7 @@ version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "PDO's session context: tmux behind a port, the PTY bridge and shared terminal, the declared wait, the library assistant"
+description = "PDO's session context: tmux behind a port, the PTY bridge and shared terminal, the declared wait, the Agents de support"
 publish = false
 
 [dependencies]

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 /**
  * The node's display name: committed on Enter or blur, reverted on Escape.
  * While nobody types in it, it follows `value`: a name changed elsewhere (a
- * participant of the shared draft, the library assistant, a file written
+ * participant of the shared draft, the command line, a file written
  * outside PDO) shows, and a blur that changed nothing commits nothing back.
  */
 export default function NameInput({

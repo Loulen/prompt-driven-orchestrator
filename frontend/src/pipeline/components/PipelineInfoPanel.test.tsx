@@ -9,12 +9,7 @@ import type { RunState } from "../../shared/generated/RunState";
 vi.mock("../../review/components/DiffTab", () => ({ default: () => null }));
 vi.mock("../../session/components/TmuxTerminal", () => ({ default: vi.fn(() => null) }));
 
-// #302 / ADR-0048: the Assistant tab drives create-if-absent / reap-on-leave
-// against the daemon. Mock those two api helpers so the tests can assert the
-// lifecycle without a network or a tmux session.
 const {
-  openLibraryAssistant,
-  closeLibraryAssistant,
   fetchPipelineDocument,
   fetchRunPipelineDocument,
   fetchPipelineSkillsSidecar,
@@ -23,8 +18,6 @@ const {
   fetchSourceDrift,
   fetchRemotes,
 } = vi.hoisted(() => ({
-  openLibraryAssistant: vi.fn(),
-  closeLibraryAssistant: vi.fn(),
   fetchPipelineDocument: vi.fn(),
   fetchRunPipelineDocument: vi.fn(),
   fetchPipelineSkillsSidecar: vi.fn(),
@@ -67,11 +60,6 @@ vi.mock("../../run/api/runs", async (importOriginal) => ({
 vi.mock("../api/document", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...(await import("../../settings/api/settings")),
-}));
-
-vi.mock("../../session/api/assistant", () => ({
-  openLibraryAssistant,
-  closeLibraryAssistant,
 }));
 
 vi.mock("../../workspace/api/repos", async (importOriginal) => ({
@@ -383,7 +371,7 @@ describe("PipelineInfoPanel — Manager tab (manager on demand)", () => {
 
 // #302 / ADR-0048: the Assistant tab is the mirror of the Manager tab — shown
 // only for a library *template* (no live Run) with a resolvable pipeline id.
-describe("PipelineInfoPanel — Assistant tab (#302)", () => {
+describe("PipelineInfoPanel — a pipeline's panel (CORE-536: no Assistant tab)", () => {
   function makePipeline(overrides: Partial<EditorPipelineDef> = {}): EditorPipelineDef {
     return {
       name: "feature-with-review",
@@ -397,15 +385,15 @@ describe("PipelineInfoPanel — Assistant tab (#302)", () => {
 
   function renderTemplatePanel(
     props: {
-      assistantId?: string | null;
+      templateId?: string | null;
       initialTab?: TabId;
       run?: RunState | null;
       pipeline?: EditorPipelineDef;
     } = {},
   ) {
-    // Honour an explicit `assistantId: null` (a template without a resolvable id)
+    // Honour an explicit `templateId: null` (a template without a resolvable id)
     // rather than coalescing it back to the default.
-    const assistantId = "assistantId" in props ? props.assistantId : "feature-with-review";
+    const templateId = "templateId" in props ? props.templateId : "feature-with-review";
     return render(
       <PipelineInfoPanel
         run={props.run ?? null}
@@ -414,40 +402,21 @@ describe("PipelineInfoPanel — Assistant tab (#302)", () => {
         onLibraryChanged={() => {}}
         onClose={() => {}}
         initialTab={props.initialTab}
-        assistantId={assistantId}
+        templateId={templateId}
       />,
     );
   }
 
   beforeEach(() => {
-    openLibraryAssistant.mockReset();
-    closeLibraryAssistant.mockReset();
-    openLibraryAssistant.mockResolvedValue({
-      session: "pdo-libassist-shared",
-      created: true,
-    });
-    closeLibraryAssistant.mockResolvedValue({ ok: true, reaped: true });
     fetchPipelineDocument.mockResolvedValue("pdo_pipeline: 1\npipeline:\n  name: feature-with-review\n");
     fetchRunPipelineDocument.mockResolvedValue("pdo_pipeline: 1\npipeline:\n  name: run-snapshot\n");
   });
 
-  it("shows the Assistant tab (not Manager) for a library template", () => {
+  it("offers no Assistant tab, nor Manager, for a pipeline", () => {
     renderTemplatePanel();
-    expect(screen.getByTestId("info-tab-assistant")).toBeInTheDocument();
+    expect(screen.queryByTestId("info-tab-assistant")).not.toBeInTheDocument();
     // Manager is a run-only tab — absent for a template.
     expect(screen.queryByTestId("info-tab-manager")).not.toBeInTheDocument();
-  });
-
-  it("hides the Assistant tab on a live run (Manager takes its place)", () => {
-    // Even with an id supplied, the `!run` gate hides the Assistant on a run.
-    renderTemplatePanel({ run: makeRun(), assistantId: "feature-with-review" });
-    expect(screen.queryByTestId("info-tab-assistant")).not.toBeInTheDocument();
-    expect(screen.getByTestId("info-tab-manager")).toBeInTheDocument();
-  });
-
-  it("hides the Assistant tab when no pipeline id is resolvable", () => {
-    renderTemplatePanel({ assistantId: null });
-    expect(screen.queryByTestId("info-tab-assistant")).not.toBeInTheDocument();
   });
 
   it("shows and copies the portable document from the daemon", async () => {
@@ -568,69 +537,6 @@ describe("PipelineInfoPanel — Assistant tab (#302)", () => {
     );
   });
 
-  it("ensures the shared session on open, with no pipeline id", async () => {
-    renderTemplatePanel({ initialTab: "assistant" });
-
-    // Create-on-open: mounting the Assistant tab ensures the session. No id and
-    // no scope — one assistant serves every template (#594).
-    await waitFor(() => expect(openLibraryAssistant).toHaveBeenCalledWith());
-    // The resolved session name surfaces in the tab header.
-    expect(await screen.findByText("pdo-libassist-shared")).toBeInTheDocument();
-  });
-
-  // **The assertion this test used to make, inverted on purpose** (#594). The
-  // panel auto-closes on every edit-tab switch (#385), so a reap in the unmount
-  // cleanup threw the conversation away each time the user looked at another
-  // template. Reaping now lives at App level, keyed on leaving EVERY edit view.
-  it("does NOT reap on unmount — closing the panel is not leaving the editor", async () => {
-    const { unmount } = renderTemplatePanel({ initialTab: "assistant" });
-    await waitFor(() => expect(openLibraryAssistant).toHaveBeenCalled());
-
-    unmount();
-    expect(closeLibraryAssistant).not.toHaveBeenCalled();
-  });
-
-  it("switching to the Assistant tab starts the session", async () => {
-    renderTemplatePanel();
-    expect(openLibraryAssistant).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByTestId("info-tab-assistant"));
-    await waitFor(() => expect(openLibraryAssistant).toHaveBeenCalledWith());
-  });
-
-  // The sharing property, seen from the UI: changing the edited template must not
-  // remount the tab, because a remount is a fresh `openLibraryAssistant` and a
-  // torn-down terminal. Re-rendering with a different `assistantId` used to change
-  // the subtree's `key`; it no longer does.
-  it("changing the edited template does not restart the assistant", async () => {
-    const { rerender } = render(
-      <PipelineInfoPanel
-        run={null}
-        pipeline={makePipeline()}
-        libraryPipelines={[]}
-        onLibraryChanged={() => {}}
-        onClose={() => {}}
-        initialTab="assistant"
-        assistantId="alpha"
-      />,
-    );
-    await waitFor(() => expect(openLibraryAssistant).toHaveBeenCalledTimes(1));
-
-    rerender(
-      <PipelineInfoPanel
-        run={null}
-        pipeline={makePipeline()}
-        libraryPipelines={[]}
-        onLibraryChanged={() => {}}
-        onClose={() => {}}
-        initialTab="assistant"
-        assistantId="beta"
-      />,
-    );
-
-    expect(openLibraryAssistant).toHaveBeenCalledTimes(1);
-    expect(closeLibraryAssistant).not.toHaveBeenCalled();
-  });
-
   // #938: App owns the tab (so the toolbar lights from the tab shown). The panel
   // shows what it is given, reports clicks, and never moves on its own.
   it("controlled: shows the host's tab and reports tab clicks", () => {
@@ -642,18 +548,17 @@ describe("PipelineInfoPanel — Assistant tab (#302)", () => {
         onClose={() => {}}
         tab={tab}
         onTabChange={onTabChange}
-        assistantId="alpha"
+        templateId="alpha"
       />
     );
-    const { rerender } = render(panel("assistant"));
-    expect(screen.getByTestId("assistant-tab")).toBeInTheDocument();
+    const { rerender } = render(panel("info"));
+    expect(screen.getByTestId("info-tab-info").getAttribute("aria-selected")).toBe("true");
 
     fireEvent.click(screen.getByTestId("info-tab-yaml"));
     expect(onTabChange).toHaveBeenCalledWith("yaml");
-    expect(screen.getByTestId("assistant-tab")).toBeInTheDocument();
+    expect(screen.getByTestId("info-tab-info").getAttribute("aria-selected")).toBe("true");
 
     rerender(panel("yaml"));
-    expect(screen.queryByTestId("assistant-tab")).toBeNull();
     expect(screen.getByTestId("info-tab-yaml").getAttribute("aria-selected")).toBe("true");
   });
 
@@ -665,7 +570,7 @@ describe("PipelineInfoPanel — Assistant tab (#302)", () => {
         onClose={() => {}}
         tab="manager"
         onTabChange={() => {}}
-        assistantId="alpha"
+        templateId="alpha"
       />,
     );
     expect(screen.getByTestId("info-tab-info").getAttribute("aria-selected")).toBe("true");

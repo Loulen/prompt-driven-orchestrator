@@ -46,31 +46,17 @@ pub struct SweepInput {
     /// Its owner's facts, resolved **after** the inventory. `None` = absent from
     /// the event log.
     pub info: Option<NodeRunInfo>,
-    /// Whether a tmux client is attached to this session (#594) — filled from
-    /// [`Tmux::is_attached`](crate::application::ports::Tmux::is_attached) for [`ParsedSession::LibAssist`] only, `false` elsewhere.
-    /// The other arms have their own owner to key on and never consult it.
-    pub attached: bool,
-    /// How long ago the UI last declared an open edit view (#594) — filled for
-    /// [`ParsedSession::LibAssist`] only. `None` means **never declared**, which
-    /// is what a browser reload leaves behind: it is an idle verdict, not a fresh
-    /// one. Same clock as `now`, resolved by the caller in the same pass.
-    pub focus_age: Option<Duration>,
     /// Whether a live Session hébergée of this name is recorded (ADR-0092) —
     /// filled for [`ParsedSession::Hosted`] only, `false` elsewhere.
     pub recorded: bool,
 }
 
-/// The TTLs the sweep arbitrates on. Named fields rather than two positional
-/// `Duration`s: they differ by an order of magnitude and by *meaning* (a
-/// completed node's session vs a library assistant nobody is using), so swapping
-/// them at a call site would compile and then reap the wrong thing quietly.
+/// The TTLs the sweep arbitrates on, by name: a new one lands beside them
+/// without a positional `Duration` a call site could swap quietly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SweepTtls {
     /// A completed NodeRun's session, the only pre-#594 TTL. See [`reaper_ttl_with`](crate::adapters::env::reaper_ttl_with).
     pub node_run: Duration,
-    /// The shared library assistant with nobody attached and no fresh focus.
-    /// See [`libassist_idle_ttl_with`](crate::adapters::env::libassist_idle_ttl_with).
-    pub libassist_idle: Duration,
 }
 
 /// What the sweep decided about one live session. One per input, `Keep`
@@ -110,9 +96,6 @@ pub struct SweepTally {
 /// - absent from the event log,
 /// - or a NodeRun that completed more than `ttls.node_run` ago (NodeRun only —
 ///   #316/#458).
-///
-/// The library assistant owns no Run and is judged on human presence instead
-/// (#594) — see the `LibAssist` arm of [`decide_one`].
 ///
 /// **Correctness precondition, and this function cannot enforce it (#485,
 /// ADR-0038):** `info` must have been resolved from a log read that happened
@@ -172,34 +155,6 @@ fn decide_one(
             }),
             _ => SweepVerdict::Keep,
         },
-        // #594 / ADR-0051 §4. Don't make this an unconditional `Keep`: the
-        // assistant owns no Run, so absence/archived say nothing about it, and the
-        // explicit `DELETE` is not enough — React runs no effect cleanup when the
-        // document unloads, so a reload or a closed tab leaks the session forever.
-        //
-        // Three verdicts on human presence, in this order, and the order matters:
-        //   1. attached — someone has a terminal open on it. Never yank that, even
-        //      if the focus is stale (a user reading the pane declares no focus).
-        //   2. fresh focus — an edit view is open (the UI re-declares every 20 s),
-        //      even with the Assistant tab hidden. That is the owner's point 2:
-        //      "do not reap while I am editing". The info panel closes by itself on
-        //      every tab switch (#385), so attachment alone cannot answer this.
-        //   3. otherwise idle — nobody attached, nobody editing. `None` (no focus
-        //      ever declared) belongs here, not in `Keep`: it is exactly the state
-        //      a reload leaves behind.
-        // `info` is always `None` for this variant (the caller does no run lookup).
-        ParsedSession::LibAssist => {
-            if input.attached {
-                return SweepVerdict::Keep;
-            }
-            match input.focus_age {
-                Some(age) if age < ttls.libassist_idle => SweepVerdict::Keep,
-                other => SweepVerdict::Kill(KillReason::LibAssistIdle {
-                    session_name: input.session_name.clone(),
-                    idle_secs: other.map(|a| a.as_secs() as i64),
-                }),
-            }
-        }
         // ADR-0092: a Session hébergée has no TTL and no owner Run; its record
         // alone keeps it. The record is written before its tmux session is
         // created, so a live one is never seen here without it.
@@ -249,7 +204,6 @@ mod tests {
     use super::*;
     use crate::domain::names::{
         manager_session_name, node_session_name, parse_session_name, shell_session_name,
-        LIBASSIST_SESSION_NAME,
     };
 
     const RID: &str = "20260731-153057-553fcb3";
@@ -261,15 +215,11 @@ mod tests {
     }
 
     /// One input, already resolved: the session name plus its owner's facts.
-    /// Detached with no focus — the presence fields only matter to the LibAssist
-    /// arm, which has its own builder below.
     fn input(session_name: &str, info: Option<NodeRunInfo>) -> SweepInput {
         SweepInput {
             session_name: session_name.to_string(),
             parsed: parse_session_name(session_name),
             info,
-            attached: false,
-            focus_age: None,
             recorded: false,
         }
     }
@@ -281,11 +231,9 @@ mod tests {
         })
     }
 
-    /// The TTLs used by every sweep unit test: the historical 1 h NodeRun TTL,
-    /// and 120 s of assistant idleness.
+    /// The TTLs used by every sweep unit test: the historical 1 h NodeRun TTL.
     const TTLS: SweepTtls = SweepTtls {
         node_run: Duration::from_secs(3600),
-        libassist_idle: Duration::from_secs(120),
     };
 
     fn verdict(inputs: &[SweepInput], now: chrono::DateTime<chrono::Utc>) -> SweepVerdict {
@@ -362,19 +310,6 @@ mod tests {
         );
     }
 
-    /// A library-assistant input: `info` is always `None` (it owns no Run), so
-    /// the only facts are the two presence signals.
-    fn libassist_input(attached: bool, focus_age: Option<Duration>) -> SweepInput {
-        SweepInput {
-            session_name: LIBASSIST_SESSION_NAME.to_string(),
-            parsed: parse_session_name(LIBASSIST_SESSION_NAME),
-            info: None,
-            attached,
-            focus_age,
-            recorded: false,
-        }
-    }
-
     /// ADR-0092: a recorded Session hébergée is kept whatever its age or its
     /// attachment; one with the prefix and no live record is killed, as an
     /// absence verdict.
@@ -385,8 +320,6 @@ mod tests {
             session_name: name.clone(),
             parsed: parse_session_name(&name),
             info: None,
-            attached: false,
-            focus_age: None,
             recorded,
         };
         let now = at("2026-07-31T15:32:19Z");
@@ -412,100 +345,6 @@ mod tests {
         assert_eq!(decisions[0].verdict, SweepVerdict::Keep);
     }
 
-    /// #594 / ADR-0051 §4: presence, not the owning Run, decides the assistant's
-    /// fate. The three verdicts are checked in their order of precedence, plus the
-    /// boundary.
-    #[test]
-    fn library_assistant_is_kept_while_someone_is_there() {
-        let now = at("2026-07-31T15:32:19Z");
-        let ttl = TTLS.libassist_idle;
-
-        // 1. Attached wins over everything: a stale focus does not kill a session
-        //    someone has a terminal open on.
-        assert_eq!(
-            verdict(
-                &[libassist_input(true, Some(ttl + Duration::from_secs(60)))],
-                now
-            ),
-            SweepVerdict::Keep,
-            "an attached terminal is never yanked"
-        );
-        assert_eq!(
-            verdict(&[libassist_input(true, None)], now),
-            SweepVerdict::Keep
-        );
-
-        // 2. Detached but the user is editing (the UI re-declared its focus within
-        //    the TTL) — the owner's point 2, and the reason attachment alone is not
-        //    the oracle: the info panel closes on every edit-tab switch (#385).
-        assert_eq!(
-            verdict(
-                &[libassist_input(false, Some(ttl - Duration::from_secs(1)))],
-                now
-            ),
-            SweepVerdict::Keep,
-            "a fresh focus keeps the session even with no terminal attached"
-        );
-    }
-
-    /// The twin, non-negotiable half: without it a "fix" that simply keeps the
-    /// assistant forever passes the test above and restores the unbounded leak.
-    #[test]
-    fn library_assistant_is_killed_once_nobody_is_there() {
-        let now = at("2026-07-31T15:32:19Z");
-        let ttl = TTLS.libassist_idle;
-
-        // Detached, focus expired.
-        assert_eq!(
-            verdict(
-                &[libassist_input(false, Some(ttl + Duration::from_secs(1)))],
-                now
-            ),
-            SweepVerdict::Kill(KillReason::LibAssistIdle {
-                session_name: LIBASSIST_SESSION_NAME.into(),
-                idle_secs: Some(121),
-            })
-        );
-
-        // Detached, focus NEVER declared — the browser-reload case (#594): the
-        // React cleanup never runs on unload, so no `DELETE` is ever sent and the
-        // reloaded page opens no edit tab. `None` must reap, not keep.
-        assert_eq!(
-            verdict(&[libassist_input(false, None)], now),
-            SweepVerdict::Kill(KillReason::LibAssistIdle {
-                session_name: LIBASSIST_SESSION_NAME.into(),
-                idle_secs: None,
-            })
-        );
-    }
-
-    /// The idle boundary is `<`, strictly: `age == ttl` reaps. Opposite of the
-    /// NodeRun arm's `>` (where `age == ttl` keeps) — deliberately, because here
-    /// the freshness claim is what must be proven, not the staleness.
-    #[test]
-    fn libassist_idle_boundary_is_strict() {
-        let now = at("2026-07-31T15:32:19Z");
-        assert_eq!(
-            verdict(&[libassist_input(false, Some(TTLS.libassist_idle))], now),
-            SweepVerdict::Kill(KillReason::LibAssistIdle {
-                session_name: LIBASSIST_SESSION_NAME.into(),
-                idle_secs: Some(120),
-            })
-        );
-    }
-
-    /// An idle assistant is routine housekeeping, not an absence verdict: it must
-    /// stay `info!` and out of the `killed_for_absent_run` gauge, or every reload
-    /// would train the operator to ignore a permanent warning stream.
-    #[test]
-    fn libassist_idle_is_not_an_absence_verdict() {
-        assert!(!KillReason::LibAssistIdle {
-            session_name: LIBASSIST_SESSION_NAME.into(),
-            idle_secs: Some(300),
-        }
-        .is_absence());
-    }
-
     /// An unparseable name is killed without consulting `info` at all — the same
     /// unconditional arm as before #485. A private socket makes this the right
     /// default (#86); the round-trip test above is what guards against our *own*
@@ -517,8 +356,6 @@ mod tests {
                 session_name: "pdo-ceci-nest-pas-un-nom".into(),
                 parsed: None,
                 info: live(),
-                attached: true,
-                focus_age: Some(Duration::ZERO),
                 recorded: false,
             }],
             TTLS,
@@ -571,10 +408,7 @@ mod tests {
         });
         let absurd = Duration::from_secs(u64::MAX);
 
-        let ttls = SweepTtls {
-            node_run: absurd,
-            ..TTLS
-        };
+        let ttls = SweepTtls { node_run: absurd };
 
         // 30 min old, 1 h fallback → Keep.
         let keep = decide_sweep(
@@ -614,7 +448,7 @@ mod tests {
         );
     }
 
-    /// The nine kill messages, byte for byte. The whole #485 investigation was a
+    /// The eight kill messages, byte for byte. The whole #485 investigation was a
     /// `journalctl | grep "Orphan sweep: killing session for absent run"`, so
     /// these strings are a contract, not cosmetics. Note the two irregularities a
     /// composed formatter would smooth over: the NodeRun arms have no "node" word,
@@ -669,27 +503,6 @@ mod tests {
             "Orphan sweep: killing stale session pdo-20260731-153057-553fcb3-alpha-iter-1 \
              (completed 7200s ago)"
         );
-        // #594 — two renderings, because "they stopped editing 300 s ago" and "no
-        // tab ever declared a focus" are different operator stories. The second is
-        // the reload/close case that had no reap at all before this issue.
-        assert_eq!(
-            KillReason::LibAssistIdle {
-                session_name: LIBASSIST_SESSION_NAME.into(),
-                idle_secs: Some(300),
-            }
-            .to_string(),
-            "Orphan sweep: killing idle library assistant pdo-libassist-shared \
-             (no edit view for 300s)"
-        );
-        assert_eq!(
-            KillReason::LibAssistIdle {
-                session_name: LIBASSIST_SESSION_NAME.into(),
-                idle_secs: None,
-            }
-            .to_string(),
-            "Orphan sweep: killing idle library assistant pdo-libassist-shared \
-             (no edit view ever declared)"
-        );
     }
 
     /// The level split feeding both `apply_sweep`'s `warn!`/`info!` choice and the
@@ -720,10 +533,6 @@ mod tests {
             KillReason::NodeRunStale {
                 session_name: "x".into(),
                 age_secs: 1,
-            },
-            KillReason::LibAssistIdle {
-                session_name: "x".into(),
-                idle_secs: Some(1),
             },
         ] {
             assert!(!reason.is_absence(), "{reason} is routine housekeeping");

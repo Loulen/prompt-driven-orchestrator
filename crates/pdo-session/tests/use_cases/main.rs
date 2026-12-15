@@ -2,7 +2,6 @@
 
 mod agent_input;
 mod answer_question;
-mod assistant;
 mod attach;
 mod declared_wait;
 mod fakes;

@@ -1,5 +1,5 @@
-//! The script `tmux new-session` runs for a node, a resumed node, a run shell
-//! or the library assistant — pure string building.
+//! The script `tmux new-session` runs for a node, a resumed node or a run
+//! shell — pure string building.
 
 use std::path::Path;
 

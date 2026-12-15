@@ -112,9 +112,6 @@ pub trait Tmux: Send + Sync {
         None
     }
 
-    /// Whether at least one client is attached to the session (#594).
-    fn is_attached(&self, name: &str) -> bool;
-
     /// The visible pane (ANSI escapes kept), `None` when the session is gone.
     fn capture(&self, name: &str) -> Option<String>;
 

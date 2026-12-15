@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use pdo_session::application::assistant::FocusCell;
 use pdo_session::application::status::ReadStatus;
 use pdo_session::application::sweep::{ReaperGauge, SweepOrphans};
 use pdo_session::domain::reaper::SweepTtls;
@@ -27,14 +26,10 @@ async fn the_status_carries_the_gauges_and_the_reaper_counters_since_boot() {
         unreadable: false,
         ttls: SweepTtls {
             node_run: Duration::from_secs(3600),
-            libassist_idle: Duration::from_secs(120),
         },
         asked: Default::default(),
     });
-    SweepOrphans::new(tmux, owners, Arc::new(FocusCell::default()), gauge)
-        .run()
-        .await
-        .unwrap();
+    SweepOrphans::new(tmux, owners, gauge).run().await.unwrap();
     let after = status.execute().await;
     assert!(after.last_sweep_at.is_some());
     assert_eq!((after.killed, after.killed_for_absent_run), (1, 1));

@@ -5,13 +5,12 @@
 use std::time::Duration;
 
 use pdo_kernel::env::{
-    DEFAULT_HARNESS_ENV, DEFAULT_MODEL_ENV, LIBASSIST_IDLE_TTL_SECS_ENV, REAPER_INTERVAL_SECS_ENV,
-    REAPER_TTL_SECS_ENV, SUPPORT_IDLE_TIMEOUT_SECS_ENV,
+    DEFAULT_HARNESS_ENV, DEFAULT_MODEL_ENV, REAPER_INTERVAL_SECS_ENV, REAPER_TTL_SECS_ENV,
+    SUPPORT_IDLE_TIMEOUT_SECS_ENV,
 };
 
 use crate::domain::settings::{
-    DEFAULT_LIBASSIST_IDLE_TTL, DEFAULT_REAPER_INTERVAL, DEFAULT_REAPER_TTL,
-    DEFAULT_SUPPORT_IDLE_TIMEOUT,
+    DEFAULT_REAPER_INTERVAL, DEFAULT_REAPER_TTL, DEFAULT_SUPPORT_IDLE_TIMEOUT,
 };
 
 /// Env var that EXTENDS the WebSocket Origin allowlist with operator-supplied
@@ -53,36 +52,6 @@ pub fn reaper_ttl() -> Duration {
 /// winning tier identically to [`reaper_ttl_with`] (#129, ADR-0015).
 pub fn env_reaper_ttl_secs() -> Option<u64> {
     std::env::var(REAPER_TTL_SECS_ENV)
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-}
-
-/// Resolve the library assistant's idle TTL, `stored → env → default` (#594,
-/// ADR-0051) — the same three tiers, the same `>= 1` floor and the same
-/// read-it-inside-the-loop discipline as [`reaper_ttl_with`].
-///
-/// Kept as its own knob rather than folded into the reaper TTL: they bound
-/// different things (see [`DEFAULT_LIBASSIST_IDLE_TTL`]) and differ by more than
-/// an order of magnitude, so one value could not serve both.
-pub fn libassist_idle_ttl_with(stored_secs: Option<u64>) -> Duration {
-    stored_secs
-        .filter(|&n| n >= 1)
-        .or_else(env_libassist_idle_ttl_secs)
-        .map(Duration::from_secs)
-        .unwrap_or(DEFAULT_LIBASSIST_IDLE_TTL)
-}
-
-/// Read the library assistant's idle TTL from the env alone (`stored = None`).
-pub fn libassist_idle_ttl() -> Duration {
-    libassist_idle_ttl_with(None)
-}
-
-/// The idle TTL (seconds) contributed by [`LIBASSIST_IDLE_TTL_SECS_ENV`] alone,
-/// or `None` when unset or unparseable. Exposed so `GET /settings` can disclose a
-/// shadowed env var and compute the winning tier identically to
-/// [`libassist_idle_ttl_with`].
-pub fn env_libassist_idle_ttl_secs() -> Option<u64> {
-    std::env::var(LIBASSIST_IDLE_TTL_SECS_ENV)
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
 }
@@ -218,31 +187,6 @@ mod tests {
         std::env::remove_var(REAPER_TTL_SECS_ENV);
         assert_eq!(reaper_ttl_with(None), DEFAULT_REAPER_TTL);
         assert_eq!(reaper_ttl_with(Some(90)), Duration::from_secs(90));
-    }
-
-    #[test]
-    fn libassist_idle_ttl_default_and_from_env() {
-        // One test, same reason as `reaper_ttl_default_and_from_env`: the env var
-        // is process-global, so a second test mutating it would flake.
-        std::env::remove_var(LIBASSIST_IDLE_TTL_SECS_ENV);
-        assert_eq!(libassist_idle_ttl(), DEFAULT_LIBASSIST_IDLE_TTL);
-
-        std::env::set_var(LIBASSIST_IDLE_TTL_SECS_ENV, "45");
-        assert_eq!(libassist_idle_ttl(), Duration::from_secs(45));
-
-        // stored → env → default, and a stored 0 is ignored (a zero TTL would
-        // reap the assistant the instant a heartbeat is a hair late).
-        assert_eq!(
-            libassist_idle_ttl_with(Some(300)),
-            Duration::from_secs(300),
-            "stored wins over env"
-        );
-        assert_eq!(libassist_idle_ttl_with(Some(0)), Duration::from_secs(45));
-        assert_eq!(libassist_idle_ttl_with(None), Duration::from_secs(45));
-
-        std::env::remove_var(LIBASSIST_IDLE_TTL_SECS_ENV);
-        assert_eq!(libassist_idle_ttl_with(None), DEFAULT_LIBASSIST_IDLE_TTL);
-        assert_eq!(libassist_idle_ttl_with(Some(90)), Duration::from_secs(90));
     }
 
     #[test]

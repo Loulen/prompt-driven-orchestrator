@@ -240,47 +240,26 @@ describe("EditToolbar", () => {
     });
   });
 
-  // #302 / ADR-0048: the "agent" glyph beside `(i)`, shown only on a library
-  // template canvas — the mirror of the run-info toggle above.
-  describe("assistant toggle (#302)", () => {
-    it("is absent on a canvas that is not a template (default)", () => {
+  // CORE-536: the Pipeline assistant beside `(i)`, shown only on a pipeline's
+  // canvas — it opens the support agent's window, it toggles no panel.
+  describe("Pipeline assistant (CORE-536)", () => {
+    it("is absent when no handler is wired (a Run's canvas)", () => {
       renderToolbar({ onToggleInfo: vi.fn() });
       expect(screen.queryByTestId("toolbar-assistant")).toBeNull();
     });
 
-    it("stays absent when available but no handler is wired", () => {
-      renderToolbar({ assistantAvailable: true });
-      expect(screen.queryByTestId("toolbar-assistant")).toBeNull();
-    });
-
-    it("renders named, unpressed at rest, and opens on click", () => {
+    it("renders named, is no toggle, and opens on click", () => {
       const onOpenAssistant = vi.fn();
-      renderToolbar({ assistantAvailable: true, onOpenAssistant });
+      renderToolbar({ onOpenAssistant });
       const btn = screen.getByTestId("toolbar-assistant");
       expect(btn).toHaveAccessibleName("Pipeline assistant");
-      expect(btn).toHaveAttribute("aria-pressed", "false");
+      expect(btn).not.toHaveAttribute("aria-pressed");
       fireEvent.click(btn);
       expect(onOpenAssistant).toHaveBeenCalledTimes(1);
     });
 
-    it("reflects the pressed state while the Assistant tab is the panel view", () => {
-      renderToolbar({
-        assistantAvailable: true,
-        onOpenAssistant: vi.fn(),
-        assistantActive: true,
-      });
-      expect(screen.getByTestId("toolbar-assistant")).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-    });
-
     it("adds exactly one more named button beside Pipeline info", () => {
-      renderToolbar({
-        assistantAvailable: true,
-        onOpenAssistant: vi.fn(),
-        onToggleInfo: vi.fn(),
-      });
+      renderToolbar({ onOpenAssistant: vi.fn(), onToggleInfo: vi.fn() });
       const buttons = [
         ...screen.getByTestId("edit-toolbar").querySelectorAll("button"),
       ];
@@ -288,8 +267,6 @@ describe("EditToolbar", () => {
       for (const b of buttons) expect(b).toHaveAccessibleName(/\S/);
     });
 
-    // #938 (story PDO-3): `(i)` exposes its pressed state like the glyph does,
-    // and the two render exactly what the host lights — one at a time.
     it("exposes aria-pressed on Pipeline info", () => {
       const onToggleInfo = vi.fn();
       const { unmount } = renderToolbar({ onToggleInfo });
@@ -301,23 +278,6 @@ describe("EditToolbar", () => {
       unmount();
       renderToolbar({ onToggleInfo, infoOpen: true });
       expect(screen.getByTestId("toolbar-info")).toHaveAttribute("aria-pressed", "true");
-    });
-
-    it.each([
-      [{ assistantActive: true, infoOpen: false }, "true", "false"],
-      [{ assistantActive: false, infoOpen: true }, "false", "true"],
-      [{ assistantActive: false, infoOpen: false }, "false", "false"],
-    ])("lights only the button the host marks active (%o)", (state, assistant, info) => {
-      renderToolbar({
-        assistantAvailable: true,
-        onOpenAssistant: vi.fn(),
-        onToggleInfo: vi.fn(),
-        ...state,
-      });
-      const bot = screen.getByTestId("toolbar-assistant");
-      const i = screen.getByTestId("toolbar-info");
-      expect(bot).toHaveAttribute("aria-pressed", assistant);
-      expect(i).toHaveAttribute("aria-pressed", info);
     });
   });
 });

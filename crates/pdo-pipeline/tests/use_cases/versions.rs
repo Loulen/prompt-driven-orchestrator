@@ -367,3 +367,40 @@ async fn a_refused_save_records_no_version() {
         .iter()
         .all(|(number, _)| *number == 1));
 }
+
+/// `pdo pipeline save` of what the last version holds already records no
+/// version: the file is that version still.
+#[tokio::test]
+async fn a_plain_save_of_the_last_version_records_no_version() {
+    let world = world_with("flow", &pipeline_yaml("flow"));
+    let same = world
+        .pipelines
+        .save(&operator(), "flow", &pipeline_yaml("flow"), &HashMap::new())
+        .await
+        .unwrap();
+    assert_eq!(same.version.number, 1);
+    assert_eq!(world.versions.titles("flow").len(), 1);
+    let changed = world
+        .pipelines
+        .save(
+            &operator(),
+            "flow",
+            &pipeline_with_worker("flow"),
+            &HashMap::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed.version.number, 2);
+    let again = world
+        .pipelines
+        .save(
+            &operator(),
+            "flow",
+            &pipeline_with_worker("flow"),
+            &HashMap::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(again.version.number, 2);
+    assert_eq!(world.versions.titles("flow").len(), 2);
+}

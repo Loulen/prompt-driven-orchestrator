@@ -1,43 +1,9 @@
 //! The tails a session runs after its env exports: the harness agent, a
-//! `script` node's bash body, and the library assistant's focus hook.
+//! `script` node's bash body.
 
 use std::path::Path;
 
 use super::quote::sh_single_quote;
-
-/// The settings injected via `--settings` to arm the library assistant's
-/// `UserPromptSubmit` hook (#594, ADR-0051 §3).
-///
-/// One shared assistant serves every template, so which one is open cannot be
-/// frozen into the primer at spawn time — it has to arrive with *each* message.
-/// This hook fetches the daemon's current focus and prints it; on `exit 0` the
-/// hook's stdout is appended to that turn's context, so the assistant re-learns
-/// the open pipeline before it reads a single file, without depending on the
-/// model remembering to ask.
-///
-/// Three properties of the command are load-bearing:
-/// - **`exit 0`, always.** A `UserPromptSubmit` hook that exits `2` *rejects the
-///   user's message and erases it*. `curl -sf … || true` swallows a daemon that
-///   is down or a focus that is unset, and the trailing `exit 0` swallows
-///   anything else — a silent no-injection is the correct failure mode, a
-///   swallowed prompt is not.
-/// - **No `matcher`.** Unlike `Stop`, this event has no matcher field.
-/// - **`?format=text`.** The endpoint renders the focus as one plain sentence, so
-///   the hook needs no `jq` on the session PATH.
-///
-/// `PDO_DAEMON_URL` is exported into the session by [`wrap_with_env`], so no env
-/// has to be threaded into the JSON. `PDO_TOKEN`, when the session has one, goes
-/// as `Authorization: Bearer`, like every CLI call (extension API 0.8). The 10 s timeout sits well under the 30 s
-/// the hook contract allows.
-///
-/// **This only applies on a harness whose launch template has a `{settings}`
-/// hole that takes the claude-format file** — the registry's `claude` does;
-/// `opencode` has no hole and `pi`'s hole takes an extension, not this JSON
-/// (`pdo_harness::probes::settings_hole_takes_claude_file`), and there the token is
-/// dropped silently. On those the primer's equivalent instruction
-/// (fetch the focus before acting) is the only mechanism: degraded, deliberately,
-/// rather than absent (ADR-0051 §3).
-pub const LIBASSIST_HOOK_SETTINGS_JSON: &str = r#"{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"curl -sf ${PDO_TOKEN:+-H \"Authorization: Bearer $PDO_TOKEN\"} \"$PDO_DAEMON_URL/sessions/libassist/focus?format=text\" || true; exit 0","timeout":10}]}]}}"#;
 
 /// Build the agent tail by rendering the harness descriptor's launch template
 /// through [`pdo_harness::argv`] (#550, ADR-0045). The caller shell-quotes each
@@ -178,37 +144,4 @@ pub fn build_script_tail(prompt_path: &Path, timeout_secs: u64) -> String {
          elif [ $ec -eq 124 ]; then pdo fail --reason \"script timed out after {timeout_secs}s\" ; \
          else pdo fail --reason \"script exited $ec\" ; fi"
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The hook is armed on the assistant's tail (#594) — the one thing that makes
-    /// the per-message focus injection happen without the model's cooperation. It
-    /// must name `UserPromptSubmit`, carry no `matcher` (this event has none), and
-    /// end in `exit 0` (a `UserPromptSubmit` exiting 2 erases the user's message).
-    #[test]
-    fn libassist_hook_settings_are_a_non_blocking_user_prompt_submit_hook() {
-        let v: serde_json::Value = serde_json::from_str(LIBASSIST_HOOK_SETTINGS_JSON)
-            .expect("the settings file must be valid JSON — claude parses it at launch");
-        let entry = &v["hooks"]["UserPromptSubmit"][0];
-        assert!(
-            entry["matcher"].is_null(),
-            "UserPromptSubmit takes no matcher"
-        );
-        let cmd = entry["hooks"][0]["command"].as_str().unwrap();
-        assert!(
-            cmd.trim_end().ends_with("exit 0"),
-            "the hook must never block a prompt: {cmd}"
-        );
-        assert!(
-            cmd.contains("/sessions/libassist/focus"),
-            "the hook fetches the daemon's focus: {cmd}"
-        );
-        assert!(
-            cmd.contains(r#"${PDO_TOKEN:+-H "Authorization: Bearer $PDO_TOKEN"}"#),
-            "the hook sends the session's token, like the CLI: {cmd}"
-        );
-    }
 }

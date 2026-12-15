@@ -151,7 +151,6 @@ async fn an_instance_setting_is_set_as_settings_saves_it_and_refused_as_it_refus
         "default_model",
         "default_sandbox",
         "guard_timeout_secs",
-        "libassist_idle_ttl_secs",
         "manager_enabled",
         "manager_profile",
         "max_attachments_mb",

@@ -6,8 +6,8 @@ import "./inspect.css";
 
 /**
  * A participant of a shared draft (ADR-0088), as the kit's avatar: the
- * extension's image or its initials in its hue; a robot for a library
- * assistant; hollow when it only reads. Its name (and whether it only reads)
+ * extension's image or its initials in its hue; a robot for an agent
+ * writing from the command line; hollow when it only reads. Its name (and whether it only reads)
  * on hover.
  */
 function avatarOf(participant: DraftParticipant): AvatarProps {

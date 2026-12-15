@@ -64,10 +64,6 @@ impl SettingsSection for SessionDefaults {
                     json(session::reaper_ttl_secs(c.reaper_ttl_secs)),
                 ),
                 (
-                    "libassist_idle_ttl_secs",
-                    json(session::libassist_idle_ttl_secs(c.libassist_idle_ttl_secs)),
-                ),
-                (
                     "support_idle_timeout_secs",
                     json(session::support_idle_timeout_secs(
                         c.support_idle_timeout_secs,

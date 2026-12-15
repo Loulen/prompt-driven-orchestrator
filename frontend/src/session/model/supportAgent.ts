@@ -145,3 +145,10 @@ export function countdown(ms: number): string {
   if (secs <= 60) return `0:${String(secs).padStart(2, "0")}`;
   return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 }
+
+/** What the Pipeline assistant button opens the window with (CORE-536): the
+ *  `pipeline-doctor` skill invoked on the open pipeline, the question left to
+ *  type after it. */
+export function pipelineDoctorQuestion(pipeline: string): string {
+  return `/pipeline-doctor source pipeline : ${pipeline} question : `;
+}

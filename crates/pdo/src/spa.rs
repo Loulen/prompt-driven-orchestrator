@@ -1,5 +1,7 @@
 //! The embedded SPA, served as the fallback of the router. Every path no route
-//! claims gets `index.html`, so the front's own routes deep-link.
+//! claims gets `index.html`, so the front's own routes deep-link, except a path
+//! under one of the daemon's API prefixes ([`API_PREFIXES`]): the API has no
+//! such route, and says so with a 404 rather than the page.
 //!
 //! `build.rs` puts the built frontend in `$OUT_DIR/frontend-dist` (from
 //! `PDO_FRONTEND_DIST` or `pnpm run build`) and exports that folder, relative to
@@ -42,6 +44,47 @@ const BRAND_DIR: &str = "shared/brand/";
 /// The favicon's address before the Marque: the pages an extension serves
 /// outside the interface still link it, and get the Marque's.
 const LEGACY_FAVICON: &str = "shared/favicon.svg";
+
+/// The first segments of the daemon's API routes (the prefixes the dev proxy
+/// of `frontend/vite.config.ts` forwards) that the front never uses as an
+/// address of its own: it navigates in the hash (`#/…`). An unclaimed `GET`
+/// under one is a route the API does not have (a removed one, a typo, a stale
+/// client): a 404, never the page, whose 200 a client would read as an
+/// answer. `runs` is not one: the Review page lives at `/runs/<id>/review`.
+const API_PREFIXES: &[&str] = &[
+    "actors",
+    "audit",
+    "authorize",
+    "bug-report",
+    "disk",
+    "ext",
+    "extension-sources",
+    "fs",
+    "installed-extensions",
+    "library",
+    "marketplace",
+    "metrics",
+    "nodes",
+    "pages",
+    "pipelines",
+    "projects",
+    "repos",
+    "resources",
+    "sessions",
+    "settings",
+    "stale",
+    "stats",
+    "telemetry",
+    "triggers",
+    "update",
+    "ws",
+];
+
+/// Whether `path` (without its leading `/`) is under one of [`API_PREFIXES`].
+fn under_api_prefix(path: &str) -> bool {
+    let first = path.split('/').next().unwrap_or_default();
+    API_PREFIXES.contains(&first)
+}
 
 /// The router's fallback: the embedded SPA under `brand`.
 pub(crate) fn static_handler(
@@ -104,6 +147,7 @@ fn serve(
             )
                 .into_response()
         }
+        None if under_api_prefix(path) => StatusCode::NOT_FOUND.into_response(),
         None => serve_index(brand, &file),
     }
 }
@@ -238,6 +282,31 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    /// CORE-536: a path under an API prefix that no route claims is a 404,
+    /// whatever the method; the front's own addresses still get the page.
+    #[test]
+    fn an_unclaimed_api_path_is_a_404_never_the_page() {
+        for path in [
+            "/sessions/libassist/focus",
+            "/sessions",
+            "/settings/nothing",
+            "/pipelines/x/nothing",
+        ] {
+            for method in [Method::GET, Method::HEAD, Method::PUT] {
+                let response = serve(
+                    Brand::Pdo,
+                    method.clone(),
+                    &path.parse::<Uri>().unwrap(),
+                    files,
+                );
+                assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
+            }
+        }
+        for path in ["/", "/runs/r1/review", "/some/client/route", "/sessionsx"] {
+            assert_eq!(get(Brand::Pdo, path).status(), StatusCode::OK, "{path}");
+        }
     }
 
     fn get(brand: Brand, path: &str) -> Response {

@@ -11,7 +11,6 @@ use pdo_extension_api::{
 };
 use pdo_kernel::extension_host::{NodeContribution, CLAUDE_CONFIG_DIR};
 use pdo_kernel::{Actor, ResourceKind, Verb};
-use pdo_session::application::assistant::FocusCell;
 use pdo_session::application::declared_wait::{LiftWait, TypedInput};
 use pdo_session::application::hosted::{
     Hosted, HostedByIdError, HostedPorts, HostedStore, HostedWaitError, HostedZoomError,
@@ -554,18 +553,15 @@ async fn the_sweep_keeps_a_recorded_session_and_kills_any_other_of_the_prefix() 
             unreadable: false,
             ttls: SweepTtls {
                 node_run: std::time::Duration::ZERO,
-                libassist_idle: std::time::Duration::ZERO,
             },
             asked: Default::default(),
         }),
-        Arc::new(FocusCell::default()),
         Arc::new(ReaperGauge::default()),
     )
     .with_hosted(w.hosted.registry().clone());
     let tally = sweep
         .run_with(SweepTtls {
             node_run: std::time::Duration::ZERO,
-            libassist_idle: std::time::Duration::ZERO,
         })
         .await
         .unwrap();

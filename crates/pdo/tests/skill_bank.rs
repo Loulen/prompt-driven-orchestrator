@@ -82,7 +82,7 @@ async fn fp_step_1_a_fresh_instance_has_only_the_seeded_skill() {
     // `pdo-interactive` in « PDO », flagged locked; the user-owned bank is empty.
     assert_eq!(user_skills(&bank), Vec::<&serde_json::Value>::new());
     let skills = bank["skills"].as_array().unwrap();
-    assert_eq!(skills.len(), 4, "{bank}");
+    assert_eq!(skills.len(), 5, "{bank}");
     let mut ids: Vec<&str> = skills.iter().map(|s| s["id"].as_str().unwrap()).collect();
     ids.sort();
     assert_eq!(
@@ -91,7 +91,8 @@ async fn fp_step_1_a_fresh_instance_has_only_the_seeded_skill() {
             "pdo-components",
             "pdo-interactive",
             "pdo-orchestrate",
-            "pdo-starter-pipelines"
+            "pdo-starter-pipelines",
+            "pipeline-doctor"
         ]
     );
     assert!(skills.iter().all(|s| s["locked"] == true), "{bank}");

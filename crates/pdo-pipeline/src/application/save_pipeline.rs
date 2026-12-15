@@ -49,7 +49,7 @@ impl Pipelines {
         prompts: &HashMap<String, String>,
     ) -> Result<SaveOutcome, PipelineError> {
         let saved = self
-            .save_version(actor, id, yaml, prompts, &SaveAs::new_version())
+            .save_version(actor, id, yaml, prompts, &SaveAs::new_version(), true)
             .await?;
         if saved.renamed {
             self.draft_moved(id, &saved.id, true).await;
@@ -92,7 +92,9 @@ impl Pipelines {
         draft: &DraftContent,
         save_as: &SaveAs,
     ) -> Result<SaveOutcome, PipelineError> {
-        let saved = self.save_version(actor, id, yaml, prompts, save_as).await?;
+        let saved = self
+            .save_version(actor, id, yaml, prompts, save_as, false)
+            .await?;
         self.draft_saved(id, &saved.id, draft).await;
         self.announce_saved(&saved);
         Ok(saved)
@@ -101,7 +103,9 @@ impl Pipelines {
     /// Write the file, then freeze it as the version `save_as` says. One
     /// save at a time: two at once would take the same number. The version
     /// saved until now is kept as a pipeline before the write: one that
-    /// cannot be kept fails the save with nothing written.
+    /// cannot be kept fails the save with nothing written. `unless_same`: a
+    /// file that is, as written, what the last version holds is that version
+    /// still, no new one.
     async fn save_version(
         &self,
         actor: &Actor,
@@ -109,6 +113,7 @@ impl Pipelines {
         yaml: &str,
         prompts: &HashMap<String, String>,
         save_as: &SaveAs,
+        unless_same: bool,
     ) -> Result<SaveOutcome, PipelineError> {
         let _one_at_a_time = self.version_writes.lock().await;
         if save_as.keep_old {
@@ -137,10 +142,18 @@ impl Pipelines {
         if renamed {
             self.carry_versions(id, &saved_id).await;
         }
-        let (number, title) = next_version(last.as_ref(), save_as);
-        let version = self
-            .record_version(Some(actor), &saved_id, number, title)
-            .await;
+        let same = match &last {
+            Some(last) if unless_same && !renamed => self.holds(&saved_id, last.number).await,
+            _ => false,
+        };
+        let version = match &last {
+            Some(last) if same => last.reference(),
+            _ => {
+                let (number, title) = next_version(last.as_ref(), save_as);
+                self.record_version(Some(actor), &saved_id, number, title)
+                    .await
+            }
+        };
         let diagnostics = parse_pipeline(yaml)
             .map(|parsed| parsed.diagnostics.into_iter().map(|d| d.message).collect())
             .unwrap_or_default();

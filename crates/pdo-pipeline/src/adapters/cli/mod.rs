@@ -1,11 +1,9 @@
-//! `pdo pipeline`: the pipelines of the running daemon's registry, their
-//! versions (ADR-0088), their portable document (ADR-0059) and the node
-//! library, gesture for gesture with the editor, over `/pipelines*`,
-//! `/library*` and `/nodes/parse`. A thin client: parsing, naming, the
-//! versions and who may, all stay behind the route. One local command, `fill`,
-//! fills starter pipeline templates without the daemon.
+//! `pdo pipeline`: the registry's pipelines, their versions and shared draft
+//! (ADR-0088), portable document (ADR-0059) and node library, over the editor's
+//! routes; a thin client, the rules stay behind them. `fill` alone is local.
 
 mod body;
+mod draft;
 mod fill;
 mod library;
 mod render;
@@ -16,6 +14,7 @@ use pdo_platform::adapters::cli::daemon::{print_json, segment, Daemon};
 use serde_json::{json, Value};
 
 use body::{import_body, prompts_of, save_body, validation_body};
+pub use draft::DraftAction;
 pub use library::LibraryAction;
 use pdo_platform::adapters::cli::daemon::read_text;
 use render::{answer, diagnose, list_lines, saved_line, validation, version_lines, warn, yaml};
@@ -162,6 +161,12 @@ pub enum PipelineAction {
         out: Option<String>,
         #[arg(long)]
         json: bool,
+    },
+    /// The shared draft of a pipeline, the one the editor and every open
+    /// canvas show: read it, or write it live without saving a version.
+    Draft {
+        #[command(subcommand)]
+        action: DraftAction,
     },
     /// The node library.
     Library {
@@ -335,6 +340,7 @@ fn run_on_daemon(daemon: &Daemon, action: PipelineAction) -> Result<()> {
                 print!("{}", render::node_yaml(&parsed));
             }
         }
+        PipelineAction::Draft { action } => draft::run_draft(daemon, action)?,
         PipelineAction::Library { action } => library::run_library(daemon, action)?,
         PipelineAction::Fill { .. } => unreachable!("`fill` never reaches the daemon"),
     }

@@ -51,13 +51,12 @@ function historyOf(tabId: string): string {
 }
 
 /** A tab of the Pipeline info panel. */
-export type TabId = "info" | "diff" | "repositories" | "manager" | "yaml" | "assistant" | "versions";
+export type TabId = "info" | "diff" | "repositories" | "manager" | "yaml" | "versions";
 
 /** What the panel's context offers: a live Run (Diff / Repositories / Manager)
- *  or a library template with an Assistant (#302) — never both. */
+ *  or a pipeline with its history. */
 export interface InfoTabContext {
   hasRun: boolean;
-  hasAssistant: boolean;
   /** ADR-0088: a registry pipeline's tab (or a version of it) has a history. */
   hasVersions?: boolean;
   /** CORE-383: the Run has no repository, hence no Diff tab. */
@@ -66,14 +65,12 @@ export interface InfoTabContext {
 
 /**
  * The tab the panel actually SHOWS for a requested tab: a tab the context does
- * not offer (Diff / Repositories / Manager without a Run, Assistant without a
- * template) falls back to Info. The panel renders it and the toolbar lights its
- * buttons from it (#938) — one rule, so the two can never disagree.
+ * not offer (Diff / Repositories / Manager without a Run, Versions without a
+ * history) falls back to Info.
  */
 export function resolveInfoTab(tab: TabId, ctx: InfoTabContext): TabId {
   if ((tab === "manager" || tab === "diff" || tab === "repositories") && !ctx.hasRun) return "info";
   if (tab === "diff" && ctx.noDiff) return "info";
-  if (tab === "assistant" && !ctx.hasAssistant) return "info";
   if (tab === "versions" && !ctx.hasVersions) return "info";
   return tab;
 }
@@ -84,32 +81,8 @@ export interface InfoPanelState {
   tab: TabId;
 }
 
-/**
- * The toolbar's two panel buttons are mutually exclusive (#938, story PDO-3):
- * the "agent" glyph is lit iff the Assistant tab is shown, `(i)` iff the panel
- * is open on any other tab.
- */
-export function infoPanelButtons(
-  state: InfoPanelState,
-  ctx: InfoTabContext,
-): { assistantActive: boolean; infoActive: boolean } {
-  const shown = resolveInfoTab(state.tab, ctx);
-  return {
-    assistantActive: state.open && shown === "assistant",
-    infoActive: state.open && shown !== "assistant",
-  };
-}
-
-/** The "agent" glyph: closes the panel when it shows the Assistant, otherwise
- *  opens it (or switches it) on the Assistant tab. */
-export function toggleAssistantTab(state: InfoPanelState, ctx: InfoTabContext): InfoPanelState {
-  if (infoPanelButtons(state, ctx).assistantActive) return { ...state, open: false };
-  return { open: true, tab: "assistant" };
-}
-
-/** `(i)`: closes the panel when it is active, otherwise opens it (or switches
- *  it away from the Assistant) on the Info tab. */
-export function toggleInfoTab(state: InfoPanelState, ctx: InfoTabContext): InfoPanelState {
-  if (infoPanelButtons(state, ctx).infoActive) return { ...state, open: false };
+/** `(i)`: closes the panel when it is open, otherwise opens it on the Info tab. */
+export function toggleInfoTab(state: InfoPanelState): InfoPanelState {
+  if (state.open) return { ...state, open: false };
   return { open: true, tab: "info" };
 }

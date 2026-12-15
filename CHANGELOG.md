@@ -35,7 +35,8 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   runs the region's lap (iteration 2 on lap 2, session `…-iter-2`, artifacts under `iter-2/`), and
   its `else` edge starts the loop's next lap. Before, it ran iteration 1, its return edge was
   dropped and the Run stayed `running` with nothing alive. Runs already stuck stay stuck: start
-  the loop's entry node again. Thanks to Taklin1.
+  the loop's entry node again. The node's iteration selector counts up to the last lap it ran
+  (`3/3` for laps 1 and 3), never `3/2`. Thanks to Taklin1.
 
 ## 2.133.1
 

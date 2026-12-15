@@ -154,6 +154,15 @@ function closedLap(run: RunState, current: string, loops: readonly LoopRegion[])
 }
 
 /**
+ * The last iteration a node ran: the denominator of its « 3/3 ». Not how many
+ * it ran: a loop member runs its region's lap and skips the laps its gate did
+ * not reach (CORE-512), so a count would read « 3/2 ».
+ */
+export function lastIter(iterations: readonly { iter: number }[]): number {
+  return iterations.reduce((max, it) => Math.max(max, it.iter), 0);
+}
+
+/**
  * One counter for the node read, wherever it shows: the loop's lap (`2/5`, the
  * one its loop card carries) when the node runs in a loop (its Path goes back
  * in one, or the pipeline's regions hold it, open or closed), else its
@@ -175,8 +184,8 @@ export function nodeCounter(
     const shown = past ? String(iter) : lap;
     return { label: `${shown}/${max}`, title: `Lap ${shown} of ${max} of the loop` };
   }
-  const iterations = state?.iterations?.length ?? 0;
-  if (!state || iterations <= 1) return null;
+  if (!state || (state.iterations?.length ?? 0) <= 1) return null;
+  const iterations = lastIter(state.iterations ?? []);
   const shown = past ? iter : state.iter;
   return { label: `${shown}/${iterations}`, title: `Iteration ${shown} of ${iterations}` };
 }

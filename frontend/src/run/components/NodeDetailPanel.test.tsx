@@ -703,6 +703,18 @@ describe("NodeDetailPanel", () => {
       expect(screen.getByRole("button", { name: /^Iteration 1 of 2/ })).toBeInTheDocument();
     });
 
+    it("never shows a lap above its denominator when the node skipped laps (CORE-512)", async () => {
+      // A loop member that ran laps 1 and 3 only.
+      renderPanel({
+        iter: 3,
+        iterations: [
+          { iter: 1, status: "completed", started_at: null, completed_at: null },
+          { iter: 3, status: "running", started_at: null, completed_at: null },
+        ],
+      });
+      expect(screen.getByRole("button", { name: /^Iteration 3 of 3$/ })).toBeInTheDocument();
+    });
+
     it("follows the node's next iteration after a link that names none (CORE-400)", () => {
       const one = [{ iter: 1, status: "failed", started_at: null, completed_at: null }] as NodeState["iterations"];
       const { rerender } = render(<NodeDetailPanel node={makeNode({ iter: 1, status: "failed", iterations: one })} runId="run-1" />);

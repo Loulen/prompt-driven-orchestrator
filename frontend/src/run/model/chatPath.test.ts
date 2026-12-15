@@ -180,6 +180,15 @@ describe("nodeCounter", () => {
     Object.assign(r.nodes.plan, laps(2, 3));
     expect(nodeCounter(r, "plan", path)).toEqual({ label: "2/3", title: "Iteration 2 of 3" });
   });
+
+  it("counts up to the last lap a node ran, not how many times it ran (CORE-512)", () => {
+    const r = run({ plan: "running" });
+    const path = chatPathOf(r, "plan", []);
+    // A loop member that skipped lap 2: it ran laps 1 and 3.
+    Object.assign(r.nodes.plan, { iter: 3, iterations: [{ iter: 1 }, { iter: 3 }] });
+    expect(nodeCounter(r, "plan", path)).toEqual({ label: "3/3", title: "Iteration 3 of 3" });
+    expect(nodeCounter(r, "plan", path, { iter: 1 })?.label).toBe("1/3");
+  });
 });
 
 describe("edgesOfRunState", () => {

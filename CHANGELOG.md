@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.133.2
 
 - `pdo run wait` rides out a daemon restart or a slow daemon: instead of exiting 1 on the first
   lost connection, it reconnects with a growing delay (2 s up to 30 s), keeping its place, so a

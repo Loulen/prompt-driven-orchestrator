@@ -255,7 +255,7 @@ mod tests {
         // (a dev server) needs `pdo wait-user` to hand the turn back.
         assert!(INTERACTIVE_SKILL_MD.contains("## Background work does not hand the turn back"));
         assert!(INTERACTIVE_SKILL_MD.contains("dev server"));
-        // The orchestrate skill's v4 guidance is the blocking pull with no
+        // The orchestrate skill's v4+ guidance is the blocking pull with no
         // timeout, in the background when the harness offers it: no polling
         // loop, no `sleep`, and the run's state read in one line.
         assert!(SEEDED_SKILL_MD.contains("pdo run wait"));
@@ -266,7 +266,9 @@ mod tests {
         assert!(SEEDED_SKILL_MD.contains("without `--timeout`"));
         assert!(SEEDED_SKILL_MD.contains("background task"));
         assert!(SEEDED_SKILL_MD.contains("pdo run status <run-id>"));
-        assert!(SEEDED_SKILL_MD.contains("skill_version: 4"));
+        // v5 (CORE-558): a daemon lost mid-wait is ridden out, not a failure.
+        assert!(SEEDED_SKILL_MD.contains("reconnects by itself"));
+        assert!(SEEDED_SKILL_MD.contains("skill_version: 5"));
     }
 
     #[test]

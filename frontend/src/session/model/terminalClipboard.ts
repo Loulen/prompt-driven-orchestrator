@@ -1,3 +1,5 @@
+import type { Terminal } from "@xterm/xterm";
+
 // Copy / paste plumbing for the xterm pane (#772).
 //
 // The daemon turns tmux mouse mode on for every node session so the wheel
@@ -81,20 +83,70 @@ export function swallowsMotionReport(
   return e.buttons === 0;
 }
 
+/** #1046: Claude Code's answer bullet (`● `, `⏺ ` on macOS) at column 0. */
+const ANSWER_BULLET = /^[●⏺] /;
+
+/**
+ * #1046: the text a copy puts on the clipboard. Claude Code draws its answers
+ * with a two-column margin, and the terminal copies the screen as is: a
+ * command copied from an agent's answer pasted into a shell with that margin.
+ * Remove the indentation every non-blank line shares (a single line loses its
+ * leading spaces, a block keeps its relative indentation) and the trailing
+ * whitespace of each line. Blank lines stay, empty.
+ *
+ * The first line needs care, because the selection decides how much of its
+ * margin it carries:
+ * - `startColumn`: the selection starts at this 0-based column, typically on
+ *   the command's first character, after the margin. The first line then
+ *   arrives without the columns before it, so its indentation counts from
+ *   `startColumn`: it takes part in the shared margin like the other lines,
+ *   and a block selected from its first character keeps its relative
+ *   indentation. The first line loses only the margin columns it contains.
+ * - From column 0, an answer's first line starts with Claude Code's bullet
+ *   instead of spaces: the bullet and its space are that line's margin.
+ */
+export function cleanCopiedText(text: string, opts: { startColumn?: number } = {}): string {
+  const lines = text.split(/\r?\n/).map((line) => line.replace(/[ \t]+$/, ""));
+  const startColumn = opts.startColumn ?? 0;
+  if (startColumn === 0 && ANSWER_BULLET.test(lines[0])) lines[0] = "  " + lines[0].slice(2);
+  const indents = lines.map((line, i) => (i === 0 ? startColumn : 0) + leadingSpaces(line));
+  const nonBlankIndents = indents.filter((_, i) => lines[i].length > 0);
+  const margin = nonBlankIndents.length > 0 ? Math.min(...nonBlankIndents) : 0;
+  // The first line's text begins at startColumn: only the margin columns past
+  // it are in the string (never more than its leading spaces, by the minimum).
+  return lines.map((line, i) => line.slice(i === 0 ? Math.max(0, margin - startColumn) : margin)).join("\n");
+}
+
+function leadingSpaces(line: string): number {
+  return line.length - line.replace(/^ +/, "").length;
+}
+
+/**
+ * #1046: the cleaned text of the terminal's current selection, the same on
+ * every copy path (shortcut, Copy button, native `copy` event). xterm's
+ * selection columns are 0-based (its typings say 1-based, its code does not),
+ * so `start.x` is the column the first line's selected text starts at.
+ */
+export function selectedText(term: Pick<Terminal, "getSelection" | "getSelectionPosition">): string {
+  const startColumn = term.getSelectionPosition()?.start.x ?? 0;
+  return cleanCopiedText(term.getSelection(), { startColumn });
+}
+
 export type ClipboardKeyAction = "copy" | "paste" | "pass";
 
 /**
  * What a keydown in the pane should do before xterm.js sees it.
  *
- * - Ctrl+C / Cmd+C **with a selection** copies it (return `false` to xterm so
- *   the browser fires its native `copy` event, which xterm serialises the
- *   selection into). Without a selection Ctrl+C stays SIGINT.
+ * - Ctrl+C / Cmd+C **with a selection** copies it. The caller writes the
+ *   selection itself (#1046): on macOS, Cmd+C reaches the page's `copy` event
+ *   through the Edit menu, after the selection is already gone. Without a
+ *   selection Ctrl+C stays SIGINT.
  * - Ctrl+V / Cmd+V pastes the same way Ctrl+Shift+V already does. xterm.js
  *   otherwise sends `^V` to the pty, which Claude Code reads as "paste image".
  * - Ctrl+Shift+C/V keep xterm's own handling; everything else passes.
  *
- * Both paths ride the native `copy`/`paste` events, which work over plain http:
- * no `navigator.clipboard`, hence no secure-context requirement.
+ * Paste rides the native `paste` event, which works over plain http; copy goes
+ * through `copyToClipboard`, whose `execCommand` fallback does too.
  */
 export function clipboardKeyAction(
   ev: Pick<KeyboardEvent, "type" | "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,

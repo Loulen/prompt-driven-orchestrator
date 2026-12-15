@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  cleanCopiedText,
   clipboardKeyAction,
   forcedSelectionEvent,
   isMacPlatform,
+  selectedText,
   swallowsMotionReport,
 } from "./terminalClipboard";
 
@@ -123,5 +125,150 @@ describe("isMacPlatform", () => {
     expect(isMacPlatform({ platform: "MacIntel", userAgent: "" })).toBe(true);
     expect(isMacPlatform({ platform: "", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)" })).toBe(true);
     expect(isMacPlatform({ platform: "Linux x86_64", userAgent: "Mozilla/5.0 (X11; Linux)" })).toBe(false);
+  });
+});
+
+describe("cleanCopiedText (#1046)", () => {
+  it("drops Claude Code's two-column margin from a copied command", () => {
+    expect(cleanCopiedText("  sudo systemctl restart docker")).toBe("sudo systemctl restart docker");
+  });
+
+  it("removes only the margin all lines share, keeping relative indentation", () => {
+    expect(cleanCopiedText("  services:\n    web:\n      image: nginx")).toBe("services:\n  web:\n    image: nginx");
+  });
+
+  it("ignores blank lines when measuring the margin, and keeps them empty", () => {
+    expect(cleanCopiedText("  a\n\n    b\n   ")).toBe("a\n\n  b\n");
+  });
+
+  it("strips trailing whitespace and normalises CRLF", () => {
+    expect(cleanCopiedText("  echo hi   \r\n  ls\t")).toBe("echo hi\nls");
+  });
+
+  it("leaves unindented text untouched", () => {
+    expect(cleanCopiedText("ubuntu@vps:~$ ls\n  child")).toBe("ubuntu@vps:~$ ls\n  child");
+  });
+
+  it("handles an empty selection", () => {
+    expect(cleanCopiedText("")).toBe("");
+    expect(cleanCopiedText("", { startColumn: 2 })).toBe("");
+  });
+
+  it("keeps a real indented block selected from column 0 as is", () => {
+    expect(cleanCopiedText("foo:\n  bar")).toBe("foo:\n  bar");
+    expect(cleanCopiedText("foo:\n  bar", { startColumn: 0 })).toBe("foo:\n  bar");
+  });
+
+  describe("selection starting after column 0 (startColumn)", () => {
+    // The user's case: the drag starts on the command's first character, so
+    // the first line arrives without its margin and the next ones with it.
+    const cut = "sudo systemctl restart docker \\\n  && docker ps\n  && echo ok";
+
+    it("measures the margin on the following lines and strips it", () => {
+      expect(cleanCopiedText(cut, { startColumn: 2 })).toBe(
+        "sudo systemctl restart docker \\\n&& docker ps\n&& echo ok",
+      );
+    });
+
+    it("without the flag, the same text keeps its margin (the shared minimum is 0)", () => {
+      expect(cleanCopiedText(cut)).toBe(cut);
+    });
+
+    it("strips the margin from the user's real copy, keeping a wrapped item's offset", () => {
+      const copied = [
+        "Le déploiement du staging a encore échoué",
+        "",
+        "  La relance a échoué au même endroit…",
+        "  - Ce n'est pas la pose.",
+        "  1. Une pile complète dans un projet à part…",
+        "     charge. Il construit aussi l'image compute",
+        "",
+        "  Je lance le test ?",
+      ].join("\n");
+      expect(cleanCopiedText(copied, { startColumn: 2 })).toBe(
+        [
+          "Le déploiement du staging a encore échoué",
+          "",
+          "La relance a échoué au même endroit…",
+          "- Ce n'est pas la pose.",
+          "1. Une pile complète dans un projet à part…",
+          "   charge. Il construit aussi l'image compute",
+          "",
+          "Je lance le test ?",
+        ].join("\n"),
+      );
+    });
+
+    // FP finding: the first line sits at its start column, so it counts in
+    // the shared margin; a block selected from its first character keeps its
+    // relative indentation.
+    it("keeps a block's relative indentation when the drag starts on its first character", () => {
+      const yaml = "nodes:\n    - id: start\n      type: start\n    - id: build\n      type: agent";
+      expect(cleanCopiedText(yaml, { startColumn: 2 })).toBe(
+        "nodes:\n  - id: start\n    type: start\n  - id: build\n    type: agent",
+      );
+      const python = "def f(x):\n    if x:\n        return 1\n    return 0";
+      expect(cleanCopiedText(python, { startColumn: 2 })).toBe("def f(x):\n  if x:\n      return 1\n  return 0");
+    });
+
+    it("the first line's selected spaces count from its start column", () => {
+      expect(cleanCopiedText(" ls -la\n    a\n    b", { startColumn: 1 })).toBe("ls -la\n  a\n  b");
+      expect(cleanCopiedText(" ls -la\n  a\n  b", { startColumn: 1 })).toBe("ls -la\na\nb");
+    });
+
+    it("a drag starting deeper than the following lines leaves them their margin only", () => {
+      expect(cleanCopiedText("docker\n  && echo ok", { startColumn: 30 })).toBe("docker\n&& echo ok");
+    });
+
+    it("a single line loses its leading and trailing spaces", () => {
+      expect(cleanCopiedText("  ls -la  ", { startColumn: 1 })).toBe("ls -la");
+    });
+
+    it("ignores blank lines when measuring, and keeps them empty", () => {
+      expect(cleanCopiedText("cd /srv\n\n  make\n\n    all\n  ", { startColumn: 2 })).toBe(
+        "cd /srv\n\nmake\n\n  all\n",
+      );
+      expect(cleanCopiedText("cd /srv\n\n", { startColumn: 2 })).toBe("cd /srv\n\n");
+    });
+  });
+
+  describe("Claude Code answer selected from column 0", () => {
+    it("treats the bullet and its space as the first line's margin", () => {
+      expect(cleanCopiedText("● Run:\n  npm test \\\n    --watch")).toBe("Run:\nnpm test \\\n  --watch");
+    });
+
+    it("recognises the macOS bullet too, on a single line", () => {
+      expect(cleanCopiedText("⏺ git status")).toBe("git status");
+    });
+
+    it("keeps a bullet the selection starts after column 0 on (it is then text)", () => {
+      expect(cleanCopiedText("● x\n  y", { startColumn: 2 })).toBe("● x\ny");
+    });
+
+    it("leaves a bullet not followed by a space alone", () => {
+      expect(cleanCopiedText("●foo\n  bar")).toBe("●foo\n  bar");
+    });
+  });
+});
+
+describe("selectedText (#1046)", () => {
+  const term = (text: string, startX: number | undefined) => ({
+    getSelection: () => text,
+    getSelectionPosition: () =>
+      startX === undefined ? undefined : { start: { x: startX, y: 4 }, end: { x: 11, y: 5 } },
+  });
+
+  it("places the first line at xterm's 0-based selection start", () => {
+    expect(selectedText(term("ls -la\n  | grep pdo", 2))).toBe("ls -la\n| grep pdo");
+    expect(selectedText(term("nodes:\n    - id: start", 2))).toBe("nodes:\n  - id: start");
+  });
+
+  it("measures the margin on every line when the selection starts at column 0", () => {
+    expect(selectedText(term("ls -la\n  | grep pdo", 0))).toBe("ls -la\n  | grep pdo");
+    expect(selectedText(term("  ls -la\n    | grep pdo", 0))).toBe("ls -la\n  | grep pdo");
+  });
+
+  it("treats a missing position as column 0", () => {
+    expect(selectedText(term("ls -la\n  | grep pdo", undefined))).toBe("ls -la\n  | grep pdo");
   });
 });

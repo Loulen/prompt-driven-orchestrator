@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.133.0
 
 - Extensions: contract version 1.4. The catalogue no longer lists the operation `open_assistant`
   of the pipelines, and the core starts no session of the kind `library_assistant` any more: the

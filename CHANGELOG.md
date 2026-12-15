@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.134.1
 
 - For contributors: `make fast` now checks the CHANGELOG language (English ASCII, no ticket id,
   no issue number) in seconds, and its error names the line and the fix. `AGENTS.md` lists the

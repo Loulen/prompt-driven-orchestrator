@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.133.4
 
 - A bounded loop no longer stalls when a member that runs on some laps only (a human validation
   reached after a reviewer's GO, a fixer run on a FAIL) rejects on its first run: that member now

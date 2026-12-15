@@ -14,20 +14,6 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## 2.133.3
-
-- Importing a pipeline with its skills puts the skills it recreates under a folder named
-  *imported with <pipeline>*, in English like the rest of the interface. A folder created earlier
-  under its French name keeps that name, and later imports of the same pipeline still go into it.
-
-## 2.133.2
-
-- `pdo run wait` rides out a daemon restart or a slow daemon: instead of exiting 1 on the first
-  lost connection, it reconnects with a growing delay (2 s up to 30 s), keeping its place, so a
-  child run that ended meanwhile is still returned. Each attempt prints a line on stderr. It gives
-  up when `--timeout` elapses (exit 2, or 1 if the daemon never answered); without `--timeout` it
-  keeps trying. **Breaking** for scripts: exit 1 now means the daemon never answered or refused
-  the call, no longer a connection lost mid-wait. The `pdo-orchestrate` skill says so (version 5).
 ## Unreleased
 
 - A bounded loop no longer stalls when a member that runs on some laps only (a human validation
@@ -37,6 +23,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   dropped and the Run stayed `running` with nothing alive. Runs already stuck stay stuck: start
   the loop's entry node again. The node's iteration selector counts up to the last lap it ran
   (`3/3` for laps 1 and 3), never `3/2`. Thanks to Taklin1.
+
+## 2.133.3
+
+- Importing a pipeline with its skills puts the skills it recreates under a folder named
+  *imported with <pipeline>*, in English like the rest of the interface. A folder created earlier
+  under its French name keeps that name, and later imports of the same pipeline still go into it.
 
 ## 2.133.2
 

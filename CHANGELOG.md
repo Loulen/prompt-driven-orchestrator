@@ -14,6 +14,14 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
+## 2.133.1
+
+- Copying from a node's terminal works with Cmd+C on macOS, and every copy gesture (Ctrl+C or
+  Cmd+C on a selection, the Copy button, Ctrl+Shift+C) gives the same text: Claude Code's
+  two-column margin, its `●`/`⏺` bullet and the trailing spaces are dropped, so a command pastes
+  straight into a shell, and a YAML or code block keeps its relative indentation. Ctrl+C without
+  a selection still interrupts the session. Thanks to Hedgencia (#1046).
+
 ## 2.133.0
 
 - Extensions: contract version 1.4. The catalogue no longer lists the operation `open_assistant`

@@ -19,6 +19,14 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - The daemon compresses its answers (gzip) for the clients that accept it: the interface and the
   lists load faster on a remote instance. A client that asks for no compression, such as the `pdo`
   command line, gets its answers as before.
+## 2.133.2
+
+- `pdo run wait` rides out a daemon restart or a slow daemon: instead of exiting 1 on the first
+  lost connection, it reconnects with a growing delay (2 s up to 30 s), keeping its place, so a
+  child run that ended meanwhile is still returned. Each attempt prints a line on stderr. It gives
+  up when `--timeout` elapses (exit 2, or 1 if the daemon never answered); without `--timeout` it
+  keeps trying. **Breaking** for scripts: exit 1 now means the daemon never answered or refused
+  the call, no longer a connection lost mid-wait. The `pdo-orchestrate` skill says so (version 5).
 
 ## 2.133.1
 

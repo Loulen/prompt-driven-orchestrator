@@ -117,8 +117,9 @@ async fn startup_seeds_the_skill_in_the_pdo_folder_and_flags_it_locked() {
     assert_eq!(detail["name"], "pdo-orchestrate");
     assert_eq!(detail["locked"], true);
     // v4: `pdo run wait` without a timeout, in the background, and
-    // `pdo run status` to read a run's state.
-    assert_eq!(detail["frontmatter"]["skill_version"], 4);
+    // `pdo run status` to read a run's state; v5 (CORE-558): a daemon lost
+    // mid-wait is ridden out.
+    assert_eq!(detail["frontmatter"]["skill_version"], 5);
     assert!(detail["content"]
         .as_str()
         .unwrap()

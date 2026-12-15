@@ -33,6 +33,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   typing" guard `isTyping`) and a foreground registry (`shared/lib/foreground.ts`,
   `useForegroundSurface`): a surface registers in its layer as a target or as a screen, and the one
   Agrandir listener aims at the highest.
+## 2.134.3
+
+- For contributors: a cargo build without the frontend dependencies says how to build without the
+  UI; `make scoped` does it by itself on a diff without frontend, and `make gate` no longer lets an
+  inherited `PDO_SKIP_FRONTEND_BUILD` empty the UI its smoke step checks.
+
 ## 2.134.2
 
 - For contributors: `make scoped` and `make gate` end their log with a stable `GATE: OK` or

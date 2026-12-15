@@ -15,7 +15,9 @@ cd "$REPO_ROOT"
 BIN="$REPO_ROOT/target/debug/pdo"
 if [[ ! -x "$BIN" ]]; then
   echo "[smoke] Building pdo daemon (debug)..."
-  cargo build -p pdo-daemon   # honours PDO_SKIP_FRONTEND_BUILD if the caller set it
+  # Honours PDO_SKIP_FRONTEND_BUILD if the caller set it: the UI is then empty and
+  # the smoke fails on the missing /assets/*.js (make gate removes the variable).
+  cargo build -p pdo-daemon
 fi
 
 # Pick a free port. Prefer python3 (available in CI + most dev setups);

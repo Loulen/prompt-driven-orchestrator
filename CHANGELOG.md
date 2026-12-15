@@ -19,6 +19,12 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
 - Importing a pipeline with its skills puts the skills it recreates under a folder named
   *imported with <pipeline>*, in English like the rest of the interface. A folder created earlier
   under its French name keeps that name, and later imports of the same pipeline still go into it.
+- `pdo run wait` rides out a daemon restart or a slow daemon: instead of exiting 1 on the first
+  lost connection, it reconnects with a growing delay (2 s up to 30 s), keeping its place, so a
+  child run that ended meanwhile is still returned. Each attempt prints a line on stderr. It gives
+  up when `--timeout` elapses (exit 2, or 1 if the daemon never answered); without `--timeout` it
+  keeps trying. **Breaking** for scripts: exit 1 now means the daemon never answered or refused
+  the call, no longer a connection lost mid-wait. The `pdo-orchestrate` skill says so (version 5).
 
 ## 2.133.1
 

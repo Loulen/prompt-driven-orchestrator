@@ -7,7 +7,8 @@
 //!   [`input_resolution`], [`blackboard`], [`on_demand`] (ADR-0086).
 //! - What a Run allows: [`transition_guard`], [`admission`] (the session cap),
 //!   [`completion_refusal`], [`retry_verdict`], [`restart_verdict`],
-//!   [`reap_policy`], [`auto_fail`], [`child_awaiting`].
+//!   [`reap_policy`], [`auto_fail`], [`child_awaiting`],
+//!   [`children_wait_retry`] (`pdo run wait` riding out a lost daemon).
 //! - [`build_cache`]: the Cache de build and what its purge reports.
 //! - [`review_comment`]: the review comments a Run folds.
 //! - [`run_summary`]: the Résumé de Run the lists read (ADR-0084),
@@ -36,6 +37,7 @@ pub mod auto_fail;
 pub mod blackboard;
 pub mod build_cache;
 pub mod child_awaiting;
+pub mod children_wait_retry;
 pub mod completion_refusal;
 pub mod condition;
 pub mod declared_session;

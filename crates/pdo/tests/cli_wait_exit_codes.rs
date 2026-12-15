@@ -3,13 +3,16 @@
 //! `pdo complete`'s (`cli_complete_does_not_panic.rs`).
 //!
 //! `3` — `wait-user` refused, still your turn · `2` — `run wait` timed out, not
-//! a failure (nothing on stdout).
+//! a failure (nothing on stdout) · `1` — `run wait` whose daemon never answered;
+//! a daemon lost mid-wait is retried with the same `since` (CORE-558).
 
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 use crate::common::TestDaemon;
-use crate::declared_wait::{create_run, get_json, seed, wait_node_status, CHILD, PARENT};
+use crate::declared_wait::{
+    complete_node, create_run, get_json, seed, wait_node_status, write_output, CHILD, PARENT,
+};
 
 /// Run the real binary as the agent of `run_id`/`node_id`, on a blocking task
 /// so the host runtime keeps serving the daemon the binary is waiting on.
@@ -19,8 +22,18 @@ async fn pdo_as_node(
     node_id: &str,
     args: &[&str],
 ) -> (Option<i32>, String, String) {
+    pdo_as_node_at(&daemon.url(), run_id, node_id, args).await
+}
+
+/// [`pdo_as_node`] with the daemon reached at `url`.
+async fn pdo_as_node_at(
+    url: &str,
+    run_id: &str,
+    node_id: &str,
+    args: &[&str],
+) -> (Option<i32>, String, String) {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    let (url, run_id, node_id) = (daemon.url(), run_id.to_string(), node_id.to_string());
+    let (url, run_id, node_id) = (url.to_string(), run_id.to_string(), node_id.to_string());
     let output = tokio::task::spawn_blocking(move || {
         Command::new(env!("CARGO_BIN_EXE_pdo"))
             .args(&args)
@@ -97,6 +110,134 @@ async fn pdo_run_wait_exits_2_on_a_timeout() {
         stdout.trim().is_empty(),
         "a timeout prints nothing: {stdout}"
     );
+}
+
+/// A TCP relay in front of the daemon, on a fixed port, that can go away and
+/// come back: the daemon restarting, as `pdo run wait` sees it.
+struct Relay {
+    addr: std::net::SocketAddr,
+    upstream: std::net::SocketAddr,
+    task: Option<tokio::task::JoinHandle<()>>,
+    /// Notified on every connection the relay accepts.
+    accepted: std::sync::Arc<tokio::sync::Notify>,
+}
+
+impl Relay {
+    async fn open(upstream: std::net::SocketAddr) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut relay = Self {
+            addr,
+            upstream,
+            task: None,
+            accepted: Default::default(),
+        };
+        relay.serve(listener);
+        relay
+    }
+
+    fn serve(&mut self, listener: tokio::net::TcpListener) {
+        let (upstream, accepted) = (self.upstream, self.accepted.clone());
+        self.task = Some(tokio::spawn(async move {
+            let mut conns = tokio::task::JoinSet::new();
+            while let Ok((mut inbound, _)) = listener.accept().await {
+                accepted.notify_one();
+                conns.spawn(async move {
+                    if let Ok(mut out) = tokio::net::TcpStream::connect(upstream).await {
+                        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut out).await;
+                    }
+                });
+            }
+        }));
+    }
+
+    /// Drop the listener and every open connection: requests in flight fail,
+    /// new ones are refused.
+    async fn close(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+
+    async fn reopen(&mut self) {
+        let listener = tokio::net::TcpListener::bind(self.addr).await.unwrap();
+        self.serve(listener);
+    }
+
+    fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+}
+
+/// CORE-558: the daemon goes away while `pdo run wait` waits, a child settles
+/// meanwhile, the daemon comes back. The call reconnects with the same `since`
+/// and returns the child, instead of exiting 1 on the first error.
+#[tokio::test]
+async fn pdo_run_wait_reconnects_and_returns_the_child_settled_during_the_outage() {
+    let daemon = TestDaemon::spawn(seed).await.unwrap();
+    let parent = create_run(&daemon, PARENT, None).await;
+    wait_node_status(&daemon, &parent, "worker", "running").await;
+    let child = create_run(&daemon, CHILD, Some((parent.as_str(), "worker"))).await;
+    wait_node_status(&daemon, &child, "doer", "running").await;
+
+    let mut relay = Relay::open(daemon.addr).await;
+    let url = relay.url();
+    let parent_id = parent.clone();
+    let waiting = tokio::spawn(async move {
+        pdo_as_node_at(
+            &url,
+            &parent_id,
+            "worker",
+            &["run", "wait", "--timeout", "120"],
+        )
+        .await
+    });
+    // The first long-poll is in flight; the daemon goes away under it.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        relay.accepted.notified(),
+    )
+    .await
+    .expect("pdo run wait never reached the relay");
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    relay.close().await;
+
+    write_output(&daemon, &child, "doer", "work");
+    let (status, body) = complete_node(&daemon, &child, "doer").await;
+    assert_eq!(status, 200, "{body:?}");
+    wait_node_status(&daemon, &child, "doer", "completed").await;
+    // At least one reconnection attempt meets the closed port.
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    relay.reopen().await;
+
+    let (code, stdout, stderr) = waiting.await.unwrap();
+    assert_eq!(code, Some(0), "stdout=\n{stdout}\nstderr=\n{stderr}");
+    let line: serde_json::Value = serde_json::from_str(stdout.trim()).expect("one JSON line");
+    assert_eq!(line["run_id"], child, "{stdout}");
+    assert_eq!(line["status"], "completed");
+    assert!(
+        stderr.contains("retrying in") && stderr.contains("with the same since"),
+        "stderr=\n{stderr}"
+    );
+    assert!(stderr.contains("reconnected"), "stderr=\n{stderr}");
+}
+
+/// Exit `1` at once when the very first request cannot connect: a wrong
+/// `PDO_DAEMON_URL` fails fast, with no retry, whatever `--timeout` says.
+#[tokio::test]
+async fn pdo_run_wait_exits_1_when_the_daemon_never_answered() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    let started = std::time::Instant::now();
+    let (code, stdout, stderr) =
+        pdo_as_node_at(&url, "r", "n", &["run", "wait", "--timeout", "30"]).await;
+    assert_eq!(code, Some(1), "stderr=\n{stderr}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert!(stdout.trim().is_empty(), "{stdout}");
+    assert!(stderr.contains("FAILED to reach the daemon"), "{stderr}");
+    assert!(!stderr.contains("retrying"), "{stderr}");
 }
 
 /// The real binary as the harness's hook of `run_id`/`node_id` runs it, with

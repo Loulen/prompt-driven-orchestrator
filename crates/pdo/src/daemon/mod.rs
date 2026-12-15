@@ -2,6 +2,7 @@
 //! the background loops, serve.
 
 mod background;
+mod compression;
 pub(crate) mod config;
 pub(crate) mod env;
 mod handle;
@@ -207,6 +208,9 @@ pub async fn serve_with_config(
         Some(layer) => layer.apply(router),
         None => router,
     };
+    // CORE-516: Accept-Encoding honoured on every answer (the SPA, the
+    // contexts, `/ext`), outermost so every inner layer sees plain bodies.
+    let app = app.layer(compression::compression());
 
     // #541: the bind address (`0.0.0.0`) is deliberate (#260) but is NOT a URL a
     // browser can use — the WS Origin guard (#564) only knows `localhost` and

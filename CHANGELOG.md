@@ -14,7 +14,7 @@ The project follows semantic versioning. It has **no backward-compatibility goal
 announced here, never hidden by keeping dead fields. One constraint is not negotiable: **historical
 data stays readable**. An archived Run opens and is costed whatever version wrote its payload.
 
-## Unreleased
+## 2.135.0
 
 - Agrandir shortcut: Ctrl+Shift+Enter (⌘⇧↩ on a Mac) enlarges the terminal or the Conversation of the
   node on screen, and collapses it back to split, wherever the focus is, the terminal and a text
@@ -33,6 +33,7 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   typing" guard `isTyping`) and a foreground registry (`shared/lib/foreground.ts`,
   `useForegroundSurface`): a surface registers in its layer as a target or as a screen, and the one
   Agrandir listener aims at the highest.
+
 ## 2.134.4
 
 - For contributors: the GitHub CI now runs the frontend's vitest suite on every pull request and on

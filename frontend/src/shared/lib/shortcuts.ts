@@ -19,7 +19,7 @@ export interface Chord {
 }
 
 export const SHORTCUTS = {
-  /** Agrandir (ADR draft-le-raccourci-agrandir-vise-le-premier-plan): enlarge
+  /** Agrandir (ADR-0140): enlarge
    *  or collapse the surface in the foreground, anywhere, xterm included. */
   agrandir: { key: "Enter", modOrMeta: true, shift: true, whileTyping: true },
 } as const satisfies Record<string, Chord>;

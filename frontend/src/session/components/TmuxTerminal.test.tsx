@@ -1265,8 +1265,8 @@ describe("TmuxTerminal", () => {
     });
 
     // #1046: a drag that starts on the command's first character leaves the
-    // first line's margin out; every path must tell cleanCopiedText so, from
-    // xterm's 0-based selection start.
+    // first line's margin out; every path must give cleanCopiedText xterm's
+    // 0-based selection start.
     describe("selection starting after the margin", () => {
       const copied = "ls -la\n  | grep pdo";
       const select = (term: MockTerminal, startX: number) => {
@@ -1278,7 +1278,7 @@ describe("TmuxTerminal", () => {
       it.each([
         [2, "ls -la\n| grep pdo"],
         [0, copied],
-      ])("the shortcut passes firstLineCut (start.x = %i)", async (startX, expected) => {
+      ])("the shortcut passes the start column (start.x = %i)", async (startX, expected) => {
         const writeText = vi.fn(() => Promise.resolve());
         Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
         try {
@@ -1295,7 +1295,7 @@ describe("TmuxTerminal", () => {
       it.each([
         [2, "ls -la\n| grep pdo"],
         [0, copied],
-      ])("the Copy button passes firstLineCut (start.x = %i)", async (startX, expected) => {
+      ])("the Copy button passes the start column (start.x = %i)", async (startX, expected) => {
         const writeText = vi.fn(() => Promise.resolve());
         Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
         try {
@@ -1315,7 +1315,7 @@ describe("TmuxTerminal", () => {
       it.each([
         [2, "ls -la\n| grep pdo"],
         [0, copied],
-      ])("the native copy event passes firstLineCut (start.x = %i)", (startX, expected) => {
+      ])("the native copy event passes the start column (start.x = %i)", (startX, expected) => {
         render(<TmuxTerminal session="test-session" />);
         const term = mockTerminalInstances[0];
         select(term, startX);

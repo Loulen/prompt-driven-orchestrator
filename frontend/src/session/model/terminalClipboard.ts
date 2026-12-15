@@ -96,41 +96,40 @@ const ANSWER_BULLET = /^[●⏺] /;
  *
  * The first line needs care, because the selection decides how much of its
  * margin it carries:
- * - `firstLineCut`: the selection starts after column 0, typically on the
- *   command's first character, after the margin. The first line then has no
- *   margin to measure; the shared margin comes from the following lines, and
- *   the first line only loses its own leading spaces.
+ * - `startColumn`: the selection starts at this 0-based column, typically on
+ *   the command's first character, after the margin. The first line then
+ *   arrives without the columns before it, so its indentation counts from
+ *   `startColumn`: it takes part in the shared margin like the other lines,
+ *   and a block selected from its first character keeps its relative
+ *   indentation. The first line loses only the margin columns it contains.
  * - From column 0, an answer's first line starts with Claude Code's bullet
  *   instead of spaces: the bullet and its space are that line's margin.
  */
-export function cleanCopiedText(text: string, opts: { firstLineCut?: boolean } = {}): string {
+export function cleanCopiedText(text: string, opts: { startColumn?: number } = {}): string {
   const lines = text.split(/\r?\n/).map((line) => line.replace(/[ \t]+$/, ""));
-  if (opts.firstLineCut) {
-    const [first, ...rest] = lines;
-    return [first.replace(/^ +/, ""), ...withoutSharedMargin(rest)].join("\n");
-  }
-  if (ANSWER_BULLET.test(lines[0])) lines[0] = "  " + lines[0].slice(2);
-  return withoutSharedMargin(lines).join("\n");
+  const startColumn = opts.startColumn ?? 0;
+  if (startColumn === 0 && ANSWER_BULLET.test(lines[0])) lines[0] = "  " + lines[0].slice(2);
+  const indents = lines.map((line, i) => (i === 0 ? startColumn : 0) + leadingSpaces(line));
+  const nonBlankIndents = indents.filter((_, i) => lines[i].length > 0);
+  const margin = nonBlankIndents.length > 0 ? Math.min(...nonBlankIndents) : 0;
+  // The first line's text begins at startColumn: only the margin columns past
+  // it are in the string (never more than its leading spaces, by the minimum).
+  return lines.map((line, i) => line.slice(i === 0 ? Math.max(0, margin - startColumn) : margin)).join("\n");
 }
 
-function withoutSharedMargin(lines: string[]): string[] {
-  const margins = lines
-    .filter((line) => line.length > 0)
-    .map((line) => line.length - line.replace(/^ +/, "").length);
-  const margin = margins.length > 0 ? Math.min(...margins) : 0;
-  return lines.map((line) => line.slice(margin));
+function leadingSpaces(line: string): number {
+  return line.length - line.replace(/^ +/, "").length;
 }
 
 /**
  * #1046: the cleaned text of the terminal's current selection, the same on
  * every copy path (shortcut, Copy button, native `copy` event). xterm's
  * selection columns are 0-based (its typings say 1-based, its code does not),
- * so `start.x > 0` means the drag began after column 0 and left the first
- * line's margin out of the selection.
+ * so `start.x` is the column the first line's selected text starts at.
  */
 export function selectedText(term: Pick<Terminal, "getSelection" | "getSelectionPosition">): string {
-  const firstLineCut = (term.getSelectionPosition()?.start.x ?? 0) > 0;
-  return cleanCopiedText(term.getSelection(), { firstLineCut });
+  const startColumn = term.getSelectionPosition()?.start.x ?? 0;
+  return cleanCopiedText(term.getSelection(), { startColumn });
 }
 
 export type ClipboardKeyAction = "copy" | "paste" | "pass";

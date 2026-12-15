@@ -21,8 +21,7 @@ import { openRunNodeDetails, cleanupRuns, runMultipart } from "./helpers";
 // is exactly what those two assertions exercise. Each test owns its run so
 // they are independent of order and of each other's state.
 //
-// Test 4 keeps the terminal-run recovery path at the ONE layer the CI actually
-// plays (vitest does not run in CI).
+// Test 4 keeps the terminal-run recovery path end to end, against the real daemon.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");

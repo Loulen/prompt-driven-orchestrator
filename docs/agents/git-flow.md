@@ -29,9 +29,31 @@ this file and the skill disagree, **this file wins**; the skill describes the fu
     `.github/workflows/ci.yml` declares except the E2E, without fail-fast, plus vitest and the
     script tests. It lists every failure at the end.
 
+  On a Runner, as orders of magnitude: `make fast` under a minute, `make scoped` 10 to 30 min,
+  `make gate` 30 to 45 min, above the 10-minute cap of a Bash call. Run the last two as below.
+
   A ticket merges into its `integration/*` on a green `make gate`, a green FP and no blocking
   finding. The E2E (`make e2e`) runs once per story, before `integration/*` -> `main`. HP is on
   request only.
+- **Running a long gate** (`make scoped`, `make gate`): in the background, log and exit code to
+  files, one log name per gate so a scoped run does not overwrite a full one (`target/` is
+  gitignored):
+
+  ```bash
+  # Bash tool with run_in_background: true; never `timeout`, never `| tail`
+  mkdir -p target; make gate > target/gate.log 2>&1; echo $? > target/gate.exit
+  # on the end-of-command notification, not before (no sleep, no polling Monitor):
+  cat target/gate.exit                      # 0 = green, anything else = red
+  grep '^GATE:' target/gate.log             # GATE: OK | GATE: FAILED <steps> | GATE: ERROR <msg>
+  sed -n '/^==> Steps/,$p' target/gate.log  # per-step table + failure lines
+  ```
+
+  Same for `make scoped`, with `target/gate-scoped.log` and `target/gate-scoped.exit`. **The exit
+  file is the verdict**; the `GATE:` line of the log, `GATE: OK` or `GATE: FAILED <step>, <step>`
+  (followed by make's own `Error` line when red), names the failed steps (`GATE: ERROR <msg>`: the gate could not run its steps). Green only from
+  an exit file at `0` together with `GATE: OK`, never from a partial read or the tail alone. A
+  non-zero exit with no `GATE:` line means the gate stopped early (in `make scoped`, a red
+  `make fast`): read the last lines of the log. Never kill a gate to rerun it from scratch.
 - **A test that fails in a gate outside the diff and passes alone** is not ignored, nor rerun
   until green: `make stress FILTER='test(/<name>/)' RUNS=3` runs it on a loaded CPU and says in
   how many runs it failed (whole output in `target/stress/`). A test that fails there has a cause

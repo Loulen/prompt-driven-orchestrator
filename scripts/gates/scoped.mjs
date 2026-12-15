@@ -7,8 +7,10 @@
 //
 // The diff is the working tree (committed or not, untracked files included)
 // against the merge-base. The plan is printed, step by step with its reason,
-// then run; a failed step does not stop the others. The plan itself is the pure
-// lib/plan.mjs, tested by `node --test`.
+// then run; a failed step does not stop the others. The last line gives the
+// verdict: `GATE: OK`, `GATE: FAILED <steps>`, or `GATE: ERROR <message>` when
+// the gate could not run (exit 2); DRY_RUN=1 runs nothing, so gives none. The
+// plan itself is the pure lib/plan.mjs, tested by `node --test`.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -16,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listed } from "./lib/commands.mjs";
 import { pickBase, planScoped } from "./lib/plan.mjs";
-import { runSteps, shellExec } from "./lib/run.mjs";
+import { errorLine, runSteps, shellExec, verdictLine } from "./lib/run.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 }).trim();
@@ -124,6 +126,7 @@ async function main() {
   if (plan.uncovered.length) console.log(`    no scoped step (make gate covers them): ${listed(plan.uncovered, 10)}`);
   if (!plan.steps.length) {
     console.log("    plan: nothing beyond the fast gate");
+    console.log(verdictLine([]));
     return 0;
   }
   console.log("    plan:");
@@ -136,6 +139,7 @@ main().then(
   (code) => process.exit(code),
   (err) => {
     console.error(`scoped gate: ${err.message}`);
+    console.log(errorLine(err.message));
     process.exit(2);
   },
 );

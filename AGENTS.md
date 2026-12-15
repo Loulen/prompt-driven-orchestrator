@@ -12,6 +12,18 @@ Git flow — every instance must know it:
 **Next step: run `/build-factory`** to wire this project's backlogs, triage, and domain.
 <!-- PDSF:END -->
 
+## Form rules
+
+Checked by the gates; follow them before writing, a miss costs a gate rerun.
+
+- **CHANGELOG**: English ASCII, no ticket id (`CORE-158`), no issue number (`#12`), no « » quotes
+  (write `"…"`). Checked by `crates/tidy/tests/changelog.rs`, in `make fast`.
+- **File size**: at most 400 lines per production file, Rust and TypeScript (tests not counted).
+  Checked by `crates/tidy/tests/file_size.rs`, in `make fast`.
+- **Product name**: never written in the front's source; read it through `brandName()`. Checked by
+  `frontend/src/designSystem.guards.test.ts` (vitest), in `make scoped` on a frontend diff and in
+  `make gate`.
+
 ## Contributing
 
 For any feature, bug fix or other contribution, follow @CONTRIBUTING.md
@@ -50,7 +62,10 @@ sequential `/tdd → /code-review → /agentic-tests` run otherwise.
 
 Simplified vanilla git flow, relaxed for a solo repo: **`docs/agents/git-flow.md` overrides the
 skill** (no `develop`, `integration/*` → `main`, ticket gate = `make gate`; `make fast` and
-`make scoped` while you work; `make stress` for a test that fails only under load).
+`make scoped` while you work; `make stress` for a test that fails only under load). `make scoped`
+takes 10 to 30 min and `make gate` 30 to 45 min, above the 10-minute Bash cap: run them in the
+background, verdict from the exit file and the `GATE:` line, per `docs/agents/git-flow.md` ›
+Running a long gate.
 
 ## Agent skills
 

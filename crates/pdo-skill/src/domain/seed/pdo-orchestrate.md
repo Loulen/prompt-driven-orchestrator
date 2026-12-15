@@ -1,7 +1,7 @@
 ---
 name: pdo-orchestrate
 description: Orchestrate child runs with PDO — create runs from this node session, wait for them with `pdo run wait`, and complete truthfully.
-skill_version: 4
+skill_version: 5
 ---
 
 # Orchestrating with PDO
@@ -94,7 +94,13 @@ Its exit code tells you what happened:
   nothing to wait for.
 - **2** — only with `--timeout`: it elapsed, nothing settled, nothing on stdout.
   **Not a failure**: call `pdo run wait` again.
-- **1** — the daemon is unreachable, or you are not in a node session.
+- **1** — the daemon never answered (wrong address, or `--timeout` elapsed
+  before it did), it refused the call, or you are not in a node session.
+
+A daemon that goes away while you wait (a restart, a slow period) does not
+end the call: `pdo run wait` reconnects by itself, with a growing delay, and
+loses no child that settled meanwhile. Each attempt prints a line on stderr
+(`retrying in …s`); leave it running, do not write your own polling loop.
 
 A child that is itself `awaiting_user` (its agent asked its user a question)
 does **not** wake you: PDO shows that wait on your node and your run — « child

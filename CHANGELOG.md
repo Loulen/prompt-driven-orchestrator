@@ -33,6 +33,48 @@ data stays readable**. An archived Run opens and is costed whatever version wrot
   typing" guard `isTyping`) and a foreground registry (`shared/lib/foreground.ts`,
   `useForegroundSurface`): a surface registers in its layer as a target or as a screen, and the one
   Agrandir listener aims at the highest.
+## 2.134.2
+
+- For contributors: `make scoped` and `make gate` end their log with a stable `GATE: OK` or
+  `GATE: FAILED <steps>` line, and the agent docs give their duration and the command that runs
+  them in the background without cutting them.
+
+## 2.134.1
+
+- For contributors: `make fast` now checks the CHANGELOG language (English ASCII, no ticket id,
+  no issue number) in seconds, and its error names the line and the fix. `AGENTS.md` lists the
+  form rules the gates check.
+
+## 2.134.0
+
+- The daemon compresses its answers (gzip) for the clients that accept it: the interface and the
+  lists load faster on a remote instance. A client that asks for no compression, such as the `pdo`
+  command line, gets its answers as before.
+
+## 2.133.4
+
+- A bounded loop no longer stalls when a member that runs on some laps only (a human validation
+  reached after a reviewer's GO, a fixer run on a FAIL) rejects on its first run: that member now
+  runs the region's lap (iteration 2 on lap 2, session `…-iter-2`, artifacts under `iter-2/`), and
+  its `else` edge starts the loop's next lap. Before, it ran iteration 1, its return edge was
+  dropped and the Run stayed `running` with nothing alive. Runs already stuck stay stuck: start
+  the loop's entry node again. The node's iteration selector counts up to the last lap it ran
+  (`3/3` for laps 1 and 3), never `3/2`. Thanks to Taklin1.
+
+## 2.133.3
+
+- Importing a pipeline with its skills puts the skills it recreates under a folder named
+  *imported with <pipeline>*, in English like the rest of the interface. A folder created earlier
+  under its French name keeps that name, and later imports of the same pipeline still go into it.
+
+## 2.133.2
+
+- `pdo run wait` rides out a daemon restart or a slow daemon: instead of exiting 1 on the first
+  lost connection, it reconnects with a growing delay (2 s up to 30 s), keeping its place, so a
+  child run that ended meanwhile is still returned. Each attempt prints a line on stderr. It gives
+  up when `--timeout` elapses (exit 2, or 1 if the daemon never answered); without `--timeout` it
+  keeps trying. **Breaking** for scripts: exit 1 now means the daemon never answered or refused
+  the call, no longer a connection lost mid-wait. The `pdo-orchestrate` skill says so (version 5).
 
 ## 2.133.1
 

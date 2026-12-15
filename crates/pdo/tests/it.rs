@@ -428,6 +428,10 @@ mod extension_run_history;
 #[path = "extension_run_project.rs"]
 mod extension_run_project;
 
+// CORE-516: the daemon gzips its answers for who accepts it.
+#[path = "http_compression.rs"]
+mod http_compression;
+
 // `/ext/<id>` of an extension that is not there: 404 JSON, never the SPA (#22).
 #[path = "extension_not_found.rs"]
 mod extension_not_found;
@@ -630,6 +634,9 @@ mod restart_node_truth;
 
 #[path = "retry_loop_member.rs"]
 mod retry_loop_member;
+
+#[path = "loop_member_first_lap.rs"]
+mod loop_member_first_lap;
 
 #[path = "run_diff_range.rs"]
 mod run_diff_range;

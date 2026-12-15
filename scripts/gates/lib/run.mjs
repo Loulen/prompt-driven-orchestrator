@@ -1,5 +1,6 @@
 // Runs the steps of a gate one after the other, never stopping at a failure,
-// then lists every failed step with the lines that name what failed.
+// then lists every failed step with the lines that name what failed, and ends
+// on one stable verdict line: `GATE: OK` or `GATE: FAILED <step>, <step>`.
 
 import { spawn } from "node:child_process";
 
@@ -16,6 +17,16 @@ export function failureLines(output) {
   if (!found.length) return lines.filter((l) => l.trim()).slice(-TAIL);
   if (found.length <= MAX_LINES) return found;
   return [...found.slice(0, MAX_LINES), `… (+${found.length - MAX_LINES} more)`];
+}
+
+/** The last line of a gate's log: `GATE: OK`, or `GATE: FAILED ` and the failed step names, once each, in run order. */
+export function verdictLine(failedNames) {
+  return failedNames.length ? `GATE: FAILED ${[...new Set(failedNames)].join(", ")}` : "GATE: OK";
+}
+
+/** The verdict line of a gate that could not run its steps: `GATE: ERROR ` and the first line of `message`. */
+export function errorLine(message) {
+  return `GATE: ERROR ${message.split("\n")[0]}`;
 }
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
@@ -66,6 +77,7 @@ export async function runSteps(steps, { exec, log = console.log, now = Date.now 
   for (const { step, took, code } of timings) log(`    ${code === 0 ? "ok    " : "FAILED"} ${seconds(took).padStart(8)}  ${step.name}`);
   if (!failed.length) {
     log(`all ${steps.length} steps passed in ${seconds(total)}`);
+    log(verdictLine([]));
     return 0;
   }
   log(`${failed.length} of ${steps.length} steps failed (${seconds(total)}):`);
@@ -73,5 +85,7 @@ export async function runSteps(steps, { exec, log = console.log, now = Date.now 
     log(`\nFAILED ${step.name} (exit ${code}): ${step.command}`);
     for (const line of lines) log(`    ${line}`);
   }
+  log("");
+  log(verdictLine(failed.map(({ step }) => step.name)));
   return 1;
 }

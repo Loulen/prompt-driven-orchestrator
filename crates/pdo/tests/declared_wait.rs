@@ -206,7 +206,7 @@ fn list_entry(list: &serde_json::Value, run_id: &str) -> serde_json::Value {
         .unwrap_or_else(|| panic!("run {run_id} missing from GET /runs: {list}"))
 }
 
-fn write_output(daemon: &TestDaemon, run_id: &str, node: &str, port: &str) {
+pub(crate) fn write_output(daemon: &TestDaemon, run_id: &str, node: &str, port: &str) {
     let dir = daemon
         .repo_root()
         .join(".pdo/runs")
@@ -219,7 +219,7 @@ fn write_output(daemon: &TestDaemon, run_id: &str, node: &str, port: &str) {
     std::fs::write(dir.join("output.md"), "done\n").unwrap();
 }
 
-async fn complete_node(
+pub(crate) async fn complete_node(
     daemon: &TestDaemon,
     run_id: &str,
     node_id: &str,

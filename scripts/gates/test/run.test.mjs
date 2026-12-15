@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { failureLines, runSteps } from "../lib/run.mjs";
+import { errorLine, failureLines, runSteps, verdictLine } from "../lib/run.mjs";
 
 const fakeExec = (results) => async (step) => ({ code: results[step.name]?.code ?? 0, output: results[step.name]?.output ?? "" });
 
@@ -28,6 +28,7 @@ test("a failed step does not stop the gate; the summary lists every failure, wit
   assert.match(summary, /FAILED vitest \(exit 1\)/);
   assert.match(summary, /FAIL {2}src\/a\.test\.ts > a > breaks/);
   assert.doesNotMatch(summary, /clippy/);
+  assert.equal(lines.at(-1), "GATE: FAILED nextest, vitest");
 });
 
 test("every step is announced with its command and reason, then timed", async () => {
@@ -44,6 +45,13 @@ test("every step is announced with its command and reason, then timed", async ()
   assert.ok(lines.some((l) => l.includes("frontend changed")));
   assert.ok(lines.some((l) => /ok lint in 1\.5 s/.test(l)));
   assert.ok(lines.some((l) => /^all 1 steps passed/.test(l)));
+  assert.equal(lines.at(-1), "GATE: OK");
+});
+
+test("the verdict line: OK when nothing failed, else the failed step names once each, in run order", () => {
+  assert.equal(verdictLine([]), "GATE: OK");
+  assert.equal(verdictLine(["nextest", "clippy"]), "GATE: FAILED nextest, clippy");
+  assert.equal(verdictLine(["nextest", "nextest", "vitest"]), "GATE: FAILED nextest, vitest");
 });
 
 test("the failure lines of the usual tools, colours stripped, capped; the tail otherwise", () => {
@@ -60,4 +68,8 @@ test("the failure lines of the usual tools, colours stripped, capped; the tail o
   const many = Array.from({ length: 50 }, (_, i) => `FAIL t${i}`).join("\n");
   assert.equal(failureLines(many).length, 21);
   assert.match(failureLines(many).at(-1), /\+30 more/);
+});
+
+test("the error line keeps only the first line of the message, so it stays one line", () => {
+  assert.equal(errorLine("Command failed: git merge-base HEAD x\nfatal: bad ref\n"), "GATE: ERROR Command failed: git merge-base HEAD x");
 });

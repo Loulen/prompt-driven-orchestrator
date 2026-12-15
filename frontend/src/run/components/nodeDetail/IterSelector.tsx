@@ -10,6 +10,7 @@ import { useNodeDurationMode } from "../../store/nodeDurationModeStore";
 import { IterOptionDuration } from "./IterationDuration";
 import { StatusIcon } from "../../../shared/ui/kit";
 import IterMark from "../IterMark";
+import { lastIter } from "../../model/chatPath";
 
 export default function IterSelector({
   iterations,
@@ -24,7 +25,9 @@ export default function IterSelector({
   const durationMode = useNodeDurationMode((st) => st.mode);
   // The latest iteration first: it is the one the user usually looks for.
   const latestFirst = [...iterations].sort((a, b) => b.iter - a.iter);
-  const total = iterations.length;
+  // The last lap it ran, not how many it ran: a loop member skips the laps its
+  // gate did not reach (CORE-512), and « 3/2 » would read as an impossible lap.
+  const total = lastIter(iterations);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="ri-iter" aria-label={`Iteration ${selectedIter} of ${total}`} title="Iteration">

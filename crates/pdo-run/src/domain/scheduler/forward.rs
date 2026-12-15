@@ -5,14 +5,14 @@ use super::*;
 /// Decides the iter for a generic forward spawn of `target_id` after `source_id`
 /// completed — or `None` when the target must not spawn:
 ///
-/// - never run → iter 1;
+/// - never run → iter 1 (outside a region, or fed from outside it);
 /// - fed by an on-demand node and already launched → never re-run (ADR-0086);
 /// - already ran → re-run ONLY when the fired edge closes an emergent cycle (the
 ///   target reaches the source through forward edges), at `iter + 1`. Re-spawning
 ///   a node reached only by forward edges is the "feeder dragged into a lap" bug;
 /// - a bounded-region member is never spawned past its effective `max_iter`;
-/// - a member fed by a member of its region runs its producer's lap, including
-///   after a Retry on a later lap invalidated it;
+/// - a member fed by a member of its region runs its producer's lap (never run,
+///   invalidated by a Retry, or lagging), never a lap behind or ahead of it;
 /// - a pure self-edge is inert outside a region.
 pub(super) fn forward_spawn_iter(
     pipeline: &PipelineDef,
@@ -56,26 +56,23 @@ pub(super) fn forward_spawn_iter(
             return None;
         }
 
-        // A member→member forward edge lifts the target to the source's lap. Fire
-        // only while the target is genuinely a lap behind: `reopen_run` re-fires
-        // every completed member's edges in one pass, and a target that already
-        // caught up would be re-spawned a lap ahead of the source's output.
-        if region.members.iter().any(|m| m == source_id) {
+        // A member fed by a member of its region runs its producer's lap, the
+        // region's lap: whether it never ran (it runs on some laps only), a Retry
+        // of its producer invalidated it, or it lags by one lap or more. A member
+        // on another lap would complete with a back-edge `handle_region_reentry`
+        // drops as stale (#1072). Fire only while the target is behind:
+        // `reopen_run` re-fires every completed member's edges in one pass, and a
+        // target that already caught up would be re-spawned a lap ahead of the
+        // source's output. The region entry is fed by the re-entry edge, whose
+        // lap the loop's routing decides.
+        if region.members.iter().any(|m| m == source_id)
+            && Some(target_id) != graph_resolver::region_entry(pipeline, &region.members).as_deref()
+        {
             let source_iter = run_state.nodes.get(source_id).map(|n| n.iter).unwrap_or(1);
-            match run_state.nodes.get(target_id) {
-                Some(ts) if ts.iter >= source_iter => return None,
-                // A target the Retry of its producer on a later lap reset runs that
-                // lap, never lap 1 again. A member never run yet (one that runs on
-                // some laps only) keeps lap 1. The region entry is fed by the
-                // re-entry edge, whose lap the loop's routing decides.
-                None if run_state.invalidated.contains(target_id)
-                    && Some(target_id)
-                        != graph_resolver::region_entry(pipeline, &region.members).as_deref() =>
-                {
-                    return (source_iter <= max).then_some(source_iter);
-                }
-                _ => {}
-            }
+            return match run_state.nodes.get(target_id) {
+                Some(ts) if ts.iter >= source_iter => None,
+                _ => (source_iter <= max).then_some(source_iter),
+            };
         }
     }
 
@@ -132,15 +129,71 @@ loops:
         );
     }
 
+    /// #1072: a member that runs for the first time on lap 2 runs lap 2, or its
+    /// back-edge is dropped as stale and the Run stalls.
     #[test]
-    fn a_member_never_run_keeps_lap_1_whatever_the_lap_of_its_producer() {
+    fn a_member_never_run_runs_the_lap_of_its_producer() {
         let mut s = RunState::new("run-1".into(), "lap-loop".into());
         s.nodes
             .insert("w".into(), node("w", &[(1, DONE), (2, DONE)]));
 
         assert_eq!(
             forward_spawn_iter(&pipeline(), &s, "w", "c", &HashMap::new()),
-            Some(1)
+            Some(2)
+        );
+    }
+
+    /// A member that skipped a lap catches up to its producer's lap, never the
+    /// lap after its own last one.
+    #[test]
+    fn a_member_several_laps_behind_runs_the_lap_of_its_producer() {
+        let mut s = RunState::new("run-1".into(), "lap-loop".into());
+        s.nodes
+            .insert("w".into(), node("w", &[(1, DONE), (2, DONE), (3, DONE)]));
+        s.nodes.insert("c".into(), node("c", &[(1, DONE)]));
+        s.region_max_iter_overrides.insert("lap".into(), 5);
+
+        assert_eq!(
+            forward_spawn_iter(&pipeline(), &s, "w", "c", &HashMap::new()),
+            Some(3)
+        );
+    }
+
+    /// `reopen_run` re-fires a member already at its producer's lap: no spawn.
+    #[test]
+    fn a_member_caught_up_with_its_producer_is_not_spawned_again() {
+        let mut s = RunState::new("run-1".into(), "lap-loop".into());
+        s.nodes
+            .insert("w".into(), node("w", &[(1, DONE), (2, DONE)]));
+        s.nodes
+            .insert("c".into(), node("c", &[(1, DONE), (2, DONE)]));
+
+        assert_eq!(
+            forward_spawn_iter(&pipeline(), &s, "w", "c", &HashMap::new()),
+            None
+        );
+    }
+
+    /// The producer's lap is the bound: past it (a lowered bound), no spawn.
+    #[test]
+    fn a_member_is_never_spawned_past_the_bound_of_its_region() {
+        let mut s = RunState::new("run-1".into(), "lap-loop".into());
+        s.nodes
+            .insert("w".into(), node("w", &[(1, DONE), (2, DONE), (3, DONE)]));
+
+        assert_eq!(
+            forward_spawn_iter(&pipeline(), &s, "w", "c", &HashMap::new()),
+            None,
+            "lap 3 is past max_iter 2"
+        );
+
+        s.nodes.remove("w");
+        s.nodes
+            .insert("w".into(), node("w", &[(1, DONE), (2, DONE)]));
+        assert_eq!(
+            forward_spawn_iter(&pipeline(), &s, "w", "c", &HashMap::new()),
+            Some(2),
+            "lap 2 is the bound itself"
         );
     }
 

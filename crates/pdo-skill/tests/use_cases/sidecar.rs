@@ -56,7 +56,7 @@ async fn unknown_ids_are_created_known_kept_taken_labels_suffixed_absent_warned(
     assert_eq!(report.missing, vec![r("gone", "deleted-skill")]);
     assert_eq!(
         report.folder.as_ref().unwrap().name,
-        "importés avec My pipeline"
+        "imported with My pipeline"
     );
     assert_eq!(report.warnings.len(), 2);
     // The created skill keeps the document's id and its reference files.
@@ -124,4 +124,59 @@ async fn the_sidecar_of_references_reads_the_bank() {
     assert_eq!(skills.len(), 1);
     assert_eq!(skills[0].files.len(), 2);
     assert_eq!(absent, vec!["../evil".to_string(), "gone".to_string()]);
+}
+
+#[tokio::test]
+async fn a_reimport_reuses_a_legacy_french_import_folder() {
+    let f = fixture();
+    let legacy = f
+        .skills
+        .create_folder(&op(), "IMPORTÉS AVEC My pipeline", None)
+        .await
+        .unwrap();
+    let report = f
+        .skills
+        .import_sidecar(
+            &op(),
+            "My pipeline",
+            vec![r("aaaa", "tdd")],
+            &[carried("aaaa", "tdd")],
+        )
+        .await
+        .unwrap();
+    assert_eq!(report.folder.as_ref().unwrap(), &legacy);
+    let skill = f.skills.skill("aaaa").await.unwrap().unwrap();
+    assert_eq!(skill.folder_id.as_deref(), Some(legacy.id.as_str()));
+    let roots: Vec<_> = f
+        .skills
+        .folders()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|folder| folder.parent_id.is_none())
+        .collect();
+    assert_eq!(roots, vec![legacy]);
+}
+
+#[tokio::test]
+async fn a_nested_legacy_folder_is_not_reused() {
+    let f = fixture();
+    let parent = f.skills.create_folder(&op(), "acme", None).await.unwrap();
+    f.skills
+        .create_folder(&op(), "importés avec p", Some(&parent.id))
+        .await
+        .unwrap();
+    let report = f
+        .skills
+        .import_sidecar(
+            &op(),
+            "p",
+            vec![r("aaaa", "tdd")],
+            &[carried("aaaa", "tdd")],
+        )
+        .await
+        .unwrap();
+    let folder = report.folder.unwrap();
+    assert_eq!(folder.name, "imported with p");
+    assert_eq!(folder.parent_id, None);
 }

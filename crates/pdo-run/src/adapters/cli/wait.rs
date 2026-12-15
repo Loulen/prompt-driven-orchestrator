@@ -9,7 +9,7 @@ use crate::application::children_wait::CHILDREN_WAIT_SERVER_MAX_SECS;
 
 /// Exit code of `pdo run wait` when `--timeout` elapsed with no child settled
 /// (ADR-0069 §3). Not a failure: the agent loops and calls again.
-pub const EXIT_WAIT_TIMEOUT: u8 = 2;
+pub const EXIT_WAIT_TIMEOUT: u8 = crate::domain::children_wait_retry::EXIT_TIMEOUT;
 
 /// `pdo wait-user [--message] [--option]… [--multi]` — declare the wait (#588
 /// / ADR-0069 §1), of the node, or of the Session hébergée the process runs in
@@ -254,36 +254,43 @@ fn wait_user_verdict(
 /// `pdo run wait [--all] [--timeout <s>]` — the blocking pull on the children
 /// long-poll (#588 / ADR-0069 §3). Exit `0` with one JSON line per settled child
 /// (or a `noop` line when no child was active) · `2` timeout, nothing on stdout ·
-/// `1` unreachable daemon or not in a node session.
+/// `1` the daemon never answered (its first request cannot connect, or
+/// `--timeout` elapsed before any answer), refused, or not in a node session.
+///
+/// A daemon lost mid-wait (restart, slow period) does not end the call
+/// (CORE-558): it retries with a growing delay and the same `since`, one stderr
+/// line per attempt, until `--timeout` elapses (forever without it). The
+/// decision is [`WaitLoop`]'s; this function only does the I/O.
 pub fn run_run_wait(all: bool, timeout: Option<u64>) -> std::process::ExitCode {
+    use crate::domain::children_wait_retry::{
+        classify_status, Attempt, Next, StatusClass, WaitLoop,
+    };
+    use std::process::ExitCode;
+    use std::time::{Duration, Instant};
+
     let Some((run_id, node_id)) = session_env_claim() else {
         eprintln!(
             "pdo run wait REFUSED — not_in_node_session: this command only makes sense from a \
              PDO node session (PDO_RUN_ID / PDO_NODE_ID are not both set)."
         );
-        return std::process::ExitCode::FAILURE;
+        return ExitCode::FAILURE;
     };
     let url = cli_daemon_url();
     let client = reqwest::blocking::Client::builder()
         .default_headers(pdo_kernel::env::cli_headers())
-        .timeout(std::time::Duration::from_secs(
-            CHILDREN_WAIT_SERVER_MAX_SECS + 15,
-        ))
+        .timeout(Duration::from_secs(CHILDREN_WAIT_SERVER_MAX_SECS + 15))
         .build()
         .expect("reqwest client");
-    let deadline = timeout.map(|t| std::time::Instant::now() + std::time::Duration::from_secs(t));
+    let deadline = timeout.map(|t| Instant::now() + Duration::from_secs(t));
     // `since` comes from the daemon's clock (echoed back on every timeout), so a
-    // child that settles between two polls is still caught and no skew applies.
-    let mut since: Option<String> = None;
+    // child that settles between two polls, or during an outage, is still
+    // caught; the client's clock stands in only until the daemon first answers.
+    let mut wait = WaitLoop::new(pdo_kernel::clock::now_iso(), deadline);
     loop {
-        let mut server_wait = CHILDREN_WAIT_SERVER_MAX_SECS;
-        if let Some(d) = deadline {
-            let remaining = d.saturating_duration_since(std::time::Instant::now());
-            if remaining.is_zero() && since.is_some() {
-                return std::process::ExitCode::from(EXIT_WAIT_TIMEOUT);
-            }
-            server_wait = server_wait.min(remaining.as_secs().max(1));
-        }
+        let server_wait = match wait.before_poll(Instant::now(), CHILDREN_WAIT_SERVER_MAX_SECS) {
+            Ok(secs) => secs,
+            Err(code) => return run_wait_exit(code, "no answer before --timeout elapsed"),
+        };
         let mut req = client
             .get(format!("{url}/runs/{run_id}/nodes/{node_id}/children/wait"))
             .query(&[
@@ -292,56 +299,88 @@ pub fn run_run_wait(all: bool, timeout: Option<u64>) -> std::process::ExitCode {
             ])
             .header(SESSION_RUN_HEADER, &run_id)
             .header(SESSION_NODE_HEADER, &node_id);
-        if let Some(s) = &since {
+        if let Some(s) = wait.since() {
             req = req.query(&[("since", s)]);
         }
-        let resp = match req.send() {
-            Ok(r) => r,
+        let answer = req.send().and_then(|r| {
+            let status = r.status();
+            r.text().map(|raw| (status, raw))
+        });
+        // `cause` is the short reason of a retry line, `detail` the full one of
+        // an exit.
+        let (attempt, cause, detail) = match answer {
             Err(e) => {
-                eprintln!("pdo run wait FAILED to reach the daemon — {e}");
-                return std::process::ExitCode::FAILURE;
+                let (attempt, cause) = if e.is_connect() {
+                    (Attempt::ConnectFailed, "cannot connect")
+                } else if e.is_timeout() {
+                    (Attempt::Transient, "timed out")
+                } else {
+                    (Attempt::Transient, "connection lost")
+                };
+                (attempt, cause.to_string(), e.to_string())
+            }
+            Ok((status, _)) if classify_status(status.as_u16()) == StatusClass::Transient => {
+                let cause = format!("daemon returned {status}");
+                (Attempt::Transient, cause.clone(), cause)
+            }
+            Ok((status, raw)) => {
+                let body: serde_json::Value =
+                    serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
+                if classify_status(status.as_u16()) == StatusClass::Verdict {
+                    let slug = body
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(raw.as_str());
+                    eprintln!("pdo run wait REFUSED — daemon returned {status}: {slug}");
+                    return ExitCode::FAILURE;
+                }
+                if wait.failures() > 0 {
+                    eprintln!("pdo run wait: reconnected to the daemon");
+                }
+                if body.get("noop").and_then(|v| v.as_bool()) == Some(true) {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "noop": true,
+                            "reason": body.get("reason").cloned().unwrap_or(serde_json::Value::Null),
+                        })
+                    );
+                    return ExitCode::SUCCESS;
+                }
+                if let Some(children) = body.get("children").and_then(|v| v.as_array()) {
+                    if !children.is_empty() {
+                        for child in children {
+                            println!("{child}");
+                        }
+                        return ExitCode::SUCCESS;
+                    }
+                }
+                let since = body
+                    .get("since")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                (Attempt::TimedOut { since }, String::new(), String::new())
             }
         };
-        let status = resp.status();
-        let raw = resp.text().unwrap_or_default();
-        let body: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
-        if !status.is_success() {
-            let slug = body
-                .get("error")
-                .and_then(|v| v.as_str())
-                .unwrap_or(raw.as_str());
-            eprintln!("pdo run wait REFUSED — daemon returned {status}: {slug}");
-            return std::process::ExitCode::FAILURE;
-        }
-        if body.get("noop").and_then(|v| v.as_bool()) == Some(true) {
-            println!(
-                "{}",
-                serde_json::json!({
-                    "noop": true,
-                    "reason": body.get("reason").cloned().unwrap_or(serde_json::Value::Null),
-                })
-            );
-            return std::process::ExitCode::SUCCESS;
-        }
-        if let Some(children) = body.get("children").and_then(|v| v.as_array()) {
-            if !children.is_empty() {
-                for child in children {
-                    println!("{child}");
-                }
-                return std::process::ExitCode::SUCCESS;
+        match wait.step(attempt, Instant::now()) {
+            Next::Poll => {}
+            Next::Retry { after } => {
+                eprintln!(
+                    "pdo run wait: daemon unreachable ({cause}), retrying in {}s with the same since",
+                    after.as_secs_f64().ceil() as u64
+                );
+                std::thread::sleep(after);
             }
-        }
-        // Server-side timeout: carry its clock forward and poll again, unless the
-        // caller's own deadline has passed.
-        since = body
-            .get("since")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .or(since);
-        if let Some(d) = deadline {
-            if std::time::Instant::now() >= d {
-                return std::process::ExitCode::from(EXIT_WAIT_TIMEOUT);
-            }
+            Next::Exit(code) => return run_wait_exit(code, &detail),
         }
     }
+}
+
+/// The exit [`WaitLoop`] decided: `2` (nothing on stdout) when `--timeout`
+/// elapsed once the daemon answered, `1` when it never did (`detail` says why).
+fn run_wait_exit(code: u8, detail: &str) -> std::process::ExitCode {
+    if code != EXIT_WAIT_TIMEOUT {
+        eprintln!("pdo run wait FAILED to reach the daemon — {detail}");
+    }
+    std::process::ExitCode::from(code)
 }

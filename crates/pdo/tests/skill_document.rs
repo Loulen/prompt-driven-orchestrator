@@ -342,7 +342,7 @@ async fn fp_round_trip_recreates_deleted_skills_with_the_same_ids_and_no_warning
     assert_eq!(body["skills"]["renamed"], serde_json::json!([]));
     assert_eq!(
         body["skills"]["folder"]["name"],
-        format!("importés avec {PIPELINE}")
+        format!("imported with {PIPELINE}")
     );
 
     // The bank has both back, same ids, same content, reference file included,
@@ -359,7 +359,7 @@ async fn fp_round_trip_recreates_deleted_skills_with_the_same_ids_and_no_warning
         .iter()
         .find(|f| f["id"] == folder_id)
         .unwrap();
-    assert_eq!(import_folder["name"], format!("importés avec {PIPELINE}"));
+    assert_eq!(import_folder["name"], format!("imported with {PIPELINE}"));
     assert_eq!(
         std::fs::read_to_string(skills_root(&daemon).join(&tdd_id).join("SKILL.md")).unwrap(),
         skill_md("tdd")

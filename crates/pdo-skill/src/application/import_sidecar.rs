@@ -7,7 +7,8 @@ use super::skills::Skills;
 use crate::domain::error::SkillError;
 use crate::domain::selection::SkillRef;
 use crate::domain::sidecar::{
-    import_folder_name, label_candidates, RenamedSkill, SidecarImportReport, SidecarSkill,
+    import_folder_name, label_candidates, legacy_import_folder_name, RenamedSkill,
+    SidecarImportReport, SidecarSkill,
 };
 use crate::domain::skill::{SkillFolder, SKILL_MD};
 use crate::domain::skill_md::validate_skill_md;
@@ -27,8 +28,13 @@ impl Skills {
             return Ok(SidecarImportReport::default());
         }
         self.authorize_import(actor)?;
-        self.import_carried(&import_folder_name(pipeline_name), references, sidecar)
-            .await
+        self.import_carried(
+            &import_folder_name(pipeline_name),
+            Some(&legacy_import_folder_name(pipeline_name)),
+            references,
+            sidecar,
+        )
+        .await
     }
 
     /// The Operation every import into the bank asks.
@@ -41,11 +47,13 @@ impl Skills {
     }
 
     /// The import policy of [`crate::domain::sidecar`] for `references`,
-    /// filing the created skills under the root folder `folder_name`. The
-    /// caller has asked the Operation.
+    /// filing the created skills under the root folder `folder_name`, or
+    /// else an existing root folder `legacy_folder_name`. The caller has
+    /// asked the Operation.
     pub(crate) async fn import_carried(
         &self,
         folder_name: &str,
+        legacy_folder_name: Option<&str>,
         references: Vec<SkillRef>,
         sidecar: &[SidecarSkill],
     ) -> Result<SidecarImportReport, SkillError> {
@@ -97,7 +105,7 @@ impl Skills {
             let folder = match &report.folder {
                 Some(folder) => folder.clone(),
                 None => {
-                    let folder = self.import_folder(folder_name).await?;
+                    let folder = self.import_folder(folder_name, legacy_folder_name).await?;
                     report.folder = Some(folder.clone());
                     folder
                 }
@@ -136,15 +144,29 @@ impl Skills {
         Ok(report)
     }
 
-    /// The root folder created skills are filed under, reused when it exists.
-    async fn import_folder(&self, name: &str) -> Result<SkillFolder, SkillError> {
-        if let Some(existing) = self
+    /// The root folder created skills are filed under: the root folder
+    /// `name`, else the root folder `legacy_name`, both matched ignoring
+    /// case, else a new root folder `name`.
+    async fn import_folder(
+        &self,
+        name: &str,
+        legacy_name: Option<&str>,
+    ) -> Result<SkillFolder, SkillError> {
+        let roots: Vec<SkillFolder> = self
             .folders
             .list()
             .await?
             .into_iter()
-            .find(|f| f.parent_id.is_none() && f.name.eq_ignore_ascii_case(name))
-        {
+            .filter(|f| f.parent_id.is_none())
+            .collect();
+        let named = |wanted: &str| {
+            let wanted = wanted.to_lowercase();
+            roots
+                .iter()
+                .find(|f| f.name.to_lowercase() == wanted)
+                .cloned()
+        };
+        if let Some(existing) = named(name).or_else(|| legacy_name.and_then(named)) {
             return Ok(existing);
         }
         self.new_folder(name, None).await
